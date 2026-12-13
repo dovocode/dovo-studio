@@ -7,6 +7,7 @@ import type { CodeFinding } from '@dovo/protocol'
 import {
   randomUUID,
   checkpointFileCount,
+  isBrowserLoopbackAddress,
   automaticChangesFileCount,
   pushMruThread,
   stepMruIndex,
@@ -147,6 +148,9 @@ const TaskSearchDialog = lazy(() =>
 )
 const ModelRaceDialog = lazy(() =>
   import('./race/model-race-dialog').then((mod) => ({ default: mod.ModelRaceDialog })),
+)
+const CheckpointReview = lazy(() =>
+  import('./detail/checkpoint-review').then((m) => ({ default: m.CheckpointReview })),
 )
 const ModelRaceBar = lazy(() =>
   import('./race/model-race-bar').then((mod) => ({ default: mod.ModelRaceBar })),
@@ -1823,6 +1827,28 @@ export default function TasksView({
                   </IconButton>
                 </div>
               )}
+              {!temporary &&
+                !task.replica &&
+                !task.bot &&
+                !task.linkedCheckouts?.length &&
+                snapshot?.checkpointReviewSupported &&
+                store.connection &&
+                task.turns?.some((t) => t.checkpoint?.after) && (
+                  <Suspense fallback={null}>
+                    <CheckpointReview
+                      appSupported={snapshot.checkpointAppSupported}
+                      teamSupported={snapshot.engineeringTeamSupported}
+                      diagnosisSupported={snapshot.checkpointDiagnosisSupported}
+                      auditSupported={snapshot.checkpointAuditSupported}
+                      computers={runtimes}
+                      key={threadKey}
+                      taskId={task.id}
+                      connection={store.connection}
+                      artifacts={!!snapshot.artifactsEnabled}
+                      onSelect={(id) => setSelectedId(id)}
+                    />
+                  </Suspense>
+                )}
               {task.raceId && (
                 <Suspense fallback={null}>
                   <ModelRaceBar task={task} onSelectTask={(taskId) => setSelectedId(taskId)} />
@@ -1891,7 +1917,12 @@ export default function TasksView({
                       onPullLink={(url) => openPullPreview(task, url)}
                       onArtifact={openArtifact}
                       onBrowser={(url) => {
-                        setBrowserLink({ taskId: task.id, id: randomUUID(), url })
+                        setBrowserLink({
+                          taskId: task.id,
+                          id: randomUUID(),
+                          url,
+                          runtimeId: isBrowserLoopbackAddress(url) ? activeRuntimeId : undefined,
+                        })
                         selectSurface('browser')
                       }}
                       onAside={
@@ -2698,7 +2729,12 @@ export default function TasksView({
                       }
                       visible
                       onBrowser={(url) => {
-                        setBrowserLink({ taskId: splitTask.id, id: randomUUID(), url })
+                        setBrowserLink({
+                          taskId: splitTask.id,
+                          id: randomUUID(),
+                          url,
+                          runtimeId: isBrowserLoopbackAddress(url) ? activeRuntimeId : undefined,
+                        })
                         setThreadSurfaces((current) => ({
                           ...current,
                           [taskCollectionKey(activeRuntimeId, splitTask.id)]: 'browser',

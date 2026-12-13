@@ -1,3 +1,5 @@
+import { useConfirmStopSubagents } from './confirm-stop'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ChildThreadName } from './child-thread-name'
 import { TaskWorkflows } from './task-workflows'
 import {
@@ -117,6 +119,8 @@ export function TaskAgents({
   const { connected, workspace, request, snapshot, activeRuntimeId } =
     useSelectedWorkspace(selectTaskAgentsWorkspace)
   const { hideFinishedSubagents } = useAppPreferences(taskAgentsPreferenceKeys)
+  const confirmStop = useConfirmStopSubagents(task)
+  const uiText = useInterfaceText()
   const [stopping, setStopping] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
   const [spawnOpen, setSpawnOpen] = useApplicationState(defaultSpawnOpen)
@@ -273,6 +277,7 @@ export function TaskAgents({
     setStopping(true)
     setError('')
     try {
+      if (!stopTurn && !childId && !(await confirmStop())) return
       await request(
         stopTurn ? '/api/tasks/cancel' : '/api/tasks/stop-agents',
         stopTurn
@@ -594,7 +599,7 @@ export function TaskAgents({
           disabled={stopping}
           onClick={() => stopAgents()}
         >
-          {stopping ? 'Stopping…' : 'Stop agents'}
+          {stopping ? uiText('Stopping…') : uiText('Stop all subagents')}
         </Button>
       )}
       {error && (

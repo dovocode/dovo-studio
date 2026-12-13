@@ -422,14 +422,18 @@ it('runs live automation shell prechecks (0-token skip vs stdout injection), RRU
 
   const runsBefore = f.runtime.run.mock.calls.length
   const skipRunId = s.jobs.start(skipFlow.id, 'schedule:1000')
-  await new Promise((r) => setTimeout(r, 300))
+  await expect
+    .poll(() => s.jobs.list().find((run) => run.id === skipRunId)?.status, { timeout: 5000 })
+    .toBe('completed')
   const settledSkip = s.jobs.list().find((r) => r.id === skipRunId)
   expect(settledSkip?.status).toBe('completed')
   expect(settledSkip?.outcome).toBe('unchanged')
   expect(f.runtime.run.mock.calls.length).toBe(runsBefore)
 
   const passRunId = s.jobs.start(passFlow.id, 'schedule:2000')
-  await new Promise((r) => setTimeout(r, 400))
+  await expect
+    .poll(() => s.jobs.list().find((run) => run.id === passRunId)?.status, { timeout: 5000 })
+    .toBe('completed')
   const settledPass = s.jobs.list().find((r) => r.id === passRunId)
   expect(settledPass?.status).toBe('completed')
   expect(f.runtime.run.mock.calls.length).toBeGreaterThan(runsBefore)

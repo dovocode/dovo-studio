@@ -2,6 +2,8 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { RoutineOptions } from './routine-options'
 import {
   automationRruleChoices,
+  AUTOMATION_STARTER_EXAMPLES,
+  starterAutomation,
   defaultGithubTrigger,
   defaultMcpEventTrigger,
   githubEventChoices,
@@ -69,6 +71,9 @@ export function AutomationEditor({ flow, onClose }: { flow?: Automation; onClose
       ],
     )
   })
+  const initialDraft = useRef(draft)
+  const [starterProject, setStarterProject] = useApplicationState('')
+  const projects = workspace.repositories.filter((repo) => !repo.kind && !repo.archived)
   const ordered = linearNodes(draft)
   const trigger = ordered?.[0]
   const [expanded, setExpanded] = useApplicationState(() => ordered?.[1]?.id ?? '')
@@ -138,6 +143,60 @@ export function AutomationEditor({ flow, onClose }: { flow?: Automation; onClose
         </Text>
       ) : (
         <>
+          {!baseline &&
+            draft === initialDraft.current &&
+            snapshot?.automationConcurrencySupported &&
+            snapshot.automationReviewPromptSupported &&
+            projects.length > 0 && (
+              <>
+                <Choice
+                  label={uiText('Choose a Git project')}
+                  disabled={busy}
+                  value={starterProject}
+                  onChange={setStarterProject}
+                  items={[
+                    { id: '', name: uiText('Blank automation') },
+                    ...projects.map((repo) => ({ id: repo.id, name: repo.name })),
+                  ]}
+                />
+                {projects.some((repo) => repo.id === starterProject) && (
+                  <>
+                    <Choice
+                      label={uiText('Start from')}
+                      disabled={busy}
+                      value=""
+                      items={[
+                        { id: '', name: uiText('Blank automation') },
+                        ...AUTOMATION_STARTER_EXAMPLES.map((item) => ({
+                          id: item.id,
+                          name: item.name,
+                        })),
+                      ]}
+                      onChange={(id) => {
+                        const starter = AUTOMATION_STARTER_EXAMPLES.find((item) => item.id === id)
+                        if (!starter) return
+                        const next = starterAutomation(workspace, {
+                          starter,
+                          repositoryId: starterProject,
+                          name: starter.name,
+                          id: randomUUID(),
+                        })
+                        setExpanded(next.nodes[1]!.id)
+                        setCustomSchedule(
+                          !availableScheduleChoices.some((item) => item.id === starter.schedule),
+                        )
+                        setDraft(next)
+                      }}
+                    />
+                    <Text style={styles.muted}>
+                      {uiText(
+                        'Starts paused. Review the schedule, project defaults and limits before enabling. Each run uses a worktree, 30 minutes and 50,000 reported tokens.',
+                      )}
+                    </Text>
+                  </>
+                )}
+              </>
+            )}
           <Field
             label={uiText('Automation name')}
             value={draft.name}

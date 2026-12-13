@@ -202,7 +202,7 @@ const trigger={id:'trigger',type:'automation',position:{x:0,y:0},data};
 const task={...trigger,id:'task',data:{...data,kind:'task',harness:defaultTaskHarness('codex')}};
 const flow={id:'reminder',name:'Deployment reminder',enabled:false,nodes:[trigger,task],edges:[{id:'edge',source:'trigger',target:'task'}]};
 const workspace={agents:[],tasks:[],repositories:[{id:'repo',name:'App',path:'/app',branch:'main'}]};
-function App(){const[node,setNode]=useState(trigger);const[supported,setSupported]=useState(false);window.supportResults=setSupported;window.selectTask=()=>setNode(task);window.runtime={connected:true,snapshot:{workspace,automationStepResultsSupported:supported||undefined,automationStepPoolsSupported:supported||undefined,mcpEventTriggersSupported:supported||undefined},callEffect:(path,body)=>Effect.sync(()=>{window.saved={path,body};return {revision:1}})};return <><div data-testid="desktop-editor"><NodeInspector node={node} flow={{...flow,nodes:flow.nodes.map(item=>item.id===node.id?node:item)}} workspace={workspace} onChange={data=>{window.desktopData=data;setNode({...node,data})}} onDelete={()=>{}}/></div><div data-testid="mobile-editor"><AutomationEditor flow={flow} onClose={()=>{window.editorClosed=true}}/></div></>}
+function App(){const[creating,create]=useState(false);window.newAutomation=()=>create(true);const[node,setNode]=useState(trigger);const[supported,setSupported]=useState(false);window.supportResults=setSupported;window.selectTask=()=>setNode(task);window.runtime={connected:true,snapshot:{workspace,automationConcurrencySupported:supported||undefined,automationReviewPromptSupported:supported||undefined,automationStepResultsSupported:supported||undefined,automationStepPoolsSupported:supported||undefined,mcpEventTriggersSupported:supported||undefined},callEffect:(path,body)=>Effect.sync(()=>{window.saved={path,body};return {revision:1}})};return <><div data-testid="desktop-editor"><NodeInspector node={node} flow={{...flow,nodes:flow.nodes.map(item=>item.id===node.id?node:item)}} workspace={workspace} onChange={data=>{window.desktopData=data;setNode({...node,data})}} onDelete={()=>{}}/></div><div data-testid="mobile-editor"><AutomationEditor key={String(creating)} flow={creating?undefined:flow} onClose={()=>{window.editorClosed=true}}/></div></>}
 createRoot(document.getElementById('app')).render(<App/>);`,
     },
     bundle: true,
@@ -267,7 +267,7 @@ export const HarnessFields=()=>null;export const LinkedCheckoutEditor=()=>null;`
       contents:
         "import {Effect} from 'effect';export const useAction=()=>({busy:false,error:'',act:fn=>Effect.runPromise(fn())});",
     },
-    { path: 'expo-crypto', contents: 'export const randomUUID=()=>crypto.randomUUID();' },
+    { path: 'expo-crypto', contents: 'let id=0;export const randomUUID=()=>String(++id);' },
     ...[
       'react-native',
       '../ui/content/text',
@@ -390,6 +390,23 @@ try {
       name: 'builders',
       limit: 1,
     })
+    await page.evaluate(() => {
+      window.newAutomation()
+      window.supportResults(false)
+    })
+    await mobile.getByLabel('Automation name', { exact: true }).waitFor()
+    assert.equal(await mobile.getByLabel('Start from').count(), 0)
+    await page.evaluate(() => window.supportResults(true))
+    await mobile.getByLabel('Choose a Git project').selectOption('repo')
+    await mobile.getByLabel('Start from').selectOption('overnight-investigation')
+    await mobile.getByRole('button', { name: 'Save automation', exact: true }).click()
+    await page.waitForFunction(() => window.saved?.body?.create)
+    const created = await page.evaluate(() => window.saved.body.create)
+    assert.equal(created.enabled, false)
+    assert.equal(created.policy.minutes, 30)
+    assert.equal(created.nodes[0].data.schedule, '0 2 * * *')
+    assert.equal(created.nodes[1].data.execution, 'worktree')
+    assert.equal(created.nodes[2].data.kind, 'review')
     assert.deepEqual(errors, [])
   }
   await Promise.race([checkEditors(), pageError])

@@ -94,6 +94,16 @@ exposing it publicly. The relay accepts only authenticated `POST /v1/notificatio
 bounds requests, limits concurrent deliveries, and coalesces matching retries. It never logs tokens,
 message previews, or provider response bodies. Apple and Google credentials stay on the relay.
 
+### Keep delivery receipts across relay restarts
+
+Set `DOVO_RELAY_RECEIPT_PATH` to a writable SQLite file on a persistent local volume to retain
+delivery decisions across restarts. The relay stores a digest of each notification, its expiry and
+delivery flags for one hour. Concurrent retries in the same process share a request. A retry of a
+confirmed delivery returns the saved result. If the relay stops or a provider throws before
+confirming delivery, an identical retry receives HTTP 409 until expiry. This can delay a
+notification that was never delivered. The relay cannot determine the provider's outcome from a lost
+reply. Leave the variable unset for in-memory behavior.
+
 ## Connect a Dovo runtime
 
 Configure each desktop/server host with:

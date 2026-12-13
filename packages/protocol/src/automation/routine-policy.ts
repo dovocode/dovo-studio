@@ -6,6 +6,8 @@ const positive = Schema.Number.pipe(
 )
 export const routinePolicySchema = refine(
   mutableStruct({
+    isolateNodeRegression: Schema.optional(Schema.Boolean),
+    prepareFailureDraft: Schema.optional(Schema.Boolean),
     startupRetry: Schema.optional(Schema.Boolean),
     concurrencyLimit: Schema.optional(positive.pipe(Schema.check(Schema.isInt()))),
     concurrencyPool: Schema.optional(
@@ -83,6 +85,8 @@ export function routineOptionFields(flow: {
   monitor?: typeof routineMonitorSchema.Type
 }) {
   return {
+    isolateNodeRegression: flow.policy?.isolateNodeRegression ? 'yes' : 'no',
+    prepareFailureDraft: flow.policy?.prepareFailureDraft ? 'yes' : 'no',
     startupRetry: flow.policy?.startupRetry ? 'yes' : 'no',
     sessionReuse: flow.policy?.sessionReuse ?? 'fresh',
     concurrencyLimit: flow.policy?.concurrencyLimit?.toString() ?? '',
@@ -113,6 +117,10 @@ export function parseRoutineOptions(fields: ReturnType<typeof routineOptionField
   if (fields.precheckInvert && !['yes', 'no'].includes(fields.precheckInvert))
     throw new Error('Choose yes or no for inverting the precheck exit code.')
   const policy = Schema.decodeUnknownSync(routinePolicySchema)({
+    ...(fields.isolateNodeRegression === 'yes' && fields.prepareFailureDraft === 'yes'
+      ? { isolateNodeRegression: true }
+      : {}),
+    ...(fields.prepareFailureDraft === 'yes' ? { prepareFailureDraft: true } : {}),
     startupRetry: fields.startupRetry === 'yes',
     ...(fields.sessionReuse === 'reuse-until-compact'
       ? { sessionReuse: 'reuse-until-compact' as const }
@@ -156,6 +164,8 @@ export function parseRoutineOptions(fields: ReturnType<typeof routineOptionField
   return { policy, monitor }
 }
 export const routineOptionLabels = {
+  isolateNodeRegression: 'Test source file reverts in offline Docker after a failure (Node)',
+  prepareFailureDraft: 'Prepare a worktree draft after a failed step',
   startupRetry: 'Retry provider startup',
   sessionReuse: 'Worker session reuse',
   concurrencyLimit: 'Concurrent runs',

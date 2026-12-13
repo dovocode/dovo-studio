@@ -1,3 +1,9 @@
+import {
+  starterAutomation,
+  AUTOMATION_STARTER_EXAMPLES,
+  automationSchema,
+  decode,
+} from '@dovo/protocol'
 import { describe, expect, it } from 'vite-plus/test'
 import { createWorkspace } from '@dovo/studio-core/testing'
 import { canConnect, validateGraph } from './graph'
@@ -54,3 +60,27 @@ it('rejects invalid connections before editing the graph', () => {
   expect(canConnect(flow, 'missing', 'task')).toBe(false)
   expect(canConnect({ ...flow, edges: [] }, 'trigger', 'task')).toBe(true)
 })
+
+it.each(AUTOMATION_STARTER_EXAMPLES)(
+  'creates a paused budgeted worktree and final review for $name',
+  (starter) => {
+    const workspace = createWorkspace()
+    const repositoryId = workspace.repositories.find((r) => !r.kind && !r.archived)!.id
+    const input = { starter, repositoryId, name: 'My routine', id: 'test' }
+    const flow = decode(automationSchema, starterAutomation(workspace, input))
+    expect(validateGraph(flow, workspace)).toEqual([])
+    expect(flow.enabled).toBe(false)
+    expect(flow.policy).toMatchObject({ minutes: 30, tokens: 50000, concurrencyLimit: 1 })
+    expect(flow.nodes.map((n) => n.data.kind)).toEqual(['trigger', 'task', 'review'])
+    expect(flow.nodes[0]!.data).toMatchObject({ schedule: starter.schedule, trigger: 'schedule' })
+    expect(flow.nodes[1]!.data).toMatchObject({
+      repositoryId,
+      execution: 'worktree',
+      objective: expect.stringContaining(starter.prompt),
+    })
+    expect(flow.nodes[2]!.data.reviewPrompt).toBeDefined()
+    expect(() => starterAutomation(workspace, { ...input, repositoryId: 'removed' })).toThrow(
+      'Git project',
+    )
+  },
+)

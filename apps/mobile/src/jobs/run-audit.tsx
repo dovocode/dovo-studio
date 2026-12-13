@@ -2,7 +2,12 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { useState, useRef, useEffect } from 'react'
 import { View } from 'react-native'
 import { Schema } from 'effect'
-import { runAuditSchema } from '@dovo/protocol'
+import {
+  runAuditSchema,
+  automationReplaySchema,
+  automationReplayLines,
+  type AutomationReplay,
+} from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
 import { useRuntime } from '../runtime/connection/provider'
 import { SettingsAction as Action } from '../screens/settings-controls'
@@ -11,18 +16,20 @@ import { Text } from '../ui/content/text'
 import { copyText } from '../ui/content/clipboard'
 import { useTheme } from '../ui/theme'
 
-export function RunAudit({ runId }: { runId: string }) {
+export function RunAudit({ runId, replayEnabled }: { runId: string; replayEnabled?: boolean }) {
   const uiText = useInterfaceText()
 
   const { callEffect, profile, connected } = useRuntime()
   const { styles } = useTheme()
   const { act, error, busy } = useAction()
   const [audit, setAudit] = useState<Schema.Schema.Type<typeof runAuditSchema>>()
+  const [replay, setReplay] = useState<AutomationReplay>()
   const [offset, setOffset] = useState(0)
   const generation = useRef(0)
   useEffect(() => {
     generation.current++
     setAudit(undefined)
+    setReplay(undefined)
   }, [runId, profile?.id])
   useEffect(
     () => () => {
@@ -41,6 +48,19 @@ export function RunAudit({ runId }: { runId: string }) {
         setOffset(next)
       }
     })
+  const simulate = (save: boolean) =>
+    act(async () => {
+      const version = ++generation.current
+      if (!save) setReplay(undefined)
+      const report = await runClientEffect(
+        callEffect(
+          '/api/jobs/replay',
+          { id: runId, ...(save ? { saveScenario: true } : {}) },
+          automationReplaySchema,
+        ),
+      )
+      if (version === generation.current) setReplay(report)
+    })
   return (
     <View style={{ gap: 8 }}>
       <Text style={styles.muted}>
@@ -56,6 +76,27 @@ export function RunAudit({ runId }: { runId: string }) {
         disabled={!connected || busy}
         onPress={() => load(0)}
       />
+      {replayEnabled && (
+        <Action
+          label={uiText('Replay recorded inputs')}
+          secondary
+          disabled={!connected || busy}
+          onPress={() => simulate(false)}
+        />
+      )}
+      {replayEnabled && replay?.scenarioAvailable && !replay.scenarioSaved && (
+        <Action
+          secondary
+          disabled={!connected || busy}
+          label={uiText('Save redacted inputs as a Dry run scenario')}
+          onPress={() => simulate(true)}
+        />
+      )}
+      {replayEnabled && replay && (
+        <Text selectable style={styles.muted}>
+          {automationReplayLines(replay).join('\n')}
+        </Text>
+      )}
       {error ? <Text style={styles.muted}>{error}</Text> : null}
       {audit && (
         <>

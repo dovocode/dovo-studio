@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import {
   attentionPriority,
+  needsInboxDecision,
   planAttentionBulkAction,
   projectAttentionInbox,
   projectBotHomeAttention,
@@ -46,6 +47,32 @@ function sampleTask(overrides: Partial<TaskMetadata> = {}): TaskMetadata {
 }
 
 describe('AttentionInbox formal verification replay & projection', () => {
+  it('shows failed work alongside passing pull checks and settles the thread only once', () => {
+    const task = sampleTask({
+      status: 'failed',
+      pullStatus: { state: 'open', checks: 'passed', number: 42 } as TaskMetadata['pullStatus'],
+    })
+    const source = {
+      runtimeId: 'computer',
+      runtimeName: 'Computer',
+      offline: false,
+      tasks: [task],
+      automations: [],
+      runs: [],
+    }
+    const rows = projectAttentionInbox({ sources: [source] })
+    expect(rows.map((row) => row.kind)).toEqual(['thread-failure', 'pr-ready'])
+    expect(rows.filter((row) => needsInboxDecision(row.kind)).map((row) => row.kind)).toEqual([
+      'thread-failure',
+    ])
+    const keys = rows.map((row) => row.key)
+    expect(planAttentionBulkAction(rows, keys, 'settle').appliedKeys).toEqual(keys.slice(0, 1))
+    expect(planAttentionBulkAction(rows, keys, 'mark-read').appliedKeys).toEqual(keys)
+    expect(
+      projectAttentionInbox({ sources: [{ ...source, tasks: [{ ...task, archived: true }] }] }),
+    ).toEqual([])
+  })
+
   it('matches every Lean golden case in verification/attention-inbox-cases.jsonl', () => {
     const file = resolve(
       import.meta.dirname,
@@ -57,41 +84,41 @@ describe('AttentionInbox formal verification replay & projection', () => {
       .map((line) => JSON.parse(line) as LeanCase)
     expect(cases.length).toBeGreaterThanOrEqual(60)
 
-    for (const c of cases) {
-      if (c.case === 'priority') {
-        expect(attentionPriority(c.kind)).toBe(c.expectedPriority)
-        expect(c.kind !== 'finished-turn').toBe(c.expectedBotHome)
-      } else if (c.case === 'finished') {
-        expect(
-          shouldIncludeTaskFinishedTurn({
-            status: c.status,
-            activeRunId: c.hasActiveRun ? 'run-1' : undefined,
-            parentTaskId: c.isChildOrWorker ? 'parent-1' : undefined,
-            unread: true,
-          }),
-        ).toBe(c.expectedInclude)
-      } else {
-        const entry: AttentionEntry = {
-          key: 'rt:finished-turn:t1:rev1',
-          runtimeId: 'rt',
-          runtimeName: 'Mac',
-          kind: 'finished-turn',
-          entityId: 't1',
-          revision: 'rev1',
-          title: 'Item',
-          subtitle: 'Sub',
-          isBot: c.isBot,
-          offline: c.offline,
-          priority: 5,
-          updatedAt: '2026-12-07T10:00:00.000Z',
-          read: false,
-          dismissed: false,
-          canSettle: c.canAct,
-          canSnooze: c.canAct,
-        }
-        const plan = planAttentionBulkAction([entry], [entry.key], c.action)
-        expect(plan.appliedKeys.includes(entry.key)).toBe(c.expectedAllowed)
+    for (const c of cases.filter((c) => c.case === 'priority')) {
+      expect(attentionPriority(c.kind)).toBe(c.expectedPriority)
+      expect(needsInboxDecision(c.kind)).toBe(c.expectedBotHome)
+    }
+    for (const c of cases.filter((c) => c.case === 'finished')) {
+      expect(
+        shouldIncludeTaskFinishedTurn({
+          status: c.status,
+          activeRunId: c.hasActiveRun ? 'run-1' : undefined,
+          parentTaskId: c.isChildOrWorker ? 'parent-1' : undefined,
+          unread: true,
+        }),
+      ).toBe(c.expectedInclude)
+    }
+    for (const c of cases.filter((c) => c.case === 'bulk')) {
+      const entry: AttentionEntry = {
+        key: 'rt:finished-turn:t1:rev1',
+        runtimeId: 'rt',
+        runtimeName: 'Mac',
+        kind: 'finished-turn',
+        entityId: 't1',
+        revision: 'rev1',
+        title: 'Item',
+        subtitle: 'Sub',
+        isBot: c.isBot,
+        offline: c.offline,
+        priority: 5,
+        updatedAt: '2026-12-07T10:00:00.000Z',
+        read: false,
+        dismissed: false,
+        canSettle: c.canAct,
+        canSnooze: c.canAct,
       }
+      const plan = planAttentionBulkAction([entry], [entry.key], c.action)
+      expect(plan.appliedKeys.includes(entry.key)).toBe(c.expectedAllowed)
     }
   })
 

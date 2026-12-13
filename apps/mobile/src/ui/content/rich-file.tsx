@@ -1,5 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +15,7 @@ import {
   localMarkdownLine,
   localMarkdownPath,
   markdownFileName,
+  markdownMediaKind,
   artifactTemplatePrompt,
   type ArtifactTemplate,
   createRuntimeClient,
@@ -29,6 +30,7 @@ import { CodeBlock } from './code-block'
 import { Text } from './text'
 import { MobileFileTypeIcon } from './file-tree'
 import { Sheet } from '../layout/sheet'
+import { ConversationVisibilityContext } from './conversation-visibility'
 import { openAppLink } from './open-link'
 import * as Clipboard from 'expo-clipboard'
 
@@ -94,14 +96,12 @@ export function RichFile({
   taskId,
   path,
   label,
-  video = false,
   previewOnly = false,
   onClose,
 }: {
   taskId?: string
   path: string
   label: string
-  video?: boolean
   previewOnly?: boolean
   onClose?: () => void
 }) {
@@ -109,6 +109,8 @@ export function RichFile({
 
   const { read, connected, connection } = useRuntime()
   const { colors, highContrast, styles, typography } = useTheme()
+  const visible = useContext(ConversationVisibilityContext)
+  const video = markdownMediaKind(path) === 'video'
   const [opened, setOpened] = useState(previewOnly)
   const [revision, setRevision] = useState(0)
   const [copied, setCopied] = useState(false)
@@ -134,7 +136,16 @@ export function RichFile({
   ])
   const key = JSON.stringify([identity, revision])
   const currentKey = useRef(key)
-  currentKey.current = key
+  currentKey.current = opened ? key : ''
+  const closePreview = useCallback(() => {
+    currentKey.current = ''
+    setOpened(false)
+    if (video) setRevision((value) => value + 1)
+    onClose?.()
+  }, [video, onClose])
+  useLayoutEffect(() => {
+    if (video && opened && !visible) closePreview()
+  }, [video, opened, visible, closePreview])
   const saved = useRef<{ identity: string; state: PdfViewState | null }>({ identity, state: null })
   if (saved.current.identity !== identity) saved.current = { identity, state: null }
   const web = useRef<WebView>(null)
@@ -168,7 +179,7 @@ export function RichFile({
     }
   }
   useEffect(() => {
-    if (!local || (!video && !opened) || !taskId || !connected || !connection) return
+    if (!local || !opened || !taskId || !connected || !connection) return
     let active = true
     const controller = new AbortController()
     void read('/api/tasks/files/share', { taskId, path }, taskFileShareSchema)
@@ -176,7 +187,7 @@ export function RichFile({
         if (!active) return
         const resolvedUrl = createRuntimeClient(connection).url(share.url)
         let text: string | undefined
-        if (!video && opened && !NON_TEXT_FILE.test(localPath ?? path)) {
+        if (!video && !NON_TEXT_FILE.test(localPath ?? path)) {
           try {
             const response = await fetch(`${resolvedUrl}?content=1`, { signal: controller.signal })
             const contentType = response.headers.get('content-type') ?? ''
@@ -241,7 +252,7 @@ export function RichFile({
       ? 'Connect to the file’s computer to preview it.'
       : current?.error
   const launch = (download: boolean) => {
-    if (url)
+    if (url && mounted.current && currentKey.current === key)
       void openAppLink(url + (local && download ? '?download=1' : ''), true).catch(
         (cause: unknown) => Alert.alert(uiText('Could not open file'), String(cause)),
       )
@@ -320,7 +331,8 @@ export function RichFile({
   const webPreview = previewUrl ? (
     <View
       style={{
-        ...(video && !opened ? { height: 260 } : { flex: 1, minHeight: 0 }),
+        flex: 1,
+        minHeight: 0,
         borderRadius: 14,
         borderWidth: hairline,
         borderColor,
@@ -517,7 +529,6 @@ export function RichFile({
           </View>
         </Pressable>
       )}
-      {video && !opened && (status || preview)}
       {opened && (
         <Sheet
           title={label}
@@ -535,10 +546,7 @@ export function RichFile({
               : undefined
           }
           footer={footer}
-          onClose={() => {
-            setOpened(false)
-            onClose?.()
-          }}
+          onClose={closePreview}
         >
           <View
             style={{

@@ -1,5 +1,11 @@
 import {
   botWakeupToolInputSchema,
+  botRoomMemberSchema,
+  botRoomMessageSchema,
+  externalSecretReferenceSchema,
+  allowedExternalSenderSchema,
+  externalExecutionModeSchema,
+  localConnectorKindSchema,
   resolveScopedSettings,
   resolveTaskAgent,
   studioExtensionCommandSchema,
@@ -141,6 +147,7 @@ import { recoverableMutation } from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
 import { mcpAppRpcSchema, MAX_PROBLEM_REPORT_BYTES, ARTIFACT_MAX_BYTES } from '@dovo/protocol'
 import { mutableArray } from '@dovo/protocol'
+import { fleetOverview } from './support/fleet-overview.js'
 import { runtimeSnapshot } from './support/runtime-snapshot.js'
 import { deferConversationPageCheckpoints } from './support/checkpoint-previews.js'
 import { SCRATCH_PROJECT_ID } from '@dovo/protocol'
@@ -184,6 +191,7 @@ import { Schema, Effect, Exit } from 'effect'
 import {
   peerRelayProviderSchema,
   customTurnSchema,
+  providerSchema,
   runtimeConnectionModeSchema,
 } from '@dovo/protocol'
 import { workspaceSchema } from '@dovo/protocol'
@@ -196,6 +204,27 @@ import { hashSecret, equalSecret } from '../auth/devices.js'
 import { clearLastCrash } from '../storage/last-crash.js'
 import { StateProtocolError, STATE_MAX_EXCHANGE_BYTES } from '@dovo/durable-connections'
 const idSchema = maxValue(minValue(Schema.String, 1), 200)
+const roomMembers = mutableArray(
+  mutableStruct({
+    runtimeId: botRoomMemberSchema.fields.runtimeId,
+    botId: botRoomMemberSchema.fields.botId,
+    displayName: botRoomMemberSchema.fields.displayName,
+  }),
+)
+function parseSignedWebhookField(
+  primary: unknown,
+  fallback: unknown,
+  defaultValue: string,
+  field: 'senderId' | 'senderName',
+): string {
+  const value = primary ?? fallback
+  if (value === undefined || value === null) return defaultValue
+  if (field === 'senderId' && typeof value === 'number' && Number.isSafeInteger(value))
+    return String(value)
+  if (typeof value !== 'string')
+    throw new HttpError(400, `Signed webhook ${field} must be a string.`)
+  return value
+}
 // Unauthenticated routes read at most what they need before any credential is checked.
 const PAIRING_BODY_LIMIT = 4 * 1024
 // A webhook payload is copied into the run record and the task's first message.
@@ -355,20 +384,39 @@ export function route(
           rawBody,
         })
         if (!verified.ok) throw new HttpError(verified.status, verified.error)
-        let parsed: Record<string, unknown> = {}
-        try {
-          parsed = rawBody.trim() ? (JSON.parse(rawBody) as Record<string, unknown>) : {}
-        } catch {
-          parsed = { text: rawBody }
+        let parsed: Record<string, unknown> | undefined
+        let plainText = false
+        if (rawBody.trim()) {
+          try {
+            const decoded: unknown = JSON.parse(rawBody)
+            if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) {
+              parsed = decoded as Record<string, unknown>
+            }
+          } catch {
+            plainText = true
+          }
         }
-        const senderId = String(parsed.senderId ?? parsed.sender ?? `webhook:${hookId}`)
-        const senderName = String(parsed.senderName ?? parsed.author ?? 'Signed Webhook')
+        const senderId = parseSignedWebhookField(
+          parsed?.senderId,
+          parsed?.sender,
+          `webhook:${hookId}`,
+          'senderId',
+        )
+        if (!senderId.trim()) throw new HttpError(400, 'Signed webhook senderId cannot be blank.')
+        const senderName = parseSignedWebhookField(
+          parsed?.senderName,
+          parsed?.author,
+          'Signed Webhook',
+          'senderName',
+        )
         const text =
-          typeof parsed.text === 'string'
+          typeof parsed?.text === 'string'
             ? parsed.text
-            : typeof parsed.message === 'string'
+            : typeof parsed?.message === 'string'
               ? parsed.message
-              : rawBody.slice(0, 8000)
+              : plainText
+                ? rawBody
+                : rawBody.slice(0, 8000)
         const handled = processInboundExternalEvent(s, {
           botId,
           connector: 'signed-webhook',
@@ -1387,10 +1435,20 @@ export function route(
           return yield* serviceResult({ accounts: s.providerAccounts.list() })
         }
         if (path === '/api/provider-accounts/create') {
+          const { provider, label, isSystemDefault } = decode(
+            mutableStruct({
+              provider: providerSchema,
+              label: Schema.optional(
+                Schema.NullOr(minValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 1)),
+              ),
+              isSystemDefault: Schema.optional(Schema.NullOr(Schema.Boolean)),
+            }),
+            input,
+          )
           const account = s.providerAccounts.createIsolatedAccount(
-            input.provider as Parameters<typeof s.providerAccounts.createIsolatedAccount>[0],
-            String(input.label ?? 'Account'),
-            Boolean(input.isSystemDefault),
+            provider,
+            label ?? 'Account',
+            isSystemDefault ?? false,
           )
           s.store.bumpRevision()
           return yield* serviceResult({ account })
@@ -1895,45 +1953,69 @@ export function route(
       if (method === 'POST' && path.startsWith('/api/bot-rooms/')) {
         if (agentDeviceAccess)
           throw new HttpError(403, 'Bot Rooms are managed by the paired owner.')
-        const input = (yield* serviceResult(body(request, 256 * 1024))) as Record<string, unknown>
+        const input = yield* serviceResult(body(request, 256 * 1024))
         if (path === '/api/bot-rooms/list')
           return yield* serviceResult({ rooms: s.botRooms.list() })
         if (path === '/api/bot-rooms/create') {
+          const { title, members } = decode(
+            mutableStruct({
+              title: Schema.optional(Schema.NullOr(Schema.String)),
+              members: Schema.optional(Schema.NullOr(roomMembers)),
+            }),
+            input,
+          )
           const room = s.botRooms.create({
-            title: String(input.title ?? 'Bot Room'),
+            title: title ?? 'Bot Room',
             owningRuntimeId: s.runtimeId,
-            members:
-              (input.members as { runtimeId: string; botId: string; displayName: string }[]) ?? [],
+            members: members ?? [],
           })
           s.store.bumpRevision()
           return yield* serviceResult({ room })
         }
         if (path === '/api/bot-rooms/update-members') {
+          const update = decode(
+            mutableStruct({
+              roomId: idSchema,
+              expectedRevision: Schema.optional(Schema.NullOr(idSchema)),
+              members: roomMembers,
+            }),
+            input,
+          )
           const room = s.botRooms.updateMembers(
-            String(input.roomId),
-            typeof input.expectedRevision === 'string' ? input.expectedRevision : undefined,
-            (input.members as { runtimeId: string; botId: string; displayName: string }[]) ?? [],
+            update.roomId,
+            update.expectedRevision ?? undefined,
+            update.members,
           )
           s.store.bumpRevision()
           return yield* serviceResult({ room })
         }
         if (path === '/api/bot-rooms/messages') {
-          const roomId = String(input.roomId)
+          const { roomId } = decode(mutableStruct({ roomId: idSchema }), input)
           return yield* serviceResult({
             messages: s.botRooms.messages(roomId),
             dispatches: s.botRooms.dispatches(roomId),
           })
         }
         if (path === '/api/bot-rooms/post') {
+          const post = decode(
+            mutableStruct({
+              roomId: idSchema,
+              text: botRoomMessageSchema.fields.text,
+              mutationId: Schema.optional(Schema.NullOr(maxValue(Schema.String, 200))),
+              authorLabel: Schema.optional(Schema.NullOr(botRoomMessageSchema.fields.authorLabel)),
+              mentionedBotIds: Schema.optional(Schema.NullOr(mutableArray(idSchema))),
+            }),
+            input,
+          )
+          const headerMutationId = request.headers['x-dovo-mutation-id']
           const mutationId =
-            (request.headers['x-dovo-mutation-id'] as string | undefined) ??
-            (typeof input.mutationId === 'string' ? input.mutationId : undefined)
-          const roomId = String(input.roomId)
-          const text = String(input.text ?? '')
+            (typeof headerMutationId === 'string' ? headerMutationId : undefined) ??
+            post.mutationId ??
+            undefined
+          const roomId = post.roomId
+          const text = post.text
           const existingRoom = s.botRooms.get(roomId)
-          const explicitMentions = Array.isArray(input.mentionedBotIds)
-            ? input.mentionedBotIds.map(String)
-            : []
+          const explicitMentions = post.mentionedBotIds ?? []
           const inferredMentions =
             explicitMentions.length > 0 || !existingRoom
               ? explicitMentions
@@ -1944,7 +2026,7 @@ export function route(
             roomId,
             isOwnerPost: true,
             mutationId,
-            authorLabel: typeof input.authorLabel === 'string' ? input.authorLabel : 'You',
+            authorLabel: post.authorLabel ?? 'You',
             text,
             mentionedBotIds: inferredMentions,
             memberAvailability: (member) => {
@@ -1958,7 +2040,7 @@ export function route(
               return 'active'
             },
           })
-          const room = s.botRooms.get(String(input.roomId))
+          const room = s.botRooms.get(roomId)
           if (room && !res.duplicateMutation && res.dispatches.length > 0) {
             yield* serviceResult(dispatchBotRoomPost(s, room, res.message, res.dispatches))
           }
@@ -1966,9 +2048,16 @@ export function route(
           return yield* serviceResult(res)
         }
         if (path === '/api/bot-rooms/stop-member') {
+          const { roomId, dispatchId } = decode(
+            mutableStruct({
+              roomId: idSchema,
+              dispatchId: maxValue(minValue(Schema.String, 1), 240),
+            }),
+            input,
+          )
           const dispatch = s.botRooms.updateDispatchStatus(
-            String(input.roomId),
-            String(input.dispatchId),
+            roomId,
+            dispatchId,
             'stopped',
             'Stopped by owner',
           )
@@ -1976,7 +2065,8 @@ export function route(
           return yield* serviceResult({ dispatch })
         }
         if (path === '/api/bot-rooms/archive' || path === '/api/bot-rooms/restore') {
-          const room = s.botRooms.archive(String(input.roomId), path.endsWith('/archive'))
+          const { roomId } = decode(mutableStruct({ roomId: idSchema }), input)
+          const room = s.botRooms.archive(roomId, path.endsWith('/archive'))
           s.store.bumpRevision()
           return yield* serviceResult({ room })
         }
@@ -1998,23 +2088,64 @@ export function route(
           return yield* serviceResult({ policy })
         }
         if (path === '/api/bot-trust/access-requests/decide') {
-          const updated = s.externalTrust.decideAccessRequest(
-            String(input.requestId),
-            input.decision as 'allow-once' | 'allow-sender' | 'deny',
-            (input.executionMode as
-              | 'review-first'
-              | 'auto-readonly'
-              | 'auto-bot-ceiling'
-              | undefined) ?? 'review-first',
+          const decision = decode(
+            mutableStruct({
+              requestId: idSchema,
+              decision: Schema.Literals(['allow-once', 'allow-sender', 'deny']),
+              executionMode: Schema.optional(externalExecutionModeSchema),
+            }),
+            input,
           )
-          s.store.bumpRevision()
+          const updated = s.store.transaction(() => {
+            const result = s.externalTrust.decideAccessRequest(
+              decision.requestId,
+              decision.decision,
+              decision.executionMode,
+              (approved) => {
+                const queued = s.localConnectors.queueApprovedRequest(s, approved)
+                if (approved.decision === 'allow-once' && !queued)
+                  throw new HttpError(
+                    409,
+                    'This message is no longer available for review. Check the source and refresh.',
+                  )
+              },
+            )
+            s.store.bumpRevision()
+            return result
+          })
           return yield* serviceResult({ accessRequest: updated })
         }
-        if (path === '/api/bot-trust/webhooks/create') {
-          const webhook = s.externalTrust.createWebhook(
-            String(input.botId),
-            String(input.label ?? 'Webhook'),
+        if (path === '/api/bot-trust/access-requests/revoke') {
+          const { botId, sender } = decode(
+            mutableStruct({ botId: idSchema, sender: allowedExternalSenderSchema }),
+            input,
           )
+          const policy = s.externalTrust.getPolicy(botId)
+          const allowedSenders = policy.allowedSenders.filter((entry) => {
+            if (
+              entry.connector !== sender.connector ||
+              entry.externalUserId !== sender.externalUserId
+            )
+              return true
+            if (entry.addedAt !== sender.addedAt || entry.executionMode !== sender.executionMode)
+              throw new HttpError(409, 'Sender access changed. Refresh and retry.')
+            return false
+          })
+          if (allowedSenders.length !== policy.allowedSenders.length) {
+            s.externalTrust.setPolicy(botId, { ...policy, allowedSenders })
+            s.store.bumpRevision()
+          }
+          return yield* serviceResult({ ok: true })
+        }
+        if (path === '/api/bot-trust/webhooks/create') {
+          const { botId, label } = decode(
+            mutableStruct({
+              botId: idSchema,
+              label: Schema.optional(Schema.NullOr(Schema.String)),
+            }),
+            input,
+          )
+          const webhook = s.externalTrust.createWebhook(botId, label ?? 'Webhook')
           return yield* serviceResult({ webhook })
         }
         if (path === '/api/bot-trust/webhooks/rotate') {
@@ -2022,16 +2153,34 @@ export function route(
           return yield* serviceResult({ webhook })
         }
         if (path === '/api/bot-trust/connectors/list') {
+          const botId = typeof input.botId === 'string' ? input.botId : undefined
+          const policy = botId ? s.externalTrust.getPolicy(botId) : undefined
+          const connectors = s.localConnectors.deliveryList(botId)
           return yield* serviceResult({
-            connectors: s.localConnectors.list(
-              typeof input.botId === 'string' ? input.botId : undefined,
-            ),
+            allowedSenders: policy?.mode === 'allowlist' ? policy.allowedSenders : [],
+            connectors,
+            reviewableRequestIds: botId
+              ? s.localConnectors.reviewableRequestIds(botId, connectors)
+              : [],
           })
         }
         if (path === '/api/bot-trust/connectors/upsert') {
-          const connector = s.localConnectors.upsert(
-            input as Parameters<typeof s.localConnectors.upsert>[0],
+          const config = decode(
+            mutableStruct({
+              id: Schema.optional(idSchema),
+              botId: idSchema,
+              kind: localConnectorKindSchema,
+              label: maxValue(Schema.String, 120),
+              enabled: Schema.optional(Schema.Boolean),
+              secretRef: Schema.optional(externalSecretReferenceSchema),
+              target: Schema.optional(maxValue(Schema.String, 4096)),
+              pollIntervalSeconds: Schema.optional(Schema.Number),
+            }),
+            input,
           )
+          if (!config.id && !s.store.taskSummary(config.botId).bot)
+            throw new HttpError(400, 'Choose a Bot for this connector.')
+          const connector = s.localConnectors.upsert(config)
           s.store.bumpRevision()
           return yield* serviceResult({ connector })
         }
@@ -2044,7 +2193,7 @@ export function route(
           return yield* serviceResult(s.localConnectors.connectSlackSocketMode(s, String(input.id)))
         }
         if (path === '/api/bot-trust/connectors/poll-now') {
-          return yield* serviceResult(s.localConnectors.pollConnectorOnce(s, String(input.id)))
+          return yield* serviceResult(s.localConnectors.pollWithReport(s, String(input.id)))
         }
         throw new HttpError(404, 'Unknown external trust endpoint.')
       }
@@ -2783,6 +2932,19 @@ export function route(
                 : 'source',
         }
       }
+      if (
+        method === 'GET' &&
+        (path === '/api/fleet/overview' ||
+          url.pathname + url.search === '/api/snapshot?scope=overview')
+      ) {
+        const snapshot = yield* runtimeSnapshot(s, device, true)
+        return fleetOverview(
+          s,
+          device.id,
+          snapshot,
+          path === '/api/fleet/overview' ? (url.searchParams.get('after') ?? '') : undefined,
+        )
+      }
       if (method === 'GET' && path === '/api/snapshot') {
         return yield* runtimeSnapshot(
           s,
@@ -2945,6 +3107,7 @@ export function route(
         if (!settings.enableStudioPeerRegistration) s.retrievalPeers.revokeRemoteStudio()
         s.approvals.applyWebRules()
         s.artifacts.prune()
+        if (!settings.enableArtifacts) yield* serviceResult(s.checkpointApps.stopAll())
         if (!settings.enableRemoteDesktop) yield* serviceResult(s.remoteDesktop.stop())
         return yield* serviceResult({ ...settings, ...profileStatus })
       }

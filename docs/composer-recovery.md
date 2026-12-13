@@ -72,6 +72,31 @@ preload errors are handled. **Retry rich editor** saves the draft and caret, the
 This loads the current build and clears the browser's rejected module graph. Retry does not reload
 if saving fails. Switching editor modes does not wait on an unhandled import promise.
 
+## Sync draft text from a phone
+
+In an active thread, open **Add to draft** and choose **Sync draft text**. Confirm that you want to
+share unsent text with this computer and its paired devices. Sync is off by default. Older runtimes
+without `draftTextSyncSupported` keep the local composer.
+
+- Type on the phone and pause for half a second. The text appears in the computer's composer. Edits
+  from the computer appear on the phone when the phone has no pending edit.
+- Edit on both devices while the phone is offline. On reconnect, review the computer's text before
+  choosing **Keep phone text** or **Use computer text**. **Stop draft sync** keeps the copies
+  separate. It leaves text already saved on the computer in place.
+- If a request fails, the local draft stays on the phone. **Retry** checks the computer's version
+  before replacing text. A sent draft has a new version, even if it is now empty.
+- On a computer with `draftSyncSendSupported`, try sending the same saved version from both devices.
+  Only the first send enters the queue. If the phone is second, review the computer's latest text
+  before sending again. A conflict during background delivery leaves the saved action blocked for
+  review.
+- Sending, leaving the thread or changing the connection ends the session. Sync only changes text.
+  Attachments, model settings, Plan and queued messages keep their existing handling.
+
+Run `pnpm test:connector-recovery:browser` to try the mobile actions with a local HTTP runtime and
+SQLite. The Chromium fixture substitutes browser controls and an in-memory AsyncStorage adapter. It
+checks a delayed response, a lost reply after commit, a computer switch, conflict choices and a
+computer send just before the phone's request arrives.
+
 ## Verification
 
 From a fresh checkout, run:
@@ -273,6 +298,12 @@ Scope, the draft and the queue intact. Dovo removes the rejected attempt from pe
 you can fix the attachment and send again. An interrupted send with an unknown outcome keeps its
 message ID and follows the existing reconnect recovery.
 
-Current clients send a fingerprint of the draft they observed. If the runtime already has a
-different draft, attachment set, turn settings or Plan setting, it accepts the message and keeps the
-newer draft intact. Older runtimes and clients keep their existing send behavior.
+For synced phone text and matching saved text on desktop and web, clients send the observed version
+when the computer advertises `draftSyncSendSupported`. The runtime looks up the message ID first. A
+retry of an accepted message returns the original result. A new message against an outdated version
+gets HTTP 409 and leaves the queue unchanged.
+
+Without a version check, a draft fingerprint still protects newer text, attachments, turn settings
+and Plan settings on runtimes with `messageDraftIdentitySupported`. A fingerprint mismatch allows
+the message through and keeps the newer draft intact. Older clients and runtimes keep their existing
+send behavior.

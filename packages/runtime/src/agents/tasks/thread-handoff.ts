@@ -2,17 +2,35 @@ import { createHash } from 'node:crypto'
 import { Schema } from 'effect'
 import {
   acpHarnessName,
+  canonicalHandoffJson,
+  continueHarnessSchema,
   decode,
   resolveTaskAgent,
   portableThreadSchema,
   SCRATCH_PROJECT_ID,
+  type Attachment,
   type PortableThread,
-  type continueHarnessSchema,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
 import { liveShellTitles } from '../../terminal/checkout-terminals.js'
 import { HttpError } from '../../errors.js'
 import { validateDefaultHarness } from '../../storage/runtime-defaults.js'
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
+
+const activeHarnessHandoffs = new WeakMap<
+  Services['db'],
+  Map<string, { identity: string; stop: boolean; promise: Promise<{ ok: true }> }>
+>()
+
+function inFlightHarnessHandoffs(db: Services['db']) {
+  let map = activeHarnessHandoffs.get(db)
+  if (!map) {
+    map = new Map()
+    activeHarnessHandoffs.set(db, map)
+  }
+  return map
+}
 
 export function requireHandoffInputIdle(s: Services, id: string, queuedInput = false) {
   const task = s.store.taskSummary(id)
@@ -89,80 +107,122 @@ export async function continueHarness(
   guard?: () => void,
   queuedInput = false,
 ) {
-  validateDefaultHarness(input.harness)
-  const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
-  const key = `harness-handoff:${input.requestId}`
+  const normalized = decode(continueHarnessSchema, input)
+  validateDefaultHarness(normalized.harness)
+  // Keep the stored receipt hash identical to older runtimes for rollback compatibility,
+  // while matching retries whose key order or stop flag changed after a lost reply.
+  const storedFingerprint = sha256(JSON.stringify(normalized))
+  const identity = sha256(
+    canonicalHandoffJson({
+      id: normalized.id,
+      requestId: normalized.requestId,
+      harness: normalized.harness,
+    }),
+  )
+  const acceptedFingerprints = new Set([
+    storedFingerprint,
+    sha256(JSON.stringify({ ...normalized, stop: !normalized.stop })),
+    sha256(JSON.stringify(input)),
+    sha256(JSON.stringify({ ...input, stop: !input.stop })),
+    sha256(canonicalHandoffJson(normalized)),
+    sha256(canonicalHandoffJson({ ...normalized, stop: !normalized.stop })),
+    identity,
+  ])
+  const key = `harness-handoff:${normalized.requestId}`
   const receipt = () => {
     const row = s.db.prepare('SELECT value FROM documents WHERE id=?').get(key)
     if (!row) return false
     const saved = decode(portableReceiptSchema, row)
-    if (saved.value !== fingerprint)
+    if (!acceptedFingerprints.has(saved.value))
       throw new HttpError(409, 'This handoff ID belongs to another request.')
     return true
   }
   if (receipt()) return { ok: true as const }
-  if (s.store.taskSummary(input.id).machineHandoff)
+  const inFlight = inFlightHarnessHandoffs(s.db)
+  const existing = inFlight.get(normalized.requestId)
+  if (existing) {
+    if (existing.identity !== identity)
+      throw new HttpError(409, 'This handoff ID belongs to another request.')
+    if (existing.stop || !normalized.stop) return existing.promise
+    await existing.promise.catch(() => undefined)
+    if (receipt()) return { ok: true as const }
+    const nextExisting = inFlight.get(normalized.requestId)
+    if (nextExisting) {
+      if (nextExisting.identity !== identity)
+        throw new HttpError(409, 'This handoff ID belongs to another request.')
+      return nextExisting.promise
+    }
+  }
+  if (s.store.taskSummary(normalized.id).machineHandoff)
     throw new HttpError(
       409,
       'Finish or cancel this thread’s computer transfer before changing its harness.',
     )
-  await withThreadCheckpoint(
-    s,
-    input.id,
-    input.requestId,
-    input.stop,
-    async (checkpoint) => {
-      if (receipt()) return
-      guard?.()
-      await s.tasks.releaseProviderForHandoff(input.id)
-      requireHandoffInputIdle(s, input.id, queuedInput)
-      guard?.()
-      const harnessLabel = acpHarnessName(input.harness, s.acpInstallations.list())
-      s.store.transaction(() => {
-        s.store.updateTask(input.id, (task) => ({
-          ...task,
-          agentId: '',
-          agentName: undefined,
-          agentIcon: undefined,
-          harness: input.harness,
-          harnessCustomized: true,
-          agentOverrides: undefined,
-          modelSelection: undefined,
-          modelSelectionDifficulty: undefined,
-          providerLock: input.harness.provider,
-          harnessHandoff: {
-            id: input.requestId,
-            provider: input.harness.provider,
-            ...(harnessLabel ? { harnessLabel } : {}),
-            createdAt: new Date().toISOString(),
-            checkpoint,
-          },
-          sessionId: undefined,
-          sessionAgentId: undefined,
-          contextUsage: undefined,
-          subagents: undefined,
-          nativeGoal: undefined,
-          nativeGoalSupported: undefined,
-          consumedMessageIds: undefined,
-          runAttempt: undefined,
-          activeRunId: undefined,
-          runPhase: undefined,
-          restartRecovery: undefined,
-          quotaContinuation: undefined,
-          error: undefined,
-          status: 'review',
-        }))
-        s.db.prepare('INSERT INTO documents (id,value) VALUES (?,?)').run(key, fingerprint)
-      })
-      s.activity.add(
-        'task',
-        input.id,
-        `Continue with ${harnessLabel ?? input.harness.provider} in a fresh session. Saved history and checklist retained.`,
-      )
-    },
-    queuedInput,
-  )
-  return { ok: true as const }
+  const run = (async () => {
+    await withThreadCheckpoint(
+      s,
+      normalized.id,
+      normalized.requestId,
+      normalized.stop,
+      async (checkpoint) => {
+        if (receipt()) return
+        guard?.()
+        await s.tasks.releaseProviderForHandoff(normalized.id)
+        requireHandoffInputIdle(s, normalized.id, queuedInput)
+        guard?.()
+        const harnessLabel = acpHarnessName(normalized.harness, s.acpInstallations.list())
+        s.store.transaction(() => {
+          s.store.updateTask(normalized.id, (task) => ({
+            ...task,
+            agentId: '',
+            agentName: undefined,
+            agentIcon: undefined,
+            harness: normalized.harness,
+            harnessCustomized: true,
+            agentOverrides: undefined,
+            modelSelection: undefined,
+            modelSelectionDifficulty: undefined,
+            providerLock: normalized.harness.provider,
+            harnessHandoff: {
+              id: normalized.requestId,
+              provider: normalized.harness.provider,
+              ...(harnessLabel ? { harnessLabel } : {}),
+              createdAt: new Date().toISOString(),
+              checkpoint,
+            },
+            sessionId: undefined,
+            sessionAgentId: undefined,
+            contextUsage: undefined,
+            subagents: undefined,
+            nativeGoal: undefined,
+            nativeGoalSupported: undefined,
+            consumedMessageIds: undefined,
+            runAttempt: undefined,
+            activeRunId: undefined,
+            runPhase: undefined,
+            restartRecovery: undefined,
+            quotaContinuation: undefined,
+            error: undefined,
+            status: 'review',
+          }))
+          s.db.prepare('INSERT INTO documents (id,value) VALUES (?,?)').run(key, storedFingerprint)
+        })
+        s.activity.add(
+          'task',
+          normalized.id,
+          `Continue with ${harnessLabel ?? normalized.harness.provider} in a fresh session. Saved history and checklist retained.`,
+        )
+      },
+      queuedInput,
+    )
+    return { ok: true as const }
+  })()
+  inFlight.set(normalized.requestId, { identity, stop: normalized.stop, promise: run })
+  try {
+    return await run
+  } finally {
+    if (inFlight.get(normalized.requestId)?.promise === run) inFlight.delete(normalized.requestId)
+  }
 }
 
 const portableReceiptSchema = Schema.Struct({ value: Schema.String })
@@ -171,12 +231,57 @@ export function portableThread(s: Services, id: string): PortableThread {
   const task = s.store.task(id)
   const agent = resolveTaskAgent(task, s.store.get().agents)
   if (!agent) throw new HttpError(409, 'Choose a harness before moving this thread.')
+  const resolvedAttachments = new Map<string, Attachment | null>()
+  const resolveAttachment = (file: Attachment, required: boolean): Attachment | undefined => {
+    let cached = resolvedAttachments.get(file.id)
+    if (cached === undefined) {
+      try {
+        const saved = s.attachments.read(id, file.id)
+        cached = {
+          ...saved.attachment,
+          size: Buffer.from(saved.data, 'base64').length,
+        }
+      } catch (error) {
+        if (error instanceof HttpError && (error.status === 404 || error.status === 400)) {
+          cached = null
+        } else {
+          throw error
+        }
+      }
+      resolvedAttachments.set(file.id, cached)
+    }
+    if (!cached) {
+      if (required)
+        throw new HttpError(
+          409,
+          `Unsent draft attachment "${file.name}" is missing on this computer. Remove or reattach it before moving this thread.`,
+        )
+      return undefined
+    }
+    return cached
+  }
+  const resolveAttachmentList = (files: Attachment[] | undefined, required: boolean) => {
+    if (!files) return undefined
+    const seen = new Set<string>()
+    const result: Attachment[] = []
+    for (const file of files) {
+      if (seen.has(file.id)) continue
+      seen.add(file.id)
+      const resolved = resolveAttachment(file, required)
+      if (resolved) result.push(resolved)
+    }
+    return result
+  }
   return decode(portableThreadSchema, {
     sourceRuntimeId: s.runtimeId,
     sourceTaskId: id,
     title: task.title,
     createdAt: task.createdAt,
-    messages: task.messages.map((message) => ({ ...message, turnSettings: undefined })),
+    messages: task.messages.map((message) => ({
+      ...message,
+      turnSettings: undefined,
+      attachments: resolveAttachmentList(message.attachments, false),
+    })),
     // Checkpoint refs and provider retry/account identities belong to the source computer.
     turns: task.turns?.map(
       ({
@@ -190,7 +295,7 @@ export function portableThread(s: Services, id: string): PortableThread {
     ),
     nativeTodos: task.nativeTodos,
     draft: task.draft,
-    draftAttachments: task.draftAttachments,
+    draftAttachments: resolveAttachmentList(task.draftAttachments, true),
     draftPlan: task.draftPlan,
     provider: agent.provider,
     permission: agent.permission,

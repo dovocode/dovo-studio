@@ -72,7 +72,9 @@ sharing capabilities; artifacts never receive GitHub tokens or Auth cookies.
    `auth.dovo.studio` to `auth:8080` with HTTPS. It uses its own `dovo-studio-auth-data` volume.
    Build locally with `pnpm --filter @dovo/auth-server... -r build`, or use
    `apps/auth-server/Dockerfile` with repository-root context. Startup applies SQLite migrations.
-   Verify `/health` and `/api/auth/.well-known/openid-configuration` before enabling Connect.
+   Check `GET /health` for process availability. Use `GET /ready` before routing sign-ins. It
+   returns 200 when SQLite, the registered OAuth client and the auth context are ready. A failed
+   check returns 503. Verify `/api/auth/.well-known/openid-configuration` before enabling Connect.
 4. Configure Connect's private environment file separately:
 
    ```dotenv

@@ -14,6 +14,7 @@ import {
   type AutomationData,
   type AutomationNode,
 } from '@dovo/protocol'
+import { replayAutomation } from './replay.js'
 import { setupBotRuntime } from '../testing/bots'
 import { fixture } from '../testing/fixture'
 import { dryRunAutomation, dryRunStepEffect, dryRunStepEffects } from './dry-run.js'
@@ -453,4 +454,42 @@ it('runs only classified pure step kinds and simulates unknown ones', () => {
   expect(dryRunStepEffect('trigger')).toBe('pure')
   for (const kind of ['task', 'review', 'source', 'http-request', 'notify', 'toString', ''])
     expect(dryRunStepEffect(kind)).toBe('external')
+})
+
+it('compares the recorded GitHub actor with updated filters without returning private event data', async () => {
+  const f = await context()
+  try {
+    const definition = (actor: string) =>
+      flow(
+        [
+          node('trigger', {
+            kind: 'trigger',
+            trigger: 'github',
+            github: { ...defaultGithubTrigger, repository: 'team/project', actor },
+          }),
+          node('work', {}),
+        ],
+        [['trigger', 'work']],
+      )
+    const run = {
+      id: 'retained',
+      automationId: 'flow',
+      status: 'completed' as const,
+      createdAt: '2026-01-03T00:00:00Z',
+      completedNodes: ['trigger', 'work'],
+      taskIds: [],
+      flow: definition('alice'),
+      triggerPayload: { actor: 'alice', body: 'private text' },
+    }
+    const { report: replay } = replayAutomation(run, definition('bob'), f)
+    expect(replay.recorded.outcome).toBe('completed')
+    expect(replay.current?.outcome).toBe('filtered')
+    expect(replay.current?.steps[1].status).toBe('not-reached')
+    expect(JSON.stringify(replay)).not.toContain('private text')
+    expect(() => replayAutomation({ ...run, triggerPayload: undefined }, run.flow, f)).toThrow(
+      'no retained event',
+    )
+  } finally {
+    await f.cleanup()
+  }
 })

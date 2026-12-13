@@ -1,3 +1,4 @@
+import { requestTaskWaiting } from './task-waiting-reads'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TaskWaiting, taskWaitingRequestSchema } from '@dovo/protocol'
 
@@ -53,7 +54,7 @@ export function useTaskWaiting(
               throw new Error('Watching context changed. No changes were made.')
             if (!online.current)
               throw new Error('Reconnect to update watching items. No changes were made.')
-            return request({ taskId, ...(unlink ? { unlink } : {}) })
+            return requestTaskWaiting(key, { taskId, ...(unlink ? { unlink } : {}) }, request)
           })
           if (mounted.current && generation.current === current) {
             if (key) remember(key, result)

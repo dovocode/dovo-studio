@@ -1,5 +1,8 @@
+import { usePickWinner } from './use-pick-winner'
+import { CheckpointComparison } from './checkpoint-comparison'
+import { RaceEvidence, raceLineChanges } from './race-evidence'
 import { useMemo, useState } from 'react'
-import { responses, summarizeModelRace, type Task } from '@dovo/protocol'
+import { summarizeModelRace, type Task } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Toggle, cn } from '@dovo/studio-ui'
 import { CheckCircle2, LoaderCircle, Trophy, XCircle } from 'lucide-react'
@@ -24,7 +27,8 @@ export function ModelRaceBar({
     cleanupSupported: state.snapshot?.modelRaceWorktreeCleanupSupported === true,
   }))
   const [busy, setBusy] = useState(false)
-  const [removeWorktrees, setRemoveWorktrees] = useState(true)
+  const [cleanupRace, setCleanupRace] = useState<string>()
+  const removeWorktrees = !!task.raceId && cleanupRace === task.raceId
   const [error, setError] = useState('')
 
   const siblings = useMemo(() => {
@@ -36,22 +40,15 @@ export function ModelRaceBar({
   }, [allTasks, task.raceId])
 
   const rows = useMemo(() => summarizeModelRace(siblings), [siblings])
-  if (!task.raceId || rows.length < 2) return null
+  const choose = usePickWinner(request, rows, cleanupSupported ? removeWorktrees : undefined)
+  if (!task.raceId || rows.length < 2 || !siblings.some((t) => t.id === task.id)) return null
 
   const pickWinner = async (winnerId: string) => {
     if (busy || !connected) return
     setBusy(true)
     setError('')
     try {
-      await request(
-        '/api/tasks/race/pick',
-        {
-          winnerId,
-          loserIds: siblings.map((item) => item.id).filter((id) => id !== winnerId),
-          ...(cleanupSupported ? { removeWorktrees } : {}),
-        },
-        responses.ok,
-      )
+      if (!(await choose(winnerId))) return
       onSelectTask(winnerId)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -80,43 +77,51 @@ export function ModelRaceBar({
               onClick={() => onSelectTask(row.id)}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'inline-flex max-w-64 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors',
+                'inline-flex max-w-80 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors',
                 active
                   ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
                   : 'border-border/70 bg-background/70 text-muted-foreground hover:bg-muted hover:text-foreground',
               )}
-              title={`${row.label} (${row.provider}${row.model ? `/${row.model}` : ''}) · ${row.status} · ${row.filesChanged} files (+${row.insertions}/−${row.deletions})`}
+              title={`${row.label} (${row.provider}${row.model ? `/${row.model}` : ''}) · ${row.status} · ${row.filesChanged} files${raceLineChanges(row)}`}
             >
               {row.status === 'running' ? (
                 <LoaderCircle
                   aria-hidden="true"
                   className="size-3 shrink-0 animate-spin text-primary motion-reduce:animate-none"
                 />
-              ) : row.status === 'failed' ? (
+              ) : row.status === 'failed' || row.verification === 'failed' ? (
                 <XCircle aria-hidden="true" className="size-3 shrink-0 text-destructive" />
               ) : (
-                <CheckCircle2 aria-hidden="true" className="size-3 shrink-0 text-status-success" />
+                row.verification === 'passed' && (
+                  <CheckCircle2
+                    aria-hidden="true"
+                    className="size-3 shrink-0 text-status-success"
+                  />
+                )
               )}
-              <span className="truncate">{row.label}</span>
+              <span className="min-w-0 text-left">
+                <span className="block truncate">{row.label}</span>
+                <RaceEvidence row={row} />
+              </span>
               <span className="shrink-0 tabular-nums text-muted-foreground">
-                {row.filesChanged}f +{row.insertions}/−{row.deletions}
+                {row.filesChanged}f{raceLineChanges(row)}
               </span>
             </button>
           )
         })}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+      <div className="flex max-w-full flex-wrap items-center gap-2">
         {cleanupSupported && (
           <label
-            className="hidden items-center gap-1.5 text-[11px] text-muted-foreground md:inline-flex"
+            className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"
             title={uiText('Remove losing competitor worktree folders on disk (branches stay kept)')}
           >
             <Toggle
-              label={uiText('Remove losing worktrees')}
+              label={uiText('Delete losing worktrees and uncommitted edits')}
               checked={removeWorktrees}
-              onChange={setRemoveWorktrees}
+              onChange={(checked) => setCleanupRace(checked ? task.raceId : undefined)}
             />
-            <span>{uiText('Clean losers')}</span>
+            <span>{uiText('Delete losing worktrees and uncommitted edits')}</span>
           </label>
         )}
         <Button
@@ -127,9 +132,10 @@ export function ModelRaceBar({
           onClick={() => void pickWinner(task.id)}
         >
           <Trophy aria-hidden="true" className="size-3" />
-          {busy ? uiText('Picking…') : uiText('Pick this winner')}
+          {busy ? uiText('Picking…') : uiText('Keep this and archive others…')}
         </Button>
       </div>
+      <CheckpointComparison raceId={task.raceId} />
       {error && (
         <p role="alert" className="w-full text-[11px] text-destructive">
           {error}

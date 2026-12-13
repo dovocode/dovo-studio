@@ -675,8 +675,40 @@ export interface AutomationStarterExample {
   prompt: string
 }
 
-/** Three curated starter routines shown on an empty Automations page (T3 Code #53221). */
+/** Curated starter routines for Automations (T3 Code #53221). */
 export const AUTOMATION_STARTER_EXAMPLES: readonly AutomationStarterExample[] = [
+  {
+    id: 'overnight-investigation',
+    name: 'Overnight regression investigation',
+    summary: 'At 02:00, reproduce a failing local check and prepare one tested fix for review.',
+    schedule: '0 2 * * *',
+    prompt:
+      'Run the documented local regression checks. If one fails, reproduce the failure, fix one cause, rerun the failing check twice and run the surrounding tests. If checks pass or the problem cannot be reproduced, leave files unchanged.',
+  },
+  {
+    id: 'dependency-update',
+    name: 'Weekly dependency update',
+    summary: 'On Monday at 06:00, prepare one compatible patch update and test its consumers.',
+    schedule: '0 6 * * 1',
+    prompt:
+      'Inspect manifests and lockfiles. Prepare one compatible patch version update in this isolated worktree using the existing package manager. Use only approved package sources. Skip lifecycle scripts during installation. Test direct consumers, report before and after versions, verification and rollback. If no safe patch is available, leave files unchanged.',
+  },
+  {
+    id: 'maintenance-round',
+    name: 'Continuous code maintenance',
+    summary: 'On weekdays at 03:00, check recent changes and fix one reproducible regression.',
+    schedule: '0 3 * * 1-5',
+    prompt:
+      'Inspect the last day of local commits. Trace affected consumers and test the highest-risk path. Fix at most one reproducible regression. Keep the failing example and report before and after results. Leave files unchanged when no regression reproduces.',
+  },
+  {
+    id: 'product-discovery',
+    name: 'Product discovery review',
+    summary: 'Each Friday, look for a repeated customer obstacle and propose a local experiment.',
+    schedule: '0 13 * * 5',
+    prompt:
+      'Use only local project documentation, issue fixtures and tests. Find an obstacle supported by at least two independent examples. Cite the sources and affected workflow. Propose a small reversible experiment with a success measure and a counterexample. Report insufficient evidence when appropriate. Do not edit files or contact customers.',
+  },
   {
     id: 'morning-pr-triage',
     name: 'Morning PR & CI triage',

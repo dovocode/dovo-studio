@@ -1,25 +1,25 @@
 import { decode, mutableStruct, liveTaskPropsSchema } from '@dovo/protocol'
 import { Effect, Schema } from 'effect'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { activityPayload, LiveActivities } from './live-activities'
+import { activityPayload, LiveActivities, type LiveActivityOptions } from './live-activities'
 import { Apns } from './apns'
 import { openDatabase } from '../storage/database'
 import { WorkspaceStore } from '../storage/workspace'
 import { Devices } from '../auth/devices'
 import { deferred } from '../testing/integration'
 import { taskSchema, liveTaskProps } from '@dovo/protocol'
-const cleanups: Array<() => void> = []
-afterEach(() => {
-  for (const close of cleanups.splice(0)) close()
+const cleanups: Array<() => void | Promise<void>> = []
+afterEach(async () => {
+  for (const close of cleanups.splice(0)) await close()
 })
 type ManagedSend = NonNullable<ConstructorParameters<typeof LiveActivities>[6]>
 type RelaySend = NonNullable<NonNullable<ConstructorParameters<typeof LiveActivities>[5]>['send']>
 function setup(delivery?: {
   relay?: ConstructorParameters<typeof LiveActivities>[5]
   managed?: ConstructorParameters<typeof LiveActivities>[6]
+  options?: LiveActivityOptions
 }) {
   const db = openDatabase(':memory:')
-  cleanups.push(() => db.close())
   const store = new WorkspaceStore(db)
   const devices = new Devices(db, 'owner-secret')
   const device = devices.add('Phone', 'phone-secret')
@@ -69,7 +69,12 @@ function setup(delivery?: {
     apns,
     delivery?.relay,
     delivery?.managed,
+    delivery?.options,
   )
+  cleanups.push(async () => {
+    await service.dispose()
+    db.close()
+  })
   const registration = {
     activityId: 'activity',
     taskId: 'task',
@@ -471,4 +476,56 @@ it('disposes after the active send without starting the remaining deliveries', a
   }
   await Promise.all([flush, disposed])
   expect(f.send).toHaveBeenCalledOnce()
+})
+
+it('sends immediate coalesced updates on register, input change, and end while ignoring noisy progress ticks', async () => {
+  const f = setup({ options: { pollIntervalMs: 60_000, coalesceMs: 20 } })
+  f.service.start()
+
+  f.service.register(f.device, f.registration)
+  await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(1), { timeout: 1000 })
+
+  // Noisy activity text updates stay deferred to periodic/30s throttling.
+  f.store.updateTask('task', (t) => ({ ...t, activity: 'Reading files' }))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  expect(f.send).toHaveBeenCalledTimes(1)
+
+  // Input change wakes immediately and coalesces repeated triggers.
+  f.input()
+  f.service.notifyInputChange()
+  f.service.notifyInputChange()
+  await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(2), { timeout: 1000 })
+  expect(f.send.mock.calls[1]?.[1]).toMatchObject({
+    aps: {
+      event: 'update',
+      'content-state': { props: expect.stringContaining('Needs input') },
+    },
+  })
+
+  // Task completion ends the Live Activity immediately.
+  f.store.updateTask('task', (t) => ({ ...t, status: 'review' }))
+  await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(3), { timeout: 1000 })
+  expect(f.send.mock.calls[2]?.[1]).toMatchObject({ aps: { event: 'end' } })
+})
+
+it('bounds deliveries per flush pass and cleans up timers and listeners on dispose', async () => {
+  const f = setup({ options: { pollIntervalMs: 60_000, coalesceMs: 30, maxDeliveriesPerFlush: 2 } })
+  for (let i = 0; i < 4; i++) {
+    f.service.register(f.device, { ...f.registration, activityId: `activity-${i}` })
+  }
+  await f.service.flush()
+  expect(f.send).toHaveBeenCalledTimes(2)
+  await f.service.flush()
+  expect(f.send).toHaveBeenCalledTimes(4)
+
+  const cleanup = vi.fn<() => void>()
+  f.service.onDispose(cleanup)
+  f.service.start()
+  f.store.updateTask('task', (t) => ({ ...t, status: 'review' }))
+  await f.service.dispose()
+  await f.service.dispose()
+  expect(cleanup).toHaveBeenCalledTimes(1)
+
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  expect(f.send).toHaveBeenCalledTimes(4)
 })

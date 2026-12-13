@@ -92,7 +92,7 @@ describe('editable plan steps', () => {
 })
 
 describe('attention inbox plans, inline questions, proofs, and grouped approvals', () => {
-  it('promotes plans as blocking, carries proof summaries, and groups identical worktree approvals', () => {
+  it('promotes plans as blocking, carries proof summaries, and keeps different worktree paths separate', () => {
     const planTask: Task = {
       ...baseTask,
       id: 't-plan',
@@ -177,7 +177,35 @@ describe('attention inbox plans, inline questions, proofs, and grouped approvals
     expect(reviewItem?.summary).toBe('✓ 3 checks · 1 capture · abc1234')
 
     const grouped = groupIdenticalApprovals(items)
-    const approvalRow = grouped.find((item) => item.kind === 'approval')
-    expect(approvalRow?.groupedMembers).toHaveLength(2)
+    const approvals = grouped.filter((item) => item.kind === 'approval')
+    expect(approvals).toHaveLength(2)
+    const first = approvals[0]!
+    const variants = ['test Cart.ts', 'test cart.ts', 'test "a  b"', 'test "a b"'].map(
+      (detail) => ({ ...first, detail }),
+    )
+    expect(groupIdenticalApprovals(variants)).toHaveLength(4)
+    expect(
+      groupIdenticalApprovals([
+        first,
+        { ...first, scopes: { session: true, always: false } },
+        { ...first, scopes: { session: false, always: true } },
+      ]),
+    ).toHaveLength(3)
+    expect(
+      groupIdenticalApprovals([first, { ...first, requestId: 'another' }])[0]?.groupedMembers,
+    ).toHaveLength(2)
+    const failed = { ...reviewTask, status: 'failed' as const }
+    const project = (task: Task) =>
+      buildAttentionInbox([
+        {
+          ...overview,
+          snapshot: {
+            ...overview.snapshot!,
+            workspace: { ...overview.snapshot!.workspace, tasks: [task] },
+          },
+        },
+      ])
+    expect(project(failed)[0]?.summary).toContain('Run failed')
+    expect(project({ ...failed, archived: true })).toHaveLength(0)
   })
 })

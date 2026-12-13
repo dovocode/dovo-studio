@@ -1,3 +1,4 @@
+import { AgentActionInfo } from '../agent-action-info'
 import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
@@ -32,16 +33,15 @@ import {
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
-  approvalDecisionRequests,
+  approvalDecisionPayload,
   attentionFixChecksPrompt,
   questionAnswerPayload,
   quickMessagePayload,
   useNeedsYouState,
-  useToast,
 } from '@dovo/studio-core'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
 import type { TaskEntry, TaskSource } from './task-collection'
-import { taskActionClient, useTaskActionStore } from './task-row-actions'
+import { settleInboxThread, taskActionClient, useTaskActionStore } from './task-row-actions'
 
 const KIND_ICON: Record<AttentionInboxKind, typeof ShieldAlert> = {
   approval: ShieldAlert,
@@ -63,16 +63,16 @@ export function NeedsYouInbox({
   onSelect: (entry: TaskEntry) => void
 }) {
   const uiText = useInterfaceText()
-  const toast = useToast()
   const store = useTaskActionStore()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<'inbox' | 'standup'>('inbox')
-  const [activeIndex, setActiveIndex] = useState(0)
+
   const [busyId, setBusyId] = useState('')
   const [actionError, setActionError] = useState('')
   const [draftAnswers, setDraftAnswers] = useState<Record<string, string>>({})
-  const [precedents, setPrecedents] = useState<PrecedentRule[]>([])
-  const [treaties, setTreaties] = useState<ThreadTreaty[]>([])
+  const activeSource = sources.find(
+    (source) => (source.runtimeId ?? 'local') === (store.activeRuntimeId ?? 'local'),
+  )
 
   const overviews = useMemo<RuntimeOverview[]>(
     () =>
@@ -94,43 +94,6 @@ export function NeedsYouInbox({
     return () => window.removeEventListener('dovo:open-needs-you', handleOpen)
   }, [])
 
-  useEffect(() => {
-    if (!open || tab !== 'standup') return
-    const activeSource = sources.find(
-      (s) => (s.runtimeId ?? 'local') === (store.activeRuntimeId ?? 'local'),
-    )
-    if (activeSource?.snapshot?.precedentsSupported) {
-      void store
-        .request(
-          '/api/trust-ledger/precedents',
-          undefined,
-          mutableStruct({ precedents: mutableArray(precedentRuleSchema) }),
-          'GET',
-        )
-        .then((res) => setPrecedents(res.precedents))
-        .catch((cause: unknown) =>
-          setActionError(cause instanceof Error ? cause.message : String(cause)),
-        )
-    }
-    if (activeSource?.snapshot?.treatiesSupported) {
-      void store
-        .request(
-          '/api/tasks/treaties',
-          undefined,
-          mutableStruct({ treaties: mutableArray(threadTreatySchema) }),
-          'GET',
-        )
-        .then((res) => setTreaties(res.treaties))
-        .catch((cause: unknown) =>
-          setActionError(cause instanceof Error ? cause.message : String(cause)),
-        )
-    }
-  }, [open, tab, sources, store])
-
-  useEffect(() => {
-    setActiveIndex((current) => (ordered.length ? Math.min(current, ordered.length - 1) : 0))
-  }, [ordered.length])
-
   const entryFor = (item: AttentionInboxItem) =>
     entries.find(
       (candidate) =>
@@ -149,7 +112,7 @@ export function NeedsYouInbox({
     action: (client: ReturnType<typeof taskActionClient>, entry: TaskEntry) => Promise<unknown>,
   ) => {
     const entry = entryFor(item)
-    if (!entry) return
+    if (!entry?.source.online) throw new Error(uiText('Computer is offline.'))
     const client = taskActionClient(store, entry.source)
     await action(client, entry)
     try {
@@ -159,16 +122,12 @@ export function NeedsYouInbox({
     }
   }
 
-  const decideApproval = (item: GroupedAttentionInboxItem, decision: 'once' | 'deny') => {
-    const requests = approvalDecisionRequests(item, decision)
-    if (busyId || !requests.length) return
+  const decideApproval = (item: GroupedAttentionInboxItem, decision: 'approve' | 'deny') => {
+    const payload = approvalDecisionPayload(item, decision)
+    if (busyId || !payload) return
     setBusyId(item.id)
     setActionError('')
-    void Promise.all(
-      requests.map(({ member, payload }) =>
-        runOnOwner(member, (client) => client.request('/api/approvals', payload, responses.ok)),
-      ),
-    )
+    void runOnOwner(item, (client) => client.request('/api/approvals', payload, responses.ok))
       .catch((cause: unknown) =>
         setActionError(cause instanceof Error ? cause.message : String(cause)),
       )
@@ -180,9 +139,7 @@ export function NeedsYouInbox({
     if (!payload || busyId) return
     setBusyId(item.id)
     setActionError('')
-    void runOnOwner(item, (client) =>
-      client.request('/api/questions/answer', payload, responses.ok),
-    )
+    void runOnOwner(item, (client) => client.request('/api/tasks/answer', payload, responses.ok))
       .then(() =>
         setDraftAnswers((prev) => {
           const next = { ...prev }
@@ -213,14 +170,13 @@ export function NeedsYouInbox({
     sendQuickMessage(item, attentionFixChecksPrompt(item))
   }
 
-  const markReviewed = (item: AttentionInboxItem) => {
+  const settleThread = (item: AttentionInboxItem) => {
     if (busyId) return
     const entry = entryFor(item)
     if (!entry) return
     setBusyId(item.id)
     setActionError('')
-    void taskActionClient(store, entry.source)
-      .patch(entry.task, { archived: true })
+    void settleInboxThread(store, entry.source, entry.task)
       .catch((cause: unknown) =>
         setActionError(cause instanceof Error ? cause.message : String(cause)),
       )
@@ -244,20 +200,26 @@ export function NeedsYouInbox({
 
   if (!open) return null
 
-  const renderRow = (item: GroupedAttentionInboxItem, index: number) => {
+  const renderRow = (item: GroupedAttentionInboxItem): React.ReactNode => {
+    if (item.groupedMembers)
+      return (
+        <details key={item.id} className="rounded-md border p-2 text-xs">
+          <summary className="cursor-pointer break-words">
+            {item.runtimeName} ·{' '}
+            {uiText('{count} approval requests', { count: item.groupedMembers.length })} ·{' '}
+            {item.summary}
+          </summary>
+          <div className="mt-2 grid gap-2">{item.groupedMembers.map(renderRow)}</div>
+        </details>
+      )
     const Icon = KIND_ICON[item.kind]
-    const active = index === activeIndex
-    const busy = busyId === item.id
-    const groupCount = item.groupedMembers?.length ?? 0
+    const entry = entryFor(item)
+    const busy = Boolean(busyId)
+    const offline = !entry?.source.online
     return (
       <div
         key={item.id}
-        onMouseEnter={() => setActiveIndex(index)}
-        className={`flex flex-col gap-1.5 rounded-md border px-2.5 py-2 transition-colors ${
-          active
-            ? 'border-border/70 bg-card/60'
-            : 'border-transparent hover:border-border/70 hover:bg-card/60'
-        }`}
+        className="flex flex-col gap-1.5 rounded-md border border-border/70 px-2.5 py-2 focus-within:bg-card/60"
       >
         <button
           type="button"
@@ -275,150 +237,167 @@ export function NeedsYouInbox({
           />
           <span className="min-w-0 flex-1">
             <span className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs font-medium text-foreground">
-                {groupCount > 1 ? `${item.summary} · ${groupCount} threads waiting` : item.title}
-              </span>
+              <span className="truncate text-xs font-medium text-foreground">{item.title}</span>
               <span className="shrink-0 text-[10px] text-muted-foreground">
                 {item.runtimeName} · {uiText(ATTENTION_INBOX_LABELS[item.kind])}
               </span>
             </span>
-            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-              {groupCount > 1 ? item.groupedMembers!.map((m) => m.title).join(', ') : item.summary}
+            <span className="mt-0.5 block whitespace-pre-wrap break-words text-xs text-muted-foreground">
+              {item.summary}
             </span>
           </span>
         </button>
 
-        {item.kind === 'question' && item.question?.mode === 'choice' && (
-          <div className="flex flex-wrap items-center gap-1 pl-6">
-            {item.question.choices.map((choice, choiceIndex) => (
-              <Button
-                key={choice.value}
-                type="button"
-                size="sm"
-                variant="secondary"
-                className="h-6 px-2 text-[11px]"
-                disabled={busy}
-                onClick={() => answerQuestion(item, choice.value)}
-              >
-                <span className="mr-1 opacity-60">{choiceIndex + 1}</span>
-                {choice.label}
-              </Button>
-            ))}
-          </div>
+        {item.requestedBy && (
+          <p className="pl-6 text-xs">
+            {uiText('Requested by {agent}', { agent: item.requestedBy })}
+          </p>
         )}
-
-        {item.kind === 'question' && item.question?.mode === 'text' && (
-          <form
-            className="flex items-center gap-1.5 pl-6"
-            onSubmit={(event) => {
-              event.preventDefault()
-              answerQuestion(item, draftAnswers[item.id] ?? '')
-            }}
-          >
-            <input
-              type="text"
-              value={draftAnswers[item.id] ?? ''}
-              onChange={(event) =>
-                setDraftAnswers((prev) => ({ ...prev, [item.id]: event.target.value }))
-              }
-              placeholder={uiText('Type a short answer…')}
-              className="h-6 min-w-0 flex-1 rounded border border-border/70 bg-background px-2 text-[11px] text-foreground outline-none focus:border-primary"
-            />
-            <Button
-              type="submit"
-              size="sm"
-              variant="secondary"
-              className="h-6 px-2 text-[11px]"
-              disabled={busy || !(draftAnswers[item.id] ?? '').trim()}
-            >
-              {uiText('Reply')}
-            </Button>
-          </form>
+        {item.detail && item.detail !== item.summary && (
+          <pre className="whitespace-pre-wrap break-all pl-6 text-xs">{item.detail}</pre>
         )}
+        {offline ? (
+          <p className="pl-6 text-xs">{uiText('Computer is offline.')}</p>
+        ) : (
+          <>
+            {(item.kind === 'plan' || item.kind === 'ci_failure') && (
+              <AgentActionInfo
+                overview={overviews.find((o) => o.profile.id === item.runtimeId)}
+                taskId={item.taskId}
+              />
+            )}
+            {item.kind === 'question' && item.question?.mode === 'choice' && (
+              <div className="flex flex-wrap items-center gap-1 pl-6">
+                {item.question.choices.map((choice, choiceIndex) => (
+                  <Button
+                    key={choice.value}
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-6 px-2 text-[11px]"
+                    disabled={busy}
+                    onClick={() => answerQuestion(item, choice.value)}
+                  >
+                    <span className="mr-1 opacity-60">{choiceIndex + 1}</span>
+                    {choice.label}
+                  </Button>
+                ))}
+              </div>
+            )}
 
-        <div className="flex items-center justify-end gap-1 pl-6">
-          {item.kind === 'approval' && item.requestId && (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                className="h-6 gap-1 px-2 text-[11px]"
-                disabled={busy}
-                onClick={() => decideApproval(item, 'once')}
-                title="Allow once (A)"
+            {item.kind === 'question' && item.question?.mode === 'text' && (
+              <form
+                className="flex items-center gap-1.5 pl-6"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  answerQuestion(item, draftAnswers[item.id] ?? '')
+                }}
               >
-                <Check className="h-3 w-3" />
-                {groupCount > 1 ? uiText('Allow all once') : uiText('Allow once')}
-              </Button>
+                <input
+                  type="text"
+                  value={draftAnswers[item.id] ?? ''}
+                  onChange={(event) =>
+                    setDraftAnswers((prev) => ({ ...prev, [item.id]: event.target.value }))
+                  }
+                  placeholder={uiText('Type a short answer…')}
+                  className="h-6 min-w-0 flex-1 rounded border border-border/70 bg-background px-2 text-[11px] text-foreground outline-none focus:border-primary"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="secondary"
+                  className="h-6 px-2 text-[11px]"
+                  disabled={busy || !(draftAnswers[item.id] ?? '').trim()}
+                >
+                  {uiText('Reply')}
+                </Button>
+              </form>
+            )}
+
+            <div className="flex items-center justify-end gap-1 pl-6">
+              {item.kind === 'approval' && item.requestId && (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-6 gap-1 px-2 text-[11px]"
+                    disabled={busy}
+                    onClick={() =>
+                      item.allowOnce === false ? openItem(item) : decideApproval(item, 'approve')
+                    }
+                  >
+                    <Check className="h-3 w-3" />
+                    {item.allowOnce === false
+                      ? uiText('Open thread for permissions')
+                      : uiText('Allow once')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 gap-1 px-2 text-[11px]"
+                    disabled={busy}
+                    onClick={() => decideApproval(item, 'deny')}
+                  >
+                    <X className="h-3 w-3" />
+                    {uiText('Deny')}
+                  </Button>
+                </>
+              )}
+              {item.kind === 'plan' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-6 gap-1 px-2 text-[11px]"
+                  disabled={busy}
+                  onClick={() => sendQuickMessage(item, IMPLEMENT_PLAN_PROMPT)}
+                >
+                  <Play className="h-3 w-3" />
+                  {uiText('Start implementing plan')}
+                </Button>
+              )}
+              {item.kind === 'ci_failure' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-6 gap-1 px-2 text-[11px]"
+                  disabled={busy}
+                  onClick={() => fixChecks(item)}
+                >
+                  <Wrench className="h-3 w-3" />
+                  {uiText('Ask agent to fix checks')}
+                </Button>
+              )}
+              {item.kind === 'review' && !item.isBot && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 gap-1 px-2 text-[11px]"
+                  disabled={busy}
+                  onClick={() => settleThread(item)}
+                >
+                  <CheckCircle2 className="h-3 w-3" />
+                  {uiText('Settle thread')}
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="h-6 gap-1 px-2 text-[11px]"
+                className="h-6 gap-1 px-2 text-[11px] text-muted-foreground"
                 disabled={busy}
-                onClick={() => decideApproval(item, 'deny')}
-                title="Deny (D)"
+                onClick={() => snoozeItem(item)}
               >
-                <X className="h-3 w-3" />
-                {groupCount > 1 ? uiText('Deny all') : uiText('Deny')}
+                <Clock className="h-3 w-3" />
+                {uiText('Snooze for 1 hour')}
               </Button>
-            </>
-          )}
-          {item.kind === 'plan' && (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="h-6 gap-1 px-2 text-[11px]"
-              disabled={busy}
-              onClick={() => sendQuickMessage(item, IMPLEMENT_PLAN_PROMPT)}
-            >
-              <Play className="h-3 w-3" />
-              {uiText('Implement')}
-            </Button>
-          )}
-          {item.kind === 'ci_failure' && (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="h-6 gap-1 px-2 text-[11px]"
-              disabled={busy}
-              onClick={() => fixChecks(item)}
-              title="Fix checks (F)"
-            >
-              <Wrench className="h-3 w-3" />
-              {uiText('Fix checks')}
-            </Button>
-          )}
-          {item.kind === 'review' && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-6 gap-1 px-2 text-[11px]"
-              disabled={busy}
-              onClick={() => markReviewed(item)}
-              title="Mark reviewed (V)"
-            >
-              <CheckCircle2 className="h-3 w-3" />
-              {uiText('Mark reviewed')}
-            </Button>
-          )}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-6 gap-1 px-2 text-[11px] text-muted-foreground"
-            disabled={busy}
-            onClick={() => snoozeItem(item)}
-            title="Snooze for 1 hour (L)"
-          >
-            <Clock className="h-3 w-3" />
-            {uiText('Snooze')}
-          </Button>
-        </div>
+            </div>
+          </>
+        )}
       </div>
     )
   }
@@ -429,47 +408,6 @@ export function NeedsYouInbox({
         data-surface="solid"
         aria-label={uiText('Needs you')}
         className="max-w-lg gap-0 p-4 [&_[data-dialog-close]]:hidden"
-        onKeyDown={(event) => {
-          const tag = (event.target as HTMLElement | null)?.tagName
-          if (tag === 'INPUT' || tag === 'TEXTAREA') return
-          if (!ordered.length || event.metaKey || event.ctrlKey || event.altKey) return
-          const target = ordered[activeIndex]
-          if (event.key === 'j' || event.key === 'ArrowDown') {
-            event.preventDefault()
-            setActiveIndex((index) => (index + 1) % ordered.length)
-          } else if (event.key === 'k' || event.key === 'ArrowUp') {
-            event.preventDefault()
-            setActiveIndex((index) => (index - 1 + ordered.length) % ordered.length)
-          } else if (event.key === 'Enter' && target) {
-            event.preventDefault()
-            openItem(target)
-          } else if (event.key === 'a' && target?.kind === 'approval') {
-            event.preventDefault()
-            decideApproval(target, 'once')
-          } else if (event.key === 'd' && target?.kind === 'approval') {
-            event.preventDefault()
-            decideApproval(target, 'deny')
-          } else if (
-            (event.key === '1' || event.key === '2' || event.key === '3') &&
-            target?.kind === 'question' &&
-            target.question?.mode === 'choice'
-          ) {
-            const choice = target.question.choices[Number(event.key) - 1]
-            if (choice) {
-              event.preventDefault()
-              answerQuestion(target, choice.value)
-            }
-          } else if (event.key === 'f' && target?.kind === 'ci_failure') {
-            event.preventDefault()
-            fixChecks(target)
-          } else if (event.key === 'v' && target?.kind === 'review') {
-            event.preventDefault()
-            markReviewed(target)
-          } else if (event.key === 'l' && target) {
-            event.preventDefault()
-            snoozeItem(target)
-          }
-        }}
       >
         <DialogTitle className="sr-only">{uiText('Needs you')}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -544,138 +482,8 @@ export function NeedsYouInbox({
                   ))
                 )}
               </div>
-              {treaties.length > 0 && (
-                <div className="flex flex-col gap-1">
-                  <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    {uiText('Treaties')} ({treaties.length})
-                  </p>
-                  {treaties.map((treaty) => (
-                    <div
-                      key={treaty.id}
-                      className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
-                    >
-                      <span className="min-w-0 flex-1 truncate">
-                        {treaty.summary} ·{' '}
-                        <span className="text-muted-foreground">{treaty.status}</span>
-                      </span>
-                      {treaty.status === 'proposed' && (
-                        <div className="flex shrink-0 gap-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => {
-                              void store
-                                .request(
-                                  '/api/tasks/treaties/decide',
-                                  { id: treaty.id, status: 'signed' },
-                                  responses.ok,
-                                )
-                                .then(() =>
-                                  setTreaties((prev) =>
-                                    prev.map((t) =>
-                                      t.id === treaty.id ? { ...t, status: 'signed' } : t,
-                                    ),
-                                  ),
-                                )
-                                .catch((cause: unknown) => {
-                                  const message =
-                                    cause instanceof Error ? cause.message : String(cause)
-                                  setActionError(message)
-                                  toast.notify({
-                                    title: uiText('Could not update treaty'),
-                                    description: message,
-                                    tone: 'error',
-                                  })
-                                })
-                            }}
-                          >
-                            {uiText('Sign')}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => {
-                              void store
-                                .request(
-                                  '/api/tasks/treaties/decide',
-                                  { id: treaty.id, status: 'declined' },
-                                  responses.ok,
-                                )
-                                .then(() =>
-                                  setTreaties((prev) =>
-                                    prev.map((t) =>
-                                      t.id === treaty.id ? { ...t, status: 'declined' } : t,
-                                    ),
-                                  ),
-                                )
-                                .catch((cause: unknown) => {
-                                  const message =
-                                    cause instanceof Error ? cause.message : String(cause)
-                                  setActionError(message)
-                                  toast.notify({
-                                    title: uiText('Could not update treaty'),
-                                    description: message,
-                                    tone: 'error',
-                                  })
-                                })
-                            }}
-                          >
-                            {uiText('Let collide')}
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-              {precedents.length > 0 && (
-                <div className="flex flex-col gap-1">
-                  <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    {uiText('Precedents (deny-only)')} ({precedents.length})
-                  </p>
-                  {precedents.map((rule) => (
-                    <div
-                      key={rule.id}
-                      className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
-                    >
-                      <span className="min-w-0 flex-1 truncate">
-                        [{rule.category}] {rule.rationale}
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px]"
-                        onClick={() => {
-                          void store
-                            .request(
-                              '/api/trust-ledger/precedents/revoke',
-                              { id: rule.id },
-                              responses.ok,
-                            )
-                            .then(() =>
-                              setPrecedents((prev) => prev.filter((p) => p.id !== rule.id)),
-                            )
-                            .catch((cause: unknown) => {
-                              const message = cause instanceof Error ? cause.message : String(cause)
-                              setActionError(message)
-                              toast.notify({
-                                title: uiText('Could not revoke precedent'),
-                                description: message,
-                                tone: 'error',
-                              })
-                            })
-                        }}
-                      >
-                        {uiText('Revoke')}
-                      </Button>
-                    </div>
-                  ))}
-                </div>
+              {activeSource?.online && (
+                <ComputerRules key={activeSource.runtimeId ?? 'local'} source={activeSource} />
               )}
             </div>
           ) : !ordered.length ? (
@@ -689,7 +497,7 @@ export function NeedsYouInbox({
                   <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                     {uiText('Blocking')} ({blockingItems.length})
                   </p>
-                  {blockingItems.map((item, idx) => renderRow(item, idx))}
+                  {blockingItems.map(renderRow)}
                 </div>
               )}
               {otherItems.length > 0 && (
@@ -697,20 +505,165 @@ export function NeedsYouInbox({
                   <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                     {uiText('Everything else')} ({otherItems.length})
                   </p>
-                  {otherItems.map((item, idx) => renderRow(item, blockingItems.length + idx))}
+                  {otherItems.map(renderRow)}
                 </div>
               )}
             </>
           )}
         </div>
-        {tab === 'inbox' && ordered.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
-            <span>
-              ↑↓ move · ↵ open · a allow · d deny · 1–3 answer · f fix · v reviewed · l snooze
-            </span>
-          </div>
-        )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function ComputerRules({ source }: { source: TaskSource }) {
+  const uiText = useInterfaceText()
+  const { request } = useTaskActionStore()
+  const [precedents, setPrecedents] = useState<PrecedentRule[]>([])
+  const [treaties, setTreaties] = useState<ThreadTreaty[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const showPrecedents = source.snapshot?.precedentsSupported === true
+  const showTreaties = source.snapshot?.treatiesSupported === true
+  useEffect(() => {
+    let current = true
+    function report(cause: unknown) {
+      if (current) setError(cause instanceof Error ? cause.message : String(cause))
+    }
+    if (showPrecedents)
+      void request(
+        '/api/trust-ledger/precedents',
+        undefined,
+        mutableStruct({ precedents: mutableArray(precedentRuleSchema) }),
+        'GET',
+      )
+        .then((result) => {
+          if (current) setPrecedents(result.precedents)
+        })
+        .catch(report)
+    if (showTreaties)
+      void request(
+        '/api/tasks/treaties',
+        undefined,
+        mutableStruct({ treaties: mutableArray(threadTreatySchema) }),
+        'GET',
+      )
+        .then((result) => {
+          if (current) setTreaties(result.treaties)
+        })
+        .catch(report)
+    return () => {
+      current = false
+    }
+  }, [request, showPrecedents, showTreaties])
+
+  async function update(action: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function decide(id: string, status: 'signed' | 'declined') {
+    const { treaty } = await request(
+      '/api/tasks/treaties/decide',
+      { id, status },
+      mutableStruct({ treaty: threadTreatySchema }),
+    )
+    setTreaties((prev) => prev.map((t) => (t.id === id ? treaty : t)))
+  }
+  async function revoke(id: string) {
+    await request('/api/trust-ledger/precedents/revoke', { id }, responses.ok)
+    setPrecedents((prev) => prev.filter((p) => p.id !== id))
+  }
+  const title = (label: string, count: number) => (
+    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+      {label} ({count}) · {source.name}
+    </p>
+  )
+  return (
+    <>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      {showTreaties && treaties.length > 0 && (
+        <div className="flex flex-col gap-1">
+          {title(uiText('Treaties'), treaties.length)}
+          {treaties.map((treaty) => (
+            <div
+              key={treaty.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+            >
+              <div className="min-w-0 flex-1 break-words">
+                {treaty.summary} · <span className="text-muted-foreground">{treaty.status}</span>
+                <div className="font-mono">{treaty.filePath}</div>
+                {[
+                  { id: treaty.threadAId, paths: treaty.threadAOwnedPaths },
+                  { id: treaty.threadBId, paths: treaty.threadBOwnedPaths },
+                ].map(({ id, paths }) => (
+                  <div key={id}>
+                    {source.workspace.tasks.find((t) => t.id === id)?.title ?? id} ·{' '}
+                    {paths.join(', ') || '—'}
+                  </div>
+                ))}
+              </div>
+              {treaty.status === 'proposed' && (
+                <div className="flex shrink-0 gap-1">
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void update(() => decide(treaty.id, 'signed'))}
+                  >
+                    {uiText('Sign')}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void update(() => decide(treaty.id, 'declined'))}
+                  >
+                    {uiText('Decline')}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {showPrecedents && precedents.length > 0 && (
+        <div className="flex flex-col gap-1">
+          {title(uiText('Precedents (deny-only)'), precedents.length)}
+          {precedents.map((rule) => (
+            <div
+              key={rule.id}
+              className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+            >
+              <span className="min-w-0 flex-1 break-words">
+                [{rule.category}] {rule.rationale}
+              </span>
+              <Button
+                type="button"
+                disabled={busy}
+                size="sm"
+                variant="ghost"
+                onClick={() => void update(() => revoke(rule.id))}
+              >
+                {uiText('Revoke')}
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   )
 }

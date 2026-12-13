@@ -167,7 +167,7 @@ export function RunDetails({
       viewId: workspace.tasks.find((task) => task.id === id)?.bot ? 'bots' : 'tasks',
       entityId: id,
     })
-  const explain = async (attempt: number) => {
+  const explain = async (attempt: number, fork = false) => {
     const key = JSON.stringify([pairing, run.id, attempt])
     const taskId = attemptRequests.current.get(key) ?? randomUUID()
     attemptRequests.current.set(key, taskId)
@@ -177,8 +177,8 @@ export function RunDetails({
     setExplaining(true)
     try {
       const result = await request(
-        '/api/jobs/explain',
-        { id: run.id, attempt, taskId },
+        fork ? '/api/jobs/failure-draft' : '/api/jobs/explain',
+        fork ? { id: run.id, attempt } : { id: run.id, attempt, taskId },
         explainAutomationDraftSchema,
       )
       if (scope === explainScope.current && (!current || current())) openTask(result.taskId)
@@ -194,7 +194,11 @@ export function RunDetails({
       <RestoreDefinition key={`${activeRuntimeId}:${run.id}`} runId={run.id} />
       <RunRoutineSource state={provenance} runCreatedAt={run.createdAt} />
       {snapshot?.runAuditSupported && (
-        <RunAudit key={`${activeRuntimeId}:${run.id}`} runId={run.id} />
+        <RunAudit
+          replayEnabled={!active && !!snapshot.automationReplaySupported}
+          key={`${activeRuntimeId}:${run.id}`}
+          runId={run.id}
+        />
       )}
       <div className="space-y-3 border-b p-4">
         {subject?.kind === 'url' && (
@@ -450,6 +454,20 @@ export function RunDetails({
                 Explain attempt {attempt} · {formatDateTime(failedAt)}
               </Button>
             ))}
+            {snapshot.automationFailureForkSupported &&
+              run.failures
+                .filter((failure) => failure.turnId && failure.taskId)
+                .map(({ attempt }) => (
+                  <Button
+                    key={'fork' + attempt}
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled || explaining}
+                    onClick={() => void explain(attempt, true)}
+                  >
+                    Open worktree draft for attempt {attempt}
+                  </Button>
+                ))}
             {explainError && (
               <p role="alert" className="text-xs text-destructive">
                 {explainError}

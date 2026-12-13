@@ -52,6 +52,8 @@ import {
   projectPrompts,
   taskCompactionRequest,
   taskDraftIdentity,
+  draftSyncState,
+  type MessageDraft,
   stoppedChildVersion,
   RuntimeRequestError,
 } from '@dovo/protocol'
@@ -719,23 +721,25 @@ export function Composer({
     (question) => question.taskId === task.id && question.prompt.blocking !== false,
   )
   const hasInput = composerDraft.hasText || attachments.submissionFiles.length > 0
-  const attempt = useRef<{
-    id: string
-    text: string
-    attachmentIds: string[]
-    mode: 'queue' | 'steer' | 'stage' | 'direct'
-    turnSettings?: TurnSettings
-    plan?: boolean
-    title?: string
-    accepted?: boolean
-    draftRevision: number
-    draftCheckpoint?: string | null
-    runId?: string
-    startupConfiguration?: Task
-    preserveQueuePause?: boolean
-    resumeStoppedChild?: string | null
-    draftIdentity?: string
-  } | null>(null)
+  const attempt = useRef<
+    | (MessageDraft & {
+        id: string
+        text: string
+        attachmentIds: string[]
+        mode: 'queue' | 'steer' | 'stage' | 'direct'
+        turnSettings?: TurnSettings
+        plan?: boolean
+        title?: string
+        accepted?: boolean
+        draftRevision: number
+        draftCheckpoint?: string | null
+        runId?: string
+        startupConfiguration?: Task
+        preserveQueuePause?: boolean
+        resumeStoppedChild?: string | null
+      })
+    | null
+  >(null)
   const pendingSubmission = useRef<string | null>(null)
   const pendingDraftProtections = useRef(new Map<string, NonNullable<typeof attempt.current>>())
   const acceptDraft = composerDraft.accept
@@ -1104,6 +1108,15 @@ export function Composer({
         attachmentIds,
         mode,
         draftRevision: composerDraft.controller.revision,
+        // Only guard text already observed in this thread. Newly typed text may
+        // still be in the local draft queue when the user presses Send.
+        ...(connection &&
+        snapshot?.draftSyncSendSupported &&
+        !temporary &&
+        text &&
+        task.draft === composerDraft.controller.text
+          ? { draftSyncVersion: draftSyncState(task).version }
+          : {}),
         ...(connection && snapshot?.messageDraftIdentitySupported
           ? { draftIdentity: taskDraftIdentity(text, attachmentIds, draftTurnSettings, draftPlan) }
           : {}),
@@ -1205,6 +1218,9 @@ export function Composer({
         const basePayload = {
           id: task.id,
           messageId: attempt.current.id,
+          ...(snapshot?.draftSyncSendSupported && attempt.current.draftSyncVersion
+            ? { draftSyncVersion: attempt.current.draftSyncVersion }
+            : {}),
           ...(attempt.current.draftIdentity
             ? { draftIdentity: attempt.current.draftIdentity }
             : {}),
@@ -1294,7 +1310,8 @@ export function Composer({
         attempt.current = null
       } else {
         if (
-          attempt.current?.resumeStoppedChild !== undefined &&
+          (attempt.current?.resumeStoppedChild !== undefined ||
+            attempt.current?.draftSyncVersion) &&
           e instanceof RuntimeRequestError &&
           e.mutationRejected
         )

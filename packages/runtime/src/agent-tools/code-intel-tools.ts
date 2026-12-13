@@ -1,7 +1,7 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { join, relative, resolve, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
   codeIntelToolInputSchema,
@@ -677,6 +677,12 @@ export async function runVerifyRunTool(
         })()
       : await detectDefaultVerifyCommand(root, command.kind, command.paths, command.filter))
 
+  // Only an unmodified project check on the primary checkout can support a
+  // whole-revision claim. A custom shell command can print arbitrary test output.
+  const bindRevision =
+    !command.command && !command.checkoutId && !command.filter && !command.paths?.length
+  const tree = () => s.git.workingTreeId(root).catch(() => undefined)
+  const before = bindRevision ? await tree() : undefined
   const started = Date.now()
   let combined = ''
   let exitCode = 0
@@ -703,10 +709,47 @@ export async function runVerifyRunTool(
 
   const durationMs = Date.now() - started
   const parsed = parseVerifyOutput(command.kind, combined, exitCode, command.maxFailures ?? 25)
+  const after = before ? await tree() : undefined
+  const revision = before && before === after ? before : undefined
+  if (
+    before &&
+    !revision &&
+    s.store.get().tasks.some((task) => task.id === taskId && task.proofSummary)
+  ) {
+    const proofSummary = s.revisionChecks.proofSummaryFor(taskId, after)
+    s.store.updateTask(taskId, (task) => ({
+      ...task,
+      proofSummary: after ? proofSummary : undefined,
+    }))
+  }
+  if (revision && s.store.get().tasks.some((task) => task.id === taskId)) {
+    s.store.transaction(() => {
+      const check = s.revisionChecks.record(taskId, {
+        revision,
+        command: cmdString,
+        status: parsed.ok && !parsed.failed ? 'passed' : 'failed',
+        exitCode,
+        verifiedAt: new Date().toISOString(),
+      })
+      if (check.id && check.status === 'failed') {
+        const paths = parsed.failures.flatMap((failure) => {
+          if (!failure.file) return []
+          const path = relative(root, resolve(root, failure.file))
+          return !path || isAbsolute(path) || path === '..' || path.startsWith('..' + sep)
+            ? []
+            : [path.split(sep).join('/')]
+        })
+        s.revisionChecks.rememberFailures(s.store.taskSummary(taskId).repositoryId, check.id, paths)
+      }
+      const proofSummary = s.revisionChecks.proofSummaryFor(taskId, revision)
+      s.store.updateTask(taskId, (task) => ({ ...task, proofSummary }))
+    })
+  }
   const rawTail = combined.trim().slice(-1200)
   return {
     kind: command.kind,
     command: cmdString,
+    ...(revision ? { revision } : {}),
     durationMs,
     ...parsed,
     ...(parsed.ok ? {} : { rawTail }),

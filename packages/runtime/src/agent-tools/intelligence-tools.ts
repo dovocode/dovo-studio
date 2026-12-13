@@ -18,6 +18,7 @@ import {
   linkedPrPlanToolInputSchema,
   proposeProjectRuleToolInputSchema,
   visualDiffToolInputSchema,
+  type TaskTurn,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
@@ -49,7 +50,50 @@ export function runAnalyzeBlastRadiusTool(s: Services, taskId: string, raw: unkn
 
 export function runDailyDigestTool(s: Services, raw: unknown) {
   const command = decode(dailyDigestToolInputSchema, unwrapCommand(raw))
-  return buildDailyDigest(s.store.get().tasks, Date.now(), command.windowHours ?? 24)
+  const now = Date.now()
+  const hours = command.windowHours ?? 24
+  const cutoff = now - hours * 3600000
+  const tasks = s.store.get().tasks.filter((task) => !task.example && !task.replica)
+  const ids = tasks
+    .filter((t) => t.history.turns && Date.parse(t.updatedAt ?? t.createdAt) >= cutoff)
+    .map((t) => t.id)
+  // Workspace summaries only keep the latest turn. Project the four digest fields without reading any messages or checkpoint bodies into JS.
+  type Turn = Pick<TaskTurn, 'startedAt' | 'finishedAt' | 'status' | 'estimatedCostUsd'>
+  const turns = new Map<string, Turn[]>()
+  if (ids.length) {
+    const rows = s.db
+      .prepare<
+        [string],
+        {
+          taskId: string
+          startedAt: string
+          finishedAt: string | null
+          status: TaskTurn['status']
+          cost: number | null
+        }
+      >(`
+    SELECT task_id AS taskId, json_extract(value,'$.startedAt') AS startedAt,
+      json_extract(value,'$.finishedAt') AS finishedAt,json_extract(value,'$.status') AS status,
+      json_extract(value,'$.estimatedCostUsd') AS cost
+    FROM conversation_items WHERE kind='turn' AND task_id IN (SELECT value FROM json_each(?))
+   `)
+      .iterate(JSON.stringify(ids))
+    for (const row of rows) {
+      const group = turns.get(row.taskId) ?? []
+      group.push({
+        startedAt: row.startedAt,
+        finishedAt: row.finishedAt ?? undefined,
+        status: row.status,
+        estimatedCostUsd: row.cost ?? undefined,
+      })
+      turns.set(row.taskId, group)
+    }
+  }
+  return buildDailyDigest(
+    tasks.map((t) => ({ ...t, turns: turns.get(t.id) })),
+    now,
+    hours,
+  )
 }
 
 export function runExportSessionBriefTool(s: Services, taskId: string, raw: unknown) {

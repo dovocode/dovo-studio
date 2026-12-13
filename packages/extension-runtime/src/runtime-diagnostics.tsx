@@ -204,7 +204,12 @@ export function RuntimeDiagnosticsPanel() {
             Last thread scheduler tick: {status.schedulers.tasks.lastSuccess ?? 'None'} · Automation
             tick: {status.schedulers.jobs.lastSuccess ?? 'None'}
           </p>
-          {status.memory && <RuntimeMemory memory={status.memory} />}
+          {status.memory && (
+            <RuntimeMemory
+              memory={status.memory}
+              timings={snapshot?.runtimeTimingsSupported === true}
+            />
+          )}
           {status.internet && (
             <Disclosure className="space-y-2" title={<>Internet connection diagnostics</>}>
               <p>
@@ -325,7 +330,13 @@ function BackupProgress({
 }
 
 const megabytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`
-function RuntimeMemory({ memory }: { memory: RuntimeMemoryDiagnostics }) {
+function RuntimeMemory({
+  memory,
+  timings,
+}: {
+  memory: RuntimeMemoryDiagnostics
+  timings: boolean
+}) {
   return (
     <Disclosure className="space-y-2" title={<>Runtime memory</>}>
       <p>
@@ -351,6 +362,21 @@ function RuntimeMemory({ memory }: { memory: RuntimeMemoryDiagnostics }) {
           started
         </p>
       )}
+      {timings &&
+        (
+          [
+            ['Monitoring timer delay', memory.timerDelay],
+            ['Notification preparation before delivery', memory.notificationPreparation],
+          ] as const
+        ).map(
+          ([label, stats]) =>
+            stats && (
+              <p key={label}>
+                {label} · {stats.count} samples · p95 {stats.p95Ms} ms · p99 {stats.p99Ms} ms · peak{' '}
+                {stats.maxMs} ms
+              </p>
+            ),
+        )}
       <p>
         {memory.children
           ? `Agents, terminals and tools started by the runtime: ${memory.children.processes} processes · ${megabytes(memory.children.rssBytes)} resident${memory.children.truncated ? ' (partial)' : ''}. Shared memory is counted once per process.`

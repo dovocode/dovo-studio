@@ -1,3 +1,4 @@
+import type { McpActionReceiptStore } from '../storage/mcp-action-receipts.js'
 import { AppToolViews, appViewTools } from './views.js'
 import { A2uiApps } from './a2ui.js'
 import { isA2uiApp } from '@dovo/protocol'
@@ -151,6 +152,7 @@ export class McpApps {
     private activity: Activity,
     private approvals: Approvals,
     private runtimeId: string,
+    private receipts: McpActionReceiptStore,
   ) {
     db.exec(
       'CREATE TABLE IF NOT EXISTS mcp_apps (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, value TEXT NOT NULL); CREATE INDEX IF NOT EXISTS mcp_apps_task ON mcp_apps(task_id); CREATE TABLE IF NOT EXISTS mcp_app_actions (id TEXT PRIMARY KEY, input TEXT NOT NULL, state TEXT NOT NULL, result TEXT)',
@@ -775,6 +777,34 @@ export class McpApps {
     this.release(session)
     return { revision, directory: scope.cwd, description: (tool.description ?? '').slice(0, 4000) }
   }
+  private async dispatchTool(
+    scope: Scope,
+    tool: Tool,
+    send: () => Promise<unknown>,
+  ): Promise<CallToolResult> {
+    if (tool.annotations?.readOnlyHint && !tool.annotations.destructiveHint)
+      return CallToolResultSchema.parse(await send())
+    const actionId = randomUUID()
+    this.receipts.recordPending({
+      actionId,
+      taskId: scope.taskId,
+      server: scope.server.name,
+      tool: tool.name,
+    })
+    let result: CallToolResult
+    try {
+      result = CallToolResultSchema.parse(await send())
+    } catch (error) {
+      this.receipts.markUnknown(
+        actionId,
+        'No confirmed reply. Check the external service before trying again.',
+      )
+      throw error
+    }
+    if (result.isError) this.receipts.fail(actionId, 'The MCP tool reported an error.')
+    else this.receipts.complete(actionId)
+    return result
+  }
   async callResponseTool(
     taskId: string,
     server: string,
@@ -790,8 +820,8 @@ export class McpApps {
         throw new HttpError(409, 'MCP tool changed. Refresh the action review.')
       authorize()
       const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(60_000)])
-      return CallToolResultSchema.parse(
-        await mcpHttpCall(signal, () =>
+      return await this.dispatchTool(reviewed.scope, reviewed.tool, () =>
+        mcpHttpCall(signal, () =>
           reviewed.session.client.callTool({ name, arguments: args }, undefined, {
             signal,
             timeout: 60_000,
@@ -1199,8 +1229,8 @@ export class McpApps {
       }
       authorize()
       signal.throwIfAborted()
-      const result = CallToolResultSchema.parse(
-        await mcpHttpCall(callSignal, () =>
+      const result = await this.dispatchTool(scope, tool, () =>
+        mcpHttpCall(callSignal, () =>
           session.client.callTool(
             { name: tool.name, arguments: input.arguments ?? {}, _meta: input._meta },
             undefined,

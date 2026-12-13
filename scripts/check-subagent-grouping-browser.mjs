@@ -36,7 +36,7 @@ export const SearchField=({label,value,onChangeText})=><input aria-label={label}
 export const SettingsAction=Action;export const SettingsSearchField=SearchField;export const SettingsChoice=({label,value,items,onChange})=><label>{label}<select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;
 export const ScreenHeader=({title,leading,titleContent,buttons=[]})=><header>{leading}<h1>{title}</h1>{titleContent}{buttons.map(button=><button key={button.label} disabled={button.disabled} onClick={button.onPress}>{button.label}</button>)}</header>;
 export const Icon=()=>null;export const RuntimeIcon=()=>null;export const IconButton=({label,onPress})=><button onClick={onPress}>{label}</button>;
-export function Sheet({title,children,onClose,ref}){useImperativeHandle(ref,()=>({dismiss:after=>{onClose?.();after?.()}}));return <div role="dialog" aria-label={title}>{children}</div>};export const colors={};export const styles={};export const useTheme=()=>({styles,colors,mode:'dark'});export const Alert={alert:()=>{}};export const AccessibilityInfo={announceForAccessibility:()=>{}};
+export function Sheet({title,children,onClose,ref}){useImperativeHandle(ref,()=>({dismiss:after=>{onClose?.();after?.()}}));return <div role="dialog" aria-label={title}>{children}</div>};export const colors={};export const styles={};export const useTheme=()=>({styles,colors,mode:'dark'});export const Alert={alert:(title,description,actions)=>{if(actions?.some(a=>a.text==='Stop all subagents')&&(window.confirmationResponse?.({title,description})??true)) actions.find(a=>a.text==='Stop all subagents').onPress()}};export const AccessibilityInfo={announceForAccessibility:()=>{}};
 `
 const fixture = `
 const base={repositoryId:'repo',agentId:'',status:'running',createdAt:'2026-10-03T12:00:00Z',draft:'',files:[],messages:[],example:false};
@@ -306,7 +306,19 @@ try {
       ),
       'remote-child',
     )
-    await page.getByRole('button', { name: 'Stop agents', exact: true }).click()
+    await page.evaluate(() => {
+      window.confirmationResponse = (options) => {
+        window.stopWarning = options.description
+        return false
+      }
+    })
+    await page.getByRole('button', { name: 'Stop all subagents', exact: true }).click()
+    assert.match(await page.evaluate(() => window.stopWarning), /clears pending subagent messages/)
+    assert.equal(await page.evaluate(() => window.requests.length), 0)
+    await page.evaluate(() => {
+      delete window.confirmationResponse
+    })
+    await page.getByRole('button', { name: 'Stop all subagents', exact: true }).click()
     await page.waitForFunction(() => window.requests.length === 1)
     const groupStop = await page.evaluate(() => window.requests[0])
     assert.equal(groupStop.path, '/api/tasks/stop-agents')
@@ -565,7 +577,7 @@ try {
     await page.getByRole('button', { name: 'Open child thread Configure Play testing' }).click()
     assert.equal(await page.getByText(/No subagents yet/).count(), 0)
     await page.getByText(/1 total/).waitFor()
-    await page.getByRole('button', { name: 'Stop agents', exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Stop all subagents', exact: true }).waitFor()
     assert.equal(
       await page.evaluate(
         () => window.routes.at(-1).params?.parentTaskId ?? window.routes.at(-1).parent.threadId,
@@ -1213,7 +1225,7 @@ try {
       'Copilot must not advertise unsupported individual cancellation',
     )
     await page.getByRole('button', { name: 'View native thread · copilot', exact: true }).waitFor()
-    await page.getByRole('button', { name: 'Stop agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Stop all subagents', exact: true }).click()
     await page.waitForFunction(() => window.requests.at(-1)?.path === '/api/tasks/stop-agents')
     assert.equal(await page.evaluate(() => window.requests.at(-1).input.childId), undefined)
     await page.evaluate(() => {

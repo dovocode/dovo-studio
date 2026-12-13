@@ -3,6 +3,10 @@ import type { McpActionReceipt } from '@dovo/protocol'
 
 export class McpActionReceiptStore {
   constructor(private readonly db: Database.Database) {
+    db.exec(`CREATE TABLE IF NOT EXISTS mcp_receipt_reviews (
+      action_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, reviewed_at TEXT NOT NULL
+    )`)
+    db.exec('CREATE INDEX IF NOT EXISTS mcp_reviews_task ON mcp_receipt_reviews(task_id)')
     db.exec(`CREATE TABLE IF NOT EXISTS mcp_action_receipts (
       action_id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL,
@@ -15,8 +19,16 @@ export class McpActionReceiptStore {
       updated_at TEXT NOT NULL
     )`)
     db.exec(
+      "CREATE INDEX IF NOT EXISTS mcp_unknown_task ON mcp_action_receipts(task_id,action_id) WHERE status='outcome_unknown'",
+    )
+    db.exec(
       'CREATE INDEX IF NOT EXISTS idx_mcp_action_receipts_task ON mcp_action_receipts (task_id, updated_at DESC)',
     )
+  }
+
+  deleteByTask(taskId: string) {
+    this.db.prepare('DELETE FROM mcp_receipt_reviews WHERE task_id=?').run(taskId)
+    this.db.prepare('DELETE FROM mcp_action_receipts WHERE task_id=?').run(taskId)
   }
 
   /** Any action still pending across a runtime restart has an unknown external outcome. */
@@ -114,6 +126,49 @@ export class McpActionReceiptStore {
     return row ? toReceipt(row) : undefined
   }
 
+  unresolvedCount(taskId: string) {
+    return this.db
+      .prepare<[string], { count: number }>(`
+      SELECT count(*) AS count FROM mcp_action_receipts a
+      WHERE task_id=? AND status='outcome_unknown' AND NOT EXISTS (
+        SELECT 1 FROM mcp_receipt_reviews r WHERE r.action_id=a.action_id
+      )`)
+      .get(taskId)!.count
+  }
+
+  reviewed(taskId: string, receipts?: readonly McpActionReceipt[]) {
+    if (receipts) {
+      const ids = receipts.filter((r) => r.status === 'outcome_unknown').map((r) => r.actionId)
+      if (!ids.length) return []
+      return this.db
+        .prepare<[string, string], { action_id: string }>(`
+        SELECT action_id FROM mcp_receipt_reviews
+        WHERE task_id=? AND action_id IN (SELECT value FROM json_each(?))`)
+        .all(taskId, JSON.stringify(ids))
+        .map((r) => r.action_id)
+    }
+    return this.db
+      .prepare<[string], { action_id: string }>(
+        'SELECT action_id FROM mcp_receipt_reviews WHERE task_id=?',
+      )
+      .all(taskId)
+      .map((row) => row.action_id)
+  }
+
+  setReviewed(taskId: string, actionId: string, reviewed: boolean) {
+    const receipt = this.get(actionId)
+    if (receipt?.taskId !== taskId || receipt.status !== 'outcome_unknown') return false
+    if (reviewed)
+      this.db
+        .prepare('INSERT OR IGNORE INTO mcp_receipt_reviews VALUES (?,?,?)')
+        .run(actionId, taskId, new Date().toISOString())
+    else
+      this.db
+        .prepare('DELETE FROM mcp_receipt_reviews WHERE action_id=? AND task_id=?')
+        .run(actionId, taskId)
+    return true
+  }
+
   listForTask(taskId: string, limit = 50): McpActionReceipt[] {
     const rows = this.db
       .prepare<
@@ -132,7 +187,7 @@ export class McpActionReceiptStore {
       >(
         `SELECT * FROM mcp_action_receipts
          WHERE task_id = ?
-         ORDER BY updated_at DESC
+         ORDER BY updated_at DESC, rowid DESC
          LIMIT ?`,
       )
       .all(taskId, limit)

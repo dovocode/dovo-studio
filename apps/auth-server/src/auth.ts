@@ -7,6 +7,15 @@ import { oauthProvider } from '@better-auth/oauth-provider'
 
 const hashClientSecret = (value: string) => createHash('sha256').update(value).digest('base64url')
 
+export type AuthReadiness = {
+  ready: boolean
+  checks: {
+    database: boolean
+    oauthClient: boolean
+    auth: boolean
+  }
+}
+
 export async function createAuth(options: {
   path: string
   origin: string
@@ -94,11 +103,44 @@ export async function createAuth(options: {
         update: client,
       })
     else await context.adapter.create({ model: 'oauthClient', data: client })
+    let closed = false
     return {
       auth,
       connectOrigin: new URL(options.connectOrigin).origin,
       db,
       ownerId,
+      async checkReadiness(): Promise<AuthReadiness> {
+        let database = false
+        let oauthClient = false
+        let authReady = false
+        if (!closed) {
+          try {
+            database = db.prepare('SELECT 1 AS ok').get()?.ok === 1
+          } catch {
+            database = false
+          }
+          if (database) {
+            try {
+              const row = db
+                .prepare('SELECT disabled FROM oauthClient WHERE clientId=?')
+                .get(options.clientId)
+              oauthClient = !!row && !row.disabled
+            } catch {
+              oauthClient = false
+            }
+            try {
+              const authContext = await auth.$context
+              authReady = typeof authContext?.secret === 'string' && authContext.secret.length >= 32
+            } catch {
+              authReady = false
+            }
+          }
+        }
+        return {
+          ready: database && oauthClient && authReady,
+          checks: { database, oauthClient, auth: authReady },
+        }
+      },
       async deleteIdentity(id: string) {
         const existingOwner = Object.entries(options.owners ?? {}).find(([, owner]) => owner === id)
         const row = existingOwner
@@ -110,7 +152,11 @@ export async function createAuth(options: {
             : undefined
         if (row && typeof row.id === 'string') await context.internalAdapter.deleteUser(row.id)
       },
-      close: () => db.close(),
+      close: () => {
+        if (closed) return
+        closed = true
+        db.close()
+      },
     }
   } catch (error) {
     db.close()

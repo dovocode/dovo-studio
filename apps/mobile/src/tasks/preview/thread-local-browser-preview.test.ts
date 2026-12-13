@@ -1,5 +1,5 @@
-import { decode, type RuntimeProfile } from '@dovo/protocol'
-import { expect, it } from 'vite-plus/test'
+import { createRuntimeClient, decode, type RuntimeProfile } from '@dovo/protocol'
+import { expect, it, vi } from 'vite-plus/test'
 import { prepareThreadLocalPreview, threadLocalPreviewOrigin } from './thread-local-browser-preview'
 import type { useRuntime } from '../../runtime/connection/provider'
 
@@ -80,4 +80,28 @@ it('closes a tab that finishes opening after the mobile preview has been dismiss
   opened.resolve()
   await expect(preparing).rejects.toHaveProperty('name', 'AbortError')
   expect(requests).toEqual(['/api/previews/browser/open', '/api/previews/browser/close'])
+})
+
+it('opens each socket on the route that issued its ticket even after a route change', async () => {
+  const request = vi.fn<typeof fetch>(async () => Response.json({ ticket: 'one-use' }))
+  vi.stubGlobal('fetch', request)
+  const alternate = createRuntimeClient({
+    ...computer.connection,
+    address: 'http://vpn.local:8790',
+  })
+  const read: Read = async (_profile, path, input, schema) => {
+    if (path.endsWith('/open'))
+      return decode(schema, { ticket: 'browser-ticket', tabId: 'tab', host: 'computer' })
+    if (path.endsWith('/ticket')) return alternate.request(path, input, schema)
+    return decode(schema, { ok: true })
+  }
+  const abort = new AbortController()
+  try {
+    const ticket = await prepareThreadLocalPreview(read, computer, 'task', 'tab', url, abort.signal)
+    expect(await ticket()).toBe('ws://vpn.local:8790/ws/local-preview?ticket=one-use')
+    expect(request).toHaveBeenCalledTimes(1)
+  } finally {
+    abort.abort()
+    vi.unstubAllGlobals()
+  }
 })

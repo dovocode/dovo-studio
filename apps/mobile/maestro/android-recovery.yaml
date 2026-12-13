@@ -22,10 +22,10 @@ appId: com.dovo.studio
     id: This phone’s name
 - eraseText
 - inputText: Dovo Android test
+- hideKeyboard
 - assertVisible:
     id: This phone’s name
     text: Dovo Android test
-- hideKeyboard
 - scrollUntilVisible:
     element:
       id: Connect

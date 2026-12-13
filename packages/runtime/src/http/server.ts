@@ -3,6 +3,7 @@ import { BinaryTerminalStream } from '../terminal/binary-stream.js'
 import { createTerminalViewers } from '../terminal/viewers.js'
 import {
   RUNTIME_PROTOCOL_VERSION,
+  previewTunnelHostSchema,
   STUDIO_BROWSER_SCOPE,
   isBrowserLoopbackAddress,
   validateLocalHostHeader,
@@ -28,7 +29,7 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { terminalInputSchema } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { RuntimeServices } from '../runtime-services.js'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import { route } from './routes.js'
 import { json } from './support/body.js'
@@ -539,7 +540,7 @@ export function createRuntimeServer(
           !Array.isArray(value) ||
           value.length !== 3 ||
           value[0] !== 'preview-tunnel' ||
-          (value[1] !== '127.0.0.1' && value[1] !== '::1') ||
+          !Schema.is(previewTunnelHostSchema)(value[1]) ||
           typeof value[2] !== 'number' ||
           !Number.isInteger(value[2]) ||
           value[2] < 1 ||
@@ -557,7 +558,7 @@ export function createRuntimeServer(
           if (remaining) localPreviews.set(device.id, remaining)
           else localPreviews.delete(device.id)
         }
-        const origin = host === '::1' ? `http://[::1]:${port}` : `http://127.0.0.1:${port}`
+        const origin = host === '::1' ? `http://[::1]:${port}` : `http://${host}:${port}`
         if (stopping || socket.destroyed) {
           release()
           socket.destroy()

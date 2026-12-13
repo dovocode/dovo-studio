@@ -4,6 +4,7 @@ import {
   cachedRuntimeThread,
   recentRuntimeThread,
   rememberRecentRuntimeThread,
+  releaseRecentRuntimeThreads,
   retainCachedThreads,
   boundedSnapshotCache,
   writeRuntimeSnapshotCache,
@@ -553,8 +554,274 @@ it('retains a bounded 32-thread synchronous in-memory LRU per read cache and cle
     expect(recentRuntimeThread(cache, 't-2')).toBeUndefined()
     expect(recentRuntimeThread(cache, 't-3')?.id).toBe('t-3')
     expect(recentRuntimeThread(cache, 't-34')?.id).toBe('t-34')
+    const saved = task('t-34')
+    await Effect.runPromise(
+      writeRuntimeSnapshotCache(cache, {
+        snapshot: snapshot([saved]),
+        lastSeen: null,
+        pulls: null,
+      }),
+    )
+    const disk = new Map(store)
+    releaseRecentRuntimeThreads(cache)
+    expect(recentRuntimeThread(cache, 't-34')).toBeUndefined()
+    expect(cachedRuntimeThread(cache, 't-34')?.messages).toEqual(saved.messages)
+    expect(store).toEqual(disk)
+    rememberRecentRuntimeThread(cache, saved)
+    expect(recentRuntimeThread(cache, 't-34')).toBe(saved)
     await cache.close()
     expect(recentRuntimeThread(cache, 't-34')).toBeUndefined()
+  } finally {
+    await cache.close()
+  }
+})
+
+it('bounds recent thread byte retention including legacy inline checkpoints and linked checkpoints', async () => {
+  const store = new Map<string, string>()
+  const storage: CacheStorage = {
+    getItem: async (key) => store.get(key) ?? null,
+    setItem: async (key, value) => void store.set(key, value),
+    removeItem: async (key) => void store.delete(key),
+    removePrefix: async (prefix) => {
+      for (const key of store.keys()) if (key.startsWith(prefix)) store.delete(key)
+    },
+  }
+  const cache = createRuntimeReadCache(
+    { address: 'http://recent-bytes.local', token: 'device' },
+    storage,
+    async (value) => value,
+  )
+  const legacyCheckpointTask = (id: string, payloadBytes: number, linked = false): Task => ({
+    ...task(id),
+    turns: [
+      {
+        id: `${id}-turn`,
+        assistantId: 'reply',
+        agentId: 'agent',
+        provider: 'codex',
+        model: 'model',
+        status: 'completed',
+        startedAt: '2026-10-02T12:00:00Z',
+        checkpoint: {
+          before: 'base',
+          after: 'head',
+          files: linked
+            ? []
+            : [{ path: 'legacy.ts', viewed: false, before: 'a'.repeat(payloadBytes), after: '' }],
+          omitted: [],
+          ...(linked
+            ? {
+                linked: [
+                  {
+                    checkoutId: 'linked-1',
+                    repositoryId: 'repo-2',
+                    directory: '/repo-2',
+                    before: 'base',
+                    after: 'head',
+                    files: [
+                      {
+                        path: 'linked.ts',
+                        viewed: false,
+                        before: '',
+                        after: 'b'.repeat(payloadBytes),
+                      },
+                    ],
+                    omitted: [],
+                  },
+                ],
+              }
+            : {}),
+        },
+      },
+    ],
+  })
+  try {
+    // 3 MiB each: third thread pushes total over 8 MiB and evicts oldest; reading refreshes LRU.
+    const first = legacyCheckpointTask('first', 3 * 1024 * 1024)
+    const second = legacyCheckpointTask('second', 3 * 1024 * 1024, true)
+    const third = legacyCheckpointTask('third', 3 * 1024 * 1024)
+    rememberRecentRuntimeThread(cache, first)
+    rememberRecentRuntimeThread(cache, second)
+    // Touch 'first' so 'second' becomes the LRU candidate.
+    expect(recentRuntimeThread(cache, 'first')).toBe(first)
+    rememberRecentRuntimeThread(cache, third)
+    expect(recentRuntimeThread(cache, 'second')).toBeUndefined()
+    expect(recentRuntimeThread(cache, 'first')).toBe(first)
+    expect(recentRuntimeThread(cache, 'third')).toBe(third)
+
+    // Oversized legacy inline checkpoint (> 8 MiB) is not retained and evicts any stale copy of the same id.
+    const oversized = legacyCheckpointTask('first', 9 * 1024 * 1024)
+    rememberRecentRuntimeThread(cache, oversized)
+    expect(recentRuntimeThread(cache, 'first')).toBeUndefined()
+    expect(recentRuntimeThread(cache, 'third')).toBe(third)
+
+    // retainCachedThreads also accounts for live detailTaskIds bytes including legacy inline checkpoints.
+    const liveLarge = legacyCheckpointTask('live', 6 * 1024 * 1024)
+    const retained = retainCachedThreads(
+      snapshot([first, second], ['first', 'second']),
+      snapshot(
+        [
+          liveLarge,
+          { ...first, messages: [], turns: undefined },
+          { ...second, messages: [], turns: undefined },
+        ],
+        ['live'],
+      ),
+    )
+    expect(retained.detailTaskIds).toEqual(['live'])
+  } finally {
+    await cache.close()
+  }
+})
+
+it('merges fresher recent threads into snapshot writes and invalidates stale or deleted recent entries', async () => {
+  const store = new Map<string, string>()
+  const storage: CacheStorage = {
+    getItem: async (key) => store.get(key) ?? null,
+    setItem: async (key, value) => void store.set(key, value),
+    removeItem: async (key) => void store.delete(key),
+    removePrefix: async (prefix) => {
+      for (const key of store.keys()) if (key.startsWith(prefix)) store.delete(key)
+    },
+  }
+  const cache = createRuntimeReadCache(
+    { address: 'http://fresh-recent.local', token: 'device' },
+    storage,
+    async (value) => value,
+  )
+  try {
+    const aV1: Task = {
+      ...task('a'),
+      messages: [{ id: 'm1', role: 'assistant', text: 'First message' }],
+    }
+    const aV2: Task = {
+      ...task('a'),
+      messages: [
+        { id: 'm1', role: 'assistant', text: 'First message' },
+        { id: 'm2', role: 'assistant', text: 'Fresher live message' },
+      ],
+    }
+    const b: Task = task('b')
+    // Persist initial snapshot with A v1 and B.
+    const initial = snapshot([aV1, b], ['a', 'b'])
+    await Effect.runPromise(
+      writeRuntimeSnapshotCache(cache, {
+        snapshot: initial,
+        lastSeen: '2026-10-25T12:00:00Z',
+        pulls: null,
+      }),
+    )
+    // User streams A v2 live, switches to B before the periodic writer runs.
+    rememberRecentRuntimeThread(cache, aV2)
+    const onB = snapshot([{ ...aV2, messages: [] }, b], ['b'])
+    await Effect.runPromise(
+      writeRuntimeSnapshotCache(cache, {
+        snapshot: onB,
+        lastSeen: '2026-10-25T12:00:05Z',
+        pulls: null,
+      }),
+    )
+    // Persisted snapshot must retain fresher A v2 instead of regressing to A v1.
+    expect(cachedRuntimeThread(cache, 'a')?.messages).toEqual(aV2.messages)
+    const persisted = await cache.read('snapshot', runtimeSnapshotCacheSchema)
+    expect(
+      persisted?.value.snapshot.workspace.tasks.find((item) => item.id === 'a')?.messages,
+    ).toEqual(aV2.messages)
+
+    // When a newer authoritative snapshot updates A (or bumps historyRevision / deletes A), recentThreads syncs.
+    const aV3: Task = {
+      ...aV2,
+      messages: [...aV2.messages, { id: 'm3', role: 'assistant', text: 'Authoritative update' }],
+    }
+    await Effect.runPromise(
+      writeRuntimeSnapshotCache(cache, {
+        snapshot: snapshot([aV3, b], ['a']),
+        lastSeen: '2026-10-25T12:00:10Z',
+        pulls: null,
+      }),
+    )
+    expect(recentRuntimeThread(cache, 'a')?.messages).toEqual(aV3.messages)
+
+    // Bumping historyRevision invalidates stale recentThreads entry.
+    await Effect.runPromise(
+      writeRuntimeSnapshotCache(cache, {
+        snapshot: snapshot([{ ...aV3, historyRevision: 1, messages: [] }, b], ['b']),
+        lastSeen: '2026-10-25T12:00:15Z',
+        pulls: null,
+      }),
+    )
+    expect(recentRuntimeThread(cache, 'a')).toBeUndefined()
+
+    // Deleting a task invalidates its recentThreads entry.
+    rememberRecentRuntimeThread(cache, b)
+    await Effect.runPromise(
+      writeRuntimeSnapshotCache(cache, {
+        snapshot: snapshot([], []),
+        lastSeen: '2026-10-25T12:00:20Z',
+        pulls: null,
+      }),
+    )
+    expect(recentRuntimeThread(cache, 'b')).toBeUndefined()
+  } finally {
+    await cache.close()
+  }
+})
+
+it('does not let an in-flight snapshot write overwrite a newer live recent thread', async () => {
+  const store = new Map<string, string>()
+  let releaseRead = () => {}
+  let readStarted = () => {}
+  const entered = new Promise<void>((resolve) => {
+    readStarted = resolve
+  })
+  const gate = new Promise<void>((resolve) => {
+    releaseRead = resolve
+  })
+  let delayFirstRead = true
+  const storage: CacheStorage = {
+    async getItem(key) {
+      if (delayFirstRead && key.endsWith('.snapshot')) {
+        delayFirstRead = false
+        readStarted()
+        await gate
+      }
+      return store.get(key) ?? null
+    },
+    setItem: async (key, value) => void store.set(key, value),
+    removeItem: async (key) => void store.delete(key),
+    removePrefix: async (prefix) => {
+      for (const key of store.keys()) if (key.startsWith(prefix)) store.delete(key)
+    },
+  }
+  const cache = createRuntimeReadCache(
+    { address: 'http://race-recent.local', token: 'device' },
+    storage,
+    async (value) => value,
+  )
+  try {
+    const older: Task = {
+      ...task('a'),
+      messages: [{ id: 'm1', role: 'assistant', text: 'Older' }],
+    }
+    const newer: Task = {
+      ...task('a'),
+      messages: [
+        { id: 'm1', role: 'assistant', text: 'Older' },
+        { id: 'm2', role: 'assistant', text: 'Newer live' },
+      ],
+    }
+    const pendingWrite = Effect.runPromise(
+      writeRuntimeSnapshotCache(cache, {
+        snapshot: snapshot([older], ['a']),
+        lastSeen: '2026-10-25T12:00:00Z',
+        pulls: null,
+      }),
+    )
+    await entered
+    rememberRecentRuntimeThread(cache, newer)
+    releaseRead()
+    await pendingWrite
+    expect(recentRuntimeThread(cache, 'a')).toBe(newer)
   } finally {
     await cache.close()
   }

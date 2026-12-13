@@ -141,7 +141,7 @@ function RemoteBrowserContent({
     (browserState?.url ?? initialUrl ?? '').startsWith('http://')
   const localTicket = useCallback(async () => {
     if (!connection || !localPreview) throw new Error('Reconnect to the preview computer.')
-    const { ticket } = await runClientEffect(
+    const ticket = await runClientEffect(
       readEffect(
         '/api/previews/browser/local-preview/ticket',
         {

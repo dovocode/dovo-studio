@@ -67,7 +67,6 @@ import {
   rmdir,
   mkdtemp,
   rm,
-  copyFile,
   utimes,
   realpath,
 } from 'node:fs/promises'
@@ -2420,6 +2419,15 @@ export class GitService {
     signal?: AbortSignal,
     publication: 'create' | 'replace' = 'replace',
   ) {
+    assertSafeGitRef(ref)
+    const tree = await this.workingTreeId(cwd, signal)
+    signal?.throwIfAborted()
+    // An empty expected value makes Git create the ref only if it is still absent.
+    await this.command(cwd, ['update-ref', ref, tree, ...(publication === 'create' ? [''] : [])])
+    return tree
+  }
+  /** Compute the tree for verification without publishing a checkpoint. */
+  async workingTreeId(cwd: string, signal?: AbortSignal) {
     signal?.throwIfAborted()
     // Run toplevel/index/HEAD discovery and porcelain status concurrently in one wave.
     const [parsedRaw, statusZ] = await Promise.all([
@@ -2455,7 +2463,6 @@ export class GitService {
     if (sourceIndex) {
       await sweepStaleCheckpointLocks(dirname(sourceIndex)).catch(() => [])
     }
-    assertSafeGitRef(ref)
     const headSha = (parsed[2] ?? '').trim()
     const headTreeSha = (parsed[3] ?? '').trim()
     // Clean-tree fast path: when working tree and index match HEAD with no untracked files,
@@ -2463,12 +2470,6 @@ export class GitService {
     if (statusZ === '' && headTreeSha) {
       signal?.throwIfAborted()
       this.lastDirtySnapshots.delete(resolve(cwd))
-      await this.command(cwd, [
-        'update-ref',
-        ref,
-        headTreeSha,
-        ...(publication === 'create' ? [''] : []),
-      ])
       return headTreeSha
     }
     const statSignature = async (filePath: string): Promise<{ sig: string; mtimeMs: number }> => {
@@ -2538,12 +2539,6 @@ export class GitService {
         })
       if (allMatch) {
         signal?.throwIfAborted()
-        await this.command(cwd, [
-          'update-ref',
-          ref,
-          cachedDirty.tree,
-          ...(publication === 'create' ? [''] : []),
-        ])
         return cachedDirty.tree
       }
     }
@@ -2587,8 +2582,6 @@ export class GitService {
       }
       const tree = (await run(['write-tree'])).trim()
       signal?.throwIfAborted()
-      // An empty expected value makes Git create the ref only if it is still absent.
-      await this.command(cwd, ['update-ref', ref, tree, ...(publication === 'create' ? [''] : [])])
       if (dirty.exact && statusZ && headSha && source) {
         const [indexInfo, fileInfos] = await Promise.all([
           statSignature(source).catch(() => null),

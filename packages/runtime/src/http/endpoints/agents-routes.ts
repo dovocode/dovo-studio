@@ -26,6 +26,8 @@ import { readBoundedFile, readRtfFile } from '../../scm/repositories/bounded-fil
 import {
   formatCitedMessagePrompt,
   taskMessageSchema,
+  draftSyncRequestSchema,
+  draftSyncState,
   taskHistoryCounts,
   agentTodosSchema,
   turnSettingsSchema,
@@ -557,6 +559,25 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         }
         return yield* serviceResult(s.titles.save(raw, document))
       }
+      if (method === 'POST' && path === '/api/tasks/draft-sync') {
+        if (!owner) throw new HttpError(403, 'Only paired human clients can sync draft text.')
+        const { id, write } = decode(
+          draftSyncRequestSchema,
+          yield* serviceResult(body(request, 1024 * 1024)),
+        )
+        const task = s.store.taskSummary(id)
+        if (task.archived || task.archivedAt || task.example || task.machineHandoff || task.replica)
+          throw new HttpError(409, 'Open the active thread on its owning computer to sync drafts.')
+        const current = draftSyncState(task)
+        if (!write || write.version !== current.version || current.text === write.text)
+          return yield* serviceResult(current)
+        s.store.patch({
+          collection: 'tasks',
+          id,
+          changes: { draft: { before: task.draft, after: write.text } },
+        })
+        return yield* serviceResult(draftSyncState(s.store.taskSummary(id)))
+      }
       if (method === 'POST' && path === '/api/tasks/draft-receive') {
         const input = decode(
           mutableStruct({
@@ -863,6 +884,10 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
       }
       if (method === 'POST' && (path === '/api/tasks/message' || path === '/api/tasks/steer')) {
         const input = decode(taskMessageSchema, yield* serviceResult(body(request)))
+        const draft = {
+          draftIdentity: input.draftIdentity,
+          draftSyncVersion: input.draftSyncVersion,
+        }
         const effectiveText =
           input.citations?.length || input.replyTo
             ? formatCitedMessagePrompt(input.text, input.citations, input.replyTo)
@@ -879,6 +904,13 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           (input.queueOnly || input.preserveQueuePause || path === '/api/tasks/steer')
         )
           throw new HttpError(400, 'Send now cannot be combined with queueing or steering')
+        // Avoid spending or selecting a project for an already stale draft.
+        // Accepted retries still go through normal message fingerprint validation.
+        if (input.draftSyncVersion && !s.store.taskSubmission(input.id, input.messageId)) {
+          if (input.createTask)
+            throw new HttpError(400, 'Only existing threads have a shared draft.')
+          s.tasks.queue.requireDraftVersion(input.id, input.draftSyncVersion)
+        }
         if (input.attachmentIds.length) {
           // Only a fresh attachment lookup fails before any send side effects. Keep
           // an already admitted message's outcome recoverable through its receipt.
@@ -921,7 +953,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             input.attachmentIds,
             input.runId,
             s.runtimeId,
-            input.draftIdentity,
+            draft,
           )
           for (const pending of s.secureInputs.list()) {
             if (pending.taskId === input.id) {
@@ -976,7 +1008,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           input.initialTitle,
           'accepted',
           s.runtimeId,
-          input.draftIdentity,
+          draft,
           input.resumeStoppedChild,
         )
         if (firstSubmission && input.initialTitle) {

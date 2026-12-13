@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from 'reac
 import { Wrench } from 'lucide-react'
 import {
   randomUUID,
+  isBrowserLoopbackAddress,
   STUDIO_BROWSER_SCOPE,
   STUDIO_TERMINAL_SCOPE,
   type RuntimeProfile,
@@ -55,7 +56,11 @@ export function WorkspaceToolsFrame({
   const key = `workspace:${scope}`
   const [layout, setLayout] = useState(() => readRightPaneLayout(key))
   const [devTools, setDevTools] = useState<string | undefined>()
-  const [browserLink, setBrowserLink] = useState<{ id: string; url: string } | null>(null)
+  const [browserLink, setBrowserLink] = useState<{
+    id: string
+    url: string
+    runtimeId?: string
+  } | null>(null)
   // The open changed file belongs to one checkout. Another project, worktree or endpoint starts
   // again, so a path with the same name in a different checkout is never reused.
   const changesScope = terminal?.project
@@ -105,6 +110,18 @@ export function WorkspaceToolsFrame({
       }
     : undefined
   useEffect(() => saveRightPaneLayout(key, layout), [key, layout])
+  const browser =
+    active === 'browser' ? (
+      <Browser
+        taskId={STUDIO_BROWSER_SCOPE}
+        paneScope={scope}
+        openLink={browserLink}
+        onLinkOpened={() => setBrowserLink(null)}
+        devToolsRequest={
+          devTools ? { id: devTools, onHandled: () => setDevTools(undefined) } : undefined
+        }
+      />
+    ) : null
   return (
     <div
       className={cn('studio-thread-pane-body flex min-h-0 min-w-0 flex-1', !visible && 'hidden')}
@@ -160,15 +177,11 @@ export function WorkspaceToolsFrame({
           >
             <Suspense fallback={<p className="p-3 text-xs text-muted-foreground">Loading tool…</p>}>
               {active === 'browser' ? (
-                <Browser
-                  taskId={STUDIO_BROWSER_SCOPE}
-                  paneScope={scope}
-                  openLink={browserLink}
-                  onLinkOpened={() => setBrowserLink(null)}
-                  devToolsRequest={
-                    devTools ? { id: devTools, onHandled: () => setDevTools(undefined) } : undefined
-                  }
-                />
+                terminal ? (
+                  <WorkspaceScope profile={terminal.profile}>{browser}</WorkspaceScope>
+                ) : (
+                  browser
+                )
               ) : terminal && active === 'side-chats' ? (
                 <SideThread
                   runtimeId={terminal.profile.id}
@@ -182,7 +195,11 @@ export function WorkspaceToolsFrame({
                     setLayout((current) => ({ ...current, sideThread: thread.id }))
                   }
                   onBrowser={(url) => {
-                    setBrowserLink({ id: randomUUID(), url })
+                    setBrowserLink({
+                      id: randomUUID(),
+                      url,
+                      runtimeId: isBrowserLoopbackAddress(url) ? terminal.profile.id : undefined,
+                    })
                     select('browser')
                   }}
                 />

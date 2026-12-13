@@ -177,6 +177,24 @@ describe('buffer memory and idle monitoring', () => {
     expect(report.eventLoopUtilization).toBeLessThanOrEqual(1)
     memory.dispose()
   })
+  it('reports the latest 300 timer delays without a second timer', async () => {
+    vi.useFakeTimers()
+    const { state, readings } = fakeReadings()
+    const memory = new MemoryAttribution(readings, () => {})
+    try {
+      memory.start()
+      for (const delay of [999, ...Array.from({ length: 300 }, (_, i) => i + 1)]) {
+        state.now += 10000 + delay
+        vi.advanceTimersByTime(10000)
+      }
+      const result = await memory.report(async () => null)
+      expect(result.timerDelay).toEqual({ count: 300, p95Ms: 285, p99Ms: 297, maxMs: 300 })
+      expect(vi.getTimerCount()).toBe(1)
+    } finally {
+      memory.dispose()
+      vi.useRealTimers()
+    }
+  })
   it('samples slowly while idle, promptly during expensive work, and releases its timer on disposal', () => {
     vi.useFakeTimers()
     const { readings } = fakeReadings()

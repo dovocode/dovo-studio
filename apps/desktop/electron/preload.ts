@@ -333,13 +333,14 @@ contextBridge.exposeInMainWorld('dovo', {
   activateExtension: (id: string) => ipcRenderer.invoke('runtime:activate', id),
   setWindowColors: (colors: { background: string; symbol: string }): Promise<void> =>
     ipcRenderer.invoke('window:colors', colors),
-  listPortForwards: () => ipcRenderer.invoke('port-forwards:list'),
+  listPortForwards: (pairing?: { runtimeId: string; address: string; token: string }) =>
+    ipcRenderer.invoke('port-forwards:list', pairing),
   startPortForward: (input: {
     runtimeId: string
     address: string
     token: string
     remotePort: number
-    remoteHost?: '127.0.0.1' | '::1'
+    remoteHost?: import('@dovo/protocol').PreviewTunnelHost
     localPort?: number
     label?: string
   }) => ipcRenderer.invoke('port-forwards:start', input),

@@ -1,3 +1,5 @@
+import { useConfirmStopSubagents } from './confirm-stop'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { indexTaskSubagents, subagentElapsed, taskFamilyRunToken, type Task } from '@dovo/protocol'
 import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
@@ -27,6 +29,10 @@ export function ActiveSubagentsStrip({
     [connected, tasks, task],
   )
   const [now, setNow] = useState(Date.now)
+  const confirmStop = useConfirmStopSubagents(task)
+  const uiText = useInterfaceText()
+  const [failure, setFailure] = useState<{ taskId: string; message: string }>()
+  const error = failure?.taskId === task.id ? failure.message : undefined
   const [stopping, setStopping] = useState(false)
   useEffect(() => {
     if (!active.length) return
@@ -34,17 +40,26 @@ export function ActiveSubagentsStrip({
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [active.length])
-  if (!active.length) return null
-  const stopAll = () => {
+  if (!active.length) return error ? <span role="alert">{error}</span> : null
+  const stopAll = async () => {
     if (stopping) return
     setStopping(true)
-    void request(
-      '/api/tasks/stop-agents',
-      { id: task.id, runToken: taskFamilyRunToken(tasks, task.id) },
-      responses.ok,
-    )
-      .catch(() => undefined)
-      .finally(() => setStopping(false))
+    setFailure(undefined)
+    try {
+      if (await confirmStop())
+        await request(
+          '/api/tasks/stop-agents',
+          { id: task.id, runToken: taskFamilyRunToken(tasks, task.id) },
+          responses.ok,
+        )
+    } catch (cause) {
+      setFailure({
+        taskId: task.id,
+        message: cause instanceof Error ? cause.message : String(cause),
+      })
+    } finally {
+      setStopping(false)
+    }
   }
   return (
     <div
@@ -91,6 +106,7 @@ export function ActiveSubagentsStrip({
           </button>
         )}
         <div className="ml-auto flex items-center gap-1">
+          {error && <span role="alert">{error}</span>}
           {onOpenAgents && (
             <Button
               type="button"
@@ -111,7 +127,7 @@ export function ActiveSubagentsStrip({
             onClick={stopAll}
           >
             <Square aria-hidden="true" className="size-2.5 fill-current" />
-            {stopping ? 'Stopping…' : 'Stop'}
+            {stopping ? uiText('Stopping…') : uiText('Stop all subagents')}
           </Button>
         </div>
       </div>

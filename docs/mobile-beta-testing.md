@@ -144,9 +144,10 @@ with its normal entitlements, and installs it on a fresh disposable simulator. T
 smoke pairs with an isolated HTTP runtime, sends into an existing thread and a new thread, checks
 draft retention through navigation, and opens App & updates. It runs on main pushes, pull requests
 and manual dispatch. This integration gate is required for manual mobile releases; desktop nightlies
-do not wait for it. Shared TypeScript, unit and browser checks remain in **Check**. The mobile
-integration smoke does not verify Android, physical-device signing, push delivery, or
-microphone/camera permissions.
+do not wait for it. Shared TypeScript, unit and browser checks remain in **Check**. The Android job
+in **Mobile integration** installs a release APK on an API 36 emulator and checks draft recovery and
+sync. Neither job verifies physical-device signing, push delivery or microphone and camera
+permissions.
 
 On a Mac with Xcode, CocoaPods and Maestro 2.11.0, run:
 
@@ -163,6 +164,18 @@ smoke test that cuts both requests and the live stream, restarts the app with a 
 that reconnect delivers the draft once through the original pairing. The fixture keeps the saved
 proxy address as its only route, so closing the proxy tests an outage even when route discovery
 could otherwise reach the runtime's upstream listener.
+
+On a disposable Android emulator with the release app installed, run
+`node scripts/verify-mobile.mjs <emulator-id> --android-recovery`. This clears the app's data. After
+recovery, the matching runtime also checks **Add to draft** → **Sync draft text**. The fixture
+replies to `Phone preview` with `Computer preview`. After **Stop draft sync**, `Local only` stays on
+the phone and the computer keeps `Computer preview`. The test checks that the recovered message was
+sent once and that the original pairing is still in use.
+
+On a Linux host with [offline Node checks](automations.md#investigate-a-failed-step) configured, set
+`DOVO_OFFLINE_NODE_TRIAGE=1` for the same Android recovery command. The final step opens a model
+race, runs the test on the saved checkpoints and checks that one solution passes. It closes and
+reopens **Compare Node tests** to read the saved result.
 
 To check a new installed app against an older runtime, build the selected previous Dovo commit in a
 clean separate checkout with `pnpm --filter @dovo/runtime... -r build`. Keep the disposable device

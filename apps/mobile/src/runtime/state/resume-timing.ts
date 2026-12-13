@@ -1,8 +1,11 @@
-type Milestone = 'composer-ready' | 'fresh-snapshot'
+type Milestone = 'composer-ready' | 'history-ready' | 'fresh-snapshot'
 let resume: { startedAt: number; pending: Set<Milestone> } | undefined
 
 export function beginMobileResumeTiming() {
-  resume = { startedAt: performance.now(), pending: new Set(['composer-ready', 'fresh-snapshot']) }
+  resume = {
+    startedAt: performance.now(),
+    pending: new Set(['composer-ready', 'history-ready', 'fresh-snapshot']),
+  }
 }
 
 export function cancelMobileResumeTiming() {

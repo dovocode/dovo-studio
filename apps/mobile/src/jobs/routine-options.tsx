@@ -56,7 +56,13 @@ export function RoutineOptions({
         </Text>
       )}
       {(Object.keys(routineOptionLabels) as Array<keyof typeof routineOptionLabels>)
+        .filter(
+          (key) =>
+            key !== 'isolateNodeRegression' ||
+            (snapshot?.offlineNodeTriageSupported && fields.prepareFailureDraft === 'yes'),
+        )
         .filter((key) => key !== 'jsonPointer' || jsonMonitoringSupported)
+        .filter((key) => key !== 'prepareFailureDraft' || snapshot?.automationFailureForkSupported)
         .filter((key) => key !== 'matter' || findingGroupsSupported)
         .filter(
           (key) =>
@@ -70,17 +76,29 @@ export function RoutineOptions({
             snapshot?.automationPrecheckSupported,
         )
         .map((key) =>
-          key === 'startupRetry' ? (
+          key === 'startupRetry' ||
+          key === 'prepareFailureDraft' ||
+          key === 'isolateNodeRegression' ? (
             <SettingsChoice
               key={key}
-              label={uiText('Retry provider startup')}
+              label={uiText(routineOptionLabels[key])}
               value={fields[key]}
               items={[
                 { id: 'no', name: uiText('No') },
-                { id: 'yes', name: uiText('Yes, before provider acceptance only') },
+                {
+                  id: 'yes',
+                  name:
+                    key === 'isolateNodeRegression'
+                      ? uiText('Yes, run node --test with no network')
+                      : key === 'prepareFailureDraft'
+                        ? uiText('Yes, save a draft without starting an agent')
+                        : uiText('Yes, before provider acceptance only'),
+                },
               ]}
-              disabled={disabled || !snapshot?.automationStartupRetrySupported}
-              onChange={(value) => setFields((f) => ({ ...f, startupRetry: value }))}
+              disabled={
+                disabled || (key === 'startupRetry' && !snapshot?.automationStartupRetrySupported)
+              }
+              onChange={(value) => setFields((f) => ({ ...f, [key]: value }))}
             />
           ) : key === 'sessionReuse' ? (
             <SettingsChoice

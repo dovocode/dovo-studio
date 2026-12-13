@@ -75,7 +75,10 @@ export async function openLocalBrowserTunnel(
             },
             send: (value) =>
               channel.send(typeof value === 'string' ? value : Uint8Array.from(value).buffer),
-            close: () => channel.close(),
+            close: () => {
+              sessions.delete(close)
+              channel.close()
+            },
           })
           channel.onopen = () => pipe?.ready()
           channel.onmessage = ({ data }: { data: unknown }) => {
@@ -84,13 +87,15 @@ export async function openLocalBrowserTunnel(
             else close()
           }
           channel.onerror = () => {
-            if (!closed) onError(new Error('Lost the preview connection to the computer.'))
+            if (sessions.has(close))
+              onError(new Error('Lost the preview connection to the computer.'))
             close()
           }
           channel.onclose = close
         })
         .catch((cause: unknown) => {
-          if (!closed) onError(cause instanceof Error ? cause : new Error(String(cause)))
+          if (sessions.has(close))
+            onError(cause instanceof Error ? cause : new Error(String(cause)))
           close()
         })
     },

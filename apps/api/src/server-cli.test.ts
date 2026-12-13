@@ -111,6 +111,27 @@ it('creates, lists, restores and exports backups through the CLI while preservin
     const changed = new DatabaseSync(config.databasePath)
     changed.exec("UPDATE documents SET value='changed' WHERE id='fixture'")
     changed.close()
+    await expect(call('restore-check', '--backup', snapshot.path)).rejects.toMatchObject({
+      code: 1,
+      stdout: expect.stringContaining('"invalidJson": 1'),
+    })
+    const untouched = new DatabaseSync(config.databasePath)
+    try {
+      expect(untouched.prepare("SELECT value FROM documents WHERE id='fixture'").get()).toEqual({
+        value: 'changed',
+      })
+      untouched.exec('DELETE FROM conversation_items')
+      untouched
+        .prepare('INSERT INTO documents VALUES (?, ?)')
+        .run('workspace', JSON.stringify({ storageVersion: 2, historyCounts: {} }))
+    } finally {
+      untouched.close()
+    }
+    expect(await call('restore-check', '--backup', config.databasePath)).toMatchObject({
+      restoredInIsolation: true,
+      historyValid: true,
+      invalidJson: 0,
+    })
     expect(await call('restore', '--backup', snapshot.path)).toMatchObject({
       restored: config.databasePath,
     })

@@ -27,8 +27,10 @@ it('keeps public health lightweight and readiness authenticated, showing stale s
     const now = Date.now()
     runtime.services.tasks.schedulerStatus.lastSuccess = new Date(now).toISOString()
     runtime.services.jobs.schedulerStatus.lastSuccess = new Date(now).toISOString()
+    await runtime.services.pushNotifications.flush()
     const healthy = decode(runtimeDiagnosticsSchema, await (await request(token)).json())
     expect(healthy.ready).toBe(true)
+    expect(healthy.memory?.notificationPreparation?.count).toBeGreaterThan(0)
     expect(healthy.memory?.rssBytes).toBeGreaterThan(0)
     expect(healthy.memory?.heapUsedBytes).toBeLessThanOrEqual(healthy.memory?.heapLimitBytes ?? 0)
     runtime.services.store.providerActions.record({

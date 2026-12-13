@@ -1,18 +1,18 @@
-import { sameTurnSettings, type TurnSettings } from '@dovo/protocol'
+import { sameTurnSettings, type MessageDraft, type TurnSettings } from '@dovo/protocol'
 import { Effect } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import { nativeEffect } from '../../runtime/state/native-effect'
 export type SendScope = { runtimeId: string; taskId: string }
 type DraftContent = { text: string; attachmentIds: readonly string[] }
-type SendInput = DraftContent & {
-  mode: 'queue' | 'steer' | 'stage' | 'direct'
-  runId?: string
-  turnSettings?: TurnSettings
-  plan?: boolean
-  preserveQueuePause?: boolean
-  resumeStoppedChild?: string | null
-  draftIdentity?: string
-}
+type SendInput = DraftContent &
+  MessageDraft & {
+    mode: 'queue' | 'steer' | 'stage' | 'direct'
+    runId?: string
+    turnSettings?: TurnSettings
+    plan?: boolean
+    preserveQueuePause?: boolean
+    resumeStoppedChild?: string | null
+  }
 export type SendAttempt = SendInput & { id: string; title?: string }
 
 const sameFiles = (first: readonly string[], second: readonly string[]) =>
@@ -65,6 +65,7 @@ export function createSendAttempts(createId: () => string) {
         mode: input.mode,
         runId: input.runId,
         draftIdentity: input.draftIdentity,
+        draftSyncVersion: input.draftSyncVersion,
         turnSettings: input.turnSettings,
         ...(input.plan ? { plan: true } : {}),
         ...(input.preserveQueuePause ? { preserveQueuePause: true } : {}),

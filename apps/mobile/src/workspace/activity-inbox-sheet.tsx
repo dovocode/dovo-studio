@@ -1,6 +1,8 @@
+import { router } from 'expo-router'
+import { automationHref } from '../shell/source-route'
 import { useMemo } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { runtimeComputerName, type AttentionRuntimeSource } from '@dovo/protocol'
+import { taskInputOwner, runtimeComputerName, type AttentionRuntimeSource } from '@dovo/protocol'
 import { sameRuntimeFields, useRuntimeSelector } from '../runtime/connection/provider'
 import { useNavigation } from '../shell/navigation'
 import { Sheet } from '../ui/layout/sheet'
@@ -30,14 +32,18 @@ export function MobileActivityInboxSheet({ onClose }: { onClose: () => void }) {
           taskId: a.taskId,
           title: a.title,
           subtitle: a.detail,
-          createdAt: new Date().toISOString(),
+          createdAt: a.createdAt,
         })),
-        pendingQuestions: (owner.snapshot?.questions ?? []).map((q) => ({
-          id: q.id,
-          taskId: q.taskId,
-          title: q.prompt.title || uiText('Needs you'),
-          createdAt: q.createdAt ?? new Date().toISOString(),
-        })),
+        accessRequests: owner.snapshot?.botAccessRequests,
+        pendingQuestions: (owner.snapshot?.questions ?? [])
+          .filter((q) => q.routing !== 'parent')
+          .map((q) => ({
+            id: q.id,
+            taskId: q.taskId,
+            title: q.prompt.title || uiText('Needs you'),
+            subtitle: q.prompt.questions[0]?.question,
+            createdAt: q.createdAt,
+          })),
       })),
     [overviews, uiText],
   )
@@ -48,8 +54,11 @@ export function MobileActivityInboxSheet({ onClose }: { onClose: () => void }) {
         sources={sources}
         onOpenEntry={(entry) => {
           onClose()
-          if (entry.taskId) {
-            navigate('tasks', entry.taskId, entry.runtimeId)
+          if (entry.automationId)
+            router.navigate(automationHref(entry.runtimeId, entry.automationId, entry.runId))
+          else if (entry.taskId) {
+            const source = sources.find((s) => s.runtimeId === entry.runtimeId)
+            navigate('tasks', taskInputOwner(source?.tasks ?? [], entry.taskId), entry.runtimeId)
           }
         }}
       />

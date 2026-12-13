@@ -1,3 +1,4 @@
+import { DeliveryReceipts } from './receipts.js'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { decode, relayMessageSchema, ValidationError, type RelayMessage } from '@dovo/protocol'
@@ -5,12 +6,14 @@ import type { DeliveryResult } from './delivery.js'
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
 export function createRelay(options: {
+  receiptPath?: string
   token: string
   platforms: { ios: boolean; android: boolean }
   send: (value: RelayMessage) => Promise<DeliveryResult>
 }) {
   if (options.token.length < 32)
     throw new Error('DOVO_RELAY_TOKEN must contain at least 32 characters')
+  const receipts = options.receiptPath ? new DeliveryReceipts(options.receiptPath) : undefined
   const recent = new Map<string, { expires: number; result: DeliveryResult }>()
   const pending = new Map<string, Promise<DeliveryResult>>()
   let active = 0
@@ -60,7 +63,16 @@ export function createRelay(options: {
       if (cached) return respond(response, 200, cached.result)
       let delivery = pending.get(key)
       if (!delivery) {
-        delivery = options.send(value)
+        const claim = receipts?.claim(key, Date.now())
+        if (claim === 'unknown')
+          return respond(response, 409, {
+            error: 'Unconfirmed provider delivery. Duplicate suppressed.',
+          })
+        if (claim && claim !== 'send') return respond(response, 200, claim)
+        delivery = options.send(value).then((result) => {
+          receipts?.finish(key, result)
+          return result
+        })
         pending.set(key, delivery)
         void delivery
           .finally(() => {
@@ -87,6 +99,9 @@ export function createRelay(options: {
         })
       else response.destroy()
     })
+  })
+  server.once('close', () => {
+    void Promise.allSettled([...pending.values()]).then(() => receipts?.close())
   })
   server.requestTimeout = 15_000
   server.headersTimeout = 10_000

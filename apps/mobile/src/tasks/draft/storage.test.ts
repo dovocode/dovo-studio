@@ -574,7 +574,12 @@ const submission = {
 it.each(['queue', 'direct'] as const)(
   'persists %s delivery identity with the draft and restores it after a process restart',
   async (mode) => {
-    const attempt = { ...submission, mode, preserveQueuePause: mode === 'queue' }
+    const attempt = {
+      ...submission,
+      mode,
+      draftSyncVersion: 'a'.repeat(64),
+      preserveQueuePause: mode === 'queue',
+    }
     const { Effect } = await import('effect')
     const { createSendAttempts } = await import('../composer/send-attempts')
     const values = new Map<string, string>()

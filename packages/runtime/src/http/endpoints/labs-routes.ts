@@ -14,6 +14,9 @@ import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError } from '../../errors.js'
 import { body } from '../support/body.js'
 import { routeProgram, serviceResult } from '../support/effect.js'
+import { engineeringTeam } from './engineering-team.js'
+import { reviewCheckpoint, checkpointApp } from './checkpoint-review.js'
+import { compareModelRace, runPairedCheckpointCheck } from './race-comparison.js'
 import { pickModelRaceWinner, startModelRace } from './model-race.js'
 import {
   buildModelScorecard,
@@ -40,6 +43,7 @@ import {
 const LABS_GET_PATHS = new Set([
   '/api/fleet/delta',
   '/api/tasks/mcp-receipts',
+  '/api/tasks/evidence',
   '/api/tasks/revision-checks',
   '/api/trust-ledger/precedents',
   '/api/tasks/treaties',
@@ -51,6 +55,7 @@ const LABS_GET_PATHS = new Set([
 ])
 
 const LABS_POST_PATHS = new Set([
+  '/api/tasks/receipt-review',
   '/api/tasks/revision-checks',
   '/api/tasks/claims-verify',
   '/api/trust-ledger/precedents',
@@ -79,7 +84,12 @@ const LABS_POST_PATHS = new Set([
   '/api/previews/browser/response-fork',
   '/api/previews/browser/region-bindings',
   '/api/previews/browser/locate-edit',
+  '/api/tasks/engineering-team',
+  '/api/tasks/checkpoint-test',
+  '/api/tasks/checkpoint-app',
+  '/api/tasks/checkpoint-review',
   '/api/tasks/race',
+  '/api/tasks/race/compare',
   '/api/tasks/race/pick',
 ])
 
@@ -105,6 +115,93 @@ export function labsRoute(
         const after = Number.isFinite(afterParam) && afterParam >= 0 ? Math.floor(afterParam) : 0
         return s.fleetDelta.since(after, s.runtimeId)
       }
+      if (method === 'GET' && path === '/api/tasks/evidence') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Review evidence from a paired client.')
+        const taskId = url.searchParams.get('taskId') ?? ''
+        const task = s.store.taskSummary(taskId)
+        const revision = url.searchParams.get('revision')
+        if (revision)
+          return {
+            taskId,
+            checks: s.revisionChecks.listForRevision(taskId, revision, { resolveReruns: true }),
+            receipts: [],
+            reviewed: [],
+            priorFailures: [],
+            events: [],
+            connectors: [],
+          }
+        const limit = url.searchParams.has('limit')
+          ? Number(url.searchParams.get('limit'))
+          : undefined
+        if (
+          limit !== undefined &&
+          (!Number.isSafeInteger(limit) || limit < 1 || limit >= Number.MAX_SAFE_INTEGER)
+        )
+          throw new HttpError(400, 'Expected a positive history limit.')
+        const projectFailures = (id: string, files: readonly { path: string }[]) => {
+          const project = s.store.get().repositories.find((repo) => repo.id === id)
+          if (!project) return []
+          return s.revisionChecks
+            .priorFailures(
+              id,
+              files.map((file) => file.path),
+            )
+            .map((row) => ({ ...row, project: project.name }))
+        }
+        const linked = task.linkedCheckouts?.length
+          ? s.store.task(taskId).turns?.at(-1)?.checkpoint?.linked
+          : undefined
+        const priorFailures = [
+          ...projectFailures(task.repositoryId, task.files),
+          ...(linked ?? []).flatMap((link) => projectFailures(link.repositoryId, link.files)),
+        ]
+        const connectors = task.bot
+          ? s.localConnectors.list(taskId).map((config) => ({
+              label: config.label,
+              status: config.enabled ? config.lastStatus : 'disabled',
+              consecutiveErrors: s.localConnectors.getCheckpoint(config.id)?.consecutiveErrors ?? 0,
+            }))
+          : []
+        const events = s.localConnectors.recentDecisions(taskId, s.externalTrust)
+        const checks = s.revisionChecks.listForTask(taskId, limit ? limit + 1 : null)
+        const receipts = s.mcpActionReceipts.listForTask(taskId, limit ? limit + 1 : -1)
+        const hasMore = !!limit && (checks.length > limit || receipts.length > limit)
+        const visibleReceipts = receipts.slice(0, limit)
+        const proofRevision = url.searchParams.get('proofRevision')
+        return {
+          taskId,
+          connectors,
+          priorFailures,
+          events,
+          hasMore,
+          checks: checks.slice(0, limit),
+          // A display window must never decide whether a check passed.
+          proofChecks: hasMore
+            ? proofRevision
+              ? s.revisionChecks.listForRevision(taskId, proofRevision, { resolveReruns: true })
+              : []
+            : undefined,
+          receipts: visibleReceipts,
+          unresolved: s.mcpActionReceipts.unresolvedCount(taskId),
+          reviewed: s.mcpActionReceipts.reviewed(taskId, visibleReceipts),
+        }
+      }
+      if (method === 'POST' && path === '/api/tasks/receipt-review') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Review external actions from a paired client.')
+        const { taskId, actionId, reviewed } = decode(
+          mutableStruct({
+            taskId: minValue(Schema.String, 1),
+            actionId: minValue(Schema.String, 1),
+            reviewed: Schema.Boolean,
+          }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        s.store.taskSummary(taskId)
+        if (!s.mcpActionReceipts.setReviewed(taskId, actionId, reviewed))
+          throw new HttpError(409, 'This action is not awaiting review.')
+        return { ok: true }
+      }
       if (method === 'GET' && path === '/api/tasks/mcp-receipts') {
         const taskId = url.searchParams.get('taskId') ?? ''
         if (!taskId) throw new HttpError(400, 'taskId is required')
@@ -116,6 +213,7 @@ export function labsRoute(
         return { taskId, checks: s.revisionChecks.listForTask(taskId) }
       }
       if (method === 'POST' && path === '/api/tasks/revision-checks') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Use verify_run to record a project check.')
         const input = decode(
           mutableStruct({
             taskId: minValue(Schema.String, 1),
@@ -127,6 +225,16 @@ export function labsRoute(
           }),
           yield* serviceResult(body(request, 16384)),
         )
+        if (input.status === 'passed' && input.exitCode)
+          throw new HttpError(400, 'A passing check requires a successful exit.')
+        if (!input.command.trim() || !input.revision.trim())
+          throw new HttpError(400, 'A check needs a command and revision.')
+        const turn = s.store.task(input.taskId).turns?.at(-1)
+        const checkpoint = turn?.checkpoint
+        const current =
+          turn?.status !== 'running' && !checkpoint?.undone && !checkpoint?.restorePending
+            ? checkpoint?.after
+            : undefined
         const recorded = s.revisionChecks.record(input.taskId, {
           revision: input.revision,
           command: input.command,
@@ -135,7 +243,9 @@ export function labsRoute(
           logRef: input.logRef,
           verifiedAt: new Date().toISOString(),
         })
-        const summary = s.revisionChecks.proofSummaryFor(input.taskId, input.revision)
+        const summary = current
+          ? s.revisionChecks.proofSummaryFor(input.taskId, current)
+          : undefined
         if (summary) {
           s.store.update((workspace) => ({
             ...workspace,
@@ -162,7 +272,7 @@ export function labsRoute(
           }),
           yield* serviceResult(body(request, 65536)),
         )
-        const checks = s.revisionChecks.listForTask(input.taskId)
+        const checks = s.revisionChecks.listForTask(input.taskId, null)
         return verifyClaimsAgainstChecks(input.text, input.revision, checks)
       }
       if (method === 'GET' && path === '/api/trust-ledger/precedents') {
@@ -392,13 +502,14 @@ export function labsRoute(
         return evaluateFormalGuardrails(
           input.editedPaths,
           input.revision,
-          s.revisionChecks.listForTask(input.taskId),
+          s.revisionChecks.listForRevision(input.taskId, input.revision, { resolveReruns: true }),
         )
       }
       if (method === 'POST' && path === '/api/tasks/quantum-benchmark') {
         if (agentDeviceAccess) throw new HttpError(403, 'Run benchmarks from a paired client.')
         const input = decode(
           mutableStruct({
+            repetitions: Schema.optional(Schema.Literals([1, 20])),
             candidates: mutableArray(
               mutableStruct({
                 id: minValue(Schema.String, 1),
@@ -410,7 +521,11 @@ export function labsRoute(
           }),
           yield* serviceResult(body(request, 16384)),
         )
-        return { ranked: yield* serviceResult(runQuantumBenchmarks(input.candidates)) }
+        return {
+          ranked: yield* serviceResult(
+            runQuantumBenchmarks(input.candidates, 30000, input.repetitions),
+          ),
+        }
       }
       if (method === 'POST' && path === '/api/tasks/teleport-plan') {
         const input = decode(
@@ -625,9 +740,33 @@ export function labsRoute(
           }),
         )
       }
+      if (method === 'POST' && path === '/api/tasks/engineering-team') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Run a team from a paired client.')
+        return yield* serviceResult(engineeringTeam(s, yield* serviceResult(body(request, 32768))))
+      }
+      if (method === 'POST' && path === '/api/tasks/checkpoint-test') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Run checkpoint tests from a paired client.')
+        return yield* serviceResult(
+          runPairedCheckpointCheck(s, yield* serviceResult(body(request, 4096))),
+        )
+      }
+      if (method === 'POST' && path === '/api/tasks/checkpoint-app') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Use app previews from a paired client.')
+        return yield* serviceResult(checkpointApp(s, yield* serviceResult(body(request, 8192))))
+      }
+      if (method === 'POST' && path === '/api/tasks/checkpoint-review') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Review checkpoints from a paired client.')
+        return yield* serviceResult(reviewCheckpoint(s, yield* serviceResult(body(request, 32768))))
+      }
       if (method === 'POST' && path === '/api/tasks/race') {
         if (agentDeviceAccess) throw new HttpError(403, 'Start model races from a paired client.')
         return yield* serviceResult(startModelRace(s, yield* serviceResult(body(request))))
+      }
+      if (method === 'POST' && path === '/api/tasks/race/compare') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Compare race checkpoints from a paired client.')
+        return yield* serviceResult(compareModelRace(s, yield* serviceResult(body(request, 4096))))
       }
       if (method === 'POST' && path === '/api/tasks/race/pick') {
         if (agentDeviceAccess) throw new HttpError(403, 'Pick race winners from a paired client.')

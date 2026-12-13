@@ -62,6 +62,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
  if(m.method==='account/rateLimits/read' && ${rateLimits})result={rateLimits:{primary:{usedPercent:20,windowDurationMins:300}}};
  if(m.method==='thread/start'||m.method==='thread/resume') {
    result={thread:{id:'thread',daybreakEnabled:${savedDaybreak}},approvalsReviewer:'user'};
+   if(m.method==='thread/resume' && process.env.TEST_CODEX_LARGE_HISTORY) {
+     result.thread.turns=[{id:'old',items:[{type:'commandExecution',id:'output',aggregatedOutput:'x'.repeat(2844680)+'\\u2028one\\u2029two'}]}];
+   }
    // A loaded Codex thread retains the original MCP connection on resume.
    mcpServers ??= m.params.config?.mcp_servers ?? {};
  }
@@ -167,6 +170,22 @@ it.each(['ask', 'read-only'] as const)(
     }
   },
 )
+it('resumes a large thread with Unicode separators in command output and starts one follow-up turn', async () => {
+  const { run, requests } = await fixture()
+  run.sessionId = 'thread'
+  run.agent.env = { TEST_CODEX_LARGE_HISTORY: '1' }
+  const adapter = createCodexAdapter()
+  try {
+    await adapter.run(run)
+    const calls = (await requests())
+      .map((row) => row.method)
+      .filter((method) => ['thread/start', 'thread/resume', 'turn/start'].includes(method ?? ''))
+    expect(calls).toEqual(['thread/resume', 'turn/start'])
+    expect(run.onText).toHaveBeenCalledWith('{}')
+  } finally {
+    await adapter.dispose?.()
+  }
+})
 it('reuses the Codex app-server for follow-up turns and closes it with the adapter', async () => {
   const { run, requests } = await fixture()
   run.taskId = 'warm-task'

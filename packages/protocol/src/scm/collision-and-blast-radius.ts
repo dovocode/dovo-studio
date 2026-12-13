@@ -71,7 +71,7 @@ const SENSITIVE_PATTERNS: ReadonlyArray<{
   },
   {
     category: 'migration',
-    pattern: /(^|\/)(migrations?|schema\.prisma|\.sql$)/i,
+    pattern: /(^|\/)(migrations?|schema\.prisma)|\.sql$/i,
     reason: 'Database migration or schema change',
   },
   {

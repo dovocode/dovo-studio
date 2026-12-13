@@ -67,11 +67,6 @@ describe('collision radar, blast radius, digest, session brief, linked PR plan, 
           files: [{ path: 'a.ts', before: '', after: 'x', viewed: false }],
           turns: [
             {
-              id: 'u1',
-              assistantId: 'm1',
-              agentId: 'codex',
-              provider: 'codex',
-              model: 'gpt-5',
               status: 'completed',
               startedAt: '2026-12-06T08:59:00Z',
               estimatedCostUsd: 0.42,

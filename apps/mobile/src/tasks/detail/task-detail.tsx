@@ -1,3 +1,7 @@
+import { RaceComparison } from './race-comparison'
+import { useAppActive } from '../../runtime/state/app-active'
+import { markMobileResume } from '../../runtime/state/resume-timing'
+import { TaskEvidence } from './task-evidence'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { threadInputLabel, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotCall } from '../../bots/bot-call'
@@ -29,6 +33,7 @@ import {
   conversationPageSchema,
   readConversationHistory,
   cachedThread,
+  retainedThread,
   cachedRuntimeThread,
   recentRuntimeThread,
   rememberRecentRuntimeThread,
@@ -170,6 +175,9 @@ type StartupControls = {
   onSelectRemote: NonNullable<ComponentProps<typeof Composer>['onSelectRemote']>
 }
 
+const CheckpointReview = lazy(() =>
+  import('./checkpoint-review').then((m) => ({ default: m.CheckpointReview })),
+)
 const BotSettings = lazy(() =>
   import('../../bots/bot-settings').then((module) => ({ default: module.BotSettings })),
 )
@@ -357,8 +365,8 @@ export function TaskDetail({
   }, [profile?.connection, task.id, focused, startup?.temporary])
   // A locally created thread already has its complete empty transcript. Keep its mounted
   // conversation while the runtime starts publishing detailed snapshots.
-  const loaded =
-    locallyCreated || !snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(task.id)
+  const liveDetail = !snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(task.id)
+  const loaded = locallyCreated || liveDetail
   const [cacheError, setCacheError] = useState<{
     cache: typeof readCache
     id: string
@@ -367,19 +375,23 @@ export function TaskDetail({
   const [cached, setCached] = useState<{ cache: typeof readCache; task: Task } | null>(null)
   const [cacheRetry, setCacheRetry] = useState(0)
   const revision = task.historyRevision ?? 0
+  const taskRef = useRef(task)
+  taskRef.current = task
   useEffect(() => {
-    if (loaded && !startup?.temporary && readCache && !readCache.closed) {
+    if (liveDetail && !startup?.temporary && readCache && !readCache.closed) {
       rememberRecentRuntimeThread(readCache, task)
+      setCached(null)
+      setCacheError(null)
     }
-  }, [loaded, startup?.temporary, readCache, task])
+  }, [liveDetail, startup?.temporary, readCache, task])
+  const recent =
+    readCache && !readCache.closed ? recentRuntimeThread(readCache, task.id) : undefined
   const replica =
-    readCache && !readCache.closed
-      ? (cachedRuntimeThread(readCache, task.id) ?? recentRuntimeThread(readCache, task.id))
-      : undefined
-  const retained = useMemo(
-    () => (!loaded && replica ? cachedThread(task, replica) : task),
-    [loaded, replica, task],
-  )
+    readCache && !readCache.closed ? cachedRuntimeThread(readCache, task.id) : undefined
+  const retained = useMemo(() => {
+    if (loaded) return task
+    return retainedThread(task, recent, replica)
+  }, [loaded, recent, replica, task])
   const retainedHistory = retained !== task
   useEffect(() => {
     if (loaded || !readCache || readCache.closed || retainedHistory) return
@@ -387,11 +399,25 @@ export function TaskDetail({
     void readCache
       .read('snapshot', runtimeSnapshotCacheSchema)
       .then((entry) => {
+        if (stopped) return
+        setCacheError(null)
         const value = entry?.value.snapshot
         const saved = value?.workspace.tasks.find((item) => item.id === task.id)
-        if (!stopped && saved && (!value?.detailTaskIds || value.detailTaskIds.includes(task.id))) {
-          rememberRecentRuntimeThread(readCache, saved)
-          setCached({ cache: readCache, task: saved })
+        const currentTask = taskRef.current
+        if (
+          saved &&
+          currentTask.id === task.id &&
+          (!value?.detailTaskIds || value.detailTaskIds.includes(task.id))
+        ) {
+          if (cachedThread(currentTask, saved) !== currentTask) {
+            if (!recentRuntimeThread(readCache, task.id))
+              rememberRecentRuntimeThread(readCache, saved)
+            setCached({ cache: readCache, task: saved })
+          } else {
+            setCached((previous) =>
+              previous?.cache === readCache && previous.task.id === task.id ? null : previous,
+            )
+          }
         }
       })
       .catch((error: unknown) => {
@@ -413,6 +439,12 @@ export function TaskDetail({
     [loaded, retained, retainedHistory, saved, task],
   )
   const historyLoaded = loaded || displayTask !== task
+  const active = useAppActive()
+  useEffect(() => {
+    if (!active || !focused || !historyLoaded || startup?.temporary) return
+    const frame = requestAnimationFrame(() => markMobileResume('history-ready'))
+    return () => cancelAnimationFrame(frame)
+  }, [active, focused, historyLoaded, startup?.temporary])
   const historyError =
     cacheError?.cache === readCache && cacheError.id === task.id ? cacheError.error : ''
   const displayProject = taskDisplayProject(task, snapshot?.workspace.repositories ?? [])
@@ -1717,6 +1749,43 @@ function TaskDetailContent({
                     <QuotaResumeNotice task={task} />
                   )}
                   <SpendPauseNotice task={task} />
+                  {chatVisible &&
+                    focused &&
+                    !task.replica &&
+                    task.raceId &&
+                    snapshot?.modelRaceComparisonSupported && (
+                      <RaceComparison raceId={task.raceId} />
+                    )}
+                  {chatVisible &&
+                    focused &&
+                    !task.replica &&
+                    !task.bot &&
+                    !task.linkedCheckouts?.length &&
+                    snapshot?.checkpointReviewSupported &&
+                    connection &&
+                    task.turns?.some((t) => t.checkpoint?.after) && (
+                      <Suspense fallback={null}>
+                        <CheckpointReview
+                          appSupported={snapshot.checkpointAppSupported}
+                          teamSupported={snapshot.engineeringTeamSupported}
+                          diagnosisSupported={snapshot.checkpointDiagnosisSupported}
+                          auditSupported={snapshot.checkpointAuditSupported}
+                          computers={overviews}
+                          key={JSON.stringify([activeId, task.id])}
+                          taskId={task.id}
+                          connection={connection}
+                          artifacts={!!snapshot.artifactsEnabled}
+                          onSelect={(id) => navigate('tasks', id, activeId ?? undefined)}
+                        />
+                      </Suspense>
+                    )}
+                  {chatVisible && focused && !task.replica && snapshot?.taskEvidenceSupported && (
+                    <TaskEvidence
+                      key={task.id}
+                      taskId={task.id}
+                      version={JSON.stringify([task.status, latestTurn?.id, task.proofSummary])}
+                    />
+                  )}
                   {task.groupedParent && snapshot?.threadParentLinkingSupported && (
                     <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
                       <MobileSubthreadLinkBanner

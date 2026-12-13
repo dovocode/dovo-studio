@@ -1,7 +1,7 @@
 import { expect, it } from 'vite-plus/test'
 import type { AttentionInboxItem, GroupedAttentionInboxItem } from '@dovo/protocol'
 import {
-  approvalDecisionRequests,
+  approvalDecisionPayload,
   attentionFixChecksPrompt,
   deriveNeedsYouState,
   questionAnswerPayload,
@@ -47,10 +47,19 @@ it('builds shared fix-checks, approval, question, and quick-message payloads cle
       { id: 'a-2', kind: 'approval', taskId: 't2', requestId: 'req-2' },
     ],
   } as unknown as GroupedAttentionInboxItem
-  expect(approvalDecisionRequests(groupedApproval, 'once')).toHaveLength(2)
-  expect(approvalDecisionRequests(groupedApproval, 'deny').every((r) => !r.payload.allow)).toBe(
-    true,
-  )
+  expect(approvalDecisionPayload(groupedApproval, 'approve')).toBeNull()
+  const member = groupedApproval.groupedMembers![0]!
+  expect(approvalDecisionPayload(member, 'approve')).toEqual({
+    id: 'req-1',
+    allow: true,
+    decision: 'approve',
+  })
+  expect(approvalDecisionPayload({ ...member, allowOnce: false }, 'approve')).toBeNull()
+  expect(approvalDecisionPayload({ ...member, allowOnce: false }, 'deny')).toEqual({
+    id: 'req-1',
+    allow: false,
+    decision: 'deny',
+  })
 
   const questionItem = {
     id: 'q-1',
@@ -61,9 +70,8 @@ it('builds shared fix-checks, approval, question, and quick-message payloads cle
   } as unknown as AttentionInboxItem
   expect(questionAnswerPayload(questionItem, '   ')).toBeNull()
   expect(questionAnswerPayload(questionItem, ' Ship it ')).toEqual({
-    taskId: 't1',
     id: 'qreq-1',
-    answers: { strategy: 'Ship it' },
+    answers: { strategy: ['Ship it'] },
   })
 
   expect(quickMessagePayload(ciItem, 'Implement plan', 'msg-fixed')).toEqual({

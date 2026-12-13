@@ -45,8 +45,6 @@ function safeEqual(a: string, b: string): boolean {
  * Zero mandatory cloud relay — supports Slack Socket Mode, local-direct Google OAuth,
  * GitHub/Linear polling, MCP events, and signed LAN/Tailscale/NetBird webhooks. */
 export class ExternalTrustAndConnectorStore {
-  private readonly seenNonces = new Map<string, number>()
-
   constructor(private readonly db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS bot_external_trust (
       bot_id TEXT PRIMARY KEY,
@@ -79,6 +77,14 @@ export class ExternalTrustAndConnectorStore {
       redacted_preview TEXT NOT NULL,
       received_at TEXT NOT NULL
     )`)
+    db.exec(`CREATE TABLE IF NOT EXISTS bot_webhook_nonces (
+      nonce_key TEXT PRIMARY KEY,
+      bot_id TEXT NOT NULL,
+      expires_at_ms INTEGER NOT NULL
+    )`)
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS idx_bot_webhook_nonces_exp ON bot_webhook_nonces (expires_at_ms)`,
+    )
   }
 
   getPolicy(botId: string): BotExternalTrustPolicy {
@@ -189,46 +195,64 @@ export class ExternalTrustAndConnectorStore {
     requestId: string,
     decision: 'allow-once' | 'allow-sender' | 'deny',
     executionMode: ExternalExecutionMode = 'review-first',
+    onAllowed?: (request: BotAccessRequest) => void,
   ): BotAccessRequest {
-    const row = this.db
-      .prepare<[string], { payload: string }>(
-        'SELECT payload FROM bot_access_requests WHERE id = ?',
-      )
-      .get(requestId)
-    if (!row) throw new HttpError(404, 'Access request not found.')
-    const current = decode(botAccessRequestSchema, JSON.parse(row.payload))
-    const nextStatus = decision === 'deny' ? 'denied' : 'allowed'
-    const updated: BotAccessRequest = {
-      ...current,
-      status: nextStatus,
-      revision: randomUUID(),
-    }
-    this.db
-      .prepare('UPDATE bot_access_requests SET status = ?, payload = ? WHERE id = ?')
-      .run(nextStatus, JSON.stringify(updated), requestId)
-
-    if (decision === 'allow-sender') {
-      const policy = this.getPolicy(current.botId)
-      const exists = policy.allowedSenders.some(
-        (s) => s.connector === current.connector && s.externalUserId === current.externalUserId,
-      )
-      if (!exists) {
-        this.setPolicy(current.botId, {
-          mode: 'allowlist',
-          allowedSenders: [
-            ...policy.allowedSenders,
-            {
-              connector: current.connector,
-              externalUserId: current.externalUserId,
-              displayName: current.senderName,
-              executionMode,
-              addedAt: new Date().toISOString(),
-            },
-          ],
-        })
+    return this.db.transaction(() => {
+      const row = this.db
+        .prepare<[string], { payload: string }>(
+          'SELECT payload FROM bot_access_requests WHERE id = ?',
+        )
+        .get(requestId)
+      if (!row) throw new HttpError(404, 'Access request not found.')
+      const current = decode(botAccessRequestSchema, JSON.parse(row.payload))
+      const nextStatus = decision === 'deny' ? 'denied' : 'allowed'
+      if (current.status !== 'pending') {
+        if (
+          current.status === nextStatus &&
+          (current.decision === decision || (!current.decision && decision !== 'allow-once'))
+        )
+          return current
+        throw new HttpError(
+          409,
+          'This request was already decided. Refresh to see the current access.',
+        )
       }
-    }
-    return updated
+      const updated: BotAccessRequest = {
+        ...current,
+        decision,
+        status: nextStatus,
+        revision: randomUUID(),
+      }
+      this.db
+        .prepare('UPDATE bot_access_requests SET status = ?, payload = ? WHERE id = ?')
+        .run(nextStatus, JSON.stringify(updated), requestId)
+
+      if (decision === 'allow-sender') {
+        const policy = this.getPolicy(current.botId)
+        if (policy.mode === 'owner-only' && policy.allowedSenders.length)
+          throw new HttpError(409, 'Review the saved sender list before enabling external access.')
+        const exists = policy.allowedSenders.some(
+          (s) => s.connector === current.connector && s.externalUserId === current.externalUserId,
+        )
+        if (!exists) {
+          this.setPolicy(current.botId, {
+            mode: 'allowlist',
+            allowedSenders: [
+              ...policy.allowedSenders,
+              {
+                connector: current.connector,
+                externalUserId: current.externalUserId,
+                displayName: current.senderName,
+                executionMode,
+                addedAt: new Date().toISOString(),
+              },
+            ],
+          })
+        }
+      }
+      if (nextStatus === 'allowed') onAllowed?.(updated)
+      return updated
+    })()
   }
 
   // --- Signed Local/VPN Webhooks (Dual-key rotation + HMAC-SHA256 + replay check) ---
@@ -343,24 +367,40 @@ export class ExternalTrustAndConnectorStore {
     }
 
     const nonceKey = `${input.hookId}:${input.nonceHeader ?? input.signatureHeader}:${tsSec}`
-    if (this.seenNonces.has(nonceKey)) {
-      return { ok: false, status: 409, error: 'Duplicate webhook delivery (replay rejected).' }
-    }
-    this.seenNonces.set(nonceKey, nowMs)
-    if (this.seenNonces.size > MAX_NONCES) {
-      const oldest = this.seenNonces.keys().next().value
-      if (oldest) this.seenNonces.delete(oldest)
-    }
-
+    const nonceExpiresAtMs = nowMs + (WEBHOOK_REPLAY_WINDOW_SEC + 60) * 1000
     const preview = input.rawBody
       .replace(/(?:token|secret|password|key)["']?\s*[:=]\s*["']?[^\s,"'}]+/gi, '[REDACTED]')
       .slice(0, 2000)
-    this.db
-      .prepare(
-        `INSERT INTO bot_webhook_deliveries (id, hook_id, bot_id, status, redacted_preview, received_at)
-         VALUES (?, ?, ?, 'accepted', ?, ?)`,
-      )
-      .run(randomUUID(), input.hookId, input.botId, preview, new Date(nowMs).toISOString())
+
+    const recorded = this.db.transaction((): boolean => {
+      this.db.prepare('DELETE FROM bot_webhook_nonces WHERE expires_at_ms <= ?').run(nowMs)
+      const inserted = this.db
+        .prepare(
+          `INSERT OR IGNORE INTO bot_webhook_nonces (nonce_key, bot_id, expires_at_ms)
+           VALUES (?, ?, ?)`,
+        )
+        .run(nonceKey, input.botId, nonceExpiresAtMs)
+      if (inserted.changes === 0) return false
+      this.db
+        .prepare(
+          `DELETE FROM bot_webhook_nonces
+           WHERE nonce_key NOT IN (
+             SELECT nonce_key FROM bot_webhook_nonces ORDER BY expires_at_ms DESC LIMIT ?
+           )`,
+        )
+        .run(MAX_NONCES)
+      this.db
+        .prepare(
+          `INSERT INTO bot_webhook_deliveries (id, hook_id, bot_id, status, redacted_preview, received_at)
+           VALUES (?, ?, ?, 'accepted', ?, ?)`,
+        )
+        .run(randomUUID(), input.hookId, input.botId, preview, new Date(nowMs).toISOString())
+      return true
+    })()
+
+    if (!recorded) {
+      return { ok: false, status: 409, error: 'Duplicate webhook delivery (replay rejected).' }
+    }
 
     return { ok: true, usedSecondaryKey: matchedSecondary }
   }
@@ -370,5 +410,6 @@ export class ExternalTrustAndConnectorStore {
     this.db.prepare('DELETE FROM bot_access_requests WHERE bot_id = ?').run(botId)
     this.db.prepare('DELETE FROM bot_signed_webhooks WHERE bot_id = ?').run(botId)
     this.db.prepare('DELETE FROM bot_webhook_deliveries WHERE bot_id = ?').run(botId)
+    this.db.prepare('DELETE FROM bot_webhook_nonces WHERE bot_id = ?').run(botId)
   }
 }

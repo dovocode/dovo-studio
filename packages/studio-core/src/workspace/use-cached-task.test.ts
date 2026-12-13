@@ -6,6 +6,7 @@ import { useCachedTask } from './use-cached-task'
 
 const read = vi.fn<() => Promise<null>>(async () => null)
 let replica: Task | undefined
+let recent: Task | undefined
 let snapshot: Pick<RuntimeSnapshot, 'detailTaskIds'>
 vi.mock('./context', () => ({
   useWorkspace: () => ({
@@ -26,6 +27,7 @@ vi.mock('./selector', () => ({
 vi.mock('@dovo/protocol', async (original) => ({
   ...(await original<typeof import('@dovo/protocol')>()),
   cachedRuntimeThread: () => replica,
+  recentRuntimeThread: () => recent,
 }))
 vi.mock('react', () => ({
   useCallback: (callback: unknown) => callback,
@@ -37,6 +39,8 @@ vi.mock('react', () => ({
 
 beforeEach(() => {
   read.mockClear()
+  replica = undefined
+  recent = undefined
   snapshot = { detailTaskIds: [] }
 })
 
@@ -81,5 +85,45 @@ it('marks compatible cached detail loaded and preserves its messages', () => {
   const detail = useCachedTask({ ...summary, turns: cached.turns })
   expect(detail.loaded).toBe(true)
   expect(detail.task?.messages).toEqual(cached.messages)
+  expect(read).not.toHaveBeenCalled()
+})
+
+it('prefers fresher recent in-memory history over an older persisted replica', () => {
+  const { cached, summary } = threads()
+  const compatibleSummary = { ...summary, turns: cached.turns }
+  const fresher: Task = {
+    ...cached,
+    messages: [
+      ...cached.messages,
+      { id: 'fresh-reply', role: 'assistant' as const, text: 'Latest live message' },
+    ],
+  }
+  replica = cached
+  recent = fresher
+  const detail = useCachedTask(compatibleSummary)
+  expect(detail.loaded).toBe(true)
+  expect(detail.task?.messages).toEqual(fresher.messages)
+  expect(read).not.toHaveBeenCalled()
+})
+
+it('falls back to a compatible persisted replica when recent history is incompatible', () => {
+  const { cached, summary } = threads()
+  const completedTurn: NonNullable<Task['turns']>[number] = {
+    ...summary.turns![0]!,
+    status: 'completed',
+    finishedAt: '2026-10-02T12:01:00Z',
+  }
+  const compatibleSummary: Task = { ...summary, turns: [completedTurn] }
+  recent = cached
+  replica = {
+    ...cached,
+    turns: [completedTurn],
+    messages: [
+      { id: 'new-reply', role: 'assistant' as const, text: 'Persisted completed history' },
+    ],
+  }
+  const detail = useCachedTask(compatibleSummary)
+  expect(detail.loaded).toBe(true)
+  expect(detail.task?.messages).toEqual(replica.messages)
   expect(read).not.toHaveBeenCalled()
 })

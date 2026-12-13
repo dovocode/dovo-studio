@@ -83,3 +83,85 @@ export function dryRunScenarioFields({ input, stopAt }: DryRunScenario) {
     stopAt: stopAt ?? '',
   }
 }
+
+const replayPathSchema = mutableStruct({
+  outcome: automationDryRunSchema.fields.outcome,
+  steps: mutableArray(
+    mutableStruct({
+      nodeId: id,
+      label: Schema.String,
+      status: automationDryRunStepStatusSchema,
+    }),
+  ),
+  issues: mutableArray(Schema.String),
+})
+
+export const automationReplaySchema = mutableStruct({
+  scenarioAvailable: Schema.optional(Schema.Boolean),
+  scenarioSaved: Schema.optional(Schema.Boolean),
+  evidence: Schema.optional(
+    mutableArray(
+      mutableStruct({
+        nodeId: id,
+        turnId: Schema.String,
+        revision: Schema.optional(Schema.String),
+        checks: mutableArray(mutableStruct({ command: Schema.String, status: Schema.String })),
+        actions: mutableArray(
+          mutableStruct({
+            actionId: Schema.String,
+            server: Schema.String,
+            tool: Schema.String,
+            status: Schema.String,
+          }),
+        ),
+      }),
+    ),
+  ),
+  recorded: replayPathSchema,
+  current: Schema.optional(replayPathSchema),
+  changes: mutableArray(Schema.String),
+  limitations: mutableArray(Schema.String),
+})
+export type AutomationReplay = typeof automationReplaySchema.Type
+
+export function automationReplayLines(report: AutomationReplay) {
+  function describe(name: string, path: AutomationReplay['recorded']) {
+    return [
+      name + ' · ' + path.outcome,
+      ...path.steps.map(
+        (step) => step.label + ' · ' + step.status.replace('not-reached', 'not reached'),
+      ),
+      ...path.issues,
+    ]
+  }
+  return [
+    'Simulation only. No agents, external tools or approvals ran.',
+    ...describe('Recorded definition', report.recorded),
+    ...(report.current ? describe('Current definition', report.current) : []),
+    ...(report.current && !report.changes.length
+      ? ['No changes to the simulated path.']
+      : report.changes),
+    ...(report.evidence ?? []).flatMap((step) => [
+      step.nodeId + ' · ' + (step.revision?.slice(0, 7) ?? 'No saved checkpoint'),
+      ...step.checks.map((check) => check.command + ' · ' + check.status),
+      ...step.actions.map(
+        (action) =>
+          action.server +
+          ' · ' +
+          action.tool +
+          ' · ' +
+          action.status +
+          ' · would be blocked under read-only access',
+      ),
+      ...(step.actions.some(
+        (action) => action.status === 'outcome_unknown' || action.status === 'pending',
+      )
+        ? ['Confirm external outcomes before retrying.']
+        : []),
+    ]),
+    ...report.limitations,
+    ...(report.scenarioSaved
+      ? ['Saved in Dry run scenarios. You can edit or delete the scenario there.']
+      : []),
+  ]
+}

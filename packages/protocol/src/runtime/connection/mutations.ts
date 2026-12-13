@@ -1770,7 +1770,17 @@ export class RuntimeMutations {
         }
         const result = yield* Effect.result(this.send(connection, item))
         if (result._tag === 'Failure') {
-          if (settledFailure(item, result.failure)) {
+          // The composer may already have cleared on local admission. Keep a stale
+          // synchronized send in saved actions so its only copy survives reconnect.
+          const needsReview =
+            result.failure instanceof RuntimeRequestError &&
+            result.failure.mutationRejected &&
+            result.failure.status === 409 &&
+            (item.path === '/api/tasks/message' || item.path === '/api/tasks/steer') &&
+            typeof item.input === 'object' &&
+            item.input !== null &&
+            'draftSyncVersion' in item.input
+          if (!needsReview && settledFailure(item, result.failure)) {
             yield* this.save(connection, state, (pending) =>
               pending.filter((entry) => entry.id !== item.id),
             )

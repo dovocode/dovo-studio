@@ -7,7 +7,10 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
   const { request, flush, snapshot, connected, activeRuntimeId, connection } = useWorkspace()
   const handoff = useHarnessHandoff({
     task,
-    scope: JSON.stringify([activeRuntimeId, connection]),
+    scope: JSON.stringify([
+      activeRuntimeId,
+      snapshot?.runtimeId ?? connection?.runtimeId ?? connection?.address ?? '',
+    ]),
     supported: enabled && snapshot?.threadHandoffsSupported === true,
     connected,
     request: async (input) => {

@@ -130,3 +130,22 @@ export function taskRowValues(task: Task, repositories: readonly Repository[]) {
     titlePrompt: task.messages.find((message) => message.role === 'user')?.text.trim() ?? '',
   }
 }
+
+export async function settleInboxThread(store: Store, source: TaskSource, task: Task) {
+  const client = taskActionClient(store, source)
+  if (!source.snapshot?.taskListUndoSupported)
+    return client.patch(task, { archived: true, snoozedUntil: null })
+  await client.request(
+    '/api/tasks/list-action',
+    {
+      action: 'settle',
+      id: task.id,
+      expectedArchived: task.archived ?? null,
+      expectedSnoozedUntil: task.snoozedUntil ?? null,
+      snoozedUntil: null,
+    },
+    Schema.Unknown,
+  )
+  // A failed refresh must not cause another mutation.
+  await client.refresh().catch(() => undefined)
+}

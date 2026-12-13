@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { KeyRound } from 'lucide-react'
 import type {
@@ -28,9 +29,6 @@ export function ExternalSecretReferenceEditor({
   const [region, setRegion] = useState(value?.provider === 'aws-sm' ? value.region : 'us-east-1')
   const [secretId, setSecretId] = useState(value?.provider === 'aws-sm' ? value.secretId : '')
   const [jsonKey, setJsonKey] = useState(value?.provider === 'aws-sm' ? (value.jsonKey ?? '') : '')
-  const [testing, setTesting] = useState(false)
-  const [testResult, setTestResult] = useState<ExternalSecretTestResult>()
-
   const buildRef = (
     p: ExternalSecretProviderKind = provider,
     s = service,
@@ -154,31 +152,60 @@ export function ExternalSecretReferenceEditor({
       )}
 
       {onTest && (
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={disabled || testing}
-            onClick={async () => {
-              setTesting(true)
-              try {
-                setTestResult(await onTest(buildRef()))
-              } finally {
-                setTesting(false)
-              }
-            }}
-          >
-            {testing ? 'Testing…' : 'Test resolution'}
-          </Button>
-          {testResult && (
-            <span className={testResult.ok ? 'text-status-success' : 'text-destructive'}>
-              {testResult.ok
-                ? `Resolved (${testResult.hint}, ${testResult.length} chars)`
-                : testResult.error}
-            </span>
-          )}
-        </div>
+        <ReferenceTest
+          key={JSON.stringify(buildRef())}
+          disabled={disabled}
+          check={() => onTest(buildRef())}
+        />
+      )}
+    </div>
+  )
+}
+
+function ReferenceTest({
+  check,
+  disabled,
+}: {
+  check: () => Promise<ExternalSecretTestResult>
+  disabled?: boolean
+}) {
+  const uiText = useInterfaceText()
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<ExternalSecretTestResult>()
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className="flex items-center justify-between gap-2 pt-1">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={disabled || testing}
+        onClick={async () => {
+          setTestResult(undefined)
+          setFailed(false)
+          setTesting(true)
+          try {
+            setTestResult(await check())
+          } catch {
+            setFailed(true)
+          } finally {
+            setTesting(false)
+          }
+        }}
+      >
+        {testing ? uiText('Testing…') : uiText('Test resolution')}
+      </Button>
+      {failed && (
+        <span role="alert">
+          {uiText('Could not test this reference. Check the connection and fields.')}
+        </span>
+      )}
+      {testResult && (
+        <span className={testResult.ok ? 'text-status-success' : 'text-destructive'}>
+          {testResult.ok
+            ? `Resolved (${testResult.hint}, ${testResult.length} chars)`
+            : testResult.error}
+        </span>
       )}
     </div>
   )

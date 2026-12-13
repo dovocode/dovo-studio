@@ -42,6 +42,15 @@ export function jobsRoute(
     Effect.gen(function* () {
       const s = yield* RuntimeServices
       const method = request.method
+      if (method === 'POST' && path === '/api/jobs/failure-draft') {
+        if (actor.kind !== 'person')
+          throw new HttpError(403, 'Open failure drafts from a paired client.')
+        const { id, attempt } = decode(
+          mutableStruct({ id: idSchema, attempt: Schema.Int.check(Schema.isGreaterThan(0)) }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return s.jobs.failureDraft(id, attempt)
+      }
       if (method === 'POST' && path === '/api/jobs/explain') {
         if (actor.kind !== 'person')
           throw new HttpError(403, 'Open diagnosis drafts from a paired client.')
@@ -222,12 +231,7 @@ export function jobsRoute(
         )
         return { runs: s.jobs.list(undefined, subject) }
       }
-      if (method === 'POST' && path === '/api/jobs/dry-run') {
-        // Evaluation only: no run, delivery, thread, schedule cursor or notification is written.
-        const input = decode(
-          automationDryRunRequestSchema,
-          yield* serviceResult(body(request, DRY_RUN_BODY_LIMIT)),
-        )
+      if (method === 'POST' && (path === '/api/jobs/dry-run' || path === '/api/jobs/replay')) {
         let webhookBlocked: string | undefined
         try {
           s.policy.require('webhookTasks')
@@ -235,6 +239,20 @@ export function jobsRoute(
           if (!(error instanceof HttpError)) throw error
           webhookBlocked = error.message
         }
+        if (path === '/api/jobs/replay') {
+          if (actor.kind !== 'person')
+            throw new HttpError(403, 'Replay a run from a paired client.')
+          const { id, saveScenario } = decode(
+            mutableStruct({ id: idSchema, saveScenario: Schema.optional(Schema.Boolean) }),
+            yield* serviceResult(body(request, 4096)),
+          )
+          return yield* serviceResult(s.jobs.replay(id, webhookBlocked, saveScenario))
+        }
+        // Evaluation only: no run, delivery, thread, schedule cursor or notification is written.
+        const input = decode(
+          automationDryRunRequestSchema,
+          yield* serviceResult(body(request, DRY_RUN_BODY_LIMIT)),
+        )
         return yield* serviceResult(
           dryRunAutomation(input, { workspace: s.store.get(), webhookBlocked }),
         )

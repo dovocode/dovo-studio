@@ -85,27 +85,34 @@ export function evaluateFormalGuardrails(
 export async function runQuantumBenchmarks(
   candidates: readonly { id: string; label: string; cwd: string; benchmarkCommand: string }[],
   timeoutMs = 30_000,
+  repetitions: 1 | 20 = 1,
 ): Promise<QuantumCandidate[]> {
   const measured = await Promise.all(
     candidates.map(async (candidate): Promise<QuantumCandidate> => {
-      const started = Date.now()
-      let passed = true
-      try {
-        await runExec('bash', ['-lc', candidate.benchmarkCommand], {
-          cwd: candidate.cwd,
-          timeout: timeoutMs,
-          maxBuffer: 256 * 1024,
-        })
-      } catch {
-        passed = false
+      const samples: number[] = []
+      const start = performance.now()
+      for (let i = 0; i < repetitions; i++) {
+        const before = performance.now()
+        const remaining = Math.floor(timeoutMs - (before - start))
+        if (remaining < 1) break
+        try {
+          await runExec('bash', ['-lc', candidate.benchmarkCommand], {
+            cwd: candidate.cwd,
+            timeout: remaining,
+            maxBuffer: 256 * 1024,
+          })
+        } catch {
+          break
+        }
+        samples.push(performance.now() - before)
       }
       return {
         id: candidate.id,
         label: candidate.label,
-        passed,
-        p95Ms: Math.max(1, Date.now() - started),
-        memoryMb: 0,
-        pixelDiffRatio: 0,
+        passed: samples.length === repetitions,
+        samples: samples.length,
+        elapsedMs: Math.round(performance.now() - start),
+        ...(samples.length === 20 ? { p95Ms: samples.sort((a, b) => a - b)[18] } : {}),
       }
     }),
   )

@@ -20,10 +20,12 @@ import {
   type RelayNotification,
   type RelayMessage,
   type TaskSummary,
+  type WorkspaceSummary,
   type ViewerPresenceLease,
 } from '@dovo/protocol'
 import type { WorkspaceChange, WorkspaceStore } from '../storage/workspace.js'
 import type { Devices } from '../auth/devices.js'
+import { RecentTimings } from '../diagnostics/timings.js'
 import { HttpError } from '../errors.js'
 
 const record = mutableStruct({ deviceId: Schema.String, value: Schema.String })
@@ -34,6 +36,74 @@ const outboxEntrySchema = mutableStruct({
 })
 type OutboxEntry = Schema.Schema.Type<typeof outboxEntrySchema>
 const parallelDevices = 4
+const defaultPollIntervalMs = 3000
+const defaultCoalesceMs = 25
+const defaultMaxDeliveriesPerFlush = 20
+const maxViewerLeases = 128
+
+export interface PushNotificationOptions {
+  /** Periodic reconciliation fallback interval in ms. */
+  pollIntervalMs?: number
+  /** Coalescing window in ms for event-driven immediate capture. */
+  coalesceMs?: number
+  /** Maximum due notifications delivered in one flush pass. */
+  maxDeliveriesPerFlush?: number
+}
+
+function remoteHumanInputKey(task: TaskSummary): string {
+  const watches = task.threadWatches
+  if (!watches?.length) return ''
+  let key = ''
+  for (const watch of watches) {
+    if (!watch.delegated || watch.status !== 'watching' || watch.paused || watch.offline) continue
+    const inputs = watch.snapshot?.humanInputs
+    if (!inputs?.length) continue
+    for (const input of inputs) {
+      const runtimeIdentity = watch.snapshot?.runtimeId ?? input.runtimeId
+      key += `${runtimeIdentity}:${input.id}\0`
+    }
+  }
+  return key
+}
+
+export function hasRelevantPushWorkspaceChange(
+  before: WorkspaceSummary,
+  after: WorkspaceSummary,
+): boolean {
+  if (before.tasks === after.tasks) return false
+  if (before.tasks.length !== after.tasks.length) {
+    const beforeIds = new Set(before.tasks.map((task) => task.id))
+    const afterIds = new Set(after.tasks.map((task) => task.id))
+    for (const id of beforeIds) {
+      if (!afterIds.has(id)) return true
+    }
+    for (const task of after.tasks) {
+      if (beforeIds.has(task.id)) continue
+      if (task.example || task.archived) continue
+      if (task.status !== 'draft' || remoteHumanInputKey(task) !== '') return true
+    }
+  }
+  const previous = new Map(before.tasks.map((task) => [task.id, task]))
+  for (const next of after.tasks) {
+    const prev = previous.get(next.id)
+    if (!prev || prev === next) continue
+    if (
+      prev.status !== next.status ||
+      !!prev.archived !== !!next.archived ||
+      !!prev.example !== !!next.example ||
+      (prev.history.latestTurn?.id ?? '') !== (next.history.latestTurn?.id ?? '') ||
+      (prev.history.latestTurn?.status ?? '') !== (next.history.latestTurn?.status ?? '') ||
+      Boolean(prev.delegation) !== Boolean(next.delegation) ||
+      (prev.delegation?.parentTaskId ?? '') !== (next.delegation?.parentTaskId ?? '') ||
+      Boolean(prev.spawnParent) !== Boolean(next.spawnParent) ||
+      (prev.threadWatches !== next.threadWatches &&
+        remoteHumanInputKey(prev) !== remoteHumanInputKey(next))
+    ) {
+      return true
+    }
+  }
+  return false
+}
 const stateSchema = mutableStruct({
   running: Schema.Boolean,
   failed: Schema.Boolean,
@@ -114,8 +184,15 @@ const clipText = (text: string, limit: number) =>
 const preview = (text: string) => clipText(text.replace(/\s+/g, ' ').trim(), 350)
 export class PushNotifications {
   private scheduler?: ReturnType<typeof startPolling>
+  private coalesceTimer?: ReturnType<typeof setTimeout>
   private pending?: Promise<void>
   private stopped = false
+  private workspaceSubscribed = false
+  private completionRecorded = false
+  private readonly cleanups: Array<() => void> = []
+  private readonly pollIntervalMs: number
+  private readonly coalesceMs: number
+  private readonly maxDeliveriesPerFlush: number
   private error: string | null
   private readonly viewerLeases = new Map<string, ViewerPresenceLease>()
   private muteWhenDesktopFocused = () => true
@@ -133,18 +210,27 @@ export class PushNotifications {
     nowMs?: number
   }): { expiresAt?: string } {
     const now = input.nowMs ?? Date.now()
+    for (const [clientId, lease] of this.viewerLeases) {
+      if (lease.expiresAtMs <= now) this.viewerLeases.delete(clientId)
+    }
     if (!input.focused || !input.taskId) {
       this.viewerLeases.delete(input.clientId)
       return {}
     }
     const ttl = Math.max(5_000, Math.min(120_000, input.ttlMs ?? 30_000))
     const expiresAtMs = now + ttl
+    this.viewerLeases.delete(input.clientId)
     this.viewerLeases.set(input.clientId, {
       clientId: input.clientId,
       taskId: input.taskId,
       surface: input.surface ?? 'desktop',
       expiresAtMs,
     })
+    while (this.viewerLeases.size > maxViewerLeases) {
+      const oldest = this.viewerLeases.keys().next().value
+      if (oldest === undefined) break
+      this.viewerLeases.delete(oldest)
+    }
     return { expiresAt: new Date(expiresAtMs).toISOString() }
   }
   /** True when a non-mobile client currently has `taskId` focused and suppression is enabled. */
@@ -159,27 +245,62 @@ export class PushNotifications {
       this.muteWhenDesktopFocused(),
     )
   }
+  /** Register an external listener teardown callback to run on dispose. */
+  onDispose(cleanup: () => void) {
+    if (this.stopped) {
+      cleanup()
+      return
+    }
+    this.cleanups.push(cleanup)
+  }
+  /** Wake immediate coalesced notification capture after an approval/question/secure-input change. */
+  notifyInputChange() {
+    this.scheduleCapture()
+  }
+  private scheduleCapture() {
+    if (this.stopped || !this.scheduler || this.coalesceTimer) return
+    this.coalesceTimer = setTimeout(() => {
+      this.coalesceTimer = undefined
+      if (this.stopped) return
+      this.scheduler?.wake()
+    }, this.coalesceMs)
+    this.coalesceTimer.unref()
+  }
+  private clearCoalesceTimer() {
+    if (!this.coalesceTimer) return
+    clearTimeout(this.coalesceTimer)
+    this.coalesceTimer = undefined
+  }
   constructor(
     private db: Database.Database,
     private store: WorkspaceStore,
     private devices: Devices,
-    private input: (taskId: string) => PendingInput | PendingInput[] | undefined,
+    private indexInputs: () => (task: TaskSummary) => PendingInput[],
     private relay: Relay<RelayNotification> = notificationRelay(),
     private managedSend: (
       message: RelayNotification,
       token: string,
       origin?: string,
     ) => ReturnType<typeof managedNotification> = managedNotification,
+    options: PushNotificationOptions = {},
   ) {
+    this.pollIntervalMs = Math.max(50, options.pollIntervalMs ?? defaultPollIntervalMs)
+    this.coalesceMs = Math.max(0, options.coalesceMs ?? defaultCoalesceMs)
+    this.maxDeliveriesPerFlush = Math.max(
+      1,
+      options.maxDeliveriesPerFlush ?? defaultMaxDeliveriesPerFlush,
+    )
     this.error = relay.error ?? null
     db.exec(`CREATE TABLE IF NOT EXISTS push_devices (device_id TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS push_states (task_id TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS push_completions (task_id TEXT PRIMARY KEY, turn_id TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS push_outbox (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, value TEXT NOT NULL, expires INTEGER NOT NULL, attempt INTEGER NOT NULL, next INTEGER NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS push_outbox (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, value TEXT NOT NULL, expires INTEGER NOT NULL, attempt INTEGER NOT NULL, next INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS push_outbox_retry ON push_outbox(device_id,next) WHERE attempt>0;`)
   }
   /** Called inside the workspace transaction so a short run survives the polling interval. */
   workspace({ before, after }: WorkspaceChange) {
     if (
+      this.stopped ||
       before.tasks === after.tasks ||
       !this.db.prepare('SELECT 1 FROM push_devices LIMIT 1').get()
     )
@@ -190,8 +311,10 @@ export class PushNotifications {
     if (!running.size) return
     const save = this.db.prepare('INSERT OR REPLACE INTO push_completions VALUES (?,?)')
     for (const task of after.tasks) {
-      if (running.has(task.id) && ['review', 'done', 'failed'].includes(task.status))
+      if (running.has(task.id) && ['review', 'done', 'failed'].includes(task.status)) {
         save.run(task.id, task.history.latestTurn?.id ?? '')
+        this.completionRecorded = true
+      }
     }
   }
   private registration(deviceId: string): PushRegistration | undefined {
@@ -304,22 +427,14 @@ export class PushNotifications {
     this.remove(deviceId)
     return true
   }
-  private inputs(taskId: string): PendingInput[] {
-    const value = this.input(taskId)
-    return value ? (Array.isArray(value) ? value : [value]) : []
-  }
-  private state(task: TaskSummary): State {
+  private state(task: TaskSummary, inputs: PendingInput[]): State {
     const turn = task.history.latestTurn
     return {
       running: task.status === 'running',
       failed: task.status === 'failed',
       cancelled:
         task.status === 'cancelled' || task.status === 'draft' || turn?.status === 'cancelled',
-      input: JSON.stringify(
-        this.inputs(task.id)
-          .map((entry) => entry.id)
-          .sort(),
-      ),
+      input: JSON.stringify(inputs.map((entry) => entry.id).sort()),
       turn: turn?.id ?? '',
       checks: task.pullStatus?.checks ?? '',
       pull: task.pullStatus?.number ?? 0,
@@ -359,25 +474,36 @@ export class PushNotifications {
           .map((row) => decode(mutableStruct({ id: Schema.String, turn: Schema.String }), row))
           .map(({ id, turn }) => [id, turn]),
       )
-      for (const task of this.store.get().tasks) {
-        const current = this.state(task)
+      const states = new Map(
+        this.db
+          .prepare<[], { id: string; value: string }>('SELECT task_id AS id,value FROM push_states')
+          .all()
+          .map((row) => [row.id, row.value]),
+      )
+      const save = this.db.prepare('INSERT OR REPLACE INTO push_states VALUES (?,?)')
+      const insertOutbox = this.db.prepare('INSERT OR IGNORE INTO push_outbox VALUES (?,?,?,?,0,0)')
+      const workspace = this.store.get()
+      const automationsById = new Map(workspace.automations.map((flow) => [flow.id, flow]))
+      const repositoriesById = new Map(workspace.repositories.map((repo) => [repo.id, repo]))
+      const inputsFor = this.indexInputs()
+      const now = Date.now()
+      for (const task of workspace.tasks) {
+        const inputs = inputsFor(task)
+        const current = this.state(task, inputs)
         const completed = completions.get(task.id) === current.turn
-        const raw = this.db.prepare('SELECT value FROM push_states WHERE task_id=?').get(task.id)
+        const raw = states.get(task.id)
+        states.delete(task.id)
+        const serialized = JSON.stringify(current)
+        if (!completed && raw === serialized) continue
         let before: State | undefined
         if (raw) {
           try {
-            before = decode(
-              stateSchema,
-              JSON.parse(decode(mutableStruct({ value: Schema.String }), raw).value),
-            )
+            before = decode(stateSchema, JSON.parse(raw))
           } catch {
             // Rebuild this projection. The completion record still carries a real transition.
           }
         }
-        if (!completed && before && JSON.stringify(current) === JSON.stringify(before)) continue
-        this.db
-          .prepare('INSERT OR REPLACE INTO push_states VALUES (?,?)')
-          .run(task.id, JSON.stringify(current))
+        save.run(task.id, serialized)
         if (task.example || task.archived) continue
         const kinds: Array<{ kind: RelayNotification['data']['kind']; input?: PendingInput }> = []
         let previousInputs: string[]
@@ -389,7 +515,6 @@ export class PushNotifications {
         } catch {
           previousInputs = before?.input ? [before.input] : []
         }
-        const inputs = this.inputs(task.id)
         for (const input of inputs)
           if (!previousInputs.includes(input.id)) kinds.push({ kind: 'input', input })
         if (
@@ -402,15 +527,16 @@ export class PushNotifications {
           if (
             current.failed ||
             !routineQuietNow(
-              this.store.get().automations.find((flow) => flow.id === task.origin)?.policy
-                ?.quietHours,
+              task.origin ? automationsById.get(task.origin)?.policy?.quietHours : undefined,
+              now,
             )
           )
             kinds.push({ kind: current.failed ? 'failed' : 'done' })
         for (const { kind, input } of kinds) {
           if (!registrations.length) break
-          if (this.isSuppressedByActiveViewer(task.id)) continue
+          if (this.isSuppressedByActiveViewer(task.id, now)) continue
           const detail = kind === 'input' ? input?.preview : this.store.latestAssistantText(task.id)
+          const project = repositoriesById.get(task.repositoryId)?.name
           for (const registration of registrations) {
             const id = createHash('sha256')
               .update(JSON.stringify([registration.deviceId, task.id, kind, current, input?.id]))
@@ -429,9 +555,6 @@ export class PushNotifications {
               'checks-passed': 'PR checks passed',
               'checks-failed': 'PR checks failed',
             }[kind]
-            const project = this.store
-              .get()
-              .repositories.find((repo) => repo.id === task.repositoryId)?.name
             const message: RelayNotification = {
               platform: registration.value.platform,
               token: registration.value.token,
@@ -473,20 +596,15 @@ export class PushNotifications {
               delete message.data.question
               message.body = preview(detail ?? '') || label
             }
-            this.db
-              .prepare('INSERT OR IGNORE INTO push_outbox VALUES (?,?,?,?,0,0)')
-              .run(id, registration.deviceId, JSON.stringify(message), Date.now() + 3_600_000)
+            insertOutbox.run(id, registration.deviceId, JSON.stringify(message), now + 3_600_000)
           }
         }
       }
       this.db.prepare('DELETE FROM push_completions').run()
       // Removed tasks cannot leave state or pending notifications behind.
-      const ids = new Set(this.store.get().tasks.map((task) => task.id))
-      for (const raw of this.db.prepare('SELECT task_id AS id FROM push_states').all()) {
-        const { id } = decode(mutableStruct({ id: Schema.String }), raw)
-        if (!ids.has(id)) this.db.prepare('DELETE FROM push_states WHERE task_id=?').run(id)
-      }
-      this.db.prepare('DELETE FROM push_outbox WHERE expires<=?').run(Date.now())
+      const remove = this.db.prepare('DELETE FROM push_states WHERE task_id=?')
+      for (const id of states.keys()) remove.run(id)
+      this.db.prepare('DELETE FROM push_outbox WHERE expires<=?').run(now)
     })()
   }
   flush() {
@@ -497,8 +615,15 @@ export class PushNotifications {
     })
     return this.pending
   }
+  private readonly preparation = new RecentTimings()
+  preparationTimings() {
+    return this.preparation.report()
+  }
   private async deliver() {
+    const started = performance.now()
+    this.clearCoalesceTimer()
     this.capture()
+    if (this.stopped) return
     const now = Date.now()
     // Give each due device a slot before spending the batch on one device's backlog.
     const rows = this.db
@@ -512,9 +637,9 @@ export class PushNotifications {
              WHERE waiting.device_id=due.device_id AND waiting.attempt>0 AND waiting.next>?
            )
          )
-         SELECT id,deviceId,value,attempt FROM ranked ORDER BY device_rank,expires,deviceId LIMIT 20`,
+         SELECT id,deviceId,value,attempt FROM ranked ORDER BY device_rank,expires,deviceId LIMIT ?`,
       )
-      .all(now, now)
+      .all(now, now, this.maxDeliveriesPerFlush)
     const devices = new Map<string, OutboxEntry[]>()
     for (const raw of rows) {
       const entry = decode(outboxEntrySchema, raw)
@@ -522,6 +647,7 @@ export class PushNotifications {
       if (batch) batch.push(entry)
       else devices.set(entry.deviceId, [entry])
     }
+    this.preparation.record(performance.now() - started)
     // Settle every lane before admitting another flush, even if a database operation fails.
     const outcomes = await Effect.runPromise(
       Effect.forEach(
@@ -558,7 +684,8 @@ export class PushNotifications {
         this.db.prepare('UPDATE push_outbox SET attempt=0,next=expires WHERE id=?').run(entry.id)
         continue
       }
-      const task = this.store.get().tasks.find((task) => task.id === value.data.taskId)
+      const workspace = this.store.get()
+      const task = workspace.tasks.find((task) => task.id === value.data.taskId)
       const latest = task?.history.latestTurn
       const staleTurn = value.data.turnId && latest?.id !== value.data.turnId
       const staleCompletion =
@@ -567,6 +694,12 @@ export class PushNotifications {
           task?.status === 'cancelled' ||
           task?.status === 'draft' ||
           latest?.status === 'cancelled')
+      const quietCompletion =
+        value.data.kind === 'done' &&
+        !!task?.origin &&
+        routineQuietNow(
+          workspace.automations.find((flow) => flow.id === task.origin)?.policy?.quietHours,
+        )
       if (
         !['input', 'done', 'failed'].includes(value.data.kind) ||
         !task ||
@@ -574,7 +707,9 @@ export class PushNotifications {
         task.example ||
         (value.data.kind === 'done' && !!(task.delegation || task.spawnParent)) ||
         staleTurn ||
-        staleCompletion
+        staleCompletion ||
+        quietCompletion ||
+        this.isSuppressedByActiveViewer(task.id)
       ) {
         this.db.prepare('DELETE FROM push_outbox WHERE id=?').run(entry.id)
         continue
@@ -586,9 +721,9 @@ export class PushNotifications {
       }
       if (
         value.data.kind === 'input' &&
-        (!this.inputs(value.data.taskId).length ||
-          (value.data.inputId &&
-            !this.inputs(value.data.taskId).some((input) => input.id === value.data.inputId)))
+        !this.indexInputs()(task).some(
+          (input) => !value.data.inputId || input.id === value.data.inputId,
+        )
       ) {
         this.db.prepare('DELETE FROM push_outbox WHERE id=?').run(entry.id)
         continue
@@ -619,6 +754,7 @@ export class PushNotifications {
     return delivered ? ('delivered' as const) : ('idle' as const)
   }
   start() {
+    if (this.stopped) return
     if (this.db.prepare('SELECT 1 FROM push_devices WHERE NOT json_valid(value) LIMIT 1').get())
       this.error = 'Some saved push registrations are unreadable. Their records were preserved.'
     const managed = this.db
@@ -626,21 +762,51 @@ export class PushNotifications {
         "SELECT device_id FROM push_devices WHERE CASE WHEN json_valid(value) THEN json_extract(value,'$.managedToken') END IS NOT NULL LIMIT 1",
       )
       .get()
-    if ((this.relay.send || managed) && !this.scheduler && !this.stopped)
+    if ((this.relay.send || managed) && !this.scheduler && !this.stopped) {
+      if (!this.workspaceSubscribed) {
+        this.workspaceSubscribed = true
+        const unsubscribe = this.store.onCommitted((before, after) => {
+          if (this.stopped) return
+          const hadCompletion = this.completionRecorded
+          this.completionRecorded = false
+          if (
+            hasRelevantPushWorkspaceChange(before, after) ||
+            (hadCompletion && this.db.prepare('SELECT 1 FROM push_completions LIMIT 1').get())
+          ) {
+            this.scheduleCapture()
+          }
+        })
+        this.cleanups.push(() => {
+          this.workspaceSubscribed = false
+          unsubscribe()
+        })
+      }
       this.scheduler = startPolling(
         Effect.tryPromise(() => this.flush()),
         {
-          interval: 3000,
+          interval: this.pollIntervalMs,
           immediate: true,
           onError: () => {
             this.error = 'Could not process push notifications'
           },
         },
       )
+    }
   }
   async dispose() {
     this.stopped = true
-    await this.scheduler?.stop()
+    this.clearCoalesceTimer()
+    for (const cleanup of this.cleanups.splice(0)) {
+      try {
+        cleanup()
+      } catch {
+        // Teardown must complete all cleanups even if one listener fails.
+      }
+    }
+    this.viewerLeases.clear()
+    const scheduler = this.scheduler
+    this.scheduler = undefined
+    await scheduler?.stop()
     await this.pending
   }
 }

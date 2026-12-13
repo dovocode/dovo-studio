@@ -9,14 +9,36 @@ import {
 } from '../../scm/repositories/file-previews.js'
 import { savedCheckpointPreviewKey } from './checkpoint-preview-cache.js'
 import type { RuntimeSnapshot } from '../connection/runtime.js'
-import { runtimeSnapshotCacheSchema, type RuntimeReadCache } from './read-cache.js'
-const sizes = new WeakMap<Task, number>()
-function taskBytes(task: Task) {
-  let size = sizes.get(task)
-  if (size === undefined) {
-    size = new TextEncoder().encode(JSON.stringify(task)).byteLength
-    sizes.set(task, size)
+import { readCacheBytes, runtimeSnapshotCacheSchema, type RuntimeReadCache } from './read-cache.js'
+const MAX_CACHED_THREADS = 20
+const MAX_CACHED_THREAD_BYTES = 8 * 1024 * 1024
+// Tasks are immutable. Reuse unchanged message and checkpoint sizes between streaming frames.
+const sizes = new WeakMap<object, number>()
+function taskBytes(value: unknown): number {
+  if (typeof value === 'string') {
+    if (value.length > MAX_CACHED_THREAD_BYTES) return value.length
+    // JSON escapes control characters and lone surrogates.
+    // oxlint-disable-next-line no-control-regex
+    if (!/["\\\u0000-\u001f\ud800-\udfff]/u.test(value)) return readCacheBytes(value) + 2
+    return readCacheBytes(JSON.stringify(value))
   }
+  if (value === null || typeof value !== 'object') return JSON.stringify(value ?? null).length
+  const cached = sizes.get(value)
+  if (cached !== undefined) return cached
+  let size = 2
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      size += taskBytes(entry) + (size > 2 ? 1 : 0)
+      if (size > MAX_CACHED_THREAD_BYTES) break
+    }
+  } else {
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry === undefined) continue
+      size += taskBytes(key) + 1 + taskBytes(entry) + (size > 2 ? 1 : 0)
+      if (size > MAX_CACHED_THREAD_BYTES) break
+    }
+  }
+  sizes.set(value, size)
   return size
 }
 
@@ -89,6 +111,10 @@ export function retainCachedThreads(
   const ids = new Set(next.detailTaskIds)
   const retained = new Map<string, Task>()
   let retainedBytes = 0
+  for (const id of ids) {
+    const live = summaries.get(id)
+    if (live) retainedBytes += taskBytes(live)
+  }
   // Stored detail order is most recently selected first, independently of workspace ordering.
   for (const id of previous.detailTaskIds ?? [...old.keys()]) {
     const task = summaries.get(id),
@@ -100,11 +126,11 @@ export function retainCachedThreads(
       (task.historyRevision ?? 0) !== (cached.historyRevision ?? 0)
     )
       continue
-    if (ids.size >= 20) break
-    const size = taskBytes(cached)
-    if (retainedBytes + size > 8 * 1024 * 1024) continue
+    if (ids.size >= MAX_CACHED_THREADS) break
     const restored = cachedThread(task, cached)
     if (restored === task) continue
+    const size = taskBytes(restored)
+    if (retainedBytes + size > MAX_CACHED_THREAD_BYTES) continue
     retainedBytes += size
     ids.add(id)
     retained.set(id, restored)
@@ -125,9 +151,9 @@ export function boundedSnapshotCache(snapshot: RuntimeSnapshot): RuntimeSnapshot
   for (const id of ids) {
     const task = byId.get(id)
     if (!task) continue
-    if (kept.size >= 20) break
+    if (kept.size >= MAX_CACHED_THREADS) break
     const size = taskBytes(task)
-    if (bytes + size > 8 * 1024 * 1024) continue
+    if (bytes + size > MAX_CACHED_THREAD_BYTES) continue
     kept.add(id)
     bytes += size
   }
@@ -217,36 +243,76 @@ function retainInlineCheckpointPreviews(
   })
 }
 
-const replicas = new WeakMap<
-  RuntimeReadCache,
-  {
-    snapshot?: RuntimeSnapshot
-    input?: RuntimeSnapshot
-    tag?: string
-    pulls?: string
-    cacheId?: string
-    lastSeen?: string | null
-    loaded: boolean
-    lock: Semaphore.Semaphore
-  }
->()
+type ReplicaState = {
+  snapshot?: RuntimeSnapshot
+  input?: RuntimeSnapshot
+  tag?: string
+  pulls?: string
+  cacheId?: string
+  lastSeen?: string | null
+  recentVersion: number
+  taskSequences: Map<string, number>
+  loaded: boolean
+  lock: Semaphore.Semaphore
+}
+type RecentEntry = {
+  task: Task
+  bytes: number
+  sequence: number
+}
+type RecentState = {
+  entries: Map<string, RecentEntry>
+  bytes: number
+  version: number
+}
+let cacheSequence = 0
+const replicas = new WeakMap<RuntimeReadCache, ReplicaState>()
 const MAX_RECENT_THREADS = 32
-const recentThreads = new WeakMap<RuntimeReadCache, Map<string, Task>>()
+const recentThreads = new WeakMap<RuntimeReadCache, RecentState>()
+
+function deleteRecentEntry(state: RecentState, taskId: string) {
+  const existing = state.entries.get(taskId)
+  if (!existing) return false
+  state.entries.delete(taskId)
+  state.bytes = Math.max(0, state.bytes - existing.bytes)
+  return true
+}
+
+function setRecentEntry(state: RecentState, task: Task, sequence: number) {
+  const bytes = taskBytes(task)
+  deleteRecentEntry(state, task.id)
+  if (bytes > MAX_CACHED_THREAD_BYTES) return false
+  state.entries.set(task.id, { task, bytes, sequence })
+  state.bytes += bytes
+  while (state.entries.size > MAX_RECENT_THREADS || state.bytes > MAX_CACHED_THREAD_BYTES) {
+    const oldest = state.entries.keys().next().value
+    if (oldest === undefined) break
+    deleteRecentEntry(state, oldest)
+  }
+  return true
+}
 
 /** Remember a recently loaded thread in memory so switching back paints synchronously on frame 0. */
 export function rememberRecentRuntimeThread(cache: RuntimeReadCache | undefined, task: Task) {
   if (!cache || cache.closed) return
-  let map = recentThreads.get(cache)
-  if (!map) {
-    map = new Map()
-    recentThreads.set(cache, map)
+  let state = recentThreads.get(cache)
+  if (!state) {
+    state = { entries: new Map(), bytes: 0, version: 0 }
+    recentThreads.set(cache, state)
   }
-  map.delete(task.id)
-  map.set(task.id, task)
-  if (map.size > MAX_RECENT_THREADS) {
-    const oldest = map.keys().next().value
-    if (oldest !== undefined) map.delete(oldest)
-  }
+  const existing = state.entries.get(task.id)
+  const changed = existing?.task !== task
+  setRecentEntry(state, task, ++cacheSequence)
+  if (changed) state.version++
+}
+
+// Recent history is disposable. The durable replica, composer, and mutation outbox have separate owners.
+export function releaseRecentRuntimeThreads(cache: RuntimeReadCache) {
+  const state = recentThreads.get(cache)
+  if (!state?.entries.size) return
+  state.entries.clear()
+  state.bytes = 0
+  state.version++
 }
 
 /** Read a recently loaded thread synchronously from the per-cache LRU. */
@@ -256,10 +322,16 @@ export function recentRuntimeThread(
 ): Task | undefined {
   if (!cache || !taskId) return undefined
   if (cache.closed) {
+    replicas.delete(cache)
     recentThreads.delete(cache)
     return undefined
   }
-  return recentThreads.get(cache)?.get(taskId)
+  const state = recentThreads.get(cache)
+  const entry = state?.entries.get(taskId)
+  if (!state || !entry) return undefined
+  state.entries.delete(taskId)
+  state.entries.set(taskId, entry)
+  return entry.task
 }
 
 /** Reuse the writer's bounded, decoded replica instead of decoding it again on each selection. */
@@ -273,13 +345,113 @@ export function cachedRuntimeThread(cache: RuntimeReadCache, taskId: string): Ta
   if (snapshot?.detailTaskIds && !snapshot.detailTaskIds.includes(taskId)) return undefined
   return snapshot?.workspace.tasks.find((task) => task.id === taskId)
 }
+
+export function retainedThread(summary: Task, recent?: Task, replica?: Task) {
+  const restored = recent ? cachedThread(summary, recent) : summary
+  return restored === summary && replica ? cachedThread(summary, replica) : restored
+}
+
+function hasUnsavedRecentThreads(
+  state: ReplicaState,
+  recentState: RecentState | undefined,
+  incoming: RuntimeSnapshot,
+) {
+  if (!recentState || recentState.version === state.recentVersion) return false
+  const incomingDetailIds = incoming.detailTaskIds ? new Set(incoming.detailTaskIds) : null
+  if (incomingDetailIds === null) return false
+  const incomingTasks = new Map(incoming.workspace.tasks.map((task) => [task.id, task]))
+  const persistedTasks = new Map(
+    (state.snapshot?.workspace.tasks ?? []).map((task) => [task.id, task]),
+  )
+  for (const [id, entry] of recentState.entries) {
+    if (entry.sequence <= (state.taskSequences.get(id) ?? 0)) continue
+    if (incomingDetailIds.has(id)) continue
+    const summary = incomingTasks.get(id)
+    if (!summary) continue
+    if (persistedTasks.get(id) === entry.task) continue
+    if (cachedThread(summary, entry.task) !== summary) return true
+  }
+  return false
+}
+
+function mergeRecentIntoPreviousSnapshot(
+  previous: RuntimeSnapshot | undefined,
+  taskSequences: ReadonlyMap<string, number>,
+  recentState: RecentState | undefined,
+  incoming: RuntimeSnapshot,
+): RuntimeSnapshot | undefined {
+  if (!recentState?.entries.size) return previous
+  const fresher: Task[] = []
+  for (const [id, entry] of [...recentState.entries.entries()].reverse()) {
+    if (entry.sequence > (taskSequences.get(id) ?? 0)) fresher.push(entry.task)
+  }
+  if (!fresher.length) return previous
+  const fresherById = new Map(fresher.map((task) => [task.id, task]))
+  const base = previous ?? incoming
+  const orderedIds = new Set<string>(fresher.map((task) => task.id))
+  for (const id of previous?.detailTaskIds ??
+    previous?.workspace.tasks.map((task) => task.id) ??
+    [])
+    orderedIds.add(id)
+  const mergedTasks = new Map<string, Task>()
+  for (const task of previous?.workspace.tasks ?? []) mergedTasks.set(task.id, task)
+  for (const [id, task] of fresherById) mergedTasks.set(id, task)
+  return {
+    ...base,
+    detailTaskIds: [...orderedIds],
+    workspace: { ...base.workspace, tasks: [...mergedTasks.values()] },
+  }
+}
+
+function reconcileSnapshotState(
+  state: ReplicaState,
+  recentState: RecentState | undefined,
+  incoming: RuntimeSnapshot,
+  persisted: RuntimeSnapshot,
+  writeSequence: number,
+) {
+  const incomingDetailIds = new Set(
+    incoming.detailTaskIds ?? incoming.workspace.tasks.map((task) => task.id),
+  )
+  const nextSequences = new Map<string, number>()
+  for (const id of persisted.detailTaskIds ?? persisted.workspace.tasks.map((task) => task.id)) {
+    if (incomingDetailIds.has(id)) nextSequences.set(id, writeSequence)
+    else
+      nextSequences.set(
+        id,
+        Math.max(state.taskSequences.get(id) ?? 0, recentState?.entries.get(id)?.sequence ?? 0),
+      )
+  }
+  state.taskSequences = nextSequences
+  if (!recentState) return
+  const incomingById = new Map(incoming.workspace.tasks.map((task) => [task.id, task]))
+  for (const [id, entry] of [...recentState.entries.entries()]) {
+    if (entry.sequence >= writeSequence) continue
+    const current = incomingById.get(id)
+    if (!current) {
+      deleteRecentEntry(recentState, id)
+    } else if (incomingDetailIds.has(id)) {
+      if (current === entry.task) entry.sequence = writeSequence
+      else setRecentEntry(recentState, current, writeSequence)
+    } else if (cachedThread(current, entry.task) === current) {
+      deleteRecentEntry(recentState, id)
+    }
+  }
+}
+
 export function writeRuntimeSnapshotCache(cache: RuntimeReadCache, envelope: Envelope) {
   let replica = replicas.get(cache)
   if (!replica) {
-    replica = { loaded: false, lock: Effect.runSync(Semaphore.make(1)) }
+    replica = {
+      recentVersion: 0,
+      taskSequences: new Map(),
+      loaded: false,
+      lock: Effect.runSync(Semaphore.make(1)),
+    }
     replicas.set(cache, replica)
   }
   const state = replica
+  const writeSequence = ++cacheSequence
   return state.lock.withPermits(1)(
     Effect.gen(function* () {
       if (cache.closed) return
@@ -290,10 +462,13 @@ export function writeRuntimeSnapshotCache(cache: RuntimeReadCache, envelope: Env
         ))?.value.snapshot
         state.loaded = true
       }
+      const recentState = recentThreads.get(cache)
+      const recentVersion = recentState?.version ?? 0
       const tag = getRuntimeSnapshotTag(envelope.snapshot)
       const pulls = JSON.stringify(envelope.pulls)
       if (
         state.cacheId &&
+        !hasUnsavedRecentThreads(state, recentState, envelope.snapshot) &&
         state.pulls === pulls &&
         (state.input === envelope.snapshot || (tag !== undefined && state.tag === tag))
       ) {
@@ -304,10 +479,19 @@ export function writeRuntimeSnapshotCache(cache: RuntimeReadCache, envelope: Env
           })
           state.lastSeen = envelope.lastSeen
         }
+        state.recentVersion = recentVersion
         return state.snapshot
       }
-      const snapshot = boundedSnapshotCache(retainCachedThreads(state.snapshot, envelope.snapshot))
-      yield* retainInlineCheckpointPreviews(cache, state.snapshot, snapshot)
+      const previousSnapshot = mergeRecentIntoPreviousSnapshot(
+        state.snapshot,
+        state.taskSequences,
+        recentState,
+        envelope.snapshot,
+      )
+      const snapshot = boundedSnapshotCache(
+        retainCachedThreads(previousSnapshot, envelope.snapshot),
+      )
+      yield* retainInlineCheckpointPreviews(cache, previousSnapshot, snapshot)
       const cacheId = `${Date.now()}:${Math.random().toString(36).slice(2)}`
       yield* cache.writeEffect('snapshot', { ...envelope, snapshot, cacheId })
       if (cache.closed) return
@@ -317,6 +501,8 @@ export function writeRuntimeSnapshotCache(cache: RuntimeReadCache, envelope: Env
       state.pulls = pulls
       state.cacheId = cacheId
       state.lastSeen = envelope.lastSeen
+      state.recentVersion = recentVersion
+      reconcileSnapshotState(state, recentState, envelope.snapshot, snapshot, writeSequence)
       return snapshot
     }),
   )

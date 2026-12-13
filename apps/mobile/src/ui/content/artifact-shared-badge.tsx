@@ -22,9 +22,18 @@ export function ArtifactSharedBadge({
   const versions = account.publications?.filter((item) => item.sourceId === artifact.id) ?? []
   const current = versions.find((item) => item.revision === artifact.revision)
   const latest = versions.reduce((max, item) => Math.max(max, item.revision), 0)
-  if (!account.directory || (!latest && !encrypted.shared)) return null
+  if (!account.directory) return null
+  const label = [
+    encrypted.error && uiText('Could not check encrypted sharing status'),
+    encrypted.shared && uiText('Encrypted copy · v{version}', { version: artifact.revision }),
+    latest > 0 && uiText('Unencrypted copy · v{version}', { version: current?.revision ?? latest }),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  if (!label) return null
   return (
     <Text
+      accessibilityLabel={label}
       style={[
         styles.muted,
         {
@@ -33,26 +42,11 @@ export function ArtifactSharedBadge({
           paddingHorizontal: 8,
           paddingVertical: 4,
           backgroundColor: colors.selection,
-          color: current || encrypted.shared ? colors.text : colors.warning,
+          color: latest || encrypted.error ? colors.warning : colors.text,
         },
       ]}
-      accessibilityLabel={
-        encrypted.shared
-          ? uiText('Version {value0} is shared with end-to-end encryption', {
-              value0: artifact.revision,
-            })
-          : current
-            ? uiText('Version {value0} is shared', { value0: artifact.revision })
-            : uiText('Version {value0} is shared; this version is local', { value0: latest })
-      }
     >
-      {encrypted.shared
-        ? uiText('Shared · Encrypted')
-        : current
-          ? uiText('Shared · v{value0}', { value0: artifact.revision })
-          : latest < artifact.revision
-            ? uiText('Shared version is older · v{value0}', { value0: latest })
-            : uiText('Shared v{value0} · This version is local', { value0: latest })}
+      {label}
     </Text>
   )
 }

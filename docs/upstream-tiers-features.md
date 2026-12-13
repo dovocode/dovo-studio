@@ -12,7 +12,9 @@ pairing tokens without mandatory accounts, and keeps toggles reversible.
 
 - Runtime exposes `POST /api/preview-tunnel/ticket` (paired human devices only) and
   `GET /ws/preview-tunnel?ticket=...`, bridging raw TCP bytes to `127.0.0.1:<port>` or
-  `[::1]:<port>`.
+  `[::1]:<port>`. With `previewTunnelLocalhostSupported`, `localhost` uses only those two addresses.
+  See
+  [Forward a remote port to your desktop](browser-workspace.md#forward-a-remote-port-to-your-desktop).
 - Desktop Electron main process (`apps/desktop/electron/port-forwards.ts`) runs
   `LoopbackPortForwarder` on `127.0.0.1` so remote dev servers can be accessed from local browsers,
   `curl`, or database tools without rebinding `0.0.0.0` or requiring HTTPS.

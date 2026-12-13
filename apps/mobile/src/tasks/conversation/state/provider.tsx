@@ -32,6 +32,7 @@ import { AppState, Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import { useRef } from 'react'
 import { createTaskToolEvents, type taskToolEvents, type ToolEvents } from './tool-events'
+import { ConversationVisibilityContext } from '../../../ui/content/conversation-visibility'
 import { LinkOriginProvider } from '../../../ui/content/link-origin'
 import { useRuntimeSelector, type useRuntime } from '../../../runtime/connection/provider'
 
@@ -239,7 +240,7 @@ export function ConversationProvider({
     speechVoice,
     speechRate,
   ])
-  const actions = useConversationActions(task)
+  const actions = useConversationActions(task, visible && !temporary)
   const [collapsedTurns, setCollapsedTurns] = useApplicationState<Record<string, boolean>>({})
   const [followRequest, setFollowRequest] = useApplicationState(0)
   const { active: dictating, stop: finishDictation } = actions.dictation
@@ -406,7 +407,11 @@ export function ConversationProvider({
                 (!!actions.editing && !actions.snapshot?.fullTurnSettingsSupported)
               }
             >
-              <ControlsContext.Provider value={value}>{children}</ControlsContext.Provider>
+              <ControlsContext.Provider value={value}>
+                <ConversationVisibilityContext.Provider value={visible}>
+                  {children}
+                </ConversationVisibilityContext.Provider>
+              </ControlsContext.Provider>
             </ChatImageEditProvider>
           </AssistantRuntimeProvider>
         </PendingContext.Provider>

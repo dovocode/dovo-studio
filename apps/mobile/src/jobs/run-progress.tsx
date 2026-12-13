@@ -101,7 +101,7 @@ export function RunProgress({
       : run.status === 'failed'
         ? colors.error
         : colors.muted
-  const explain = (attempt: number) => {
+  const explain = (attempt: number, fork = false) => {
     if (!profile) return
     const key = JSON.stringify([pairing, run.id, attempt])
     const taskId = attemptRequests.current.get(key) ?? randomUUID()
@@ -110,8 +110,8 @@ export function RunProgress({
     act(async () => {
       const result = await runClientEffect(
         callEffect(
-          '/api/jobs/explain',
-          { id: run.id, attempt, taskId },
+          fork ? '/api/jobs/failure-draft' : '/api/jobs/explain',
+          fork ? { id: run.id, attempt } : { id: run.id, attempt, taskId },
           explainAutomationDraftSchema,
         ),
       )
@@ -140,7 +140,11 @@ export function RunProgress({
         />
       )}
       {expanded && snapshot?.runAuditSupported && (
-        <RunAudit key={`${profile?.id}:${run.id}`} runId={run.id} />
+        <RunAudit
+          replayEnabled={!active && !!snapshot.automationReplaySupported}
+          key={`${profile?.id}:${run.id}`}
+          runId={run.id}
+        />
       )}
       {expanded && subject && (
         <Action
@@ -365,6 +369,18 @@ export function RunProgress({
               onPress={() => explain(attempt)}
             />
           ))}
+          {snapshot.automationFailureForkSupported &&
+            run.failures
+              .filter((failure) => failure.turnId && failure.taskId)
+              .map(({ attempt }) => (
+                <Action
+                  key={'fork' + attempt}
+                  secondary
+                  label={uiText('Open worktree draft for attempt {value0}', { value0: attempt })}
+                  disabled={!connected || !focused || busy}
+                  onPress={() => explain(attempt, true)}
+                />
+              ))}
         </View>
       )}
       {!!run.error && (

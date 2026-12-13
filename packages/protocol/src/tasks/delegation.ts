@@ -72,15 +72,21 @@ export const subagentAnswerSchema = mutableStruct({
 
 /** The main conversation is the human notification destination for a local family. */
 export function taskInputOwner(tasks: readonly Pick<Task, 'id' | 'delegation'>[], id: string) {
+  return indexTaskInputOwners(tasks)(id)
+}
+
+export function indexTaskInputOwners(tasks: readonly Pick<Task, 'id' | 'delegation'>[]) {
   const owners = new Map(tasks.map((task) => [task.id, task]))
-  const seen = new Set<string>()
-  while (!seen.has(id)) {
-    seen.add(id)
-    const parent = owners.get(id)?.delegation?.parentTaskId
-    if (!parent || !owners.has(parent)) break
-    id = parent
+  return (id: string) => {
+    const seen = new Set<string>()
+    while (!seen.has(id)) {
+      seen.add(id)
+      const parent = owners.get(id)?.delegation?.parentTaskId
+      if (!parent || !owners.has(parent)) break
+      id = parent
+    }
+    return id
   }
-  return id
 }
 
 /** Cards remain actionable in the child as well as its ancestor conversation. */

@@ -4,6 +4,10 @@ import { ipcMain } from 'electron'
 import { WebSocket } from 'ws'
 import {
   createPeerPipe,
+  createRuntimeClient,
+  previewTunnelTicketResponseSchema,
+  previewTunnelHostSchema,
+  decode,
   parsePreviewTunnelPort,
   type PortForwardEntry,
   type PreviewTunnelHost,
@@ -27,6 +31,7 @@ interface ActiveForward {
   websockets: Set<WebSocket>
   address: string
   token: string
+  abort: AbortController
 }
 
 /** Local TCP listener (`127.0.0.1`) that forwards each connection over a paired runtime's
@@ -34,14 +39,47 @@ interface ActiveForward {
 export class LoopbackPortForwarder {
   private readonly forwards = new Map<string, ActiveForward>()
 
-  list(): PortForwardEntry[] {
-    return [...this.forwards.values()].map((item) => ({ ...item.entry }))
+  private starting = Promise.resolve()
+
+  list(
+    pairing?: Pick<StartPortForwardInput, 'runtimeId' | 'address' | 'token'>,
+  ): PortForwardEntry[] {
+    return [...this.forwards.values()]
+      .filter(
+        (active) =>
+          !pairing ||
+          (active.entry.runtimeId === pairing.runtimeId &&
+            active.address === new URL(pairing.address).origin &&
+            active.token === pairing.token),
+      )
+      .map((item) => ({ ...item.entry }))
   }
 
-  async start(input: StartPortForwardInput): Promise<PortForwardEntry> {
+  start(input: StartPortForwardInput): Promise<PortForwardEntry> {
+    // Binding is asynchronous. Serialize the lookup and bind across renderer windows.
+    const result = this.starting.then(() => this.bind(input))
+    this.starting = result.then(
+      () => {},
+      () => {},
+    )
+    return result
+  }
+
+  private async bind(input: StartPortForwardInput): Promise<PortForwardEntry> {
+    if (
+      typeof input.runtimeId !== 'string' ||
+      !input.runtimeId.trim() ||
+      typeof input.token !== 'string' ||
+      !input.token.trim()
+    )
+      throw new Error('A paired computer is required.')
+    const base = new URL(input.address)
+    if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password)
+      throw new Error('Runtime address must be a valid HTTP or HTTPS URL without credentials.')
+
     const remotePort = parsePreviewTunnelPort(input.remotePort)
     if (!remotePort) throw new Error('Expected a remote port between 1 and 65535.')
-    const remoteHost: PreviewTunnelHost = input.remoteHost === '::1' ? '::1' : '127.0.0.1'
+    const remoteHost = decode(previewTunnelHostSchema, input.remoteHost ?? '127.0.0.1')
     const requestedLocalPort =
       input.localPort === undefined || input.localPort === 0
         ? 0
@@ -49,21 +87,19 @@ export class LoopbackPortForwarder {
     if (requestedLocalPort === undefined)
       throw new Error('Expected a local port between 1 and 65535.')
 
-    // Reuse an existing active forward to the exact same runtime + remote host/port.
     for (const active of this.forwards.values()) {
+      if (active.entry.runtimeId !== input.runtimeId) continue
+      if (active.address !== base.origin || active.token !== input.token) {
+        await this.stop(active.entry.id)
+        continue
+      }
       if (
-        active.entry.runtimeId === input.runtimeId &&
         active.entry.remotePort === remotePort &&
         active.entry.remoteHost === remoteHost &&
+        (!requestedLocalPort || requestedLocalPort === active.entry.localPort) &&
         active.entry.status === 'listening'
-      ) {
+      )
         return { ...active.entry }
-      }
-    }
-
-    const base = new URL(input.address)
-    if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password) {
-      throw new Error('Runtime address must be a valid HTTP or HTTPS URL without credentials.')
     }
 
     const id = randomUUID()
@@ -80,14 +116,35 @@ export class LoopbackPortForwarder {
       activeConnections: 0,
     }
 
-    const server = createServer((clientSocket) => {
+    let latestAttempt = 0
+    const server = createServer({ allowHalfOpen: true, pauseOnConnect: true }, (clientSocket) => {
+      if (active.abort.signal.aborted || sockets.size >= 64) {
+        clientSocket.destroy()
+        return
+      }
+      const pending = new AbortController()
+      clientSocket.once('error', () => clientSocket.destroy())
       sockets.add(clientSocket)
       entry.activeConnections = sockets.size
       clientSocket.once('close', () => {
+        if (entry.lastAttempt?.outcome === 'connecting') record('no-response')
+        pending.abort()
         sockets.delete(clientSocket)
         entry.activeConnections = sockets.size
       })
-      void this.bridgeConnection(active, clientSocket).catch(() => {
+      const attempt = ++latestAttempt
+      const record = (outcome: NonNullable<PortForwardEntry['lastAttempt']>['outcome']) => {
+        if (attempt === latestAttempt && !pending.signal.aborted && !active.abort.signal.aborted)
+          entry.lastAttempt = { outcome, at: new Date().toISOString() }
+      }
+      record('connecting')
+      void this.bridgeConnection(
+        active,
+        clientSocket,
+        AbortSignal.any([pending.signal, active.abort.signal]),
+        record,
+      ).catch(() => {
+        record('ticket-failed')
         clientSocket.destroy()
       })
     })
@@ -97,7 +154,8 @@ export class LoopbackPortForwarder {
       server,
       sockets,
       websockets,
-      address: base.toString().replace(/\/$/, ''),
+      address: base.origin,
+      abort: new AbortController(),
       token: input.token,
     }
 
@@ -125,30 +183,34 @@ export class LoopbackPortForwarder {
     return { ...entry }
   }
 
-  private async bridgeConnection(active: ActiveForward, clientSocket: Socket): Promise<void> {
-    const ticketResponse = await fetch(`${active.address}/api/preview-tunnel/ticket`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${active.token}`,
-      },
-      body: JSON.stringify({
+  private async bridgeConnection(
+    active: ActiveForward,
+    clientSocket: Socket,
+    signal: AbortSignal,
+    record: (outcome: NonNullable<PortForwardEntry['lastAttempt']>['outcome']) => void,
+  ): Promise<void> {
+    const client = createRuntimeClient({ address: active.address, token: active.token })
+    const grant = await client.request(
+      '/api/preview-tunnel/ticket',
+      {
         port: active.entry.remotePort,
         host: active.entry.remoteHost,
         label: active.entry.label,
-      }),
+      },
+      previewTunnelTicketResponseSchema,
+      { signal, timeoutMs: 10000 },
+    )
+    if (signal.aborted || clientSocket.destroyed) return
+    if (
+      !grant.ticket ||
+      grant.host !== active.entry.remoteHost ||
+      grant.port !== active.entry.remotePort
+    )
+      throw new Error('Unexpected preview tunnel ticket.')
+
+    const ws = new WebSocket(client.socketUrl('/ws/preview-tunnel', grant), {
+      handshakeTimeout: 10000,
     })
-    if (!ticketResponse.ok) {
-      throw new Error(`Tunnel ticket failed with HTTP ${ticketResponse.status}`)
-    }
-    const { ticket } = (await ticketResponse.json()) as { ticket?: string }
-    if (!ticket) throw new Error('Runtime returned an empty preview tunnel ticket.')
-
-    const wsUrl = new URL('/ws/preview-tunnel', active.address)
-    wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:'
-    wsUrl.searchParams.set('ticket', ticket)
-
-    const ws = new WebSocket(wsUrl.toString())
     active.websockets.add(ws)
 
     const pipe = createPeerPipe({
@@ -192,23 +254,31 @@ export class LoopbackPortForwarder {
     ws.once('open', () => {
       pipe.ready()
     })
+    let responded = false
+    let ended = false
     ws.on('message', (message, binary) => {
       const bytes = Buffer.isBuffer(message)
         ? message
         : Array.isArray(message)
           ? Buffer.concat(message)
           : Buffer.from(message)
+      // An upgraded socket and write credits do not prove the remote app sent data.
+      if (binary && !responded) {
+        responded = true
+        record('responded')
+      }
+      if (!binary && bytes.toString() === 'end') ended = true
       pipe.receive(binary ? bytes : bytes.toString())
     })
     ws.once('close', () => {
+      if (!ended) record(responded ? 'interrupted' : 'no-response')
+      else if (!responded) record('no-response')
       active.websockets.delete(ws)
       pipe.stop()
     })
     ws.on('error', () => {
+      record(responded ? 'interrupted' : 'no-response')
       active.websockets.delete(ws)
-      pipe.stop()
-    })
-    clientSocket.once('close', () => {
       pipe.stop()
     })
   }
@@ -218,9 +288,10 @@ export class LoopbackPortForwarder {
     if (!active) return false
     this.forwards.delete(id)
     active.entry.status = 'stopped'
+    active.abort.abort()
     for (const ws of active.websockets) {
       try {
-        ws.close()
+        ws.terminate()
       } catch {
         // Ignore teardown errors.
       }
@@ -241,6 +312,7 @@ export class LoopbackPortForwarder {
   }
 
   async dispose(): Promise<void> {
+    await this.starting
     const ids = [...this.forwards.keys()]
     await Promise.all(ids.map((id) => this.stop(id)))
   }
@@ -248,10 +320,13 @@ export class LoopbackPortForwarder {
 
 export function registerPortForwards(rendererPath: string) {
   const forwarder = new LoopbackPortForwarder()
-  ipcMain.handle('port-forwards:list', (event) => {
-    requireTrustedRenderer(event, rendererPath)
-    return forwarder.list()
-  })
+  ipcMain.handle(
+    'port-forwards:list',
+    (event, pairing?: Pick<StartPortForwardInput, 'runtimeId' | 'address' | 'token'>) => {
+      requireTrustedRenderer(event, rendererPath)
+      return forwarder.list(pairing)
+    },
+  )
   ipcMain.handle('port-forwards:start', (event, input: StartPortForwardInput) => {
     requireTrustedRenderer(event, rendererPath)
     return forwarder.start(input)

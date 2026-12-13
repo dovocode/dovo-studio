@@ -51,7 +51,7 @@ export async function prepareThreadLocalPreview(
   signal.addEventListener('abort', close, { once: true })
   return async () => {
     signal.throwIfAborted()
-    const { ticket } = await read(
+    const ticket = await read(
       profile,
       '/api/previews/browser/local-preview/ticket',
       { ...target, origin },

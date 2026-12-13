@@ -31,7 +31,7 @@ function ControlledBrowser(){
 function Fixture(){
   const [collapsed,setCollapsed]=useState(false);window.collapseBrowserSidebar=setCollapsed;
   const [paletteOpen,setPaletteOpen]=useState(false);window.openFixturePalette=()=>setPaletteOpen(true);
-  const content=window.fixtureThreadSidebar ? <BrowserPane taskId="target"/> : window.fixtureUnified ? <UnifiedWorkspace/> : window.fixtureControlled ? <ControlledBrowser/> : window.fixtureNavigatedAway ? <p>Studio threads</p> : window.fixtureGate ? <BrowserView navigationKey="fixture-gate"/> : <BrowserPane taskId="studio:browser" shared openLink={window.fixtureOpenLink} workspaceControl={window.fixtureWorkspaceControl}/>;
+  const content=window.fixtureThreadSidebar ? <BrowserPane taskId="target" openLink={window.fixtureOpenLink}/> : window.fixtureUnified ? <UnifiedWorkspace/> : window.fixtureControlled ? <ControlledBrowser/> : window.fixtureNavigatedAway ? <p>Studio threads</p> : window.fixtureGate ? <BrowserView navigationKey="fixture-gate"/> : <BrowserPane taskId="studio:browser" shared openLink={window.fixtureOpenLink} workspaceControl={window.fixtureWorkspaceControl}/>;
   const palette=window.fixturePalette&&<><span className="studio-main sr-only" tabIndex={-1}/><CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={[...window.studioCommands.values()]}/></>;
   if(!window.fixtureHeader)return <>{window.fixtureActivityBar&&<ActivityBar views={[{id:'browser',title:'Browser',icon:'browser'}]} activeId="browser" onSelect={()=>{}} onDetachBrowser={()=>window.studioCommands.get('browser.detach')?.run()}/>} {content}{palette}</>;
   const titleProps={platform:'darwin',online:1,devices:1,onDevices:()=>{},onSearch:()=>{}};
@@ -1418,6 +1418,29 @@ async function checkThreadBrowserProfiles() {
     )
     assert.match((await profiles.getAttribute('title')) ?? '', /Local Work/)
     await page.getByRole('button', { name: 'Extensions', exact: true }).waitFor()
+    // A localhost link belongs to the remote thread. Its computer has its own profile catalog.
+    await page.evaluate(async () => {
+      window.setCleanup({
+        browserProfiles: [
+          { id: 'default', name: 'Local Default' },
+          { id: 'local-work', name: 'Local Work', linkDomains: ['localhost'] },
+        ],
+      })
+      window.fixtureOpenLink = {
+        id: 'thread-loopback',
+        url: 'http://localhost:5173/demo',
+        runtimeId: 'mac',
+      }
+      await window.fixtureStore.switchRuntime('mac')
+    })
+    await page.getByText(/Thread preview · Local address on Mac Studio/).waitFor({ timeout: 5000 })
+    const threadOpen = await page.evaluate(() =>
+      window.calls.findLast(
+        (c) =>
+          c.path === '/api/previews/browser/open' && c.body.url === 'http://localhost:5173/demo',
+      ),
+    )
+    assert.equal(threadOpen?.body.profileId, 'default')
     assert.deepEqual(errors, [])
     console.log(
       'Thread sidebar shares browser containers, extension controls, site permissions and private tabs.',
@@ -1621,6 +1644,141 @@ async function checkRemotePreviewCleanup() {
     await page.close()
   }
 }
+async function checkLoopbackForwards() {
+  const local = {
+    id: 'local',
+    kind: 'web',
+    profileId: 'default',
+    title: 'Local',
+    url: 'http://localhost:5173/',
+    runtimeId: 'runtime',
+  }
+  const remote = {
+    id: 'mac-tab',
+    kind: 'remote',
+    profileId: 'default',
+    title: 'Remote',
+    url: 'http://localhost:5173/demo?q=one#anchor',
+    runtimeId: 'mac',
+  }
+  const { page, errors } = await openControlledBrowser({ active: remote.id, tabs: [remote, local] })
+  try {
+    page.setDefaultTimeout(7500)
+    await page.getByText('Local address on Mac Studio', { exact: true }).waitFor()
+    const start = page.getByRole('button', { name: 'Forward :5173 locally' })
+    await page.evaluate(() => {
+      window.forwards = []
+      window.dovoCopyText = async (text) => {
+        window.copiedLocal = text
+      }
+      window.dovo = {
+        listPortForwards: async () => window.forwards,
+        startPortForward: async ({ token, address, ...params }) => {
+          window.selectedComputer = [
+            address,
+            token,
+            params.runtimeId,
+            params.remoteHost,
+            params.remotePort,
+          ]
+          const entry = {
+            ...params,
+            localPort: 48512,
+            status: 'listening',
+            activeConnections: 0,
+            id: 'listener',
+          }
+          window.forwards.push(entry)
+          return entry
+        },
+        stopPortForward: async (id) => {
+          window.forwards = window.forwards.filter((entry) => entry.id !== id)
+          return true
+        },
+      }
+      window.renderBrowser()
+    })
+    assert.equal(await start.count(), 0, 'Older runtimes have no forwarding control')
+    await page.evaluate(() => {
+      const mac = window.fixtureStore.runtimes.find((item) => item.profile.id === 'mac')
+      mac.snapshot.previewTunnelSupported = true
+      mac.snapshot.previewTunnelLocalhostSupported = true
+      window.renderBrowser()
+    })
+    await start.click()
+    assert.deepEqual(await page.evaluate(() => window.selectedComputer), [
+      'http://mac.local',
+      'paired-mac-token-at-least-20-characters',
+      'mac',
+      'localhost',
+      5173,
+    ])
+    await page.getByText('Listening locally · remote untested').first().waitFor()
+    const attempt = async (outcome) =>
+      page.evaluate((outcome) => {
+        window.forwards[0].lastAttempt = { outcome, at: new Date().toISOString() }
+      }, outcome)
+    await attempt('no-response')
+    await page
+      .getByText(/No remote response/)
+      .first()
+      .waitFor()
+    await attempt('responded')
+    await page
+      .getByText(/Remote replied/)
+      .first()
+      .waitFor()
+    const copy = page.getByRole('button', { name: 'Copy local URL on port 48512' })
+    await copy.click()
+    assert.equal(
+      await page.evaluate(() => window.copiedLocal),
+      'http://127.0.0.1:48512/demo?q=one#anchor',
+    )
+    const navigate = async (url) => {
+      await page.evaluate((url) => {
+        const frame = document.querySelector('iframe[title="Host browser"]')
+        frame.contentWindow.postMessage({ type: 'input', input: { type: 'navigate', url } }, '*')
+      }, url)
+    }
+    await navigate('http://127.0.0.2:5173/')
+    await copy.waitFor({ state: 'detached' })
+    assert.equal(await start.count(), 0)
+    await navigate('http://[::1]:5174/')
+    await page.getByRole('button', { name: 'Forward :5174 locally' }).waitFor()
+    await navigate(remote.url)
+    await copy.waitFor()
+    await page.getByRole('button', { name: 'Stop forwarding', exact: true }).click()
+    await start.waitFor()
+    assert.deepEqual(await page.evaluate(() => window.forwards), [])
+    await page.evaluate(() => {
+      const mac = window.fixtureStore.runtimes.find((item) => item.profile.id === 'mac')
+      delete mac.snapshot.previewTunnelLocalhostSupported
+      window.renderBrowser()
+    })
+    await start.click()
+    await copy.waitFor()
+    assert.equal(await page.evaluate(() => window.selectedComputer[3]), '127.0.0.1')
+    await navigate('https://example.test/')
+    await copy.waitFor({ state: 'detached' })
+    await page.getByLabel('Browser options', { exact: true }).click()
+    await page.getByRole('button', { name: 'Stop forward on port 48512' }).click()
+    assert.deepEqual(await page.evaluate(() => window.forwards), [])
+    assert.deepEqual(errors, [])
+    console.log(
+      'Remote owner, loopback addressing, copied URL, navigation, stop and old-runtime fallback passed.',
+    )
+  } finally {
+    await page.close()
+  }
+}
+if (process.argv.includes('--forwards-only')) {
+  try {
+    await checkLoopbackForwards()
+  } finally {
+    await browser.close()
+  }
+  process.exit(0)
+}
 if (process.argv.includes('--preview-cleanup-only')) {
   try {
     await checkPreviewCleanupReselection()
@@ -1651,6 +1809,7 @@ try {
   await checkThreadBrowserProfiles()
   await checkRealUnifiedBrowserIntegration()
   await checkControlledBrowserTabs()
+  await checkLoopbackForwards()
   await checkPreviewCleanupReselection()
   await checkRemotePreviewCleanup()
   await checkBackgroundBrowserService()

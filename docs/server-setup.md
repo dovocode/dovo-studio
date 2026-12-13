@@ -911,6 +911,15 @@ processes.
 open `http://<host>:51464/health` from the phone's browser; a healthy response identifies
 `dovo-runtime`. `server status` additionally authenticates the stored owner connection.
 
+### Check runtime responsiveness
+
+On an owner connection, open **Runtime readiness & recovery** and expand **Runtime memory**. On
+supported runtimes, the report shows the 95th percentile, 99th percentile and peak of up to 300
+local samples. Timer delay measures how late the existing monitoring timer ran. The timer runs less
+often while idle, so short stalls can fall between samples. Notification preparation includes SQLite
+capture and batch selection. It excludes network delivery. Restarting clears the samples. Older
+runtimes omit these fields.
+
 ## Running under an OS service manager
 
 For an always-on host, configure launchd/systemd or your existing process supervisor to run the
@@ -1145,11 +1154,18 @@ so new writes can continue without restarting the copy. Repository and worktree 
 ```sh
 dovo-server backup --data-dir ~/.dovo
 dovo-server backups --data-dir ~/.dovo --json
+dovo-server restore-check --backup /absolute/path/to/runtime-backup-….sqlite
 # Stop the OS service as well, if installed, so it cannot restart the runtime.
 dovo-server stop --data-dir ~/.dovo
 dovo-server restore --data-dir ~/.dovo --backup /absolute/path/to/runtime-backup-….sqlite
 dovo-server start --data-dir ~/.dovo
 ```
+
+Run `restore-check` before stopping the service. It restores a copy into a temporary directory,
+checks SQLite integrity and compares retained conversations with their manifest. It exits with a
+failure if the copy fails, the workspace is missing or conversation data is invalid. The temporary
+copy is removed. No jobs or agents start. A successful rehearsal does not check files outside the
+database or reconcile the live host's pairing records.
 
 Restore verifies SQLite integrity, obtains the runtime's process lock, preserves the current
 database as another backup and replaces it atomically. It refuses a live runtime. Conversation data

@@ -1,11 +1,48 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  canonicalHandoffJson,
+  harnessHandoffRetryPayload,
   randomUUID,
+  type ContinueHarnessInput,
   type Task,
   type TaskHarness,
   type continueHarnessSchema,
   type pendingHarnessSchema,
 } from '@dovo/protocol'
+
+const MAX_INTERRUPTED_ATTEMPTS = 64
+const interruptedAttempts = new Map<string, ContinueHarnessInput>()
+
+function rememberAttempt(identity: string, payload: ContinueHarnessInput) {
+  interruptedAttempts.delete(identity)
+  interruptedAttempts.set(identity, payload)
+  while (interruptedAttempts.size > MAX_INTERRUPTED_ATTEMPTS) {
+    const oldest = interruptedAttempts.keys().next().value
+    if (oldest === undefined) break
+    interruptedAttempts.delete(oldest)
+  }
+}
+
+/** Keeps retry identity stable across LAN/VPN address changes to the same paired runtime. */
+export function normalizeHandoffScope(scope: string): string {
+  try {
+    const parsed: unknown = JSON.parse(scope)
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      parsed[1] &&
+      typeof parsed[1] === 'object' &&
+      !Array.isArray(parsed[1])
+    ) {
+      const runtimeId = Reflect.get(parsed[1], 'runtimeId')
+      if (typeof runtimeId === 'string' && runtimeId.length > 0)
+        return JSON.stringify([parsed[0], runtimeId])
+    }
+  } catch {
+    // Non-JSON scopes keep their exact value.
+  }
+  return scope
+}
 
 /** UI adapter for the existing checkpointed, idempotent harness handoff endpoint. */
 export function useHarnessHandoff({
@@ -28,22 +65,56 @@ export function useHarnessHandoff({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const noticeMessageCount = useRef<number | null>(null)
-  const attempt = useRef<{ key: string; payload: typeof continueHarnessSchema.Type } | null>(null)
+  const attempt = useRef<ContinueHarnessInput | null>(null)
   const deferredAttempt = useRef<{ key: string; payload: typeof pendingHarnessSchema.Type } | null>(
     null,
   )
   const running = useRef(false)
-  const identity = JSON.stringify([scope, task.id])
+  const normalizedScope = normalizeHandoffScope(scope)
+  const identity = JSON.stringify([normalizedScope, task.id])
   const latest = useRef(identity)
   latest.current = identity
   useEffect(() => {
-    attempt.current = null
+    attempt.current = interruptedAttempts.get(identity) ?? null
     deferredAttempt.current = null
     setPending(null)
     setError('')
     setNotice('')
     noticeMessageCount.current = null
   }, [identity])
+  useEffect(() => {
+    if (running.current) return
+    const saved = attempt.current ?? interruptedAttempts.get(identity) ?? null
+    if (saved && task.harnessHandoff?.id === saved.requestId) {
+      interruptedAttempts.delete(identity)
+      attempt.current = null
+      if (pending || error) {
+        setPending(null)
+        setError('')
+        noticeMessageCount.current = task.messages.length
+        setNotice('Harness switched. Your next message continues with the saved conversation.')
+      }
+    }
+    const deferred = deferredAttempt.current?.payload
+    if (
+      deferred &&
+      ((deferred.harness !== null && task.pendingHarness?.id === deferred.requestId) ||
+        (deferred.harness === null &&
+          deferred.expectedPendingId !== undefined &&
+          task.pendingHarness === undefined))
+    ) {
+      deferredAttempt.current = null
+      setPending(null)
+      setError('')
+    }
+  }, [
+    identity,
+    task.harnessHandoff?.id,
+    task.pendingHarness?.id,
+    task.messages.length,
+    pending,
+    error,
+  ])
   useEffect(() => {
     if (
       notice &&
@@ -78,21 +149,24 @@ export function useHarnessHandoff({
       setError('Use thread defaults before switching harnesses. Your draft stays saved.')
       return false
     }
-    const key = JSON.stringify([identity, harness])
-    if (attempt.current?.key !== key)
-      attempt.current = { key, payload: { id: task.id, requestId: randomUUID(), harness, stop } }
+    const previous = attempt.current ?? interruptedAttempts.get(identity) ?? null
+    const payload = harnessHandoffRetryPayload(previous, { id: task.id, harness, stop }, randomUUID)
+    attempt.current = payload
+    rememberAttempt(identity, payload)
+    const requestIdentity = identity
     running.current = true
     setBusy(true)
     try {
-      await request(attempt.current.payload)
-      if (latest.current !== identity) return false
+      await request(payload)
+      interruptedAttempts.delete(requestIdentity)
+      if (latest.current !== requestIdentity) return false
       attempt.current = null
       setPending(null)
       noticeMessageCount.current = task.messages.length
       setNotice('Harness switched. Your next message continues with the saved conversation.')
       return true
     } catch (cause) {
-      if (latest.current === identity)
+      if (latest.current === requestIdentity)
         setError(cause instanceof Error ? cause.message : String(cause))
       return false
     } finally {
@@ -102,7 +176,12 @@ export function useHarnessHandoff({
   }
   const schedule = async (harness: TaskHarness | null) => {
     if (!available || !connected || running.current || !defer || !task.bot) return false
-    const key = JSON.stringify([identity, harness, task.bot.revision])
+    const key = canonicalHandoffJson([
+      identity,
+      harness,
+      task.bot.revision,
+      task.pendingHarness?.id ?? null,
+    ])
     if (deferredAttempt.current?.key !== key)
       deferredAttempt.current = {
         key,
@@ -114,17 +193,18 @@ export function useHarnessHandoff({
           expectedPendingId: task.pendingHarness?.id,
         },
       }
+    const requestIdentity = identity
     running.current = true
     setBusy(true)
     setError('')
     try {
       await defer(deferredAttempt.current.payload)
-      if (latest.current !== identity) return false
+      if (latest.current !== requestIdentity) return false
       deferredAttempt.current = null
       setPending(null)
       return true
     } catch (cause) {
-      if (latest.current === identity)
+      if (latest.current === requestIdentity)
         setError(cause instanceof Error ? cause.message : String(cause))
       return false
     } finally {
@@ -161,6 +241,7 @@ export function useHarnessHandoff({
         setPending(null)
         setError('')
         attempt.current = null
+        interruptedAttempts.delete(identity)
       }
     },
   }

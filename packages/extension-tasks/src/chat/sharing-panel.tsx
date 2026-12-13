@@ -134,9 +134,9 @@ export function SharingPanel({
                 (confirmReset ? (
                   <div className="space-y-3" role="group" aria-label="Confirm reset sharing">
                     <p>
-                      This deletes all your existing hosted thread and artifact copies, invitations
-                      and links for this account. Your local content stays intact. New sharing will
-                      recover automatically when you sign in.
+                      This deletes your encrypted hosted thread and artifact copies, invitations and
+                      links for this account. Local content and unencrypted copies stay intact. New
+                      sharing will recover automatically when you sign in.
                     </p>
                     <Button
                       variant="destructive"
@@ -327,6 +327,14 @@ export function SharingPanel({
           </section>
           <section className="space-y-3 border-t pt-4" aria-label="General access">
             <h2 className="font-medium">General access</h2>
+            {sharing.share && (
+              <p className="text-xs">
+                {uiText('Encrypted copy · {invites} invitations · {links} active public links', {
+                  invites: people.length,
+                  links: links.filter((grant) => (grant.expiresAt ?? 0) > Date.now()).length,
+                })}
+              </p>
+            )}
             <div className="flex items-start gap-3">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
                 {activeLink ? (
@@ -402,7 +410,9 @@ export function SharingPanel({
           )}
           {!!legacy.length && (
             <p className="text-xs text-muted-foreground">
-              An older unencrypted copy is still hosted. Manage it in Advanced.
+              {uiText('Unencrypted copies in Advanced · {versions}', {
+                versions: legacy.map((p) => 'v' + p.revision).join(', '),
+              })}
             </p>
           )}
           {!sharing.share && kind === 'thread' && !runtime && (

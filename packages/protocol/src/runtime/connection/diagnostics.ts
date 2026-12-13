@@ -16,6 +16,12 @@ const memoryOperation = mutableStruct({
   durationMs: Schema.Number,
   heapGrowthBytes: Schema.Number,
 })
+const timingSummary = mutableStruct({
+  count: Schema.Int,
+  p95Ms: Schema.Number,
+  p99Ms: Schema.Number,
+  maxMs: Schema.Number,
+})
 /** Approximate: heap growth includes concurrent work and garbage-collection timing. */
 export const runtimeMemoryDiagnosticsSchema = mutableStruct({
   freezes: Schema.optional(
@@ -70,6 +76,8 @@ export const runtimeMemoryDiagnosticsSchema = mutableStruct({
   externalBytes: Schema.optional(Schema.Number),
   arrayBufferBytes: Schema.optional(Schema.Number),
   gc: Schema.optional(mutableStruct({ collections: Schema.Number, durationMs: Schema.Number })),
+  timerDelay: Schema.optional(timingSummary),
+  notificationPreparation: Schema.optional(timingSummary),
   eventLoopUtilization: Schema.optional(Schema.Number),
   /** Null when this platform cannot list the runtime's own descendant processes. */
   children: Schema.NullOr(

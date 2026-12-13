@@ -3,11 +3,12 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { decode, defaultTaskHarness, modelRaceResultSchema } from '@dovo/protocol'
 import { setupBotRuntime } from '../../testing/bots.js'
+import { deferred } from '../../testing/integration.js'
 
-it('starts a parallel Best-of-N worktree race idempotently, persists race metadata, and removes dirty loser worktrees on pick', async () => {
+it('starts a race idempotently and removes dirty worktrees only on explicit cleanup', async () => {
   const f = await setupBotRuntime()
   const s = f.runtime.services
   const root = await mkdtemp(join(tmpdir(), 'dovo-race-test-'))
@@ -38,21 +39,22 @@ it('starts a parallel Best-of-N worktree race idempotently, persists race metada
       competitors: [
         { label: 'Codex', harness: defaultTaskHarness('codex') },
         { label: 'Claude', harness: defaultTaskHarness('claude') },
+        { label: 'Keep', harness: defaultTaskHarness('codex') },
       ],
     }
 
     const first = await f.request('/api/tasks/race', payload)
     expect(first.status).toBe(200)
     const race = decode(modelRaceResultSchema, await first.json())
-    expect(race.tasks).toHaveLength(2)
-    expect(race.tasks.map((t) => t.provider)).toEqual(['codex', 'claude'])
+    expect(race.tasks).toHaveLength(3)
+    expect(race.tasks.map((t) => t.provider)).toEqual(['codex', 'claude', 'codex'])
 
     // Idempotent replay returns the exact same race tasks without spawning duplicates.
     const replay = await f.request('/api/tasks/race', payload)
     expect(replay.status).toBe(200)
     expect(decode(modelRaceResultSchema, await replay.json())).toEqual(race)
 
-    const [winner, loser] = race.tasks
+    const [winner, loser, kept] = race.tasks
     const winnerSummary = s.store.taskSummary(winner!.id)
     const loserSummary = s.store.taskSummary(loser!.id)
     expect(winnerSummary.execution).toBe('worktree')
@@ -66,6 +68,29 @@ it('starts a parallel Best-of-N worktree race idempotently, persists race metada
     const loserDir = await s.checkouts.directory(loser!.id)
     await writeFile(join(loserDir, 'scratch.txt'), 'uncommitted competitor edit\n', 'utf8')
     expect(existsSync(loserDir)).toBe(true)
+
+    const unrelated = f.draft()
+    s.store.update((w) => ({ ...w, tasks: [...w.tasks, unrelated] }))
+    const invalid = await f.request('/api/tasks/race/pick', {
+      winnerId: winner!.id,
+      loserIds: [loser!.id, unrelated.id],
+      removeWorktrees: true,
+    })
+    expect(invalid.status).toBe(409)
+    expect(s.store.taskSummary(unrelated.id).archived).toBeFalsy()
+    expect(s.store.taskSummary(loser!.id).archived).toBeFalsy()
+    expect(existsSync(loserDir)).toBe(true)
+
+    const keptDir = await s.checkouts.directory(kept!.id)
+    const scratch = join(keptDir, 'draft.txt')
+    await writeFile(scratch, 'uncommitted draft')
+    const archive = await f.request('/api/tasks/race/pick', {
+      winnerId: winner!.id,
+      loserIds: [kept!.id],
+    })
+    expect(archive.status).toBe(200)
+    expect(s.store.taskSummary(kept!.id).archived).toBe(true)
+    expect(existsSync(scratch)).toBe(true)
 
     const pick = await f.request('/api/tasks/race/pick', {
       winnerId: winner!.id,
@@ -87,4 +112,30 @@ it('starts a parallel Best-of-N worktree race idempotently, persists race metada
     await f.runtime.close()
     await rm(root, { recursive: true, force: true })
   }
+})
+
+it('keeps one active winner when two clients pick opposite results', async () => {
+  const f = await setupBotRuntime()
+  const s = f.runtime.services
+  const raceId = randomUUID()
+  const [a, b] = ['a', 'b'].map((id) => ({ ...f.draft(), id, raceId, status: 'review' as const }))
+  s.store.update((w) => ({ ...w, tasks: [...w.tasks, a!, b!] }))
+  const started = deferred<void>()
+  const finish = deferred<void>()
+  vi.spyOn(s.agents, 'releaseTask').mockImplementationOnce(async () => {
+    started.resolve()
+    await finish.promise
+  })
+  const pick = (winnerId: string, loserId: string) =>
+    f.request('/api/tasks/race/pick', { winnerId, loserIds: [loserId] })
+  const first = pick('a', 'b')
+  await started.promise
+  const concurrent = await pick('b', 'a')
+  finish.resolve()
+  expect((await first).status).toBe(200)
+  expect(concurrent.status).toBe(409)
+  expect((await pick('b', 'a')).status).toBe(409)
+  expect((await pick('a', 'b')).status).toBe(200)
+  expect(s.store.taskSummary('a').archived).toBeFalsy()
+  expect(s.store.taskSummary('b').archived).toBe(true)
 })

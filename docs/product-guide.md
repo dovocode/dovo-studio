@@ -1322,6 +1322,30 @@ See [turn ownership and recovery](orchestration.md) for the T3 orchestrator v2 t
 submission receipts, separate provider completion and change capture, and retired-provider callback
 protection. Removed queued messages cannot return through a lost-response retry.
 
+### Decide what to do in the inbox
+
+In **Needs you**, expand a group of similar approvals. Check the computer, requesting thread,
+command and path for each request. **Allow once** grants only that request. If the provider requires
+a longer permission, open the thread to inspect the available scopes. **Deny** applies to a single
+request. A reply goes to the question shown in that row.
+
+| Action                                             | What changes                                                                                                                            |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Mark read                                          | Clears the unread marker. The header count covers only the filtered list.                                                               |
+| Dismiss                                            | Hides this revision on this client. Use **Dismissed** on desktop or **Restore dismissed items** on mobile to bring it back.             |
+| Snooze                                             | Hides a thread until the displayed time. You can unsnooze it earlier.                                                                   |
+| Settle thread                                      | Moves the conversation to Settled. You can reopen it from there.                                                                        |
+| Start implementing plan or Ask agent to fix checks | Sends instructions to the thread agent on the named computer. This can incur usage charges.                                             |
+| Stop all subagents                                 | Stops the children and their descendants and clears pending subagent messages after confirmation.                                       |
+| Keep this and archive others                       | Stops and archives the other runs. Merging is a separate step. Deleting losing worktrees is optional and can discard uncommitted edits. |
+
+**Checks passed** describes the recorded checks. A failed run can still need attention with passing
+checks. [Inspect checks and external actions](automations.md#review-a-threads-checks-and-actions)
+before retrying a write. Marking an action reviewed changes only its review marker.
+
+Run `pnpm test:inbox:browser` to check decisions against a disposable local runtime and test the
+mobile inbox with a browser adapter.
+
 ### Thread archive and subagents
 
 A successful turn shows **Done** until you read the result. After you read it, the thread shows its
@@ -1355,6 +1379,9 @@ approve on the Mac. For an address change, use **Update connection address** and
 the same computer. Existing saved routes retain their computer ID. You can paste all eight digits
 together or separated by spaces or hyphens. **Forget computer** asks for confirmation before
 removing the saved pairing and attempting to revoke this device’s access.
+
+**Test resolution** asks the connected computer to resolve the current external secret reference. It
+returns a masked hint and length on success. Editing the reference clears the previous result.
 
 MCP credentials use named, masked fields. **Replace** changes a value, **Keep saved value** cancels
 a replacement, and **Remove** clears that credential when you save. Stored references are handled
@@ -1461,10 +1488,12 @@ legacy ZIP encoding.
 
 ### Rich thread rendering
 
-On desktop/web and mobile, an image or video link alone on a top-level line renders inline,
-including ordinary `[Screenshot](path)` links and bare HTTP media URLs. File links alone on a line
-become compact cards with file-type icons. Links in sentences, lists, quotes, tables and code keep
-their normal presentation. Runtime-local paths resolve on the thread’s computer.
+An image link alone on a top-level line renders inline, including ordinary `[Screenshot](path)`
+links and bare HTTP image URLs. Desktop and web show video controls inline. On mobile, tap the video
+card to load the player. Leaving the thread closes an open video preview. When you return, tap the
+card again to watch it. File links alone on a line become compact cards with file-type icons. Links
+in sentences, lists, quotes, tables and code keep their normal presentation. Runtime-local paths
+resolve on the thread’s computer.
 
 File cards preview first. Desktop cards offer Download and Open in actions; mobile cards open an
 in-app preview sheet with browser/download fallbacks and applications on the runtime computer.

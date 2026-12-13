@@ -61,6 +61,16 @@ export function seedRuntimeSnapshotCache(
   expire()
   const key = keyFor(origin, token, path)
   const existing = entries.get(key)?.value?.deref()
+  const existingInstance =
+    existing && typeof (existing as { runtimeInstanceId?: unknown }).runtimeInstanceId === 'string'
+      ? (existing as { runtimeInstanceId: string }).runtimeInstanceId
+      : undefined
+  const nextInstance =
+    typeof (value as { runtimeInstanceId?: unknown }).runtimeInstanceId === 'string'
+      ? (value as { runtimeInstanceId: string }).runtimeInstanceId
+      : undefined
+  // Revisions restart with the process; compare them only within the same runtime instance.
+  const sameInstance = !existingInstance || !nextInstance || existingInstance === nextInstance
   const existingRevision =
     existing && typeof (existing as { revision?: unknown }).revision === 'number'
       ? (existing as { revision: number }).revision
@@ -70,6 +80,7 @@ export function seedRuntimeSnapshotCache(
       ? (value as { revision: number }).revision
       : undefined
   if (
+    sameInstance &&
     existingRevision !== undefined &&
     nextRevision !== undefined &&
     nextRevision < existingRevision

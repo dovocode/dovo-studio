@@ -1,40 +1,9 @@
-import { defaultPipelineWait, randomUUID } from '@dovo/protocol'
-import { automationIssues, defaultTaskHarness } from '@dovo/studio-core'
-import type { Automation, AutomationNode, Workspace } from '@dovo/studio-core'
+import { automationIssues } from '@dovo/studio-core'
+import type { Automation, Workspace } from '@dovo/studio-core'
+export { newAutomationGraphNode as newNode } from '@dovo/protocol'
 
 export function validateGraph(flow: Automation, workspace: Workspace): string[] {
   return automationIssues(flow, workspace)
-}
-
-export function newNode(
-  kind: AutomationNode['data']['kind'] | 'pipeline-wait',
-  workspace: Workspace,
-  index: number,
-): AutomationNode {
-  return {
-    id: randomUUID(),
-    type: 'automation',
-    position: { x: 80 + index * 320, y: 80 },
-    data: {
-      kind: kind === 'pipeline-wait' ? 'review' : kind,
-      label:
-        kind === 'trigger'
-          ? 'Trigger'
-          : kind === 'task'
-            ? 'Agent thread'
-            : kind === 'pipeline-wait'
-              ? 'Wait for CI'
-              : 'Human review',
-      trigger: 'manual',
-      schedule: '0 9 * * 1-5',
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      objective: '',
-      agentId: '',
-      ...(kind === 'task' ? { harness: defaultTaskHarness('codex') } : {}),
-      ...(kind === 'pipeline-wait' ? { pipelineWait: defaultPipelineWait } : {}),
-      repositoryId: workspace.repositories[0]?.id ?? '',
-    },
-  }
 }
 
 export function canConnect(

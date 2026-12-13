@@ -173,7 +173,9 @@ describe('daily-ergonomics protocol helpers', () => {
     })
     expect(imported[1]).toMatchObject({ name: 'filesystem', transport: 'stdio', command: 'npx' })
 
-    expect(AUTOMATION_STARTER_EXAMPLES).toHaveLength(3)
+    expect(new Set(AUTOMATION_STARTER_EXAMPLES.map((item) => item.id)).size).toBe(
+      AUTOMATION_STARTER_EXAMPLES.length,
+    )
     expect(
       shouldHoldBotWakeup({ enabled: true, pendingQuestionsCount: 1, pendingApprovalsCount: 0 }),
     ).toBe(true)

@@ -52,6 +52,7 @@ const browserTakeoverReq = mutableStruct({
 const localMessagingIngestReq = mutableStruct({
   botId: maxValue(minValue(Schema.String, 1), 200),
   connector: Schema.Literals(['whatsapp-local', 'signal-local']),
+  deliveryId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
   externalUserId: maxValue(minValue(Schema.String, 1), 200),
   senderName: maxValue(minValue(Schema.String, 1), 160),
   text: maxValue(minValue(Schema.String, 1), 8000),
@@ -268,6 +269,21 @@ export function tierFeaturesRoute(
         const input = decode(localMessagingIngestReq, raw)
         const bot = s.store.get().tasks.find((t) => t.id === input.botId && t.bot && !t.archivedAt)
         if (!bot) throw new HttpError(404, 'Bot not found.')
+        if (input.deliveryId !== undefined) {
+          if (agentAccess) throw new HttpError(403, 'Deliver messages from a paired bridge.')
+          if (!input.deliveryId.trim())
+            throw new HttpError(400, 'A message delivery ID is required.')
+          return {
+            delivery: s.localConnectors.reviewBridgeMessage(s, {
+              botId: input.botId,
+              connector: input.connector,
+              deliveryId: input.deliveryId,
+              senderId: input.externalUserId,
+              senderName: input.senderName,
+              text: input.text,
+            }),
+          }
+        }
         const decision = s.externalTrust.evaluateIncomingSender({
           botId: input.botId,
           connector: input.connector,

@@ -1,5 +1,13 @@
 import { approvedRelayInstallations } from './relay-admission.js'
-import { hash, secret, type AccountStore } from './store.js'
+import {
+  DEFAULT_MAINTENANCE_LIMIT,
+  deleteByRowids,
+  hash,
+  maintenanceLimit,
+  secret,
+  type AccountStore,
+  type MaintenanceResult,
+} from './store.js'
 import { internetRegistrationPayload, type InternetRegistration } from '@dovo/protocol'
 import { RequestError } from './http.js'
 
@@ -12,7 +20,32 @@ export class InternetStore {
     accounts.db.exec(`
       CREATE TABLE IF NOT EXISTS internet_hosts(user TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,identity TEXT NOT NULL,public_key TEXT NOT NULL,session TEXT NOT NULL,grant_hash TEXT NOT NULL UNIQUE,seen INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(user,id));
       CREATE TABLE IF NOT EXISTS internet_blocks(user TEXT NOT NULL,host TEXT NOT NULL,session TEXT NOT NULL,PRIMARY KEY(user,host,session));
-      CREATE TABLE IF NOT EXISTS internet_requests(id TEXT PRIMARY KEY,user TEXT NOT NULL,host TEXT NOT NULL,session TEXT NOT NULL,public_key TEXT NOT NULL,answer TEXT,created INTEGER NOT NULL,UNIQUE(user,host,session));`)
+      CREATE TABLE IF NOT EXISTS internet_requests(id TEXT PRIMARY KEY,user TEXT NOT NULL,host TEXT NOT NULL,session TEXT NOT NULL,public_key TEXT NOT NULL,answer TEXT,created INTEGER NOT NULL,UNIQUE(user,host,session));
+      CREATE INDEX IF NOT EXISTS internet_hosts_session ON internet_hosts(session);
+      CREATE INDEX IF NOT EXISTS internet_requests_session ON internet_requests(session);
+      CREATE TRIGGER IF NOT EXISTS internet_requests_session_delete AFTER DELETE ON sessions BEGIN
+        DELETE FROM internet_requests WHERE session=OLD.token;
+      END;`)
+  }
+  cleanup(limit = DEFAULT_MAINTENANCE_LIMIT): MaintenanceResult {
+    const batch = maintenanceLimit(limit)
+    const now = this.accounts.now()
+    const rows = this.accounts.db
+      .prepare(
+        `SELECT r.rowid FROM sessions s CROSS JOIN internet_requests r ON r.session=s.token
+        WHERE s.expires<=? ORDER BY s.expires LIMIT ?`,
+      )
+      .all(now, batch)
+    const deleted = deleteByRowids(this.accounts.db, 'internet_requests', rows)
+    const hasMore =
+      deleted > 0 &&
+      !!this.accounts.db
+        .prepare(
+          `SELECT 1 FROM sessions s CROSS JOIN internet_requests r ON r.session=s.token
+          WHERE s.expires<=? ORDER BY s.expires LIMIT 1`,
+        )
+        .get(now)
+    return { deleted, hasMore }
   }
   register(token: string, input: InternetRegistration) {
     const user = this.accounts.sessionUser(token)
@@ -117,6 +150,13 @@ export class InternetStore {
         403,
         'This account session was revoked on the computer. Sign in again to request access.',
       )
+    const now = this.accounts.now()
+    this.accounts.db
+      .prepare(
+        `DELETE FROM internet_requests WHERE user=? AND host=? AND NOT EXISTS (
+        SELECT 1 FROM sessions s WHERE s.token=internet_requests.session AND s.expires>?)`,
+      )
+      .run(user, host, now)
     const count = this.accounts.db
       .prepare('SELECT count(*) AS n FROM internet_requests WHERE user=? AND host=?')
       .get(user, host)
@@ -140,14 +180,16 @@ export class InternetStore {
   inbox(grant: string) {
     const host = this.host(grant)
     if (!host) throw new RequestError(401, 'Internet access has been revoked')
+    const now = this.accounts.now()
     this.accounts.db
       .prepare('UPDATE internet_hosts SET seen=? WHERE grant_hash=?')
-      .run(this.accounts.now(), hash(grant))
+      .run(now, hash(grant))
     this.accounts.db
       .prepare(
-        'DELETE FROM internet_requests WHERE session NOT IN (SELECT token FROM sessions WHERE expires>?)',
+        `DELETE FROM internet_requests WHERE user=? AND host=? AND NOT EXISTS (
+        SELECT 1 FROM sessions s WHERE s.token=internet_requests.session AND s.expires>?)`,
       )
-      .run(this.accounts.now())
+      .run(host.user, host.id, now)
     const requests = this.accounts.db
       .prepare('SELECT id,public_key,session,answer FROM internet_requests WHERE user=? AND host=?')
       .all(host.user, host.id)

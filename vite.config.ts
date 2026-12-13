@@ -180,6 +180,7 @@ export default defineConfig({
       'apps/auth-server/src/**/*.test.ts',
       'apps/artifact-server/src/**/*.test.ts',
       'apps/review-demo/src/**/*.test.ts',
+      'apps/site/src/**/*.test.ts',
       'apps/desktop/electron/**/*.test.ts',
     ],
   },

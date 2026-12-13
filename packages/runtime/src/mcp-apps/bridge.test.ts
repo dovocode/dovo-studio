@@ -691,6 +691,7 @@ it('recovers saved apps and completed actions, and never replays interrupted cal
     s.runtime.services.activity,
     s.runtime.services.approvals,
     s.runtime.services.runtimeId,
+    s.runtime.services.mcpActionReceipts,
   )
   cleanups.push(() => restored.dispose())
   expect(restored.read(s.task.id, ref.id).connected).toBe(true)
@@ -708,6 +709,10 @@ it('recovers saved apps and completed actions, and never replays interrupted cal
     restored.action(s.task.id, ref.id, 'interrupted', 'tools/call', { name: 'refresh' }),
   ).rejects.toThrow('interrupted')
   expect(s.calls()).toBe(2)
+  const receipts = s.runtime.services.mcpActionReceipts.listForTask(s.task.id)
+  expect(receipts.filter((receipt) => receipt.tool === 'refresh')).toMatchObject([
+    { status: 'completed' },
+  ])
 })
 it.each(['permission', 'sandboxMode'] as const)(
   'rechecks device authorization after an approval and rejects %s read-only app mutations',
@@ -1478,4 +1483,32 @@ it('rejects an MCP schema change while code-mode approval is pending', async () 
   services.approvals.respond(services.approvals.list()[0].id, true)
   expect(await outcome).toMatchObject({ message: expect.stringContaining('tool changed') })
   expect(s.calls()).toBe(0)
+})
+
+it('records lost MCP replies as unknown and never persists tool arguments in receipts', async () => {
+  const s = await setup()
+  const { mcpApps, mcpActionReceipts } = s.runtime.services
+  await mcpApps.proxy(s.token, 'tools/list', {})
+  const send = vi.spyOn(Client.prototype, 'callTool').mockImplementationOnce(async () => {
+    expect(mcpActionReceipts.listForTask(s.task.id)[0].status).toBe('pending')
+    throw new Error('fixture lost reply')
+  })
+  await expect(
+    mcpApps.proxy(s.token, 'tools/call', {
+      name: 'chart',
+      arguments: { data: 'private-argument' },
+    }),
+  ).rejects.toThrow(/lost reply/)
+  expect(send).toHaveBeenCalledOnce()
+  const receipts = mcpActionReceipts.listForTask(s.task.id)
+  expect(receipts).toMatchObject([{ server: 'fixture', tool: 'chart', status: 'outcome_unknown' }])
+  expect(JSON.stringify(receipts)).not.toContain('private-argument')
+  send.mockResolvedValueOnce({ isError: true, content: [] })
+  await mcpApps.proxy(s.token, 'tools/call', { name: 'chart' })
+  expect(
+    mcpActionReceipts
+      .listForTask(s.task.id)
+      .map((r) => r.status)
+      .sort(),
+  ).toEqual(['failed', 'outcome_unknown'])
 })

@@ -183,7 +183,7 @@ export function SharingPanel({
                     Alert.alert(
                       uiText('Reset legacy sharing?'),
                       uiText(
-                        'This deletes all your hosted thread and artifact copies, invitations and links for this account. Local content stays intact. New sharing will recover automatically when you sign in.',
+                        'This deletes your encrypted hosted thread and artifact copies, invitations and links for this account. Local content and unencrypted copies stay intact. New sharing will recover automatically when you sign in.',
                       ),
                       [
                         { text: uiText('Cancel'), style: 'cancel' },
@@ -363,6 +363,14 @@ export function SharingPanel({
             <Text accessibilityRole="header" style={heading}>
               <InterfaceText>{'General access'}</InterfaceText>
             </Text>
+            {sharing.share && (
+              <Text style={styles.muted}>
+                {uiText('Encrypted copy · {invites} invitations · {links} active public links', {
+                  invites: people.length,
+                  links: links.filter((grant) => (grant.expiresAt ?? 0) > Date.now()).length,
+                })}
+              </Text>
+            )}
             <Choice
               label={uiText('General access')}
               hideLabel
@@ -442,9 +450,9 @@ export function SharingPanel({
           </View>
           {!!legacy.length && (
             <Text style={styles.muted}>
-              <InterfaceText>
-                {'An older unencrypted copy is still hosted. Manage it in Advanced.'}
-              </InterfaceText>
+              {uiText('Unencrypted copies in Advanced · {versions}', {
+                versions: legacy.map((p) => 'v' + p.revision).join(', '),
+              })}
             </Text>
           )}
           <Action

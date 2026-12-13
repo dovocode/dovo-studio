@@ -12,6 +12,7 @@ import {
   mergeSharedSettings,
   SharedStateSynchronization,
   writeRuntimeSnapshotCache,
+  releaseRecentRuntimeThreads,
   hydrateOfflineOverview,
   RuntimeMutations,
   recoverableMutation,
@@ -115,6 +116,13 @@ import {
   sameShallowFields,
 } from '@dovo/client-runtime'
 import { retainOverviewSnapshot, shouldPublishOverview } from './overview-state'
+import {
+  MOBILE_STORAGE_ERROR_PRIORITY,
+  activeStorageIssue,
+  updateStorageIssue,
+  type MobileStorageErrorSource,
+  type StorageErrorMap,
+} from './storage-errors'
 import { registryKey, restoreRegistry } from '../state/restore-registry'
 import { saveRecoveredAccountConnection } from './account-recovery'
 import { RuntimeContext as Context, useRuntime } from './context'
@@ -204,8 +212,29 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     ),
     [ready, setReady, readyRef] = useApplicationState(false),
     [recovering, setRecovering] = useApplicationState(true),
-    [storageError, setStorageError] = useApplicationState(''),
+    [storageErrors, setStorageErrors] = useApplicationState<
+      StorageErrorMap<MobileStorageErrorSource>
+    >({}),
     [legacyDraftRuntimeId, setLegacyDraftRuntimeId] = useApplicationState<string | null>(null)
+  const setStorageIssue = useCallback(
+    (source: MobileStorageErrorSource, message: string | null) =>
+      setStorageErrors((current) => updateStorageIssue(current, source, message)),
+    [],
+  )
+  const storageError = useMemo(
+    () => activeStorageIssue(storageErrors, MOBILE_STORAGE_ERROR_PRIORITY) ?? '',
+    [storageErrors],
+  )
+  const cacheFailures = useRef(new Map<string, string>())
+  const pendingCacheRestore = useRef(new Set<string>())
+  const syncCacheError = useCallback(() => {
+    setStorageIssue('cache', cacheFailures.current.values().next().value ?? null)
+  }, [setStorageIssue])
+  const mutationRestoreFailures = useRef(new Map<string, string>())
+  const pendingMutationRestore = useRef(new Set<string>())
+  const syncMutationRestoreError = useCallback(() => {
+    setStorageIssue('mutations', mutationRestoreFailures.current.values().next().value ?? null)
+  }, [setStorageIssue])
   const [previews, setPreviews] = useApplicationState<OptimisticTask[]>([])
   const networkAvailable = useRef(true)
   const wakeSelectedLive = useRef<(() => void) | undefined>(undefined)
@@ -393,12 +422,19 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       }
     >(),
   )
+  useEffect(() => {
+    const subscription = AppState.addEventListener('memoryWarning', () => {
+      for (const { cache } of caches.current.values()) releaseRecentRuntimeThreads(cache)
+    })
+    return () => subscription.remove()
+  }, [])
   const cacheDirty = useRef(new Set<string>())
   const cacheMarks = useRef(
     new Map<
       string,
       {
         connection: RuntimeConnection
+        snapshot: RuntimeSnapshot
         tag: string | undefined
         pulls: string
         writtenAt: number
@@ -413,6 +449,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       entry.token !== profile.connection.token ||
       entry.address !== profile.connection.address
     ) {
+      cacheMarks.current.delete(profile.id)
       if (entry) {
         clearRuntimeRequestCache({
           address: entry.address,
@@ -460,6 +497,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           !tag ||
           !mark ||
           mark.tag !== tag ||
+          mark.snapshot !== entry.snapshot ||
           !sameRuntimeConnection(mark.connection, profile.connection) ||
           mark.pulls !== JSON.stringify(entry.pulls) ||
           Date.now() - mark.writtenAt > 60000
@@ -490,6 +528,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         if (caches.current.get(id)?.cache === cache)
           cacheMarks.current.set(id, {
             connection: entry.profile.connection,
+            snapshot: entry.snapshot,
             tag: getRuntimeSnapshotTag(entry.snapshot),
             pulls: JSON.stringify(entry.pulls),
             writtenAt: Date.now(),
@@ -516,16 +555,25 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     const persist = mobileWorkflow(function* () {
       if (!cacheDirty.current.size) return
       const ids = [...cacheDirty.current]
-      yield* Effect.forEach(ids, (id) => persistEntryEffect(id), {
-        concurrency: 3,
-        discard: true,
-      }).pipe(
-        Effect.catch((error) =>
-          Effect.sync(() => {
-            for (const id of ids) cacheDirty.current.add(id)
-            setStorageError(`Could not save the offline cache. ${error.message}`)
+      yield* Effect.forEach(
+        ids,
+        (id) =>
+          Effect.gen(function* () {
+            const result = yield* Effect.result(persistEntryEffect(id))
+            if (Result.isFailure(result)) {
+              cacheDirty.current.add(id)
+              cacheFailures.current.set(
+                id,
+                `Could not save the offline cache. ${result.failure.message}`,
+              )
+              syncCacheError()
+            } else {
+              cacheFailures.current.delete(id)
+              pendingCacheRestore.current.delete(id)
+              syncCacheError()
+            }
           }),
-        ),
+        { concurrency: 3, discard: true },
       )
     }).pipe(Effect.uninterruptible)
     const polling = startPolling(persist, {
@@ -538,7 +586,88 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       if (persistNowRef.current === polling.refresh) persistNowRef.current = null
       void runClientEffect(nativeEffect(() => polling.stop()).pipe(Effect.flatMap(() => persist)))
     }
-  }, [persistEntryEffect, appActive])
+  }, [persistEntryEffect, appActive, syncCacheError])
+  const recoverOfflineStorageEffect = useCallback(
+    () =>
+      Effect.suspend(() => {
+        const mutationIds = [...pendingMutationRestore.current]
+        const cacheIds = [...pendingCacheRestore.current]
+        if (!mutationIds.length && !cacheIds.length) return Effect.void
+        return Effect.all(
+          [
+            Effect.forEach(
+              mutationIds,
+              (id) =>
+                Effect.gen(function* () {
+                  const owner = current.current.profiles.find((item) => item.id === id)
+                  if (!owner) {
+                    pendingMutationRestore.current.delete(id)
+                    mutationRestoreFailures.current.delete(id)
+                    syncMutationRestoreError()
+                    return
+                  }
+                  const result = yield* Effect.result(mutations.restoreEffect(owner.connection))
+                  if (Result.isFailure(result)) {
+                    mutationRestoreFailures.current.set(
+                      id,
+                      `Could not load saved actions. ${result.failure.message}`,
+                    )
+                    syncMutationRestoreError()
+                    return
+                  }
+                  pendingMutationRestore.current.delete(id)
+                  mutationRestoreFailures.current.delete(id)
+                  syncMutationRestoreError()
+                  mutationRecoveryWorker.current?.refresh(owner.connection)
+                }),
+              { concurrency: 2, discard: true },
+            ),
+            Effect.forEach(
+              cacheIds,
+              (id) =>
+                Effect.gen(function* () {
+                  const owner = current.current.profiles.find((item) => item.id === id)
+                  if (!owner) {
+                    pendingCacheRestore.current.delete(id)
+                    cacheFailures.current.delete(id)
+                    syncCacheError()
+                    return
+                  }
+                  const existing = entryRef.current[id]
+                  if (
+                    existing &&
+                    sameRuntimeConnection(existing.profile.connection, owner.connection) &&
+                    (existing.connected || existing.snapshot)
+                  ) {
+                    pendingCacheRestore.current.delete(id)
+                    cacheFailures.current.delete(id)
+                    syncCacheError()
+                    return
+                  }
+                  const result = yield* Effect.result(cacheFor(owner).startupSnapshotEffect())
+                  if (Result.isFailure(result)) {
+                    cacheFailures.current.set(
+                      id,
+                      `Could not load the offline cache. ${result.failure.message}`,
+                    )
+                    syncCacheError()
+                    return
+                  }
+                  pendingCacheRestore.current.delete(id)
+                  cacheFailures.current.delete(id)
+                  syncCacheError()
+                  const cached = result.success
+                  if (cached)
+                    updateEntry(owner, (entry) => hydrateOfflineOverview(entry, cached.value))
+                }),
+              { concurrency: 2, discard: true },
+            ),
+          ],
+          { concurrency: 2, discard: true },
+        )
+      }),
+    [cacheFor, mutations, syncCacheError, syncMutationRestoreError, updateEntry],
+  )
   const persistRegistryEffect = useCallback(
     (next: RuntimeRegistry) =>
       Effect.tryPromise({
@@ -564,12 +693,12 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
                 preparePeerConnection(profile.connection.internet.peer)
             }
             setRegistry(retainRuntimeConnections(current.current, next))
-            setStorageError('')
+            setStorageIssue('registry', null)
           }),
         ),
-        Effect.tapError((error) => Effect.sync(() => setStorageError(String(error)))),
+        Effect.tapError((error) => Effect.sync(() => setStorageIssue('registry', String(error)))),
       ),
-    [],
+    [setStorageIssue],
   )
   const changeRegistryEffect = useCallback(
     (change: (value: RuntimeRegistry) => RuntimeRegistry) =>
@@ -586,6 +715,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   )
   useEffect(() => {
     const learned = new Map<string, RuntimeConnection>()
+    let routeError: string | null = null
     for (const entry of Object.values(entries)) {
       const saved = registry.profiles.find((profile) => profile.id === entry.profile.id)
       if (
@@ -599,9 +729,10 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         const next = learnRuntimeRoutes(saved.connection, entry.snapshot)
         if (JSON.stringify(next) !== JSON.stringify(saved.connection)) learned.set(saved.id, next)
       } catch (error) {
-        setStorageError(error instanceof Error ? error.message : String(error))
+        routeError ??= error instanceof Error ? error.message : String(error)
       }
     }
+    setStorageIssue('routes', routeError)
     if (learned.size)
       void runClientEffect(
         changeRegistryEffect((registry) => ({
@@ -616,7 +747,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           }),
         })),
       ).catch(() => undefined)
-  }, [entries, registry.profiles, changeRegistryEffect])
+  }, [entries, registry.profiles, changeRegistryEffect, setStorageIssue])
   const cancelPairing = useCallback(
     (address: string, proof: PairingProof) =>
       runClientEffect(
@@ -876,13 +1007,14 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       : undefined
   const refreshEffect = useCallback(() => {
     return mobileWorkflow(function* () {
+      yield* recoverOfflineStorageEffect()
       if (profile) {
         sharedStateSync.current?.retry()
         retryRuntimeSync(profile.connection)
         yield* refreshProfileEffect(profile)
       }
     })
-  }, [profile, refreshProfileEffect])
+  }, [profile, refreshProfileEffect, recoverOfflineStorageEffect])
   const connectEffect = useCallback(
     (
       value: RuntimeConnection,
@@ -1037,19 +1169,37 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
             caches.current.delete(profile.id)
             cacheDirty.current.delete(profile.id)
             cacheMarks.current.delete(profile.id)
+            cacheFailures.current.delete(profile.id)
+            pendingCacheRestore.current.delete(profile.id)
+            mutationRestoreFailures.current.delete(profile.id)
+            pendingMutationRestore.current.delete(profile.id)
             if (Result.isFailure(cleared))
               failures.push(`${profile.name}: ${cleared.failure.message}`)
           }
+          syncCacheError()
+          syncMutationRestoreError()
           if (failures.length)
             return yield* Effect.fail(
               new Error(
                 `Signed out, but saved offline data could not be deleted. ${failures.join(' · ')}`,
               ),
             )
-        }).pipe(Effect.tapError((error) => Effect.sync(() => setStorageError(error.message)))),
+          setStorageIssue('signOutCleanup', null)
+        }).pipe(
+          Effect.tapError((error) =>
+            Effect.sync(() => setStorageIssue('signOutCleanup', error.message)),
+          ),
+        ),
       )
     },
-    [changeRegistryEffect, mutations, cacheFor],
+    [
+      changeRegistryEffect,
+      mutations,
+      cacheFor,
+      setStorageIssue,
+      syncCacheError,
+      syncMutationRestoreError,
+    ],
   )
   const recoverAccountConnection = useCallback(
     async (previous: RuntimeProfile, incoming: RuntimeConnection, signal: AbortSignal) => {
@@ -1183,6 +1333,12 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         caches.current.delete(id)
         cacheDirty.current.delete(id)
         cacheMarks.current.delete(id)
+        cacheFailures.current.delete(id)
+        pendingCacheRestore.current.delete(id)
+        mutationRestoreFailures.current.delete(id)
+        pendingMutationRestore.current.delete(id)
+        syncCacheError()
+        syncMutationRestoreError()
         // After the local removal is durable, retire this phone's credential on the computer so
         // forgotten phones don't linger as trusted devices.
         const revoked = profile
@@ -1200,7 +1356,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         return revoked
       })
     },
-    [changeRegistryEffect, cacheFor, mutations],
+    [changeRegistryEffect, cacheFor, mutations, syncCacheError, syncMutationRestoreError],
   )
   const renameRuntimeEffect = useCallback(
     (id: string, name: string) => {
@@ -1461,25 +1617,54 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       }
       setRegistry(retainRuntimeConnections(current.current, saved))
       setRegistryLoaded(true)
-      setStorageError('')
+      setStorageIssue('registry', null)
       const restoreCache = (profile: RuntimeProfile) =>
         mobileWorkflow(function* () {
           yield* mutations.restoreEffect(profile.connection).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                pendingMutationRestore.current.delete(profile.id)
+                mutationRestoreFailures.current.delete(profile.id)
+                syncMutationRestoreError()
+              }),
+            ),
             Effect.catch((error) =>
               Effect.sync(() => {
-                if (!disposed) setStorageError(`Could not load saved actions. ${error.message}`)
+                if (!disposed) {
+                  pendingMutationRestore.current.add(profile.id)
+                  mutationRestoreFailures.current.set(
+                    profile.id,
+                    `Could not load saved actions. ${error.message}`,
+                  )
+                  syncMutationRestoreError()
+                }
               }),
             ),
           )
           mutationRecoveryWorker.current?.refresh(profile.connection)
-          if (entryRef.current[profile.id]?.connected) return
+          if (entryRef.current[profile.id]?.connected) {
+            pendingCacheRestore.current.delete(profile.id)
+            cacheFailures.current.delete(profile.id)
+            syncCacheError()
+            return
+          }
           const cached = yield* cacheFor(profile).startupSnapshotEffect()
+          pendingCacheRestore.current.delete(profile.id)
+          cacheFailures.current.delete(profile.id)
+          syncCacheError()
           if (!cached || disposed) return
           updateEntry(profile, (entry) => hydrateOfflineOverview(entry, cached.value))
         }).pipe(
           Effect.catch((error) =>
             Effect.sync(() => {
-              if (!disposed) setStorageError(`Could not load the offline cache. ${error.message}`)
+              if (!disposed) {
+                pendingCacheRestore.current.add(profile.id)
+                cacheFailures.current.set(
+                  profile.id,
+                  `Could not load the offline cache. ${error.message}`,
+                )
+                syncCacheError()
+              }
             }),
           ),
         )
@@ -1500,7 +1685,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     }).pipe(
       Effect.catch((error) =>
         Effect.sync(() => {
-          if (!disposed) setStorageError(error.message)
+          if (!disposed) setStorageIssue('registry', error.message)
         }),
       ),
       Effect.ensuring(
@@ -1514,7 +1699,16 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       disposed = true
       void commands.stop()
     }
-  }, [cacheFor, updateEntry, persistRegistryEffect, restoreAttempt, mutations])
+  }, [
+    cacheFor,
+    updateEntry,
+    persistRegistryEffect,
+    restoreAttempt,
+    mutations,
+    setStorageIssue,
+    syncCacheError,
+    syncMutationRestoreError,
+  ])
   useEffect(() => {
     if (!registryLoaded) return
     const commands = clientTaskScope()
@@ -1525,19 +1719,33 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         ),
       )
       .pipe(
+        Effect.tap(() => Effect.sync(() => setStorageIssue('pairingRecovery', null))),
         Effect.asVoid,
-        Effect.catch((error) => Effect.sync(() => setStorageError(error.message))),
+        Effect.catch((error) =>
+          Effect.sync(() => setStorageIssue('pairingRecovery', error.message)),
+        ),
         // A pairing rotated while the app was killed must settle before the first snapshot
         // read, so the stale registry never produces a spurious error.
         Effect.ensuring(Effect.sync(() => setRecovering(false))),
       )
     void commands.run(recover)
-    const unsubscribe = subscribeAppResume(() => void commands.run(recover))
+    const unsubscribe = subscribeAppResume(() => {
+      void commands.run(recover)
+      if (pendingCacheRestore.current.size || pendingMutationRestore.current.size)
+        void commands.run(recoverOfflineStorageEffect())
+    })
     return () => {
       unsubscribe()
       void commands.stop()
     }
-  }, [registryLoaded, storageLock, persistRegistryEffect, beforeReplace])
+  }, [
+    registryLoaded,
+    storageLock,
+    persistRegistryEffect,
+    beforeReplace,
+    setStorageIssue,
+    recoverOfflineStorageEffect,
+  ])
   useEffect(() => {
     // Connect while disk restoration runs. A live baseline must not wait for saved history.
     if (!registryLoaded || recovering || !profile || !appForeground) return
@@ -1635,9 +1843,12 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
             current.current.profiles.filter((owner) => owner.id !== current.current.activeId),
             refreshOverviewEffect,
             { concurrency: 3, discard: true },
-          )
+          ).pipe(Effect.tap(() => Effect.sync(() => setStorageIssue('fleet', null))))
         }
-        if (computerRefresh !== 'reduced') return refreshAllEffect(false)
+        if (computerRefresh !== 'reduced')
+          return refreshAllEffect(false).pipe(
+            Effect.tap(() => Effect.sync(() => setStorageIssue('fleet', null))),
+          )
         // Reduced background activity on a metered link keeps other computers' summaries as
         // they are; the active computer still refreshes through its own connection.
         return Effect.tryPromise({
@@ -1649,13 +1860,14 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
               ? Effect.void
               : refreshAllEffect(false),
           ),
+          Effect.tap(() => Effect.sync(() => setStorageIssue('fleet', null))),
         )
       }),
       {
         interval: computerRefresh === 'reduced' ? 120000 : 30000,
         // Fetch each computer at launch so its owned thread list is available promptly.
         immediate: true,
-        onError: (error) => setStorageError(String(error)),
+        onError: (error) => setStorageIssue('fleet', String(error)),
       },
     )
     // Returning from an iOS `inactive` prompt keeps the current schedule.
@@ -1673,6 +1885,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     refreshAllEffect,
     refreshOverviewEffect,
     computerRefresh,
+    setStorageIssue,
   ])
   const refresh = useCallback(
     (...args: Parameters<typeof refreshEffect>) => runClientEffect(refreshEffect(...args)),
@@ -2013,9 +2226,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       setRestoreAttempt((attempt) => attempt + 1)
       return
     }
+    if (pendingCacheRestore.current.size || pendingMutationRestore.current.size)
+      await runClientEffect(recoverOfflineStorageEffect()).catch(() => undefined)
     sharedStateSync.current?.retry()
     await refreshAll()
-  }, [refreshAll])
+  }, [refreshAll, recoverOfflineStorageEffect])
   const readCache = useMemo(() => (profile ? cacheFor(profile) : null), [profile, cacheFor])
   const snapshot = overviews.find((entry) => entry.profile.id === profile?.id)?.snapshot ?? null
   const error =

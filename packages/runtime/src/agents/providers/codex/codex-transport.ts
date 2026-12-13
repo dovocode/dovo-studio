@@ -1,6 +1,5 @@
 import { mutableStruct } from '@dovo/protocol'
 import { decode } from '@dovo/protocol'
-import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
 import {
   AbstractMessageReader,
@@ -17,10 +16,7 @@ export class JsonLineReader extends AbstractMessageReader {
     super()
   }
   listen(callback: DataCallback) {
-    const lines = createInterface({
-      input: this.input,
-    })
-    lines.on('line', (line) => {
+    const receive = (line: string) => {
       try {
         const value = decode(
           Schema.StructWithRest(
@@ -60,20 +56,39 @@ export class JsonLineReader extends AbstractMessageReader {
       } catch (error) {
         this.fireError(error)
       }
-    })
-    const close = () => this.fireClose()
-    const error = (error: Error) => this.fireError(error)
-    lines.on('close', close)
-    lines.on('error', error)
-    this.input.on('close', close)
-    this.input.on('error', error)
-    return {
-      dispose: () => {
-        this.input.off('close', close)
-        this.input.off('error', error)
-        lines.close()
-      },
     }
+    // Only LF delimits a frame. U+2028 and U+2029 are valid inside JSON strings.
+    let pending = ''
+    const data = (chunk: string) => {
+      let start = 0
+      for (let end = chunk.indexOf('\n'); end >= 0; end = chunk.indexOf('\n', start)) {
+        receive(pending + chunk.slice(start, end))
+        pending = ''
+        start = end + 1
+      }
+      pending += chunk.slice(start)
+    }
+    const error = (cause: Error) => this.fireError(cause)
+    const dispose = () => {
+      this.input.off('data', data)
+      this.input.off('end', end)
+      this.input.off('close', close)
+      this.input.off('error', error)
+      pending = ''
+    }
+    const close = () => {
+      dispose()
+      this.fireClose()
+    }
+    const end = () => {
+      if (pending) receive(pending)
+      close()
+    }
+    this.input.on('close', close)
+    this.input.on('end', end)
+    this.input.on('error', error)
+    this.input.setEncoding('utf8').on('data', data)
+    return { dispose }
   }
 }
 export class JsonLineWriter extends AbstractMessageWriter {

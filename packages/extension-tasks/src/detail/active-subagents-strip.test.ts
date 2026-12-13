@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('@dovo/studio-core', () => ({
+  useConfirmation: () => async () => true,
   responses: { ok: {} },
   useWorkspaceSelector: (
     select: (store: typeof state & { workspace: { tasks: Task[] } }) => unknown,
@@ -99,5 +100,5 @@ it('still shows the live indicator while subagents are actively running', () => 
   expect(html).toContain('1 subagent running')
   expect(html).toContain('Astra: Clarity')
   expect(html).toContain('Inspect')
-  expect(html).toContain('Stop')
+  expect(html).toContain('Stop all subagents')
 })

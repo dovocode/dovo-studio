@@ -30,6 +30,7 @@ import { sameRuntimeFields, useRuntimeSelector } from '../../../runtime/connecti
 import { IconButton } from '../../../ui/controls/icon-button'
 import { Icon, type IconName } from '../../../ui/controls/icon'
 import { useTheme } from '../../../ui/theme'
+import { ConversationVisibilityContext } from '../../../ui/content/conversation-visibility'
 import { Markdown } from '../../../ui/content/markdown'
 export function MessageAttachments({
   taskId,
@@ -519,6 +520,7 @@ export function MessageAttachments({
 
 function PreviewLifecycle({ onDeactivate }: { onDeactivate: () => void }) {
   const focused = useIsFocused()
+  const visible = useContext(ConversationVisibilityContext)
   const deactivate = useRef(onDeactivate)
   deactivate.current = onDeactivate
   useEffect(() => {
@@ -529,8 +531,8 @@ function PreviewLifecycle({ onDeactivate }: { onDeactivate: () => void }) {
     return () => subscription.remove()
   }, [])
   useEffect(() => {
-    if (!focused) deactivate.current()
-  }, [focused])
+    if (!focused || !visible) deactivate.current()
+  }, [focused, visible])
   return null
 }
 

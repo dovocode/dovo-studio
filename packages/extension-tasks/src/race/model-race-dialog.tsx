@@ -1,10 +1,12 @@
+import { usePickWinner } from './use-pick-winner'
+import { CheckpointComparison } from './checkpoint-comparison'
+import { RaceEvidence, raceLineChanges } from './race-evidence'
 import { useEffect, useMemo, useState } from 'react'
 import {
   defaultTaskHarness,
   modelRaceResultSchema,
   providerDisplayName,
   resolveScopedAgents,
-  responses,
   summarizeModelRace,
   type Agent,
   type TaskHarness,
@@ -241,7 +243,7 @@ export function ModelRaceDialog({
   const [prompt, setPrompt] = useState(initialPrompt)
   const [slots, setSlots] = useState<RaceSlot[]>([])
   const [raceTaskIds, setRaceTaskIds] = useState<string[]>([])
-  const [removeWorktrees, setRemoveWorktrees] = useState(true)
+  const [removeWorktrees, setRemoveWorktrees] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -366,6 +368,7 @@ export function ModelRaceDialog({
         },
         modelRaceResultSchema,
       )
+      setRemoveWorktrees(false)
       setRaceTaskIds(result.tasks.map((task) => task.id))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -378,15 +381,7 @@ export function ModelRaceDialog({
     setBusy(true)
     setError('')
     try {
-      await request(
-        '/api/tasks/race/pick',
-        {
-          winnerId,
-          loserIds: raceTaskIds.filter((id) => id !== winnerId),
-          ...(cleanupSupported ? { removeWorktrees } : {}),
-        },
-        responses.ok,
-      )
+      if (!(await choose(winnerId))) return
       onSelectTask(winnerId)
       onOpenChange(false)
     } catch (cause) {
@@ -397,12 +392,17 @@ export function ModelRaceDialog({
   }
 
   const liveCompetitors = summarizeModelRace(
-    allTasks.filter((task) => raceTaskIds.includes(task.id)),
+    allTasks.filter((task) => raceTaskIds.includes(task.id) && !task.archived && !task.archivedAt),
+  )
+  const choose = usePickWinner(
+    request,
+    liveCompetitors,
+    cleanupSupported ? removeWorktrees : undefined,
   )
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl gap-3 p-4">
+      <DialogContent className="max-h-[90dvh] max-w-xl gap-3 overflow-y-auto p-4">
         <DialogHeader>
           <DialogTitle className="text-sm">{uiText('Race multiple models')}</DialogTitle>
           <DialogDescription className="text-xs">
@@ -425,7 +425,8 @@ export function ModelRaceDialog({
                 <div className="min-w-0">
                   <div className="truncate font-medium">{row.title}</div>
                   <div className="text-muted-foreground">
-                    {row.status} · {row.filesChanged} files (+{row.insertions}/−{row.deletions})
+                    {row.status} · {row.filesChanged} files{raceLineChanges(row)}
+                    <RaceEvidence row={row} />
                   </div>
                 </div>
                 <div className="flex shrink-0 gap-1.5">
@@ -439,20 +440,25 @@ export function ModelRaceDialog({
                   >
                     {uiText('Inspect')}
                   </Button>
-                  <Button size="sm" disabled={busy} onClick={() => void pickWinner(row.id)}>
-                    {uiText('Pick winner')}
+                  <Button
+                    size="sm"
+                    disabled={busy || !connected || liveCompetitors.length < 2}
+                    onClick={() => void pickWinner(row.id)}
+                  >
+                    {uiText('Keep and archive others…')}
                   </Button>
                 </div>
               </div>
             ))}
+            <CheckpointComparison raceId={allTasks.find((t) => t.id === raceTaskIds[0])?.raceId} />
             {cleanupSupported && (
               <label className="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
                 <Toggle
-                  label={uiText('Remove losing worktrees on disk')}
+                  label={uiText('Delete losing worktrees and uncommitted edits')}
                   checked={removeWorktrees}
                   onChange={setRemoveWorktrees}
                 />
-                <span>{uiText('Remove losing worktree folders on pick (branches kept)')}</span>
+                <span>{uiText('Delete losing worktrees and uncommitted edits')}</span>
               </label>
             )}
             <p className="text-[11px] text-muted-foreground">

@@ -1,3 +1,5 @@
+import { TaskEvidence } from './task-evidence'
+import { useTaskEvidence, currentEvidenceChecks } from '@dovo/studio-core/task-evidence'
 import { TurnAnnouncer } from './turn-announcer'
 import { ThreadActionCard } from './thread-action-card'
 import { botScope } from '../../bots/bot-scope'
@@ -157,6 +159,18 @@ export function ChatThread({
       [liveTask.id],
     ),
   )
+  const supportsEvidence = useWorkspaceSelector(
+    (value) => value.snapshot?.taskEvidenceSupported === true,
+  )
+  const showEvidence = !!(active && connected && supportsEvidence && fullTask && !fullTask.replica)
+  const evidence = useTaskEvidence(
+    connection,
+    task.id,
+    JSON.stringify([task.status, task.turns?.at(-1)?.id, fullTask?.proofSummary]),
+    showEvidence,
+    fullTask?.proofSummary?.revision,
+  )
+  const recordedChecks = useMemo(() => currentEvidenceChecks(evidence.data), [evidence.data])
   const handoffRepositoryId = fullTask?.repositoryId ?? liveTask.repositoryId
   const { acpInstallations, scopedDefaults, workspaceAgents, handoffRepository } =
     useWorkspaceSelector(
@@ -481,7 +495,8 @@ export function ChatThread({
       onTerminal,
       onBookmark: history.setBookmark,
       pullStatus: fullTask?.pullStatus,
-      proofSummaryStatus: fullTask?.proofSummary?.status,
+      proofSummary: fullTask?.proofSummary,
+      recordedChecks,
       turns,
       taskTurns,
       activity: activityGroups,
@@ -503,7 +518,8 @@ export function ChatThread({
       onTerminal,
       history.setBookmark,
       fullTask?.pullStatus,
-      fullTask?.proofSummary?.status,
+      fullTask?.proofSummary,
+      recordedChecks,
       turns,
       taskTurns,
       activityGroups,
@@ -811,6 +827,7 @@ export function ChatThread({
               {active && fullTask && !fullTask.replica && (
                 <ThreadMcpSignIn taskId={task.id} status={task.status} />
               )}
+              {showEvidence && <TaskEvidence history={evidence} />}
               {footer}
             </ConversationContent>
           </ConversationHistory>
@@ -844,7 +861,8 @@ type TurnContent = Pick<
   | 'onTerminal'
   | 'onBookmark'
   | 'pullStatus'
-  | 'proofSummaryStatus'
+  | 'proofSummary'
+  | 'recordedChecks'
 > & {
   turns: ReadonlyMap<string, NonNullable<Task['turns']>[number]>
   taskTurns: Task['turns']
@@ -893,7 +911,8 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
     a.onTerminal !== b.onTerminal ||
     a.onBookmark !== b.onBookmark ||
     a.pullStatus !== b.pullStatus ||
-    a.proofSummaryStatus !== b.proofSummaryStatus ||
+    a.proofSummary !== b.proofSummary ||
+    a.recordedChecks !== b.recordedChecks ||
     a.actionScope !== b.actionScope
   )
     return false

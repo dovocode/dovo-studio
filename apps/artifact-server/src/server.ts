@@ -291,7 +291,7 @@ export function createArtifactServer(options: {
           throw new ShareError(403, 'Join the organisation before sharing with it')
         return json(res, 200, shares.save(session.user.id, input.expectedVersion, input.record))
       }
-      const saved = shares.get(id)
+      const saved = shares.metadata(id)
       const owners = await checkOwners([saved.owner])
       if (!owners.some((owner) => owner.id === saved.owner && owner.active)) {
         shares.removeOwner(saved.owner)
@@ -299,12 +299,12 @@ export function createArtifactServer(options: {
       }
       if (action === 'writer' && (req.method === 'GET' || req.method === 'PUT')) {
         const writer = req.headers.authorization?.match(/^DovoWriter ([a-f0-9]{64})$/)?.[1] ?? ''
-        shares.writer(id, writer)
+        const authorized = shares.writer(id, writer)
         limit('writer:' + id, 60)
         if (req.method === 'GET')
           return json(res, 200, {
-            version: saved.record.version,
-            generation: saved.record.packet.generation,
+            version: authorized.metadata.version,
+            generation: authorized.metadata.generation,
           })
         const input = decode(
           mutableStruct({ expectedVersion: Schema.Int, packet: sharePacketSchema }),
@@ -320,40 +320,48 @@ export function createArtifactServer(options: {
       ) {
         const session = await identity(req, false)
         const token = req.headers.authorization?.match(/^DovoShare ([a-f0-9]{64})$/)?.[1]
-        const viewed = shares.read(
+        const access = url.searchParams.get('access') ?? ''
+        const checked = shares.authorizeRead(
           id,
-          url.searchParams.get('access') ?? '',
+          access,
           session?.user.id,
           token,
           session?.sharingOrganizations,
         )
         if (req.method === 'GET') {
-          const tag = `"${viewed.version}"`
+          const tag = `"${checked.version}"`
           res.setHeader('ETag', tag)
           if (req.headers['if-none-match'] === tag) {
             res.writeHead(304)
             return res.end()
           }
+          const viewed = shares.read(
+            id,
+            access,
+            session?.user.id,
+            token,
+            session?.sharingOrganizations,
+          )
+          res.setHeader('ETag', `"${viewed.version}"`)
           return json(res, 200, viewed)
         }
         limit('suggestion:' + id + ':' + address(req), 5)
         const input = decode(encryptedSuggestionSchema, await body(req, 100000))
         // Revocation during upload must also block the write.
         const current = await identity(req, false)
-        shares.read(
-          id,
-          url.searchParams.get('access') ?? '',
-          current?.user.id,
-          token,
-          current?.sharingOrganizations,
-        )
+        shares.authorizeRead(id, access, current?.user.id, token, current?.sharingOrganizations)
         shares.suggest(id, input)
         return json(res, 200, { ok: true })
       }
       const session = await identity(req)
       if (!session) throw new ShareError(401, 'Sign in')
       shares.own(id, session.user.id)
-      if (!action && req.method === 'GET') return json(res, 200, saved.record)
+      if (!action && req.method === 'GET') {
+        const full = shares.get(id)
+        if (full.owner !== session.user.id)
+          throw new ShareError(404, 'Shared content unavailable or access not granted')
+        return json(res, 200, full.record)
+      }
       if (!action && req.method === 'DELETE') {
         shares.remove(id, session.user.id)
         return json(res, 200, { ok: true })

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   cachedThread,
+  retainedThread,
   cachedRuntimeThread,
   recentRuntimeThread,
   rememberRecentRuntimeThread,
@@ -52,20 +53,24 @@ export function useCachedTask(summary: Task | undefined) {
     id: string
     error: string
   } | null>(null)
+  const summaryRef = useRef(summary)
+  summaryRef.current = summary
   // Populate synchronous in-memory LRU while live so returning to recent threads paints on frame 0.
   useEffect(() => {
     if (live && summary && readCache && !readCache.closed) {
       rememberRecentRuntimeThread(readCache, summary)
+      setCached(null)
+      setFailure(null)
     }
   }, [live, summary, readCache])
+  const recent =
+    id && readCache && !readCache.closed ? recentRuntimeThread(readCache, id) : undefined
   const replica =
-    id && readCache && !readCache.closed
-      ? (cachedRuntimeThread(readCache, id) ?? recentRuntimeThread(readCache, id))
-      : undefined
-  const retained = useMemo(
-    () => (!live && summary && replica ? cachedThread(summary, replica) : summary),
-    [summary, live, replica],
-  )
+    id && readCache && !readCache.closed ? cachedRuntimeThread(readCache, id) : undefined
+  const retained = useMemo(() => {
+    if (live || !summary) return summary
+    return retainedThread(summary, recent, replica)
+  }, [summary, live, recent, replica])
   const retainedHistory = retained !== summary
   useEffect(() => {
     if (!id || !readCache || readCache.closed || live || retainedHistory) return
@@ -73,11 +78,25 @@ export function useCachedTask(summary: Task | undefined) {
     void readCache
       .read('snapshot', runtimeSnapshotCacheSchema)
       .then((entry) => {
+        if (stopped) return
+        setFailure(null)
         const snapshot = entry?.value.snapshot
         const task = snapshot?.workspace.tasks.find((task) => task.id === id)
-        if (!stopped && task && (!snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(id))) {
-          rememberRecentRuntimeThread(readCache, task)
-          setCached({ cache: readCache, task })
+        const currentSummary = summaryRef.current
+        if (
+          task &&
+          currentSummary &&
+          currentSummary.id === id &&
+          (!snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(id))
+        ) {
+          if (cachedThread(currentSummary, task) !== currentSummary) {
+            if (!recentRuntimeThread(readCache, id)) rememberRecentRuntimeThread(readCache, task)
+            setCached({ cache: readCache, task })
+          } else {
+            setCached((previous) =>
+              previous?.cache === readCache && previous.task.id === id ? null : previous,
+            )
+          }
         }
       })
       .catch((error: unknown) => {

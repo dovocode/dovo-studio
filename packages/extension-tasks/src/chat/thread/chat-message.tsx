@@ -61,7 +61,8 @@ export const ChatMessage = memo(function ChatMessage({
   final = true,
   footer = true,
   pullStatus,
-  proofSummaryStatus,
+  proofSummary,
+  recordedChecks,
 }: {
   taskId: string
   onUseTemplate?: (prompt: string) => void
@@ -85,7 +86,8 @@ export const ChatMessage = memo(function ChatMessage({
   final?: boolean
   footer?: boolean
   pullStatus?: Task['pullStatus']
-  proofSummaryStatus?: NonNullable<Task['proofSummary']>['status']
+  proofSummary?: Task['proofSummary']
+  recordedChecks?: Parameters<typeof ProofReceiptCard>[0]['recordedChecks']
 }) {
   const uiText = useInterfaceText()
   const toast = useToast()
@@ -478,7 +480,8 @@ export const ChatMessage = memo(function ChatMessage({
           tools={summaryTools}
           assistantText={message.text}
           pullStatus={pullStatus}
-          proofSummaryStatus={proofSummaryStatus}
+          proofSummary={proofSummary}
+          recordedChecks={recordedChecks}
         />
       )}
       {ownsFooter && turn && (

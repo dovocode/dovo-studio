@@ -31,7 +31,8 @@ if(path==='/api/attachments/draft-guard')return {guard:'guard'};
 if(path==='/api/attachments/commit-upload'){window.committed=(window.committed||[]).concat(input);const upload=window.uploads.find(item=>item.id===input.id);return {attachment:{id:input.id,name:upload.name,mime:'text/plain',size:15},revision:1,nextGuard:'next-guard'}};
 if(path==='/api/attachments/recoverable-upload'){window.uploads.push(input);if(window.holdUpload){window.holdUpload=false;await new Promise(resolve=>window.releaseUpload=resolve)}if(window.preflightFail){window.preflightFail=false;throw Error('Upload not dispatched')}if(window.uploadFail){window.uploadFail=false;throw Error('Upload response lost')}return {attachment:{id:input.id,name:input.name,mime:'text/plain',size:15},revision:1}};
 if(window.fail)throw Error('Attachment unavailable');if(path==='/api/tasks/images/read'){if(window.thumbnailFail)throw Error('Thumbnail unavailable');return {uri:window.png}};if(window.holdRead){await new Promise(resolve=>window.releaseRead=resolve)}return {documentPreview:input.previewDocument&&input.id==='book'?'Chapter on mobile':undefined,attachment:[...window.files,...window.mediaFiles,notebook,book].find(file=>file.id===input.id),data:input.id==='photo'?window.png.split(',')[1]:input.id==='audio'?btoa(String.fromCharCode(...wav)):input.id==='notebook'?notebookData:btoa('Release notes')}};
-function App(){const [files,setFiles]=useState([image]),[revision,setRevision]=useState(0);window.refresh=()=>setRevision(value=>value+1);window.setFiles=setFiles;return <main data-revision={revision} style={{padding:12}}><MessageAttachments taskId="task" files={files} removable edit={async id=>{window.edited.push(id)}} attachText={async(text,name)=>{window.ocrAttached={text,name}}} remove={id=>setFiles(files=>files.filter(file=>file.id!==id))} disabled={window.disabled}/><textarea aria-label="Message" defaultValue="Keep my draft"/></main>};createRoot(document.getElementById('app')).render(<App/>);`,
+import {ConversationVisibilityContext} from './src/ui/content/conversation-visibility'
+function App(){const [visible,setVisible]=useState(true);window.setVisible=setVisible;const [files,setFiles]=useState([image]),[revision,setRevision]=useState(0);window.refresh=()=>setRevision(value=>value+1);window.setFiles=setFiles;return <ConversationVisibilityContext.Provider value={visible}><main data-visible={visible} data-revision={revision} style={{padding:12}}><MessageAttachments taskId="task" files={files} removable edit={async id=>{window.edited.push(id)}} attachText={async(text,name)=>{window.ocrAttached={text,name}}} remove={id=>setFiles(files=>files.filter(file=>file.id!==id))} disabled={window.disabled}/><textarea aria-label="Message" defaultValue="Keep my draft"/></main></ConversationVisibilityContext.Provider>};createRoot(document.getElementById('app')).render(<App/>);`,
     },
     bundle: true,
     write: false,
@@ -555,6 +556,17 @@ try {
   await dialog.waitFor({ state: 'detached' })
   await rows.getByRole('button', { name: 'Preview movie.mp4' }).click()
   await dialog.locator('iframe').waitFor()
+  await page.evaluate(() => window.setVisible(false))
+  await page.locator('main[data-visible="false"]').waitFor()
+  await page.evaluate(() => window.setVisible(true))
+  await page.locator('main[data-visible="true"]').waitFor()
+  assert.equal(
+    await dialog.count(),
+    0,
+    'Returning to a retained thread must leave the video closed',
+  )
+  await rows.getByRole('button', { name: 'Preview movie.mp4' }).click()
+  await dialog.locator('iframe').waitFor()
   await page.evaluate(() => {
     window.focused = false
     window.focusChanged()
@@ -565,6 +577,19 @@ try {
     window.focused = true
     window.holdRead = true
   })
+  await rows.getByRole('button', { name: 'Preview movie.mp4' }).click()
+  await page.waitForFunction(() => !!window.releaseRead && window.appListeners === 1)
+  await page.evaluate(() => window.setVisible(false))
+  await page.locator('main[data-visible="false"]').waitFor()
+  await page.evaluate(() => window.setVisible(true))
+  await page.locator('main[data-visible="true"]').waitFor()
+  await page.evaluate(() => {
+    window.releaseRead()
+    window.releaseRead = null
+  })
+  await page.waitForFunction(() => window.appListeners === 0)
+  assert.equal(await dialog.count(), 0, 'A delayed video read must not reopen the preview')
+
   await rows.getByRole('button', { name: 'Preview recording.wav' }).click()
   await page.waitForFunction(() => !!window.releaseRead && window.appListeners === 1)
   await page.evaluate(() => window.appStateChanged('background'))

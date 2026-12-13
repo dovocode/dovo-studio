@@ -1,6 +1,12 @@
 import type { ManagedLiveActivity, ManagedPushSubscription } from '@dovo/protocol'
-import type { AccountStore } from './store.js'
-import { hash, secret } from './store.js'
+import type { AccountStore, MaintenanceResult } from './store.js'
+import {
+  DEFAULT_MAINTENANCE_LIMIT,
+  deleteByRowids,
+  hash,
+  maintenanceLimit,
+  secret,
+} from './store.js'
 
 /** Grants are bound to the phone's account session and a single paired runtime profile. */
 export class PushStore {
@@ -12,10 +18,10 @@ export class PushStore {
       CREATE TABLE IF NOT EXISTS live_activity_grants (
       session TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE, runtime TEXT NOT NULL,
       activity TEXT NOT NULL, token TEXT NOT NULL UNIQUE, value TEXT NOT NULL, expires INTEGER NOT NULL,
-      PRIMARY KEY(session,runtime,activity));`)
+      PRIMARY KEY(session,runtime,activity));
+      CREATE INDEX IF NOT EXISTS live_activity_grants_expires ON live_activity_grants(expires);`)
   }
   subscribe(session: string, value: ManagedPushSubscription) {
-    this.cleanup()
     const token = secret()
     const count = this.accounts.db
       .prepare('SELECT count(*) AS n FROM push_subscriptions WHERE session=?')
@@ -44,16 +50,19 @@ export class PushStore {
     return value
   }
   subscribeActivity(session: string, value: ManagedLiveActivity) {
-    this.cleanup()
     const sessionId = hash(session)
+    const now = this.accounts.now()
+    this.accounts.db
+      .prepare('DELETE FROM live_activity_grants WHERE session=? AND expires<=?')
+      .run(sessionId, now)
     const existing = this.accounts.db
       .prepare(
-        'SELECT expires FROM live_activity_grants WHERE session=? AND runtime=? AND activity=?',
+        'SELECT expires FROM live_activity_grants WHERE session=? AND runtime=? AND activity=? AND expires>?',
       )
-      .get(sessionId, value.runtimeId, value.activityId)
+      .get(sessionId, value.runtimeId, value.activityId, now)
     const count = this.accounts.db
-      .prepare('SELECT count(*) AS n FROM live_activity_grants WHERE session=?')
-      .get(sessionId)
+      .prepare('SELECT count(*) AS n FROM live_activity_grants WHERE session=? AND expires>?')
+      .get(sessionId, now)
     if (Number(count?.n) >= 8 && !existing) throw new Error('Live Activity limit reached')
     const token = secret()
     this.accounts.db
@@ -64,7 +73,7 @@ export class PushStore {
         value.activityId,
         hash(token),
         JSON.stringify(value),
-        existing ? Number(existing.expires) : this.accounts.now() + 8 * 60 * 60_000,
+        existing ? Number(existing.expires) : now + 8 * 60 * 60_000,
       )
     return { token }
   }
@@ -110,16 +119,69 @@ export class PushStore {
   invalidate(token: string) {
     this.accounts.db.prepare('DELETE FROM push_subscriptions WHERE token=?').run(hash(token))
   }
-  cleanup() {
-    this.accounts.db
-      .prepare(
-        'DELETE FROM live_activity_grants WHERE expires<=? OR session NOT IN (SELECT token FROM sessions WHERE expires>?)',
-      )
-      .run(this.accounts.now(), this.accounts.now())
-    this.accounts.db
-      .prepare(
-        'DELETE FROM push_subscriptions WHERE session NOT IN (SELECT token FROM sessions WHERE expires>?)',
-      )
-      .run(this.accounts.now())
+  cleanup(limit = DEFAULT_MAINTENANCE_LIMIT): MaintenanceResult {
+    const batch = maintenanceLimit(limit)
+    const now = this.accounts.now()
+    const db = this.accounts.db
+    let deleted = 0
+    let hasMore = false
+    const expiredActivities = deleteByRowids(
+      db,
+      'live_activity_grants',
+      db
+        .prepare('SELECT rowid FROM live_activity_grants WHERE expires<=? ORDER BY expires LIMIT ?')
+        .all(now, batch),
+    )
+    deleted += expiredActivities
+    if (
+      expiredActivities > 0 &&
+      db
+        .prepare('SELECT 1 FROM live_activity_grants WHERE expires<=? ORDER BY expires LIMIT 1')
+        .get(now)
+    )
+      hasMore = true
+    const expiredSessionActivities = deleteByRowids(
+      db,
+      'live_activity_grants',
+      db
+        .prepare(
+          `SELECT g.rowid FROM sessions s CROSS JOIN live_activity_grants g ON g.session=s.token
+          WHERE s.expires<=? ORDER BY s.expires LIMIT ?`,
+        )
+        .all(now, batch),
+    )
+    deleted += expiredSessionActivities
+    if (
+      expiredSessionActivities > 0 &&
+      db
+        .prepare(
+          `SELECT 1 FROM sessions s CROSS JOIN live_activity_grants g ON g.session=s.token
+          WHERE s.expires<=? ORDER BY s.expires LIMIT 1`,
+        )
+        .get(now)
+    )
+      hasMore = true
+    const expiredSubscriptions = deleteByRowids(
+      db,
+      'push_subscriptions',
+      db
+        .prepare(
+          `SELECT p.rowid FROM sessions s CROSS JOIN push_subscriptions p ON p.session=s.token
+          WHERE s.expires<=? ORDER BY s.expires LIMIT ?`,
+        )
+        .all(now, batch),
+    )
+    deleted += expiredSubscriptions
+    if (
+      expiredSubscriptions > 0 &&
+      db
+        .prepare(
+          `SELECT 1 FROM sessions s CROSS JOIN push_subscriptions p ON p.session=s.token
+          WHERE s.expires<=? ORDER BY s.expires LIMIT 1`,
+        )
+        .get(now)
+    )
+      hasMore = true
+    return { deleted, hasMore }
   }
 }

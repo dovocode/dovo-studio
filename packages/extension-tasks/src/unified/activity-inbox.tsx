@@ -1,3 +1,4 @@
+import { AgentActionInfo } from '../agent-action-info'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity,
@@ -103,7 +104,7 @@ const KIND_META: Record<InboxItemKind, KindMeta> = {
   'thread-failure': { label: 'Run failed', icon: AlertTriangle, tone: 'danger' },
   'routine-failure': { label: 'Routine failed', icon: AlertTriangle, tone: 'danger' },
   'waiting-feedback': { label: 'Needs feedback', icon: MessagesSquare, tone: 'warning' },
-  'pr-ready': { label: 'PR ready', icon: GitPullRequest, tone: 'positive' },
+  'pr-ready': { label: 'Checks passed', icon: GitPullRequest, tone: 'positive' },
   'finished-turn': { label: 'Finished', icon: CheckCircle2, tone: 'positive' },
 }
 
@@ -172,13 +173,7 @@ export function UnifiedActivityInbox({
     approvalId: string,
     decision: 'approve' | 'deny',
   ) => Promise<void>
-  onAnswerQuestion?: (
-    runtimeId: string,
-    taskId: string,
-    questionId: string,
-    fieldId: string,
-    value: string,
-  ) => Promise<void>
+  onAnswerQuestion?: (runtimeId: string, item: InboxItem, value: string) => Promise<void>
   onSendMessage?: (runtimeId: string, taskId: string, text: string) => Promise<void>
   onSettleTask?: (runtimeId: string, taskId: string) => Promise<void>
   onSnoozeTask?: (runtimeId: string, taskId: string, durationMs: number) => Promise<void>
@@ -197,14 +192,14 @@ export function UnifiedActivityInbox({
     loadStoredKeys(DISMISSED_STORAGE_KEY),
   )
   const [lastDismissed, setLastDismissed] = useState<string[]>([])
-  const [selectedKeys, setSelectedKeys] = useState<string[]>([])
+  const [selection, setSelectedKeys] = useState<string[]>([])
   const [lastSelectedIdx, setLastSelectedIdx] = useState<number | null>(null)
   const [activeKey, setActiveKey] = useState('')
   const [draftReplies, setDraftReplies] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [busyRowKey, setBusyRowKey] = useState('')
+  const [runningAction, setRunningAction] = useState(false)
 
   useEffect(() => {
     saveStoredKeys(READ_STORAGE_KEY, readKeys)
@@ -327,6 +322,7 @@ export function UnifiedActivityInbox({
     [scopedItems, filter],
   )
 
+  const visibleUnread = visibleItems.filter((item) => !item.read && !item.dismissed)
   const urgentItems = useMemo(
     () => visibleItems.filter((item) => isInboxUrgentKind(item.kind)),
     [visibleItems],
@@ -342,6 +338,13 @@ export function UnifiedActivityInbox({
     [showGrouped, urgentItems, activityItems, visibleItems],
   )
 
+  const selectedKeys = useMemo(() => {
+    const visible = new Set(orderedVisible.map((item) => item.key))
+    return selection.filter((key) => visible.has(key))
+  }, [orderedVisible, selection])
+  useEffect(() => {
+    if (selectedKeys.length !== selection.length) setSelectedKeys(selectedKeys)
+  }, [selectedKeys, selection])
   const navigateToTask = useCallback(
     async (runtimeId: string, taskId: string, isBot = false) => {
       if (runtimeId && runtimeId !== activeRuntimeId) {
@@ -421,9 +424,9 @@ export function UnifiedActivityInbox({
   }, [])
 
   const runRowAction = useCallback(
-    async (rowKey: string, action: () => Promise<void>, successNotice?: string) => {
-      if (busy || busyRowKey) return
-      setBusyRowKey(rowKey)
+    async (action: () => Promise<void>, successNotice?: string) => {
+      if (busy || runningAction) return
+      setRunningAction(true)
       setError('')
       setNotice('')
       try {
@@ -432,10 +435,10 @@ export function UnifiedActivityInbox({
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause))
       } finally {
-        setBusyRowKey('')
+        setRunningAction(false)
       }
     },
-    [busy, busyRowKey],
+    [busy, runningAction],
   )
 
   const runBulk = useCallback(
@@ -460,15 +463,7 @@ export function UnifiedActivityInbox({
             .map((item) => item.attentionEntry)
             .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
           const plan = planAttentionBulkAction(attentionEntries, selectedKeys, 'settle')
-          const extraSettleable = orderedVisible.filter(
-            (item) =>
-              !item.attentionEntry &&
-              selectedKeys.includes(item.key) &&
-              item.canSettle &&
-              !item.offline &&
-              item.taskId,
-          )
-          const appliedKeys = [...plan.appliedKeys, ...extraSettleable.map((i) => i.key)]
+          const appliedKeys = plan.appliedKeys
           for (const key of appliedKeys) {
             const item = orderedVisible.find((entry) => entry.key === key)
             if (item?.taskId) await onSettleTask(item.runtimeId, item.taskId)
@@ -494,6 +489,12 @@ export function UnifiedActivityInbox({
     if (!orderedVisible.length) return
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
+      if (
+        event.defaultPrevented ||
+        target?.closest('button,a,[role=button],[role=dialog]') ||
+        document.querySelector('[role=dialog][data-state=open]')
+      )
+        return
       if (
         target &&
         (target.tagName === 'INPUT' ||
@@ -530,27 +531,11 @@ export function UnifiedActivityInbox({
       } else if (event.key === 'x') {
         event.preventDefault()
         toggleSelect(active, currentIdx, false)
-      } else if (event.key === 'e') {
-        event.preventDefault()
-        if (active.canSettle && !active.offline && active.taskId && onSettleTask) {
-          void runRowAction(active.key, () => onSettleTask(active.runtimeId, active.taskId!))
-        } else if (!active.dismissed) {
-          dismissEntries([active.key])
-        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [
-    activeKey,
-    dismissEntries,
-    onSettleTask,
-    openItem,
-    orderedVisible,
-    runRowAction,
-    selectedKeys.length,
-    toggleSelect,
-  ])
+  }, [activeKey, openItem, orderedVisible, selectedKeys.length, toggleSelect])
 
   const filters: { id: InboxFilter; label: string; count: number }[] = [
     { id: 'all', label: uiText('All'), count: counts.all },
@@ -570,7 +555,7 @@ export function UnifiedActivityInbox({
     const Icon = meta.icon
     const selected = selectedKeys.includes(item.key)
     const active = activeKey === item.key
-    const rowBusy = busyRowKey === item.key
+
     const timestamp = formatRelativeTime(item.updatedAt)
     const canInlineReply =
       item.kind === 'question' &&
@@ -662,7 +647,12 @@ export function UnifiedActivityInbox({
 
               {item.subtitle && (
                 <p
-                  className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-secondary"
+                  className={cn(
+                    'mt-1 text-xs leading-relaxed text-ink-secondary',
+                    item.kind === 'approval' || item.kind === 'question'
+                      ? 'whitespace-pre-wrap break-all'
+                      : 'line-clamp-2',
+                  )}
                   title={item.subtitle}
                 >
                   {item.subtitle}
@@ -739,32 +729,41 @@ export function UnifiedActivityInbox({
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 pl-11 sm:pl-0">
             {item.kind === 'approval' && onDecideApproval && !item.offline && !item.dismissed && (
               <>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || rowBusy}
-                  className="h-7 gap-1 rounded-[var(--radius-control)] border-status-success/30 bg-status-success/10 px-2.5 text-xs text-status-success hover:bg-status-success/15"
-                  onClick={() =>
-                    void runRowAction(
-                      item.key,
-                      () => onDecideApproval(item.runtimeId, item.entityId, 'approve'),
-                      `Approved "${item.title}"`,
-                    )
-                  }
-                >
-                  <Check className="size-3.5" aria-hidden="true" />
-                  {uiText('Allow once')}
-                </Button>
+                {item.allowOnce === false ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void openItem(item)}
+                  >
+                    {uiText('Open thread for permissions')}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || runningAction}
+                    className="h-7 gap-1 rounded-[var(--radius-control)] border-status-success/30 bg-status-success/10 px-2.5 text-xs text-status-success hover:bg-status-success/15"
+                    onClick={() =>
+                      void runRowAction(
+                        () => onDecideApproval(item.runtimeId, item.entityId, 'approve'),
+                        `Approved "${item.title}"`,
+                      )
+                    }
+                  >
+                    <Check className="size-3.5" aria-hidden="true" />
+                    {uiText('Allow once')}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  disabled={busy || rowBusy}
+                  disabled={busy || runningAction}
                   className="h-7 gap-1 rounded-[var(--radius-control)] px-2 text-xs text-ink-secondary hover:text-status-error"
                   onClick={() =>
                     void runRowAction(
-                      item.key,
                       () => onDecideApproval(item.runtimeId, item.entityId, 'deny'),
                       `Denied "${item.title}"`,
                     )
@@ -776,6 +775,15 @@ export function UnifiedActivityInbox({
               </>
             )}
 
+            {(item.kind === 'plan' || item.kind === 'ci-failure') &&
+              !item.offline &&
+              !item.dismissed &&
+              onSendMessage && (
+                <AgentActionInfo
+                  overview={runtimes.find((r) => r.source.runtimeId === item.runtimeId)?.overview}
+                  taskId={item.taskId}
+                />
+              )}
             {item.kind === 'plan' &&
               item.taskId &&
               onSendMessage &&
@@ -785,18 +793,17 @@ export function UnifiedActivityInbox({
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={busy || rowBusy}
+                  disabled={busy || runningAction}
                   className="h-7 gap-1 rounded-[var(--radius-control)] border-ink-accent/35 bg-surface-selection/70 px-2.5 text-xs text-ink-accent hover:bg-surface-selection"
                   onClick={() =>
                     void runRowAction(
-                      item.key,
                       () => onSendMessage(item.runtimeId, item.taskId!, IMPLEMENT_PLAN_PROMPT),
                       `Started implementing plan in "${item.title}"`,
                     )
                   }
                 >
                   <Play className="size-3" aria-hidden="true" />
-                  {uiText('Implement plan')}
+                  {uiText('Start implementing plan')}
                 </Button>
               )}
 
@@ -809,18 +816,17 @@ export function UnifiedActivityInbox({
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={busy || rowBusy}
+                  disabled={busy || runningAction}
                   className="h-7 gap-1 rounded-[var(--radius-control)] border-status-error/30 bg-status-error/10 px-2.5 text-xs text-status-error hover:bg-status-error/15"
                   onClick={() =>
                     void runRowAction(
-                      item.key,
                       () => onSendMessage(item.runtimeId, item.taskId!, fixChecksPrompt(item.pull)),
                       `Asked agent to fix failing checks on "${item.title}"`,
                     )
                   }
                 >
                   <Wrench className="size-3" aria-hidden="true" />
-                  {uiText('Fix checks')}
+                  {uiText('Ask agent to fix checks')}
                 </Button>
               )}
 
@@ -844,18 +850,17 @@ export function UnifiedActivityInbox({
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={busy || rowBusy}
+                disabled={busy || runningAction}
                 className="h-7 gap-1 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
                 onClick={() =>
                   void runRowAction(
-                    item.key,
                     () => onSettleTask(item.runtimeId, item.taskId!),
                     `Settled "${item.title}"`,
                   )
                 }
               >
                 <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                {uiText('Settle')}
+                {uiText('Settle thread')}
               </Button>
             )}
 
@@ -864,13 +869,12 @@ export function UnifiedActivityInbox({
                 type="button"
                 size="sm"
                 variant="ghost"
-                disabled={busy || rowBusy}
+                disabled={busy || runningAction}
                 title={uiText('Snooze for 1 hour')}
                 aria-label={`Snooze ${item.title} for 1 hour`}
                 className="h-7 gap-1 rounded-[var(--radius-control)] px-2 text-xs text-ink-secondary opacity-100 hover:text-ink-primary sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
                 onClick={() =>
                   void runRowAction(
-                    item.key,
                     () => onSnoozeTask(item.runtimeId, item.taskId!, 60 * 60 * 1000),
                     `Snoozed "${item.title}" for 1 hour`,
                   )
@@ -953,19 +957,11 @@ export function UnifiedActivityInbox({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={busy || rowBusy}
+                    disabled={busy || runningAction}
                     className="h-7 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:border-ink-accent/40 hover:bg-surface-selection/60"
                     onClick={() =>
                       void runRowAction(
-                        item.key,
-                        () =>
-                          onAnswerQuestion!(
-                            item.runtimeId,
-                            item.taskId!,
-                            item.requestId!,
-                            item.question!.fieldId,
-                            choice.value,
-                          ),
+                        () => onAnswerQuestion!(item.runtimeId, item, choice.value),
                         `Sent "${choice.label}" to "${item.title}"`,
                       )
                     }
@@ -981,29 +977,19 @@ export function UnifiedActivityInbox({
                 onSubmit={(event) => {
                   event.preventDefault()
                   if (!replyDraft.trim()) return
-                  void runRowAction(
-                    item.key,
-                    async () => {
-                      await onAnswerQuestion!(
-                        item.runtimeId,
-                        item.taskId!,
-                        item.requestId!,
-                        item.question!.fieldId,
-                        replyDraft,
-                      )
-                      setDraftReplies((prev) => {
-                        const next = { ...prev }
-                        delete next[item.key]
-                        return next
-                      })
-                    },
-                    `Replied to "${item.title}"`,
-                  )
+                  void runRowAction(async () => {
+                    await onAnswerQuestion!(item.runtimeId, item, replyDraft)
+                    setDraftReplies((prev) => {
+                      const next = { ...prev }
+                      delete next[item.key]
+                      return next
+                    })
+                  }, `Replied to "${item.title}"`)
                 }}
               >
                 <Input
                   value={replyDraft}
-                  disabled={busy || rowBusy}
+                  disabled={busy || runningAction}
                   placeholder={uiText('Reply directly from inbox…')}
                   aria-label={`Reply to ${item.title}`}
                   className="h-7 text-xs"
@@ -1015,7 +1001,7 @@ export function UnifiedActivityInbox({
                   type="submit"
                   size="sm"
                   variant="outline"
-                  disabled={busy || rowBusy || !replyDraft.trim()}
+                  disabled={busy || runningAction || !replyDraft.trim()}
                   className="h-7 gap-1 px-2.5 text-xs"
                 >
                   <Send className="size-3" aria-hidden="true" />
@@ -1035,19 +1021,21 @@ export function UnifiedActivityInbox({
       className="studio-page-pane studio-page-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       <PageHeader title={uiText('Inbox')}>
-        {counts.unread > 0 && (
+        {visibleUnread.length > 0 && (
           <Button
             size="sm"
             variant="ghost"
             className="h-8 gap-1.5 text-xs text-ink-secondary hover:text-ink-primary"
             onClick={() =>
               setReadKeys((prev) =>
-                Array.from(new Set([...prev, ...scopedItems.map((item) => item.key)])),
+                Array.from(new Set([...prev, ...visibleUnread.map((item) => item.key)])),
               )
             }
           >
             <CheckCheck className="size-3.5" aria-hidden="true" />
-            <span>{uiText('Mark all read')}</span>
+            <span>
+              {uiText('Mark read')} ({visibleUnread.length})
+            </span>
           </Button>
         )}
         {onRefresh && (
@@ -1266,7 +1254,7 @@ export function UnifiedActivityInbox({
                       <span className="hidden sm:inline" aria-hidden="true">
                         ·
                       </span>
-                      <span className="hidden sm:inline">↑↓ · Enter · E</span>
+                      <span className="hidden sm:inline">↑↓ · Enter</span>
                     </div>
                   )}
                 </div>
@@ -1281,7 +1269,7 @@ export function UnifiedActivityInbox({
                     size="sm"
                     variant="outline"
                     className="h-7 rounded-[var(--radius-control)]"
-                    disabled={busy}
+                    disabled={busy || runningAction}
                     onClick={() => void runBulk('mark-read')}
                   >
                     <CheckCheck className="mr-1 size-3.5" aria-hidden="true" />
@@ -1292,7 +1280,7 @@ export function UnifiedActivityInbox({
                       size="sm"
                       variant="outline"
                       className="h-7 rounded-[var(--radius-control)]"
-                      disabled={busy}
+                      disabled={busy || runningAction}
                       onClick={() => void runBulk('settle')}
                     >
                       <CheckCircle2 className="mr-1 size-3.5" aria-hidden="true" />
@@ -1303,7 +1291,7 @@ export function UnifiedActivityInbox({
                     size="sm"
                     variant="outline"
                     className="h-7 rounded-[var(--radius-control)]"
-                    disabled={busy}
+                    disabled={busy || runningAction}
                     onClick={() => void runBulk('dismiss')}
                   >
                     <Trash2 className="mr-1 size-3.5" aria-hidden="true" />
@@ -1670,28 +1658,36 @@ export function UnifiedActivityInbox({
                               !item.working &&
                               !item.offline &&
                               onSendMessage && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={busy || busyRowKey === item.id}
-                                  className="h-6 gap-1 border-status-error/30 bg-status-error/10 px-2 text-[11px] text-status-error hover:bg-status-error/15"
-                                  onClick={() =>
-                                    void runRowAction(
-                                      item.id,
-                                      () =>
-                                        onSendMessage(
-                                          item.runtimeId,
-                                          item.taskId,
-                                          fixChecksPrompt(item.pull),
-                                        ),
-                                      `Asked agent to fix failing checks on "${item.title}"`,
-                                    )
-                                  }
-                                >
-                                  <Wrench className="size-3" aria-hidden="true" />
-                                  {uiText('Fix checks')}
-                                </Button>
+                                <>
+                                  <AgentActionInfo
+                                    overview={
+                                      runtimes.find((r) => r.source.runtimeId === item.runtimeId)
+                                        ?.overview
+                                    }
+                                    taskId={item.taskId}
+                                  />
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy || runningAction}
+                                    className="h-6 gap-1 border-status-error/30 bg-status-error/10 px-2 text-[11px] text-status-error hover:bg-status-error/15"
+                                    onClick={() =>
+                                      void runRowAction(
+                                        () =>
+                                          onSendMessage(
+                                            item.runtimeId,
+                                            item.taskId,
+                                            fixChecksPrompt(item.pull),
+                                          ),
+                                        `Asked agent to fix failing checks on "${item.title}"`,
+                                      )
+                                    }
+                                  >
+                                    <Wrench className="size-3" aria-hidden="true" />
+                                    {uiText('Ask agent to fix checks')}
+                                  </Button>
+                                </>
                               )}
                             {item.pull.url && onOpenExternal && (
                               <Button
@@ -1804,11 +1800,10 @@ export function UnifiedActivityInbox({
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={busy || busyRowKey === item.id}
+                            disabled={busy || runningAction}
                             className="h-6 shrink-0 px-2 text-[11px]"
                             onClick={() =>
                               void runRowAction(
-                                item.id,
                                 () => onUnsnoozeTask(item.runtimeId, item.taskId),
                                 `Unsnoozed "${item.title}"`,
                               )

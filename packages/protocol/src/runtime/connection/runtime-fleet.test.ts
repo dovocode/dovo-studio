@@ -802,3 +802,57 @@ it('toggles pinned favorite computers reversibly, preserves pin on upsert, and s
   registry = toggleRuntimePinned(registry, second.id)
   expect(sortRuntimeProfiles(registry.profiles).map((p) => p.id)).toEqual([first.id, second.id])
 })
+
+it('patches an exact overview, ignores unrelated bases and falls back on downgrade', async () => {
+  const read = (previous?: RuntimeOverview) =>
+    Effect.runPromise(
+      loadRuntimeOverviewEffect(profile, previous, undefined, true, false, { loadPulls: false }),
+    )
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      Response.json(
+        { ...snapshot, fleetOverviewDeltaSupported: true },
+        { headers: { etag: 'one' } },
+      ),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        kind: 'delta',
+        base: 'one',
+        tag: 'two',
+        delta: { revision: 2, workspace: { tasks: { changes: [], order: [] } } },
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ kind: 'unchanged', tag: 'two' }))
+    .mockResolvedValueOnce(
+      Response.json({
+        kind: 'delta',
+        base: 'wrong',
+        tag: 'next',
+        delta: { revision: 99, workspace: {} },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json(
+        { ...snapshot, fleetOverviewDeltaSupported: true },
+        { headers: { etag: 'three' } },
+      ),
+    )
+    .mockResolvedValueOnce(Response.json({ error: 'Old runtime' }, { status: 404 }))
+    .mockResolvedValueOnce(Response.json(snapshot))
+  vi.stubGlobal('fetch', fetch)
+  const first = await read()
+  const second = await read(first)
+  expect(fetch.mock.calls[1][0]).toEqual(
+    new URL('http://one.local:51464/api/fleet/overview?after=one'),
+  )
+  expect(second.snapshot?.revision).toBe(2)
+  expect(second.snapshot?.workspace.tasks).toEqual([])
+  const third = await read(second)
+  expect(third.snapshot).toBe(second.snapshot)
+  const reset = await read(third)
+  expect(reset.snapshot?.revision).toBe(1)
+  expect((await read(reset)).snapshot).toEqual(snapshot)
+  expect(fetch).toHaveBeenCalledTimes(7)
+})

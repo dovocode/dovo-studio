@@ -1,19 +1,26 @@
 import { useState, useRef, useEffect } from 'react'
-import { runAuditSchema } from '@dovo/protocol'
+import {
+  runAuditSchema,
+  automationReplaySchema,
+  automationReplayLines,
+  type AutomationReplay,
+} from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import type { Schema } from 'effect'
 
-export function RunAudit({ runId }: { runId: string }) {
+export function RunAudit({ runId, replayEnabled }: { runId: string; replayEnabled?: boolean }) {
   const { request, connection, connected } = useWorkspace()
   const [audit, setAudit] = useState<Schema.Schema.Type<typeof runAuditSchema>>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [replay, setReplay] = useState<AutomationReplay>()
   const [offset, setOffset] = useState(0)
   const generation = useRef(0)
   useEffect(() => {
     generation.current++
     setAudit(undefined)
+    setReplay(undefined)
     setError('')
     setBusy(false)
   }, [runId, connection])
@@ -23,11 +30,21 @@ export function RunAudit({ runId }: { runId: string }) {
     },
     [],
   )
-  const load = async (next: number, output = false) => {
+  const load = async (next: number | 'replay', output = false) => {
     const version = ++generation.current
     setBusy(true)
     setError('')
     try {
+      if (next === 'replay') {
+        if (!output) setReplay(undefined)
+        const report = await request(
+          '/api/jobs/replay',
+          { id: runId, ...(output ? { saveScenario: true } : {}) },
+          automationReplaySchema,
+        )
+        if (version === generation.current) setReplay(report)
+        return
+      }
       const result = await request(
         '/api/jobs/audit',
         { id: runId, offset: next, output },
@@ -59,6 +76,26 @@ export function RunAudit({ runId }: { runId: string }) {
         >
           Load audit
         </Button>
+        {replayEnabled && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!connected || busy}
+            onClick={() => void load('replay')}
+          >
+            Replay recorded inputs
+          </Button>
+        )}
+        {replayEnabled && replay?.scenarioAvailable && !replay.scenarioSaved && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!connected || busy}
+            onClick={() => void load('replay', true)}
+          >
+            Save redacted inputs as a Dry run scenario
+          </Button>
+        )}
         {audit && (
           <>
             <Button
@@ -84,6 +121,11 @@ export function RunAudit({ runId }: { runId: string }) {
           </>
         )}
       </div>
+      {replayEnabled && replay && (
+        <p role="status" className="whitespace-pre-wrap break-words">
+          {automationReplayLines(replay).join('\n')}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {audit && (
         <>

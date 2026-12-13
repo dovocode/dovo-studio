@@ -55,6 +55,7 @@ const recordSchema = mutableStruct({
         title: Schema.optional(Schema.String),
         runId: Schema.optional(Schema.String),
         draftIdentity: Schema.optional(Schema.String),
+        draftSyncVersion: Schema.optional(Schema.String),
         turnSettings: Schema.optional(turnSettingsSchema),
         plan: Schema.optional(Schema.Boolean),
         preserveQueuePause: Schema.optional(Schema.Boolean),

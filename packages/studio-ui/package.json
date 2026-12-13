@@ -6,6 +6,7 @@
   "exports": {
     "./mcp-app-sdk": "./mcp-apps/app-sdk.ts",
     ".": "./src/index.ts",
+    "./external-secret-picker": "./src/external-secret-picker.tsx",
     "./resource-editors": "./src/resource-editors.ts",
     "./automation-subject-runs": "./src/components/automation-subject-runs.tsx",
     "./create-organization-dialog": "./src/create-organization-dialog.tsx",

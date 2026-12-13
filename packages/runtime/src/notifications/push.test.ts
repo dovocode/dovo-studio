@@ -6,7 +6,15 @@ import {
   type QuestionPrompt,
   type RelayNotification,
 } from '@dovo/protocol'
-import { PushNotifications, notificationRelay, managedNotification } from './push'
+import {
+  PushNotifications,
+  hasRelevantPushWorkspaceChange,
+  notificationRelay,
+  managedNotification,
+  type PushNotificationOptions,
+} from './push'
+import { createServices } from '../services'
+import { deferred } from '../testing/integration'
 import { openDatabase } from '../storage/database'
 import { WorkspaceStore } from '../storage/workspace'
 import { Devices } from '../auth/devices'
@@ -26,7 +34,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
-function setup(managed = false) {
+function setup(managed = false, options?: PushNotificationOptions) {
   let service: PushNotifications
   const db = openDatabase(':memory:'),
     store = new WorkspaceStore(db, (change) => service?.workspace?.(change)),
@@ -50,7 +58,18 @@ function setup(managed = false) {
         prompt?: QuestionPrompt
       }>
     | undefined
-  service = new PushNotifications(db, store, devices, () => input, managed ? {} : { send }, send)
+  const indexInputs = vi.fn<ConstructorParameters<typeof PushNotifications>[3]>(
+    () => () => (input ? (Array.isArray(input) ? input : [input]) : []),
+  )
+  service = new PushNotifications(
+    db,
+    store,
+    devices,
+    indexInputs,
+    managed ? {} : { send },
+    send,
+    options,
+  )
   cleanups.push(async () => {
     await service.dispose()
     db.close()
@@ -87,6 +106,7 @@ function setup(managed = false) {
     devices,
     device,
     send,
+    indexInputs,
     service,
     registration,
     input: (value: typeof input) => {
@@ -202,7 +222,7 @@ it('persists retry records across restart without replaying successful deliverie
     f.db,
     f.store,
     f.devices,
-    () => ({ id: 'question', preview: 'Needs attention' }),
+    () => () => [{ id: 'question', preview: 'Needs attention' }],
     { send: f.send },
   )
   f.db.prepare('UPDATE push_outbox SET next=0').run()
@@ -260,7 +280,7 @@ it.each(subagents)(
       ...task,
       ...metadata,
     }))
-    const reopened = new PushNotifications(f.db, f.store, f.devices, () => undefined, {
+    const reopened = new PushNotifications(f.db, f.store, f.devices, () => () => [], {
       send: f.send,
     })
     try {
@@ -330,7 +350,7 @@ it('does not deliver an input preview after the question was answered during a r
   f.input({ id: 'question', preview: 'Old question' })
   await f.service.flush()
   f.input(undefined)
-  const reopened = new PushNotifications(f.db, f.store, f.devices, () => undefined, {
+  const reopened = new PushNotifications(f.db, f.store, f.devices, () => () => [], {
     send: f.send,
   })
   f.db.prepare('UPDATE push_outbox SET next=0').run()
@@ -364,7 +384,7 @@ it('notifies each concurrent request with its exact identity and drops replaced 
     f.db,
     f.store,
     f.devices,
-    () => [
+    () => () => [
       { id: 'second', preview: 'Second', type: 'question' },
       { id: 'new', preview: 'New', type: 'question' },
     ],
@@ -428,7 +448,7 @@ it('discards notifications for archived threads and completion notifications sup
     f.db,
     f.store,
     f.devices,
-    () => ({ id: 'question', preview: 'Needs input' }),
+    () => () => [{ id: 'question', preview: 'Needs input' }],
     { send: f.send },
   )
   f.db.prepare('UPDATE push_outbox SET next=0').run()
@@ -438,13 +458,13 @@ it('discards notifications for archived threads and completion notifications sup
   await reopened.dispose()
   f.store.updateTask('task', (task) => ({ ...task, archived: false, status: 'review' }))
   f.input(undefined)
-  const completion = new PushNotifications(f.db, f.store, f.devices, () => undefined, {
+  const completion = new PushNotifications(f.db, f.store, f.devices, () => () => [], {
     send: f.send,
   })
   f.send.mockRejectedValueOnce(new Error('Relay offline'))
   await completion.flush()
   f.store.updateTask('task', (task) => ({ ...task, status: 'running' }))
-  const latest = new PushNotifications(f.db, f.store, f.devices, () => undefined, { send: f.send })
+  const latest = new PushNotifications(f.db, f.store, f.devices, () => () => [], { send: f.send })
   f.db.prepare('UPDATE push_outbox SET next=0').run()
   await latest.flush()
   expect(f.send).toHaveBeenCalledTimes(2)
@@ -475,7 +495,7 @@ it('discards an old-turn input even if its question has not been cleared yet', a
     f.db,
     f.store,
     f.devices,
-    () => ({ id: 'old-question', preview: 'Old run' }),
+    () => () => [{ id: 'old-question', preview: 'Old run' }],
     { send: f.send },
   )
   f.db.prepare('UPDATE push_outbox SET next=0').run()
@@ -744,7 +764,7 @@ it('sends the latest assistant preview to two phones without retaining the conve
   await f.service.flush()
   f.store.updateTask('task', (task) => ({ ...task, status: 'review' }))
   const store = new WorkspaceStore(f.db)
-  const service = new PushNotifications(f.db, store, f.devices, () => undefined, { send: f.send })
+  const service = new PushNotifications(f.db, store, f.devices, () => () => [], { send: f.send })
   try {
     expect(store.retainedHistories().tasks).toEqual([])
     await service.flush()
@@ -765,8 +785,8 @@ it('delivers to a healthy phone while another phone waits, in each phone’s own
   const second = f.devices.add('Healthy phone', 'healthy-phone-token')
   f.service.register(second, { ...f.registration, token: 'b'.repeat(64) })
   await f.service.flush()
-  const held = Promise.withResolvers<void>()
-  const firstStarted = Promise.withResolvers<void>()
+  const held = deferred<void>()
+  const firstStarted = deferred<void>()
   const delivered = { slow: [] as string[], healthy: [] as string[] }
   f.send.mockImplementation(async (message) => {
     if (message.token === f.registration.token) {
@@ -796,4 +816,517 @@ it('delivers to a healthy phone while another phone waits, in each phone’s own
   expect(delivered.slow).toEqual(['first', 'second'])
   await f.service.flush()
   expect(f.send).toHaveBeenCalledTimes(4)
+})
+
+it('captures relevant workspace and input changes immediately with coalescing while ignoring noisy updates', async () => {
+  const f = setup(false, { pollIntervalMs: 60_000, coalesceMs: 20 })
+  f.store.update((workspace) => ({
+    ...workspace,
+    tasks: [
+      ...workspace.tasks,
+      decode(taskSchema, {
+        id: 'second',
+        title: 'Second task',
+        repositoryId: '',
+        agentId: '',
+        execution: 'main',
+        status: 'running',
+        createdAt: '',
+        messages: [],
+        files: [],
+        draft: '',
+        example: false,
+      }),
+    ],
+  }))
+  f.service.start()
+  await vi.waitFor(() => expect(f.indexInputs).toHaveBeenCalledTimes(1))
+
+  // Noisy workspace updates must not trigger an immediate capture.
+  f.store.updateTask('task', (task) => ({ ...task, activity: 'Editing files', draft: 'typing...' }))
+  f.store.updateTask('task', (task) => ({
+    ...task,
+    pullStatus: {
+      number: 7,
+      url: 'https://github.com/example/repo/pull/7',
+      state: 'open',
+      checks: 'passed',
+      checkedAt: '',
+    },
+  }))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  expect(f.indexInputs).toHaveBeenCalledTimes(1)
+  expect(f.send).not.toHaveBeenCalled()
+
+  // A burst of relevant workspace + input changes coalesces into one immediate capture pass.
+  f.store.updateTask('task', (task) => ({ ...task, status: 'review' }))
+  f.store.updateTask('second', (task) => ({ ...task, status: 'failed' }))
+  f.service.notifyInputChange()
+  f.service.notifyInputChange()
+
+  await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(2))
+  // Baseline capture + one single coalesced capture pass for all four triggers.
+  expect(f.indexInputs).toHaveBeenCalledTimes(2)
+  expect(f.send.mock.calls.map(([m]) => `${m.data.taskId}:${m.data.kind}`)).toEqual([
+    'task:done',
+    'second:failed',
+  ])
+})
+
+it('captures remote delegated human inputs immediately while ignoring revision-only watch updates', () => {
+  const f = setup()
+  const base = f.store.get()
+  f.store.updateTask('task', (task) => ({
+    ...task,
+    threadWatches: [
+      {
+        runtimeId: 'remote-rt',
+        threadId: 'child-1',
+        computerName: 'Remote Mac',
+        relation: 'spawned',
+        delegated: true,
+        status: 'watching',
+        offline: false,
+        snapshot: {
+          runtimeId: 'remote-rt',
+          title: 'Remote worker',
+          phase: 'running',
+          revision: 'rev-1',
+          attention: [],
+          watches: { pipelines: 0, pullRequests: 0, failures: 0 },
+          humanInputs: [],
+        },
+      },
+    ],
+  }))
+  const revisionOnly = f.store.get()
+  expect(hasRelevantPushWorkspaceChange(base, revisionOnly)).toBe(false)
+
+  f.store.updateTask('task', (task) => ({
+    ...task,
+    threadWatches: [
+      {
+        ...task.threadWatches![0]!,
+        snapshot: {
+          ...task.threadWatches![0]!.snapshot!,
+          revision: 'rev-2',
+          humanInputs: [
+            {
+              id: 'remote-q1',
+              kind: 'question',
+              title: 'Pick target',
+              runtimeId: 'remote-rt',
+              taskId: 'child-1',
+              threadTitle: 'Remote worker',
+            },
+          ],
+        },
+      },
+    ],
+  }))
+  const withInput = f.store.get()
+  expect(hasRelevantPushWorkspaceChange(revisionOnly, withInput)).toBe(true)
+})
+
+it('coalesces relevant changes arriving during an in-flight delivery into one follow-up pass', async () => {
+  const f = setup(false, { pollIntervalMs: 60_000, coalesceMs: 15 })
+  f.service.start()
+  await vi.waitFor(() => expect(f.indexInputs).toHaveBeenCalledTimes(1))
+
+  const firstStarted = deferred<void>()
+  const releaseFirst = deferred<void>()
+  let call = 0
+  f.send.mockImplementation(async () => {
+    call++
+    if (call === 1) {
+      firstStarted.resolve()
+      await releaseFirst.promise
+    }
+    return { delivered: true, invalidToken: false }
+  })
+
+  f.input({ id: 'first', preview: 'First', type: 'question' })
+  f.service.notifyInputChange()
+  await firstStarted.promise
+
+  // Trigger multiple changes while the first delivery is blocked.
+  f.input([
+    { id: 'first', preview: 'First', type: 'question' },
+    { id: 'second', preview: 'Second', type: 'question' },
+    { id: 'third', preview: 'Third', type: 'question' },
+  ])
+  f.service.notifyInputChange()
+  f.service.notifyInputChange()
+  await new Promise((resolve) => setTimeout(resolve, 35))
+
+  releaseFirst.resolve()
+  await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(3))
+  expect(f.send.mock.calls.map(([m]) => m.data.inputId)).toEqual(['first', 'second', 'third'])
+})
+
+it('keeps periodic reconciliation fallback for unnotified state changes', async () => {
+  const f = setup(false, { pollIntervalMs: 80, coalesceMs: 20 })
+  f.service.start()
+  await vi.waitFor(() => expect(f.indexInputs).toHaveBeenCalledTimes(1))
+
+  // Change input without calling notifyInputChange(); periodic reconciliation must catch it.
+  f.input({ id: 'polled', preview: 'Caught by periodic fallback', type: 'question' })
+  await vi.waitFor(() => expect(f.send).toHaveBeenCalledOnce(), { timeout: 1500 })
+  expect(f.send.mock.calls[0]?.[0].data.inputId).toBe('polled')
+})
+
+it('processes a batch from 2,000 stale entries with a median below 50 ms without sending them', async () => {
+  const f = setup()
+  const insert = f.db.prepare('INSERT INTO push_outbox VALUES (?,?,?,?,0,0)')
+  const expires = Date.now() + 300000
+  f.db.transaction(() => {
+    for (let i = 0; i < 2000; i++) {
+      const id = String(i).padStart(64, '0')
+      const message = {
+        ...f.registration,
+        id,
+        title: 'Example',
+        body: 'Fixture',
+        data: { runtimeId: f.registration.runtimeId, taskId: 'removed-' + i, kind: 'input' },
+      }
+      insert.run(id, f.device, JSON.stringify(message), expires)
+    }
+  })()
+  const samples = []
+  for (let pass = 1; pass <= 7; pass++) {
+    const start = performance.now()
+    await f.service.flush()
+    samples.push(performance.now() - start)
+    expect(f.db.prepare('SELECT count(*) FROM push_outbox').pluck().get()).toBe(2000 - 20 * pass)
+  }
+  expect(f.send).not.toHaveBeenCalled()
+  expect(samples.sort((a, b) => a - b)[3]).toBeLessThan(50)
+})
+
+it('preserves a burst of 80 pending notifications across bounded delivery batches until delivered or expired', async () => {
+  const f = setup()
+  await f.service.flush()
+
+  // 80 concurrent inputs exceed the default 20-item delivery batch; none are pruned or dropped.
+  f.input(
+    Array.from({ length: 80 }, (_, i) => ({
+      id: `burst-${i}`,
+      preview: `Question ${i}`,
+      type: 'question' as const,
+    })),
+  )
+
+  for (let pass = 1; pass <= 4; pass++) {
+    await f.service.flush()
+    expect(f.send).toHaveBeenCalledTimes(pass * 20)
+    expect(f.db.prepare('SELECT id FROM push_outbox').all()).toHaveLength(80 - pass * 20)
+  }
+
+  expect(new Set(f.send.mock.calls.map(([m]) => m.data.inputId)).size).toBe(80)
+  expect(f.db.prepare('SELECT id FROM push_outbox').all()).toEqual([])
+
+  // During a relay outage, all 80 pending items stay in push_outbox until normal expiration.
+  const outage = setup()
+  await outage.service.flush()
+  outage.send.mockRejectedValue(new Error('Relay offline'))
+  outage.input(
+    Array.from({ length: 80 }, (_, i) => ({
+      id: `outage-${i}`,
+      preview: `Outage ${i}`,
+      type: 'question' as const,
+    })),
+  )
+  await outage.service.flush()
+  expect(outage.send).toHaveBeenCalledTimes(1)
+  expect(outage.db.prepare('SELECT id FROM push_outbox').all()).toHaveLength(80)
+
+  // Normal expiration still removes expired outbox rows.
+  outage.db.prepare('UPDATE push_outbox SET expires=1').run()
+  await outage.service.flush()
+  expect(outage.db.prepare('SELECT id FROM push_outbox').all()).toEqual([])
+})
+
+it('suppresses pushes for an actively focused desktop viewer reversibly, including queued retries, without muting mobile or other threads', async () => {
+  const f = setup()
+  f.store.update((workspace) => ({
+    ...workspace,
+    tasks: [
+      ...workspace.tasks,
+      decode(taskSchema, {
+        id: 'other',
+        title: 'Other task',
+        repositoryId: '',
+        agentId: '',
+        execution: 'main',
+        status: 'running',
+        createdAt: '',
+        messages: [],
+        files: [],
+        draft: '',
+        example: false,
+      }),
+    ],
+  }))
+  await f.service.flush()
+
+  let mute = true
+  f.service.setMuteWhenDesktopFocused(() => mute)
+  f.service.setViewerPresence({
+    clientId: 'desktop-1',
+    taskId: 'task',
+    focused: true,
+    surface: 'desktop',
+    ttlMs: 30_000,
+  })
+
+  // Completion on focused 'task' is suppressed; completion on unfocused 'other' still delivers.
+  f.store.updateTask('task', (task) => ({ ...task, status: 'review' }))
+  f.store.updateTask('other', (task) => ({ ...task, status: 'review' }))
+  await f.service.flush()
+  expect(f.send.mock.calls.map(([m]) => `${m.data.taskId}:${m.data.kind}`)).toEqual(['other:done'])
+
+  // Releasing focus does not retroactively replay the already-seen completion.
+  f.service.setViewerPresence({ clientId: 'desktop-1', taskId: null, focused: false })
+  await f.service.flush()
+  expect(f.send).toHaveBeenCalledTimes(1)
+
+  // Queued retry is dropped if desktop focuses the thread before retry delivers.
+  f.send.mockRejectedValueOnce(new Error('Relay offline'))
+  f.input({ id: 'retry-q', preview: 'Retry question', type: 'question' })
+  await f.service.flush()
+  // Only 'task' and 'other' had queued pushes; focus 'task' before retry.
+  f.service.setViewerPresence({
+    clientId: 'desktop-1',
+    taskId: 'task',
+    focused: true,
+    surface: 'desktop',
+  })
+  f.db.prepare('UPDATE push_outbox SET next=0').run()
+  await f.service.flush()
+  expect(f.db.prepare('SELECT id FROM push_outbox').all()).toEqual([])
+  expect(
+    f.send.mock.calls.filter(([m]) => m.data.taskId === 'task' && m.data.inputId === 'retry-q'),
+  ).toHaveLength(1)
+
+  // Reversible preference: disabling mute allows delivery while desktop remains focused.
+  mute = false
+  f.input({ id: 'unmuted-q', preview: 'Unmuted', type: 'question' })
+  await f.service.flush()
+  expect(
+    f.send.mock.calls.some(([m]) => m.data.taskId === 'task' && m.data.inputId === 'unmuted-q'),
+  ).toBe(true)
+
+  // Mobile viewer presence never suppresses pushes even when mute is enabled.
+  mute = true
+  f.service.setViewerPresence({ clientId: 'desktop-1', taskId: null, focused: false })
+  f.service.setViewerPresence({
+    clientId: 'phone-1',
+    taskId: 'task',
+    focused: true,
+    surface: 'mobile',
+  })
+  expect(f.service.isSuppressedByActiveViewer('task')).toBe(false)
+
+  // Expired lease does not suppress.
+  f.service.setViewerPresence({
+    clientId: 'desktop-old',
+    taskId: 'task',
+    focused: true,
+    surface: 'desktop',
+    ttlMs: 5_000,
+    nowMs: 1_000,
+  })
+  expect(f.service.isSuppressedByActiveViewer('task', 10_000)).toBe(false)
+})
+
+it('suppresses routine done pushes during quiet hours at capture and retry while still delivering failures', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-13T21:00:00Z'))
+  try {
+    const f = setup()
+    f.store.update((workspace) => ({
+      ...workspace,
+      automations: [
+        {
+          id: 'flow-1',
+          name: 'Nightly',
+          enabled: true,
+          createdAt: '2026-11-13T00:00:00Z',
+          updatedAt: '2026-11-13T00:00:00Z',
+          nodes: [],
+          edges: [],
+          policy: { quietHours: { start: '22:00', end: '07:00', timezone: 'UTC' } },
+        },
+      ],
+    }))
+    f.store.updateTask('task', (task) => ({ ...task, origin: 'flow-1', status: 'running' }))
+    await f.service.flush()
+
+    // Queued outside quiet hours, fails once, then quiet hours begin before retry -> dropped.
+    f.send.mockRejectedValueOnce(new Error('Relay offline'))
+    f.store.updateTask('task', (task) => ({ ...task, status: 'review' }))
+    await f.service.flush()
+    expect(f.send).toHaveBeenCalledTimes(1)
+    expect(f.db.prepare('SELECT id FROM push_outbox').all()).toHaveLength(1)
+
+    clock.mockReturnValue(Date.parse('2026-11-13T22:30:00Z'))
+    f.db.prepare('UPDATE push_outbox SET next=0').run()
+    await f.service.flush()
+    expect(f.send).toHaveBeenCalledTimes(1)
+    expect(f.db.prepare('SELECT id FROM push_outbox').all()).toEqual([])
+
+    // During quiet hours, done is suppressed at capture, while failure still delivers.
+    f.store.updateTask('task', (task) => ({ ...task, status: 'running' }))
+    await f.service.flush()
+    f.store.updateTask('task', (task) => ({ ...task, status: 'done' }))
+    await f.service.flush()
+    expect(f.send).toHaveBeenCalledTimes(1)
+
+    f.store.updateTask('task', (task) => ({ ...task, status: 'running' }))
+    await f.service.flush()
+    f.store.updateTask('task', (task) => ({ ...task, status: 'failed' }))
+    await f.service.flush()
+    expect(f.send).toHaveBeenCalledTimes(2)
+    expect(f.send.mock.calls[1]?.[0].data.kind).toBe('failed')
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('cleans up coalesced timers and listeners on dispose without post-dispose deliveries or errors', async () => {
+  const f = setup(false, { pollIntervalMs: 60_000, coalesceMs: 30 })
+  f.service.start()
+  await vi.waitFor(() => expect(f.indexInputs).toHaveBeenCalledTimes(1))
+
+  const externalCleanup = vi.fn<() => void>()
+  f.service.onDispose(externalCleanup)
+
+  f.input({ id: 'after-dispose', preview: 'Should not send', type: 'question' })
+  f.service.notifyInputChange()
+  f.store.updateTask('task', (task) => ({ ...task, status: 'review' }))
+  await f.service.dispose()
+  await f.service.dispose()
+  expect(externalCleanup).toHaveBeenCalledTimes(1)
+
+  // Post-dispose mutations and timer window elapsing must not fire captures or throws.
+  f.service.notifyInputChange()
+  f.store.updateTask('task', (task) => ({ ...task, status: 'failed' }))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  expect(f.send).not.toHaveBeenCalled()
+})
+
+it('wires approval, question, and secure input events in createServices for immediate delivery and clean teardown', async () => {
+  vi.stubEnv('DOVO_NOTIFICATION_RELAY_URL', 'http://relay.local:8080')
+  vi.stubEnv('DOVO_NOTIFICATION_RELAY_TOKEN', 'r'.repeat(32))
+  const delivered: RelayNotification[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (_url, init) => {
+      if (typeof init?.body === 'string') {
+        delivered.push(JSON.parse(init.body) as RelayNotification)
+      }
+      return Response.json({ delivered: true, invalidToken: false })
+    }),
+  )
+  const db = openDatabase(':memory:')
+  const s = createServices(db, 'owner-token-with-at-least-thirty-two-chars')
+  const controller = new AbortController()
+  try {
+    const phone = s.devices.add('Phone', 'phone-token-32-chars-minimum-0000')
+    s.store.update((workspace) => ({
+      ...workspace,
+      tasks: [
+        decode(taskSchema, {
+          id: 'task',
+          title: 'Wired task',
+          repositoryId: '',
+          agentId: '',
+          execution: 'main',
+          status: 'running',
+          createdAt: '',
+          messages: [],
+          files: [],
+          draft: '',
+          example: false,
+        }),
+      ],
+    }))
+    s.pushNotifications.register(phone, {
+      runtimeId: 'phone-rt',
+      platform: 'ios',
+      token: 'a'.repeat(64),
+      environment: 'sandbox',
+    })
+    s.pushNotifications.start()
+    await s.pushNotifications.flush()
+
+    // Auto-allowed web approval must not emit a push notification.
+    s.preferences.save({ ...s.preferences.get(), allowWebRequests: true })
+    await expect(
+      s.approvals.request('task', 'Web fetch', '{}', controller.signal, 'web'),
+    ).resolves.toBe('approve')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(delivered).toHaveLength(0)
+
+    // Real approval immediately triggers push delivery well under the 3s poll interval.
+    const approval = s.approvals.request('task', 'Run deploy', '{}', controller.signal)
+    await vi.waitFor(
+      () => expect(delivered.some((m) => m.data.inputType === 'approval')).toBe(true),
+      { timeout: 1000 },
+    )
+
+    // Question immediately triggers push delivery.
+    const question = s.questions.request(
+      'task',
+      decode(questionPromptSchema, {
+        title: 'Choose region',
+        questions: [
+          {
+            id: 'region',
+            header: 'Region',
+            question: 'Which region?',
+            options: [{ label: 'EU', value: 'eu' }],
+          },
+        ],
+      }),
+      controller.signal,
+    )
+    await vi.waitFor(
+      () => expect(delivered.some((m) => m.data.inputType === 'question')).toBe(true),
+      { timeout: 1000 },
+    )
+
+    // Secure input immediately triggers push delivery.
+    s.secureInputs.request(
+      'task',
+      'run-1',
+      {
+        key: 'api-key',
+        title: 'API key',
+        prompt: 'Enter key',
+        destination: {
+          kind: 'command',
+          command: '/fixture/consumer',
+          args: [],
+          appendNewline: false,
+        },
+      },
+      '/tmp',
+      controller.signal,
+      async () => {},
+    )
+    await vi.waitFor(
+      () => expect(delivered.some((m) => m.data.inputId?.startsWith('secure-input:'))).toBe(true),
+      { timeout: 1000 },
+    )
+
+    controller.abort()
+    await Promise.all([approval, question])
+  } finally {
+    await s.pushNotifications.dispose()
+    await s.liveActivities.dispose()
+    await s.tasks.dispose()
+    s.acpController.abort()
+    db.close()
+    vi.unstubAllEnvs()
+  }
 })

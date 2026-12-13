@@ -5,6 +5,12 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./local-connectors": "./src/use-local-connectors.ts",
+    "./task-evidence": "./src/use-task-evidence.ts",
+    "./race-comparison": "./src/use-race-comparison.ts",
+    "./checkpoint-review": "./src/use-checkpoint-review.ts",
+    "./model-scorecard-view": "./src/model-scorecard-view.ts",
+    "./storage-issues": "./src/storage-issues.ts",
     "./accessibility": "./src/accessibility.ts",
     "./fonts": "./src/fonts.ts",
     "./themes": "./src/themes.ts",

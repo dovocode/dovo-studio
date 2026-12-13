@@ -214,3 +214,46 @@ it.each([false, true])(
     expect(services.activity.list('', 'message', 0).events).toEqual([])
   },
 )
+
+it('samples pending inputs once per notification capture across delegated threads', async () => {
+  const db = openDatabase(':memory:')
+  const s = createServices(db, 'notification-fixture-owner-token-with-32-characters')
+  try {
+    s.store.update((w) => ({
+      ...w,
+      tasks: Array.from({ length: 100 }, (_, i) => ({
+        id: String(i),
+        title: 'Thread ' + i,
+        status: 'running' as const,
+        repositoryId: '',
+        agentId: '',
+        execution: 'main' as const,
+        createdAt: '',
+        messages: [],
+        files: [],
+        draft: '',
+        example: false,
+        ...(i
+          ? { delegation: { parentTaskId: String(i - 1), parentRunId: 'run', key: 'child' } }
+          : {}),
+      })),
+    }))
+    const controller = new AbortController()
+    const pending = s.approvals.request('99', 'Review', 'Fixture', controller.signal)
+    const lists = [
+      vi.spyOn(s.approvals, 'list'),
+      vi.spyOn(s.secureInputs, 'list'),
+      vi.spyOn(s.questions, 'list'),
+    ]
+    await s.pushNotifications.flush()
+    const row = db.prepare('SELECT value FROM push_states WHERE task_id=?').pluck().get('0')
+    expect(JSON.parse(JSON.parse(String(row)).input)).toHaveLength(1)
+    for (const list of lists) expect(list).toHaveBeenCalledTimes(1)
+    controller.abort()
+    await pending
+  } finally {
+    await s.pushNotifications.dispose()
+    await s.tasks.dispose()
+    db.close()
+  }
+})

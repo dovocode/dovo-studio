@@ -11,6 +11,7 @@ import { blockAccessibleNotificationInputs } from '../../notifications/visibilit
 import { randomUUID } from 'expo-crypto'
 import { useForkDraft } from './use-fork-draft'
 import { ThreadContextPicker } from './thread-context-picker'
+import { DraftSyncNotice, draftSyncMenuActions } from './draft-sync-notice'
 import { DraftStash } from './draft-stash'
 import { draftStashScope } from '@dovo/protocol'
 import { contentColumn } from '../../ui/layout/content-column'
@@ -761,6 +762,7 @@ export function Composer({
         !!task.archivedAt,
       onPress: attachmentPicker.pasteImage,
     },
+    ...draftSyncMenuActions(actions.draftSync, uiText),
     {
       title: uiText('Stashed drafts'),
       label: uiText('Stashed drafts'),
@@ -2168,6 +2170,7 @@ export function Composer({
           </View>
         </View>
       ))}
+      {actions.draftSync?.enabled && <DraftSyncNotice sync={actions.draftSync} />}
       {!!(error || fork.error || checkoutAction.error || draft.error || attachmentPicker.error) && (
         <Text accessibilityRole="alert" style={styles.error}>
           {error || fork.error || checkoutAction.error || draft.error || attachmentPicker.error}

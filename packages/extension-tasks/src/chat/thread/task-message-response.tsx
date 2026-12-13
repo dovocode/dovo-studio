@@ -17,6 +17,7 @@ import {
   cachedMarkdownParts,
   localMarkdownPath,
   markdownFileName,
+  markdownMediaKind,
   artifactTemplatePrompt,
   randomUUID,
   parsePdfViewerMessage,
@@ -28,8 +29,10 @@ import {
   type PdfViewState,
 } from '@dovo/protocol'
 import { TaskVisualization } from './task-visualization'
+import { ConversationVisibilityContext } from '../conversation-visibility'
 import { ChatImageFrame, EditChatImage } from '../composer/chat-image-edit-context'
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -445,12 +448,13 @@ function TaskVideo({
     selectConversationConnection,
     sameWorkspaceFields,
   )
+  const visible = useContext(ConversationVisibilityContext)
   const [revision, setRevision] = useState(0)
   const [source, setSource] = useState<{ key: string; url?: string; error?: string }>()
   const key = JSON.stringify([taskId, path, connection?.address, connection?.token])
   const local = localMarkdownPath(path) !== undefined
   useEffect(() => {
-    if (!local || !connected || !connection) return
+    if (!visible || !local || !connected || !connection) return
     let active = true
     void request('/api/tasks/files/share', { taskId, path }, taskFileShareSchema)
       .then((result) => {
@@ -463,7 +467,8 @@ function TaskVideo({
     return () => {
       active = false
     }
-  }, [local, connected, connection, request, taskId, path, key, revision])
+  }, [visible, local, connected, connection, request, taskId, path, key, revision])
+  if (!visible) return null
   const current = source?.key === key ? source : undefined
   const url = local ? current?.url : path
   return (
@@ -544,6 +549,10 @@ function TaskFileDialog({
     selectConversationConnection,
     sameWorkspaceFields,
   )
+  const visible = useContext(ConversationVisibilityContext)
+  useLayoutEffect(() => {
+    if (!visible && markdownMediaKind(path) === 'video') onClose()
+  }, [visible, path, onClose])
   const line = localMarkdownLine(path)
   const localPath = localMarkdownPath(path)
   const isMarkdown = /\.(?:md|markdown)(?:$|[?#])/i.test(path)

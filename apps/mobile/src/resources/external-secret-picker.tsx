@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Schema } from 'effect'
+import { externalSecretTestResultSchema } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Pressable, TextInput, View } from 'react-native'
 import type {
@@ -18,16 +18,14 @@ export function MobileExternalSecretPicker({
   onSelect: (ref: ExternalSecretReference) => void
 }) {
   const uiText = useInterfaceText()
-  const { connected, call } = useRuntime()
-  const { colors, styles } = useTheme()
+  const { activeId } = useRuntime()
+  const { colors } = useTheme()
   const [provider, setProvider] = useState<ExternalSecretProviderKind>('keychain')
   const [service, setService] = useState('')
   const [account, setAccount] = useState('')
   const [opRef, setOpRef] = useState('')
   const [region, setRegion] = useState('us-east-1')
   const [secretId, setSecretId] = useState('')
-  const [result, setResult] = useState<ExternalSecretTestResult>()
-  const [busy, setBusy] = useState(false)
 
   const currentRef = (): ExternalSecretReference =>
     provider === 'keychain'
@@ -118,28 +116,51 @@ export function MobileExternalSecretPicker({
       )}
 
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Action
-          secondary
-          label={uiText(busy ? 'Testing…' : 'Test resolution')}
-          disabled={!connected || busy}
-          onPress={async () => {
-            setBusy(true)
-            try {
-              const res = (await call(
-                '/api/secrets/test-reference',
-                { reference: currentRef() },
-                Schema.Unknown,
-              )) as ExternalSecretTestResult
-              setResult(res)
-            } finally {
-              setBusy(false)
-            }
-          }}
-        />
+        <ReferenceTest key={JSON.stringify([activeId, currentRef()])} reference={currentRef()} />
         <Action label={uiText('Save')} onPress={() => onSelect(currentRef())} />
       </View>
+    </View>
+  )
+}
 
-      {!!result && (
+function ReferenceTest({ reference }: { reference: ExternalSecretReference }) {
+  const { connected, call } = useRuntime()
+  const uiText = useInterfaceText()
+  const { styles } = useTheme()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [result, setResult] = useState<ExternalSecretTestResult>()
+  return (
+    <View style={{ flex: 1 }}>
+      <Action
+        secondary
+        label={busy ? uiText('Testing…') : uiText('Test resolution')}
+        disabled={!connected || busy}
+        onPress={async () => {
+          setResult(undefined)
+          setBusy(true)
+          setFailed(false)
+          try {
+            setResult(
+              await call(
+                '/api/secrets/test-reference',
+                { reference },
+                externalSecretTestResultSchema,
+              ),
+            )
+          } catch {
+            setFailed(true)
+          } finally {
+            setBusy(false)
+          }
+        }}
+      />
+      {failed && (
+        <Text style={styles.error}>
+          {uiText('Could not test this reference. Check the connection and fields.')}
+        </Text>
+      )}
+      {result && (
         <Text style={result.ok ? styles.muted : styles.error}>
           {result.ok ? `${result.hint} (${result.length})` : result.error}
         </Text>

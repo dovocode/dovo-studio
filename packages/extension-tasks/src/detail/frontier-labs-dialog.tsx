@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Schema } from 'effect'
 import {
   BarChart3,
@@ -9,7 +9,6 @@ import {
   XCircle,
 } from 'lucide-react'
 import {
-  mutableArray,
   mutableStruct,
   type HostUserProfile,
   type LocalNeuralTtsConfig,
@@ -25,6 +24,15 @@ import {
   OrchestratorDualModelPanel,
   SupervisedSidecarsPanel,
 } from '../dialogs/competitive-settings-panels'
+import {
+  formatScorecardCost,
+  formatScorecardTokens,
+  formatScorecardVerification,
+  modelScorecardResponseSchema,
+  summarizeScorecardRecommendation,
+  supportsModelScorecardEvidence,
+  type ScorecardViewRow,
+} from '@dovo/studio-core/model-scorecard-view'
 import {
   sameWorkspaceFields,
   useWorkspaceSelector,
@@ -64,18 +72,6 @@ const bisectResultSchema = mutableStruct({
   ),
 })
 
-const scorecardResponseSchema = mutableStruct({
-  scorecard: mutableArray(
-    mutableStruct({
-      provider: Schema.String,
-      model: Schema.String,
-      runs: Schema.Number,
-      totalCostUsd: Schema.Number,
-      avgTokens: Schema.optional(Schema.Number),
-    }),
-  ),
-})
-
 type ToolOutcome =
   | {
       kind: 'experiment'
@@ -88,13 +84,9 @@ type ToolOutcome =
   | { kind: 'bisect'; culpritCommit: string; subject: string; summary: string }
   | {
       kind: 'scorecard'
-      rows: Array<{
-        provider: string
-        model: string
-        runs: number
-        totalCostUsd: number
-        avgTokens: number
-      }>
+      scopeLabel: string
+      evidenceSupported: boolean
+      rows: ScorecardViewRow[]
     }
 
 export function FrontierLabsDialog({
@@ -120,13 +112,17 @@ export function FrontierLabsDialog({
       return {
         request: value.request,
         connected: value.connected,
+        scorecardEvidenceSupported: supportsModelScorecardEvidence(value.snapshot),
         task,
         repository,
       }
     },
     [activeTaskId],
   )
-  const { request, connected, task, repository } = useWorkspaceSelector(select, sameWorkspaceFields)
+  const { request, connected, scorecardEvidenceSupported, task, repository } = useWorkspaceSelector(
+    select,
+    sameWorkspaceFields,
+  )
 
   const [tab, setTab] = useState<ToolTab>(initialTab ?? 'experiment')
   useEffect(() => {
@@ -227,11 +223,53 @@ export function FrontierLabsDialog({
   const [badRef, setBadRef] = useState('HEAD')
   const [bisectCommand, setBisectCommand] = useState('')
   const [projectOnly, setProjectOnly] = useState(false)
+  const scorecardRequestId = useRef(0)
 
   const repoPath = useMemo(
     () => (repository && !repository.kind ? repository.path : undefined),
     [repository],
   )
+
+  const loadScorecard = useCallback(async () => {
+    if (!connected) return
+    const reqId = ++scorecardRequestId.current
+    setOutcome(null)
+    const scopedRepo = projectOnly && repository && !repository.kind ? repository : undefined
+    const query = scopedRepo?.id ? `?repositoryId=${encodeURIComponent(scopedRepo.id)}` : ''
+    const scopeLabel = scopedRepo
+      ? uiText('Project · {value0}', { value0: scopedRepo.name })
+      : uiText('Computer-wide scope')
+    setBusy(true)
+    setError('')
+    try {
+      const res = await request(
+        `/api/analytics/model-scorecard${query}`,
+        undefined,
+        modelScorecardResponseSchema,
+        'GET',
+      )
+      if (scorecardRequestId.current !== reqId) return
+      setOutcome({
+        kind: 'scorecard',
+        scopeLabel,
+        evidenceSupported: scorecardEvidenceSupported,
+        rows: res.scorecard.map((row) => ({
+          ...row,
+          avgTokens: Math.round(row.avgTokens ?? 0),
+        })),
+      })
+    } catch (cause: unknown) {
+      if (scorecardRequestId.current !== reqId) return
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      if (scorecardRequestId.current === reqId) setBusy(false)
+    }
+  }, [connected, projectOnly, repository, request, scorecardEvidenceSupported, uiText])
+
+  useEffect(() => {
+    if (!open || tab !== 'scorecard' || !connected) return
+    void loadScorecard()
+  }, [open, tab, connected, loadScorecard])
 
   const runAction = async (fn: () => Promise<ToolOutcome>) => {
     if (busy || !connected) return
@@ -248,7 +286,7 @@ export function FrontierLabsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-surface="solid" className="max-w-xl">
+      <DialogContent data-surface="solid" className="max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-sm">
             <FlaskConical className="size-4 text-primary" aria-hidden />
@@ -447,27 +485,7 @@ export function FrontierLabsDialog({
                   type="button"
                   size="sm"
                   disabled={!connected || busy}
-                  onClick={() =>
-                    void runAction(async () => {
-                      const query =
-                        projectOnly && repository?.id
-                          ? `?repositoryId=${encodeURIComponent(repository.id)}`
-                          : ''
-                      const res = await request(
-                        `/api/analytics/model-scorecard${query}`,
-                        undefined,
-                        scorecardResponseSchema,
-                        'GET',
-                      )
-                      return {
-                        kind: 'scorecard',
-                        rows: res.scorecard.map((row) => ({
-                          ...row,
-                          avgTokens: Math.round(row.avgTokens ?? 0),
-                        })),
-                      }
-                    })
-                  }
+                  onClick={() => void loadScorecard()}
                 >
                   <BarChart3 className="size-3.5" aria-hidden />
                   {busy ? uiText('Loading…') : uiText('Load scorecard')}
@@ -517,46 +535,136 @@ export function FrontierLabsDialog({
                 </div>
               )}
 
-              {outcome.kind === 'scorecard' && (
-                <div className="space-y-1.5">
-                  <p className="font-medium text-foreground">Local Model Scorecard</p>
-                  {!outcome.rows.length ? (
-                    <p className="text-muted-foreground">No recorded runs yet.</p>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-[11px]">
-                        <thead className="text-muted-foreground">
-                          <tr>
-                            <th className="py-1 pr-2 font-normal">Model</th>
-                            <th className="py-1 px-2 text-right font-normal">Runs</th>
-                            <th className="py-1 px-2 text-right font-normal">Avg tokens</th>
-                            <th className="py-1 pl-2 text-right font-normal">Cost</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {outcome.rows.map((row) => (
-                            <tr
-                              key={`${row.provider}:${row.model}`}
-                              className="border-t border-border/60"
-                            >
-                              <td className="py-1 pr-2 font-mono">
-                                {row.provider} / {row.model}
-                              </td>
-                              <td className="py-1 px-2 text-right tabular-nums">{row.runs}</td>
-                              <td className="py-1 px-2 text-right tabular-nums">
-                                {row.avgTokens.toLocaleString()}
-                              </td>
-                              <td className="py-1 pl-2 text-right tabular-nums">
-                                ${row.totalCostUsd.toFixed(2)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+              {outcome.kind === 'scorecard' &&
+                (() => {
+                  const evidenceSupported = outcome.evidenceSupported && scorecardEvidenceSupported
+                  const recommendation = summarizeScorecardRecommendation(
+                    outcome.rows,
+                    evidenceSupported,
+                    uiText,
+                  )
+                  return (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-medium text-foreground">Local Model Scorecard</p>
+                        <span className="text-[11px] text-muted-foreground">
+                          {outcome.scopeLabel}
+                        </span>
+                      </div>
+
+                      {recommendation && (
+                        <div className="space-y-1 rounded-md border border-border/70 bg-background/70 px-2.5 py-2 text-[11px]">
+                          {recommendation.kind === 'recommended' ? (
+                            <>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-foreground">
+                                  {uiText('Advisory routing recommendation')}
+                                </span>
+                                <code className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-primary">
+                                  {recommendation.modelLabel}
+                                </code>
+                              </div>
+                              <p className="text-foreground">{recommendation.detail}</p>
+                              <p className="text-muted-foreground">{recommendation.advisoryNote}</p>
+                            </>
+                          ) : recommendation.kind === 'none' ? (
+                            <>
+                              <p className="text-foreground">{recommendation.detail}</p>
+                              <p className="text-muted-foreground">{recommendation.advisoryNote}</p>
+                            </>
+                          ) : (
+                            <p className="text-muted-foreground">{recommendation.detail}</p>
+                          )}
+                        </div>
+                      )}
+
+                      {!outcome.rows.length ? (
+                        <p className="text-muted-foreground">No recorded runs yet.</p>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-[11px]">
+                            <thead className="text-muted-foreground">
+                              <tr>
+                                <th className="py-1 pr-2 font-normal">{uiText('Model')}</th>
+                                <th className="py-1 px-2 text-right font-normal">
+                                  {uiText('Runs')}
+                                </th>
+                                {evidenceSupported && (
+                                  <th className="py-1 px-2 text-right font-normal">
+                                    {uiText('Verified')}
+                                  </th>
+                                )}
+                                <th className="py-1 px-2 text-right font-normal">
+                                  {uiText('Avg tokens')}
+                                </th>
+                                <th className="py-1 pl-2 text-right font-normal">
+                                  {uiText('Cost')}
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {outcome.rows.map((row) => {
+                                const verification = evidenceSupported
+                                  ? formatScorecardVerification(row, uiText)
+                                  : null
+                                const cost = formatScorecardCost(row, evidenceSupported, uiText)
+                                return (
+                                  <tr
+                                    key={`${row.provider}:${row.model}:${row.mixedModels ? 'mixed' : 'single'}`}
+                                    className="border-t border-border/60 align-top"
+                                  >
+                                    <td className="py-1 pr-2 font-mono">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span>
+                                          {row.provider} / {row.model}
+                                        </span>
+                                        {evidenceSupported &&
+                                          row.routing?.status === 'recommended' && (
+                                            <span className="rounded bg-primary/10 px-1 py-0.5 font-sans text-[10px] font-medium text-primary">
+                                              {uiText('Recommended')}
+                                            </span>
+                                          )}
+                                        {evidenceSupported && row.mixedModels && (
+                                          <span className="rounded bg-muted px-1 py-0.5 font-sans text-[10px] text-muted-foreground">
+                                            {uiText('Mixed')}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="py-1 px-2 text-right tabular-nums">
+                                      {row.runs}
+                                    </td>
+                                    {verification && (
+                                      <td className="py-1 px-2 text-right tabular-nums">
+                                        <div>{verification.primary}</div>
+                                        {verification.secondary && (
+                                          <div className="text-[10px] text-muted-foreground">
+                                            {verification.secondary}
+                                          </div>
+                                        )}
+                                      </td>
+                                    )}
+                                    <td className="py-1 px-2 text-right tabular-nums">
+                                      {formatScorecardTokens(row, evidenceSupported)}
+                                    </td>
+                                    <td className="py-1 pl-2 text-right tabular-nums">
+                                      <div>{cost.primary}</div>
+                                      {cost.secondary && (
+                                        <div className="text-[10px] text-muted-foreground">
+                                          {cost.secondary}
+                                        </div>
+                                      )}
+                                    </td>
+                                  </tr>
+                                )
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              )}
+                  )
+                })()}
             </div>
           )}
           {tab === 'platform' && (

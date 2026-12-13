@@ -22,7 +22,7 @@ import { taskHref, type OpenThreadInInspector } from '../../shell/task-route'
 import { Action } from '../../ui/controls/action'
 import { useForegroundInterval } from '../../runtime/state/app-active'
 import { useApplicationState } from '../../runtime/state/application-state'
-import { ScrollView, View, Pressable } from 'react-native'
+import { Alert, ScrollView, View, Pressable } from 'react-native'
 import {
   subagentElapsed,
   subagentMetadata,
@@ -437,18 +437,32 @@ export function TaskAgents({
         {(activeAgents.size > 0 || canStopRemote) && (
           <Action
             secondary
-            label={cancellation.busy ? uiText('Stopping…') : uiText('Stop agents')}
+            label={cancellation.busy ? uiText('Stopping…') : uiText('Stop all subagents')}
             disabled={cancellation.busy}
             onPress={() =>
-              cancellation.act(() =>
-                callEffect(
-                  '/api/tasks/stop-agents',
-                  {
-                    id: task.id,
-                    runToken: taskFamilyRunToken(snapshot?.workspace.tasks ?? [], task.id),
-                  },
-                  responses.ok,
+              Alert.alert(
+                uiText('Stop all subagents in {thread}?', { thread: task.title }),
+                uiText(
+                  'This stops child agents and their descendants and clears pending subagent messages.',
                 ),
+                [
+                  { text: uiText('Cancel'), style: 'cancel' },
+                  {
+                    text: uiText('Stop all subagents'),
+                    style: 'destructive',
+                    onPress: () =>
+                      cancellation.act(() =>
+                        callEffect(
+                          '/api/tasks/stop-agents',
+                          {
+                            id: task.id,
+                            runToken: taskFamilyRunToken(snapshot?.workspace.tasks ?? [], task.id),
+                          },
+                          responses.ok,
+                        ),
+                      ),
+                  },
+                ],
               )
             }
           />

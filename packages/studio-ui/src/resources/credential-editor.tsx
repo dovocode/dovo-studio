@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Schema } from 'effect'
+
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   formatExternalSecretUri,
   type CredentialField,
   type ExternalSecretReference,
-  type ExternalSecretTestResult,
+  externalSecretTestResultSchema,
 } from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
 import { Button, Input } from '@dovo/studio-ui'
@@ -104,17 +104,18 @@ export function CredentialEditor({
       {externalSecretsSupported && showExternalPicker && (
         <div className="space-y-2">
           <ExternalSecretReferenceEditor
+            key={workspace?.activeRuntimeId}
             value={draftRef}
             onChange={setDraftRef}
             disabled={disabled}
             onTest={
-              workspace?.request
-                ? async (reference) =>
-                    (await workspace.request(
-                      '/api/secrets/external/test',
+              workspace?.connected
+                ? (reference) =>
+                    workspace.request(
+                      '/api/secrets/test-reference',
                       { reference },
-                      Schema.Unknown,
-                    )) as ExternalSecretTestResult
+                      externalSecretTestResultSchema,
+                    )
                 : undefined
             }
           />

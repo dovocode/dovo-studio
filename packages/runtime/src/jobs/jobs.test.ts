@@ -2342,3 +2342,100 @@ it.each([true, false])(
     expect(run).toHaveBeenCalledOnce()
   },
 )
+
+it('prepares one worktree draft for an opted-in failed worker and keeps the failed files', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const ownerToken = 'test-owner-token-with-at-least-32-characters'
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken, port: 0 })
+  cleanups.push(runtime.close)
+  const s = runtime.services
+  const triage = process.env.DOVO_OFFLINE_NODE_TRIAGE === '1' && process.platform === 'linux'
+  if (triage) {
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(join(f.directory, 'sum.js'), 'module.exports=2')
+    await writeFile(
+      join(f.directory, 'sum.test.js'),
+      "require('node:test')('sum',()=>require('node:assert').equal(require('./sum'),2))",
+    )
+    await s.git.command(f.directory, ['add', 'sum.js', 'sum.test.js'])
+    await s.git.command(f.directory, ['commit', '-m', 'Initial sum'])
+  }
+  const flow = {
+    ...createFlow(),
+    policy: { prepareFailureDraft: true, isolateNodeRegression: triage },
+  }
+  s.store.update(() => ({ ...f.workspace, automations: [flow] }))
+  const execute = vi.fn<AgentAdapter['run']>(async (run) => {
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(join(run.cwd, 'experiment.txt'), 'saved failure')
+    if (triage) await writeFile(join(run.cwd, 'sum.js'), 'module.exports=3')
+    const worker = s.store.get().tasks[0]
+    s.mcpActionReceipts.recordPending({
+      actionId: 'fixture-action',
+      taskId: worker.id,
+      server: 'tracker',
+      tool: 'create',
+    })
+    s.mcpActionReceipts.markUnknown('fixture-action')
+    run.onText('Partial result')
+    throw new Error('Failure fixture')
+  })
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: execute,
+  })
+  const id = s.jobs.startManual(flow.id, 'first')
+  await waitForJob(() => expect(s.jobs.detail(id).status).toBe('failed'))
+  const run = s.jobs.detail(id)
+  expect(run.failures?.[0]?.turnId).toBeTruthy()
+  const replay = s.jobs.replay(id)
+  expect(replay.evidence).toMatchObject([
+    {
+      turnId: run.failures?.[0]?.turnId,
+      revision: expect.any(String),
+      actions: [{ tool: 'create', status: 'outcome_unknown' }],
+    },
+  ])
+  expect(s.mcpActionReceipts.listForTask(run.taskIds[0])).toHaveLength(1)
+  const base = 'http://127.0.0.1:' + runtime.port
+  const headers = { authorization: 'Bearer ' + ownerToken, 'content-type': 'application/json' }
+  const cases = () => s.jobs.scenarios({ action: 'list', automationId: flow.id })
+  expect(cases()).toHaveLength(0)
+  for (let i = 0; i < 2; i++) {
+    const saved = await fetch(base + '/api/jobs/replay', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id, saveScenario: true }),
+    })
+    expect(await saved.json()).toMatchObject({ scenarioSaved: true })
+  }
+  expect(cases()).toHaveLength(1)
+  s.jobs.scenarios({ action: 'delete', automationId: flow.id, expected: cases()[0] })
+  expect(cases()).toHaveLength(0)
+  const fork = s.store.get().tasks.find((t) => t.forkedFrom?.taskId === run.taskIds[0])
+  expect(fork).toMatchObject({
+    status: 'draft',
+    execution: 'worktree',
+    forkedFrom: { turnId: run.failures?.[0].turnId, snapshot: expect.any(String) },
+  })
+  const response = await fetch('http://127.0.0.1:' + runtime.port + '/api/jobs/failure-draft', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + ownerToken, 'content-type': 'application/json' },
+    body: JSON.stringify({ id, attempt: 1 }),
+  })
+  expect(await response.json()).toEqual({ taskId: fork!.id })
+  expect(s.store.get().tasks).toHaveLength(2)
+  expect(execute).toHaveBeenCalledOnce()
+  const cwd = await s.checkouts.directory(fork!.id)
+  expect(cwd).not.toEqual(execute.mock.calls[0][0].cwd)
+  const { readFile } = await import('node:fs/promises')
+  expect(await readFile(join(cwd, 'experiment.txt'), 'utf8')).toBe('saved failure')
+  const checkOfflineResult = async () => {
+    await waitForJob(() =>
+      expect(s.store.taskSummary(fork!.id).draft).toContain('Restoring "sum.js"'),
+    )
+    expect(await readFile(join(cwd, 'sum.js'), 'utf8')).toBe('module.exports=3')
+  }
+  if (triage) await checkOfflineResult()
+})

@@ -1,4 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises'
+import { RecentTimings } from './timings.js'
 import { FreezeProfiles } from './freeze-profiles.js'
 import { getHeapStatistics } from 'node:v8'
 import { performance, PerformanceObserver } from 'node:perf_hooks'
@@ -57,6 +58,7 @@ export class MemoryAttribution {
   private gc = { collections: 0, durationMs: 0 }
   private loopStart = performance.eventLoopUtilization()
   private loopSample = performance.eventLoopUtilization()
+  private timerDelay = new RecentTimings()
   private freezes: FreezeProfiles
   constructor(
     private readings: MemoryReadings = processReadings,
@@ -93,7 +95,9 @@ export class MemoryAttribution {
     this.timer = setTimeout(() => {
       const elapsed = performance.eventLoopUtilization(this.loopSample)
       this.loopSample = performance.eventLoopUtilization()
-      this.freezes.sample(this.readings.now() - due, elapsed.utilization)
+      const delayMs = this.readings.now() - due
+      this.timerDelay.record(delayMs)
+      this.freezes.sample(delayMs, elapsed.utilization)
       this.timer = undefined
       this.timerAt = undefined
       this.sample()
@@ -215,6 +219,7 @@ export class MemoryAttribution {
       arrayBufferBytes: this.readings.arrayBuffers(),
       gc: { ...this.gc },
       eventLoopUtilization: performance.eventLoopUtilization(this.loopStart).utilization,
+      timerDelay: this.timerDelay.report(),
       freezes: this.freezes.snapshot(),
       children: await children().catch(() => null),
       recent: this.recent

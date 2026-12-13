@@ -138,61 +138,23 @@ export async function runEmpiricalExperimentEndpoint(s: Services, raw: unknown) 
   })
 }
 
-export type ModelScorecardRow = {
-  provider: string
-  model: string
-  runs: number
-  totalCostUsd: number
-  avgTokens: number
-}
-
-/**
- * Personal Model Routing Scorecard (#18): compute local per-(provider, model) run counts,
- * spend, and average token usage from SQLite `usage_records` to guide routing.
- */
-export function buildModelScorecard(s: Services, repositoryId?: string): ModelScorecardRow[] {
-  const sql = repositoryId
-    ? `SELECT
-         COALESCE(json_extract(value, '$.provider'), 'unknown') AS provider,
-         COALESCE(json_extract(value, '$.model'), 'default') AS model,
-         COUNT(*) AS runs,
-         COALESCE(SUM(CAST(json_extract(value, '$.costUsd') AS REAL)), 0) AS total_cost,
-         COALESCE(AVG(CAST(json_extract(value, '$.totalTokens') AS REAL)), 0) AS avg_tokens
-       FROM usage_records
-       WHERE json_extract(value, '$.repositoryId') = ?
-       GROUP BY provider, model
-       ORDER BY runs DESC
-       LIMIT 25`
-    : `SELECT
-         COALESCE(json_extract(value, '$.provider'), 'unknown') AS provider,
-         COALESCE(json_extract(value, '$.model'), 'default') AS model,
-         COUNT(*) AS runs,
-         COALESCE(SUM(CAST(json_extract(value, '$.costUsd') AS REAL)), 0) AS total_cost,
-         COALESCE(AVG(CAST(json_extract(value, '$.totalTokens') AS REAL)), 0) AS avg_tokens
-       FROM usage_records
-       GROUP BY provider, model
-       ORDER BY runs DESC
-       LIMIT 25`
-  try {
-    const stmt = s.db.prepare(sql)
-    const rows = (repositoryId ? stmt.all(repositoryId) : stmt.all()) as Array<{
-      provider: string
-      model: string
-      runs: number
-      total_cost: number
-      avg_tokens: number
-    }>
-    return rows.map((row) => ({
-      provider: row.provider,
-      model: row.model,
-      runs: row.runs,
-      totalCostUsd: Number(row.total_cost.toFixed(4)),
-      avgTokens: Math.round(row.avg_tokens),
-    }))
-  } catch {
-    return []
-  }
-}
+export {
+  buildModelScorecard,
+  evaluateModelRoutingRecommendations,
+  MODEL_SCORECARD_COST_ADVANTAGE_RATIO,
+  MODEL_SCORECARD_MIN_MODELS,
+  MODEL_SCORECARD_MIN_RELIABILITY_FLOOR,
+  MODEL_SCORECARD_MIN_VERIFIED_RUNS,
+  MODEL_SCORECARD_PASS_RATE_MARGIN,
+  type EvaluateModelRoutingOptions,
+  type ModelScorecardComparisonPeer,
+  type ModelScorecardCostCoverage,
+  type ModelScorecardRouting,
+  type ModelScorecardRoutingReason,
+  type ModelScorecardRoutingStatus,
+  type ModelScorecardRow,
+  type ModelScorecardScope,
+} from './model-scorecard.js'
 
 /**
  * Speculative Shadow Reality (#12): evaluate whether a thread with failing CI is eligible

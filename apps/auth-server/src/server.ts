@@ -6,18 +6,53 @@ import type { createAuth } from './auth.js'
 
 import { accountPage, page, signInPage, styles, sessionLabel, authStatusViews } from './pages.js'
 
+export const DEFAULT_READINESS_TIMEOUT_MS = 2_000
+
+async function runWithTimeout<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+): Promise<T> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const pending = Promise.resolve().then(() => work(controller.signal))
+  // Prevent an unhandled rejection if the underlying probe rejects after timeout.
+  pending.catch(() => {})
+  try {
+    return await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort()
+          reject(new Error('Readiness check timed out'))
+        }, timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 export function createAuthServer(
   identity: Awaited<ReturnType<typeof createAuth>>,
   options: {
     origin: string
     serviceKey: string
+    checkDependencies?: (
+      signal: AbortSignal,
+    ) => Promise<Readonly<Record<string, boolean>>> | Readonly<Record<string, boolean>>
+    readinessTimeoutMs?: number
   },
 ) {
   if (options.serviceKey.length < 32)
     throw new Error('Configure a private 32+ character auth service key')
   const origin = new URL(options.origin).origin
+  const readinessTimeoutMs =
+    typeof options.readinessTimeoutMs === 'number' && options.readinessTimeoutMs > 0
+      ? options.readinessTimeoutMs
+      : DEFAULT_READINESS_TIMEOUT_MS
   const handler = toNodeHandler(identity.auth)
-  return createServer(async (req, res) => {
+  let closing = false
+  const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Referrer-Policy', 'same-origin')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -43,6 +78,35 @@ export function createAuthServer(
       if (req.method === 'GET' && url.pathname === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end('{"ok":true}')
+        return
+      }
+      if (req.method === 'GET' && url.pathname === '/ready') {
+        let checks: Record<string, boolean> = {
+          database: false,
+          oauthClient: false,
+          auth: false,
+        }
+        let ready = false
+        if (!closing) {
+          try {
+            const base = await runWithTimeout(() => identity.checkReadiness(), readinessTimeoutMs)
+            checks = { ...base.checks }
+            if (options.checkDependencies) {
+              const extra = await runWithTimeout(
+                (signal) => Promise.resolve(options.checkDependencies!(signal)),
+                readinessTimeoutMs,
+              )
+              checks = { ...checks, ...extra }
+              ready = base.ready && Object.values(extra).every((value) => value === true)
+            } else {
+              ready = base.ready
+            }
+          } catch {
+            ready = false
+          }
+        }
+        res.writeHead(ready ? 200 : 503, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: ready, ready, checks }))
         return
       }
       if (req.method === 'GET' && url.pathname === '/error') {
@@ -241,4 +305,10 @@ export function createAuthServer(
       } else res.end()
     }
   })
+  const closeServer = server.close.bind(server)
+  server.close = (callback) => {
+    closing = true
+    return closeServer(callback)
+  }
+  return server
 }

@@ -20,6 +20,7 @@ import { waitForOpenCodeIdle } from '../providers/opencode/opencode-activity.js'
 import { realpath } from 'node:fs/promises'
 import {
   type TurnSettings,
+  type MessageDraft,
   noStudioTools,
   type StudioTools,
   type MessageSource,
@@ -1878,7 +1879,7 @@ export class Tasks {
     initialTitle?: { before: string; after: string },
     preparation: 'ready' | 'accepted' = 'ready',
     mentionRuntimeId?: string,
-    draftIdentity?: string,
+    draft?: MessageDraft,
     resumeStoppedChild?: string | null,
   ) {
     const direct = sendNow || resumeStoppedChild !== undefined
@@ -1965,7 +1966,7 @@ export class Tasks {
                 initialTitle,
                 queueOnly,
                 source,
-                draftIdentity,
+                ...draft,
                 reopenSettled: resumePaused,
                 unsnooze: source?.kind !== 'automation',
                 clearCompletedTodos: resumePaused && !review,
@@ -2117,7 +2118,7 @@ export class Tasks {
     attachmentIds: string[] = [],
     expectedRunId?: string,
     mentionRuntimeId?: string,
-    draftIdentity?: string,
+    draft?: MessageDraft,
   ) {
     if (!mentionRuntimeId || !botMentionTargets(text).length)
       return this.applySteeringEffect(
@@ -2128,7 +2129,7 @@ export class Tasks {
         expectedRunId,
         false,
         undefined,
-        draftIdentity,
+        draft,
       )
     return Effect.tryPromise({
       try: () =>
@@ -2152,7 +2153,7 @@ export class Tasks {
           expectedRunId,
           false,
           copies,
-          draftIdentity,
+          draft,
         ),
       ),
     )
@@ -2198,7 +2199,7 @@ export class Tasks {
       head?: string
       repositoryId?: string
     },
-    draftIdentity?: string,
+    draft?: MessageDraft,
     automatic?: { source: MessageSource },
   ) {
     const prepare = () => {
@@ -2287,7 +2288,7 @@ export class Tasks {
             steering: true,
             unsnooze: true,
             clearCompletedTodos: true,
-            draftIdentity,
+            ...draft,
             source: automatic?.source,
           },
         )

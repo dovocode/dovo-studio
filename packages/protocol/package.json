@@ -90,6 +90,7 @@
     "@noble/hashes": "2.5.0",
     "acorn": "8.19.0",
     "cron-parser": "^5.10.7",
+    "diff": "^9.0.0",
     "effect": "4.2.1",
     "mdast-util-directive": "^3.2.1",
     "mdast-util-from-markdown": "^2.1.0",

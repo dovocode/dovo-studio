@@ -1,9 +1,56 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import { formatProofSummary, type RevisionCheckRecord, type Task } from '@dovo/protocol'
+import {
+  formatProofSummary,
+  resolveRevisionChecks,
+  type RevisionCheckRecord,
+  type RevisionCheckRerunPolicy,
+  type Task,
+} from '@dovo/protocol'
+
+type RevisionCheckRow = {
+  id: string
+  revision: string
+  command: string
+  status: 'passed' | 'failed'
+  exit_code: number | null
+  log_ref: string | null
+  verified_at: string
+}
+
+function mapRevisionCheckRow(row: RevisionCheckRow): RevisionCheckRecord {
+  return {
+    id: row.id,
+    revision: row.revision,
+    command: row.command,
+    status: row.status,
+    ...(row.exit_code !== null ? { exitCode: row.exit_code } : {}),
+    ...(row.log_ref ? { logRef: row.log_ref } : {}),
+    verifiedAt: row.verified_at,
+  }
+}
+
+export type ProofSummaryOptions = {
+  /**
+   * Policy for multiple runs of the same command on the same revision:
+   * - `'latest'` (default): the latest run supersedes earlier runs of that command on that revision.
+   * - `'strict'`: any failure on that revision remains failed even if a later rerun passes.
+   */
+  rerunPolicy?: RevisionCheckRerunPolicy
+}
+
+export type ListRevisionChecksOptions = {
+  rerunPolicy?: RevisionCheckRerunPolicy
+  /** Deduplicate reruns per command for this revision (defaults to `true` when `rerunPolicy` is set). */
+  resolveReruns?: boolean
+}
 
 export class RevisionCheckStore {
   constructor(private readonly db: Database.Database) {
+    db.exec(`CREATE TABLE IF NOT EXISTS check_failure_paths (
+      project TEXT NOT NULL, path TEXT NOT NULL, check_id TEXT NOT NULL,
+      PRIMARY KEY(project,path,check_id)
+    )`)
     db.exec(`CREATE TABLE IF NOT EXISTS revision_checks (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL,
@@ -17,12 +64,28 @@ export class RevisionCheckStore {
     db.exec(
       'CREATE INDEX IF NOT EXISTS idx_revision_checks_task ON revision_checks (task_id, verified_at DESC)',
     )
+    db.exec(
+      'CREATE INDEX IF NOT EXISTS idx_revision_checks_task_revision ON revision_checks (task_id, revision, verified_at DESC)',
+    )
+  }
+
+  deleteByTask(taskId: string) {
+    this.db
+      .prepare(
+        'DELETE FROM check_failure_paths WHERE check_id IN (SELECT id FROM revision_checks WHERE task_id=?)',
+      )
+      .run(taskId)
+    this.db.prepare('DELETE FROM revision_checks WHERE task_id=?').run(taskId)
   }
 
   record(
     taskId: string,
     record: Omit<RevisionCheckRecord, 'id'> & { id?: string },
-  ): RevisionCheckRecord {
+  ): RevisionCheckRecord & { id: string } {
+    const revision = record.revision.trim()
+    const command = record.command.trim()
+    if (!revision) throw new Error('Revision check requires a non-empty revision')
+    if (!command) throw new Error('Revision check requires a non-empty command')
     const id = record.id ?? randomUUID()
     this.db
       .prepare(
@@ -33,60 +96,130 @@ export class RevisionCheckStore {
       .run(
         id,
         taskId,
-        record.revision,
-        record.command,
+        revision,
+        command,
         record.status,
         record.exitCode ?? null,
         record.logRef ?? null,
         record.verifiedAt,
       )
-    return { ...record, id }
+    return { ...record, id, revision, command }
   }
 
-  listForTask(taskId: string, limit = 20): RevisionCheckRecord[] {
-    const rows = this.db
+  rememberFailures(project: string, checkId: string, paths: readonly string[]) {
+    if (!project || !paths.length) return
+    const insert = this.db.prepare(
+      'INSERT OR IGNORE INTO check_failure_paths(project,path,check_id) VALUES(?,?,?)',
+    )
+    for (const path of new Set(paths)) insert.run(project, path, checkId)
+  }
+
+  priorFailures(project: string, paths: readonly string[]) {
+    if (!project || !paths.length) return []
+    return this.db
       .prepare<
-        [string, number],
-        {
-          id: string
-          revision: string
-          command: string
-          status: 'passed' | 'failed'
-          exit_code: number | null
-          log_ref: string | null
-          verified_at: string
-        }
+        [string, string],
+        { path: string; command: string; count: number; lastFailure: string }
       >(
+        `SELECT p.path,c.command,count(*) AS count,max(c.verified_at) AS lastFailure
+       FROM check_failure_paths p JOIN revision_checks c ON c.id=p.check_id
+       WHERE p.project=? AND p.path IN (SELECT value FROM json_each(?)) AND c.status='failed'
+       GROUP BY p.path,c.command ORDER BY count DESC,lastFailure DESC,p.path,c.command LIMIT 20`,
+      )
+      .all(project, JSON.stringify(paths))
+  }
+
+  listForTask(taskId: string, limit: number | null = 20): RevisionCheckRecord[] {
+    const rows =
+      limit === null
+        ? this.db
+            .prepare<[string], RevisionCheckRow>(
+              `SELECT id, revision, command, status, exit_code, log_ref, verified_at
+               FROM revision_checks
+               WHERE task_id = ?
+               ORDER BY verified_at DESC, rowid DESC`,
+            )
+            .all(taskId)
+        : this.db
+            .prepare<[string, number], RevisionCheckRow>(
+              `SELECT id, revision, command, status, exit_code, log_ref, verified_at
+               FROM revision_checks
+               WHERE task_id = ?
+               ORDER BY verified_at DESC, rowid DESC
+               LIMIT ?`,
+            )
+            .all(taskId, limit)
+    return rows.map(mapRevisionCheckRow)
+  }
+
+  listForRevision(
+    taskId: string,
+    revision: string,
+    options: ListRevisionChecksOptions = {},
+  ): RevisionCheckRecord[] {
+    const normalizedRevision = revision.trim()
+    if (!normalizedRevision) return []
+    const rows = this.db
+      .prepare<[string, string], RevisionCheckRow>(
         `SELECT id, revision, command, status, exit_code, log_ref, verified_at
          FROM revision_checks
-         WHERE task_id = ?
-         ORDER BY verified_at DESC
-         LIMIT ?`,
+         WHERE task_id = ? AND revision = ?
+         ORDER BY verified_at DESC, rowid DESC`,
       )
-      .all(taskId, limit)
-    return rows.map((row) => ({
-      id: row.id,
-      revision: row.revision,
-      command: row.command,
-      status: row.status,
-      ...(row.exit_code !== null ? { exitCode: row.exit_code } : {}),
-      ...(row.log_ref ? { logRef: row.log_ref } : {}),
-      verifiedAt: row.verified_at,
-    }))
+      .all(taskId, normalizedRevision)
+      .map(mapRevisionCheckRow)
+    const shouldResolve = options.resolveReruns ?? options.rerunPolicy !== undefined
+    return shouldResolve
+      ? resolveRevisionChecks(rows, {
+          rerunPolicy: options.rerunPolicy,
+          tieBreaker: 'first',
+        })
+      : rows
   }
 
-  /** Build a compact revision-bound proof summary for a task's current checkpoint revision. */
+  /**
+   * Build a compact revision-bound proof summary for a task's current checkpoint revision.
+   * Queries all checks for the revision (not capped at 20) and resolves reruns according to
+   * `options.rerunPolicy` (default `'latest'`).
+   */
   proofSummaryFor(
     taskId: string,
     revision: string | undefined,
     visualCaptures = 0,
+    options: ProofSummaryOptions = {},
   ): Task['proofSummary'] {
-    const records = this.listForTask(taskId)
-    if (!records.length) return undefined
-    const matching = revision ? records.filter((r) => r.revision === revision) : records
-    const stale = Boolean(revision && matching.length === 0)
-    const checksPassed = matching.filter((r) => r.status === 'passed').length
-    const checksFailed = matching.filter((r) => r.status === 'failed').length
+    const normalizedRevision = revision?.trim() || undefined
+    let resolved: RevisionCheckRecord[]
+    let stale = false
+
+    if (normalizedRevision) {
+      const matchingRows = this.listForRevision(taskId, normalizedRevision)
+      if (matchingRows.length === 0) {
+        const hasAnyCheck = this.db
+          .prepare<[string], { found: number }>(
+            'SELECT 1 AS found FROM revision_checks WHERE task_id = ? LIMIT 1',
+          )
+          .get(taskId)
+        if (!hasAnyCheck) return undefined
+        resolved = []
+        stale = true
+      } else {
+        resolved = resolveRevisionChecks(matchingRows, {
+          rerunPolicy: options.rerunPolicy,
+          tieBreaker: 'first',
+        })
+      }
+    } else {
+      const allRows = this.listForTask(taskId, null)
+      if (allRows.length === 0) return undefined
+      resolved = resolveRevisionChecks(allRows, {
+        rerunPolicy: options.rerunPolicy,
+        tieBreaker: 'first',
+      })
+    }
+
+    const checksPassed = resolved.filter((r) => r.status === 'passed').length
+    const checksFailed = resolved.filter((r) => r.status === 'failed').length
     const status = stale
       ? 'stale'
       : checksFailed > 0
@@ -99,14 +232,14 @@ export class RevisionCheckStore {
       checksPassed,
       checksFailed,
       visualCaptures,
-      revision,
+      revision: normalizedRevision,
     })
     return {
       status,
       checksPassed,
       checksFailed,
       visualCaptures,
-      ...(revision ? { revision } : {}),
+      ...(normalizedRevision ? { revision: normalizedRevision } : {}),
       label,
     }
   }

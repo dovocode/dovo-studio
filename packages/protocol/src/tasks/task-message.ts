@@ -44,6 +44,36 @@ export function taskCompactionRequest(
 }
 
 const id = maxValue(minValue(Schema.String, 1), 200)
+const draftVersion = minValue(maxValue(Schema.String, 64), 64)
+export const draftSyncRequestSchema = mutableStruct({
+  id,
+  write: Schema.optional(
+    mutableStruct({
+      version: draftVersion,
+      text: maxValue(Schema.String, 120000),
+    }),
+  ),
+})
+export const draftSyncStateSchema = mutableStruct({
+  text: Schema.String,
+  version: draftVersion,
+  consumed: Schema.Boolean,
+})
+export type DraftSyncState = typeof draftSyncStateSchema.Type
+
+/** Include the send marker so a delayed write cannot refill a composer after Send. */
+export function draftSyncState(
+  task: Pick<Task, 'id' | 'draft' | 'draftConsumption' | 'lastPromptAt'>,
+): DraftSyncState {
+  return {
+    text: task.draft,
+    version: workspaceDraftHash(
+      JSON.stringify([task.id, task.draft, task.draftConsumption?.messageId, task.lastPromptAt]),
+    ),
+    consumed: !!task.draftConsumption,
+  }
+}
+
 const messageIdentity = { taskId: id, messageId: id }
 export const MESSAGE_OBSERVATION_BATCH_SIZE = 100
 export const messageObservationsRequestSchema = mutableStruct({
@@ -128,7 +158,8 @@ export const taskMessageSchema = refine(
       sendNow: Schema.optional(Schema.Boolean),
       resumeStoppedChild: Schema.optional(Schema.NullOr(id)),
       runId: Schema.optional(id),
-      draftIdentity: Schema.optional(minValue(maxValue(Schema.String, 64), 64)),
+      draftIdentity: Schema.optional(draftVersion),
+      draftSyncVersion: Schema.optional(draftVersion),
       selectProject: Schema.optional(Schema.Boolean),
       initialTitle: Schema.optional(
         mutableStruct({
@@ -153,6 +184,8 @@ export const taskMessageSchema = refine(
       input.resumeStoppedChild === undefined),
   'Only a new draft without attachments or runtime state can start with this message',
 )
+
+export type MessageDraft = Pick<typeof taskMessageSchema.Type, 'draftIdentity' | 'draftSyncVersion'>
 
 /** A runtime message acknowledgement carries its snapshot cursor. Durable local admission
  * returns `pending` before that cursor is available. A complete snapshot from this runtime

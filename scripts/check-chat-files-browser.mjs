@@ -48,7 +48,9 @@ const built = await build({
   stdin: {
     resolveDir: root + '/packages/studio-ui',
     loader: 'tsx',
-    contents: `import {TooltipProvider} from '@dovo/studio-ui';import {useState} from 'react';import {createRoot} from 'react-dom/client';import {TaskMessageResponse} from '${root}/packages/extension-tasks/src/chat/thread/task-message-response.tsx';import {Markdown} from '${root}/apps/mobile/src/ui/content/markdown.tsx';window.opened=[];window.alerts=[];window.reads=[];window.clientOpens=[];window.client={list:async()=>({targets:['vscode'],localRuntimeId:'client'}),open:async input=>window.clientOpens.push(input)};window.prompts=[];window.runtime={connected:true,connection:{address:'http://remote-runtime.test:7777',token:'device-secret'},request:async(path,input)=>{window.reads.push({path,input});if(window.fail)throw new Error('File is no longer available');return path.endsWith('/files/location')?{path:input.path,runtimeId:'remote',kind:'file',sshAddress:'ssh://dominic@remote'}:path.endsWith('/visualizations/read')?{path:input.path,contents:'<button id="sample-counter" onclick="this.textContent=Number(this.textContent)+1">0</button>'}:path.endsWith('/open-targets')?{targets:['vscode']}:path.endsWith('/open')?{ok:true,revision:1}:path.endsWith('/share')?{url:'/api/tasks/files/shared/scoped-ticket'}:{uri:window.imageURI??'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6K0sAAAAASUVORK5CYII='}}};window.runtime.read=window.runtime.request;window.runtime.activeRuntimeId='remote';window.runtime.workspace={tasks:[{id:'task',repositoryId:'project'}]};window.runtime.runtimes=[{connected:true,profile:{id:'remote',name:'Remote phone',connection:window.runtime.connection},snapshot:{workspace:{repositories:[{id:'project',name:'Project',gitIdentity:'github.com/team/project'}]}}}];window.runtime.readRuntime=async(profile,path,input)=>{window.reads.push({profile:profile.id,path,input});return {issue:{id:'42',title:'Fix the working timer',state:'open'}}};const richText='## Release preview\\n\\nScreenshot ready:\\n[New interface](/tmp/interface.png)\\n\\n[Demo video](/tmp/demo.mp4)\\n\\n[Design report](/tmp/report.pdf)\\n\\nImplementation: :codex-file-citation{path="/tmp/app.ts" line_range_start="12" line_range_end="18"}.\\n\\n::artifact-template{artifact_kind="site" display_name="Product landing page" skill_name="artifact-template-site" skill_directory="/tmp/skills/site"}';const visualText=String.fromCharCode(0xe200)+'visualize'+String.fromCharCode(0xe202)+JSON.stringify({path:'/tmp/demo.html',title:'Interactive demo',mode:'wide'})+String.fromCharCode(0xe201);function App(){const [visual,setVisual]=useState(false);window.renderVisualization=()=>setVisual(true);const [rich,setRich]=useState(false);window.renderRich=()=>setRich(true);const [revision,setRevision]=useState(0),[suffix,setSuffix]=useState(''),[connectionRevision,setConnectionRevision]=useState(0);window.setConnected=value=>{window.runtime.connected=value;setConnectionRevision(v=>v+1)};window.append=()=>setSuffix(String.fromCharCode(10,10)+'More response text');window.refresh=()=>setRevision(value=>value+1);return <main key={revision} className="studio" style={{padding:24,background:'var(--background)',color:'var(--foreground)',fontFamily:'system-ui'}}>{rich ? <><section data-client="desktop"><TaskMessageResponse taskId="task" onUseTemplate={value=>window.prompts.push(value)}>{visual?visualText:richText}</TaskMessageResponse></section><section data-client="mobile"><Markdown taskId="task" text={visual?visualText:richText} onUseTemplate={value=>window.prompts.push(value)}/></section></> : <><section data-client="desktop"><TaskMessageResponse taskId="task">{'[Source](</Users/dominic/a b.ts:12>) · [File](file:///tmp/report.pdf) · [Sandbox report](sandbox:/tmp/sandbox%20report.txt#L5) · [Website](https://example.com) · [Issue 42](https://github.com/team/project/issues/42)\\n\\n![Screenshot](/tmp/shot.png)'+suffix}</TaskMessageResponse></section><section data-client="mobile"><Markdown taskId="task" text={'[Source](</Users/dominic/a b.ts:12>) · [File](file:///tmp/report.pdf) · [Sandbox report](sandbox:/tmp/sandbox%20report.txt#L5) · [Website](https://example.com)'}/></section></>}</main>}createRoot(document.getElementById('app')).render(<TooltipProvider><App/></TooltipProvider>);`,
+    contents: `import {TooltipProvider} from '@dovo/studio-ui';import {useState} from 'react';import {createRoot} from 'react-dom/client';import {TaskMessageResponse} from '${root}/packages/extension-tasks/src/chat/thread/task-message-response.tsx';import {Markdown} from '${root}/apps/mobile/src/ui/content/markdown.tsx';window.opened=[];window.alerts=[];window.reads=[];window.clientOpens=[];window.client={list:async()=>({targets:['vscode'],localRuntimeId:'client'}),open:async input=>window.clientOpens.push(input)};window.prompts=[];window.runtime={connected:true,connection:{address:'http://remote-runtime.test:7777',token:'device-secret'},request:async(path,input)=>{window.reads.push({path,input});if(window.fail)throw new Error('File is no longer available');return path.endsWith('/files/location')?{path:input.path,runtimeId:'remote',kind:'file',sshAddress:'ssh://dominic@remote'}:path.endsWith('/visualizations/read')?{path:input.path,contents:'<button id="sample-counter" onclick="this.textContent=Number(this.textContent)+1">0</button>'}:path.endsWith('/open-targets')?{targets:['vscode']}:path.endsWith('/open')?{ok:true,revision:1}:path.endsWith('/share')?{url:'/api/tasks/files/shared/scoped-ticket'}:{uri:window.imageURI??'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6K0sAAAAASUVORK5CYII='}}};window.runtime.read=window.runtime.request;window.runtime.activeRuntimeId='remote';window.runtime.workspace={tasks:[{id:'task',repositoryId:'project'}]};window.runtime.runtimes=[{connected:true,profile:{id:'remote',name:'Remote phone',connection:window.runtime.connection},snapshot:{workspace:{repositories:[{id:'project',name:'Project',gitIdentity:'github.com/team/project'}]}}}];window.runtime.readRuntime=async(profile,path,input)=>{window.reads.push({profile:profile.id,path,input});return {issue:{id:'42',title:'Fix the working timer',state:'open'}}};const richText='## Release preview\\n\\nScreenshot ready:\\n[New interface](/tmp/interface.png)\\n\\n[Demo video](/tmp/demo.mp4)\\n\\n[Design report](/tmp/report.pdf)\\n\\nImplementation: :codex-file-citation{path="/tmp/app.ts" line_range_start="12" line_range_end="18"}.\\n\\n::artifact-template{artifact_kind="site" display_name="Product landing page" skill_name="artifact-template-site" skill_directory="/tmp/skills/site"}';const visualText=String.fromCharCode(0xe200)+'visualize'+String.fromCharCode(0xe202)+JSON.stringify({path:'/tmp/demo.html',title:'Interactive demo',mode:'wide'})+String.fromCharCode(0xe201);import {ConversationVisibilityContext} from '${root}/packages/extension-tasks/src/chat/conversation-visibility'
+    import {ConversationVisibilityContext as MobileVisibility} from '${root}/apps/mobile/src/ui/content/conversation-visibility'
+    function App(){const [visible,setVisible]=useState(true);window.setVisible=setVisible;const [visual,setVisual]=useState(false);window.renderVisualization=()=>setVisual(true);const [rich,setRich]=useState(false);window.renderRich=()=>setRich(true);const [revision,setRevision]=useState(0),[suffix,setSuffix]=useState(''),[connectionRevision,setConnectionRevision]=useState(0);window.setConnected=value=>{window.runtime.connected=value;setConnectionRevision(v=>v+1)};window.append=()=>setSuffix(String.fromCharCode(10,10)+'More response text');window.refresh=()=>setRevision(value=>value+1);return <ConversationVisibilityContext.Provider value={visible}><main data-visible={visible} key={revision} className="studio" style={{padding:24,background:'var(--background)',color:'var(--foreground)',fontFamily:'system-ui'}}>{rich ? <><section data-client="desktop"><TaskMessageResponse taskId="task" onUseTemplate={value=>window.prompts.push(value)}>{visual?visualText:richText}</TaskMessageResponse></section><section data-client="mobile"><MobileVisibility.Provider value={visible}><Markdown taskId="task" text={visual?visualText:richText} onUseTemplate={value=>window.prompts.push(value)}/></MobileVisibility.Provider></section></> : <><section data-client="desktop"><TaskMessageResponse taskId="task">{'[Source](</Users/dominic/a b.ts:12>) · [File](file:///tmp/report.pdf) · [Sandbox report](sandbox:/tmp/sandbox%20report.txt#L5) · [Website](https://example.com) · [Issue 42](https://github.com/team/project/issues/42)\\n\\n![Screenshot](/tmp/shot.png)'+suffix}</TaskMessageResponse></section><section data-client="mobile"><Markdown taskId="task" text={'[Source](</Users/dominic/a b.ts:12>) · [File](file:///tmp/report.pdf) · [Sandbox report](sandbox:/tmp/sandbox%20report.txt#L5) · [Website](https://example.com)'}/></section></>}</main></ConversationVisibilityContext.Provider>}createRoot(document.getElementById('app')).render(<TooltipProvider><App/></TooltipProvider>);`,
   },
   nodePaths: [root + '/apps/desktop/node_modules', root + '/packages/runtime/node_modules'],
   bundle: true,
@@ -339,6 +341,53 @@ try {
     ),
   )
   assert.equal(await desktop.locator('video[controls]').count(), 1)
+  const mobileVideo = mobile.getByRole('button', { name: 'Preview Demo video', exact: true })
+  const mobilePlayer = mobile.locator('[data-video-preview]')
+  const switchThread = async (visible) => {
+    await page.evaluate((visible) => window.setVisible(visible), visible)
+    await page.locator('main[data-visible="' + visible + '"]').waitFor()
+  }
+  await mobileVideo.click()
+  await mobile.getByRole('dialog').locator('[data-video-preview]').waitFor()
+  const opensBeforeClose = await mobilePlayer.evaluate((element) => {
+    window.closedVideo = window.fileViews.get(Number(element.dataset.fileWebview))
+    return window.opened.length
+  })
+  await mobile.getByRole('button', { name: 'Close preview', exact: true }).click()
+  assert.equal(
+    await mobilePlayer.count(),
+    0,
+    'Closing a video must not create another player behind the sheet',
+  )
+  await mobileVideo.click()
+  await mobilePlayer.waitFor()
+  await page.evaluate(() => window.closedVideo.onFileDownload?.())
+  assert.equal(
+    await page.evaluate(() => window.opened.length),
+    opensBeforeClose,
+    'A late download event from an old video must not open another app',
+  )
+  await desktop.getByRole('button', { name: 'Preview & download' }).click()
+  await page.getByRole('dialog').locator('iframe').first().waitFor()
+  await switchThread(false)
+  assert.equal(
+    await page.getByRole('dialog').count(),
+    0,
+    'Leaving a retained thread dismisses both players',
+  )
+  assert.equal(await desktop.locator('video').count(), 0)
+  await switchThread(true)
+  await desktop.locator('video[controls]').waitFor()
+  assert.equal(await desktop.locator('video').evaluate((video) => video.paused), true)
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  assert.equal(await mobilePlayer.count(), 0)
+  await mobileVideo.click()
+  await mobilePlayer.waitFor()
+  await mobile.getByRole('button', { name: 'Close preview', exact: true }).click()
+  await page.evaluate(() => window.refresh())
+  await mobileVideo.waitFor()
+  await desktop.locator('video[controls]').waitFor()
+  assert.equal(await mobilePlayer.count(), 0, 'Reopening a thread must not load a closed video')
   assert.equal(await mobile.locator('[data-image-source]').count(), 1)
   await mobile.getByRole('button', { name: 'Use template', exact: true }).click()
   assert.deepEqual(
@@ -408,6 +457,7 @@ try {
     window.fail = true
     window.refresh()
   })
+  await mobileVideo.click()
   await mobile.getByRole('button', { name: 'Retry preview', exact: true }).waitFor()
   await page.evaluate(() => {
     window.fail = false

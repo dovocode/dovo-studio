@@ -47,6 +47,7 @@ import {
   taskSchema,
   taskHarnessSchema,
   latestCompletedTaskTurn,
+  formatProofSummary,
   lockedTaskProvider,
   resolveTaskAgent,
   taskResources,
@@ -968,7 +969,27 @@ export class WorkspaceStore {
       histories.set(task.id, validated)
       const historySummary = summarizeTaskHistory(validated)
       this.planModeCache.set(historySummary, planModeRequested(validated.messages))
-      return { ...withoutHistory(task), history: historySummary }
+      const latest = turns?.at(-1)
+      const proof = task.proofSummary
+      const summary = { ...withoutHistory(task), history: historySummary }
+      if (!proof || !latest || latest.status === 'running' || proof.status === 'stale')
+        return summary
+      const checkpoint = latest.checkpoint
+      if (
+        checkpoint?.after &&
+        !checkpoint.undone &&
+        !checkpoint.restorePending &&
+        checkpoint.after === proof.revision
+      )
+        return summary
+      return {
+        ...summary,
+        proofSummary: {
+          ...proof,
+          status: 'stale',
+          label: formatProofSummary({ ...proof, verificationState: 'stale' }),
+        },
+      }
     })
     // A business rule for edits only: a stored harness that a newer or older build no longer
     // supports must not keep the workspace from loading at startup.

@@ -100,8 +100,19 @@ it('discards corrupt and incompatible cached results', async () => {
 it('bounds PR results and keeps the offline workspace', async () => {
   const { cache } = fixture()
   const client = cache('http://first')
+  const schema = mutableStruct({
+    cacheId: Schema.String,
+    lastSeen: Schema.String,
+    tasks: Schema.Array(Schema.Unknown),
+  })
   await client.write('snapshot', {
+    cacheId: 'pinned-1',
+    lastSeen: '2026-10-25T10:00:00Z',
     tasks: [],
+  })
+  await client.write('snapshot-freshness', {
+    cacheId: 'pinned-1',
+    lastSeen: '2026-10-25T11:30:00Z',
   })
   await Promise.all(
     Array.from(
@@ -125,7 +136,7 @@ it('bounds PR results and keeps the offline workspace', async () => {
       )
     )?.value.index,
   ).toBe(104)
-  expect(await client.read('snapshot', Schema.Unknown)).not.toBeNull()
+  expect((await client.read('snapshot', schema))?.value.lastSeen).toBe('2026-10-25T11:30:00Z')
 })
 it('forgetting removes old credentials too and prevents late writes from restoring data', async () => {
   const { cache } = fixture()
@@ -332,9 +343,11 @@ it('bounds pinned snapshots without deleting pending mutation or recovery data',
   const { cache, values } = fixture()
   const client = cache('http://first')
   values.set('dovo.workspace-outbox.v1.pending', 'user edit')
-  await client.write('snapshot', { text: 'small' })
+  await client.write('snapshot', { cacheId: 'small', text: 'small' })
+  await client.write('snapshot-freshness', { cacheId: 'small', lastSeen: '2026-10-25T11:00:00Z' })
   await client.write('snapshot', { text: 'x'.repeat(READ_CACHE_MAX_BYTES) })
   expect(await client.read('snapshot', Schema.Unknown)).toBeNull()
+  expect([...values.keys()].some((key) => key.endsWith('.snapshot-freshness'))).toBe(false)
   expect(values.get('dovo.workspace-outbox.v1.pending')).toBe('user edit')
 })
 it.each(['', 'ASCII', 'é€😀', 'x'.repeat(4095) + '😀suffix', '\ud800', '\udfff'])(

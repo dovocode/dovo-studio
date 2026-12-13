@@ -446,13 +446,7 @@ export const Markdown = memo(function Markdown({
         ) : part.kind === 'template' ? (
           <TemplateCard key={part.offset} template={part.template} onUse={onUseTemplate} />
         ) : part.kind === 'file' || part.kind === 'video' ? (
-          <RichFile
-            key={part.offset}
-            taskId={taskId}
-            path={part.path}
-            label={part.label}
-            video={part.kind === 'video'}
-          />
+          <RichFile key={part.offset} taskId={taskId} path={part.path} label={part.label} />
         ) : part.kind === 'svg' ? (
           <MobileSvgDiagram key={part.offset} diagram={part.diagram} source={part.text} />
         ) : part.kind === 'cards' ? (

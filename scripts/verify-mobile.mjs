@@ -1,3 +1,4 @@
+import { raceComparisonFixture, scriptedTeam } from './ci/race-comparison-fixture.mjs'
 import { mobileSmokeRuntime } from './ci/mobile-smoke-runtime.mjs'
 import { preparePairingFlow, startPairingControl } from './ci/mobile-pairing.mjs'
 import { startMobileRecoveryNetwork } from './ci/mobile-recovery-network.mjs'
@@ -316,7 +317,7 @@ try {
         join(fixtureFlows, name),
         prepareFlow(await readFile(resolve('apps/mobile/maestro', name), 'utf8')),
       )
-  const runFlow = async (path) => {
+  const runFlow = async (path, threadId = 'mobile-task') => {
     const entrypoint = join(fixtureFlows, path.split('/').at(-1))
     await writeFile(entrypoint, prepareFlow(await readFile(path, 'utf8')))
     // Keep Maestro's failure-time hierarchy and screenshots in the uploaded workspace.
@@ -337,11 +338,15 @@ try {
             `RUNTIME_ADDRESS=${runtimeAddress}`,
             '-e',
             `PAIRING_CONTROL_ADDRESS=${pairingControl.address}`,
-            ...(releaseSmoke
+            ...(androidRecovery
               ? [
                   '-e',
-                  `THREAD_LINK=${threadReferenceLink(runtime.services.runtimeId, 'mobile-task')}`,
+                  'CHECKPOINT_APPS=' +
+                    (process.env.DOVO_CHECKPOINT_APPS === '1' ? 'enabled' : 'disabled'),
                 ]
+              : []),
+            ...(releaseSmoke
+              ? ['-e', `THREAD_LINK=${threadReferenceLink(runtime.services.runtimeId, threadId)}`]
               : []),
             entrypoint,
           ],
@@ -403,6 +408,49 @@ try {
     await verifyComposerBounds(device, 'typed')
   }
   if (!composerLayoutOnly) await runFlow(flowPath)
+  if (androidRecovery && !previousCheckout) {
+    const { store } = runtime.services
+    const unsubscribe = store.onCommitted((_before, after) => {
+      if (after.tasks.find((task) => task.id === 'mobile-task')?.draft !== 'Phone preview') return
+      unsubscribe()
+      setImmediate(() =>
+        store.patch({
+          collection: 'tasks',
+          id: 'mobile-task',
+          changes: { draft: { before: 'Phone preview', after: 'Computer preview' } },
+        }),
+      )
+    })
+    try {
+      await runFlow(resolve('apps/mobile/maestro/android-draft-sync.yaml'))
+      if (store.taskSummary('mobile-task').draft !== 'Computer preview')
+        throw new Error('The local edit after stopping sync changed the shared draft')
+      console.log('Android draft sync passed phone to computer, computer to phone and Stop.')
+    } finally {
+      unsubscribe()
+    }
+    if (process.env.DOVO_OFFLINE_NODE_TRIAGE === '1' && process.platform === 'linux') {
+      runtime.services.preferences.save({ enableArtifacts: true })
+      const { tasks } = await raceComparisonFixture(
+        runtime.services,
+        directory,
+        'mobile-repo',
+        'mobile-agent',
+      )
+      scriptedTeam(runtime.services)
+      store.update((workspace) => ({
+        ...workspace,
+        tasks: [
+          ...workspace.tasks,
+          ...tasks.map((task) => ({ ...task, agentOverrides: { permission: 'workspace-write' } })),
+        ],
+      }))
+      await runFlow(resolve('apps/mobile/maestro/android-race-comparison.yaml'), tasks[0].id)
+      console.log(
+        'Android compared two saved checkpoints in offline Docker and reopened the result.',
+      )
+    }
+  }
   if (
     !releaseSmoke &&
     !composerOnly &&

@@ -1,4 +1,15 @@
-import { hash, secret, type AccountStore, type Login, type RemoteMcpLogin } from './store.js'
+import {
+  DEFAULT_MAINTENANCE_LIMIT,
+  deleteByRowids,
+  hash,
+  HOT_PATH_MAINTENANCE_LIMIT,
+  maintenanceLimit,
+  secret,
+  type AccountStore,
+  type Login,
+  type MaintenanceResult,
+  type RemoteMcpLogin,
+} from './store.js'
 import type { InternetStore } from './internet-store.js'
 import { RequestError } from './http.js'
 import type { RemoteMcpAccess } from '@dovo/protocol'
@@ -34,24 +45,48 @@ export class RemoteMcpStore {
       CREATE TABLE IF NOT EXISTS remote_mcp_clients(id TEXT PRIMARY KEY, runtime TEXT NOT NULL, value TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS remote_mcp_browser(id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS remote_mcp_codes(id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS remote_mcp_grants(id TEXT PRIMARY KEY, user TEXT NOT NULL, value TEXT NOT NULL, access_hash TEXT NOT NULL UNIQUE, refresh_hash TEXT NOT NULL UNIQUE, access_expires INTEGER NOT NULL, expires INTEGER NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS remote_mcp_grants(id TEXT PRIMARY KEY, user TEXT NOT NULL, value TEXT NOT NULL, access_hash TEXT NOT NULL UNIQUE, refresh_hash TEXT NOT NULL UNIQUE, access_expires INTEGER NOT NULL, expires INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS remote_mcp_clients_expires ON remote_mcp_clients(expires);
+      CREATE INDEX IF NOT EXISTS remote_mcp_clients_runtime ON remote_mcp_clients(runtime, expires);
+      CREATE INDEX IF NOT EXISTS remote_mcp_browser_expires ON remote_mcp_browser(expires);
+      CREATE INDEX IF NOT EXISTS remote_mcp_codes_expires ON remote_mcp_codes(expires);
+      CREATE INDEX IF NOT EXISTS remote_mcp_grants_expires ON remote_mcp_grants(expires);
+      CREATE INDEX IF NOT EXISTS remote_mcp_grants_user ON remote_mcp_grants(user);`)
   }
 
-  private cleanup() {
+  cleanup(limit = DEFAULT_MAINTENANCE_LIMIT): MaintenanceResult {
+    const batch = maintenanceLimit(limit)
     const now = this.accounts.now()
     const db = this.accounts.db
-    db.prepare('DELETE FROM remote_mcp_clients WHERE expires<=?').run(now)
-    db.prepare('DELETE FROM remote_mcp_browser WHERE expires<=?').run(now)
-    db.prepare('DELETE FROM remote_mcp_codes WHERE expires<=?').run(now)
-    db.prepare('DELETE FROM remote_mcp_grants WHERE expires<=?').run(now)
+    let deleted = 0
+    let hasMore = false
+    for (const table of [
+      'remote_mcp_clients',
+      'remote_mcp_browser',
+      'remote_mcp_codes',
+      'remote_mcp_grants',
+    ]) {
+      const rows = db
+        .prepare(`SELECT rowid FROM ${table} WHERE expires<=? ORDER BY expires LIMIT ?`)
+        .all(now, batch)
+      const removed = deleteByRowids(db, table, rows)
+      deleted += removed
+      if (
+        removed > 0 &&
+        db.prepare(`SELECT 1 FROM ${table} WHERE expires<=? ORDER BY expires LIMIT 1`).get(now)
+      )
+        hasMore = true
+    }
+    return { deleted, hasMore }
   }
 
   register(runtimeId: string, name: string, redirects: string[]) {
-    this.cleanup()
+    this.cleanup(HOT_PATH_MAINTENANCE_LIMIT)
+    const now = this.accounts.now()
     const db = this.accounts.db
     const count = db
-      .prepare('SELECT count(*) AS count FROM remote_mcp_clients WHERE runtime=?')
-      .get(runtimeId)
+      .prepare('SELECT count(*) AS count FROM remote_mcp_clients WHERE runtime=? AND expires>?')
+      .get(runtimeId, now)
     if (Number(count?.count) >= 250)
       throw new RequestError(429, 'Too many registrations for this computer.')
     const client = { id: secret(), runtimeId, name, redirects }
@@ -59,7 +94,7 @@ export class RemoteMcpStore {
       client.id,
       runtimeId,
       JSON.stringify(client),
-      this.accounts.now() + loginLifetime,
+      now + loginLifetime,
     )
     return client
   }

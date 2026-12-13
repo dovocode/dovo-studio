@@ -56,6 +56,7 @@ export const botAccessRequestSchema = mutableStruct({
   senderName: maxValue(minValue(Schema.String, 1), 160),
   preview: maxValue(Schema.String, 280),
   status: Schema.Literals(['pending', 'allowed', 'denied']),
+  decision: Schema.optional(Schema.Literals(['allow-once', 'allow-sender', 'deny'])),
   revision: uuidSchema,
   createdAt: isoDateTime(Schema.String),
 })
@@ -95,7 +96,14 @@ export function evaluateExternalTriggerTrust(input: {
       reason: 'Sender is not in this Bot’s allowlist.',
     }
   }
-  return { allowed: true, executionMode: match.executionMode, isOwner: false }
+  // A Gmail From header can identify a review queue, but cannot authorize a worker.
+  const mailHeader =
+    input.connector === 'google-direct' && input.externalUserId.startsWith('gmail:')
+  return {
+    allowed: true,
+    executionMode: mailHeader ? 'review-first' : match.executionMode,
+    isOwner: false,
+  }
 }
 
 /** Standardized attribution footer for external drafts/comments triggered by non-owner senders. */

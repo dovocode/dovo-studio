@@ -1,15 +1,18 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { createRelay } from './server'
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup()
 })
-async function setup() {
+async function setup(receiptPath?: string) {
   const token = 'test-relay-secret-at-least-thirty-two-characters'
   const send = vi
     .fn<NonNullable<Parameters<typeof createRelay>[0]['send']>>()
     .mockResolvedValue({ delivered: true, invalidToken: false })
-  const relay = createRelay({ token, platforms: { ios: true, android: true }, send })
+  const relay = createRelay({ receiptPath, token, platforms: { ios: true, android: true }, send })
   await new Promise<void>((resolve) => relay.listen(0, '127.0.0.1', resolve))
   cleanups.push(
     () =>
@@ -97,4 +100,22 @@ it('validates and deduplicates typed activity messages while allowing changed st
   expect(f.send).toHaveBeenCalledOnce()
   expect((await f.post({ ...value, event: 'end' })).status).toBe(200)
   expect(f.send).toHaveBeenCalledTimes(2)
+})
+
+it('remembers confirmed and ambiguous deliveries when a new relay opens the same file', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dovo-relay-'))
+  cleanups.unshift(() => rm(directory, { recursive: true, force: true }))
+  const path = join(directory, 'receipts.sqlite')
+  const first = await setup(path)
+  expect((await first.post(first.value)).status).toBe(200)
+  const other = { ...first.value, body: 'Other' }
+  first.send.mockRejectedValueOnce(new Error('Lost provider reply'))
+  expect((await first.post(other)).status).toBe(502)
+  const second = await setup(path)
+  expect(await (await second.post(first.value)).json()).toEqual({
+    delivered: true,
+    invalidToken: false,
+  })
+  expect((await second.post(other)).status).toBe(409)
+  expect(second.send).not.toHaveBeenCalled()
 })

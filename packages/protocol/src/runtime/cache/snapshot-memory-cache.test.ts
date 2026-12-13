@@ -96,4 +96,39 @@ it('seeds HTTP ETag cache entries from live WebSocket snapshots without regressi
   expect(
     snapshotResponseCache('http://live-seed', 'credential', '/api/snapshot?scope=threads').tag,
   ).toBe('W/"r5"')
+
+  // A restarted runtime resets revisions with a new runtimeInstanceId and must replace the old ETag.
+  const preRestart = { runtimeInstanceId: 'runtime-a', revision: 50 }
+  const postRestart = { runtimeInstanceId: 'runtime-b', revision: 1 }
+  seedRuntimeSnapshotCache(
+    'http://restart-seed',
+    'credential',
+    '/api/snapshot?scope=threads',
+    'W/"a-50"',
+    preRestart,
+  )
+  seedRuntimeSnapshotCache(
+    'http://restart-seed',
+    'credential',
+    '/api/snapshot?scope=threads',
+    'W/"a-49"',
+    { runtimeInstanceId: 'runtime-a', revision: 49 },
+  )
+  expect(
+    snapshotResponseCache('http://restart-seed', 'credential', '/api/snapshot?scope=threads').tag,
+  ).toBe('W/"a-50"')
+  seedRuntimeSnapshotCache(
+    'http://restart-seed',
+    'credential',
+    '/api/snapshot?scope=threads',
+    'W/"b-1"',
+    postRestart,
+  )
+  const restarted = snapshotResponseCache(
+    'http://restart-seed',
+    'credential',
+    '/api/snapshot?scope=threads',
+  )
+  expect(restarted.tag).toBe('W/"b-1"')
+  expect(restarted.value()).toBe(postRestart)
 })

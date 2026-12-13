@@ -12,7 +12,7 @@ import { errorMessage } from './errors.js'
 import { startupProfile } from './diagnostics/startup-profile.js'
 export { startupProfile } from './diagnostics/startup-profile.js'
 export { RuntimeBackups, restoreRuntimeBackup, verifyRuntimeBackup } from './storage/backups.js'
-export { exportRuntimeRecovery } from './storage/recovery.js'
+export { exportRuntimeRecovery, rehearseRuntimeRestore } from './storage/recovery.js'
 export { rotateRuntimeLog } from './storage/log-rotation.js'
 export { recordLastCrash } from './storage/last-crash.js'
 export { backupRuntimeDatabase } from './storage/backup.js'
@@ -225,6 +225,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
                     const workers = yield* Effect.all(
                       [
                         () => services.jobs.shutdown(),
+                        () => services.checkpointApps.close(),
                         () => services.secureInputs.close(),
                         () => services.acpInstallations.dispose(),
                         () => services.pullCodeReviews.dispose(),

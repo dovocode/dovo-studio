@@ -34,6 +34,7 @@ import {
 import { useRuntime } from '../../../runtime/connection/provider'
 import { readMobilePreferences } from '../../../runtime/preferences/app-preferences'
 import { useAction } from '../../../ui/controls/use-action'
+import { useDraftSync } from '../../draft/use-draft-sync'
 import { useDraft } from '../../draft/use-draft'
 import { useQueueEdit } from '../../draft/use-queue-edit'
 import {
@@ -62,8 +63,9 @@ export type BackgroundStart = {
   confirmed: () => void
   settled: (outcome: 'failed' | 'pending' | 'confirmed') => void
 }
-export function useConversationActions(task: Task) {
+export function useConversationActions(task: Task, visible = true) {
   const composerInput = useRef<ComposerInputHandle>(null)
+  const runtime = useRuntime()
   const {
       call,
       connected,
@@ -76,7 +78,7 @@ export function useConversationActions(task: Task) {
       attachmentUploads,
       finishAttachmentEffect,
       reviewAttachments,
-    } = useRuntime(),
+    } = runtime,
     storedDraft = useDraft(
       task.id,
       task.draft,
@@ -505,6 +507,25 @@ export function useConversationActions(task: Task) {
     )
   const patch = (changes: Parameters<typeof patchEffect>[0]) =>
     runClientEffect(patchEffect(changes))
+  const draftSync = useDraftSync({
+    task,
+    runtime,
+    local: storedDraft.text,
+    currentText: () => latestDraftText.current,
+    update: updateDraft,
+    visible,
+    ready: draft.ready && !draft.error,
+    paused:
+      !!editing ||
+      submitting ||
+      busy ||
+      dictation.active ||
+      composerHistory.active ||
+      !!storedDraft.pendingFork ||
+      !!storedDraft.pendingRestore ||
+      !!pendingMessages.length ||
+      !!(storedDraft.submission && !storedDraft.submission.accepted),
+  })
   const stageSupported = snapshot?.promptQueueStagingSupported === true
   const retryAttempt =
     sendAttempts.peek(scope) ??
@@ -685,7 +706,7 @@ export function useConversationActions(task: Task) {
         ))
       if (currentDraftKey.current !== draftKey || queueEdit.current()?.session !== editing?.session)
         return yield* Effect.fail(new Error('The thread changed before sending. Try Send again.'))
-      const deferSend =
+      const canDefer =
         (mode === 'queue' || mode === 'stage') &&
         (snapshot?.messageSetupSupported === true || !connected)
       if (editing) {
@@ -705,6 +726,13 @@ export function useConversationActions(task: Task) {
         updateDraft(input)
         latestDraftText.current = input
       }
+      const synced = draftSync.enabled
+        ? yield* nativeEffect(() => draftSync.beforeSend(input))
+        : undefined
+      const draftSyncVersion = snapshot?.draftSyncSendSupported ? synced : undefined
+      const deferSend = canDefer && !(connected && draftSyncVersion)
+      if (currentDraftKey.current !== draftKey)
+        throw new Error('The thread changed before sending. Try Send again.')
       setSubmitting(true)
       dictation.reset()
       const text = input.trim(),
@@ -713,8 +741,16 @@ export function useConversationActions(task: Task) {
         text,
         attachmentIds,
         mode,
+        draftSyncVersion,
         ...(snapshot?.messageDraftIdentitySupported
-          ? { draftIdentity: taskDraftIdentity(task.draft, attachmentIds, turnSettings, plan) }
+          ? {
+              draftIdentity: taskDraftIdentity(
+                synced && connected ? input : task.draft,
+                attachmentIds,
+                turnSettings,
+                plan,
+              ),
+            }
           : {}),
         runId: mode === 'steer' ? task.activeRunId : undefined,
         resumeStoppedChild,
@@ -795,6 +831,9 @@ export function useConversationActions(task: Task) {
         const basePayload = {
           id: task.id,
           messageId: attempt.id,
+          ...(snapshot?.draftSyncSendSupported && attempt.draftSyncVersion
+            ? { draftSyncVersion: attempt.draftSyncVersion }
+            : {}),
           ...(snapshot?.messageDraftIdentitySupported && attempt.draftIdentity
             ? { draftIdentity: attempt.draftIdentity }
             : {}),
@@ -874,6 +913,7 @@ export function useConversationActions(task: Task) {
           ])
         else if (attempt.mode === 'queue')
           setStageIntents((current) => current.filter((intent) => intent.scope !== pendingScope))
+        if (draftSync.enabled) draftSync.stop()
         yield* storedDraft.confirmEffect(attempt, clearDraft)
         if (firstMessage && !task.bot && messageAcknowledged && !snapshot?.messageSetupSupported)
           void runClientEffect(
@@ -906,11 +946,17 @@ export function useConversationActions(task: Task) {
         Effect.catch((error) =>
           mobileWorkflow(function* () {
             if (
-              attempt.resumeStoppedChild !== undefined &&
+              (attempt.resumeStoppedChild !== undefined || attempt.draftSyncVersion) &&
               error instanceof RuntimeRequestError &&
               error.mutationRejected
             ) {
               sendAttempts.discard(scope, attempt.id)
+              if (attempt.draftSyncVersion) {
+                setPendingMessage((current) =>
+                  current?.message.id === attempt.id ? null : current,
+                )
+                draftSync.rejected(attempt.draftSyncVersion)
+              }
               yield* storedDraft.discardSubmissionEffect(attempt.id)
             }
             failedSend.current = attempt
@@ -1166,6 +1212,7 @@ export function useConversationActions(task: Task) {
     connected,
     snapshot,
     draft,
+    draftSync,
     composerHistory,
     dictation,
     busy,

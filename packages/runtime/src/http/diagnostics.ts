@@ -104,6 +104,7 @@ export async function runtimeDiagnostics(
   // Agent health checks do not export captured profiles. Only the owner diagnostics
   // endpoint includes these local summaries for the existing review/copy controls.
   if (memory.freezes && !includeFreezeProfiles) memory.freezes.profiles = []
+  memory.notificationPreparation = s.pushNotifications.preparationTimings()
   memory.protection = s.tasks.memoryProtection.report()
   const spike = memory.spikes[0]
   if (spike && now - Date.parse(spike.at) < 10 * 60_000)

@@ -3429,3 +3429,36 @@ it('auto-reconciles saved cancel and viewed actions when already settled on reco
   expect((await run(f.queue.recoverEffect(connection)))._tag).toBe('Success')
   expect(f.stored()).toEqual([])
 })
+
+it('retains a rejected synchronized send for review when recovery owns the only local copy', async () => {
+  const f = fixture()
+  const input = {
+    id: 'task',
+    messageId: 'phone',
+    text: 'My offline changes',
+    draftSyncVersion: 'a'.repeat(64),
+  }
+  expect(
+    (await run(f.queue.enqueueEffect(connection, '/api/tasks/message', input, responses.ok)))._tag,
+  ).toBe('Success')
+  let sent = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (url) => {
+      if (urlPath(url).endsWith('/status')) return Response.json({ version: 1 })
+      if (urlPath(url).endsWith('/acknowledge')) return Response.json({ ok: true })
+      sent++
+      return Response.json(
+        { error: 'The shared draft changed', mutationRejected: true },
+        { status: 409 },
+      )
+    }),
+  )
+  for (let i = 0; i < 2; i++) {
+    const client = f.restart()
+    await run(client.restoreEffect(connection))
+    await run(client.recoverEffect(connection))
+    expect(f.stored()).toMatchObject([{ blocked: true, input }])
+    expect(sent).toBe(1)
+  }
+})

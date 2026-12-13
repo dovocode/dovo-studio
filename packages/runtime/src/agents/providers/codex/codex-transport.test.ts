@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test'
+import { once } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { createMessageConnection } from 'vscode-jsonrpc/node'
 import { JsonLineReader, JsonLineWriter } from './codex-transport'
@@ -32,4 +33,31 @@ it('cancels a pending input request when Codex clears it server-side', async () 
     input.destroy()
     output.destroy()
   }
+})
+
+it('preserves Unicode line separators inside large thread replies across UTF-8 chunks', async () => {
+  const input = new PassThrough()
+  const reader = new JsonLineReader(input)
+  const messages: unknown[] = []
+  const errors: Error[] = []
+  reader.onError((error) => errors.push(error))
+  const closed = once(input, 'close')
+  const close = vi.fn<() => void>()
+  reader.onClose(close)
+  const listener = reader.listen((message) => messages.push(message))
+  const output = 'a'.repeat(2_844_680) + '\u2028one\u2029two'
+  const reply = { id: 1, result: { output } }
+  const bytes = Buffer.from(JSON.stringify(reply) + '\r\n')
+  const split = bytes.indexOf('\u2028') + 1
+  input.write(bytes.subarray(0, split))
+  input.write(bytes.subarray(split))
+  input.end('malformed\n{"id":2,"result":"last"}')
+  await closed
+  listener.dispose()
+  expect(errors).toHaveLength(1)
+  expect(messages).toEqual([
+    { jsonrpc: '2.0', ...reply },
+    { jsonrpc: '2.0', id: 2, result: 'last' },
+  ])
+  expect(close).toHaveBeenCalledTimes(1)
 })

@@ -1,0 +1,27 @@
+# Continue in the paired thread from android-recovery.yaml.
+appId: com.dovo.studio
+---
+- tapOn: Add to draft
+- tapOn: Sync draft text
+- tapOn: '(?i)sync draft text'
+- extendedWaitUntil:
+    visible: Draft sync is on
+    timeout: 15000
+- tapOn:
+    id: Message
+- inputText: Phone preview
+- hideKeyboard
+# The fixture changes the computer's draft only after receiving this exact phone edit.
+- extendedWaitUntil:
+    visible: Computer preview
+    timeout: 20000
+- tapOn:
+    id: Stop draft sync
+- assertNotVisible:
+    id: Stop draft sync
+- tapOn:
+    id: Message
+- eraseText
+- inputText: Local only
+- hideKeyboard
+- assertVisible: Local only

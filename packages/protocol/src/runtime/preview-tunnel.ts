@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import { maxValue, minValue, mutableStruct } from '../shared/schema.js'
 
-export const previewTunnelHostSchema = Schema.Literals(['127.0.0.1', '::1'])
+export const previewTunnelHostSchema = Schema.Literals(['127.0.0.1', '::1', 'localhost'])
 export type PreviewTunnelHost = Schema.Schema.Type<typeof previewTunnelHostSchema>
 
 export const previewTunnelPortSchema = Schema.Int.check(
@@ -41,6 +41,18 @@ export const portForwardEntrySchema = mutableStruct({
   label: Schema.optional(maxValue(Schema.String, 160)),
   status: portForwardStatusSchema,
   error: Schema.optional(maxValue(Schema.String, 400)),
+  lastAttempt: Schema.optional(
+    mutableStruct({
+      at: Schema.String,
+      outcome: Schema.Literals([
+        'connecting',
+        'responded',
+        'ticket-failed',
+        'no-response',
+        'interrupted',
+      ]),
+    }),
+  ),
   activeConnections: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })
 export type PortForwardEntry = Schema.Schema.Type<typeof portForwardEntrySchema>

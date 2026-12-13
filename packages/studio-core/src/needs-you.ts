@@ -52,40 +52,26 @@ export function attentionFixChecksPrompt(item: AttentionInboxItem): string {
     : 'Fix the failing CI checks on this pull request and verify they pass.'
 }
 
-/** Expand a grouped approval card into individual runtime `/api/approvals` requests. */
-export function approvalDecisionRequests(
+export function approvalDecisionPayload(
   item: GroupedAttentionInboxItem,
-  decision: 'once' | 'deny',
-): Array<{
-  member: AttentionInboxItem
-  payload: { id: string; allow: boolean; decision: 'once' | 'deny' }
-}> {
-  const targets = item.groupedMembers ?? [item]
-  return targets.flatMap((member) =>
-    member.requestId
-      ? [
-          {
-            member,
-            payload: {
-              id: member.requestId,
-              allow: decision !== 'deny',
-              decision,
-            },
-          },
-        ]
-      : [],
+  decision: 'approve' | 'deny',
+) {
+  if (
+    !item.requestId ||
+    item.groupedMembers ||
+    (decision === 'approve' && item.allowOnce === false)
   )
+    return null
+  return { id: item.requestId, allow: decision === 'approve', decision }
 }
 
-/** Build the `/api/questions/answer` payload for a single-field inbox question card. */
-export function questionAnswerPayload(item: AttentionInboxItem, value: string) {
-  const trimmed = value.trim()
-  if (!item.requestId || !item.question || !trimmed) return null
-  return {
-    taskId: item.taskId,
-    id: item.requestId,
-    answers: { [item.question.fieldId]: trimmed },
-  }
+export function questionAnswerPayload(
+  item: Pick<AttentionInboxItem, 'requestId' | 'question'>,
+  value: string,
+) {
+  if (!item.requestId || !item.question || !value.trim()) return null
+  const answer = item.question.mode === 'choice' ? value : value.trim()
+  return { id: item.requestId, answers: { [item.question.fieldId]: [answer] } }
 }
 
 /** Build the `/api/tasks/message` payload for a quick inbox action (Implement plan / Fix checks). */

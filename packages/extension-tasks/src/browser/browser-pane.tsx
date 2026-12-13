@@ -3,6 +3,7 @@ import { DensityMenu } from '../unified/density-menu'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { BrowserLayout, BrowserOwner, BrowserTabGroup } from './browser-layout'
+import { ActivePortForwards, BrowserPortForward } from './port-forward'
 import { BrowserStarter } from './browser-starter'
 import { BrowserAddressInput } from './browser-address-input'
 import { WebMcpToolsBadge } from '../chat/competitive-workspace-ui'
@@ -1088,17 +1089,16 @@ function BrowserContent({
       onLinkOpened?.()
       return
     }
+    const localTab =
+      browser &&
+      !openLink.remote &&
+      (!openLink.runtimeId || openLink.runtimeId === store.localRuntimeId)
     const tab = newTab(
       isBrowserLocalFileUrl(openLink.url) ? openLink.url : previewUrl(openLink.url),
-      browser &&
-        !openLink.remote &&
-        (!openLink.runtimeId || openLink.runtimeId === store.localRuntimeId)
-        ? 'web'
-        : 'remote',
+      localTab ? 'web' : 'remote',
       openLink.profileId ??
-        (browser && !openLink.remote
-          ? (browserLinkProfile(openLink.url, profiles) ?? 'default')
-          : 'default'),
+        (localTab ? browserLinkProfile(openLink.url, profiles) : undefined) ??
+        'default',
       openLink.runtimeId ?? activeRuntimeId ?? undefined,
     )
     if (tab) openLink.onResult?.({ tabId: tab.id })
@@ -3066,6 +3066,7 @@ function BrowserContent({
               </div>
             )}
           </div>
+          <ActivePortForwards />
           {compactActions && (
             <div className="studio-browser-settings-section flex flex-wrap items-center gap-1">
               {compactActions}
@@ -3589,10 +3590,13 @@ function BrowserContent({
       ? ((shared ? selectedRuntime : runtimes.find((entry) => entry.profile.id === activeRuntimeId))
           ?.profile.name ?? 'Unavailable computer')
       : 'This device'
-  const browserLocation =
-    mode === 'remote' && isBrowserLoopbackAddress(history.url || url)
-      ? uiText('Local address on {value0}', { value0: browserOwner })
-      : browserOwner
+  const forwardOwnerId = shared ? selectedRuntime?.profile.id : activeRuntimeId
+  const forwardConnection = shared ? selectedRuntime?.profile.connection : connection
+  const forwardSnapshot = shared ? selectedRuntime?.snapshot : snapshot
+  const remoteLoopback = mode === 'remote' && isBrowserLoopbackAddress(history.url || url)
+  const browserLocation = remoteLoopback
+    ? uiText('Local address on {value0}', { value0: browserOwner })
+    : browserOwner
   const browserProfile = isPrivateBrowserProfile(profileId)
     ? 'Private session'
     : (websiteProfile?.name ??
@@ -4559,20 +4563,31 @@ function BrowserContent({
       )}
 
       {selectedTab.previewOf && <div className="@container/browser shrink-0">{navigation()}</div>}
-      {mode !== 'devices' &&
-        threadPreview &&
-        !!url &&
-        !browserPageOnly &&
-        !selectedTab.previewOf && (
-          <p className="shrink-0 break-words border-b border-border-hairline bg-surface-l2/40 px-3 py-1 text-[11px] text-ink-tertiary">
-            Thread preview · {browserLocation} · {browserProfile}
-          </p>
+      {!browserPageOnly &&
+        !selectedTab.previewOf &&
+        ((threadPreview && mode !== 'devices' && !!url) || remoteLoopback) && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 break-words border-b border-border-hairline bg-surface-l2/40 px-3 py-1 text-[11px] text-ink-tertiary">
+            <span>
+              {threadPreview
+                ? `Thread preview · ${browserLocation} · ${browserProfile}`
+                : browserLocation}
+            </span>
+            {remoteLoopback &&
+              remoteConnected &&
+              forwardOwnerId &&
+              forwardOwnerId !== store.localRuntimeId &&
+              forwardConnection &&
+              forwardSnapshot?.previewTunnelSupported && (
+                <BrowserPortForward
+                  page={history.url || url}
+                  runtimeId={forwardOwnerId}
+                  connection={forwardConnection}
+                  dualStack={forwardSnapshot.previewTunnelLocalhostSupported ?? false}
+                  owner={browserOwner}
+                />
+              )}
+          </div>
         )}
-      {shared && !browserPageOnly && !selectedTab.previewOf && browserLocation !== browserOwner && (
-        <p className="shrink-0 break-words border-b border-border-hairline bg-surface-l2/40 px-3 py-1 text-[11px] text-ink-tertiary">
-          {browserLocation}
-        </p>
-      )}
       {mode === 'web' && browser && url && (
         <BrowserFindBar
           key={browserKey}

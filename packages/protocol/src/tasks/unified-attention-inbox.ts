@@ -4,6 +4,8 @@ import { automationRunNeedsReview, type JobRun } from '../runtime/connection/run
 import type { Automation } from '../workspace.js'
 import type { TaskMetadata } from './task-summary.js'
 import { invokedBotId } from './thread-parent.js'
+import { planAwaitingApproval } from '../conversation/workflow/plan-mode.js'
+import { taskIsWorking } from './task-working.js'
 import { taskSubagents } from './delegation.js'
 
 export const attentionKindSchema = Schema.Literals([
@@ -15,6 +17,12 @@ export const attentionKindSchema = Schema.Literals([
   'routine-review',
   'reviewed-action-card',
   'routine-failure',
+  'thread-failure',
+  'plan',
+  'waiting-feedback',
+  'ci-failure',
+  'bot-wakeup',
+  'pr-ready',
   'finished-turn',
 ])
 export type AttentionKind = Schema.Schema.Type<typeof attentionKindSchema>
@@ -28,7 +36,17 @@ export const attentionPriorityRank: Record<AttentionKind, number> = {
   'routine-review': 2,
   'reviewed-action-card': 3,
   'routine-failure': 4,
+  'thread-failure': 4,
+  plan: 2,
+  'waiting-feedback': 4,
+  'ci-failure': 3,
+  'bot-wakeup': 3,
+  'pr-ready': 5,
   'finished-turn': 5,
+}
+
+export function needsInboxDecision(kind: AttentionKind) {
+  return kind !== 'finished-turn' && kind !== 'pr-ready'
 }
 
 export function attentionPriority(kind: AttentionKind): number {
@@ -131,6 +149,7 @@ export interface AttentionProjectionInput {
   sources: readonly AttentionRuntimeSource[]
   readKeys?: ReadonlySet<string> | readonly string[]
   dismissedKeys?: ReadonlySet<string> | readonly string[]
+  now?: number
   includeDismissed?: boolean
 }
 
@@ -154,6 +173,7 @@ export function isAttentionDismissed(
 export function shouldIncludeTaskFinishedTurn(task: {
   status?: string
   activeRunId?: string | null
+  archived?: boolean
   archivedAt?: string | null
   settledAt?: string | null
   snoozedUntil?: string | null
@@ -163,7 +183,8 @@ export function shouldIncludeTaskFinishedTurn(task: {
   replica?: unknown
   unread?: boolean
 }): boolean {
-  if (task.archivedAt || task.settledAt || task.snoozedUntil || task.replica) return false
+  if (task.archived || task.archivedAt || task.settledAt || task.snoozedUntil || task.replica)
+    return false
   if (task.delegation || task.botJob || task.parentTaskId) return false
   if (task.activeRunId) return false
   if (task.status !== 'done' && task.status !== 'review') return false
@@ -214,6 +235,7 @@ function compareAttentionEntries(a: AttentionEntry, b: AttentionEntry): number {
 
 /** Deterministic functional projection shared by Workspace Activity Inbox and Bot Home `Needs you`. */
 export function projectAttentionInbox(input: AttentionProjectionInput): AttentionEntry[] {
+  const now = input.now ?? Date.now()
   const readSet = toKeySet(input.readKeys)
   const dismissedSet = toKeySet(input.dismissedKeys)
   const entries: AttentionEntry[] = []
@@ -427,7 +449,84 @@ export function projectAttentionInbox(input: AttentionProjectionInput): Attentio
         })
       }
 
-      if (shouldIncludeTaskFinishedTurn(task)) {
+      if (
+        task.archived ||
+        task.settledAt ||
+        task.delegation ||
+        task.spawnParent ||
+        task.botJob ||
+        (task.snoozedUntil && Date.parse(task.snoozedUntil) > now)
+      )
+        continue
+      const working = taskIsWorking(task)
+      let hasSignal = false
+      const signal = (kind: AttentionKind, subtitle: string, revision = taskAt) => {
+        hasSignal = true
+        pushEntry({
+          runtimeId: source.runtimeId,
+          runtimeName: source.runtimeName,
+          kind,
+          entityId: task.id,
+          revision,
+          title: task.title,
+          subtitle,
+          taskId: task.id,
+          ...(botFamilyId ? { botFamilyId } : {}),
+          isBot,
+          offline: source.offline,
+          updatedAt: revision,
+          canSettle:
+            !isBot &&
+            !working &&
+            (kind === 'pr-ready' || kind === 'waiting-feedback' || kind === 'thread-failure'),
+          canSnooze: !isBot,
+        })
+      }
+      const plan = !working && planAwaitingApproval(task)
+      if (plan) signal('plan', 'Implementation plan ready for approval')
+      const pull = task.pullStatus
+      if (!working && pull?.state === 'open') {
+        const sourceName = pull.number ? 'PR #' + pull.number : 'CI'
+        if (pull.checks === 'failed')
+          signal(
+            'ci-failure',
+            [
+              sourceName + ' checks failed',
+              (pull.failedChecks ?? []).filter(Boolean).slice(0, 3).join(', '),
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          )
+        else if (pull.checks === 'passed' && !pull.draft)
+          signal('pr-ready', sourceName + ' checks passed')
+      }
+      const failedWakeup = task.bot?.wakeups?.find((w) => w.lastError)
+      const fired = task.bot?.wakeups?.some((w) => w.lastFiredAt)
+      if (failedWakeup)
+        signal(
+          'bot-wakeup',
+          'Wake-up ' + failedWakeup.label + ' failed · ' + failedWakeup.lastError,
+          failedWakeup.updatedAt,
+        )
+      else if (fired && (task.status === 'failed' || task.waitingForFeedback))
+        signal(
+          'bot-wakeup',
+          task.status === 'failed'
+            ? 'Scheduled Bot wake-up failed'
+            : 'Bot wake-up is waiting for your feedback',
+        )
+      else if (!working && task.status === 'failed')
+        signal(
+          'thread-failure',
+          ['Run failed', task.proofSummary?.label || task.activity].filter(Boolean).join(' · '),
+        )
+      else if (!working && !plan && task.waitingForFeedback)
+        signal('waiting-feedback', 'Waiting for your feedback')
+      if (
+        !hasSignal &&
+        !working &&
+        shouldIncludeTaskFinishedTurn({ ...task, snoozedUntil: undefined })
+      ) {
         pushEntry({
           runtimeId: source.runtimeId,
           runtimeName: source.runtimeName,
@@ -516,7 +615,7 @@ export function projectBotHomeAttention(
     (entry) =>
       entry.runtimeId === runtimeId &&
       entry.botFamilyId === botId &&
-      entry.kind !== 'finished-turn',
+      needsInboxDecision(entry.kind),
   )
 }
 
@@ -528,6 +627,7 @@ export function planAttentionBulkAction(
 ): AttentionBulkPlan {
   const selected = toKeySet(selectedKeys)
   const appliedKeys: string[] = []
+  const plannedThreads = new Set<string>()
   const skippedKeys: string[] = []
   const skippedReasons: Record<string, string> = {}
 
@@ -542,6 +642,12 @@ export function planAttentionBulkAction(
       skippedReasons[entry.key] = 'Computer is offline.'
       continue
     }
+    const thread = JSON.stringify([entry.runtimeId, entry.taskId])
+    if (entry.taskId && plannedThreads.has(thread)) {
+      skippedKeys.push(entry.key)
+      skippedReasons[entry.key] = 'Another selected item already covers this thread.'
+      continue
+    }
     if (action === 'settle') {
       if (entry.isBot || !entry.canSettle) {
         skippedKeys.push(entry.key)
@@ -550,6 +656,7 @@ export function planAttentionBulkAction(
           : 'Only finished top-level threads can be settled.'
         continue
       }
+      plannedThreads.add(thread)
       appliedKeys.push(entry.key)
       continue
     }
@@ -561,6 +668,7 @@ export function planAttentionBulkAction(
           : 'This attention item cannot be snoozed.'
         continue
       }
+      plannedThreads.add(thread)
       appliedKeys.push(entry.key)
     }
   }

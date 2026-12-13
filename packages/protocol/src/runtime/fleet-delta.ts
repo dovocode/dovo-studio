@@ -69,3 +69,40 @@ export const revisionCheckRecordSchema = mutableStruct({
   verifiedAt: minValue(Schema.String, 1),
 })
 export type RevisionCheckRecordInput = Schema.Schema.Type<typeof revisionCheckRecordSchema>
+
+export const taskEvidenceSchema = mutableStruct({
+  taskId: Schema.String,
+  checks: mutableArray(revisionCheckRecordSchema),
+  proofChecks: Schema.optional(mutableArray(revisionCheckRecordSchema)),
+  hasMore: Schema.optional(Schema.Boolean),
+  unresolved: Schema.optional(Schema.Int),
+  receipts: mutableArray(mcpActionReceiptSchema),
+  reviewed: mutableArray(Schema.String),
+  priorFailures: mutableArray(
+    mutableStruct({
+      project: Schema.String,
+      path: Schema.String,
+      command: Schema.String,
+      count: Schema.Int,
+      lastFailure: Schema.String,
+    }),
+  ),
+  events: mutableArray(
+    mutableStruct({
+      id: Schema.String,
+      connector: Schema.String,
+      currentAccess: Schema.String,
+      status: Schema.String,
+      revision: Schema.String,
+      updatedAt: Schema.String,
+    }),
+  ),
+  connectors: mutableArray(
+    mutableStruct({
+      label: Schema.String,
+      status: Schema.String,
+      consecutiveErrors: Schema.Int,
+    }),
+  ),
+})
+export type TaskEvidence = Schema.Schema.Type<typeof taskEvidenceSchema>

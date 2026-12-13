@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { bundleBrowser, chromium } from './browser/harness.mjs'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const importer = root + 'apps/mobile/src/workspace/'
+const controls = `
+export const Text=({children})=><span>{children}</span>,View=({children})=><div>{children}</div>,Sheet=View,ScrollView=View
+export const Pressable=({children,onPress,accessibilityLabel})=><button aria-label={accessibilityLabel} onClick={onPress}>{children}</button>
+export const FlatList=({data,keyExtractor,renderItem,ListEmptyComponent})=>data.length?data.map(item=><div key={keyExtractor(item)}>{renderItem({item})}</div>):ListEmptyComponent
+export const Action=({label,onPress})=><button onClick={onPress}>{label}</button>,Icon=()=>null
+export const EmptyState=({title})=><div>{title}</div>,formatShortDate=String,useTheme=()=>({colors:{},styles:{}})
+export const Keyboard={dismiss(){}}
+`
+const build = await bundleBrowser(
+  {
+    stdin: {
+      resolveDir: root,
+      loader: 'tsx',
+      contents: `
+ import {createRoot} from 'react-dom/client'
+ import {preferencesReady} from './apps/mobile/src/runtime/preferences/app-preferences'
+ import {MobileActivityInboxSheet} from './apps/mobile/src/workspace/activity-inbox-sheet'
+ const root=createRoot(document.querySelector('main'))
+ window.render=()=>root.render(<MobileActivityInboxSheet onClose={()=>window.closedSheet=true}/>)
+ preferencesReady.then(window.render)
+ `,
+    },
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    format: 'iife',
+    jsx: 'automatic',
+    alias: {
+      react: root + 'packages/studio-ui/node_modules/react',
+      'react-dom': root + 'packages/studio-ui/node_modules/react-dom',
+      '@dovo/protocol': root + 'packages/protocol/src/index.ts',
+    },
+    nodePaths: [root + 'apps/mobile/node_modules'],
+    define: { 'process.env.NODE_ENV': '"production"' },
+  },
+  [
+    {
+      path: '@dovo/studio-core/interface-language',
+      contents: 'export const useInterfaceText=()=> (s,v)=>s.replace("{value0}",v?.value0)',
+    },
+    { path: 'react-native', contents: controls },
+    {
+      path: 'expo-router',
+      contents: 'export const router={navigate:route=>window.destination=route}',
+    },
+    {
+      path: '@react-native-async-storage/async-storage',
+      contents:
+        'export default {getItem:async()=>window.saved,setItem:async(_,value)=>window.saved=value}',
+    },
+    {
+      path: '../runtime/connection/provider',
+      importer,
+      contents: 'export const useRuntime=()=>({overviews:window.overviews})',
+    },
+    {
+      path: '../shell/navigation',
+      importer,
+      contents: 'export const useNavigation=()=>({navigate:(...args)=>window.target=args})',
+    },
+    ...[
+      'layout/sheet',
+      'content/empty-state',
+      'content/format-date',
+      'content/text',
+      'controls/action',
+      'controls/icon',
+      'theme',
+    ].map((key) => ({ path: '../ui/' + key, importer, contents: controls })),
+  ],
+)
+const browser = await chromium.launch()
+try {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', (err) => {
+    errors.push(err.message)
+    console.error(err.stack)
+  })
+  const render = async () => {
+    await page.setContent('<main></main>')
+    await page.addScriptTag({ content: build.outputFiles[0].text })
+  }
+  const createdAt = '2026-12-01T10:00:00.000Z'
+  await page.evaluate((createdAt) => {
+    window.overviews = [
+      {
+        profile: { id: 'mac', name: 'Mac', connection: { address: 'http://mac.local' } },
+        connected: true,
+        snapshot: {
+          workspace: {
+            tasks: [
+              { id: 'parent', title: 'Parent', status: 'running', createdAt },
+              {
+                id: 'thread',
+                title: 'Child',
+                status: 'running',
+                delegation: { parentTaskId: 'parent' },
+                createdAt,
+              },
+            ],
+            automations: [],
+          },
+          approvals: [{ id: 'approval', taskId: 'thread', title: 'Review npm test', createdAt }],
+          questions: [
+            {
+              id: 'hidden',
+              routing: 'parent',
+              taskId: 'thread',
+              prompt: { title: 'Parent only' },
+              createdAt,
+            },
+          ],
+          runs: [
+            {
+              id: 'run-a',
+              automationId: 'daily',
+              createdAt,
+              status: 'failed',
+              error: 'Build stopped',
+            },
+          ],
+        },
+      },
+    ]
+  }, createdAt)
+  await render()
+  await page.getByText('2 unread').waitFor()
+  assert.equal(await page.getByText('Parent only').count(), 0)
+  const button = (name) => page.getByRole('button', { name })
+  await button('Dismiss').first().click()
+  await page.waitForFunction(
+    () => window.saved && JSON.parse(window.saved).inboxDismissedKeys.length === 1,
+  )
+  await render()
+  await page.getByText('1 unread').waitFor()
+  assert.equal(await button(/Review npm test/).count(), 0)
+  await button(/Build stopped/).click()
+  assert.deepEqual(await page.evaluate(() => window.destination.params), {
+    runtimeId: 'mac',
+    automationId: 'daily',
+    runId: 'run-a',
+  })
+  await button('Restore dismissed items').click()
+  await button(/Review npm test/).click()
+  assert.deepEqual(await page.evaluate(() => window.target), ['tasks', 'parent', 'mac'])
+  await page.waitForFunction(() => JSON.parse(window.saved).inboxReadKeys.length === 2)
+  await render()
+  await button(/Review npm test/).waitFor()
+  assert.equal(await page.getByText(/unread/).count(), 0)
+  await page.evaluate(() => {
+    window.overviews[0].snapshot.approvals[0].createdAt = '2026-12-01T10:01:00.000Z'
+    window.overviews = [...window.overviews]
+    window.render()
+  })
+  await page.getByText('1 unread').waitFor()
+  assert.deepEqual(errors, [])
+  console.log(
+    'Mobile inbox restored read and dismissed items, opened the exact run and treated a revised approval as unread.',
+  )
+} finally {
+  await browser.close()
+}

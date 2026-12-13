@@ -2,64 +2,10 @@
 
 import { Button, Card } from '@dovo/web-ui'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { releases, repository } from './site-links'
 import { HomebrewInstall } from './homebrew-install'
-
-type Nightly = { name: string; url: string; publishedAt: string; hasWindows: boolean }
-type NightlySelection = { latest: Nightly; windows: Nightly | null }
-
-function releaseHasWindowsAsset(item: object): boolean {
-  if (!('assets' in item) || !Array.isArray(item.assets)) return true
-  return item.assets.some(
-    (asset: unknown) =>
-      asset &&
-      typeof asset === 'object' &&
-      'name' in asset &&
-      typeof asset.name === 'string' &&
-      (/^Dovo-Studio(?:-Nightly)?-.*-windows-x64\.exe$/.test(asset.name) ||
-        asset.name === 'nightly.yml'),
-  )
-}
-
-function newestNightly(value: unknown): NightlySelection | null {
-  if (!Array.isArray(value)) throw new Error('Invalid release response')
-  const entries: readonly unknown[] = value
-  const candidates: Nightly[] = []
-  for (const item of entries) {
-    if (
-      typeof item !== 'object' ||
-      item === null ||
-      !('draft' in item) ||
-      item.draft !== false ||
-      !('prerelease' in item) ||
-      item.prerelease !== true ||
-      !('tag_name' in item) ||
-      typeof item.tag_name !== 'string' ||
-      !/^v\d+\.\d+\.\d+-nightly\.\d+$/.test(item.tag_name) ||
-      !('html_url' in item) ||
-      typeof item.html_url !== 'string' ||
-      item.html_url !== `${repository}/releases/tag/${item.tag_name}` ||
-      !('published_at' in item) ||
-      typeof item.published_at !== 'string' ||
-      !Number.isFinite(Date.parse(item.published_at))
-    )
-      continue
-    candidates.push({
-      name: item.tag_name.slice(1),
-      url: item.html_url,
-      publishedAt: item.published_at,
-      hasWindows: releaseHasWindowsAsset(item),
-    })
-  }
-  candidates.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
-  const latest = candidates[0]
-  if (!latest) return null
-  return {
-    latest,
-    windows: candidates.find((candidate) => candidate.hasWindows) ?? null,
-  }
-}
+import { createNightlyDiscovery, type NightlyState } from './nightly-discovery'
 
 const platforms = [
   {
@@ -88,34 +34,23 @@ const nightlyReleases = `${repository}/releases?q=nightly&expanded=true`
 
 export function ReleaseDownloads() {
   const [channel, setChannel] = useState<'stable' | 'nightly'>('stable')
-  const [nightly, setNightly] = useState<NightlySelection | null>(null)
-  const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading')
+  const [discovery, setDiscovery] = useState<NightlyState>({ nightly: null, status: 'idle' })
+  const controllerRef = useRef<ReturnType<typeof createNightlyDiscovery> | null>(null)
 
   useEffect(() => {
-    const controller = new AbortController()
-    async function load() {
-      try {
-        const response = await fetch(
-          'https://api.github.com/repos/dovocode/dovo-studio/releases?per_page=100',
-          {
-            headers: { Accept: 'application/vnd.github+json' },
-            signal: controller.signal,
-          },
-        )
-        if (!response.ok) throw new Error(`Release lookup failed (${response.status})`)
-        const body: unknown = await response.json()
-        const latest = newestNightly(body)
-        if (!controller.signal.aborted) {
-          setNightly(latest)
-          setStatus(latest ? 'ready' : 'unavailable')
-        }
-      } catch {
-        if (!controller.signal.aborted) setStatus('unavailable')
-      }
+    const controller = createNightlyDiscovery({ onChange: setDiscovery })
+    controllerRef.current = controller
+    return () => {
+      controller.dispose()
+      controllerRef.current = null
     }
-    void load()
-    return () => controller.abort()
   }, [])
+
+  useEffect(() => {
+    controllerRef.current?.setChannel(channel)
+  }, [channel])
+
+  const { nightly, status } = discovery
 
   const isNightly = channel === 'nightly'
   const url = isNightly ? (nightly?.latest.url ?? nightlyReleases) : releases
@@ -170,7 +105,7 @@ export function ReleaseDownloads() {
                 )}
               </p>
             )}
-            {status === 'loading' && (
+            {(status === 'loading' || status === 'idle') && (
               <p>
                 Checking the latest published nightly… You can also browse nightly releases below.
               </p>

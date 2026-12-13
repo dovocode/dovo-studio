@@ -15,7 +15,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   record(message);
   if (message.id===undefined) return;
   if (message.method==='initialize') send({id:message.id,result:{}});
-  else if (message.method==='thread/read') send({id:message.id,result:{thread:{turns:[{id:'turn',items:[{id:'answer',type:'agentMessage',text:'Saved native reply'}]}]}}});
+  else if (message.method==='thread/read') send({id:message.id,result:{thread:{turns:[{id:'turn',items:[{id:'answer',type:'agentMessage',text:'Saved\u2028native\u2029reply'}]}]}}});
   else send({id:message.id,error:{code:-32601,message:'Unexpected mutating call'}});
 });`,
   )
@@ -23,7 +23,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   try {
     expect(
       await readCodexThread({ ...f.run.agent, endpoint: f.script, args: [] }, 'child', f.cwd),
-    ).toEqual([{ id: 'answer', role: 'assistant', text: 'Saved native reply' }])
+    ).toEqual([{ id: 'answer', role: 'assistant', text: 'Saved\u2028native\u2029reply' }])
     const log = await readFile(f.record, 'utf8')
     expect(log).toContain('thread/read')
     expect(log).toContain('child')

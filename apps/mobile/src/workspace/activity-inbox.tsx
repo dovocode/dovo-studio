@@ -1,7 +1,13 @@
+import {
+  readMobilePreferences,
+  updateMobilePreferences,
+  useMobilePreferences,
+} from '../runtime/preferences/app-preferences'
 import { useMemo, useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { FlatList, Pressable, ScrollView, View } from 'react-native'
 import {
+  needsInboxDecision,
   planAttentionBulkAction,
   projectAttentionInbox,
   type AttentionBulkAction,
@@ -34,11 +40,18 @@ function entryVisual(
       return { icon: 'bot', color: colors.accent, label: uiText('Bot') }
     case 'spend-limit-hold':
       return { icon: 'error', color: colors.warning, label: uiText('Spend limit') }
+    case 'plan':
+    case 'waiting-feedback':
+    case 'bot-wakeup':
     case 'routine-review':
     case 'reviewed-action-card':
       return { icon: 'jobs', color: colors.accent, label: uiText('Review') }
+    case 'thread-failure':
+    case 'ci-failure':
     case 'routine-failure':
       return { icon: 'error', color: colors.error, label: uiText('Failed') }
+    case 'pr-ready':
+      return { icon: 'check', color: colors.success, label: uiText('Checks passed') }
     case 'finished-turn':
       return { icon: 'check', color: colors.success, label: uiText('Finished') }
   }
@@ -56,8 +69,16 @@ export function MobileActivityInbox({
   const uiText = useInterfaceText()
   const { colors, styles, highContrast } = useTheme()
   const [filter, setFilter] = useState<InboxFilter>('all')
-  const [readKeys, setReadKeys] = useState<string[]>([])
-  const [dismissedKeys, setDismissedKeys] = useState<string[]>([])
+  const { inboxReadKeys: readKeys, inboxDismissedKeys: dismissedKeys } = useMobilePreferences()
+  const setReadKeys = (next: (prev: string[]) => string[]) =>
+    updateMobilePreferences({
+      inboxReadKeys: next(readMobilePreferences().inboxReadKeys).slice(-2000),
+    })
+  const setDismissedKeys = (next: (prev: string[]) => string[]) =>
+    updateMobilePreferences({
+      inboxDismissedKeys: next(readMobilePreferences().inboxDismissedKeys).slice(-2000),
+    })
+
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [notice, setNotice] = useState('')
 
@@ -68,18 +89,20 @@ export function MobileActivityInbox({
   const counts = useMemo(
     () => ({
       all: allEntries.length,
-      'needs-you': allEntries.filter((e) => e.kind !== 'finished-turn').length,
+      'needs-you': allEntries.filter((e) => needsInboxDecision(e.kind)).length,
       bots: allEntries.filter((e) => e.isBot || Boolean(e.botFamilyId)).length,
-      finished: allEntries.filter((e) => e.kind === 'finished-turn').length,
+      finished: allEntries.filter((e) => e.kind === 'finished-turn' || e.kind === 'pr-ready')
+        .length,
     }),
     [allEntries],
   )
   const visibleEntries = useMemo(() => {
     if (filter === 'needs-you') {
-      return allEntries.filter((e) => e.kind !== 'finished-turn')
+      return allEntries.filter((e) => needsInboxDecision(e.kind))
     }
     if (filter === 'bots') return allEntries.filter((e) => e.isBot || Boolean(e.botFamilyId))
-    if (filter === 'finished') return allEntries.filter((e) => e.kind === 'finished-turn')
+    if (filter === 'finished')
+      return allEntries.filter((e) => e.kind === 'finished-turn' || e.kind === 'pr-ready')
     return allEntries
   }, [allEntries, filter])
   const unreadVisible = visibleEntries.filter((entry) => !entry.read)
@@ -127,7 +150,10 @@ export function MobileActivityInbox({
                 key={item.id}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
-                onPress={() => setFilter(item.id)}
+                onPress={() => {
+                  setSelectedKeys([])
+                  setFilter(item.id)
+                }}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -228,6 +254,13 @@ export function MobileActivityInbox({
         </View>
       )}
 
+      {dismissedKeys.length > 0 && (
+        <Action
+          secondary
+          label={uiText('Restore dismissed items')}
+          onPress={() => setDismissedKeys(() => [])}
+        />
+      )}
       {!!notice && (
         <Text style={[styles.muted, { paddingHorizontal: 6, fontSize: 12 }]}>{notice}</Text>
       )}

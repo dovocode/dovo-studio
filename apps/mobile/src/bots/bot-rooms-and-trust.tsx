@@ -1,52 +1,51 @@
-import { useEffect, useState } from 'react'
+import {
+  connectorStatus,
+  useLocalConnectors,
+  localConnectorKinds,
+} from '@dovo/studio-core/local-connectors'
+import { useState } from 'react'
 import { Schema } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ScrollView, TextInput, View } from 'react-native'
-import { BOT_SECURITY_BOUNDARIES, type BotRoom, type LocalConnectorKind } from '@dovo/protocol'
+import { BOT_SECURITY_BOUNDARIES, type BotRoom } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { useTheme } from '../ui/theme'
 
-interface MobileConnectorItem {
-  id: string
-  botId: string
-  kind: LocalConnectorKind
-  label: string
-  enabled: boolean
-  lastStatus?: 'idle' | 'connected' | 'error'
-  lastError?: string
-}
+import { MobileExternalSecretPicker } from '../resources/external-secret-picker'
 
 export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
   const uiText = useInterfaceText()
-  const { snapshot, connected, call } = useRuntime()
+  const { connection, snapshot, connected, call } = useRuntime()
   const { colors, styles } = useTheme()
   const rooms: readonly BotRoom[] = snapshot?.botRooms ?? []
   const localConnectorsSupported = snapshot?.localConnectorsSupported === true
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
-  const [connectors, setConnectors] = useState<MobileConnectorItem[]>([])
-  const [connectorLabel, setConnectorLabel] = useState('')
-  const [connectorTarget, setConnectorTarget] = useState('')
-  const [connectorKind, setConnectorKind] = useState<LocalConnectorKind>('github-poll')
+
   const [busy, setBusy] = useState(false)
   const activeRoom = rooms[0]
   const resolvedBotId =
     botId ?? (snapshot?.workspace.tasks ?? []).find((t) => t.bot && !t.archivedAt)?.id ?? ''
 
-  const refreshConnectors = async () => {
-    if (!connected || !localConnectorsSupported || !resolvedBotId) return
-    const res = (await call('/api/connectors/list', { botId: resolvedBotId }, Schema.Unknown)) as {
-      connectors?: MobileConnectorItem[]
-    }
-    setConnectors(res.connectors ?? [])
-  }
-
-  useEffect(() => {
-    if (!connected || !localConnectorsSupported || !resolvedBotId) return
-    void refreshConnectors().catch(() => {})
-  }, [connected, localConnectorsSupported, resolvedBotId])
+  const manager = useLocalConnectors(
+    call,
+    connection,
+    resolvedBotId,
+    connected && localConnectorsSupported,
+    snapshot?.connectorDeliveryReportSupported === true,
+  )
+  const {
+    connectors,
+    label: connectorLabel,
+    setLabel: setConnectorLabel,
+    target: connectorTarget,
+    setTarget: setConnectorTarget,
+    kind: connectorKind,
+    setKind: setConnectorKind,
+  } = manager
+  const [picking, setPicking] = useState(false)
 
   const createRoom = async () => {
     if (!title.trim() || !connected) return
@@ -163,16 +162,18 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
             {`${uiText('Local connectors')} (${connectors.length})`}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {(['slack-socket', 'google-direct', 'github-poll', 'linear-poll'] as const).map((k) => (
+            {localConnectorKinds(snapshot?.telegramConnectorSupported === true).map((k) => (
               <Action
                 key={k}
                 label={k}
                 secondary={connectorKind !== k}
+                disabled={manager.busy}
                 onPress={() => setConnectorKind(k)}
               />
             ))}
           </View>
           <TextInput
+            editable={!manager.busy}
             value={connectorLabel}
             onChangeText={setConnectorLabel}
             placeholder={uiText('Connector label…')}
@@ -186,8 +187,9 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
               color: colors.text,
             }}
           />
-          {connectorKind !== 'slack-socket' && (
+          {connectorKind !== 'slack-socket' && connectorKind !== 'telegram-local' && (
             <TextInput
+              editable={!manager.busy}
               value={connectorTarget}
               onChangeText={setConnectorTarget}
               placeholder={uiText('API endpoint URL')}
@@ -202,31 +204,92 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
               }}
             />
           )}
+
           <Action
-            label={uiText('Add connector')}
-            disabled={!connected || busy || !connectorLabel.trim()}
-            onPress={async () => {
-              setBusy(true)
-              try {
-                await call(
-                  '/api/connectors/upsert',
-                  {
-                    botId: resolvedBotId,
-                    kind: connectorKind,
-                    label: connectorLabel.trim(),
-                    enabled: true,
-                    ...(connectorTarget.trim() ? { target: connectorTarget.trim() } : {}),
-                  },
-                  Schema.Unknown,
-                )
-                setConnectorLabel('')
-                setConnectorTarget('')
-                await refreshConnectors()
-              } finally {
-                setBusy(false)
-              }
+            secondary
+            label={
+              manager.secretRef || picking
+                ? uiText('Remove secret reference')
+                : uiText('Use a secret reference')
+            }
+            disabled={manager.busy}
+            onPress={() => {
+              manager.setSecretRef(undefined)
+              setPicking(!manager.secretRef && !picking)
             }}
           />
+          {picking && (
+            <MobileExternalSecretPicker
+              key={connectorKind + resolvedBotId}
+              onSelect={(ref) => {
+                manager.setSecretRef(ref)
+                setPicking(false)
+              }}
+            />
+          )}
+          <Action
+            label={uiText('Add connector')}
+            disabled={!manager.canAdd || picking}
+            onPress={() => void manager.add()}
+          />
+          <Action
+            secondary
+            label={uiText('Refresh')}
+            disabled={!connected || manager.busy}
+            onPress={() => void manager.refresh()}
+          />
+          {!!manager.note && <Text style={styles.muted}>{manager.note}</Text>}
+          {snapshot?.connectorReviewSupported &&
+            snapshot.botAccessRequests
+              ?.filter((req) => req.botId === resolvedBotId && req.status === 'pending')
+              .map((req) => (
+                <View key={req.id} style={{ gap: 6 }}>
+                  <Text>
+                    {req.senderName} · {req.connector} · {req.externalUserId}
+                  </Text>
+                  <Text>
+                    {uiText(
+                      'Future access applies to this Bot across all sources of this provider. Messages wait for review.',
+                    )}
+                  </Text>
+                  <Text style={styles.muted}>{req.preview}</Text>
+                  {manager.canReviewMessage(req.id) && (
+                    <Action
+                      secondary
+                      label={uiText('Review this message only')}
+                      disabled={!connected || manager.busy}
+                      onPress={() => void manager.decide(req.id, 'allow-once')}
+                    />
+                  )}
+                  <Action
+                    secondary
+                    label={uiText('Allow future messages for review')}
+                    disabled={!connected || manager.busy}
+                    onPress={() => void manager.decide(req.id, 'allow-sender')}
+                  />
+                  <Action
+                    secondary
+                    label={uiText('Deny')}
+                    disabled={!connected || manager.busy}
+                    onPress={() => void manager.decide(req.id, 'deny')}
+                  />
+                </View>
+              ))}
+          {snapshot?.connectorReviewSupported &&
+            manager.senders.map((sender) => (
+              <View key={sender.connector + ':' + sender.externalUserId} style={{ gap: 6 }}>
+                <Text>
+                  {sender.displayName} · {sender.connector} · {sender.externalUserId} ·{' '}
+                  {sender.executionMode}
+                </Text>
+                <Action
+                  secondary
+                  label={uiText('Revoke access')}
+                  disabled={!connected || manager.busy}
+                  onPress={() => void manager.revoke(sender)}
+                />
+              </View>
+            ))}
           {connectors.map((c) => (
             <View
               key={c.id}
@@ -239,46 +302,50 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
               }}
             >
               <Text style={{ fontWeight: '600' }}>
-                {`${c.label} · ${c.kind} · ${c.lastStatus ?? 'idle'}`}
+                {`${c.label} · ${c.kind} · ${connectorStatus(c)}`}
               </Text>
               {!!c.lastError && <Text style={styles.error}>{c.lastError}</Text>}
-              <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 <Action
                   secondary
                   label={c.kind === 'slack-socket' ? uiText('Connect') : uiText('Poll now')}
-                  disabled={!connected || busy}
-                  onPress={async () => {
-                    setBusy(true)
-                    try {
-                      await call(
-                        c.kind === 'slack-socket'
-                          ? '/api/connectors/connect-slack'
-                          : '/api/connectors/poll',
-                        { id: c.id },
-                        Schema.Unknown,
-                      )
-                      await refreshConnectors()
-                    } finally {
-                      setBusy(false)
-                    }
-                  }}
+                  disabled={!connected || manager.busy || !c.enabled}
+                  onPress={() => void manager.poll(c)}
+                />
+                <Action
+                  secondary
+                  label={c.enabled ? uiText('Pause') : uiText('Resume')}
+                  disabled={!connected || manager.busy}
+                  onPress={() => void manager.toggle(c)}
                 />
                 <Action
                   secondary
                   destructive
                   label={uiText('Remove')}
-                  disabled={!connected || busy}
-                  onPress={async () => {
-                    setBusy(true)
-                    try {
-                      await call('/api/connectors/remove', { id: c.id }, Schema.Unknown)
-                      await refreshConnectors()
-                    } finally {
-                      setBusy(false)
-                    }
-                  }}
+                  disabled={!connected || manager.busy}
+                  onPress={() => manager.setRemovingId(c.id)}
                 />
               </View>
+              {manager.removingId === c.id && (
+                <>
+                  <Text>
+                    {uiText(
+                      'Removing this connector deletes its local event history and checkpoint. Pause it to keep both.',
+                    )}
+                  </Text>
+                  <Action
+                    secondary
+                    label={uiText('Cancel')}
+                    onPress={() => manager.setRemovingId('')}
+                  />
+                  <Action
+                    destructive
+                    label={uiText('Remove connector')}
+                    disabled={!connected || manager.busy}
+                    onPress={() => void manager.confirmRemoval()}
+                  />
+                </>
+              )}
             </View>
           ))}
         </View>

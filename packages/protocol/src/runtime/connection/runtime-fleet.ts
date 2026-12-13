@@ -3,7 +3,8 @@ import { preferredThreadCopies } from './thread-replication.js'
 import { mutableStruct, mutableArray } from '../../shared/schema.js'
 import { decode, minValue, refine } from '../../shared/schema.js'
 import { Effect, Result, Schema } from 'effect'
-import { RuntimeRequestError } from '../../shared/client.js'
+import { applySnapshotDelta, snapshotDeltaSchema } from './sync.js'
+import { getRuntimeSnapshotTag, RuntimeRequestError } from '../../shared/client.js'
 import { connectionSchema, snapshotSchema } from './runtime.js'
 import { runtimeSnapshotPath } from './live-sync.js'
 import { runtimeResourceKey } from './runtime-target.js'
@@ -213,6 +214,77 @@ export function runtimeReachability(
   return entry.connected ? 'online' : entry.error ? 'offline' : 'connecting'
 }
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const fleetOverviewSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal('baseline'), tag: Schema.String, snapshot: snapshotSchema }),
+  Schema.Struct({ kind: Schema.Literal('unchanged'), tag: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal('delta'),
+    base: Schema.String,
+    tag: Schema.String,
+    delta: snapshotDeltaSchema,
+  }),
+])
+// Only exact, unmodified HTTP overviews can be patched. Never use an offline or
+// hydrated thread snapshot as the base, even if it carries an inherited ETag.
+const overviewTags = new WeakMap<RuntimeSnapshot, string>()
+function readOverview(
+  profile: RuntimeProfile,
+  compact: boolean,
+  previous?: RuntimeSnapshot | null,
+) {
+  const client = createRuntimeClient(profile.connection)
+  const options = { method: 'GET', timeoutMs: 10000 }
+  const baseline = () =>
+    client
+      .requestEffect(
+        compact ? '/api/snapshot?scope=overview' : runtimeSnapshotPath(profile.connection),
+        undefined,
+        snapshotSchema,
+        options,
+      )
+      .pipe(
+        Effect.tap((snapshot) =>
+          Effect.sync(() => {
+            const tag = getRuntimeSnapshotTag(snapshot)
+            if (compact && tag && snapshot.fleetOverviewDeltaSupported)
+              overviewTags.set(snapshot, tag)
+          }),
+        ),
+      )
+  const after = compact && previous?.fleetOverviewDeltaSupported && overviewTags.get(previous)
+  if (!after || !previous) return baseline()
+  return Effect.gen(function* () {
+    const reply = yield* Effect.result(
+      client.requestEffect(
+        '/api/fleet/overview?after=' + encodeURIComponent(after),
+        undefined,
+        fleetOverviewSchema,
+        options,
+      ),
+    )
+    if (Result.isFailure(reply)) {
+      const error = reply.failure
+      if (error instanceof RuntimeRequestError && error.status !== 404 && error.status !== 405)
+        return yield* Effect.fail(error)
+      return yield* baseline()
+    }
+    const value = reply.success
+    if (value.kind === 'unchanged') return value.tag === after ? previous : yield* baseline()
+    if (value.kind === 'delta' && value.base !== after) return yield* baseline()
+    let snapshot: RuntimeSnapshot
+    try {
+      snapshot =
+        value.kind === 'baseline' ? value.snapshot : applySnapshotDelta(previous, value.delta)
+    } catch {
+      return yield* baseline()
+    }
+    if (value.kind === 'delta' && snapshot.runtimeId !== previous.runtimeId)
+      return yield* baseline()
+    overviewTags.set(snapshot, value.tag)
+    return snapshot
+  })
+}
+
 export function loadRuntimeOverviewEffect(
   profile: RuntimeProfile,
   previous?: RuntimeOverview,
@@ -231,12 +303,7 @@ export function loadRuntimeOverviewEffect(
     const result = yield* Effect.result(
       useLiveSnapshot && cached?.connected && cached.snapshot
         ? Effect.succeed(cached.snapshot)
-        : createRuntimeClient(profile.connection).requestEffect(
-            compact ? '/api/snapshot?scope=overview' : runtimeSnapshotPath(profile.connection),
-            undefined,
-            snapshotSchema,
-            { method: 'GET', timeoutMs: 10000 },
-          ),
+        : readOverview(profile, compact, cached?.snapshot),
     )
     if (Result.isFailure(result))
       return {

@@ -204,7 +204,12 @@ describe('LocalConnectorManager real loopback WebSocket & HTTP protocol verifica
     wss.on('connection', (socket) => {
       serverSockets.push(socket)
       socket.on('message', (data) => {
-        const parsed = JSON.parse(String(data)) as { envelope_id?: string }
+        const raw = Array.isArray(data)
+          ? Buffer.concat(data)
+          : Buffer.isBuffer(data)
+            ? data
+            : Buffer.from(data)
+        const parsed = JSON.parse(raw.toString('utf8')) as { envelope_id?: string }
         if (parsed.envelope_id) ackedEnvelopes.push(parsed.envelope_id)
       })
     })
@@ -512,4 +517,41 @@ describe('LocalConnectorManager real loopback WebSocket & HTTP protocol verifica
     })
     expect(offSlot.startedBotIds).toEqual([])
   })
+})
+
+it('keeps a sender request pending when the saved policy blocks approval', () => {
+  const db = openDatabase(':memory:')
+  try {
+    const trust = new ExternalTrustAndConnectorStore(db)
+    const policy = trust.setPolicy('bot', {
+      mode: 'owner-only',
+      allowedSenders: [
+        {
+          connector: 'github-poll',
+          externalUserId: 'original',
+          displayName: 'Existing sender',
+          executionMode: 'auto-readonly',
+          addedAt: '2026-01-02T00:00:00.000Z',
+        },
+      ],
+    })
+    const { accessRequest } = trust.evaluateIncomingSender({
+      botId: 'bot',
+      connector: 'github-poll',
+      externalUserId: 'new',
+      senderName: 'New sender',
+      preview: 'Check the build',
+      isOwner: false,
+    })
+    if (!accessRequest) throw new Error('Expected an access request')
+    const approve = () => trust.decideAccessRequest(accessRequest.id, 'allow-sender')
+    expect(approve).toThrow('Review the saved sender list')
+    expect(trust.listAccessRequests('bot')).toEqual([accessRequest])
+    expect(trust.getPolicy('bot')).toEqual(policy)
+    trust.setPolicy('bot', { mode: 'owner-only', allowedSenders: [] })
+    expect(approve().status).toBe('allowed')
+    expect(trust.getPolicy('bot').allowedSenders).toMatchObject([{ externalUserId: 'new' }])
+  } finally {
+    db.close()
+  }
 })

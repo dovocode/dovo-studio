@@ -1,0 +1,82 @@
+appId: com.dovo.studio
+---
+- openLink: ${THREAD_LINK}
+- extendedWaitUntil:
+    visible: Compare Node tests
+    timeout: 20000
+- tapOn: Compare Node tests
+- tapOn: Run offline tests
+- extendedWaitUntil:
+    visible: 1 passed · 0 failed
+    timeout: 45000
+- assertVisible: 0 passed · 1 failed
+- tapOn: Compare Node tests
+- assertNotVisible: 1 passed · 0 failed
+- tapOn: Compare Node tests
+- extendedWaitUntil:
+    visible: 1 passed · 0 failed
+    timeout: 10000
+
+- tapOn: Compare Node tests
+- tapOn: Review checkpoints
+- runFlow:
+    when:
+      true: ${CHECKPOINT_APPS == 'enabled'}
+    commands:
+      - extendedWaitUntil:
+          visible: Start app preview
+          timeout: 15000
+      - tapOn: Start app preview
+      - extendedWaitUntil:
+          visible: Stop app preview
+          timeout: 30000
+      - scrollUntilVisible:
+          element: Tab
+          direction: DOWN
+          centerElement: true
+      - tapOn: Tab
+      - tapOn: Enter
+      - scrollUntilVisible:
+          element: Counter 42 · 1
+          direction: UP
+      - scrollUntilVisible:
+          element: Stop app preview
+          direction: UP
+      - tapOn: Stop app preview
+      - extendedWaitUntil:
+          visible: Start app preview
+          timeout: 10000
+- scrollUntilVisible:
+    element: Open HTML preview
+    direction: DOWN
+    timeout: 15000
+- tapOn: Open HTML preview
+- extendedWaitUntil:
+    visible: Mark a point on the preview
+    timeout: 15000
+- tapOn: Mark a point on the preview
+- tapOn: Mark this point
+- tapOn: Close preview
+- assertVisible: '.*Preview .*point.*'
+- scrollUntilVisible:
+    element: Start engineering team
+    direction: DOWN
+    centerElement: true
+- tapOn: Start engineering team
+- scrollUntilVisible:
+    element: Open builder
+    direction: DOWN
+- scrollUntilVisible:
+    element: Approve specialist
+    direction: DOWN
+    timeout: 50000
+    centerElement: true
+- tapOn: Approve specialist
+- scrollUntilVisible:
+    element: Remove specialist
+    direction: DOWN
+- tapOn: Remove specialist
+- scrollUntilVisible:
+    element: Approve specialist
+    direction: UP
+    timeout: 10000

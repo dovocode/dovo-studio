@@ -1,12 +1,11 @@
 import {
-  attentionKey,
+  needsInboxDecision,
   buildBotStandup,
   isSnoozed,
   latestTaskTurn,
   notificationQuestion,
-  planAwaitingApproval,
   projectAttentionInbox,
-  taskInputOwner,
+  indexTaskInputOwners,
   taskIsWorking,
   type AttentionEntry,
   type AttentionKind,
@@ -19,14 +18,7 @@ import {
   type TaskSummary,
 } from '@dovo/protocol'
 
-export type InboxItemKind =
-  | AttentionKind
-  | 'plan'
-  | 'ci-failure'
-  | 'pr-ready'
-  | 'bot-wakeup'
-  | 'thread-failure'
-  | 'waiting-feedback'
+export type InboxItemKind = AttentionKind
 
 export type InboxFilter =
   | 'all'
@@ -74,6 +66,7 @@ export interface InboxItem {
   pull?: Task['pullStatus']
   proofLabel?: string
   proofStatus?: string
+  allowOnce?: boolean
   question?: NotificationQuestion
   isBot: boolean
   offline: boolean
@@ -152,39 +145,7 @@ export interface WorkspaceInboxModel {
   recentCompleted: RecentCompletedItem[]
 }
 
-const PRIORITY_RANK: Record<InboxItemKind, number> = {
-  approval: 0,
-  question: 0,
-  'access-request': 1,
-  'bot-item-decision': 1,
-  plan: 2,
-  'spend-limit-hold': 2,
-  'routine-review': 2,
-  'ci-failure': 3,
-  'bot-wakeup': 3,
-  'reviewed-action-card': 3,
-  'thread-failure': 4,
-  'routine-failure': 4,
-  'waiting-feedback': 4,
-  'pr-ready': 5,
-  'finished-turn': 6,
-}
-
-export function isInboxUrgentKind(kind: InboxItemKind): boolean {
-  return (
-    kind === 'approval' ||
-    kind === 'question' ||
-    kind === 'plan' ||
-    kind === 'ci-failure' ||
-    kind === 'bot-wakeup' ||
-    kind === 'access-request' ||
-    kind === 'bot-item-decision' ||
-    kind === 'spend-limit-hold' ||
-    kind === 'routine-review' ||
-    kind === 'reviewed-action-card' ||
-    kind === 'waiting-feedback'
-  )
-}
+export const isInboxUrgentKind = needsInboxDecision
 
 export function matchesInboxItemFilter(item: InboxItem, filter: InboxFilter): boolean {
   switch (filter) {
@@ -239,10 +200,6 @@ function summarizeTaskContext(
   return fallback
 }
 
-function buildItemKey(runtimeId: string, kind: InboxItemKind, entityId: string, revision: string) {
-  return `${runtimeId}:${kind}:${entityId}:${revision}`
-}
-
 function compareInboxItems(a: InboxItem, b: InboxItem): number {
   return (
     a.priority - b.priority ||
@@ -278,15 +235,17 @@ export function buildWorkspaceInboxModel(input: {
     readKeys: readSet,
     dismissedKeys: dismissedSet,
     includeDismissed: true,
+    now,
   })
 
   const runtimeLookup = new Map<
     string,
     {
-      source: AttentionRuntimeSource
       reposById: Map<string, string>
       tasksById: Map<string, AttentionRuntimeSource['tasks'][number]>
+      ownerOf: (id: string) => string
       quickQuestionById: Map<string, NotificationQuestion>
+      noSingleUse: Set<string>
     }
   >()
 
@@ -301,10 +260,13 @@ export function buildWorkspaceInboxModel(input: {
       }
     }
     runtimeLookup.set(rt.source.runtimeId, {
-      source: rt.source,
       reposById,
       tasksById,
+      ownerOf: indexTaskInputOwners(rt.source.tasks),
       quickQuestionById,
+      noSingleUse: new Set(
+        rt.overview?.snapshot?.approvals?.filter((a) => a.scopes?.once === false).map((a) => a.id),
+      ),
     })
   }
 
@@ -328,7 +290,7 @@ export function buildWorkspaceInboxModel(input: {
     }
   }
 
-  // 1. Add supplemental high-value task signals (plans, failing CI, ready PRs, Bot wake-ups, failed threads, waiting feedback)
+  // Keep the side panels independent of inbox filters.
   const runningWork: RunningWorkItem[] = []
   const openPulls: OpenPullWatchItem[] = []
   const snoozedTasks: SnoozedThreadItem[] = []
@@ -357,7 +319,7 @@ export function buildWorkspaceInboxModel(input: {
     }
 
     for (const task of source.tasks) {
-      if (task.archivedAt || task.replica) continue
+      if (task.archived || task.archivedAt || task.replica) continue
       const repoName = task.repositoryId ? ctx.reposById.get(task.repositoryId) : undefined
       const taskAt = taskTimestamp(task)
       const snoozed = isSnoozed(task as Task, now)
@@ -435,108 +397,6 @@ export function buildWorkspaceInboxModel(input: {
           isBot,
         })
       }
-
-      const pushExtra = (
-        kind: InboxItemKind,
-        title: string,
-        subtitle: string,
-        revision: string,
-        extra: Partial<InboxItem> = {},
-      ) => {
-        const key = buildItemKey(source.runtimeId, kind, task.id, revision)
-        if (seenKeys.has(key)) return
-        seenKeys.add(key)
-        higherSignalTasks.add(`${source.runtimeId}:${task.id}`)
-        items.push({
-          key,
-          runtimeId: source.runtimeId,
-          runtimeName: source.runtimeName,
-          kind,
-          entityId: task.id,
-          revision,
-          title,
-          subtitle,
-          taskId: task.id,
-          ...(isBot ? { botFamilyId: task.id } : {}),
-          repositoryName: repoName,
-          branch: taskBranch(task),
-          changedFiles: task.files?.length || undefined,
-          pull: task.pullStatus,
-          proofLabel: task.proofSummary?.label,
-          proofStatus: task.proofSummary?.status,
-          isBot,
-          offline: source.offline,
-          priority: PRIORITY_RANK[kind],
-          updatedAt: revision,
-          read: readSet.has(key),
-          dismissed: dismissedSet.has(key),
-          canSettle: !isBot && (kind === 'pr-ready' || kind === 'waiting-feedback'),
-          canSnooze: !isBot,
-          ...extra,
-        })
-      }
-
-      // Plan awaiting approval
-      if (!working && planAwaitingApproval(task as Task)) {
-        pushExtra('plan', task.title, 'Implementation plan ready for your approval', taskAt)
-      }
-
-      // Open PR with failing checks OR ready to merge
-      const pull = task.pullStatus
-      if (pull?.state === 'open' && pull.checks === 'failed' && !working) {
-        const failedNames = pull.failedChecks?.filter(Boolean).slice(0, 3).join(', ')
-        const subtitle = failedNames
-          ? pull.number
-            ? `PR #${pull.number} checks failed: ${failedNames}`
-            : `CI checks failed: ${failedNames}`
-          : pull.number
-            ? `PR #${pull.number} has failing CI checks`
-            : 'CI checks failed'
-        pushExtra('ci-failure', task.title, subtitle, taskAt, { pull })
-      } else if (pull?.state === 'open' && pull.checks === 'passed' && !pull.draft && !working) {
-        const subtitle = pull.number
-          ? `PR #${pull.number} checks passed — ready to review or merge`
-          : 'Pull request checks passed — ready to merge'
-        pushExtra('pr-ready', task.title, subtitle, taskAt, { pull })
-      }
-
-      // Bot wake-up failures or wake-ups waiting for feedback
-      const failedWakeup = task.bot?.wakeups?.find((wakeup) => Boolean(wakeup.lastError))
-      const wakeupFired = Boolean(task.bot?.wakeups?.some((wakeup) => wakeup.lastFiredAt))
-      if (
-        task.bot &&
-        (failedWakeup || (wakeupFired && (task.status === 'failed' || task.waitingForFeedback)))
-      ) {
-        const subtitle = failedWakeup
-          ? `Wake-up “${failedWakeup.label}” failed: ${failedWakeup.lastError}`
-          : task.status === 'failed'
-            ? 'Scheduled Bot wake-up failed'
-            : 'Bot wake-up is waiting for your feedback'
-        pushExtra('bot-wakeup', task.title, subtitle, failedWakeup?.updatedAt ?? taskAt)
-        continue
-      }
-
-      // Thread failures & explicit waiting-for-feedback
-      if (!working && !task.settledAt && task.status === 'failed') {
-        pushExtra(
-          'thread-failure',
-          task.title,
-          summarizeTaskContext(task, 'Agent turn failed — open thread to inspect or retry'),
-          taskAt,
-        )
-      } else if (
-        !working &&
-        !task.settledAt &&
-        task.waitingForFeedback &&
-        !planAwaitingApproval(task as Task)
-      ) {
-        pushExtra(
-          'waiting-feedback',
-          task.title,
-          summarizeTaskContext(task, 'Agent paused and is waiting for your feedback'),
-          taskAt,
-        )
-      }
     }
   }
 
@@ -544,7 +404,7 @@ export function buildWorkspaceInboxModel(input: {
   for (const entry of baseEntries) {
     if (entry.kind === 'finished-turn' || !entry.taskId) continue
     const ctx = runtimeLookup.get(entry.runtimeId)
-    const ownerTaskId = ctx ? taskInputOwner(ctx.source.tasks, entry.taskId) : entry.taskId
+    const ownerTaskId = ctx ? ctx.ownerOf(entry.taskId) : entry.taskId
     higherSignalTasks.add(`${entry.runtimeId}:${ownerTaskId}`)
   }
 
@@ -560,14 +420,12 @@ export function buildWorkspaceInboxModel(input: {
     }
 
     const ctx = runtimeLookup.get(entry.runtimeId)
-    const ownerTaskId =
-      entry.taskId && ctx ? taskInputOwner(ctx.source.tasks, entry.taskId) : entry.taskId
+    const ownerTaskId = entry.taskId && ctx ? ctx.ownerOf(entry.taskId) : entry.taskId
     const enriched = enrichFromTask(entry.runtimeId, ownerTaskId)
     const quickQuestion =
       entry.kind === 'question' ? ctx?.quickQuestionById.get(entry.entityId) : undefined
 
-    const key =
-      entry.key || attentionKey(entry.runtimeId, entry.kind, entry.entityId, entry.revision)
+    const key = entry.key
     if (seenKeys.has(key)) continue
     seenKeys.add(key)
 
@@ -584,7 +442,12 @@ export function buildWorkspaceInboxModel(input: {
       entityId: entry.entityId,
       revision: entry.revision,
       title: entry.title,
-      subtitle: enrichedSubtitle,
+      subtitle:
+        entry.kind === 'approval'
+          ? [ctx?.tasksById.get(entry.taskId ?? '')?.title, enrichedSubtitle]
+              .filter(Boolean)
+              .join('\n')
+          : enrichedSubtitle,
       detail: entry.kind === 'approval' ? entry.subtitle : undefined,
       taskId: ownerTaskId,
       botFamilyId: entry.botFamilyId,
@@ -601,10 +464,11 @@ export function buildWorkspaceInboxModel(input: {
       pull: enriched.pull,
       proofLabel: enriched.proofLabel,
       proofStatus: enriched.proofStatus,
+      allowOnce: entry.kind === 'approval' ? !ctx?.noSingleUse.has(entry.entityId) : undefined,
       question: quickQuestion,
       isBot: entry.isBot,
       offline: entry.offline,
-      priority: PRIORITY_RANK[entry.kind],
+      priority: entry.kind === 'finished-turn' ? 6 : entry.priority,
       updatedAt: entry.updatedAt,
       read: entry.read,
       dismissed: entry.dismissed,

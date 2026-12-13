@@ -6,6 +6,29 @@ import { RequestError } from './http.js'
 import { PeopleStore } from './people-store.js'
 export const secret = () => randomBytes(32).toString('base64url')
 export const hash = (value: string) => createHash('sha256').update(value).digest('base64url')
+export const DEFAULT_MAINTENANCE_LIMIT = 250
+export const HOT_PATH_MAINTENANCE_LIMIT = 64
+export type MaintenanceResult = {
+  deleted: number
+  hasMore: boolean
+}
+export function maintenanceLimit(limit = DEFAULT_MAINTENANCE_LIMIT) {
+  return Number.isFinite(limit) ? Math.max(1, Math.trunc(limit)) : DEFAULT_MAINTENANCE_LIMIT
+}
+export function deleteByRowids(
+  db: DatabaseSync,
+  table: string,
+  rows: ReadonlyArray<Record<string, unknown>>,
+) {
+  if (rows.length === 0) return 0
+  const remove = db.prepare(`DELETE FROM ${table} WHERE rowid=?`)
+  let deleted = 0
+  for (const row of rows) {
+    if (typeof row.rowid === 'number' || typeof row.rowid === 'bigint')
+      deleted += Number(remove.run(row.rowid).changes)
+  }
+  return deleted
+}
 export type Login = {
   id: string
   tokenHash: string
@@ -36,6 +59,7 @@ export class AccountStore {
   ) {
     this.db = new DatabaseSync(path)
     this.db.exec(`PRAGMA journal_mode=WAL;
+      PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS logins(id TEXT PRIMARY KEY,value TEXT NOT NULL,expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS deleted_accounts(id TEXT PRIMARY KEY,verified INTEGER NOT NULL DEFAULT 0);
@@ -45,7 +69,23 @@ export class AccountStore {
       CREATE TABLE IF NOT EXISTS servers(user TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,address TEXT NOT NULL,PRIMARY KEY(user,id));
       CREATE TABLE IF NOT EXISTS artifact_sessions(token TEXT PRIMARY KEY,audience TEXT NOT NULL,parent TEXT);
       CREATE TABLE IF NOT EXISTS reusable_grants(token TEXT PRIMARY KEY,nonce TEXT NOT NULL,purpose TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS artifact_feed_grants(token TEXT PRIMARY KEY,publication TEXT NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS artifact_feed_grants(token TEXT PRIMARY KEY,publication TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS logins_expires ON logins(expires);
+      CREATE INDEX IF NOT EXISTS logins_token_hash ON logins(json_extract(value,'$.tokenHash'));
+      CREATE INDEX IF NOT EXISTS sessions_expires ON sessions(expires);
+      CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user);
+      CREATE INDEX IF NOT EXISTS artifact_sessions_parent ON artifact_sessions(parent,audience);
+      CREATE TRIGGER IF NOT EXISTS sessions_after_delete AFTER DELETE ON sessions BEGIN
+        DELETE FROM reusable_grants WHERE token=OLD.token;
+        DELETE FROM organization_sessions WHERE token=OLD.token;
+        DELETE FROM artifact_feed_grants WHERE token=OLD.token;
+        DELETE FROM reusable_grants WHERE token IN (SELECT token FROM artifact_sessions WHERE parent=OLD.token);
+        DELETE FROM organization_sessions WHERE token IN (SELECT token FROM artifact_sessions WHERE parent=OLD.token);
+        DELETE FROM artifact_feed_grants WHERE token IN (SELECT token FROM artifact_sessions WHERE parent=OLD.token);
+        DELETE FROM sessions WHERE token IN (SELECT token FROM artifact_sessions WHERE parent=OLD.token);
+        DELETE FROM artifact_sessions WHERE parent=OLD.token;
+        DELETE FROM artifact_sessions WHERE token=OLD.token;
+      END;`)
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS sharing_key_recovery(user TEXT PRIMARY KEY,sealed TEXT NOT NULL)',
     )
@@ -56,53 +96,132 @@ export class AccountStore {
         .some((row) => row.name === 'verified')
     )
       this.db.exec('ALTER TABLE deleted_accounts ADD COLUMN verified INTEGER NOT NULL DEFAULT 0')
+    this.ensureOptionalMaintenanceIndexes()
     this.migratePendingDeletions()
     this.people = new PeopleStore(this)
   }
-  cleanup() {
-    this.db.prepare('DELETE FROM logins WHERE expires<=?').run(this.now())
-    this.db.prepare('DELETE FROM sessions WHERE expires<=?').run(this.now())
-    this.db
-      .prepare('DELETE FROM reusable_grants WHERE token NOT IN (SELECT token FROM sessions)')
-      .run()
-    this.cleanupSharingKeys()
-    this.db
-      .prepare('DELETE FROM organization_sessions WHERE token NOT IN (SELECT token FROM sessions)')
-      .run()
-    this.db
-      .prepare(
-        'DELETE FROM sessions WHERE token IN (SELECT token FROM artifact_sessions WHERE parent IS NOT NULL AND parent NOT IN (SELECT token FROM sessions))',
-      )
-      .run()
-    this.db
-      .prepare('DELETE FROM artifact_sessions WHERE token NOT IN (SELECT token FROM sessions)')
-      .run()
-    this.db
-      .prepare('DELETE FROM artifact_feed_grants WHERE token NOT IN (SELECT token FROM sessions)')
-      .run()
+  private tableExists(name: string) {
+    return !!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)
   }
-  cleanupSharingKeys() {
+  private ensureOptionalMaintenanceIndexes() {
+    if (this.tableExists('sharing_key_sync'))
+      this.db.exec(`
+        CREATE INDEX IF NOT EXISTS sharing_key_sync_seen ON sharing_key_sync(seen);
+        CREATE INDEX IF NOT EXISTS sharing_key_sync_session ON sharing_key_sync(session);
+        CREATE INDEX IF NOT EXISTS sharing_key_sync_user ON sharing_key_sync(user,has_key);
+        CREATE TRIGGER IF NOT EXISTS sharing_key_sync_session_delete AFTER DELETE ON sessions BEGIN
+          DELETE FROM sharing_key_sync WHERE session=OLD.token;
+        END;`)
+    if (this.tableExists('live_activity_grants'))
+      this.db.exec(
+        'CREATE INDEX IF NOT EXISTS live_activity_grants_expires ON live_activity_grants(expires)',
+      )
+    if (this.tableExists('internet_hosts'))
+      this.db.exec('CREATE INDEX IF NOT EXISTS internet_hosts_session ON internet_hosts(session)')
+    if (this.tableExists('internet_requests'))
+      this.db.exec(`
+        CREATE INDEX IF NOT EXISTS internet_requests_session ON internet_requests(session);
+        CREATE TRIGGER IF NOT EXISTS internet_requests_session_delete AFTER DELETE ON sessions BEGIN
+          DELETE FROM internet_requests WHERE session=OLD.token;
+        END;`)
+    if (this.tableExists('remote_mcp_clients'))
+      this.db.exec(`
+        CREATE INDEX IF NOT EXISTS remote_mcp_clients_expires ON remote_mcp_clients(expires);
+        CREATE INDEX IF NOT EXISTS remote_mcp_clients_runtime ON remote_mcp_clients(runtime,expires);`)
+    if (this.tableExists('remote_mcp_browser'))
+      this.db.exec(
+        'CREATE INDEX IF NOT EXISTS remote_mcp_browser_expires ON remote_mcp_browser(expires)',
+      )
+    if (this.tableExists('remote_mcp_codes'))
+      this.db.exec(
+        'CREATE INDEX IF NOT EXISTS remote_mcp_codes_expires ON remote_mcp_codes(expires)',
+      )
+    if (this.tableExists('remote_mcp_grants'))
+      this.db.exec(`
+        CREATE INDEX IF NOT EXISTS remote_mcp_grants_expires ON remote_mcp_grants(expires);
+        CREATE INDEX IF NOT EXISTS remote_mcp_grants_user ON remote_mcp_grants(user);`)
+  }
+  private deleteExpiredBatch(table: string, column: string, cutoff: number, limit: number) {
+    const rows = this.db
+      .prepare(`SELECT rowid FROM ${table} WHERE ${column}<=? ORDER BY ${column} LIMIT ?`)
+      .all(cutoff, limit)
+    return deleteByRowids(this.db, table, rows)
+  }
+  private hasExpiredRow(table: string, column: string, cutoff: number) {
+    return !!this.db
+      .prepare(`SELECT 1 FROM ${table} WHERE ${column}<=? ORDER BY ${column} LIMIT 1`)
+      .get(cutoff)
+  }
+  cleanup(limit = DEFAULT_MAINTENANCE_LIMIT): MaintenanceResult {
+    const batch = maintenanceLimit(limit)
+    const now = this.now()
+    let deleted = 0
+    let hasMore = false
+    const sweep = (table: string, column: string, cutoff: number) => {
+      const removed = this.deleteExpiredBatch(table, column, cutoff, batch)
+      deleted += removed
+      if (removed > 0 && this.hasExpiredRow(table, column, cutoff)) hasMore = true
+    }
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      sweep('logins', 'expires', now)
+      sweep('sessions', 'expires', now)
+      if (this.tableExists('sharing_key_sync')) {
+        const sharing = this.cleanupSharingKeysBatch(batch, now)
+        deleted += sharing.deleted
+        if (sharing.hasMore) hasMore = true
+      }
+      if (this.tableExists('live_activity_grants')) sweep('live_activity_grants', 'expires', now)
+      if (this.tableExists('remote_mcp_clients')) sweep('remote_mcp_clients', 'expires', now)
+      if (this.tableExists('remote_mcp_browser')) sweep('remote_mcp_browser', 'expires', now)
+      if (this.tableExists('remote_mcp_codes')) sweep('remote_mcp_codes', 'expires', now)
+      if (this.tableExists('remote_mcp_grants')) sweep('remote_mcp_grants', 'expires', now)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+    return { deleted, hasMore }
+  }
+  private cleanupSharingKeysBatch(batch: number, now: number): MaintenanceResult {
+    const cutoff = now - 300_000
+    let deleted = this.deleteExpiredBatch('sharing_key_sync', 'seen', cutoff, batch)
+    let hasMore = deleted > 0 && this.hasExpiredRow('sharing_key_sync', 'seen', cutoff)
+    const expiredSessionRows = this.db
+      .prepare(
+        `SELECT k.rowid FROM sessions s CROSS JOIN sharing_key_sync k ON k.session=s.token
+        WHERE s.expires<=? ORDER BY s.expires LIMIT ?`,
+      )
+      .all(now, batch)
+    const expiredSessionDeleted = deleteByRowids(this.db, 'sharing_key_sync', expiredSessionRows)
+    deleted += expiredSessionDeleted
     if (
-      !this.db
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sharing_key_sync'")
-        .get()
+      expiredSessionDeleted > 0 &&
+      this.db
+        .prepare(
+          `SELECT 1 FROM sessions s CROSS JOIN sharing_key_sync k ON k.session=s.token
+          WHERE s.expires<=? ORDER BY s.expires LIMIT 1`,
+        )
+        .get(now)
     )
-      return
-    this.db
-      .prepare(`DELETE FROM sharing_key_sync WHERE seen<=? OR session NOT IN
-      (SELECT token FROM sessions WHERE expires>?)`)
-      .run(this.now() - 300_000, this.now())
+      hasMore = true
+    return { deleted, hasMore }
+  }
+  cleanupSharingKeys(limit = DEFAULT_MAINTENANCE_LIMIT): MaintenanceResult {
+    if (!this.tableExists('sharing_key_sync')) return { deleted: 0, hasMore: false }
+    return this.cleanupSharingKeysBatch(maintenanceLimit(limit), this.now())
   }
   createLogin(artifactsOrigin?: string) {
-    this.cleanup()
-    const count = this.db.prepare('SELECT count(*) AS n FROM logins').get()
+    const now = this.now()
+    this.deleteExpiredBatch('logins', 'expires', now, HOT_PATH_MAINTENANCE_LIMIT)
+    const count = this.db.prepare('SELECT count(*) AS n FROM logins WHERE expires>?').get(now)
     if (Number(count?.n) >= 1000) throw new Error('Too many pending sign-ins')
     const token = secret()
     const login: Login = {
       id: secret(),
       tokenHash: hash(token),
       code: randomBytes(4).toString('hex').toUpperCase(),
-      expires: this.now() + 300_000,
+      expires: now + 300_000,
       ...(artifactsOrigin ? { artifactsOrigin } : {}),
     }
     this.saveLogin(login)
@@ -134,13 +253,19 @@ export class AccountStore {
   }
   configureOrganizations(versions: ReadonlyMap<string, string>) {
     this.organizations = versions
-    for (const row of this.db
-      .prepare('SELECT token,organization,policy FROM organization_sessions')
-      .all()) {
-      if (typeof row.organization !== 'string' || versions.get(row.organization) !== row.policy)
-        this.db.prepare('DELETE FROM sessions WHERE token=?').run(String(row.token))
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      for (const row of this.db
+        .prepare('SELECT token,organization,policy FROM organization_sessions')
+        .all()) {
+        if (typeof row.organization !== 'string' || versions.get(row.organization) !== row.policy)
+          this.db.prepare('DELETE FROM sessions WHERE token=?').run(String(row.token))
+      }
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
     }
-    this.cleanup()
   }
   organizationSession(sessionHash: string) {
     const row = this.db
@@ -222,8 +347,8 @@ export class AccountStore {
     publicationId?: string,
     purpose?: 'artifacts' | 'sharing',
   ) {
-    this.cleanup()
     const parent = hash(token)
+    const now = this.now()
     const derive = (nonce: string) =>
       createHmac('sha256', token)
         .update(JSON.stringify(['artifact-session-v1', audience, purpose, nonce]))
@@ -236,6 +361,17 @@ export class AccountStore {
         this.db.exec('COMMIT')
         return
       }
+      const expiredChildren = this.db
+        .prepare(
+          `SELECT a.token FROM artifact_sessions a CROSS JOIN sessions s ON s.token=a.token
+          WHERE a.parent=? AND s.expires<=? LIMIT ?`,
+        )
+        .all(parent, now, HOT_PATH_MAINTENANCE_LIMIT)
+      if (expiredChildren.length > 0) {
+        const removeSession = this.db.prepare('DELETE FROM sessions WHERE token=?')
+        for (const child of expiredChildren)
+          if (typeof child.token === 'string') removeSession.run(child.token)
+      }
       if (purpose && !publicationId) {
         const existing = this.db
           .prepare(`SELECT r.nonce,s.expires FROM artifact_sessions a
@@ -244,7 +380,7 @@ export class AccountStore {
           ORDER BY s.expires DESC LIMIT 1`)
           // Allow the hosted request to finish within its 30-second timeout. A child
           // cannot outlive its parent, so reuse the final grant until both expire.
-          .get(parent, audience, purpose, Math.min(this.now() + 30_000, session.expires))
+          .get(parent, audience, purpose, Math.min(now + 30_000, session.expires))
         if (typeof existing?.nonce === 'string' && typeof existing.expires === 'number') {
           this.db.exec('COMMIT')
           return { token: derive(existing.nonce), expiresAt: existing.expires, origin: audience }
@@ -252,29 +388,20 @@ export class AccountStore {
       }
       const nonce = secret()
       const grant = purpose && !publicationId ? derive(nonce) : nonce
-      const expiresAt = Math.min(
-        this.now() + (publicationId ? 30 * 86400_000 : 600_000),
-        session.expires,
-      )
+      const expiresAt = Math.min(now + (publicationId ? 30 * 86400_000 : 600_000), session.expires)
       if (publicationId) {
         // Reapproval replaces this parent's previous writer for the same publication.
         this.db
           .prepare(`DELETE FROM sessions WHERE token IN
           (SELECT a.token FROM artifact_sessions a JOIN artifact_feed_grants f ON f.token=a.token WHERE a.parent=? AND f.publication=? AND a.audience=?)`)
           .run(parent, publicationId, audience)
-        this.db
-          .prepare('DELETE FROM artifact_sessions WHERE token NOT IN (SELECT token FROM sessions)')
-          .run()
-        this.db
-          .prepare(
-            'DELETE FROM artifact_feed_grants WHERE token NOT IN (SELECT token FROM sessions)',
-          )
-          .run()
       }
       const count = this.db
         .prepare(`SELECT count(*) AS n FROM artifact_sessions a
-        LEFT JOIN artifact_feed_grants f ON f.token=a.token WHERE a.parent=? AND (f.token IS NOT NULL)=?`)
-        .get(parent, publicationId ? 1 : 0)
+        JOIN sessions s ON s.token=a.token
+        LEFT JOIN artifact_feed_grants f ON f.token=a.token
+        WHERE a.parent=? AND s.expires>? AND (f.token IS NOT NULL)=?`)
+        .get(parent, now, publicationId ? 1 : 0)
       if (Number(count?.n) >= 32)
         throw new RequestError(429, 'Too many active artifact sessions. Try again later.')
       this.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash(grant), user, expiresAt)
@@ -459,11 +586,6 @@ export class AccountStore {
       }
       this.db.prepare('DELETE FROM users WHERE id=?').run(user)
       this.db.prepare('DELETE FROM organization_identities WHERE user=?').run(user)
-      this.db
-        .prepare(
-          'DELETE FROM organization_sessions WHERE token NOT IN (SELECT token FROM sessions)',
-        )
-        .run()
       this.db.exec('COMMIT')
     } catch (error) {
       this.db.exec('ROLLBACK')
@@ -471,14 +593,8 @@ export class AccountStore {
     }
   }
   revoke(token: string) {
-    this.db.prepare('DELETE FROM sessions WHERE token=?').run(hash(token))
-    for (const row of this.db.prepare('SELECT id,value FROM logins').all()) {
-      if (
-        typeof row.value === 'string' &&
-        typeof row.id === 'string' &&
-        JSON.parse(row.value).tokenHash === hash(token)
-      )
-        this.db.prepare('DELETE FROM logins WHERE id=?').run(row.id)
-    }
+    const tokenHash = hash(token)
+    this.db.prepare('DELETE FROM sessions WHERE token=?').run(tokenHash)
+    this.db.prepare("DELETE FROM logins WHERE json_extract(value,'$.tokenHash')=?").run(tokenHash)
   }
 }

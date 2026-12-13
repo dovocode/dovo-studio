@@ -1,11 +1,15 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Schema } from 'effect'
-import { randomUUID, responses, type RuntimeOverview } from '@dovo/protocol'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import {
+  notificationQuestionBody,
+  randomUUID,
+  responses,
+  type RuntimeOverview,
+} from '@dovo/protocol'
+import { questionAnswerPayload, useStudioHost, useWorkspace } from '@dovo/studio-core'
 import { taskSources } from '../list/task-collection'
-import { taskActionClient, useTaskActionStore } from '../list/task-row-actions'
+import { settleInboxThread, taskActionClient, useTaskActionStore } from '../list/task-row-actions'
 import { UnifiedActivityInbox } from './activity-inbox'
-import type { InboxRuntimeInput } from './inbox-model'
+import type { InboxItem, InboxRuntimeInput } from './inbox-model'
 
 export default function ActivityInboxView() {
   const store = useWorkspace()
@@ -47,6 +51,7 @@ export default function ActivityInboxView() {
             automations: source.snapshot?.workspace.automations ?? [],
             runs: source.snapshot?.runs ?? [],
             botItems: source.snapshot?.botItems ?? [],
+            accessRequests: source.snapshot?.botAccessRequests,
             pendingApprovals: (source.snapshot?.approvals ?? []).map((a) => ({
               id: a.id,
               taskId: a.taskId,
@@ -68,7 +73,11 @@ export default function ActivityInboxView() {
                 id: q.id,
                 taskId: q.taskId,
                 title,
-                ...(subtitle ? { subtitle } : {}),
+                ...(q.prompt.questions.length === 1
+                  ? { subtitle: notificationQuestionBody(q.prompt) }
+                  : subtitle
+                    ? { subtitle }
+                    : {}),
                 revision: q.createdAt,
                 createdAt: q.createdAt,
               }
@@ -112,18 +121,9 @@ export default function ActivityInboxView() {
   const handleSettleTask = useCallback(
     async (runtimeId: string, taskId: string) => {
       const source = sourceByRuntimeId.get(runtimeId)
-      if (!source) return
-      const client = taskActionClient(actionStore, source)
-      await client.request(
-        '/api/tasks/list-action',
-        { action: 'settle', taskIds: [taskId] },
-        Schema.Unknown,
-      )
-      try {
-        await client.refresh()
-      } catch {
-        // Mutation already succeeded; connection banner surfaces refresh errors.
-      }
+      const task = source?.workspace?.tasks.find((t) => t.id === taskId)
+      if (!source || !task) throw new Error('Thread is no longer available.')
+      await settleInboxThread(actionStore, source, task)
     },
     [actionStore, sourceByRuntimeId],
   )
@@ -132,7 +132,7 @@ export default function ActivityInboxView() {
     async (runtimeId: string, taskId: string, durationMs: number) => {
       const source = sourceByRuntimeId.get(runtimeId)
       const task = source?.workspace?.tasks.find((item) => item.id === taskId)
-      if (!source || !task) return
+      if (!source || !task) throw new Error('Thread is no longer available.')
       const snoozedUntil = new Date(Date.now() + durationMs).toISOString()
       await taskActionClient(actionStore, source).patch(task, { snoozedUntil })
     },
@@ -143,7 +143,7 @@ export default function ActivityInboxView() {
     async (runtimeId: string, taskId: string) => {
       const source = sourceByRuntimeId.get(runtimeId)
       const task = source?.workspace?.tasks.find((item) => item.id === taskId)
-      if (!source || !task) return
+      if (!source || !task) throw new Error('Thread is no longer available.')
       await taskActionClient(actionStore, source).patch(task, { snoozedUntil: null })
     },
     [actionStore, sourceByRuntimeId],
@@ -152,7 +152,7 @@ export default function ActivityInboxView() {
   const handleDecideApproval = useCallback(
     async (runtimeId: string, approvalId: string, decision: 'approve' | 'deny') => {
       const source = sourceByRuntimeId.get(runtimeId)
-      if (!source) return
+      if (!source) throw new Error('Computer is no longer available.')
       const client = taskActionClient(actionStore, source)
       await client.request(
         '/api/approvals',
@@ -169,22 +169,12 @@ export default function ActivityInboxView() {
   )
 
   const handleAnswerQuestion = useCallback(
-    async (
-      runtimeId: string,
-      taskId: string,
-      questionId: string,
-      fieldId: string,
-      value: string,
-    ) => {
+    async (runtimeId: string, item: InboxItem, value: string) => {
       const source = sourceByRuntimeId.get(runtimeId)
-      const trimmed = value.trim()
-      if (!source || !trimmed) return
+      const payload = questionAnswerPayload(item, value)
+      if (!source || !payload) throw new Error('This question is no longer available.')
       const client = taskActionClient(actionStore, source)
-      await client.request(
-        '/api/questions/answer',
-        { taskId, id: questionId, answers: { [fieldId]: trimmed } },
-        responses.ok,
-      )
+      await client.request('/api/tasks/answer', payload, responses.ok)
       try {
         await client.refresh()
       } catch {
@@ -198,7 +188,7 @@ export default function ActivityInboxView() {
     async (runtimeId: string, taskId: string, text: string) => {
       const source = sourceByRuntimeId.get(runtimeId)
       const trimmed = text.trim()
-      if (!source || !trimmed) return
+      if (!source || !trimmed) throw new Error('Message cannot be sent.')
       const client = taskActionClient(actionStore, source)
       await client.request(
         '/api/tasks/message',

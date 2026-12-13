@@ -122,6 +122,10 @@ export function removeThreadSandboxes(
 /** Removes the threads and their durable records. Call inside the store transaction that also
  * commits any related metadata, so a failure keeps every record. */
 export function deleteThreadRecords(s: Services, ids: ReadonlySet<string>) {
+  for (const task of s.store.get().tasks) {
+    if (task.raceId && ids.has(task.id))
+      s.db.prepare('DELETE FROM documents WHERE id=?').run('race-comparison:' + task.raceId)
+  }
   for (const taskId of ids) {
     s.projectTransfers.discardStagedThread(taskId)
     s.db.prepare('DELETE FROM activity WHERE scope = ?').run(taskId)
@@ -130,6 +134,9 @@ export function deleteThreadRecords(s: Services, ids: ReadonlySet<string>) {
     s.botItems.deleteByBot(taskId)
     s.botSuggestions.deleteByBot(taskId)
     s.externalTrust.deleteByBot(taskId)
+    s.localConnectors.deleteByBot(taskId)
+    s.revisionChecks.deleteByTask(taskId)
+    s.mcpActionReceipts.deleteByTask(taskId)
     forgetThreadActions(s, taskId)
   }
   s.store.update((workspace) => ({

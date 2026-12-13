@@ -9,6 +9,8 @@ import {
   SharingClient,
   encryptSuggestion,
   sharingReaderKeys,
+  sharingHash,
+  shareRecordSchema,
   type AccountStorage,
 } from '@dovo/protocol'
 import { AccountStore } from '../../connect-server/src/store.js'
@@ -696,4 +698,140 @@ it('limits hosted sign-ins per client behind a configured proxy', async () => {
   for (let i = 0; i < 10; i++) expect((await start('192.0.2.1')).status).toBe(200)
   expect((await start('192.0.2.1')).status).toBe(429)
   expect((await start('192.0.2.2')).status).toBe(200)
+})
+
+it('uses encrypted share metadata for HTTP list, 304, writer and suggestions and invalidates on old writer updates', async () => {
+  const f = await fixture()
+  let key: string | null = null
+  const storage: AccountStorage = {
+    read: async () => null,
+    write: async () => {},
+    readSharingKey: async () => key,
+    writeSharingKey: async (value) => {
+      key = value
+    },
+  }
+  class TestSharing extends SharingClient {
+    override async request(
+      _origin: string,
+      path: string,
+      method = 'GET',
+      body?: unknown,
+    ): Promise<unknown> {
+      const response = await f.request(path, method, body, f.grant(f.owner))
+      if (!response.ok) throw new Error('Sharing HTTP ' + response.status)
+      return response.json()
+    }
+  }
+  const client = new TestSharing(
+    storage,
+    f.connectOrigin,
+    () => ({ userId: 'owner', sessionId: 'owner' }),
+    async () => '',
+  )
+  await client.recoveryKey(true)
+  let share = await client.publish(f.origin, 'speedup-thread', {
+    kind: 'thread',
+    title: 'Fast metadata thread',
+    messages: [{ id: '1', role: 'user', text: 'Encrypted body' }],
+  })
+  share = await client.invite(f.origin, share, 'invited')
+  share = await client.invite(f.origin, share, 'stranger')
+  const writerToken = 'a'.repeat(64)
+  share = await client.save(f.origin, {
+    ...share,
+    record: { ...share.record, paused: false, writerHash: sharingHash(writerToken) },
+  })
+  const invitedGrant = share.record.grants.find((grant) => grant.userId === 'invited')!
+  const strangerGrant = share.record.grants.find((grant) => grant.userId === 'stranger')!
+  const invitedReadUrl = `/v2/shares/${share.record.id}/read?access=${invitedGrant.id}`
+  const strangerReadUrl = `/v2/shares/${share.record.id}/read?access=${strangerGrant.id}`
+  const invited = f.grant(f.invited),
+    stranger = f.grant(f.stranger),
+    owner = f.grant(f.owner)
+
+  const initial = await f.request(invitedReadUrl, 'GET', undefined, invited)
+  expect(initial.status).toBe(200)
+  const etag = initial.headers.get('etag')!
+  expect(etag).toBe(`"${share.record.version}"`)
+
+  // Verify HTTP metadata-only endpoints do not query encrypted_shares.record.
+  const prepared: string[] = []
+  const originalPrepare = f.store.db.prepare.bind(f.store.db)
+  f.store.db.prepare = ((sql: string) => {
+    prepared.push(sql)
+    return originalPrepare(sql)
+  }) as typeof f.store.db.prepare
+  try {
+    expect((await f.request('/v2/shares', 'GET', undefined, owner)).status).toBe(200)
+    expect(
+      (
+        await f.request(`/v2/shares/${share.record.id}/writer`, 'GET', undefined, undefined, {
+          Authorization: 'DovoWriter ' + writerToken,
+        })
+      ).status,
+    ).toBe(200)
+    const notModified = await f.request(invitedReadUrl, 'GET', undefined, invited, {
+      'If-None-Match': etag,
+    })
+    expect(notModified.status).toBe(304)
+    expect((await f.request(invitedReadUrl, 'GET', undefined, stranger)).status).toBe(404)
+    const suggestion = encryptSuggestion(
+      {
+        shareId: share.record.id,
+        revision: share.record.packet.revision,
+        name: 'Reviewer',
+        text: 'Fast suggestion',
+      },
+      sharingReaderKeys(share.vault).suggestionKey,
+    )
+    expect(
+      (
+        await f.request(
+          `/v2/shares/${share.record.id}/suggestions?access=${invitedGrant.id}`,
+          'POST',
+          suggestion,
+          invited,
+        )
+      ).status,
+    ).toBe(200)
+  } finally {
+    f.store.db.prepare = originalPrepare
+  }
+  expect(prepared.filter((sql) => /\bSELECT\b[\s\S]*\brecord\b/i.test(sql))).toEqual([])
+
+  // Simulate an old writer updating encrypted_shares directly: revoke stranger and bump version.
+  const raw = f.store.db
+    .prepare('SELECT record FROM encrypted_shares WHERE id=?')
+    .get(share.record.id)
+  const current = decode(shareRecordSchema, JSON.parse(String(raw?.record)))
+  const nextRecord = {
+    ...current,
+    version: current.version + 1,
+    updatedAt: current.updatedAt + 1,
+    grants: current.grants.filter((grant) => grant.id !== strangerGrant.id),
+  }
+  const nextBody = JSON.stringify(nextRecord)
+  f.store.db
+    .prepare(
+      'INSERT INTO encrypted_shares VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record,bytes=excluded.bytes',
+    )
+    .run(share.record.id, 'owner', current.source, nextBody, Buffer.byteLength(nextBody))
+
+  // Stale ETag must return 200 with updated version, revoked grant must fail closed, and list must reflect new version.
+  const refreshed = await f.request(invitedReadUrl, 'GET', undefined, invited, {
+    'If-None-Match': etag,
+  })
+  expect(refreshed.status).toBe(200)
+  expect(refreshed.headers.get('etag')).toBe(`"${nextRecord.version}"`)
+  expect(
+    (await f.request(strangerReadUrl, 'GET', undefined, stranger, { 'If-None-Match': etag }))
+      .status,
+  ).toBe(404)
+  const listed = (await (await f.request('/v2/shares', 'GET', undefined, owner)).json()) as {
+    shares: Array<{ id: string; version: number }>
+  }
+  expect(listed.shares.find((item) => item.id === share.record.id)?.version).toBe(
+    nextRecord.version,
+  )
 })

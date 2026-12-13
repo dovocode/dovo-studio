@@ -14,11 +14,54 @@ import { notificationRelay, managedNotification } from './push.js'
 import { hostname } from 'node:os'
 import { Effect, Exit, Fiber, Layer, ManagedRuntime, Schema } from 'effect'
 import { startPolling, runClientEffect } from '@dovo/client-runtime'
-import { liveActivityRegistrationSchema, liveTaskProps } from '@dovo/protocol'
+import {
+  liveActivityRegistrationSchema,
+  liveTaskProps,
+  type WorkspaceSummary,
+} from '@dovo/protocol'
 import type { WorkspaceStore } from '../storage/workspace.js'
 import type { Devices } from '../auth/devices.js'
 import { HttpError, runtimeOperation } from '../errors.js'
 import { Apns, apnsConfig } from './apns.js'
+
+const defaultPollIntervalMs = 3000
+const defaultCoalesceMs = 25
+const defaultMaxDeliveriesPerFlush = 20
+
+export interface LiveActivityOptions {
+  /** Periodic reconciliation fallback interval in ms. */
+  pollIntervalMs?: number
+  /** Coalescing window in ms for event-driven immediate updates. */
+  coalesceMs?: number
+  /** Maximum Live Activity deliveries attempted in one flush pass. */
+  maxDeliveriesPerFlush?: number
+}
+
+export function hasRelevantLiveActivityWorkspaceChange(
+  before: WorkspaceSummary,
+  after: WorkspaceSummary,
+): boolean {
+  if (before.tasks === after.tasks) return false
+  if (before.tasks.length !== after.tasks.length) {
+    const afterIds = new Set(after.tasks.map((task) => task.id))
+    for (const task of before.tasks) {
+      if (!afterIds.has(task.id)) return true
+    }
+  }
+  const previous = new Map(before.tasks.map((task) => [task.id, task]))
+  for (const next of after.tasks) {
+    const prev = previous.get(next.id)
+    if (!prev || prev === next) continue
+    if (
+      prev.status !== next.status ||
+      !!prev.archived !== !!next.archived ||
+      (prev.history.latestTurn?.id ?? '') !== (next.history.latestTurn?.id ?? '')
+    ) {
+      return true
+    }
+  }
+  return false
+}
 const rowSchema = mutableStruct({
   ...liveActivityRegistrationSchema.fields,
   ...{
@@ -41,9 +84,16 @@ const deliveryError =
 export { activityPayload } from '@dovo/protocol'
 export class LiveActivities {
   private scheduler?: ReturnType<typeof startPolling>
+  private coalesceTimer?: ReturnType<typeof setTimeout>
   private pending?: Fiber.Fiber<void, never>
   private executor = ManagedRuntime.make(Layer.empty)
+  private disposedExecutor = false
   private stopped = false
+  private workspaceSubscribed = false
+  private readonly cleanups: Array<() => void> = []
+  private readonly pollIntervalMs: number
+  private readonly coalesceMs: number
+  private readonly maxDeliveriesPerFlush: number
   private error: string | null = null
   constructor(
     private db: Database.Database,
@@ -56,11 +106,45 @@ export class LiveActivities {
     })(),
     private relay = notificationRelay(),
     private managedSend = managedNotification,
+    options: LiveActivityOptions = {},
   ) {
+    this.pollIntervalMs = Math.max(50, options.pollIntervalMs ?? defaultPollIntervalMs)
+    this.coalesceMs = Math.max(0, options.coalesceMs ?? defaultCoalesceMs)
+    this.maxDeliveriesPerFlush = Math.max(
+      1,
+      options.maxDeliveriesPerFlush ?? defaultMaxDeliveriesPerFlush,
+    )
     this.error = relay.error ?? null
     db.exec(
       'CREATE TABLE IF NOT EXISTS live_activities (device_id TEXT NOT NULL, activity_id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(device_id, activity_id))',
     )
+  }
+  /** Register an external listener teardown callback to run on dispose. */
+  onDispose(cleanup: () => void) {
+    if (this.stopped) {
+      cleanup()
+      return
+    }
+    this.cleanups.push(cleanup)
+  }
+  /** Wake immediate coalesced updates after an approval/question/secure-input change. */
+  notifyInputChange() {
+    this.scheduleFlush()
+  }
+  private scheduleFlush() {
+    if (this.stopped || !this.scheduler || this.coalesceTimer) return
+    if (!this.db.prepare('SELECT 1 FROM live_activities LIMIT 1').get()) return
+    this.coalesceTimer = setTimeout(() => {
+      this.coalesceTimer = undefined
+      if (this.stopped) return
+      this.scheduler?.wake()
+    }, this.coalesceMs)
+    this.coalesceTimer.unref()
+  }
+  private clearCoalesceTimer() {
+    if (!this.coalesceTimer) return
+    clearTimeout(this.coalesceTimer)
+    this.coalesceTimer = undefined
   }
   status(deviceId?: string) {
     const managed =
@@ -112,6 +196,7 @@ export class LiveActivities {
     this.db
       .prepare('INSERT OR REPLACE INTO live_activities VALUES (?,?,?)')
       .run(deviceId, input.activityId, JSON.stringify(row))
+    this.scheduleFlush()
     return this.status(deviceId)
   }
   remove(deviceId: string, activityId: string) {
@@ -121,8 +206,19 @@ export class LiveActivities {
   }
   start() {
     if (this.scheduler || this.stopped) return
+    if (!this.workspaceSubscribed) {
+      this.workspaceSubscribed = true
+      const unsubscribe = this.store.onCommitted((before, after) => {
+        if (this.stopped) return
+        if (hasRelevantLiveActivityWorkspaceChange(before, after)) this.scheduleFlush()
+      })
+      this.cleanups.push(() => {
+        this.workspaceSubscribed = false
+        unsubscribe()
+      })
+    }
     this.scheduler = startPolling(this.flushEffect(), {
-      interval: 3000,
+      interval: this.pollIntervalMs,
       immediate: false,
       onError: () => {
         this.error = deliveryError
@@ -157,6 +253,7 @@ export class LiveActivities {
   }
   private deliverEffect() {
     return Effect.gen({ self: this }, function* () {
+      this.clearCoalesceTimer()
       const now = Date.now()
       const trusted = new Set([
         'owner',
@@ -168,13 +265,31 @@ export class LiveActivities {
       const update = this.db.prepare(
         'UPDATE live_activities SET value=? WHERE device_id=? AND activity_id=? AND value=?',
       )
+      const host = hostname()
+      let workspace = this.store.get()
+      let tasksById = new Map(workspace.tasks.map((task) => [task.id, task]))
+      let reposById = new Map(workspace.repositories.map((repo) => [repo.id, repo.name]))
+      let activeThreads = workspace.tasks.filter(
+        (entry) => entry.status === 'running' && !entry.archived,
+      ).length
+      const syncWorkspaceIndex = () => {
+        const current = this.store.get()
+        if (current === workspace) return
+        workspace = current
+        tasksById = new Map(workspace.tasks.map((task) => [task.id, task]))
+        reposById = new Map(workspace.repositories.map((repo) => [repo.id, repo.name]))
+        activeThreads = workspace.tasks.filter(
+          (entry) => entry.status === 'running' && !entry.archived,
+        ).length
+      }
       let failed = false
+      let attempted = 0
       for (const raw of this.db
         .prepare(
           'SELECT device_id AS deviceId, activity_id AS activityId, value FROM live_activities',
         )
         .all()) {
-        if (this.stopped) break
+        if (this.stopped || attempted >= this.maxDeliveriesPerFlush) break
         const { deviceId, activityId, value: stored } = decode(storedRow, raw)
         if (!trusted.has(deviceId)) {
           this.remove(deviceId, activityId)
@@ -198,24 +313,23 @@ export class LiveActivities {
           continue
         }
         if (!this.apns && !this.relay.send && !row.managedToken) continue
-        const workspace = this.store.get()
-        const task = workspace.tasks.find((t) => t.id === row.taskId)
+        syncWorkspaceIndex()
+        const task = tasksById.get(row.taskId)
         const sameTurn = task?.history.latestTurn?.id === row.turnId
         const ended = !task || task.status !== 'running' || !sameTurn || !!task.archived
         const props = task
           ? liveTaskProps(
               task,
-              hostname(),
-              workspace.repositories.find((r) => r.id === task.repositoryId)?.name ?? '',
+              host,
+              reposById.get(task.repositoryId) ?? '',
               this.needsInput(task.id),
-              workspace.tasks.filter((entry) => entry.status === 'running' && !entry.archived)
-                .length,
+              activeThreads,
             )
           : {
               title: 'Task removed',
               activity: 'Thread removed',
               project: '',
-              device: hostname(),
+              device: host,
               status: 'Stopped' as const,
               startedAt: 0,
             }
@@ -235,6 +349,7 @@ export class LiveActivities {
           (row.fingerprint === fingerprint || elapsed < liveActivityProgressMs)
         )
           continue
+        attempted++
         const message: RelayLiveActivity | undefined =
           row.runtimeId && row.environment
             ? {
@@ -304,11 +419,22 @@ export class LiveActivities {
   disposeEffect() {
     return Effect.gen({ self: this }, function* () {
       this.stopped = true
+      this.clearCoalesceTimer()
+      for (const cleanup of this.cleanups.splice(0)) {
+        try {
+          cleanup()
+        } catch {
+          // Teardown must complete all cleanups even if one listener fails.
+        }
+      }
       const scheduler = this.scheduler
-      if (scheduler) yield* runtimeOperation(() => scheduler.stop())
       this.scheduler = undefined
+      if (scheduler) yield* runtimeOperation(() => scheduler.stop())
       if (this.pending) yield* Fiber.await(this.pending)
-      yield* runtimeOperation(() => this.executor.dispose())
+      if (!this.disposedExecutor) {
+        this.disposedExecutor = true
+        yield* runtimeOperation(() => this.executor.dispose())
+      }
     })
   }
   dispose() {

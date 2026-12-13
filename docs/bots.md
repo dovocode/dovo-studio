@@ -547,6 +547,82 @@ Closed**:
   and cloud-relay configs, imports routines paused, and keeps converted `dovo.yaml` scripts
   untrusted until explicit human review.
 
+## Connect a Bot to an event source
+
+Open **Local connectors** in the Bot's trust panel or the mobile **Rooms** tab. Select the source,
+enter a label, and choose a host secret reference for authenticated requests. Keep credentials out
+of endpoint URLs. Use **Poll now** or **Connect** to test a source.
+
+| Source            | Delivery while enabled       | Setup                                                                |
+| ----------------- | ---------------------------- | -------------------------------------------------------------------- |
+| GitHub            | Scheduled REST polling       | Supply the issues URL. Public repositories can work without a token. |
+| Linear            | Scheduled polling            | Supply the GraphQL endpoint and a token reference.                   |
+| Google Direct     | Scheduled polling            | Supply a Gmail or Calendar endpoint and an access token reference.   |
+| Telegram          | Scheduled checks for updates | Select the Bot token reference. No public webhook is needed.         |
+| Slack Socket Mode | Outbound socket              | Select the app-level token reference.                                |
+
+For Gmail message lists, the runtime requests only From and Subject metadata for new IDs. A From
+header can be forged. These messages always require review, even for an allowed sender. Calendar
+uses its own event and sender information.
+
+Signed webhooks receive requests at their own endpoint. Messaging bridges and MCP event sources need
+their own delivery setup. Adding a local polling connector does not start those bridges.
+
+For signed webhook JSON, use `senderId` (alias `sender`), `senderName` (alias `author`) and `text`
+(alias `message`). Use a nonblank string for the ID. Safe integer IDs also work and become strings.
+Omit the identity fields to use `webhook:<hookId>` and `Signed Webhook`, as with a plain text
+request. An object or array in either identity field returns HTTP 400.
+
+Bot Room membership updates require a `members` array. Send `[]` to remove everyone. An invalid
+update returns HTTP 400 and keeps the previous members.
+
+**Pause** stops new reads and discards late replies. **Resume** uses the saved checkpoint.
+**Remove** deletes the connector's local event history and checkpoint. Create a separate connector
+to change the Bot, source, or account. A credential can rotate behind its existing reference.
+
+After **Poll now**, inspect the counts for review, access requests, blocked messages, started
+workers, ignored events and unresolved outcomes. On older computers, the total only tells you how
+many events the connector handled. For Slack, refresh the list to check the socket state.
+
+Before granting access, compare the sender ID and provider with the message you expect.
+
+- **Review this message only** queues the linked message once. This leaves the sender's access
+  unchanged. The button appears for a retained, current message from an enabled source. Resume a
+  paused connector and refresh the list to check again.
+- **Allow future messages for review** applies to this sender across all sources of this provider
+  for this Bot. The current message also enters review if it is still eligible. Neither option
+  starts a worker.
+- **Deny** closes the request. **Revoke access** removes a grant for future events. An existing
+  review stays in the queue.
+
+Older computers can omit one-time review, detailed delivery counts or revocation controls.
+
+### Deliver a WhatsApp or Signal message for review
+
+Use your paired local bridge. Check that the snapshot advertises both
+`localMessagingConnectorsSupported` and `connectorReviewSupported` before sending a delivery. Post
+to `/api/connectors/messaging/local-ingest` with the bridge's device token.
+
+```json
+{
+  "botId": "your-bot-id",
+  "connector": "signal-local",
+  "deliveryId": "conversation-7-message-42",
+  "externalUserId": "sender-7",
+  "senderName": "Alex",
+  "text": "Can you check this build?"
+}
+```
+
+Use `whatsapp-local` for WhatsApp. Choose a stable message ID unique within this Bot and bridge
+kind. Retry the same message with the same ID. Changing its sender or text returns HTTP 409. Read
+`delivery.status` for the outcome. An unknown sender can request access. An allowed message goes to
+review, even for an automatic grant. This path ignores `isOwner` and never starts a worker. Dovo
+retains delivered text in the local Bot history. The bridge still owns the provider connection.
+
+Older runtimes and requests without a delivery ID support a trust check only. A `decision` response
+does not confirm delivery. Keep undelivered messages in your bridge.
+
 ## Enforced by Dovo runtime vs. guidance to the model
 
 | Boundary                         | Enforced by Dovo runtime                                                                                    | Guidance to the model                           |

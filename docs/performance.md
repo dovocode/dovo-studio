@@ -1,5 +1,135 @@
 # Performance verification
 
+## Check a busy runtime and its clients
+
+Start with the paired browser flow. It uses a local upstream and test data. No provider account is
+needed.
+
+```sh
+pnpm test:connector-recovery:browser
+node scripts/check-bot-run-audit-browser.mjs
+```
+
+| Try this                                                                        | Expected result                                                                                                                                                                      | Where to check                                                                                                                               |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Sync a phone draft](composer-recovery.md#sync-draft-text-from-a-phone)         | Choose **Add to draft** → **Sync draft text**. Edit on both devices while the phone is offline. Reconnect and choose which copy to keep. Send, Stop or leaving the thread ends sync. | Browser conflict tests and [Android recovery](mobile-beta-testing.md#installed-app-release-gate). Repeat on a phone when switching networks. |
+| [Review an uncertain write](automations.md#review-a-threads-checks-and-actions) | Loading earlier records leaves the verdict intact. **Mark reviewed** and **Undo review** leave the external action untouched.                                                        | Browser fixture. Confirm the outcome at the provider before retrying.                                                                        |
+| [Poll a Bot source twice](bots.md#connect-a-bot-to-an-event-source)             | One event appears for each revision. Pause stops new reads. Resume keeps the checkpoint.                                                                                             | Local HTTP fixture. Check each configured account before enabling automatic work.                                                            |
+| [Replay a finished run](automations.md#replay-a-recorded-run)                   | Compare saved and current steps without contacting integrations. Saving the same scenario twice creates one case.                                                                    | Run audit browser fixture and runtime tests.                                                                                                 |
+| [Inspect a failed step](automations.md#investigate-a-failed-step)               | The draft opens in a separate worktree. Optional offline checks require two passing runs before suggesting a source file revert. The original checkout stays unchanged.              | Local Git and Linux Docker tests with dependency-free JavaScript and TypeScript.                                                             |
+| [Open Runtime memory](server-setup.md#check-runtime-responsiveness)             | After the runtime has collected samples, inspect timer delay and notification preparation separately.                                                                                | Local simulation first. Measure memory, battery and cellular traffic on a device.                                                            |
+
+For the review flow across all 15 features, see
+[Try a change from a saved checkpoint](checkpoint-review.md).
+
+### Compare model race checkpoints
+
+Start a model race on desktop or web in a Git project with a failing, dependency-free `node --test`
+case. Ask the agents to fix the source and leave the tests unchanged. When the competitors finish,
+open **Compare Node tests** in the dialog or a competitor thread. Choose **Run offline tests**. A
+paired phone can open the same panel and use **Refresh** to read the last result without starting
+any containers.
+
+The Linux runtime needs [offline Node checks](automations.md#investigate-a-failed-step) enabled and
+the image already present. No automation setting is required for a manual comparison. Clearing
+`DOVO_OFFLINE_NODE_TRIAGE` and restarting hides the controls. Older runtimes keep their usual model
+race view.
+
+Read the starting checkpoint first. If it has zero failures, the run did not reproduce a regression.
+Compare each candidate's pass and failure counts with that baseline. The short Git IDs identify
+**saved trees**. Changes made in the worktree after a turn are outside the comparison. A new turn,
+Undo, or a change to the active competitors invalidates the displayed comparison on refresh.
+
+- All competitors must start from the same Git tree in one project. Studio tests the baseline and
+  each eligible final tree once. The limit is one comparison per runtime and 135 seconds total.
+- Changes outside JavaScript and TypeScript source files, including edits to recognized tests,
+  exclude that candidate. Studio also checks reported test names and counts. Skipped, cancelled or
+  pending tests cannot earn a pass. Review the diff because a project can change what its tests do.
+- The runtime saves the latest totals, time and checkpoint identities. It omits test output and test
+  names. **Refresh** only reads the saved result. **Run offline tests** starts a fresh comparison.
+- You choose the winner. The updated clients and runtime keep the other worktrees by default.
+  **Delete losing worktrees and uncommitted edits** also discards unsaved work in those folders.
+  Leave it off to inspect the other solutions later.
+
+Run these checks on a Linux computer with the local Docker image. The browser check uses a temporary
+runtime and native control adapters. The runtime test launches three fixture agents. One fixes the
+code, one leaves it broken and one edits the assertion.
+
+```sh
+pnpm --filter @dovo/runtime... -r build
+DOVO_OFFLINE_NODE_TRIAGE=1 node scripts/check-race-comparison-browser.mjs
+DOVO_OFFLINE_NODE_TRIAGE=1 pnpm exec vp test packages/runtime/src/http/endpoints/{model-race,race-comparison}.test.ts
+```
+
+### Rollout and fallback
+
+Pair one client with the updated runtime. Check a second computer and switch back. If the overview
+baseline expires, expect a fresh overview. Older runtimes keep the local phone composer, manual Dry
+run and Explain flows.
+
+Check one event source at a time. GitHub, Linear, Gmail, Calendar and Telegram use polling. Slack
+uses Socket Mode. Signed webhooks need their own endpoint. WhatsApp and Signal require
+[separate local bridges](bots.md#deliver-a-whatsapp-or-signal-message-for-review). On older runtimes
+a trust decision alone does not confirm delivery. Keep undelivered messages in the bridge. Pause a
+connector to stop new reads without deleting its checkpoint. Stop draft sync or disable offline
+checks independently.
+
+### Check a runtime rollback
+
+Build both the working checkout and a clean ancestor checkout with
+`pnpm --filter @dovo/runtime... -r build`. From the working checkout, run
+`node scripts/check-runtime-rollback.mjs <previous-checkout>`. The script starts the current
+runtime, the previous runtime and the current runtime again on one temporary database. Each step
+reads the overview through the other version's client over HTTP. Expect one queued message after
+retries, the next draft intact and the last title edit visible after each restart.
+
+The script also creates a paused overnight investigation and a reproduction draft from a saved
+checkpoint. The previous runtime edits that draft. After the upgrade, retrying the original request
+must reopen the same draft with the edit intact. The saved project correction and HTML preview must
+still be available, and the investigation must still be paused with a human review step. The script
+removes its temporary Git project and database when it finishes.
+
+### Local performance checks
+
+Run these checks on an idle machine to reduce timing variation.
+
+```sh
+pnpm exec vp test --maxWorkers=1 \
+  packages/runtime/src/notification-performance.test.ts \
+  packages/runtime/src/notifications/push.test.ts \
+  packages/runtime/src/http/fleet-overview.test.ts \
+  packages/protocol/src/runtime/cache/thread-cache.test.ts \
+  apps/artifact-server/src/encrypted-store.test.ts
+node scripts/ci/runtime-capabilities.mjs --check
+```
+
+The first two tests below use in-memory SQLite and a simulated relay. Each enforces a 50 ms median
+budget. The HTTP comparison uses uncompressed response bodies.
+
+| Workload                                                               |                           Local measurement | Behavior checked                                                                     |
+| ---------------------------------------------------------------------- | ------------------------------------------: | ------------------------------------------------------------------------------------ |
+| Warm notification flush with 2,000 threads and three pending approvals |                 366.54 ms to 1.56 ms median | All three approvals delivered once. Nine timed flushes after warmup.                 |
+| Remove 20 stale entries from 2,000 queued notifications                |                 190.30 ms to 3.64 ms median | Same batch with and without the retry index. Seven timed samples per case. No sends. |
+| Change one title after loading a fleet overview                        | 29,081 bytes full and 325 bytes incremental | The paired client applies edits and removals. A missing baseline triggers a refresh. |
+
+The cache tests check the serialized size budget and history selection. The encrypted share tests
+cover metadata reads, updates from older writers and rollback. Use a device profile to measure
+native heap use and battery cost. Real relay latency and cellular traffic require separate
+measurements.
+
+### List encrypted shares
+
+Build the artifact server in both checkouts with `pnpm --filter @dovo/artifact-server... -r build`.
+Run `node scripts/benchmark-encrypted-shares.mjs <previous-checkout>` from the updated checkout. The
+benchmark sends authenticated `GET /v2/shares` requests over loopback HTTP. It includes a local
+account service fixture, in-memory SQLite and client JSON parsing. Encryption and writing the eight
+4 MiB messages happen before timing starts.
+
+On Linux with Node 26.13.1, the median fell from 332.42 ms (323.47–381.03 ms on `11de75990`) to 1.12
+ms (0.82–1.61 ms). Each build completed two warmups and 15 measured requests in alternating order.
+Every response matched the expected eight summaries in order, 6,540 bytes in total. Production
+network and disk costs are outside this measurement.
+
 ## Streaming long conversations
 
 Desktop, web and mobile reuse turn ownership and tool placement while only the latest reply changes.

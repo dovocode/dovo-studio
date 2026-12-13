@@ -288,10 +288,14 @@ export function createRuntimeReadCache(
             try: () => JSON.stringify({ version: 1, cachedAt: new Date().toISOString(), value }),
             catch: (cause) => new ReadCacheError({ cause }),
           })
-          if (key === 'snapshot') {
-            // Snapshots are pinned for offline startup, but must still have a byte ceiling.
+          if (key === 'snapshot' || key === 'snapshot-freshness') {
+            // Snapshots and their freshness stamps are pinned for offline startup, with a byte ceiling.
             if (readCacheBytes(encoded) > READ_CACHE_MAX_BYTES) {
               yield* storageEffect(() => storage.removeItem(prefix + key, generation))
+              if (key === 'snapshot')
+                yield* storageEffect(() =>
+                  storage.removeItem(prefix + 'snapshot-freshness', generation),
+                )
               return
             }
             yield* storageEffect(() => storage.setItem(prefix + key, encoded, generation))
@@ -339,6 +343,10 @@ export function createRuntimeReadCache(
           if (isClosed()) return
           const { prefix, generation } = yield* scope
           yield* storageEffect(() => storage.removeItem(prefix + key, generation))
+          if (key === 'snapshot')
+            yield* storageEffect(() =>
+              storage.removeItem(prefix + 'snapshot-freshness', generation),
+            )
         }),
       )
       .pipe(Effect.uninterruptible)

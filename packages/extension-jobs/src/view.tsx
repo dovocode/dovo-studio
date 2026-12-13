@@ -45,7 +45,11 @@ import {
   IconButton,
   Input,
 } from '@dovo/studio-ui'
-import { AUTOMATION_STARTER_EXAMPLES, type AutomationStarterExample } from '@dovo/protocol'
+import {
+  starterAutomation,
+  AUTOMATION_STARTER_EXAMPLES,
+  type AutomationStarterExample,
+} from '@dovo/protocol'
 import { AutomationDetail } from './automation-detail'
 import { CachedAutomation } from './cached-automation'
 import { aggregateAutomations, liveAutomationRuntimes, type FleetAutomation } from './fleet'
@@ -69,6 +73,7 @@ const remembered: {
   selected: null,
 }
 type Creation = {
+  example?: { starter: AutomationStarterExample; repositoryId: string }
   runtimeId: string
   connection: RuntimeConnection
   id: string
@@ -101,6 +106,9 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
   const [refreshing, setRefreshing] = useApplicationState(false)
   const [creating, setCreating] = useApplicationState(false)
   const [owner, setOwner] = useApplicationState('')
+  const [starterId, setStarterId] = useApplicationState('')
+  const [repositoryId, setRepositoryId] = useApplicationState('')
+  const starter = AUTOMATION_STARTER_EXAMPLES.find((item) => item.id === starterId)
   const [name, setName] = useApplicationState('')
   const [pending, setPending] = useApplicationState<Creation | null>(null)
   useEffect(() => {
@@ -128,6 +136,14 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
     snapshot,
     workspace,
   })
+  const destinationSnapshot = entries.find((entry) => entry.profile.id === owner)?.snapshot
+  const projects =
+    destinationSnapshot?.workspace.repositories.filter((repo) => !repo.kind && !repo.archived) ?? []
+  const canSchedule =
+    destinationSnapshot?.automationConcurrencySupported &&
+    destinationSnapshot.automationReviewPromptSupported
+  const invalidStarter =
+    !!starter && (!canSchedule || !projects.some((repo) => repo.id === repositoryId))
   const rows = aggregateAutomations(entries)
   const destination = automationDestination(rows, activeRuntimeId, entityId, automationTarget)
   const notifiedRow = destination?.row
@@ -188,7 +204,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
   }, [entityId, notifiedRow?.key, automationTarget?.runId, navigationKey])
   const startCreation = async () => {
     const destination = entries.find((entry) => entry.profile.id === owner)
-    if (busy || !destination?.connected || !name.trim()) return
+    if (busy || invalidStarter || !destination?.connected || !name.trim()) return
     const attempt = ++request.current
     setError('')
     setBusy(true)
@@ -197,6 +213,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
       connection: destination.profile.connection,
       id: randomUUID(),
       name: name.trim(),
+      example: starter ? { starter, repositoryId } : undefined,
     })
     try {
       if (activeRuntimeId !== owner) await switchRuntime(owner)
@@ -208,14 +225,16 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
       }
     }
   }
-  const create = (initialName = '') => {
+  const create = (example?: AutomationStarterExample) => {
+    setStarterId(example?.id ?? '')
+    setRepositoryId('')
     setOwner(
       entries.find((entry) => entry.profile.id === activeRuntimeId && entry.connected)?.profile
         .id ??
         entries.find((entry) => entry.connected)?.profile.id ??
         '',
     )
-    setName(initialName)
+    setName(example?.name ?? '')
     setError('')
     setCreating(true)
   }
@@ -259,12 +278,18 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
               ...current,
               automations: [
                 ...current.automations,
-                {
-                  id: pending.id,
-                  name: pending.name,
-                  nodes: [newNode('trigger', current, 0)],
-                  edges: [],
-                },
+                pending.example
+                  ? starterAutomation(current, {
+                      id: pending.id,
+                      name: pending.name,
+                      ...pending.example,
+                    })
+                  : {
+                      id: pending.id,
+                      name: pending.name,
+                      nodes: [newNode('trigger', current, 0)],
+                      edges: [],
+                    },
               ],
             },
       )
@@ -702,7 +727,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                                     type="button"
                                     disabled={busy}
                                     className="rounded-lg border border-border bg-card p-2.5 text-left text-xs transition-colors hover:bg-accent/50 disabled:opacity-50"
-                                    onClick={() => create(starter.name)}
+                                    onClick={() => create(starter)}
                                   >
                                     <div className="font-medium text-foreground">
                                       {starter.name}
@@ -791,7 +816,10 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
             <ChoicePicker
               aria-label="Automation computer"
               value={owner}
-              onValueChange={setOwner}
+              onValueChange={(id) => {
+                setOwner(id)
+                setRepositoryId('')
+              }}
               disabled={busy}
             >
               {entries.map((entry) => (
@@ -802,6 +830,56 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
               ))}
             </ChoicePicker>
           </label>
+          <label className="grid gap-2 text-xs text-muted-foreground">
+            <span>{uiText('Start from')}</span>
+            <ChoicePicker
+              value={starterId}
+              disabled={busy}
+              onValueChange={(id) => {
+                const next = AUTOMATION_STARTER_EXAMPLES.find((item) => item.id === id)
+                if (!name.trim() || name === starter?.name) setName(next?.name ?? '')
+                setStarterId(id)
+              }}
+            >
+              <option value="">{uiText('Blank automation')}</option>
+              {AUTOMATION_STARTER_EXAMPLES.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </ChoicePicker>
+          </label>
+          {starter && (
+            <div className="grid gap-2 text-xs text-muted-foreground">
+              <p>{starter.summary}</p>
+              {canSchedule ? (
+                <>
+                  <label className="grid gap-2">
+                    <span>{uiText('Project')}</span>
+                    <ChoicePicker
+                      value={repositoryId}
+                      disabled={busy}
+                      onValueChange={setRepositoryId}
+                    >
+                      <option value="">{uiText('Choose a Git project')}</option>
+                      {projects.map((repo) => (
+                        <option key={repo.id} value={repo.id}>
+                          {repo.name}
+                        </option>
+                      ))}
+                    </ChoicePicker>
+                  </label>
+                  <p>
+                    {uiText(
+                      'Starts paused. Review the schedule, project defaults and limits before enabling. Each run uses a worktree, 30 minutes and 50,000 reported tokens.',
+                    )}
+                  </p>
+                </>
+              ) : (
+                <p>{uiText('Update the selected computer to use scheduled examples.')}</p>
+              )}
+            </div>
+          )}
           {error && (
             <p role="alert" className="text-xs text-destructive">
               {error}
@@ -814,6 +892,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
             <Button
               disabled={
                 busy ||
+                invalidStarter ||
                 !name.trim() ||
                 !entries.find((entry) => entry.profile.id === owner)?.connected
               }

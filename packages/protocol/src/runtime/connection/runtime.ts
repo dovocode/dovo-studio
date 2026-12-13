@@ -465,6 +465,8 @@ export const snapshotSchema = mutableStruct({
   /** First title and automatic project selection travel with the durable send. */
   messageSetupSupported: Schema.optional(Schema.Literal(true)),
   messageObservationsSupported: Schema.optional(Schema.Literal(true)),
+  draftTextSyncSupported: Schema.optional(Schema.Literal(true)),
+  draftSyncSendSupported: Schema.optional(Schema.Literal(true)),
   messageDraftIdentitySupported: Schema.optional(Schema.Literal(true)),
   /** The first `/api/tasks/message` can carry its unsent draft as `createTask`. */
   threadStartSupported: Schema.optional(Schema.Literal(true)),
@@ -494,9 +496,14 @@ export const snapshotSchema = mutableStruct({
   botRooms: Schema.optional(mutableArray(botRoomSchema)),
   /** Local-first external connectors (Slack Socket Mode, Google Direct, polling, signed LAN/VPN webhooks, WhatsApp/Signal local) & "Who can ask". */
   localConnectorsSupported: Schema.optional(Schema.Literal(true)),
+  /** Detailed manual poll reports and review of one retained message without a sender grant. */
+  connectorDeliveryReportSupported: Schema.optional(Schema.Literal(true)),
+  connectorReviewSupported: Schema.optional(Schema.Literal(true)),
   localMessagingConnectorsSupported: Schema.optional(Schema.Literal(true)),
   /** WebSocket-to-loopback TCP preview tunnels (`/ws/preview-tunnel`) for remote localhost port forwarding. */
   previewTunnelSupported: Schema.optional(Schema.Literal(true)),
+  /** Resolve localhost against both loopback families on the serving computer. */
+  previewTunnelLocalhostSupported: Schema.optional(Schema.Literal(true)),
   /** Credential-isolating local MCP gateway (`/api/mcp/up/:id`) and Claude/Codex MCP config importer. */
   mcpGatewaySupported: Schema.optional(Schema.Literal(true)),
   /** Automatic quiet `/compact` while prompt cache is warm after continuing scheduled Claude runs. */
@@ -694,6 +701,14 @@ export const snapshotSchema = mutableStruct({
   botItems: Schema.optional(mutableArray(botItemSchema)),
   /** `/api/tasks/race` and `/api/tasks/race/pick` parallel Best-of-N worktree races. */
   modelRaceSupported: Schema.optional(Schema.Literal(true)),
+  modelRaceComparisonSupported: Schema.optional(Schema.Literal(true)),
+  checkpointDiagnosisSupported: Schema.optional(Schema.Literal(true)),
+  pairedCheckpointCheckSupported: Schema.optional(Schema.Literal(true)),
+  engineeringTeamSupported: Schema.optional(Schema.Literal(true)),
+  checkpointAuditSupported: Schema.optional(Schema.Literal(true)),
+  checkpointAppSupported: Schema.optional(Schema.Literal(true)),
+  checkpointReviewSupported: Schema.optional(Schema.Literal(true)),
+  modelScorecardEvidenceSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/tasks/race/pick` supports `removeWorktrees` cleanup and race tasks persist `raceId`/`raceLabel`. */
   modelRaceWorktreeCleanupSupported: Schema.optional(Schema.Literal(true)),
   /** Progressive MCP tool discovery (`compactAgentTools` preference). */
@@ -735,6 +750,7 @@ export const snapshotSchema = mutableStruct({
   /** Unified new-project creation (`source: 'new'`), GitHub owner discovery, and folder creation in picker. */
   projectCreationSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/fleet/delta` persisted cursor feed for low-bandwidth fleet polling. */
+  fleetOverviewDeltaSupported: Schema.optional(Schema.Literal(true)),
   fleetCursorSupported: Schema.optional(Schema.Literal(true)),
   /** Revision-bound Proof of Done receipts and compact inbox proof summaries. */
   revisionProofSupported: Schema.optional(Schema.Literal(true)),
@@ -800,6 +816,9 @@ export const snapshotSchema = mutableStruct({
   routineMcpMonitoringSupported: Schema.optional(Schema.Literal(true)),
   mcpEventTriggersSupported: Schema.optional(Schema.Literal(true)),
   freezeProfilesSupported: Schema.optional(Schema.Literal(true)),
+  runtimeTimingsSupported: Schema.optional(Schema.Literal(true)),
+  taskEvidenceSupported: Schema.optional(Schema.Literal(true)),
+  mcpActionReceiptsSupported: Schema.optional(Schema.Literal(true)),
   runAuditSupported: Schema.optional(Schema.Literal(true)),
   automationRunLookupSupported: Schema.optional(Schema.Literal(true)),
   automationRunSubjectSupported: Schema.optional(Schema.Literal(true)),
@@ -840,6 +859,9 @@ export const snapshotSchema = mutableStruct({
   usageRetentionSupported: Schema.optional(Schema.Literal(true)),
   /** `POST /api/jobs/dry-run` evaluates a flow with sample data and runs no external steps. */
   automationDryRunSupported: Schema.optional(Schema.Literal(true)),
+  offlineNodeTriageSupported: Schema.optional(Schema.Literal(true)),
+  automationFailureForkSupported: Schema.optional(Schema.Literal(true)),
+  automationReplaySupported: Schema.optional(Schema.Literal(true)),
   /** `/api/jobs/provenance`, routine change sources and `routineChange` in run audits. */
   routineProvenanceSupported: Schema.optional(Schema.Literal(true)),
   routineRunProvenanceSupported: Schema.optional(Schema.Literal(true)),

@@ -1,6 +1,7 @@
 import {
   RuntimeBackups,
   restoreRuntimeBackup,
+  rehearseRuntimeRestore,
   exportRuntimeRecovery,
   startStudioMcp,
 } from '@dovo/runtime'
@@ -98,7 +99,7 @@ async function main() {
     return
   }
   if (values.help) {
-    console.log(`Usage: ${cliName} <setup | start | status | stop | restart | pair | connect | terminal | thread | threads | inbox | studio-tools | doctor | policy show|check <file> | backup | backups | restore | recovery-export | update | service install|status|restart|update|remove | service protect preview|status|enable|disable> [options]
+    console.log(`Usage: ${cliName} <setup | start | status | stop | restart | pair | connect | terminal | thread | threads | inbox | studio-tools | doctor | policy show|check <file> | backup | backups | restore-check | restore | recovery-export | update | service install|status|restart|update|remove | service protect preview|status|enable|disable> [options]
   --data-dir <directory>    Workspace data directory (default: ~/.dovo)
   --host <host>             Setup: 0.0.0.0, an IP, local, tailscale, or netbird
   --port <number>           Setup: fixed port (default: 51464)
@@ -106,7 +107,7 @@ async function main() {
   --public-address <url>    Setup/pair: reachable LAN/VPN or HTTPS proxy origin; setup with "" clears it
   --launcher <path>         Service update: new mise/archive bin/dovo-server path
   --memory-low <size>       Service protect enable/preview: optional systemd MemoryLow, e.g. 512M
-  --backup <path>          Restore: verified SQLite backup (runtime must be stopped)
+  --backup <path>          Backup for restore-check or restore (stop the runtime before restore)
   --output <directory>     Recovery export: new private output directory
   --json                   Print status/configuration as JSON, never owner tokens
   --check-updates           Doctor: compare installed adapters with npm registry versions
@@ -145,6 +146,7 @@ Build first: pnpm --filter @dovo/api... -r build`
       'backup',
       'backups',
       'restore',
+      'restore-check',
       'recovery-export',
       'update',
       'service',
@@ -332,8 +334,18 @@ Build first: pnpm --filter @dovo/api... -r build`
   }
   if (command !== 'remote-update' && values.version)
     throw new Error('--version is a remote update option.')
-  if ((values.backup && command !== 'restore') || (values.output && command !== 'recovery-export'))
+  if (
+    (values.backup && command !== 'restore' && command !== 'restore-check') ||
+    (values.output && command !== 'recovery-export')
+  )
     throw new Error('--backup is a restore option; --output is a recovery-export option.')
+  if (command === 'restore-check') {
+    if (!values.backup) throw new Error('Use restore-check --backup <path>.')
+    const result = await rehearseRuntimeRestore(resolve(values.backup))
+    console.log(JSON.stringify(result, null, 2))
+    if (!result.historyValid) process.exitCode = 1
+    return
+  }
   if (command === 'restore' && !values.backup)
     throw new Error('Restore requires --backup <path>. Stop the runtime and its service first.')
   if (command === 'recovery-export' && !values.output)

@@ -2,6 +2,8 @@ import {
   MAX_ATTACHMENTS,
   workspaceDraftHash,
   taskDraftIdentity,
+  draftSyncState,
+  type MessageDraft,
   nextQueuedMessage,
   sameTurnSettings,
   turnSettingsKey,
@@ -73,6 +75,14 @@ export class TaskQueue {
     const issue = planModeIssue(agent && applyTurnSettings(agent, settings ?? undefined))
     if (issue) throw new HttpError(400, issue)
   }
+  requireDraftVersion(id: string, version: string) {
+    if (draftSyncState(this.store.taskSummary(id)).version !== version)
+      throw new HttpError(
+        409,
+        'The shared draft changed before sending. Review both drafts and try again.',
+        { mutationRejected: true },
+      )
+  }
   accepted(
     id: string,
     messageId: string,
@@ -117,7 +127,7 @@ export class TaskQueue {
     review = false,
     resumePaused = false,
     subagentResultId?: string,
-    options: {
+    options: MessageDraft & {
       turnSettings?: TurnSettings
       initialTitle?: { before: string; after: string }
       queueOnly?: boolean
@@ -126,7 +136,6 @@ export class TaskQueue {
       unsnooze?: boolean
       clearCompletedTodos?: boolean
       source?: MessageSource
-      draftIdentity?: string
       /** One read-only planning turn; it cannot steer a run with broader access. */
       plan?: boolean
     } = {},
@@ -140,6 +149,8 @@ export class TaskQueue {
       this.validatePlan(id, options.turnSettings, review)
     }
     const task = this.store.taskSummary(id)
+    // Repeat the preflight inside admission, after receipt lookup and asynchronous preparation.
+    if (options.draftSyncVersion) this.requireDraftVersion(id, options.draftSyncVersion)
     if (task.machineHandoff)
       throw new HttpError(
         409,

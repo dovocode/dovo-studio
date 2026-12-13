@@ -87,50 +87,72 @@ export async function startModelRace(s: Services, raw: unknown): Promise<ModelRa
   return result
 }
 
+const picking = new WeakMap<Services, Set<string>>()
+
 /** Keep the winning race thread active and archive losing competitors cleanly. */
 export async function pickModelRaceWinner(s: Services, raw: unknown) {
   const input = decode(modelRacePickSchema, raw)
-  s.store.taskSummary(input.winnerId)
-  const now = new Date().toISOString()
-  const archivedIds: string[] = []
-  const removedWorktrees: string[] = []
-  const shouldRemoveWorktrees = input.removeWorktrees !== false
-  for (const loserId of input.loserIds) {
-    if (loserId === input.winnerId) continue
-    const loser = s.store.get().tasks.find((task) => task.id === loserId)
-    if (!loser) continue
-    try {
-      s.tasks.cancel(loserId)
-    } catch {
-      /* Loser may already be idle. */
-    }
-    await s.tasks.waitUntilIdle(loserId)
-    await s.agents.releaseTask(loserId).catch(() => undefined)
-    const worktreeDir = shouldRemoveWorktrees
-      ? await s.checkouts.reviewDirectory(loserId).catch(() => undefined)
-      : undefined
-    s.store.updateTask(loserId, (task) => ({
-      ...task,
-      archivedAt: task.archivedAt ?? now,
-      archived: true,
-    }))
-    archivedIds.push(loserId)
-    if (worktreeDir) {
-      const removed = await Effect.runPromise(
-        Effect.result(removeWorktreeEffect(s, worktreeDir, false, true)),
-      )
-      if (removed._tag === 'Success') removedWorktrees.push(worktreeDir)
-    }
-  }
-  s.activity.add(
-    'task',
-    input.winnerId,
-    `Selected as model race winner (archived ${archivedIds.length} competing thread${archivedIds.length === 1 ? '' : 's'}${removedWorktrees.length ? `, removed ${removedWorktrees.length} worktree${removedWorktrees.length === 1 ? '' : 's'}` : ''})`,
+  const winner = s.store.taskSummary(input.winnerId)
+  const competitors = new Set(
+    s.store
+      .get()
+      .tasks.filter((task) => task.raceId === winner.raceId)
+      .map((task) => task.id),
   )
-  return {
-    ok: true as const,
-    winnerId: input.winnerId,
-    archivedIds,
-    removedWorktrees: removedWorktrees.length,
+  if (!winner.raceId || input.loserIds.some((id) => !competitors.has(id)))
+    throw new HttpError(409, 'Select competitors from the same model race.')
+  if (winner.archived || winner.archivedAt)
+    throw new HttpError(409, 'This competitor is already archived.')
+  const locks = picking.get(s) ?? new Set<string>()
+  if (locks.has(winner.raceId))
+    throw new HttpError(409, 'Someone is already choosing a winner for this race.')
+  picking.set(s, locks)
+  locks.add(winner.raceId)
+  try {
+    const now = new Date().toISOString()
+    const archivedIds: string[] = []
+    const removedWorktrees: string[] = []
+    const shouldRemoveWorktrees = input.removeWorktrees === true
+    for (const loserId of new Set(input.loserIds)) {
+      if (loserId === input.winnerId) continue
+      const loser = s.store.get().tasks.find((task) => task.id === loserId)
+      if (!loser || loser.archived || loser.archivedAt) continue
+      try {
+        s.tasks.cancel(loserId)
+      } catch {
+        /* Loser may already be idle. */
+      }
+      await s.tasks.waitUntilIdle(loserId)
+      await s.agents.releaseTask(loserId).catch(() => undefined)
+      const worktreeDir = shouldRemoveWorktrees
+        ? await s.checkouts.reviewDirectory(loserId).catch(() => undefined)
+        : undefined
+      s.store.updateTask(loserId, (task) => ({
+        ...task,
+        archivedAt: task.archivedAt ?? now,
+        archived: true,
+      }))
+      archivedIds.push(loserId)
+      if (worktreeDir) {
+        const removed = await Effect.runPromise(
+          Effect.result(removeWorktreeEffect(s, worktreeDir, false, true)),
+        )
+        if (removed._tag === 'Success') removedWorktrees.push(worktreeDir)
+      }
+    }
+    if (archivedIds.length)
+      s.activity.add(
+        'task',
+        input.winnerId,
+        `Selected as model race winner (archived ${archivedIds.length} competing thread${archivedIds.length === 1 ? '' : 's'}${removedWorktrees.length ? `, removed ${removedWorktrees.length} worktree${removedWorktrees.length === 1 ? '' : 's'}` : ''})`,
+      )
+    return {
+      ok: true as const,
+      winnerId: input.winnerId,
+      archivedIds,
+      removedWorktrees: removedWorktrees.length,
+    }
+  } finally {
+    locks.delete(winner.raceId)
   }
 }

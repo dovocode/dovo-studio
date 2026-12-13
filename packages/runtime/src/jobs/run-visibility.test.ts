@@ -1,5 +1,11 @@
 import { expect, it } from 'vite-plus/test'
-import { jobRunSchema, snapshotSchema, decode, type Automation } from '@dovo/protocol'
+import {
+  automationReplaySchema,
+  jobRunSchema,
+  snapshotSchema,
+  decode,
+  type Automation,
+} from '@dovo/protocol'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -106,6 +112,24 @@ it('keeps an older review in the snapshot and reads an exact retained run by aut
     expect(snapshot.runs.find((run) => run.id === waiting)?.status).toBe('waiting')
     expect(snapshot.runs.some((run) => run.id === historical)).toBe(false)
 
+    expect(snapshot.automationReplaySupported).toBe(true)
+    const replay = (id: string) =>
+      fetch(base + '/api/jobs/replay', { method: 'POST', headers, body: JSON.stringify({ id }) })
+    expect((await replay(waiting)).status).toBe(409)
+    expect((await replay('absent')).status).toBe(404)
+    const runsBefore = runtime.services.jobs.list()
+    const replayed = await replay(historical)
+    expect(replayed.status).toBe(200)
+    const report: unknown = await replayed.json()
+    expect(JSON.stringify(report)).not.toContain('fixture')
+    expect(decode(automationReplaySchema, report).changes).toEqual([])
+    expect(runtime.services.jobs.list()).toEqual(runsBefore)
+    const rejected = await fetch(base + '/api/jobs/replay', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id: historical, saveScenario: true }),
+    })
+    expect(rejected.status).toBe(409)
     const readRun = (automationId: string) =>
       fetch(`${base}/api/jobs/detail`, {
         method: 'POST',

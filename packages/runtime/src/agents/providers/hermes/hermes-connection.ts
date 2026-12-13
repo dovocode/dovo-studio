@@ -44,7 +44,7 @@ export function openHermesConnection(
   child.stderr.setEncoding('utf8').on('data', (text: string) => {
     stderr = (stderr + text).slice(-4000)
   })
-  // Same wire framing as Codex, with a bounded frame before readline allocates a line.
+  // Same wire framing as Codex, with a bounded frame before the reader assembles a line.
   let bytes = 0
   const input = new Transform({
     transform(chunk: Buffer, _encoding, callback) {

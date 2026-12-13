@@ -112,6 +112,13 @@ import {
   readWorkspaceOutbox,
   writeWorkspaceOutbox,
 } from './read-cache'
+import {
+  WORKSPACE_STORAGE_ERROR_PRIORITY,
+  activeStorageIssue,
+  updateStorageIssue,
+  type StorageErrorMap,
+  type WorkspaceStorageErrorSource,
+} from './storage-errors'
 const snapshotKey = 'dovo.runtime-snapshots.v1'
 const connectionError = (cause: unknown): Error =>
   cause instanceof Error ? cause : new Error(String(cause))
@@ -174,8 +181,24 @@ export function WorkspaceProvider({
   const [workspace, setState, current] = useApplicationState(createWorkspace)
   const [ready, setReady] = useApplicationState(false),
     [restoringConnection, setRestoringConnection] = useApplicationState(true),
-    [storageError, setStorageError] = useApplicationState<string | null>(null),
+    [storageErrors, setStorageErrors] = useApplicationState<
+      StorageErrorMap<WorkspaceStorageErrorSource>
+    >({}),
     writable = useRef(true)
+  const setStorageIssue = useCallback(
+    (source: WorkspaceStorageErrorSource, message: string | null) =>
+      setStorageErrors((current) => updateStorageIssue(current, source, message)),
+    [],
+  )
+  const storageError = useMemo(
+    () => activeStorageIssue(storageErrors, WORKSPACE_STORAGE_ERROR_PRIORITY),
+    [storageErrors],
+  )
+  const cacheFailures = useRef(new Map<string, string>())
+  const pendingCacheRestore = useRef(new Set<string>())
+  const syncCacheError = useCallback(() => {
+    setStorageIssue('cache', cacheFailures.current.values().next().value ?? null)
+  }, [setStorageIssue])
   const [connection, setConnection, connectionRef] = useApplicationState<RuntimeConnection | null>(
     null,
   )
@@ -220,12 +243,14 @@ export function WorkspaceProvider({
       return next
     return previous
   })
-  const cacheDirty = useRef(false)
+  const cacheDirty = useRef(new Set<string>())
   const cacheWrites = useRef(
     new Map<
       string,
       {
+        address: string
         token: string
+        snapshot: RuntimeSnapshot
         tag: string | undefined
         pulls: string
         writtenAt: number
@@ -438,17 +463,17 @@ export function WorkspaceProvider({
               ...saved,
               activeId: saved.profiles.some((profile) => profile.id === activeId) ? activeId : null,
             })
-            setStorageError('')
+            setStorageIssue('registry', null)
           }),
         ),
         Effect.tapError((error) =>
           Effect.sync(() =>
-            setStorageError(`Could not save runtime connections. ${error.message}`),
+            setStorageIssue('registry', `Could not save runtime connections. ${error.message}`),
           ),
         ),
         Effect.asVoid,
       ),
-    [runtimeId, selectRegistry],
+    [runtimeId, selectRegistry, setStorageIssue],
   )
   const saveRegistry = useCallback(
     (change: (current: RuntimeRegistry) => RuntimeRegistry) => {
@@ -476,16 +501,19 @@ export function WorkspaceProvider({
                   const retained = active && resolveRuntimeTarget(saved.profiles, active)
                   // The list is shared with other windows. The current selection is local to this one.
                   setRegistry({ ...saved, activeId: retained?.id ?? null })
+                  setStorageIssue('registry', null)
+                  if (runtimeId && saved.profiles.some((profile) => profile.id === runtimeId))
+                    setStorageIssue('detachedMissing', null)
                   if (active && !retained && connectionRef.current) clearConnection()
                 }),
               ),
             ),
           ),
         ).catch((error: unknown) =>
-          setStorageError(`Could not reload saved computers. ${String(error)}`),
+          setStorageIssue('registry', `Could not reload saved computers. ${String(error)}`),
         )
       }),
-    [storageLock, clearConnection],
+    [storageLock, clearConnection, runtimeId, setStorageIssue],
   )
   const cancelPairing = useCallback(
     (address: string, proof: PairingProof) =>
@@ -518,10 +546,11 @@ export function WorkspaceProvider({
       [value.profile.id]: retainOverviewSnapshot(overviewsRef.current[value.profile.id], value),
     }
     setOverviews(next)
-    if (value.connected && value.snapshot) cacheDirty.current = true
+    if (value.connected && value.snapshot) cacheDirty.current.add(value.profile.id)
   }, [])
   useEffect(() => {
     const learned = new Map<string, RuntimeConnection>()
+    let routeError: string | null = null
     for (const entry of Object.values(overviews)) {
       const saved = resolveRuntimeTarget(runtimeRegistry.profiles, entry.profile)
       if (!saved || !entry.connected || !entry.snapshot) continue
@@ -529,9 +558,10 @@ export function WorkspaceProvider({
         const next = learnRuntimeRoutes(saved.connection, entry.snapshot)
         if (JSON.stringify(next) !== JSON.stringify(saved.connection)) learned.set(saved.id, next)
       } catch (error) {
-        setStorageError(error instanceof Error ? error.message : String(error))
+        routeError ??= error instanceof Error ? error.message : String(error)
       }
     }
+    setStorageIssue('routes', routeError)
     if (learned.size)
       void saveRegistry((registry) => ({
         ...registry,
@@ -542,66 +572,89 @@ export function WorkspaceProvider({
             : profile
         }),
       })).catch(() => undefined)
-  }, [overviews, runtimeRegistry.profiles, saveRegistry])
+  }, [overviews, runtimeRegistry.profiles, saveRegistry, setStorageIssue])
   const persistNowRef = useRef<(() => void) | null>(null)
   const reconciledReceiptKeys = useRef(new Map<string, string>())
   useEffect(() => {
     const persist = Effect.gen(function* () {
-      if (!cacheDirty.current) return
-      cacheDirty.current = false
+      if (!cacheDirty.current.size) return
+      const ids = [...cacheDirty.current]
       yield* Effect.forEach(
-        Object.values(overviewsRef.current),
-        (entry) =>
+        ids,
+        (id) =>
           Effect.gen(function* () {
+            const entry = overviewsRef.current[id]
             if (
-              !entry.snapshot ||
-              !entry.connected ||
+              !entry?.snapshot ||
               !resolveRuntimeTarget(registryRef.current.profiles, entry.profile)
-            )
+            ) {
+              cacheDirty.current.delete(id)
               return
-            const tag = getRuntimeSnapshotTag(entry.snapshot)
+            }
+            const entrySnapshot = entry.snapshot
+            const tag = getRuntimeSnapshotTag(entrySnapshot)
             const pulls = JSON.stringify(entry.pulls)
-            const previous = cacheWrites.current.get(entry.profile.id)
+            const previous = cacheWrites.current.get(id)
             const now = Date.now()
             if (
               tag &&
               previous &&
               previous.tag === tag &&
+              previous.snapshot === entrySnapshot &&
+              previous.address === entry.profile.connection.address &&
               previous.token === entry.profile.connection.token &&
               previous.pulls === pulls &&
               now - previous.writtenAt < 60000 &&
-              !mutations.hasReconcilableMessageReceipts(entry.profile.connection, entry.snapshot)
-            )
+              !mutations.hasReconcilableMessageReceipts(entry.profile.connection, entrySnapshot)
+            ) {
+              const latest = overviewsRef.current[id]
+              if (latest?.snapshot === entrySnapshot && latest.pulls === entry.pulls)
+                cacheDirty.current.delete(id)
               return
-            const cached = yield* writeRuntimeSnapshotCache(cacheFor(entry.profile), {
-              snapshot: entry.snapshot,
-              lastSeen: entry.lastSeen,
-              pulls: entry.pulls,
-            })
-            if (cached) {
-              yield* mutations.taskCreationsCachedEffect(
-                entry.profile.connection,
-                cached.workspace.tasks,
-                cached,
-              )
-              yield* mutations.messagesCachedEffect(entry.profile.connection, cached)
             }
+            const result = yield* Effect.result(
+              Effect.gen(function* () {
+                const cached = yield* writeRuntimeSnapshotCache(cacheFor(entry.profile), {
+                  snapshot: entrySnapshot,
+                  lastSeen: entry.lastSeen,
+                  pulls: entry.pulls,
+                })
+                if (cached) {
+                  yield* mutations.taskCreationsCachedEffect(
+                    entry.profile.connection,
+                    cached.workspace.tasks,
+                    cached,
+                  )
+                  yield* mutations.messagesCachedEffect(entry.profile.connection, cached)
+                }
+              }),
+            )
+            if (Result.isFailure(result)) {
+              cacheDirty.current.add(id)
+              cacheFailures.current.set(
+                id,
+                'Could not cache device workspaces. Keep this window open.',
+              )
+              syncCacheError()
+              return
+            }
+            cacheFailures.current.delete(id)
+            pendingCacheRestore.current.delete(id)
+            syncCacheError()
             if (resolveRuntimeTarget(registryRef.current.profiles, entry.profile))
-              cacheWrites.current.set(entry.profile.id, {
+              cacheWrites.current.set(id, {
+                address: entry.profile.connection.address,
                 token: entry.profile.connection.token,
+                snapshot: entrySnapshot,
                 tag,
                 pulls,
                 writtenAt: now,
               })
+            const latest = overviewsRef.current[id]
+            if (latest?.snapshot === entrySnapshot && latest.pulls === entry.pulls)
+              cacheDirty.current.delete(id)
           }),
         { concurrency: 3, discard: true },
-      ).pipe(
-        Effect.catch(() =>
-          Effect.sync(() => {
-            cacheDirty.current = true
-            setStorageError('Could not cache device workspaces. Keep this window open.')
-          }),
-        ),
       )
     }).pipe(Effect.uninterruptible)
     const polling = startPolling(
@@ -627,7 +680,72 @@ export function WorkspaceProvider({
       window.removeEventListener('pagehide', polling.refresh)
       void polling.stop().then(() => runClientEffect(persist))
     }
-  }, [cacheFor, synchronization, mutations])
+  }, [cacheFor, synchronization, mutations, syncCacheError])
+  const recoverOfflineCachesEffect = useCallback(
+    () =>
+      Effect.suspend(() => {
+        const ids = [...pendingCacheRestore.current]
+        if (!ids.length) return Effect.void
+        return Effect.forEach(
+          ids,
+          (id) =>
+            Effect.gen(function* () {
+              const profile = registryRef.current.profiles.find((item) => item.id === id)
+              if (!profile) {
+                pendingCacheRestore.current.delete(id)
+                cacheFailures.current.delete(id)
+                syncCacheError()
+                return
+              }
+              const currentOverview = currentRuntimeOverview(profile, overviewsRef.current[id])
+              if (currentOverview?.connected || currentOverview?.snapshot) {
+                pendingCacheRestore.current.delete(id)
+                cacheFailures.current.delete(id)
+                syncCacheError()
+                return
+              }
+              const result = yield* Effect.result(
+                cacheFor(profile).readEffect('snapshot', runtimeSnapshotCacheSchema),
+              )
+              if (Result.isFailure(result)) {
+                cacheFailures.current.set(
+                  id,
+                  'Saved device cache could not be loaded. Reconnect to refresh it.',
+                )
+                syncCacheError()
+                return
+              }
+              pendingCacheRestore.current.delete(id)
+              cacheFailures.current.delete(id)
+              syncCacheError()
+              const stored = result.success
+              if (!stored) return
+              const latestProfile = resolveRuntimeTarget(registryRef.current.profiles, profile)
+              if (!latestProfile) return
+              const previous = currentRuntimeOverview(latestProfile, overviewsRef.current[id])
+              const entry = previous ?? idleRuntimeOverview(latestProfile)
+              const restored = hydrateOfflineOverview(entry, {
+                snapshot: stored.value.snapshot,
+                lastSeen: stored.value.lastSeen,
+                pulls: stored.value.pulls ? { ...stored.value.pulls, partial: true } : null,
+              })
+              if (restored !== previous) updateOverview(restored)
+              if (
+                restored.snapshot &&
+                registryRef.current.activeId === id &&
+                !snapshotRef.current &&
+                sameRuntimeConnection(connectionRef.current, latestProfile.connection)
+              ) {
+                setSnapshot(restored.snapshot, latestProfile.connection)
+                if (!synchronization.hasPending())
+                  installSnapshot(latestProfile.connection, restored.snapshot)
+              }
+            }),
+          { concurrency: 3, discard: true },
+        )
+      }),
+    [cacheFor, installSnapshot, setSnapshot, synchronization, syncCacheError, updateOverview],
+  )
   const flush = useCallback(
     (taskId?: string) =>
       taskId ? runClientEffect(synchronization.flushTaskEffect(taskId)) : synchronization.flush(),
@@ -787,7 +905,19 @@ export function WorkspaceProvider({
                             try: () =>
                               cacheFor(profile).read('snapshot', runtimeSnapshotCacheSchema),
                             catch: connectionError,
-                          })
+                          }).pipe(
+                            Effect.catch((cacheError) =>
+                              Effect.sync(() => {
+                                pendingCacheRestore.current.add(profile.id)
+                                cacheFailures.current.set(
+                                  profile.id,
+                                  `Saved device cache could not be loaded. ${cacheError.message}`,
+                                )
+                                syncCacheError()
+                                return null
+                              }),
+                            ),
+                          )
                       const fallback = retained ?? stored?.value.snapshot ?? null
                       if (!fallback && !outbox) return yield* Effect.fail(error)
                       offlineError = error.message
@@ -891,9 +1021,11 @@ export function WorkspaceProvider({
                   }),
                 catch: connectionError,
               }).pipe(
+                Effect.tap(() => Effect.sync(() => setStorageIssue('outboxBackup', null))),
                 Effect.catch((error) =>
                   Effect.sync(() =>
-                    setStorageError(
+                    setStorageIssue(
+                      'outboxBackup',
                       `Connected with your saved edits, but the old address backup could not be removed. ${error.message}`,
                     ),
                   ),
@@ -925,6 +1057,8 @@ export function WorkspaceProvider({
       beforeReplace,
       cacheFor,
       runtimeId,
+      setStorageIssue,
+      syncCacheError,
     ],
   )
   const openProfile = useCallback(
@@ -959,16 +1093,24 @@ export function WorkspaceProvider({
       )
       .pipe(
         Effect.flatMap((active) => (active ? openProfileEffect(active) : Effect.void)),
+        Effect.tap(() => Effect.sync(() => setStorageIssue('pairingRecovery', null))),
         Effect.asVoid,
-        Effect.catch((error) => Effect.sync(() => setStorageError(error.message))),
+        Effect.catch((error) =>
+          Effect.sync(() => setStorageIssue('pairingRecovery', error.message)),
+        ),
       )
     const foreground = () => {
-      if (document.visibilityState === 'visible') void commands.run(recover)
+      if (document.visibilityState === 'visible') {
+        void commands.run(recover)
+        if (pendingCacheRestore.current.size) void commands.run(recoverOfflineCachesEffect())
+      }
     }
     foreground()
     document.addEventListener('visibilitychange', foreground)
+    window.addEventListener('focus', foreground)
     return () => {
       document.removeEventListener('visibilitychange', foreground)
+      window.removeEventListener('focus', foreground)
       void commands.stop()
     }
   }, [
@@ -978,6 +1120,8 @@ export function WorkspaceProvider({
     openProfileEffect,
     beforeRecoveredReplacement,
     selectRegistry,
+    setStorageIssue,
+    recoverOfflineCachesEffect,
   ])
   const connect = useCallback(
     async (value: RuntimeConnection, proof?: PairingProof, replaceId?: string) => {
@@ -1050,7 +1194,11 @@ export function WorkspaceProvider({
           await cacheFor(profile).clear()
         }
         caches.current.delete(id)
+        cacheDirty.current.delete(id)
         cacheWrites.current.delete(id)
+        cacheFailures.current.delete(id)
+        pendingCacheRestore.current.delete(id)
+        syncCacheError()
         // Retire this client's credential on that computer once the removal is saved.
         return profile
           ? await runClientEffect(
@@ -1066,7 +1214,7 @@ export function WorkspaceProvider({
         changingConnection.current = false
       }
     },
-    [disconnectCurrent, saveRegistry, cacheFor, mutations],
+    [disconnectCurrent, saveRegistry, cacheFor, mutations, syncCacheError],
   )
   // Explicit-owner requests never borrow the currently active connection.
   const readRuntimeEffect = useCallback<WorkspaceContextValue['readRuntimeEffect']>(
@@ -1431,6 +1579,8 @@ export function WorkspaceProvider({
   }, [ready, runtimeRegistry.profiles, mutations])
   const retrySync = useCallback(async () => {
     if (connection !== connectionRef.current) throw new Error('Runtime connection changed')
+    if (pendingCacheRestore.current.size)
+      await runClientEffect(recoverOfflineCachesEffect()).catch(() => undefined)
     if (connection) retryRuntimeSync(connection)
     failedPresetRequests.current.clear()
     setPresetSyncError(null)
@@ -1442,7 +1592,14 @@ export function WorkspaceProvider({
     )
     if (profile) await refreshRuntime(profile)
     await refreshRuntimes()
-  }, [connection, synchronization, refreshRuntimes, refreshRuntime, mutations])
+  }, [
+    connection,
+    synchronization,
+    refreshRuntimes,
+    refreshRuntime,
+    mutations,
+    recoverOfflineCachesEffect,
+  ])
   useEffect(() => {
     if (bootstrapped.current) return
     bootstrapped.current = true
@@ -1469,7 +1626,8 @@ export function WorkspaceProvider({
         Effect.catch((error) =>
           Effect.sync(() => {
             writable.current = false
-            setStorageError(
+            setStorageIssue(
+              'workspaceLoad',
               `Saved workspace could not be loaded and has not been overwritten. ${error.message}`,
             )
           }),
@@ -1481,7 +1639,8 @@ export function WorkspaceProvider({
         Effect.catch((error) =>
           Effect.sync(() => {
             registryWritable.current = false
-            setStorageError(
+            setStorageIssue(
+              'registryLoad',
               `Saved computers could not be loaded. Connection changes cannot be saved until the app restarts. ${error.message}`,
             )
             return emptyRegistry()
@@ -1505,7 +1664,10 @@ export function WorkspaceProvider({
       }).pipe(
         Effect.catch(() =>
           Effect.sync(() => {
-            setStorageError('Saved device cache could not be loaded. Reconnect to refresh it.')
+            setStorageIssue(
+              'cacheMigration',
+              'Saved device cache could not be loaded. Reconnect to refresh it.',
+            )
           }),
         ),
       )
@@ -1570,7 +1732,8 @@ export function WorkspaceProvider({
       if (!runtimeId) yield* native(() => saveRegistry(() => registry))
       else setRegistry(registry)
       if (runtimeId && !registry.activeId)
-        setStorageError(
+        setStorageIssue(
+          'detachedMissing',
           'This thread’s computer is no longer saved. Pair it again in the main window.',
         )
       let migrated = true
@@ -1593,11 +1756,19 @@ export function WorkspaceProvider({
                 lastSeen: null,
                 pulls: null,
               })
+            pendingCacheRestore.current.delete(profile.id)
+            cacheFailures.current.delete(profile.id)
+            syncCacheError()
           }).pipe(
             Effect.catch(() =>
               Effect.sync(() => {
                 migrated = false
-                setStorageError('Saved device cache could not be loaded. Reconnect to refresh it.')
+                pendingCacheRestore.current.add(profile.id)
+                cacheFailures.current.set(
+                  profile.id,
+                  'Saved device cache could not be loaded. Reconnect to refresh it.',
+                )
+                syncCacheError()
               }),
             ),
           )
@@ -1621,10 +1792,14 @@ export function WorkspaceProvider({
         )
         if (migrated)
           yield* native(() => localStorage.removeItem(snapshotKey)).pipe(
+            Effect.tap(() => Effect.sync(() => setStorageIssue('cacheMigration', null))),
             Effect.catch((error) =>
               Effect.sync(() => {
                 if (!disposed)
-                  setStorageError(`Could not finish migrating the device cache. ${error.message}`)
+                  setStorageIssue(
+                    'cacheMigration',
+                    `Could not finish migrating the device cache. ${error.message}`,
+                  )
               }),
             ),
           )
@@ -1656,7 +1831,8 @@ export function WorkspaceProvider({
             !cached[active.id] ||
             encodeWorkspace(current.current) !== encodeWorkspace(cached[active.id].workspace)
           )
-            setStorageError(
+            setStorageIssue(
+              'legacyRecovery',
               'A previous local workspace differs from the saved host snapshot. It has been preserved in a recovery backup instead of replaying unverified changes.',
             )
         }
@@ -1725,6 +1901,8 @@ export function WorkspaceProvider({
     cacheFor,
     runtimeId,
     selectRegistry,
+    setStorageIssue,
+    syncCacheError,
   ])
   useEffect(() => {
     if (!ready || !writable.current) return
@@ -1735,13 +1913,15 @@ export function WorkspaceProvider({
       try {
         encoded = encodeWorkspace(current.current)
       } catch (error) {
-        setStorageError(
+        setStorageIssue(
+          'workspaceSave',
           `Could not save workspace. Keep this window open. ${error instanceof Error ? error.message : String(error)}`,
         )
         return
       }
-      void writeWorkspaceDocument(storageKey, encoded).catch(() =>
-        setStorageError('Could not save workspace. Keep this window open.'),
+      void writeWorkspaceDocument(storageKey, encoded).then(
+        () => setStorageIssue('workspaceSave', null),
+        () => setStorageIssue('workspaceSave', 'Could not save workspace. Keep this window open.'),
       )
     }
     const timer = setTimeout(save, 500)
@@ -1755,7 +1935,7 @@ export function WorkspaceProvider({
       document.removeEventListener('visibilitychange', background)
       window.removeEventListener('pagehide', save)
     }
-  }, [workspace, ready])
+  }, [workspace, ready, setStorageIssue])
   useEffect(() => {
     if (!connection) return
     let stopped = false
@@ -2023,7 +2203,7 @@ export function WorkspaceProvider({
         const key = `${entry.snapshot.runtimeInstanceId ?? ''}:${entry.snapshot.revision}:${mutationVersion}`
         if (reconciledReceiptKeys.current.get(entry.profile.id) !== key) {
           reconciledReceiptKeys.current.set(entry.profile.id, key)
-          cacheDirty.current = true
+          cacheDirty.current.add(entry.profile.id)
           flush = true
         }
       }

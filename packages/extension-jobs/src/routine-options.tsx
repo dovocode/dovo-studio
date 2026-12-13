@@ -47,7 +47,15 @@ export function RoutineOptions({
       )}
       <div className="grid gap-2 sm:grid-cols-2">
         {(Object.keys(routineOptionLabels) as Array<keyof typeof routineOptionLabels>)
+          .filter(
+            (key) =>
+              key !== 'isolateNodeRegression' ||
+              (snapshot?.offlineNodeTriageSupported && fields.prepareFailureDraft === 'yes'),
+          )
           .filter((key) => key !== 'jsonPointer' || jsonMonitoringSupported)
+          .filter(
+            (key) => key !== 'prepareFailureDraft' || snapshot?.automationFailureForkSupported,
+          )
           .filter((key) => key !== 'matter' || findingGroupsSupported)
           .filter(
             (key) =>
@@ -62,15 +70,26 @@ export function RoutineOptions({
           )
           .map((key) => (
             <FormField key={key} label={routineOptionLabels[key]}>
-              {key === 'startupRetry' ? (
+              {key === 'startupRetry' ||
+              key === 'prepareFailureDraft' ||
+              key === 'isolateNodeRegression' ? (
                 <ChoicePicker
                   aria-label={routineOptionLabels[key]}
                   value={fields[key]}
-                  disabled={disabled || !snapshot?.automationStartupRetrySupported}
-                  onValueChange={(value) => setFields((f) => ({ ...f, startupRetry: value }))}
+                  disabled={
+                    disabled ||
+                    (key === 'startupRetry' && !snapshot?.automationStartupRetrySupported)
+                  }
+                  onValueChange={(value) => setFields((f) => ({ ...f, [key]: value }))}
                 >
                   <option value="no">No</option>
-                  <option value="yes">Yes, before provider acceptance only</option>
+                  <option value="yes">
+                    {key === 'isolateNodeRegression'
+                      ? 'Yes, run node --test with no network'
+                      : key === 'prepareFailureDraft'
+                        ? 'Yes, save a draft without starting an agent'
+                        : 'Yes, before provider acceptance only'}
+                  </option>
                 </ChoicePicker>
               ) : key === 'sessionReuse' ? (
                 <ChoicePicker

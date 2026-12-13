@@ -1,5 +1,5 @@
 import { redactCredentialText } from '../shared/client-diagnostics.js'
-import type { Task } from '../workspace.js'
+import type { Task, TaskTurn } from '../workspace.js'
 
 export interface DailyDigestSummary {
   windowHours: number
@@ -20,7 +20,7 @@ export interface DailyDigestSummary {
 
 /** Aggregate the last `windowHours` (default 24h) of agent & Bot activity into a concise digest. */
 export function buildDailyDigest(
-  tasks: readonly Pick<
+  tasks: readonly (Pick<
     Task,
     | 'id'
     | 'title'
@@ -28,11 +28,12 @@ export function buildDailyDigest(
     | 'updatedAt'
     | 'createdAt'
     | 'files'
-    | 'turns'
     | 'bot'
     | 'archivedAt'
     | 'replica'
-  >[],
+  > & {
+    turns?: readonly Pick<TaskTurn, 'status' | 'estimatedCostUsd' | 'startedAt' | 'finishedAt'>[]
+  })[],
   nowMs = Date.now(),
   windowHours = 24,
 ): DailyDigestSummary {

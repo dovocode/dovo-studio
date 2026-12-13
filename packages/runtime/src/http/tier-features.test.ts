@@ -150,6 +150,7 @@ describe('Tiers 1-3 runtime integration', () => {
       expect(snapRes.status).toBe(200)
       const snapshot = (await snapRes.json()) as Record<string, unknown>
       expect(snapshot.previewTunnelSupported).toBe(true)
+      expect(snapshot.previewTunnelLocalhostSupported).toBe(true)
       expect(snapshot.mcpGatewaySupported).toBe(true)
       expect(snapshot.warmCacheCompactionSupported).toBe(true)
       expect(snapshot.botDigestSupported).toBe(true)

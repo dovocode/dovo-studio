@@ -25,7 +25,7 @@ import { BotMemoryReview } from './memory/bot-review.js'
 import { BotAvatars } from './agents/tasks/bot-avatar.js'
 import { RuntimeDictation } from './speech/runtime-dictation.js'
 import { ManagedPolicy } from './policy/managed-policy.js'
-import { taskInputOwner, taskRemoteHumanInputs } from '@dovo/protocol'
+import { indexTaskInputOwners, taskRemoteHumanInputs } from '@dovo/protocol'
 import { indexTaskFamilyWorking, taskIsWorking } from '@dovo/protocol'
 import { PeerConnections } from './http/peer-connections.js'
 import { RemoteDesktop } from './computer-use/remote-desktop.js'
@@ -138,6 +138,7 @@ import { RemoteBrowsers } from './previews/browser.js'
 import { browserSessionEndSchema, decode, mutableArray } from '@dovo/protocol'
 import { BrowserTransferStorage } from './previews/browser-transfer-storage.js'
 import { errorMessage, HttpError } from './errors.js'
+import { CheckpointApps } from './previews/checkpoint-app.js'
 import { ThreadServers } from './previews/thread-servers.js'
 import { ProjectFiles } from './scm/repositories/project-files.js'
 import { Sandboxes, sandboxThreadRetention } from './sandbox/sandboxes.js'
@@ -203,6 +204,7 @@ export function createServices(
   )
   let artifacts: Artifacts | undefined
   let pushNotifications: PushNotifications
+  let scheduleInputNotificationCheck: (() => void) | undefined
   const taskListUndo = new TaskListUndo(db)
   const store = new WorkspaceStore(
     db,
@@ -320,6 +322,7 @@ export function createServices(
           summary: task.title,
         })
       }
+      scheduleInputNotificationCheck?.()
     }),
     questions = new Questions(activity, store, (taskId, requestId) => {
       const task = store.get().tasks.find((item) => item.id === taskId)
@@ -332,6 +335,7 @@ export function createServices(
           summary: task.title,
         })
       }
+      scheduleInputNotificationCheck?.()
     }),
     tickets = new SocketTickets()
   store.setTaskSettlingGuard((ids) => {
@@ -396,7 +400,7 @@ export function createServices(
   const modelSelection = new ModelSelection(db, store, agents, titles, () =>
     acpInstallations.list(),
   )
-  const mcpApps = new McpApps(db, store, activity, approvals, runtimeId)
+  const mcpApps = new McpApps(db, store, activity, approvals, runtimeId, mcpActionReceipts)
   const tasks = new Tasks(
       store,
       git,
@@ -559,7 +563,10 @@ export function createServices(
     acpInstallations,
   })
   const secureInputs = new SecureInputs(
-    () => activity.add('integration', 'secure-input', 'Secure input state changed', {}),
+    () => {
+      activity.add('integration', 'secure-input', 'Secure input state changed', {})
+      scheduleInputNotificationCheck?.()
+    },
     (taskId, runId, id, status, cancelledBy) =>
       tasks.reportSecureInput(taskId, runId, id, status, cancelledBy),
   )
@@ -588,51 +595,101 @@ export function createServices(
       secureInputs.list().some((item) => item.taskId === id) ||
       questions.list().some((item) => item.taskId === id),
   )
-  pushNotifications = new PushNotifications(db, store, devices, (id) => {
-    return [
-      ...secureInputs
-        .list()
-        .filter((item) => taskInputOwner(store.get().tasks, item.taskId) === id)
-        .map((item) => ({
+  pushNotifications = new PushNotifications(db, store, devices, () => {
+    const tasks = store.get().tasks
+    const owner = indexTaskInputOwners(tasks)
+    const titles = new Map(tasks.map((task) => [task.id, task.title]))
+    function byOwner<T extends { taskId: string }>(items: readonly T[]) {
+      const grouped = new Map<string, T[]>()
+      for (const item of items) {
+        const id = owner(item.taskId)
+        const list = grouped.get(id)
+        if (list) list.push(item)
+        else grouped.set(id, [item])
+      }
+      return grouped
+    }
+    const secure = byOwner(secureInputs.list())
+    const questionsByOwner = byOwner(questions.list().filter((item) => item.routing !== 'parent'))
+    const approvalsByOwner = byOwner(approvals.list())
+    return (task) => {
+      const id = task.id
+      return [
+        ...(secure.get(id) ?? []).map((item) => ({
           id: item.id,
           type: 'question' as const,
           preview: 'Secure input requested. Open Studio to review the destination.',
         })),
-      ...taskRemoteHumanInputs(store.taskSummary(id)).map((input) => ({
-        id: `${input.runtimeIdentity}:${input.id}`,
-        type: input.kind,
-        preview: `For child thread ${input.threadTitle}: ${input.title}`,
-      })),
-      ...questions
-        .list()
-        .filter(
-          (item) =>
-            item.routing !== 'parent' && taskInputOwner(store.get().tasks, item.taskId) === id,
-        )
-        .map((question) => ({
+        ...taskRemoteHumanInputs(task).map((input) => ({
+          id: `${input.runtimeIdentity}:${input.id}`,
+          type: input.kind,
+          preview: `For child thread ${input.threadTitle}: ${input.title}`,
+        })),
+        ...(questionsByOwner.get(id) ?? []).map((question) => ({
           id: question.id,
           type: 'question' as const,
           prompt: question.prompt,
           preview: [
             ...(question.taskId === id
               ? []
-              : [`For child thread ${store.taskSummary(question.taskId).title}`]),
+              : [`For child thread ${titles.get(question.taskId) ?? 'Child thread'}`]),
             question.prompt.title,
             ...question.prompt.questions.filter((q) => !q.secret).map((q) => q.question),
           ].join(' · '),
         })),
-      ...approvals
-        .list()
-        .filter((item) => taskInputOwner(store.get().tasks, item.taskId) === id)
-        .map((approval) => ({
+        ...(approvalsByOwner.get(id) ?? []).map((approval) => ({
           id: approval.id,
           type: 'approval' as const,
           preview:
             approval.taskId === id
               ? approval.title
-              : `For child thread ${store.taskSummary(approval.taskId).title}: ${approval.title}`,
+              : `For child thread ${titles.get(approval.taskId) ?? 'Child thread'}: ${approval.title}`,
         })),
-    ]
+      ]
+    }
+  })
+  let inputCheckQueued = false
+  let pushDisposed = false
+  let liveDisposed = false
+  let lastApprovalRevision = approvals.revision
+  let lastQuestionRevision = questions.revision
+  let lastSecureInputRevision = secureInputs.revision
+  scheduleInputNotificationCheck = () => {
+    if (inputCheckQueued || (pushDisposed && liveDisposed)) return
+    inputCheckQueued = true
+    queueMicrotask(() => {
+      inputCheckQueued = false
+      if (pushDisposed && liveDisposed) return
+      const approvalRevision = approvals.revision
+      const questionRevision = questions.revision
+      const secureInputRevision = secureInputs.revision
+      if (
+        approvalRevision === lastApprovalRevision &&
+        questionRevision === lastQuestionRevision &&
+        secureInputRevision === lastSecureInputRevision
+      ) {
+        return
+      }
+      lastApprovalRevision = approvalRevision
+      lastQuestionRevision = questionRevision
+      lastSecureInputRevision = secureInputRevision
+      pushNotifications.notifyInputChange()
+      liveActivities.notifyInputChange()
+    })
+  }
+  const unsubscribeInputActivity = activity.onRecorded((kind) => {
+    if (kind === 'approval' || kind === 'question') scheduleInputNotificationCheck?.()
+  })
+  const releaseInputActivity = () => {
+    if (pushDisposed && liveDisposed) unsubscribeInputActivity()
+  }
+  pushNotifications.onDispose(() => {
+    pushDisposed = true
+    releaseInputActivity()
+  })
+  liveActivities.onDispose(() => {
+    liveDisposed = true
+    releaseInputActivity()
   })
   const retrievalPeers = new RetrievalPeers(
     db,
@@ -1003,6 +1060,7 @@ export function createServices(
     git,
     terminals,
     threadServers,
+    checkpointApps: new CheckpointApps(),
     agents,
     approvals,
     questions,
@@ -1105,6 +1163,7 @@ export function createServices(
     'abort',
     () => {
       clearInterval(lifecycleTimer)
+      unsubscribeInputActivity()
       localConnectors.stopAll()
     },
     { once: true },
@@ -1289,6 +1348,7 @@ export interface Services {
   git: GitService
   terminals: Terminals
   threadServers: ThreadServers
+  checkpointApps: CheckpointApps
   agents: AgentRegistry
   approvals: Approvals
   attachments: Attachments

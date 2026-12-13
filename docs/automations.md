@@ -5,6 +5,27 @@ execution; closing the phone or desktop client does not stop a run.
 
 On desktop and web, select the plus icon in the Automations header to create an automation.
 
+## Start with a scheduled example
+
+Choose **New automation** and select the computer that should run it. On desktop and web, use
+**Start from**, then choose the Git project. On mobile, choose the Git project first and select an
+example before editing the blank workflow. Review the project, local time zone, agent, permissions
+and schedule. Save the automation. It starts paused.
+
+**Overnight regression investigation** runs daily at 02:00. **Weekly dependency update** runs on
+Monday at 06:00. **Continuous code maintenance** checks recent commits on weekdays at 03:00 and
+attempts one reproducible fix. These three routines use independent worktrees. **Product discovery
+review** runs on Fridays at 13:00 and asks for two local examples of a customer obstacle and a
+measurable experiment. Each example uses a shared pool with one concurrent run, 30 minutes and
+50,000 reported tokens per run. Adjust these in **Monitoring and limits**. The worker follows the
+project's configured access policy. The instructions ask it to leave external writes for review. A
+worktree alone does not restrict network access.
+
+Enable the schedule when ready. Pause it to stop future starts. The last step asks for human review.
+Approving it finishes the run without a publish step. Open the worker thread to
+[inspect its saved changes](checkpoint-review.md). Older computers without review prompts or
+concurrency controls still support blank automations.
+
 ## Cost limits and automatic pauses
 
 A cost-only limit needs a known model price before an unattended worker starts. Set the price in
@@ -271,6 +292,70 @@ to replace its expectation. Delete a case when it is no longer needed. The limit
 automation, each up to 32,768 characters. Use sample data without credentials or private records.
 Scenario runs use the same simulated Dry run path. The runtime advertises
 `automationDryRunScenariosSupported`.
+
+### Replay a recorded run
+
+Open a finished run and select **Replay recorded inputs** in its audit. Compare the saved definition
+with the current one. The runtime simulates the path using retained inputs and structured results.
+It does not start workers, submit approvals, or call integrations. A failed step is simulated at its
+recorded position. Read the limitations before interpreting differences. Changes in source or
+trigger can prevent comparison.
+
+Where available, the report lists the isolated worker's checkpoint, recorded checks, and MCP action
+receipts. These describe what happened during that turn. They cannot reconstruct a provider reply or
+tell you what another model would have done.
+
+**Save redacted inputs as a Dry run scenario** keeps the recorded expectations in the same
+automation's scenario list. It can retain event text and source content after run history expires.
+Credential filtering is best effort. Only save events suitable for everyone with access to the
+automation. Retry saves the same case once. Use **Dry run** to review or delete it.
+
+### Investigate a failed step
+
+For a single-project worker with a saved Git checkpoint, open the worktree draft for the failed
+attempt. You can also enable **Prepare a worktree draft after a failed step** in **Monitoring and
+limits**. Turn it off to stop preparing new drafts. Reopening the same attempt uses the existing
+draft. Review the saved context before sending anything to an agent.
+
+A Linux runtime operator can opt into local regression checks by setting
+`DOVO_OFFLINE_NODE_TRIAGE=1` and restarting the runtime. This requires the local Docker socket at
+`/var/run/docker.sock` and an existing `node:26.13.1-trixie-slim` image. The runtime never pulls an
+image for a check. On that computer, turn on both draft preparation and **Test source file reverts
+in offline Docker after a failure (Node)** for the automation.
+
+The runtime sends a Git archive of the failed tree to a disposable container with no network or host
+mounts. It runs `node --test` without installing dependencies. If tests fail, it tries restoring up
+to three modified JavaScript or TypeScript source files individually. TypeScript files (`.ts`,
+`.mts`, `.cts`) must run directly in Node 26 without a build or dependencies. The runtime excludes
+test files and type declarations from the candidates. A suggestion requires two passing runs with
+the same reported test names and number of executed tests. The runtime appends the suggestion only
+to an unchanged draft. No proposed revert is applied. Test results are project-supplied evidence.
+Review the change and run the project's normal checks before relying on it.
+
+The runtime limits this to one investigation at a time, 90 seconds total, 15 seconds per container,
+one CPU, 512 MiB of memory and a 16 MiB archive. Busy or unsupported checks leave the draft
+available. Disable the option to stop checks. Older runtimes retain the manual Dry run and Explain
+flows.
+
+### Review a thread's checks and actions
+
+Open **Checks and actions** in a connected thread. The list includes recorded checks and external
+MCP writes. The panel starts with the latest 50 entries of each kind. Select **Load more** for
+earlier entries. The unresolved count covers the entire history. The verification verdict uses all
+checks for the revision.
+
+If a reply was lost, check the service before retrying. **Mark reviewed** and **Undo review** change
+only the review marker. They preserve the original outcome.
+
+Unfiltered project checks detected by `verify_run` on the primary checkout bind to the Git tree when
+its identifier stays the same before and after the check. A new run of the same command on that tree
+supersedes the earlier result. Case and spaces in quoted test filters matter. Other failed commands
+still count. The panel also lists historical failures with diagnostics on changed files, grouped by
+project and command. These are leads for retesting. They do not predict a failure with certainty.
+
+On a Bot, the panel shows up to 100 recent connector events with their original status and the
+access the sender would have under today's policy. Checking access requests no permissions and
+starts no workers. The view omits sender IDs and event bodies.
 
 ## Follow a run
 

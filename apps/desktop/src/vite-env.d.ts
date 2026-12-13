@@ -40,7 +40,10 @@ interface Window {
     extensions(): Promise<import('@dovo/client-runtime').ExtensionInfo[]>
     activateExtension(id: string): Promise<import('@dovo/client-runtime').ExtensionInfo>
     setWindowColors(this: void, colors: { background: string; symbol: string }): Promise<void>
-    listPortForwards?: (this: void) => Promise<import('@dovo/protocol').PortForwardEntry[]>
+    listPortForwards?: (
+      this: void,
+      pairing?: { runtimeId: string; address: string; token: string },
+    ) => Promise<import('@dovo/protocol').PortForwardEntry[]>
     startPortForward?: (
       this: void,
       input: {
@@ -48,7 +51,7 @@ interface Window {
         address: string
         token: string
         remotePort: number
-        remoteHost?: '127.0.0.1' | '::1'
+        remoteHost?: import('@dovo/protocol').PreviewTunnelHost
         localPort?: number
         label?: string
       },

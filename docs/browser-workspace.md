@@ -663,6 +663,33 @@ thread composer to attach the PNG and its source text file. The source file cont
 and URL. The receiving draft owns the two files. On an HTTP LAN connection, Studio copies the
 snapshot as text and restores both files when you paste in a composer.
 
+## Forward a remote port to your desktop
+
+Open a localhost link from a paired computer's thread in Dovo, or enter the URL in that computer's
+remote browser tab. Check the computer name next to **Local address on**.
+
+1. Choose **Forward :5173 locally** for a server on port 5173.
+2. Choose **Copy 127.0.0.1** and paste the full URL into a browser on your desktop. Dovo assigns a
+   free local port and keeps the original path, query and fragment.
+3. Choose **Stop forwarding** when you finish. If you have closed the tab or navigated away, open
+   **Browser options → Local port forwards** and stop the listener there.
+
+The listener stays on this desktop's IPv4 loopback interface until stopped or Studio quits. Other
+local applications can use it. Each connection needs a new ticket from the paired computer. Use this
+with a direct HTTP or HTTPS connection over LAN or VPN. The control is hidden on unsupported
+runtimes and peer-only connections.
+
+**Listening locally · remote untested** means the desktop has opened the port. Open the copied URL
+to try the remote service. **Remote replied** means the last connection received data, which can
+include an HTTP error page. If the tunnel request failed, check pairing and connectivity. If the
+service gave no response, check the host and port on the remote computer. Reopen the same local URL
+to retry. Stopping the forward leaves the remote service running.
+
+For a remote server that listens only on IPv6, use an explicit address such as `http://[::1]:5173/`.
+Updated runtimes also try both loopback families for `localhost`. Older tunnel runtimes use IPv4 for
+that name. Dovo forwards TCP traffic unchanged, so absolute links to other ports need separate
+forwards and HTTPS certificates must cover the local address.
+
 ## Open a localhost preview on a phone
 
 On iOS or Android, tap an HTTP localhost link in a thread to preview it on the phone. The link uses

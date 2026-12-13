@@ -37,6 +37,12 @@ it('tunnels loopback ports over /ws/preview-tunnel and enforces device auth and 
     expect((await requestTicket({ port: 0 })).status).toBe(400)
     expect((await requestTicket({ port: 70000 })).status).toBe(400)
 
+    expect((await requestTicket({ port: runtime.port })).status).toBe(403)
+    expect((await requestTicket({ port: devAddr.port, host: 'example.com' })).status).toBe(400)
+    const dual = await requestTicket({ port: devAddr.port, host: 'localhost' })
+    expect(dual.status).toBe(200)
+    expect(await dual.json()).toMatchObject({ host: 'localhost', port: devAddr.port })
+
     const grant = await requestTicket({ port: devAddr.port })
     expect(grant.status).toBe(200)
     const { ticket, port, host } = (await grant.json()) as {
@@ -80,7 +86,7 @@ it('tunnels loopback ports over /ws/preview-tunnel and enforces device auth and 
     }
 
     // Ticket cannot be reused
-    await expect(once(new WebSocket(wsUrl), 'open')).rejects.toThrow()
+    await expect(once(new WebSocket(wsUrl), 'open')).rejects.toThrow('401')
   } finally {
     await runtime.close()
     dev.closeAllConnections()
