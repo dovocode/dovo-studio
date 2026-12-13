@@ -14,19 +14,25 @@ import {
   type TaskLauncherBridge,
 } from '@dovo/protocol'
 import { useAppearance } from './appearance'
+import { DesktopPaletteView } from './desktop-palette-view'
 import { TaskLauncherForm } from './task-launcher'
 
 function Content({ bridge }: { bridge: TaskLauncherBridge }) {
   useAppearance()
+  const [target, setTarget] = useState<Awaited<ReturnType<TaskLauncherBridge['paletteTarget']>>>()
+  const [revision, setRevision] = useState(0)
   const [registry, setRegistry] = useState<RuntimeRegistry | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let mounted = true
+    let sequence = 0
     const load = () => {
-      void bridge
-        .current()
-        .then((value) => {
-          if (mounted) {
+      const current = ++sequence
+      void Promise.all([bridge.current(), bridge.paletteTarget()])
+        .then(([value, next]) => {
+          if (mounted && current === sequence) {
+            setTarget(next)
+            setRevision((n) => n + 1)
             setRegistry(decode(runtimeRegistrySchema, value))
             setError('')
           }
@@ -35,10 +41,18 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
           if (mounted) setError(String(cause))
         })
     }
+    const hide = () => {
+      if (document.hidden) {
+        sequence++
+        setTarget(undefined)
+      }
+    }
+    document.addEventListener('visibilitychange', hide)
     const unsubscribe = bridge.subscribe(load)
     load()
     return () => {
       mounted = false
+      document.removeEventListener('visibilitychange', hide)
       unsubscribe()
     }
   }, [bridge])
@@ -53,7 +67,19 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
         <LauncherWorkspaceProvider registry={registry}>
           <StudioConfirmationProvider>
             <StudioToastProvider>
-              <TaskLauncherForm bridge={bridge} />
+              <TaskLauncherForm
+                bridge={bridge}
+                active={typeof target === 'object'}
+                prefill={typeof target === 'object' ? target : undefined}
+              />
+              {typeof target === 'string' && (
+                <DesktopPaletteView
+                  key={revision}
+                  bridge={bridge}
+                  target={target}
+                  prompt={(prompt) => setTarget({ prompt })}
+                />
+              )}
             </StudioToastProvider>
           </StudioConfirmationProvider>
         </LauncherWorkspaceProvider>

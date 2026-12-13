@@ -1,6 +1,12 @@
+import { DesktopPalette } from './desktop-palette.js'
+import { Schema } from 'effect'
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, screen } from 'electron'
 import {
   decode,
+  paletteRequestSchema,
+  mutableArray,
+  strictStruct,
+  type PaletteTarget,
   runtimeRegistrySchema,
   taskLauncherShortcuts,
   type RuntimeRegistry,
@@ -34,7 +40,9 @@ export function registerTaskLauncher(rendererPath: string, preload: string) {
     if (event.sender !== popup?.webContents)
       throw new Error('Only the task launcher can access this request')
   }
-  const open = () => {
+  let target: PaletteTarget | { prompt: string } = { prompt: '' }
+  const open = (next: PaletteTarget | { prompt: string } = { prompt: '' }) => {
+    target = next
     if (!popup || popup.isDestroyed()) {
       ready = false
       popup = new BrowserWindow({
@@ -73,14 +81,42 @@ export function registerTaskLauncher(rendererPath: string, preload: string) {
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
     const [width, height] = popup.getSize()
     popup.setPosition(
-      area.x + Math.max(0, (area.width - width) / 2),
-      area.y + Math.max(0, (area.height - height) / 3),
+      area.x + Math.max(0, Math.round((area.width - width) / 2)),
+      area.y + Math.max(0, Math.round((area.height - height) / 3)),
     )
     popup.show()
     popup.focus()
     if (ready) popup.webContents.send('task-launcher:open')
     else pending = true
   }
+  const palette = new DesktopPalette(open, () => registry)
+  app.on('ready', () => palette.start())
+  ipcMain.handle('task-launcher:target', (event) => {
+    authorizePopup(event)
+    return target
+  })
+  ipcMain.handle('task-launcher:targets', (event, value: unknown) => {
+    authorizeMain(event)
+    palette.setTargets(
+      decode(mutableArray(strictStruct({ id: Schema.String, runtimeId: Schema.String })), value),
+    )
+  })
+  ipcMain.handle('task-launcher:show-palette', (event, value: unknown) => {
+    authorizeMain(event)
+    open(decode(Schema.Literals(['history', 'search', 'settings']), value))
+  })
+  ipcMain.handle('task-launcher:palette', async (event, value: unknown) => {
+    authorizePopup(event)
+    const input = decode(paletteRequestSchema, value)
+    const result = await palette.request(input)
+    if (
+      input.action === 'copy' ||
+      (input.action === 'run' &&
+        !result.settings.commands.some((c) => c.id === input.id && c.kind === 'prompt'))
+    )
+      popup?.hide()
+    return result
+  })
   ipcMain.handle('task-launcher:sync', (event, value: unknown) => {
     authorizeMain(event)
     registry = decode(runtimeRegistrySchema, value)
@@ -105,7 +141,7 @@ export function registerTaskLauncher(rendererPath: string, preload: string) {
     if (shortcut) globalShortcut.unregister(shortcut)
     shortcut = ''
     if (!value) return { registered: false, error: null }
-    if (typeof value !== 'string' || !globalShortcut.register(value, open))
+    if (typeof value !== 'string' || !globalShortcut.register(value, () => open()))
       return {
         registered: false,
         error: 'This shortcut is unavailable. Choose another in General settings.',
@@ -127,6 +163,7 @@ export function registerTaskLauncher(rendererPath: string, preload: string) {
     },
     dispose: () => {
       if (shortcut) globalShortcut.unregister(shortcut)
+      palette.dispose()
       popup?.destroy()
     },
   }

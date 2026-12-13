@@ -36,6 +36,61 @@ speech preferences; Notifications contains alerts; Review & diffs contains revie
 & about contains application and provider update preferences and notices. Titles & dictation has its
 own computer-specific page.
 
+## System command palette
+
+In the desktop app, open **Settings → General → Configure palette**. Select **Command palette**,
+press your shortcut, then choose **Save settings**. Try Command or Ctrl with Alt and K. Switch to
+another app and press the shortcut. Studio must be running. Use the up and down keys to select a
+result and Enter to open it. Backspace clears a shortcut in settings. The existing global new thread
+shortcut stays separate.
+
+- Search installed apps. **Manage applications** lets you assign a shortcut, hide an app and show it
+  again. Hiding an app also disables its shortcut. Studio looks for Mac application bundles, Windows
+  Start menu shortcuts and visible Linux desktop entries. Linux uses `gio` to launch.
+- In **Palette settings**, add an HTTP or HTTPS link or a saved prompt. Choose **Done** and **Save
+  settings**. A prompt opens the thread composer for review. It appends to existing draft text.
+  Select the computer, project and agent before sending.
+- Assign **Clipboard history** its own shortcut. Turn on **Remember copied text** to start capture.
+  Choose 24 hours, 7 days or 30 days. Turn capture off to pause. Choose a history item to copy it
+  again. Use the X beside an entry to forget it or **Clear history** to remove retained items.
+  Clearing an unlocked shared history also requests removal of the shared items on the runtime.
+
+### Share copied text
+
+1. Pair both desktops with the same updated Dovo computer. Older runtimes keep local history
+   available. The list only offers computers that advertise encrypted clipboard support.
+2. Open **Clipboard history → Share new copies across computers** on both desktops. Choose the same
+   computer and enter the same separate, high-entropy passphrase of at least 16 characters. Compare
+   the vault IDs. A different passphrase opens a separate history.
+3. Enable capture on the sending desktop. Copy a test phrase. Allow about 15 seconds for the other
+   desktop to receive it. Your previous local history stays local. Incoming text only reaches the
+   operating system clipboard when you select it.
+4. Use **Manage encrypted sync → Stop sync** to disconnect this desktop and discard its pending
+   transfers. Other computers retain their copies. After restarting Studio, unlock again to resume
+   sharing. Wait for pending deletions to finish before stopping sync.
+
+### Privacy and limits
+
+Capture and sharing start off. History keeps up to 100 text entries per store. It skips blank text,
+non-text items and text longer than 8,000 characters. Very rapid copies can be missed. Local
+settings and history use the operating system key store. Without secure storage Studio keeps them in
+memory for the session.
+
+Clipboard exclusions match parts of app names or process names, ignoring case. With exclusions set,
+Studio skips unidentified sources. Windows uses the clipboard owner. macOS uses the foreground app
+and any source recorded on the pasteboard. Linux X11 uses the foreground window class from `xprop`.
+Wayland may prevent source detection or reserve a shortcut. Foreground attribution can be wrong if
+focus changes quickly. Pause capture before copying sensitive data. Hiding an app from search does
+not exclude its clipboard.
+
+Studio derives a key locally with scrypt and encrypts each shared entry with AES-256-GCM. The paired
+runtime sees a vault identifier, item IDs, sizes, expiry times and transfer timing. It does not
+receive the passphrase, copied text or app name in plaintext. The sender sets the shared expiry at
+capture. A shorter local period limits what you see on this computer. Deletion leaves an ID until
+expiry to prevent late retries from restoring the text. Existing database backups can retain
+encrypted records. HTTP over LAN and VPN remains supported. Use a trusted network to protect the
+pairing token.
+
 ## Mobile settings
 
 Mobile uses a compact grouped index with the same five categories. Each category opens a dedicated

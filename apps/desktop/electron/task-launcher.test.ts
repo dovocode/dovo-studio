@@ -163,3 +163,14 @@ it('allows updater panel closes before app.before-quit and restores hiding after
   close({ preventDefault, defaultPrevented: false })
   expect(preventDefault).toHaveBeenCalledOnce()
 })
+it('limits history and launch commands to the trusted popup', async () => {
+  const { invoke } = fixture()
+  invoke('show-palette', 'history')
+  const sender = f.windows[0].webContents
+  expect(invoke('target', undefined, sender)).toBe('history')
+  await expect(invoke('palette', { action: 'read' })).rejects.toThrow('Only the task launcher')
+  expect(() => invoke('targets', [], sender)).toThrow('Only the main window')
+  await expect(
+    invoke('palette', { action: 'run', id: '/app', extra: 'bad' }, sender),
+  ).rejects.toThrow(/extra|unexpected|Expected/i)
+})

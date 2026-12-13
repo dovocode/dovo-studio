@@ -157,6 +157,13 @@ contextBridge.exposeInMainWorld('dovo', {
   popOutThread: (target: import('@dovo/protocol').ThreadWindowTarget): Promise<void> =>
     ipcRenderer.invoke('thread:pop-out', target),
   taskLauncher: {
+    palette: (request: import('@dovo/protocol').PaletteRequest) =>
+      ipcRenderer.invoke('task-launcher:palette', request),
+    showPalette: (target: import('@dovo/protocol').PaletteTarget) =>
+      ipcRenderer.invoke('task-launcher:show-palette', target),
+    paletteTarget: () => ipcRenderer.invoke('task-launcher:target'),
+    syncTargets: (machines: { id: string; runtimeId: string }[]) =>
+      ipcRenderer.invoke('task-launcher:targets', machines),
     sync: (registry: import('@dovo/protocol').RuntimeRegistry) =>
       ipcRenderer.invoke('task-launcher:sync', registry),
     current: () => ipcRenderer.invoke('task-launcher:current'),

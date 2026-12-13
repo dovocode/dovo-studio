@@ -135,6 +135,12 @@ it('uses the project default on the next launch after a manual selection is disp
   let reopen = () => {}
   const dismiss = vi.fn<TaskLauncherBridge['dismiss']>(async () => {})
   const bridge: TaskLauncherBridge = {
+    palette: async () => {
+      throw new Error('Desktop only')
+    },
+    showPalette: async () => {},
+    paletteTarget: async () => ({ prompt: '' }),
+    syncTargets: async () => {},
     configure: async () => ({ registered: true, error: null }),
     sync: async () => {},
     current: async () => ({ version: 1, activeId: profile.id, profiles: [profile] }),

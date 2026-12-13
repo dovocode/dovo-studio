@@ -150,6 +150,12 @@ function Launcher() {
   const bridge = useMemo<TaskLauncherBridge>(
     () => ({
       current: async () => runtimeRegistry,
+      palette: async () => {
+        throw new Error('Desktop only')
+      },
+      showPalette: async () => {},
+      paletteTarget: async () => ({ prompt: '' }),
+      syncTargets: async () => {},
       configure: async () => ({ registered: false, error: null }),
       sync: async () => undefined,
       open: async () => setDismissed(false),

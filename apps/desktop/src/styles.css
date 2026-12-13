@@ -4,6 +4,7 @@
 .input-preview-drag {
   -webkit-app-region: drag;
 }
+.input-preview-drag input,
 .input-preview-drag button {
   -webkit-app-region: no-drag;
 }

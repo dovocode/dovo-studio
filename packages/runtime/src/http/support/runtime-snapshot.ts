@@ -575,6 +575,7 @@ export function runtimeSnapshot(
       larkConnectorSupported: true,
       webFetchPolicyAndLayoutSupported: true,
       stagedAttachmentUploadsSupported: true,
+      encryptedClipboardSupported: true,
       editableApprovalArgsSupported: true,
       selectiveCompactionSupported: true,
       questionRichMetadataSupported: true,

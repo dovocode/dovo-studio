@@ -14,6 +14,7 @@ import {
   useStudioHost,
 } from '@dovo/studio-core'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
+import { Button } from '@dovo/studio-ui'
 import { SettingsSelect } from './settings-select'
 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -83,6 +84,16 @@ export default function GeneralSettings() {
         </SettingRow>
       </SettingsGroup>
       <SettingsGroup title="Navigation & shortcuts">
+        {taskLauncher && (
+          <SettingRow
+            label="System command palette"
+            description="Launch apps, quick links and prompts. Set global shortcuts and manage clipboard history on this computer."
+          >
+            <Button variant="outline" onClick={() => void taskLauncher.showPalette('settings')}>
+              Configure palette
+            </Button>
+          </SettingRow>
+        )}
         {taskLauncher && (
           <SettingRow
             label="Global new thread shortcut"

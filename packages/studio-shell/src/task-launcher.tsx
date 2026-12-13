@@ -46,8 +46,28 @@ import {
 } from '@dovo/protocol'
 
 export function TaskLauncher({ bridge }: { bridge: TaskLauncherBridge }) {
-  const { runtimeRegistry } = useWorkspace()
+  const { runtimeRegistry, runtimes } = useWorkspace()
+  const supported = JSON.stringify(
+    runtimes.flatMap(({ profile, snapshot }) =>
+      snapshot?.encryptedClipboardSupported && snapshot.runtimeId
+        ? [{ id: profile.id, runtimeId: snapshot.runtimeId }]
+        : [],
+    ),
+  )
+  useEffect(() => {
+    void bridge.syncTargets(JSON.parse(supported)).catch(() => {})
+  }, [bridge, supported])
+
   const { registerCommand } = useStudioHost()
+  useEffect(
+    () =>
+      registerCommand({
+        id: 'studio.desktop-palette',
+        title: 'Open system command palette',
+        run: () => void bridge.showPalette('search'),
+      }),
+    [bridge, registerCommand],
+  )
   const { taskLauncherShortcut } = useAppPreferences()
   useEffect(
     () =>
@@ -78,7 +98,15 @@ export function TaskLauncher({ bridge }: { bridge: TaskLauncherBridge }) {
   return null
 }
 
-export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
+export function TaskLauncherForm({
+  bridge,
+  active = true,
+  prefill,
+}: {
+  bridge: TaskLauncherBridge
+  active?: boolean
+  prefill?: { prompt: string }
+}) {
   const { runtimeRegistry, activeRuntimeId, readRuntime, runtimes } = useWorkspace()
   const [open, setOpen] = useState(true)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -97,6 +125,12 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
   const submitting = useRef(false)
   const manualSelection = useRef(false)
   useEffect(() => bridge.subscribe(() => setOpen(true)), [bridge])
+  useEffect(() => {
+    if (!prefill) return
+    setOpen(true)
+    if (prefill.prompt && !attempt.current && !submitting.current)
+      setText((current) => [current, prefill.prompt].filter(Boolean).join('\n\n'))
+  }, [prefill])
   const close = () => {
     setOpen(false)
     void bridge.dismiss().catch((error: unknown) => setError(String(error)))
@@ -110,7 +144,7 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
     )
   }, [open, runtimeId, activeRuntimeId, runtimeRegistry.profiles])
   useEffect(() => {
-    if (!open || attempt.current) return
+    if (!active || !open || attempt.current) return
     const profile = runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
     let current = true
     setSnapshot(null)
@@ -142,7 +176,7 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
     return () => {
       current = false
     }
-  }, [open, runtimeId, runtimeRegistry.profiles, readRuntime, refresh])
+  }, [active, open, runtimeId, runtimeRegistry.profiles, readRuntime, refresh])
   const autoProject =
     snapshot?.autoProjectSelectionEnabled === true &&
     projectMode !== 'manual' &&
@@ -239,7 +273,7 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
   )
   return (
     <Dialog
-      open={open}
+      open={open && active}
       onOpenChange={(value) => {
         if (!busy) {
           if (value) setOpen(true)

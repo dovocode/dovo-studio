@@ -604,6 +604,14 @@ export function route(
           })(),
         )
       }
+      if (method === 'POST' && path === '/api/desktop/clipboard') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Clipboard sync requires a paired human client.')
+        return s.encryptedClipboard.exchange(
+          yield* serviceResult(body(request, 5 * 1024 * 1024)),
+          Date.now(),
+        )
+      }
       if (method === 'POST' && ['/api/runtime/diagnostics', '/api/runtime/backup'].includes(path)) {
         if (!device.owner)
           throw new HttpError(403, 'Only the runtime host can manage diagnostics and backups')

@@ -615,6 +615,7 @@ export const snapshotSchema = mutableStruct({
   webFetchPolicyAndLayoutSupported: Schema.optional(Schema.Literal(true)),
   /** Background staged attachment uploads & send-while-uploading. */
   stagedAttachmentUploadsSupported: Schema.optional(Schema.Literal(true)),
+  encryptedClipboardSupported: Schema.optional(Schema.Literal(true)),
   /** Editable/checked parameter values on tool approval cards & smart approval timeout. */
   editableApprovalArgsSupported: Schema.optional(Schema.Literal(true)),
   /** Selective rewind compaction ("Summarize up to/from here") & queued /compact. */
