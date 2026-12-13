@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   createRuntimeClient,
   taskEvidenceSchema,
@@ -18,7 +18,10 @@ export function useTaskEvidence(
   const [openTask, setOpenTask] = useState<string>()
   const [limit, setLimit] = useState(50)
   const owner = JSON.stringify([connection?.address, connection?.token, taskId])
-  const expanded = owner === openTask
+  const expanded = enabled && owner === openTask
+  useEffect(() => {
+    if (!expanded) setOpenTask(undefined)
+  }, [expanded])
   const [refresh, setRefresh] = useState(0)
   const [result, setResult] = useState<{ scope: string; data?: TaskEvidence; error?: string }>()
   const [saving, setSaving] = useState(false)
@@ -75,14 +78,25 @@ export function useTaskEvidence(
       setSaving(false)
     }
   }
-  return {
-    expanded,
-    setExpanded: (open: boolean) => {
+  const data = current?.data
+  const unresolved =
+    data?.unresolved ??
+    data?.receipts.filter(
+      (r) => r.status === 'outcome_unknown' && !data.reviewed.includes(r.actionId),
+    ).length
+  const setExpanded = useCallback(
+    (open: boolean) => {
       setLimit(50)
       setOpenTask(open ? owner : undefined)
     },
+    [owner],
+  )
+  return {
+    expanded,
+    setExpanded,
+    unresolved,
     loadMore: () => setLimit((n) => n + 50),
-    data: current?.data,
+    data,
     error: current?.error,
     saving,
     review,

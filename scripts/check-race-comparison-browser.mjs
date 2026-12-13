@@ -253,15 +253,18 @@ try {
     await button('Compare Node tests').click()
     await page.getByText('Starting checkpoint', { exact: true }).waitFor({ state: 'hidden' })
     await page.evaluate(() => window.review())
-    if (mobile) {
-      await button('Review checkpoints').waitFor()
-      await page.evaluate(() => {
-        const action = window.reviewAction
-        if (!action?.overflow || action.label !== 'Review checkpoints')
-          throw Error('Missing More actions shortcut')
-        action.onPress()
-      })
-    } else await button('Review checkpoints').click()
+    await page.waitForFunction(() => window.reviewAction?.label === 'Review checkpoints')
+    assert.equal(
+      await button('Review checkpoints').count(),
+      0,
+      'Checkpoint review is only available in More',
+    )
+    await page.evaluate(() => {
+      if (window.mobile) {
+        if (!window.reviewAction.overflow) throw Error('Missing More actions shortcut')
+        window.reviewAction.onPress()
+      } else window.reviewAction.open()
+    })
     if (docker) {
       if (!mobile) await page.locator('summary').click()
       await button('Second computer · Test').click()

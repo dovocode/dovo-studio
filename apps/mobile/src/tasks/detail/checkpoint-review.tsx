@@ -86,266 +86,254 @@ export function CheckpointReview(props: CheckpointReviewProps & { ref?: Ref<Head
     )
     setMarking(false)
   }
+  if (!r.open) return null
   return (
-    <>
-      <Action compact variant="ghost" label={r.title} onPress={() => r.setOpen(true)} />
-      {r.open && (
-        <Sheet title={r.title} onClose={() => r.setOpen(false)}>
-          <View style={{ gap: 12 }}>
-            <Text>
-              {text(
-                'Compare saved files and prepare an independent draft. Drafting does not start an agent.',
-              )}
-            </Text>
-            <Action secondary disabled={r.busy} onPress={r.showBriefing} label={r.briefLabel} />
-            {!!r.brief && <Text>{r.brief}</Text>}
-            {r.attention?.map((item) => (
+    <Sheet title={r.title} onClose={() => r.setOpen(false)}>
+      <View style={{ gap: 12 }}>
+        <Text>
+          {text(
+            'Compare saved files and prepare an independent draft. Drafting does not start an agent.',
+          )}
+        </Text>
+        <Action secondary disabled={r.busy} onPress={r.showBriefing} label={r.briefLabel} />
+        {!!r.brief && <Text>{r.brief}</Text>}
+        {r.attention?.map((item) => (
+          <Action
+            secondary
+            key={item.id}
+            label={item.label}
+            onPress={() => props.onSelect(item.id)}
+          />
+        ))}
+        {r.options.length ? (
+          <Choice
+            label={r.title}
+            items={r.options.map((name, i) => ({ name, id: String(i) }))}
+            value={String(r.index)}
+            onChange={(id) => r.select(Number(id))}
+          />
+        ) : (
+          !r.busy && !r.error && <Text>{r.empty}</Text>
+        )}
+        {r.busy && <Text>{text('Loading…')}</Text>}
+        {!!r.error && <Text accessibilityRole="alert">{r.error}</Text>}
+        {r.report && (
+          <>
+            <Text selectable>{r.lines.join('\n')}</Text>
+            {r.report.related.map((t) => (
               <Action
                 secondary
-                key={item.id}
-                label={item.label}
-                onPress={() => props.onSelect(item.id)}
+                key={t.taskId}
+                label={t.label}
+                onPress={() => props.onSelect(t.taskId)}
               />
             ))}
-            {r.options.length ? (
-              <Choice
-                label={r.title}
-                items={r.options.map((name, i) => ({ name, id: String(i) }))}
-                value={String(r.index)}
-                onChange={(id) => r.select(Number(id))}
-              />
-            ) : (
-              !r.busy && !r.error && <Text>{r.empty}</Text>
-            )}
-            {r.busy && <Text>{text('Loading…')}</Text>}
-            {!!r.error && <Text accessibilityRole="alert">{r.error}</Text>}
-            {r.report && (
+            {r.targets.length > 0 && (
               <>
-                <Text selectable>{r.lines.join('\n')}</Text>
-                {r.report.related.map((t) => (
+                <Text>{r.checkLabel}</Text>
+                {r.targets.map((target) => (
                   <Action
+                    key={target.id}
                     secondary
-                    key={t.taskId}
-                    label={t.label}
-                    onPress={() => props.onSelect(t.taskId)}
+                    disabled={r.busy}
+                    onPress={target.run}
+                    label={target.label}
                   />
                 ))}
-                {r.targets.length > 0 && (
+              </>
+            )}
+            {!!r.result && (
+              <>
+                <Text>{r.result}</Text>
+                <Action
+                  compact
+                  secondary
+                  disabled={r.busy}
+                  onPress={r.addResult}
+                  label={r.addResultLabel}
+                />
+              </>
+            )}
+            {app && (
+              <>
+                <Text>{app.hint}</Text>
+                <Action
+                  disabled={r.busy}
+                  label={app.label}
+                  onPress={() => {
+                    setMarking(false)
+                    app.start()
+                  }}
+                />
+                {app.stop && (
                   <>
-                    <Text>{r.checkLabel}</Text>
-                    {r.targets.map((target) => (
-                      <Action
-                        key={target.id}
-                        secondary
-                        disabled={r.busy}
-                        onPress={target.run}
-                        label={target.label}
-                      />
-                    ))}
+                    <Action secondary disabled={r.busy} label={app.stopLabel} onPress={app.stop} />
+                    <Text>{app.expires}</Text>
                   </>
                 )}
-                {!!r.result && (
+                {view && (
                   <>
-                    <Text>{r.result}</Text>
-                    <Action
-                      compact
-                      secondary
-                      disabled={r.busy}
-                      onPress={r.addResult}
-                      label={r.addResultLabel}
-                    />
-                  </>
-                )}
-                {app && (
-                  <>
-                    <Text>{app.hint}</Text>
-                    <Action
-                      disabled={r.busy}
-                      label={app.label}
-                      onPress={() => {
-                        setMarking(false)
-                        app.start()
-                      }}
-                    />
-                    {app.stop && (
-                      <>
-                        <Action
-                          secondary
-                          disabled={r.busy}
-                          label={app.stopLabel}
-                          onPress={app.stop}
-                        />
-                        <Text>{app.expires}</Text>
-                      </>
-                    )}
-                    {view && (
-                      <>
-                        <Text>{view.title}</Text>
-                        <Action
-                          secondary
-                          disabled={r.busy}
-                          label={
-                            marking ? text('Cancel marking') : text('Mark a point on the preview')
-                          }
-                          onPress={() => setMarking(!marking)}
-                        />
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={marking ? text('Mark this point') : view.target}
-                          disabled={r.busy}
-                          style={{
-                            width: '100%',
-                            maxWidth: view.width,
-                            alignSelf: 'center',
-                            aspectRatio: view.width / view.height,
-                          }}
-                          onLayout={(event) => {
-                            appLayout.current = event.nativeEvent.layout
-                          }}
-                          onPress={(event) => {
-                            const { width, height } = appLayout.current
-                            const { locationX, locationY } = event.nativeEvent
-                            if (width <= 0 || height <= 0) return
-                            const x = locationX / width
-                            const y = locationY / height
-                            if (marking)
-                              markPoint(view.width, view.height, x * view.width, y * view.height)
-                            else view.click(x, y)
-                          }}
-                        >
-                          <Image
-                            pointerEvents="none"
-                            source={{ uri: view.uri }}
-                            resizeMode="stretch"
-                            style={{ width: '100%', height: '100%' }}
-                          />
-                        </Pressable>
-                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                          {r.audit?.map((line) => (
-                            <Text key={line}>{line}</Text>
-                          ))}
-                          {view.controls.map((control) => (
-                            <Action
-                              key={control.label}
-                              compact
-                              secondary
-                              label={control.label}
-                              disabled={r.busy}
-                              onPress={control.run}
-                            />
-                          ))}
-                        </View>
-                        <Field
-                          label={view.placeholder}
-                          maxLength={500}
-                          editable={!r.busy}
-                          value={view.typing}
-                          onChangeText={view.setTyping}
-                        />
-                        <Action
-                          secondary
-                          disabled={r.busy || !view.typing}
-                          label={view.typeLabel}
-                          onPress={view.type}
-                        />
-                      </>
-                    )}
-                  </>
-                )}
-                {props.artifacts && (
-                  <Action
-                    secondary
-                    label={r.previewLabel}
-                    disabled={r.busy}
-                    onPress={() => {
-                      setMarking(false)
-                      r.togglePreview()
-                    }}
-                  />
-                )}
-                {r.preview && (
-                  <>
+                    <Text>{view.title}</Text>
                     <Action
                       secondary
                       disabled={r.busy}
                       label={marking ? text('Cancel marking') : text('Mark a point on the preview')}
                       onPress={() => setMarking(!marking)}
                     />
-                    <View
-                      style={{ height: 320 }}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={marking ? text('Mark this point') : view.target}
+                      disabled={r.busy}
+                      style={{
+                        width: '100%',
+                        maxWidth: view.width,
+                        alignSelf: 'center',
+                        aspectRatio: view.width / view.height,
+                      }}
                       onLayout={(event) => {
-                        viewport.current = event.nativeEvent.layout
+                        appLayout.current = event.nativeEvent.layout
+                      }}
+                      onPress={(event) => {
+                        const { width, height } = appLayout.current
+                        const { locationX, locationY } = event.nativeEvent
+                        if (width <= 0 || height <= 0) return
+                        const x = locationX / width
+                        const y = locationY / height
+                        if (marking)
+                          markPoint(view.width, view.height, x * view.width, y * view.height)
+                        else view.click(x, y)
                       }}
                     >
-                      <ArtifactWebView
-                        content={r.preview.content}
-                        onError={() => r.setError(text('Preview unavailable'))}
+                      <Image
+                        pointerEvents="none"
+                        source={{ uri: view.uri }}
+                        resizeMode="stretch"
+                        style={{ width: '100%', height: '100%' }}
                       />
-                      {marking && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={text('Mark this point')}
-                          style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }}
-                          onPress={(event) => {
-                            const { locationX, locationY } = event.nativeEvent
-                            const { width, height } = viewport.current
-                            if (width > 0 && height > 0)
-                              markPoint(width, height, locationX, locationY)
-                          }}
+                    </Pressable>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {r.audit?.map((line) => (
+                        <Text key={line}>{line}</Text>
+                      ))}
+                      {view.controls.map((control) => (
+                        <Action
+                          key={control.label}
+                          compact
+                          secondary
+                          label={control.label}
+                          disabled={r.busy}
+                          onPress={control.run}
                         />
-                      )}
+                      ))}
                     </View>
+                    <Field
+                      label={view.placeholder}
+                      maxLength={500}
+                      editable={!r.busy}
+                      value={view.typing}
+                      onChangeText={view.setTyping}
+                    />
+                    <Action
+                      secondary
+                      disabled={r.busy || !view.typing}
+                      label={view.typeLabel}
+                      onPress={view.type}
+                    />
                   </>
-                )}
-                <Field
-                  label={r.prompt}
-                  multiline
-                  maxLength={4000}
-                  editable={!r.busy}
-                  value={r.note}
-                  onChangeText={r.setNote}
-                />
-                <VoiceFeedback key={r.index} change={spoken} disabled={r.busy} />
-                {r.actions.map((a) => (
-                  <Action
-                    key={a.purpose}
-                    secondary={a.purpose !== 'feedback'}
-                    disabled={r.busy || a.disabled}
-                    label={a.label}
-                    onPress={() => r.draft(a.purpose)}
-                  />
-                ))}
-                {r.report.memoryEnabled && (
-                  <Action
-                    secondary
-                    label={r.memoryLabel}
-                    disabled={r.busy || (!r.report.correction && !r.note.trim())}
-                    onPress={r.memory}
-                  />
-                )}
-                {r.team && (
-                  <View style={{ gap: 6 }}>
-                    <Text>{r.team.title}</Text>
-                    {r.team.lines.map((line, i) => (
-                      <Text key={i}>{line}</Text>
-                    ))}
-                    {r.team.actions.map((action) => (
-                      <Action
-                        key={action.label}
-                        label={action.label}
-                        compact
-                        secondary
-                        disabled={r.busy || r.team?.pending || action.disabled}
-                        onPress={action.run}
-                      />
-                    ))}
-                  </View>
                 )}
               </>
             )}
-          </View>
-        </Sheet>
-      )}
-    </>
+            {props.artifacts && (
+              <Action
+                secondary
+                label={r.previewLabel}
+                disabled={r.busy}
+                onPress={() => {
+                  setMarking(false)
+                  r.togglePreview()
+                }}
+              />
+            )}
+            {r.preview && (
+              <>
+                <Action
+                  secondary
+                  disabled={r.busy}
+                  label={marking ? text('Cancel marking') : text('Mark a point on the preview')}
+                  onPress={() => setMarking(!marking)}
+                />
+                <View
+                  style={{ height: 320 }}
+                  onLayout={(event) => {
+                    viewport.current = event.nativeEvent.layout
+                  }}
+                >
+                  <ArtifactWebView
+                    content={r.preview.content}
+                    onError={() => r.setError(text('Preview unavailable'))}
+                  />
+                  {marking && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={text('Mark this point')}
+                      style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }}
+                      onPress={(event) => {
+                        const { locationX, locationY } = event.nativeEvent
+                        const { width, height } = viewport.current
+                        if (width > 0 && height > 0) markPoint(width, height, locationX, locationY)
+                      }}
+                    />
+                  )}
+                </View>
+              </>
+            )}
+            <Field
+              label={r.prompt}
+              multiline
+              maxLength={4000}
+              editable={!r.busy}
+              value={r.note}
+              onChangeText={r.setNote}
+            />
+            <VoiceFeedback key={r.index} change={spoken} disabled={r.busy} />
+            {r.actions.map((a) => (
+              <Action
+                key={a.purpose}
+                secondary={a.purpose !== 'feedback'}
+                disabled={r.busy || a.disabled}
+                label={a.label}
+                onPress={() => r.draft(a.purpose)}
+              />
+            ))}
+            {r.report.memoryEnabled && (
+              <Action
+                secondary
+                label={r.memoryLabel}
+                disabled={r.busy || (!r.report.correction && !r.note.trim())}
+                onPress={r.memory}
+              />
+            )}
+            {r.team && (
+              <View style={{ gap: 6 }}>
+                <Text>{r.team.title}</Text>
+                {r.team.lines.map((line, i) => (
+                  <Text key={i}>{line}</Text>
+                ))}
+                {r.team.actions.map((action) => (
+                  <Action
+                    key={action.label}
+                    label={action.label}
+                    compact
+                    secondary
+                    disabled={r.busy || r.team?.pending || action.disabled}
+                    onPress={action.run}
+                  />
+                ))}
+              </View>
+            )}
+          </>
+        )}
+      </View>
+    </Sheet>
   )
 }

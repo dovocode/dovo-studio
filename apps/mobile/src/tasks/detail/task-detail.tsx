@@ -691,6 +691,7 @@ function TaskDetailContent({
   const account = useOptionalMobileAccount()
   const canShare = !!account?.directory && !account.deletionPending
   const [sharingTaskId, setSharingTaskId] = useState<string>()
+  const [evidenceAction, setEvidenceAction] = useState<HeaderAction | null>(null)
   const [checkpointReview, setCheckpointReview] = useState<HeaderAction | null>(null)
   const worktreeActions: HeaderAction[] =
     !task.bot && task.execution === 'worktree' && (task.checkoutBranch || task.existingWorktreePath)
@@ -1490,6 +1491,7 @@ function TaskDetailContent({
                   ] satisfies HeaderAction[],
                   projectActions,
                   checkpointReview ? [checkpointReview] : [],
+                  evidenceAction ? [evidenceAction] : [],
                   conversationActions,
                   compactActions,
                   branchActions,
@@ -1784,6 +1786,7 @@ function TaskDetailContent({
                     )}
                   {chatVisible && focused && !task.replica && snapshot?.taskEvidenceSupported && (
                     <TaskEvidence
+                      ref={setEvidenceAction}
                       key={task.id}
                       taskId={task.id}
                       version={JSON.stringify([task.status, latestTurn?.id, task.proofSummary])}

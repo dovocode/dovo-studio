@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { Button, IconButton, Input, Popover, cn } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import type { EvidenceAction } from './thread/task-evidence'
 import type { CheckpointReviewAction } from '../detail/checkpoint-review'
 
 /** Interactive Ctrl+Tab MRU Thread Switcher overlay (Zed #66951). */
@@ -495,6 +496,7 @@ export function ThreadErgonomicsToolbar({
   onToggleSplitGrid,
   onOpenMediaFilmstrip,
   checkpointReview,
+  evidenceAction,
   onOpenWorktreeCompare,
   onSpawnSharedWorktree,
   onGroupUnderThread,
@@ -508,6 +510,7 @@ export function ThreadErgonomicsToolbar({
   onToggleSplitGrid: () => void
   onOpenMediaFilmstrip: () => void
   checkpointReview?: CheckpointReviewAction | null
+  evidenceAction?: EvidenceAction | null
   onOpenWorktreeCompare?: () => void
   onSpawnSharedWorktree?: () => void
   onGroupUnderThread?: () => void
@@ -574,20 +577,27 @@ export function ThreadErgonomicsToolbar({
               <Images className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               Media
             </Button>
-            {checkpointReview && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
-                onClick={() => {
-                  setOpen(false)
-                  checkpointReview.open()
-                }}
-              >
-                <History className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                {checkpointReview.label}
-              </Button>
+            {[
+              { action: checkpointReview, Icon: History },
+              { action: evidenceAction, Icon: Check },
+            ].map(
+              ({ action, Icon }) =>
+                action && (
+                  <Button
+                    key={action.label}
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+                    onClick={() => {
+                      setOpen(false)
+                      action.open()
+                    }}
+                  >
+                    <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    {action.label}
+                  </Button>
+                ),
             )}
             {onOpenWorktreeCompare && (
               <Button

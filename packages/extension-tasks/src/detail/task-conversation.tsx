@@ -55,6 +55,7 @@ import {
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import type { CheckpointReviewAction } from './checkpoint-review'
+import type { EvidenceAction } from '../chat/thread/task-evidence'
 import { ChatThread } from '../chat/thread/chat-thread'
 import { Composer } from '../chat/composer/composer'
 import { MachineHandoffNotice } from './machine-handoff-notice'
@@ -180,6 +181,7 @@ export function TaskConversation({
       setComposerCollapsed(true)
   }, [collapseComposerOnScroll, minimalComposer])
   const [managePullTask, setManagePullTask] = useState<string | null>(null)
+  const [evidenceAction, setEvidenceAction] = useState<EvidenceAction | null>(null)
   const [mediaOpen, setMediaOpen] = useState(false)
   const [mediaItems, setMediaItems] = useState<ThreadMediaItem[]>([])
   const [mediaTotal, setMediaTotal] = useState(0)
@@ -638,6 +640,7 @@ export function TaskConversation({
           ) : (
             <ArtifactOpenContext value={onArtifact}>
               <ChatThread
+                evidenceRef={setEvidenceAction}
                 conversationArchivedAt={task.bot?.conversationArchivedAt}
                 emptyState={
                   welcome ? (
@@ -774,6 +777,7 @@ export function TaskConversation({
               const ergonomicsMenu = (
                 <ThreadErgonomicsToolbar
                   checkpointReview={checkpointReview}
+                  evidenceAction={evidenceAction}
                   taskId={task.id}
                   runtimeId={connection?.runtimeId}
                   activeWatches={completionWatches}

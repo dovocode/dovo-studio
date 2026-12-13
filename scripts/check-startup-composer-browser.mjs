@@ -55,8 +55,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const useCompactLayout=()=>false;
     const Box=({children})=><div>{children}</div>;
     export const ResizablePanel=Box,ResizablePanelGroup=Box,ResizableHandle=()=>null;
-    export const Dialog=({open,children})=>open?<div>{children}</div>:null;
-    export const DialogContent=Box,DialogHeader=Box,DialogTitle=Box,DialogDescription=Box,DialogFooter=Box;
+    export * from "@dovo/web-ui/dialog";
     export const SearchField=({onValueChange,...props})=><input {...props} onChange={event=>onValueChange?.(event.target.value)}/>;
     export const ProjectIcon=()=>null;
     export const Button=({children,onClick,disabled,type,variant,size,...props})=><button {...props} type={type} disabled={disabled} onClick={onClick}>{children}</button>;
@@ -83,7 +82,18 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
   './detail/task-project-panel': 'export const TaskProjectPanel=()=>null;',
   './detail/task-header': `export const TaskHeader=({task,onSurface,extraActionsSlot})=><header data-thread-header={task.id}>{task.title}<div ref={extraActionsSlot}/><button onClick={()=>onSurface('agents')}>Agents</button><button onClick={()=>onSurface('changes')}>Show diff fixture</button><button onClick={()=>onSurface('files')}>Show file fixture</button></header>;`,
   './detail/task-agents': `export const TaskAgents=({task,onOpenThread})=><button onClick={()=>onOpenThread({taskId:task.id,agent:task.subagents[0]})}>Open native Claude thread</button>;`,
-  '../chat/thread/chat-thread': `export const ChatThread=({task,emptyState})=>task.status==='draft'&&!task.messages.length&&emptyState?emptyState:<div data-chat-id={task.id}>{task.messages.map(message=><p key={message.id}>{message.text}</p>)}</div>;`,
+  '../chat/thread/chat-thread': `
+    import {TaskEvidence} from '../extension-tasks/src/chat/thread/task-evidence'
+    import {useTaskEvidence} from '../studio-core/src/use-task-evidence'
+    const connection={address:'http://runtime',token:'token'}
+    export function ChatThread({task,emptyState,evidenceRef}){
+      const history=useTaskEvidence(connection,task.id,'1',!!window.reviewSupported,false)
+      if(task.status==='draft'&&!task.messages.length&&emptyState)return emptyState
+      return <div data-chat-id={task.id}>
+        {task.messages.map(message=><p key={message.id}>{message.text}</p>)}
+        {window.reviewSupported&&<TaskEvidence ref={evidenceRef} history={history}/>}
+      </div>
+    }`,
   '../chat/artifact-open-context': 'export const ArtifactOpenContext=({children})=>children;',
   '../chat/thread/use-task-viewed': 'export const useTaskViewed=()=>({error:null});',
 }
@@ -672,9 +682,11 @@ try {
   )
   const more = page.getByRole('button', { name: 'More thread actions' })
   const review = page.getByRole('button', { name: 'Review checkpoints' })
+  const evidence = page.getByRole('button', { name: 'Checks and actions' })
   await more.click()
   await page.getByRole('group', { name: 'Thread workspace actions' }).waitFor()
   assert.equal(await review.count(), 0, 'An older runtime has no checkpoint action')
+  assert.equal(await evidence.count(), 0)
   await page.keyboard.press('Escape')
   await page.route('http://runtime/api/tasks/checkpoint-review', (route) =>
     route.fulfill({
@@ -682,23 +694,44 @@ try {
       headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' },
     }),
   )
+  await page.route('http://runtime/api/tasks/evidence**', (route) =>
+    route.fulfill({
+      json: {
+        taskId: new URL(route.request().url()).searchParams.get('taskId'),
+        checks: [],
+        receipts: [],
+        reviewed: [],
+        priorFailures: [],
+        events: [],
+        connectors: [],
+      },
+      headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' },
+    }),
+  )
   await page.evaluate(() => {
     window.reviewSupported = true
     window.hydrate()
   })
-  await review.waitFor()
   await more.click()
-  await page
+  const menuReview = page
     .getByRole('group', { name: 'Thread workspace actions' })
     .getByRole('button', { name: 'Review checkpoints' })
-    .click()
+  await menuReview.waitFor()
+  assert.equal(await review.count(), 1, 'Only the menu offers checkpoint review')
+  await evidence.click()
+  await page.getByRole('dialog').getByText('No checks or actions recorded.').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await evidence.count(), 0, 'Closing history leaves no inline button')
+  await more.click()
+  await menuReview.click()
   await page
     .getByText('Compare saved files and prepare an independent draft.', { exact: false })
     .waitFor()
   assert.equal(
     await review.count(),
-    1,
-    'Opening the review closes More and leaves the inline trigger',
+    0,
+    'Opening the review closes More without leaving an inline trigger',
   )
   await page.evaluate(() => window.replaceCommandRegistry())
   await page.waitForFunction(() => window.commandRegistrations === 18)

@@ -1,27 +1,29 @@
 import { evidenceLines, type useTaskEvidence } from '@dovo/studio-core/task-evidence'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button } from '@dovo/studio-ui'
-export function TaskEvidence({ history }: { history: ReturnType<typeof useTaskEvidence> }) {
+import { useImperativeHandle, type Ref } from 'react'
+import { Button, Dialog, DialogContent, DialogTitle } from '@dovo/studio-ui'
+export type EvidenceAction = { label: string; open: () => void }
+export function TaskEvidence({
+  history,
+  ref,
+}: {
+  history: ReturnType<typeof useTaskEvidence>
+  ref?: Ref<EvidenceAction>
+}) {
   const uiText = useInterfaceText()
-  const { expanded, data, error, saving } = history
-  const unresolved =
-    data?.unresolved ??
-    data?.receipts.filter(
-      (r) => r.status === 'outcome_unknown' && !data.reviewed.includes(r.actionId),
-    ).length
+  const { expanded, setExpanded, data, error, saving, unresolved } = history
+  const label =
+    uiText('Checks and actions') +
+    (unresolved ? ' · ' + unresolved + ' ' + uiText('need review') : '')
+  useImperativeHandle(ref, () => ({ label, open: () => setExpanded(true) }), [label, setExpanded])
   return (
-    <section className="text-xs text-muted-foreground">
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-expanded={expanded}
-        onClick={() => history.setExpanded(!expanded)}
+    <Dialog open={expanded} onOpenChange={setExpanded}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[85dvh] max-w-2xl overflow-y-auto text-sm"
       >
-        {uiText('Checks and actions')}
-        {unresolved ? ' · ' + unresolved + ' ' + uiText('need review') : ''}
-      </Button>
-      {expanded && (
-        <div className="max-h-72 overflow-auto rounded-md border p-3">
+        <DialogTitle>{label}</DialogTitle>
+        <div className="min-w-0 space-y-2 break-words">
           <Button size="sm" variant="outline" onClick={history.reload}>
             {uiText('Refresh')}
           </Button>
@@ -71,7 +73,7 @@ export function TaskEvidence({ history }: { history: ReturnType<typeof useTaskEv
             </>
           )}
         </div>
-      )}
-    </section>
+      </DialogContent>
+    </Dialog>
   )
 }

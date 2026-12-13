@@ -1,9 +1,9 @@
 # Try a change from a saved checkpoint
 
-Open a thread with a saved Git checkpoint and choose **Review checkpoints**. For a model race, the
-picker lists the current thread's latest checkpoint first, the latest saved checkpoint from each
-available competitor, then older checkpoints from this thread. Switch between them to compare
-evidence. The original conversation and checkout stay in place.
+Open a thread with a saved Git checkpoint. In the top-right menu, choose **Review checkpoints**. For
+a model race, the picker lists the current thread's latest checkpoint first, the latest saved
+checkpoint from each available competitor, then older checkpoints from this thread. Switch between
+them to compare evidence. The original conversation and checkout stay in place.
 
 To give a builder and challenger the same task, [start an engineering team](engineering-teams.md).
 

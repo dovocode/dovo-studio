@@ -1,4 +1,4 @@
-import { TaskEvidence } from './task-evidence'
+import { TaskEvidence, type EvidenceAction } from './task-evidence'
 import { useTaskEvidence, currentEvidenceChecks } from '@dovo/studio-core/task-evidence'
 import { TurnAnnouncer } from './turn-announcer'
 import { ThreadActionCard } from './thread-action-card'
@@ -47,6 +47,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from 'react'
 import { TaskActivity, useTaskActivity } from './task-activity'
 import { ThreadMcpSignIn } from './mcp-sign-in'
@@ -103,6 +104,7 @@ export function ChatThread({
   onReadingHistory,
   followRequest,
   active = true,
+  evidenceRef,
   conversationArchivedAt,
   footer,
   emptyState,
@@ -134,6 +136,7 @@ export function ChatThread({
   footer?: ReactNode
   emptyState?: ReactNode
   active?: boolean
+  evidenceRef?: Ref<EvidenceAction>
 }) {
   const { request, connected, connection, activeRuntimeId } = useWorkspaceSelector(
     selectConversationConnection,
@@ -827,7 +830,6 @@ export function ChatThread({
               {active && fullTask && !fullTask.replica && (
                 <ThreadMcpSignIn taskId={task.id} status={task.status} />
               )}
-              {showEvidence && <TaskEvidence history={evidence} />}
               {footer}
             </ConversationContent>
           </ConversationHistory>
@@ -835,6 +837,7 @@ export function ChatThread({
           <ConversationScrollButton />
         </Conversation>
       </ThreadLinkMenu>
+      {showEvidence && evidenceRef && <TaskEvidence ref={evidenceRef} history={evidence} />}
       {pull && fullTask && (
         <PullLinkActions
           key={`${linkScope}:${pull.url}`}

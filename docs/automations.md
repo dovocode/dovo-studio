@@ -339,10 +339,10 @@ flows.
 
 ### Review a thread's checks and actions
 
-Open **Checks and actions** in a connected thread. The list includes recorded checks and external
-MCP writes. The panel starts with the latest 50 entries of each kind. Select **Load more** for
-earlier entries. The unresolved count covers the entire history. The verification verdict uses all
-checks for the revision.
+In a connected thread, open the top-right menu and choose **Checks and actions**. The list includes
+recorded checks and external MCP writes. The panel starts with the latest 50 entries of each kind.
+Select **Load more** for earlier entries. The unresolved count covers the entire history. The
+verification verdict uses all checks for the revision.
 
 If a reply was lost, check the service before retrying. **Mark reviewed** and **Undo review** change
 only the review marker. They preserve the original outcome.
