@@ -168,6 +168,7 @@ const mocks = {
   './use-task-viewed': `export const useTaskViewed=()=>({error:false});`,
 }
 for (const [path, names] of Object.entries({
+  './checkpoint-review': ['CheckpointReview'],
   './task-linked-pull-sheet': ['TaskLinkedPullSheet'],
   './task-thread-behavior': ['TaskThreadBehavior'],
   '../preview/browser-pane': ['BrowserPane', 'DevicesPane'],

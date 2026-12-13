@@ -4,6 +4,10 @@ import { bundleBrowser, chromium } from './browser/harness.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const mobile = root + 'apps/mobile/src/'
+const routerStub = {
+  path: 'expo-router',
+  contents: 'export const router={navigate:href=>window.route=href};',
+}
 const native = `
 import {useImperativeHandle} from 'react';
 export const Keyboard={dismiss(){}};export const Alert={alert(){}};export const Platform={OS:'web'};export const StyleSheet={flatten:style=>style};export const useWindowDimensions=()=>({fontScale:1,width:390,height:844});
@@ -147,7 +151,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       contents:
         'let next=0;export const randomUUID=()=>`00000000-0000-4000-8000-${String(++next).padStart(12,"0")}`;',
     },
-    { path: 'expo-router', contents: 'export const router={navigate:href=>window.route=href};' },
+    routerStub,
     {
       path: '../runtime/connection/provider',
       importer: mobile,
@@ -731,6 +735,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
   },
   [
     { path: 'react-native', contents: styledNative },
+    routerStub,
     {
       path: 'expo-crypto',
       contents:
