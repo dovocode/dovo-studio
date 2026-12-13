@@ -79,12 +79,15 @@ function interruptRestore(destination: string, fault: () => never) {
 const dist = (name: string) => fileURLToPath(new URL(`../dist/${name}`, import.meta.url))
 const directories: string[] = []
 const children: ChildProcess[] = []
-afterEach(async () => {
+afterEach(async ({ task }) => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   for (const child of children.splice(0)) child.kill('SIGKILL')
   for (const directory of directories.splice(0)) {
     await stopServer(directory).catch(() => undefined)
+    const log = join(directory, 'server.log')
+    if (task.result?.state === 'fail' && existsSync(log))
+      console.error('Update recovery runtime log:', readFileSync(log, 'utf8').slice(-4000))
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })
@@ -941,8 +944,17 @@ function bootState(
 
 it('holds paired work until the serving candidate has a durable activation commit', async () => {
   const f = await fixture()
-  await startServer(f.directory, dist('index.js'))
+  // Let the first runtime bind its own port. A parallel worker can take a probe's port
+  // while the runtime loads. Only the replacement needs a fixed address for reconnect.
+  const initial = join(f.directory, 'initial.mjs')
+  writeFileSync(
+    initial,
+    `process.env.PORT = '0'
+await import(${JSON.stringify(pathToFileURL(dist('index.js')).href)})`,
+  )
+  await startServer(f.directory, initial)
   const owner = readConnection(join(f.directory, 'runtime-connection.json'))
+  setupServer(f.directory, { port: new URL(owner.address).port })
   const request = (path: string, token: string | undefined, input?: unknown, mutationId?: string) =>
     fetch(owner.address + path, {
       method: mutationId ? 'PATCH' : input ? 'POST' : 'GET',
