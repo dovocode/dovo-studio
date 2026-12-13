@@ -38,21 +38,28 @@ try {
     window.mount = 0
   })
   await page.addScriptTag({ content: built.outputFiles[0].text })
-  await page.waitForFunction(() => window.pending.length === 2)
+  await page.getByText('Busy', { exact: true }).waitFor()
   await page.evaluate(() => {
-    window.pending[0].resolve({ dependencies: [], related: [] })
     window.removal = window.waiting.refresh({
       kind: 'pipeline',
       repositoryId: 'project',
       target: '10',
     })
   })
-  assert.equal(await page.evaluate(() => window.calls.filter((call) => call.unlink).length), 0)
-  await page.evaluate(() => window.pending[1].resolve({ dependencies: [{ label: 'Cached run' }] }))
-  await page.waitForFunction(() => window.calls.filter((call) => call.unlink).length === 1)
-  await page.evaluate(() =>
-    window.pending[2].resolve({ dependencies: [{ label: 'Remaining watch' }] }),
+  assert.deepEqual(
+    await page.evaluate(() => window.calls),
+    [{ taskId: 'task' }],
+    'StrictMode shares one read and holds the removal until that read finishes',
   )
+  await page.evaluate(() => window.pending[0].resolve({ dependencies: [{ label: 'Cached run' }] }))
+  await page.waitForFunction(() => window.calls.length > 1)
+  assert.deepEqual(await page.evaluate(() => window.calls.slice(1)), [
+    { taskId: 'task', unlink: { kind: 'pipeline', repositoryId: 'project', target: '10' } },
+  ])
+  await page.evaluate(() =>
+    window.pending[1].resolve({ dependencies: [{ label: 'Remaining watch' }] }),
+  )
+  await page.evaluate(() => window.removal)
   await page.getByText('Ready', { exact: true }).waitFor()
   await page.evaluate(() => {
     window.online = false

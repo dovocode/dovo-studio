@@ -14,7 +14,7 @@ const mocks = {
   // Sharing is verified separately from scroll anchoring and composer collapse.
   '../chat/thread-sharing':
     'export const ThreadSharing=()=>null;export const InlineThreadSuggestions=()=>null;',
-  '@dovo/studio-core': `export const useStudioHost=()=>({navigate:()=>{}});export const reducedMotion=()=>window.matchMedia("(prefers-reduced-motion: reduce)").matches;export * from '@dovo/protocol';export const useAppPreferences=()=>({minimalComposer:true,collapseComposerOnScroll:true});export const useWorkspace=()=>({snapshot:null,connected:window.historyConnected!==false,workspace:{repositories:[]},runtimes:[],request:window.request});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const formatDateTime=value=>value;`,
+  '@dovo/studio-core': `export const useConfirmation=()=>async()=>false;export const useStudioHost=()=>({navigate:()=>{}});export const reducedMotion=()=>window.matchMedia("(prefers-reduced-motion: reduce)").matches;export * from '@dovo/protocol';export const useAppPreferences=()=>({minimalComposer:true,collapseComposerOnScroll:true});export const useWorkspace=()=>({snapshot:null,connected:window.historyConnected!==false,workspace:{repositories:[]},runtimes:[],request:window.request});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const formatDateTime=value=>value;`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
   '../chat/composer/chat-image-edit': `export const ChatImageEditProvider=({children})=>children;`,
   '@dovo/studio-ui': `export * from '${root}packages/studio-ui/src/components/ai-elements/conversation.tsx';export const cn=(...values)=>values.filter(Boolean).join(' ');export const Button=({children,...props})=><button {...props}>{children}</button>;export const IconButton=({children,label,...props})=><button aria-label={label} {...props}>{children}</button>;export const Input=props=><input {...props}/>;export const Textarea=props=><textarea {...props}/>;export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;const Box=({children,...props})=><div {...props}>{children}</div>;export const Popover={Root:({open,children})=><div>{children}</div>,Trigger:({children})=>children,Portal:({children})=>children,Content:({children})=>null};export const Dialog=({open,children})=>open?<div role="dialog">{children}</div>:null;export const DialogContent=Box,DialogHeader=Box,DialogFooter=Box,DialogTitle=Box,DialogDescription=Box,Select=Box,SelectTrigger=Box,SelectContent=Box,SelectItem=Box,SelectValue=()=>null;`,
@@ -66,6 +66,7 @@ const built = await build({
   ],
 })
 const cssServer = await createServer({
+  server: { middlewareMode: true, watch: null },
   configFile: false,
   root,
   plugins: [tailwindcss()],
