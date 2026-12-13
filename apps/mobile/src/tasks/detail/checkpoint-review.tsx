@@ -1,11 +1,12 @@
 import { Image, Pressable, View } from 'react-native'
-import { useRef, useState } from 'react'
+import { useImperativeHandle, useRef, useState, type Ref } from 'react'
 import {
   useCheckpointReview,
   type CheckpointReviewProps,
 } from '@dovo/studio-core/checkpoint-review'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Sheet } from '../../ui/layout/sheet'
+import type { HeaderAction } from '../../ui/layout/screen-header'
 import { Field } from '../../ui/controls/field'
 import { Action } from '../../ui/controls/action'
 import { Choice } from '../../ui/controls/choice'
@@ -42,8 +43,20 @@ function VoiceFeedback({
     </>
   )
 }
-export function CheckpointReview(props: CheckpointReviewProps) {
+export function CheckpointReview(props: CheckpointReviewProps & { ref?: Ref<HeaderAction> }) {
   const r = useCheckpointReview(props)
+  const { title, setOpen } = r
+  useImperativeHandle(
+    props.ref,
+    (): HeaderAction => ({
+      label: title,
+      icon: 'history',
+      group: 'Navigate',
+      overflow: true,
+      onPress: () => setOpen(true),
+    }),
+    [title, setOpen],
+  )
   const app = r.app
   const view = app?.view
   const appLayout = useRef({ width: 0, height: 0 })

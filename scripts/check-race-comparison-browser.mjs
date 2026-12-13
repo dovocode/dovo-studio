@@ -52,7 +52,7 @@ const built = await bundleBrowser(
  }
  window.review=()=>{
  const Review=window.mobile?MobileReview:DesktopReview
- root.render(<Review diagnosisSupported={window.runtime.snapshot.checkpointDiagnosisSupported} teamSupported={window.runtime.snapshot.engineeringTeamSupported} auditSupported={window.runtime.snapshot.checkpointAuditSupported} appSupported={window.runtime.snapshot.checkpointAppSupported} computers={window.computers} taskId={window.runtime.snapshot.workspace.tasks.find(t=>t.raceId).id} connection={window.runtime.connection} artifacts={window.runtime.snapshot.artifactsEnabled} onSelect={id=>window.selected=id}/>)
+ root.render(<Review ref={action=>window.reviewAction=action} diagnosisSupported={window.runtime.snapshot.checkpointDiagnosisSupported} teamSupported={window.runtime.snapshot.engineeringTeamSupported} auditSupported={window.runtime.snapshot.checkpointAuditSupported} appSupported={window.runtime.snapshot.checkpointAppSupported} computers={window.computers} taskId={window.runtime.snapshot.workspace.tasks.find(t=>t.raceId).id} connection={window.runtime.connection} artifacts={window.runtime.snapshot.artifactsEnabled} onSelect={id=>window.selected=id}/>)
  }
  window.render(false)
  `,
@@ -253,7 +253,15 @@ try {
     await button('Compare Node tests').click()
     await page.getByText('Starting checkpoint', { exact: true }).waitFor({ state: 'hidden' })
     await page.evaluate(() => window.review())
-    await button('Review checkpoints').click()
+    if (mobile) {
+      await button('Review checkpoints').waitFor()
+      await page.evaluate(() => {
+        const action = window.reviewAction
+        if (!action?.overflow || action.label !== 'Review checkpoints')
+          throw Error('Missing More actions shortcut')
+        action.onPress()
+      })
+    } else await button('Review checkpoints').click()
     if (docker) {
       if (!mobile) await page.locator('summary').click()
       await button('Second computer · Test').click()

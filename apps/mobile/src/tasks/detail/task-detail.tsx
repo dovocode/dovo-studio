@@ -691,6 +691,7 @@ function TaskDetailContent({
   const account = useOptionalMobileAccount()
   const canShare = !!account?.directory && !account.deletionPending
   const [sharingTaskId, setSharingTaskId] = useState<string>()
+  const [checkpointReview, setCheckpointReview] = useState<HeaderAction | null>(null)
   const worktreeActions: HeaderAction[] =
     !task.bot && task.execution === 'worktree' && (task.checkoutBranch || task.existingWorktreePath)
       ? (['reuse', 'fork'] as const).map((mode) => ({
@@ -1488,6 +1489,7 @@ function TaskDetailContent({
                     },
                   ] satisfies HeaderAction[],
                   projectActions,
+                  checkpointReview ? [checkpointReview] : [],
                   conversationActions,
                   compactActions,
                   branchActions,
@@ -1766,6 +1768,7 @@ function TaskDetailContent({
                     task.turns?.some((t) => t.checkpoint?.after) && (
                       <Suspense fallback={null}>
                         <CheckpointReview
+                          ref={setCheckpointReview}
                           appSupported={snapshot.checkpointAppSupported}
                           teamSupported={snapshot.engineeringTeamSupported}
                           diagnosisSupported={snapshot.checkpointDiagnosisSupported}

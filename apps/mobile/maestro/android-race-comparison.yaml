@@ -18,6 +18,11 @@ appId: com.dovo.studio
     timeout: 10000
 
 - tapOn: Compare Node tests
+- assertVisible: Review checkpoints
+- tapOn: More actions
+- scrollUntilVisible:
+    element: Review checkpoints
+    direction: DOWN
 - tapOn: Review checkpoints
 - runFlow:
     when:

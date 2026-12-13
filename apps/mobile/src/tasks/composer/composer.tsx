@@ -255,31 +255,51 @@ export function Composer({
   )
   const stashRuntimeId = activeId
   const [stagedAttachments, setStagedAttachments] = useState<StagedAttachment[]>([])
+  const stagedFiles = useRef(new Map<string, StagedAttachment>())
   useEffect(() => {
-    if (!connected || !snapshot?.stagedAttachmentUploadsSupported) {
-      setStagedAttachments([])
-      return
-    }
+    // Publishing a stage can refresh the draft with new copies of the same files.
+    const previous = stagedFiles.current
+    const current = new Map<string, StagedAttachment>()
+    const files =
+      connected && snapshot?.stagedAttachmentUploadsSupported ? actions.draftAttachments : undefined
     const now = new Date().toISOString()
-    const mapped: StagedAttachment[] = (actions.draftAttachments ?? []).map((file) => ({
-      id: file.id,
-      clientAttachmentId: file.id,
-      draftId: task.id,
-      taskId: task.id,
-      name: file.name,
-      mimeType: file.mime ?? 'application/octet-stream',
-      sizeBytes: file.size ?? 0,
-      state: attaching ? 'uploading' : 'ready',
-      createdAt: now,
-      updatedAt: now,
-    }))
-    setStagedAttachments(mapped)
-    for (const item of mapped) {
+    for (const file of files ?? []) {
+      const key = JSON.stringify([activeId, actions.threadScope, task.id, file.id])
+      const last = previous.get(key)
+      const state = attaching && last?.state !== 'ready' ? 'uploading' : 'ready'
+      if (last?.state === state) {
+        current.set(key, last)
+        continue
+      }
+      const item: StagedAttachment = {
+        id: file.id,
+        clientAttachmentId: file.id,
+        draftId: task.id,
+        taskId: task.id,
+        name: file.name,
+        mimeType: file.mime ?? 'application/octet-stream',
+        sizeBytes: file.size ?? 0,
+        state,
+        createdAt: last?.createdAt ?? now,
+        updatedAt: now,
+      }
+      current.set(key, item)
       void call('/api/tasks/attachments/stage', item, Schema.Unknown).catch(() => {})
+    }
+    stagedFiles.current = current
+    const next = Array.from(current.values())
+    if (
+      next.length !== stagedAttachments.length ||
+      next.some((item, index) => item !== stagedAttachments[index])
+    ) {
+      setStagedAttachments(next)
     }
   }, [
     connected,
     snapshot?.stagedAttachmentUploadsSupported,
+    activeId,
+    actions.threadScope,
+    stagedAttachments,
     actions.draftAttachments,
     attaching,
     task.id,
