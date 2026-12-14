@@ -1,0 +1,17 @@
+// The React Native and Expo plugins use their own included builds and repositories.
+def useMirror = { repositories ->
+    repositories.withType(MavenArtifactRepository).all { repo ->
+        if (repo.url.toString() in ['https://repo.maven.apache.org/maven2', 'https://repo.maven.apache.org/maven2/']) {
+            repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+        }
+    }
+}
+
+gradle.beforeSettings { settings ->
+    useMirror(settings.pluginManagement.repositories)
+    useMirror(settings.dependencyResolutionManagement.repositories)
+}
+gradle.beforeProject { project ->
+    useMirror(project.buildscript.repositories)
+    useMirror(project.repositories)
+}
