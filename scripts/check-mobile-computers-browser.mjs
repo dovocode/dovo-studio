@@ -24,6 +24,11 @@ const stubs = [
   },
   { path: 'expo-crypto', contents: 'export const getRandomBytes=n=>new Uint8Array(n);' },
   {
+    path: '../shell/quick-open',
+    importer: mobile + 'screens/devices.tsx',
+    contents: 'export const openQuickOpen=target=>window.launcherTargets.push(target);',
+  },
+  {
     path: './account-provider',
     importer: mobile + 'runtime/connection/',
     contents: 'export const useMobileAccount=()=>window.account;',
@@ -123,6 +128,7 @@ const built = await bundleBrowser(
       loader: 'tsx',
       contents: `import {createRoot} from 'react-dom/client';import {decode,snapshotSchema} from '@dovo/protocol';import Screen from '${mobile}screens/devices.tsx';
 window.calls=[];
+window.launcherTargets=[];
 const source=(id,name,connected)=>({profile:{id,name,connection:{address:'http://'+id+'.vpn:51464',token:'private-device-token',runtimeId:id}},connected,error:connected?'':'Offline',lastSeen:1,snapshot:decode(snapshotSchema,{revision:1,owner:false,runtimeId:id,releaseDistribution:'archive',releaseCanUpdate:true,releaseVersion:'1.0.0',workspace:{version:1,runtimeAddress:'',tasks:[],repositories:[],agents:[],automations:[]},approvals:[],questions:[],terminals:[],runs:[],devices:[],pendingDevices:[]})});
 const overviews=[source('mac','Mac Studio',true),source('server','Linux server',false)];
 window.runtime={profiles:overviews.map(e=>e.profile),overviews,activeId:'mac',registryLoaded:true,refreshRuntime:async()=>{}};
@@ -163,6 +169,13 @@ try {
     assert.equal(await page.getByRole('checkbox').count(), 0)
   }
   await singleList()
+  for (const name of ['Quick AI', 'Search']) {
+    await page.getByText('Shortcuts & quick launch', { exact: true }).click()
+    const shortcuts = page.getByRole('dialog', { name: 'Shortcuts & quick launch' })
+    await shortcuts.getByRole('button', { name, exact: true }).click()
+    await shortcuts.waitFor({ state: 'detached' })
+  }
+  assert.deepEqual(await page.evaluate(() => window.launcherTargets), ['ai', 'search'])
   await page.getByRole('button', { name: 'Connection map', exact: true }).click()
   const map = page.getByRole('dialog', { name: 'Connection map' })
   await map.getByText('Mac Studio', { exact: true }).waitFor()

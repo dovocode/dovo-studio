@@ -1,6 +1,15 @@
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
@@ -1041,7 +1050,7 @@ it('preserves paused/in-progress partial bytes in .crdownload across Chromium sh
   s2.tracker.resume(id)
   expect(s2.createInterruptedDownload).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
-      path: savePath,
+      path: await realpath(savePath),
       offset: 15,
       length: 20,
       eTag: '"pause-etag"',

@@ -31,8 +31,15 @@ for (const name of ['settings', 'issues', 'artifacts'])
 const stubs = [
   {
     path: './quick-open',
-    importer: workbench,
-    contents: 'export const openQuickOpen=()=>{};export const QuickOpenSheet=()=>null;',
+    importer: root + 'apps/mobile/src/shell/',
+    contents:
+      'export const openQuickOpen=target=>{window.launcherTarget=target};export const QuickOpenSheet=()=>null;',
+  },
+  {
+    path: 'expo-linking',
+    contents: `
+export const getLinkingURL=()=>null, getInitialURL=async()=>null;
+export const addEventListener=(_name,listener)=>{window.receiveLink=listener;return {remove(){delete window.receiveLink}}};`,
   },
   {
     path: '../tasks/composer/dictation-provider',
@@ -165,7 +172,7 @@ const built = await bundleBrowser(
 import {createRoot} from 'react-dom/client';import {useState} from 'react';
 import {Workbench,WorkbenchScene,WorkbenchTabs,WorkbenchDetailRoute} from './apps/mobile/src/shell/workbench.tsx';
 import {unstable_settings} from './apps/mobile/src/app/(tabs)/_layout.tsx';window.tabSettings=unstable_settings;
-import {claimLaunchRoute} from './apps/mobile/src/shell/launch-route.ts';window.claimLaunchRoute=claimLaunchRoute;window.preferenceWaiters=[];
+window.preferenceWaiters=[];
 window.WorkbenchScene=WorkbenchScene;window.WorkbenchTabs=WorkbenchTabs;window.WorkbenchDetailRoute=WorkbenchDetailRoute;window.routes=[];window.nativeSelections=[];window.keyboardListeners={};
 window.fixture={path:'/pulls',platform:'ios',car:false,runtime:{ready:true,activeId:'a',profiles:[{id:'a'}],overviews:[{profile:{id:'a'},connected:true,snapshot:{artifactsEnabled:true}}]}};
 function App(){const [version,setVersion]=useState(0);window.updateFixture=changes=>{window.fixture={...window.fixture,...changes};setVersion(v=>v+1)};return <Workbench key={window.fixture.platform+':'+(window.fixture.mount??0)}/>}
@@ -436,8 +443,7 @@ try {
     await page.waitForFunction((reads) => window.launchReads > reads, reads)
     assert.deepEqual(await page.evaluate(() => window.routes), scenario.expected)
   }
-  // A notification tap can open its thread while saved preferences still load. The thread stays,
-  // whether the router path has already updated or the tap only claimed the launch route.
+  // Neither a notification route nor a Quick AI link should lose to delayed preferences.
   for (const routed of [true, false]) {
     const reads = await page.evaluate(() => window.launchReads)
     await page.evaluate((mount) => {
@@ -455,8 +461,13 @@ try {
     await page.waitForFunction(() => window.preferenceWaiters.length)
     await page.evaluate((routed) => {
       if (routed) window.updateFixture({ path: '/thread/a/question' })
-      else window.claimLaunchRoute()
+      else window.receiveLink({ url: 'dovo://quick-ai?question=Review+draft' })
     }, routed)
+    if (!routed)
+      assert.deepEqual(await page.evaluate(() => window.launcherTarget), {
+        mode: 'ai',
+        question: 'Review draft',
+      })
     await page.evaluate(() => {
       window.fixture.holdPreferences = false
       window.preferenceWaiters.splice(0).forEach((resolve) => resolve())

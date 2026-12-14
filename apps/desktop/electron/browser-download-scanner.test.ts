@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import type { Dirent, Stats } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -487,7 +487,7 @@ describe('real child-process execution with safe Node fixtures', () => {
     expect(result).toMatchObject({ status: 'clean', scanner: 'clamav' })
     const captured = JSON.parse(await readFile(captureFile, 'utf8'))
     expect(captured.args.at(-2)).toBe('--')
-    expect(captured.args.at(-1)).toBe(file)
+    expect(captured.args.at(-1)).toBe(await realpath(file))
     expect(captured.hasProxy).toBe(false)
     expect(captured.lcAll).toBe('C')
   })
