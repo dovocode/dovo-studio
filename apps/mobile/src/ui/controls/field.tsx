@@ -30,7 +30,7 @@ export function SearchField({
         alignItems: 'center',
         gap: 8,
         paddingLeft: 13,
-        paddingRight: clearable ? 2 : 12,
+        paddingRight: 2,
         minHeight: 40,
         backgroundColor: colors.surface,
         borderRadius: designTokens.touchTarget / 2,
@@ -69,8 +69,14 @@ export function SearchField({
         ]}
         {...props}
       />
-      {clearable && (
-        <View style={{ width: 36, minHeight: 40, flexShrink: 0 }}>
+      <View
+        style={{
+          width: designTokens.touchTarget,
+          minHeight: designTokens.touchTarget,
+          flexShrink: 0,
+        }}
+      >
+        {clearable && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uiText('Clear {value0}', { value0: label.toLowerCase() })}
@@ -79,8 +85,8 @@ export function SearchField({
               input.current?.focus()
             }}
             style={({ pressed }) => ({
-              width: 36,
-              minHeight: 40,
+              width: designTokens.touchTarget,
+              minHeight: designTokens.touchTarget,
               alignItems: 'center',
               justifyContent: 'center',
               opacity: pressed ? 0.6 : 1,
@@ -88,8 +94,8 @@ export function SearchField({
           >
             <Icon name="close" size={15} color={colors.muted} />
           </Pressable>
-        </View>
-      )}
+        )}
+      </View>
     </View>
   )
 }

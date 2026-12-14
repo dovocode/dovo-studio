@@ -335,6 +335,11 @@ export function ChangeSummary({
                 >
                   {categoryCount}
                 </Text>
+                {expanded && categoryPartial && (
+                  <Text style={{ color: colors.muted, fontSize: 11 }}>
+                    <InterfaceText>{' · available'}</InterfaceText>
+                  </Text>
+                )}
               </View>
             )
             return expanded ? (

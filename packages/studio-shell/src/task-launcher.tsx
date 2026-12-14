@@ -25,7 +25,6 @@ import {
   ComposerTextarea,
   ComposerSubmit,
   ComposerWorkspaceBar,
-  Kbd,
   Select,
   SelectContent,
   SelectGroup,
@@ -190,6 +189,7 @@ export function TaskLauncherForm({
       return
     }
     const cached = runtimes.find((entry) => entry.profile.id === runtimeId)?.snapshot ?? null
+    setLoading(true)
     if (cached) {
       setSnapshot(cached)
       setRepositoryId((id) =>
@@ -200,10 +200,8 @@ export function TaskLauncherForm({
             cached.workspace.repositories[0]?.id ??
             ''),
       )
-      setLoadedRuntimeId(runtimeId)
     } else {
       setSnapshot(null)
-      setLoading(true)
     }
     void readRuntime(profile, '/api/snapshot', undefined, snapshotSchema, 'GET')
       .then(
@@ -221,7 +219,7 @@ export function TaskLauncherForm({
           setLoadedRuntimeId(runtimeId)
         },
         (cause: unknown) => {
-          if (current && !cached) setError(cause instanceof Error ? cause.message : String(cause))
+          if (current) setError(cause instanceof Error ? cause.message : String(cause))
         },
       )
       .finally(() => {
@@ -352,6 +350,7 @@ export function TaskLauncherForm({
   if (!(open && active)) return null
   return (
     <section
+      role="dialog"
       aria-label="Start a thread"
       className="flex h-full flex-col"
       onKeyDown={(event) => {
@@ -638,13 +637,22 @@ export function TaskLauncherForm({
         <span>{busy ? 'Starting thread…' : loading ? 'Syncing computer…' : 'Ready'}</span>
         <span className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1">
-            <Kbd>↵</Kbd> Start
+            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-[10px]">
+              ↵
+            </kbd>{' '}
+            Start
           </span>
           <span className="inline-flex items-center gap-1">
-            <Kbd>⇧↵</Kbd> Newline
+            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-[10px]">
+              ⇧↵
+            </kbd>{' '}
+            Newline
           </span>
           <span className="inline-flex items-center gap-1">
-            <Kbd>Esc</Kbd> {back ? 'Back' : 'Close'}
+            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-[10px]">
+              Esc
+            </kbd>{' '}
+            {back ? 'Back' : 'Close'}
           </span>
         </span>
       </footer>

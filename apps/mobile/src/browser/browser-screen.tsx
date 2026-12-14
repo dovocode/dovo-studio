@@ -1694,7 +1694,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             }}
           >
             <IconButton
-              label={uiText('Back to Threads')}
+              label={uiText('Threads')}
               icon="tasks"
               color={colors.text}
               onPress={() => navigate('tasks')}
