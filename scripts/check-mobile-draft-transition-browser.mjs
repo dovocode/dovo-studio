@@ -829,12 +829,16 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Back', exact: true }).count(), 1)
   assert.ok(await page.getByLabel(loadedSubtitle, { exact: true }).isVisible())
   assert.ok(await page.getByRole('button', { name: 'Thread info', exact: true }).isDisabled())
-  // A failed cache read offers Retry. A failed reconnect keeps its separate network feedback.
-  await page.evaluate(() => {
+  assert.equal(await page.evaluate(() => window.cacheReads), 0, 'A connected rewind skips storage')
+
+  // Reopen with a cold cache so the read can fail. Retry must still reject pre-rewind history.
+  await page.evaluate(async () => {
+    await window.seedCache('b', 'Pre-rewind reply', true)
     window.failCacheRead = true
     window.openRoute({ pathname: '/thread', params: { runtimeId: 'b', taskId: 'cached' } })
   })
   await page.getByText('Cache read failed', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => window.cacheReads), 1)
   assert.equal(await page.getByText('Loading', { exact: true }).count(), 0)
   await page.evaluate(() => {
     window.failCacheRead = false
@@ -845,6 +849,8 @@ try {
   assert.ok(await page.getByRole('button', { name: 'Retrying…', exact: true }).isDisabled())
   await page.evaluate(() => window.finishRefresh.reject(new Error('Computer unavailable')))
   await page.getByText('Computer unavailable', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => window.cacheReads), 2)
+  assert.equal(await page.getByText('Pre-rewind reply', { exact: true }).count(), 0)
   assert.equal(await page.getByText('Cache read failed', { exact: true }).count(), 0)
   await page.evaluate(() => window.online(false))
   await page
