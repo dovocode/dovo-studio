@@ -192,7 +192,7 @@ try {
       assert.equal(restored.text, savedModel)
       const [chip] = restored.references
       assert.equal(chip.kind, 'model')
-      assert.equal(chip.label, 'opus')
+      assert.equal(chip.label, 'Claude Code + opus')
       assert.equal(chip.provider, 'claude')
       assert.equal(chip.end, savedModel.length)
       assert.ok(chip.icon.startsWith('iVBOR'))

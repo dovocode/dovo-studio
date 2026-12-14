@@ -3,6 +3,7 @@ import {
   cachedThread,
   retainedThread,
   cachedRuntimeThread,
+  needsThreadCacheRead,
   recentRuntimeThread,
   rememberRecentRuntimeThread,
   runtimeSnapshotCacheSchema,
@@ -73,7 +74,14 @@ export function useCachedTask(summary: Task | undefined) {
   }, [summary, live, recent, replica])
   const retainedHistory = retained !== summary
   useEffect(() => {
-    if (!id || !readCache || readCache.closed || live || retainedHistory) return
+    if (
+      !id ||
+      !readCache ||
+      live ||
+      retainedHistory ||
+      !needsThreadCacheRead(readCache, connected, retryVersion > 0)
+    )
+      return
     let stopped = false
     void readCache
       .read('snapshot', runtimeSnapshotCacheSchema)
@@ -110,7 +118,7 @@ export function useCachedTask(summary: Task | undefined) {
     return () => {
       stopped = true
     }
-  }, [id, summary?.historyRevision, readCache, live, retainedHistory, retryVersion])
+  }, [id, summary?.historyRevision, readCache, live, retainedHistory, retryVersion, connected])
   useEffect(() => {
     recoveryAttempt.current++
     setRecovery(null)

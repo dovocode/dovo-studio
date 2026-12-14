@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vite-plus/test'
+import {
+  defaultTaskHarness,
+  modelMentionReference,
+  type AcpInstallation,
+  type ModelMention,
+} from '@dovo/protocol'
+
+import {
+  ModelMentionCache,
+  isModelMentionQueryRefinement,
+  modelMentionSuggestion,
+  modelMentionScopeKey,
+} from './use-model-mentions.js'
+
+const neonMention: ModelMention = {
+  reference: modelMentionReference('acp:antigravity-acp', 'gemini-4-neon'),
+  name: 'Gemini 4 Neon',
+  provider: 'antigravity-acp',
+  model: 'gemini-4-neon',
+}
+
+const flashMention: ModelMention = {
+  reference: modelMentionReference('acp:antigravity-acp', 'gemini-3.8-flash'),
+  name: 'Gemini 3.8 Flash',
+  provider: 'antigravity-acp',
+  model: 'gemini-3.8-flash',
+}
+
+describe('modelMentionScopeKey', () => {
+  it('isolates runtimes, restarts, connections, generations, installations, and agents without leaking secrets', () => {
+    const base = {
+      activeRuntimeId: 'mac',
+      connection: { address: 'http://mac.local:8787', token: 'secret-token', runtimeId: 'mac-id' },
+      snapshot: {
+        runtimeId: 'mac-id',
+        runtimeInstanceId: 'boot-1',
+        catalogGenerations: { codex: 'gen-1', 'acp:antigravity-acp': 'ag-1' },
+        acpInstallations: [
+          {
+            id: 'antigravity-acp',
+            registryId: 'antigravity-acp',
+            name: 'Antigravity',
+            version: '1.0',
+            installedAt: '2026-12-01',
+            distribution: 'binary' as const,
+          },
+        ] satisfies AcpInstallation[],
+      },
+      taskId: 'task-1',
+      repositoryId: 'repo-1',
+      agents: [
+        {
+          ...defaultTaskHarness('codex'),
+          id: 'work',
+          name: 'Work Codex',
+          env: { API_KEY: 'super-secret-env' },
+        },
+      ],
+    }
+
+    const key = modelMentionScopeKey(base)
+    expect(key).not.toContain('secret-token')
+    expect(key).not.toContain('super-secret-env')
+
+    // Another task in the same repository and runtime shares the model catalog scope.
+    expect(modelMentionScopeKey({ ...base, taskId: 'task-2' })).toBe(key)
+
+    // Without a repositoryId, distinct tasks stay isolated.
+    expect(modelMentionScopeKey({ ...base, repositoryId: undefined, taskId: 'task-1' })).not.toBe(
+      modelMentionScopeKey({ ...base, repositoryId: undefined, taskId: 'task-2' }),
+    )
+
+    // Any runtime, instance, connection, generation, installation, repo, or agent change isolates the scope.
+    for (const variant of [
+      { ...base, activeRuntimeId: 'linux' },
+      { ...base, snapshot: { ...base.snapshot, runtimeId: 'linux-id' } },
+      { ...base, snapshot: { ...base.snapshot, runtimeInstanceId: 'boot-2' } },
+      { ...base, connection: { ...base.connection, address: 'http://linux.local:8787' } },
+      { ...base, connection: { ...base.connection, token: 'rotated-token' } },
+      {
+        ...base,
+        snapshot: {
+          ...base.snapshot,
+          catalogGenerations: { codex: 'gen-2', 'acp:antigravity-acp': 'ag-1' },
+        },
+      },
+      {
+        ...base,
+        snapshot: {
+          ...base.snapshot,
+          acpInstallations: [{ ...base.snapshot.acpInstallations[0]!, version: '2.0' }],
+        },
+      },
+      { ...base, repositoryId: 'repo-2' },
+      {
+        ...base,
+        agents: [{ ...base.agents[0]!, env: { API_KEY: 'different-secret' } }],
+      },
+    ]) {
+      expect(modelMentionScopeKey(variant)).not.toBe(key)
+    }
+  })
+})
+
+it('uses the same harness identity for the picker and the inserted mention', () => {
+  expect(modelMentionSuggestion(neonMention, [])).toMatchObject({
+    name: 'Antigravity + 4 Neon',
+    iconProvider: 'antigravity',
+    value: neonMention.reference,
+  })
+})
+
+describe('ModelMentionCache', () => {
+  it('serves exact and refined queries from cache without reloading, and refreshes truncated prefixes', async () => {
+    expect(isModelMentionQueryRefinement(['an'], ['antigravity', 'neon'])).toBe(true)
+    expect(isModelMentionQueryRefinement(['antigravity', 'neon'], ['an'])).toBe(false)
+
+    let now = 1_000
+    const cache = new ModelMentionCache()
+    const scope = 'runtime-a'
+
+    const fetched = await cache.load(
+      scope,
+      'an',
+      async () => ({ models: [neonMention, flashMention], unavailable: [] }),
+      { now: () => now },
+    )
+    expect(fetched.models).toEqual([neonMention, flashMention])
+
+    // Exact repeat and stricter refinements hit the cache with zero reloads.
+    expect(cache.peek(scope, 'an', now)).toEqual({
+      status: 'hit',
+      models: [neonMention, flashMention],
+      unavailable: [],
+    })
+    expect(cache.peek(scope, 'antigravity', now)).toEqual({
+      status: 'hit',
+      models: [flashMention, neonMention],
+      unavailable: [],
+    })
+    expect(cache.peek(scope, 'antigravity neon', now)).toEqual({
+      status: 'hit',
+      models: [neonMention],
+      unavailable: [],
+    })
+
+    // Expired entries miss so stale data refreshes.
+    now += 60_001
+    expect(cache.peek(scope, 'antigravity', now).status).toBe('miss')
+
+    // A truncated result (12 items) gives instant optimistic matches on refinement,
+    // while signaling a miss so the caller still checks the host for truncated matches.
+    const twelve: ModelMention[] = Array.from({ length: 12 }, (_, idx) => ({
+      reference: modelMentionReference('harness:codex', `gpt-5.${idx}`),
+      name: `GPT 5.${idx}`,
+      provider: 'codex',
+      model: `gpt-5.${idx}`,
+    }))
+    await cache.load(scope, 'co', async () => ({ models: twelve, unavailable: [] }), {
+      now: () => now,
+    })
+    expect(cache.peek(scope, 'co', now).status).toBe('hit')
+    const refined = cache.peek(scope, 'codex 5.1', now)
+    expect(refined.status).toBe('miss')
+    expect(refined.models.length).toBeGreaterThan(0)
+  })
+})
+
+it('coalesces overlapping queries but never answers from another computer', async () => {
+  const cache = new ModelMentionCache()
+  const request = cache.load('mac', 'ne', async () => ({ models: [neonMention], unavailable: [] }))
+  expect(cache.coveringInFlight('mac', 'neon')).toBe(request)
+  expect(cache.coveringInFlight('linux', 'neon')).toBeUndefined()
+  await request
+  expect(cache.peek('mac', 'neon').models).toEqual([neonMention])
+  expect(cache.peek('linux', 'neon').models).toEqual([])
+})

@@ -45,8 +45,8 @@
     cursor: not-allowed;
     color: var(--ink-disabled);
   }
-  .dovo-rich-composer > * + *,
-  .dovo-rich-composer li > * + * {
+  .dovo-rich-composer > :where(:not(:first-child)),
+  .dovo-rich-composer li > :where(:not(:first-child)) {
     margin-top: 0.5em;
   }
   .dovo-rich-composer h1,

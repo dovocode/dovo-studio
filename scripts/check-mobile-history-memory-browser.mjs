@@ -128,6 +128,16 @@ try {
   // Delayed cache hydration also fills automatically; live text wins on overlap.
   await page.evaluate(() => {
     window.enableCache = true
+    window.restoreHistory = undefined
+    window.setLive({
+      id: 'complete',
+      messages: [{ id: 'm1', role: 'assistant', text: 'Complete live thread' }],
+      turns: [],
+    })
+  })
+  await page.waitForFunction(() => window.historyState.task.id === 'complete')
+  assert.equal(await page.evaluate(() => typeof window.restoreHistory), 'undefined')
+  await page.evaluate(() => {
     window.cachedHistory = {
       messages: Array.from({ length: 51 }, (_, i) => ({
         id: 'm' + (600 + i),

@@ -54,14 +54,20 @@ it('recognizes completed references with UTF-16 source offsets, without changing
     ['file', 'file.ts', '@src/file.ts'],
     ['skill', 'review', '$review'],
     ['mcp', 'docs', '@docs'],
-    ['model', 'gpt/exact', '`model:harness%3Acodex/gpt%2Fexact`'],
+    ['model', 'Codex + gpt/exact', '`model:harness%3Acodex/gpt%2Fexact`'],
   ])
 })
 it('renders a saved model reference with its separator inside inline code', () => {
   const token = '`model:harness%3Aclaude/opus `'
   const source = `🚀 ${token}`
   expect(composerReferences(source, resources)).toEqual([
-    { start: 3, end: source.length, kind: 'model', label: 'opus', provider: 'claude' },
+    {
+      start: 3,
+      end: source.length,
+      kind: 'model',
+      label: 'Claude Code + opus',
+      provider: 'claude',
+    },
   ])
   expect(messageReferences(source, resources)).toEqual(composerReferences(source, resources))
   expect(composerReferences('`model:harness%3Aclaude/opus other text`', resources)).toEqual([])
@@ -181,6 +187,15 @@ it('resolves built-in and scoped agent model references with the same settings a
     },
   })
   const agents = resolveScopedAgents(defaults, project, [])
+  const neon = '`model:agent%3Adovo%3Aantigravity/gemini-4-neon`'
+  for (const context of [resources, { ...resources, agents }]) {
+    expect(messageReferences(neon, context)[0]).toMatchObject({
+      label: 'Antigravity + 4 Neon',
+      start: 0,
+      end: neon.length,
+    })
+  }
+  expect(composerModelReference('model:agent%3Awork/gpt-6', agents)?.label).toBe('Work + 6')
   expect(composerModelReference('model:agent%3Adovo%3Acodex/gpt', agents)?.provider).toBe('codex')
   expect(composerModelReference('model:agent%3Adovo%3Aantigravity/gemini', agents)?.provider).toBe(
     'antigravity',

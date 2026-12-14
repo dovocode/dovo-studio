@@ -10,7 +10,6 @@ import {
 import { Schema } from 'effect'
 import { Bot, FileText, Hash, Plug, Settings2, Sparkles, SquareSlash } from 'lucide-react'
 import {
-  modelMentionsSchema,
   agentMentionSuggestions,
   insertAgentMention,
   resolveScopedAgents,
@@ -19,7 +18,6 @@ import {
   insertBotMention,
   runtimeComputerName,
   insertModelMention,
-  type ModelMention,
   type Agent,
   type HarnessIconProvider,
   commandSuggestions,
@@ -41,6 +39,11 @@ import {
   useWorkspaceSelector,
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import {
+  modelMentionSuggestion,
+  modelMentionScopeKey,
+  useModelMentions,
+} from '@dovo/studio-core/model-mentions'
 import { useNativeSkills } from '@dovo/studio-core/native-skills'
 import { composerSelection, selectComposerInput } from './composer-input'
 import { selectConversationConnection } from '../thread/workspace-selection'
@@ -65,6 +68,18 @@ const sameIdentityMentions = (a: IdentityMention[], b: IdentityMention[]) =>
       item.provider === b[i]?.provider &&
       item.iconProvider === b[i]?.iconProvider,
   )
+
+const emptyModelMentionContext: {
+  scopeKey: string
+  agents: readonly Agent[]
+} = {
+  scopeKey: '',
+  agents: [],
+}
+const sameModelMentionContext = (
+  a: typeof emptyModelMentionContext,
+  b: typeof emptyModelMentionContext,
+) => a.scopeKey === b.scopeKey
 
 const filesSchema = mutableStruct({
   files: mutableArray(Schema.String),
@@ -149,17 +164,15 @@ export function useFileMentions({
   const modelMentionsSupported = useWorkspaceSelector(
     (state) => state.snapshot?.modelMentionsSupported === true,
   )
+  const progressiveModelMentionsSupported = useWorkspaceSelector(
+    (state) => state.snapshot?.progressiveModelMentionsSupported === true,
+  )
   const nativeSkillMentionsSupported = useWorkspaceSelector((state) =>
     antigravity
       ? state.snapshot?.antigravitySkillMentionsSupported === true
       : state.snapshot?.nativeSkillMentionsSupported === true,
   )
   const requestEffect = useWorkspaceSelector((state) => state.requestEffect)
-  const [modelLookup, setModelLookup] = useState<{
-    key: string
-    models: ModelMention[]
-    error: string
-  }>()
   const [caret, setCaret] = useState(0)
   const [richText, setRichText] = useState('')
   const source = rich ? richText : draft
@@ -178,6 +191,56 @@ export function useFileMentions({
   const mention = composerMention(source, caret)
   const trigger = mention?.trigger
   const query = mention?.query
+  const threadOnly = trigger === '@' && query?.toLowerCase().startsWith('thread:') === true
+  const modelQuery =
+    visible &&
+    connected &&
+    modelMentionsSupported &&
+    trigger === '@' &&
+    !threadOnly &&
+    dismissed !== mention?.start &&
+    query &&
+    query.trim().length >= 2
+      ? query
+      : undefined
+  const selectModelMentionContext = useCallback(
+    (state: WorkspaceContextValue) => {
+      if (!modelQuery) return emptyModelMentionContext
+      const task = state.workspace.tasks.find((entry) => entry.id === taskId)
+      const repository = task?.bot
+        ? undefined
+        : state.workspace.repositories?.find((repo) => repo.id === task?.repositoryId)
+      const scopedAgents = resolveScopedAgents(
+        state.snapshot?.defaults,
+        repository,
+        state.workspace.agents ?? [],
+      )
+      return {
+        scopeKey: modelMentionScopeKey({
+          activeRuntimeId: state.activeRuntimeId,
+          connection: state.connection,
+          snapshot: state.snapshot,
+          taskId,
+          repositoryId: task ? (task.bot ? '' : task.repositoryId) : undefined,
+          agents: scopedAgents,
+        }),
+        agents: scopedAgents,
+      }
+    },
+    [modelQuery, taskId],
+  )
+  const modelMentionContext = useWorkspaceSelector(
+    selectModelMentionContext,
+    sameModelMentionContext,
+  )
+  const modelMentions = useModelMentions({
+    enabled: connected && modelMentionsSupported,
+    progressive: progressiveModelMentionsSupported,
+    scopeKey: modelMentionContext.scopeKey,
+    taskId,
+    query: modelQuery,
+    request,
+  })
   const lookUpSkills =
     visible &&
     nativeSkillMentionsSupported &&
@@ -303,9 +366,9 @@ export function useFileMentions({
   const files = lookup?.key === lookupKey ? lookup.files : []
   const lookupError = lookup?.key === lookupKey ? lookup.error : ''
   const lookupTruncated = lookup?.key === lookupKey && lookup.truncated === true
-  const modelError =
-    modelMentionsSupported && modelLookup?.key === lookupKey ? modelLookup.error : ''
+  const modelError = modelMentions.error
   const searching = trigger === '@file:' && connected && lookup?.key !== lookupKey
+  const searchingModels = modelMentions.loading && modelMentions.models.length === 0
   const suggestions: Suggestion[] = [
     ...agents.map((agent) => ({
       ...agent,
@@ -318,14 +381,9 @@ export function useFileMentions({
       detail: bot.detail,
       avatar: bot.avatar,
     })),
-    ...(modelMentionsSupported && modelLookup?.key === lookupKey
-      ? modelLookup.models.map((model) => ({
-          kind: 'model' as const,
-          value: model.reference,
-          name: model.name,
-          detail: `${model.provider} · ${model.model}`,
-        }))
-      : []),
+    ...modelMentions.models.map((model) =>
+      modelMentionSuggestion(model, modelMentionContext.agents),
+    ),
     ...promptItems,
     ...commandItems,
     ...resourceItems,
@@ -343,6 +401,7 @@ export function useFileMentions({
     dismissed !== mention.start &&
     (suggestions.length > 0 ||
       searching ||
+      searchingModels ||
       !!lookupError ||
       lookupTruncated ||
       !!modelError ||
@@ -379,44 +438,11 @@ export function useFileMentions({
       clearTimeout(timer)
     }
   }, [trigger, query, taskId, connected, request, lookupKey])
-  useEffect(() => {
-    if (
-      trigger !== '@' ||
-      !query ||
-      query.toLowerCase().startsWith('thread:') ||
-      query.length < 2 ||
-      !connected ||
-      !modelMentionsSupported
-    )
-      return
-    let stopped = false
-    const timer = setTimeout(() => {
-      void request('/api/agents/model-mentions', { taskId, query }, modelMentionsSchema).then(
-        (result) => {
-          if (!stopped)
-            setModelLookup({
-              key: lookupKey,
-              models: result.models,
-              error: result.unavailable.length
-                ? `Models unavailable: ${result.unavailable.join(', ')}`
-                : '',
-            })
-        },
-        (cause: unknown) => {
-          if (!stopped) setModelLookup({ key: lookupKey, models: [], error: String(cause) })
-        },
-      )
-    }, 180)
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [trigger, query, connected, modelMentionsSupported, request, taskId, lookupKey])
   useEffect(() => setActiveKey(''), [trigger, query])
   useEffect(() => {
     if (open)
       list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [open, activeKey, lookup, modelLookup, trigger, query])
+  }, [open, activeKey, lookup, modelMentions.models, trigger, query])
   const track = () => {
     if (rich) {
       const context = rich.current?.mentionContext()
@@ -514,6 +540,7 @@ export function useFileMentions({
   const onKeyDown = (event: MentionKey) => {
     if (!open || event.nativeEvent?.isComposing || event.isComposing || event.keyCode === 229)
       return
+    if (!suggestions.length && event.key !== 'Escape') return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
@@ -600,6 +627,11 @@ export function useFileMentions({
           </button>
         )
       })}
+      {searchingModels && (
+        <p role="status" className="px-2 py-1.5 text-xs text-muted-foreground">
+          Loading models…
+        </p>
+      )}
       {modelError && (
         <p role="status" className="px-2 py-1 text-xs text-muted-foreground">
           {modelError}

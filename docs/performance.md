@@ -520,6 +520,16 @@ cover focused and unfocused requests; native mobile hardware-keyboard behavior w
 See [the next performance work](performance-research-2026-11-11.md) for measured Git and file-sync
 costs, the recommended order and the remaining phone measurements.
 
+## Measure switching between long threads
+
+After building the protocol, runtime and web app, run
+`node scripts/check-web-workbench-history-browser.mjs --busy` with Playwright Chromium installed.
+The check pairs two local runtimes, verifies navigation and draft recovery, then adds 200 threads.
+It alternates between two threads with 240 messages each and reports the first switch separately
+from eight return visits. Timing starts at Enter in the sidebar and ends at the first animation
+frame where the expected reply is visible in the viewport. Compare production builds on the same
+machine. Native rendering and network delays on a remote computer need separate measurements.
+
 ## Thread Send admission and discovery
 
 Desktop and mobile now use one live runtime discovery cache for model pickers, model mentions and

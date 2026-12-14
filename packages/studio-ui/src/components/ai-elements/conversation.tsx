@@ -71,8 +71,12 @@ export function ConversationHistory({
 }) {
   const { scrollToBottom, scrollRef, escapedFromLock, stopScroll, state } =
     useStickToBottomContext()
-  const [ready, setReady] = useState(false)
-  const [positioned, setPositioned] = useState(false)
+  // The content's layout effect already pins a returning reader to the latest
+  // reply before paint. Only a new visit or a saved anchor needs a hidden pass.
+  const [ready, setReady] = useState(
+    () => !!(active && positionKey && !navigationKey && readingPositions.read(positionKey)?.atEnd),
+  )
+  const [positioned, setPositioned] = useState(ready)
   const restoring = useRef(false)
   const cancelRestoration = useRef<(() => void) | undefined>(undefined)
   const callbacks = useRef({
@@ -98,12 +102,15 @@ export function ConversationHistory({
     }
   }, [active, settled, scrollRef, scrollToBottom, positionKey, state])
   useEffect(() => {
-    if (!active || ready) return
+    if (!active) return
+    if (ready) {
+      onReady?.()
+      return
+    }
     let disposed = false
     const saved = positionKey ? readingPositions.read(positionKey) : undefined
     if (callbacks.current.navigationKey || (saved && !saved.atEnd)) {
       setReady(true)
-      onReady?.()
       return
     }
     const root = scrollRef.current
@@ -117,7 +124,6 @@ export function ConversationHistory({
       if (currentRoot && currentRoot.clientHeight > 0 && state.isAtBottom && !state.escapedFromLock)
         state.scrollTop = state.calculatedTargetScrollTop
       setReady(true)
-      onReady?.()
     })
     return () => {
       disposed = true
@@ -152,16 +158,16 @@ export function ConversationHistory({
     restoring.current = !!saved && !saved.atEnd && !navigation
     setPositioned(!restoring.current)
     const capture = () => {
-      if (
-        !positionKey ||
-        restoring.current ||
-        !root.getClientRects().length ||
-        root.clientHeight <= 0
-      )
+      if (!positionKey || restoring.current) return
+      // Following the latest reply needs no pixel offset. Reading layout during
+      // unmount would force the outgoing thread to reflow before it disappears.
+      if (state.isAtBottom && !state.escapedFromLock) {
+        readingPositions.remember(positionKey, { anchorOffset: 0, scrollOffset: 0, atEnd: true })
         return
-      const following = state.isAtBottom && !state.escapedFromLock
+      }
+      if (!root.getClientRects().length || root.clientHeight <= 0) return
       const nearEnd = root.scrollHeight - root.clientHeight - root.scrollTop <= 80
-      if (following || nearEnd) {
+      if (nearEnd) {
         readingPositions.remember(positionKey, {
           anchorOffset: 0,
           scrollOffset: root.scrollTop,
@@ -258,7 +264,9 @@ export function ConversationHistory({
       callbacks.current.onRestoreAnchor?.(saved?.anchorId)
       schedule()
     } else if (navigation) stopScroll()
-    else snapToBottom()
+    // Page Up can detach the focused viewport before the first frame settles.
+    // Ignore residual wheel momentum from the previously open thread.
+    else if (!state.escapedFromLock || document.activeElement !== root) snapToBottom()
     return () => {
       capture()
       cancelled = true
@@ -398,139 +406,142 @@ export function ConversationRail({
         className="absolute bottom-6 left-0 top-6 hidden w-12 flex-col items-start justify-center overflow-visible py-1 md:flex"
       >
         {items.map((item, index) => (
-          <Tooltip key={item.id} open={hovered === item.id} disableHoverableContent>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onPointerEnter={() => setHovered(item.id)}
-                onPointerLeave={() =>
-                  setHovered((current) => (current === item.id ? null : current))
+          <div key={item.id} className="relative min-h-0 max-h-2 w-12 flex-1">
+            <button
+              type="button"
+              onPointerEnter={() => setHovered(item.id)}
+              onPointerLeave={() => setHovered((current) => (current === item.id ? null : current))}
+              onFocus={() => setHovered(item.id)}
+              onBlur={() => setHovered((current) => (current === item.id ? null : current))}
+              aria-label={`Jump to turn ${index + 1}: ${item.label}`}
+              aria-current={visible.has(item.id) ? 'location' : undefined}
+              className="group flex h-full w-full items-center justify-start pl-3 rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              onClick={() => {
+                setHovered(null)
+                const root = scrollRef.current
+                const target = document.getElementById(item.id)
+                if (!root || !target || !root.contains(target)) return
+                cancelJump.current?.()
+                stopScroll()
+                let frame: number | undefined
+                let quietFrame: number | undefined
+                let resize: ResizeObserver | undefined
+                let mutations: MutationObserver | undefined
+                const interactionRoot = root.ownerDocument
+                const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+                const cancel = () => {
+                  if (frame !== undefined) cancelAnimationFrame(frame)
+                  if (quietFrame !== undefined) cancelAnimationFrame(quietFrame)
+                  resize?.disconnect()
+                  mutations?.disconnect()
+                  root.removeEventListener('scroll', stopScroll)
+                  root.removeEventListener('scrollend', settle)
+                  for (const event of events) interactionRoot.removeEventListener(event, cancel)
+                  if (cancelJump.current === cancel) cancelJump.current = undefined
                 }
-                onFocus={() => setHovered(item.id)}
-                onBlur={() => setHovered((current) => (current === item.id ? null : current))}
-                aria-label={`Jump to turn ${index + 1}: ${item.label}`}
-                aria-current={visible.has(item.id) ? 'location' : undefined}
-                className="group flex min-h-0 max-h-2 w-12 flex-1 items-center justify-start pl-3 rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                onClick={() => {
-                  setHovered(null)
-                  const root = scrollRef.current
-                  const target = document.getElementById(item.id)
-                  if (!root || !target || !root.contains(target)) return
-                  cancelJump.current?.()
-                  stopScroll()
-                  let frame: number | undefined
-                  let quietFrame: number | undefined
-                  let resize: ResizeObserver | undefined
-                  let mutations: MutationObserver | undefined
-                  const interactionRoot = root.ownerDocument
-                  const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
-                  const cancel = () => {
-                    if (frame !== undefined) cancelAnimationFrame(frame)
-                    if (quietFrame !== undefined) cancelAnimationFrame(quietFrame)
-                    resize?.disconnect()
-                    mutations?.disconnect()
-                    root.removeEventListener('scroll', stopScroll)
-                    root.removeEventListener('scrollend', settle)
-                    for (const event of events) interactionRoot.removeEventListener(event, cancel)
-                    if (cancelJump.current === cancel) cancelJump.current = undefined
-                  }
-                  const offset = () =>
-                    target.getBoundingClientRect().top - root.getBoundingClientRect().top - 16
-                  const correct = () => {
-                    frame = undefined
-                    if (
-                      !target.isConnected ||
-                      !root.contains(target) ||
-                      !root.getClientRects().length
-                    ) {
-                      cancel()
-                      return
-                    }
-                    // Deferred turns acquire their real height during a long jump. Once the
-                    // animation ends, settle this anchor through those layout changes.
-                    const delta = offset()
-                    if (Math.abs(delta) > 1) {
-                      root.scrollTo({ top: root.scrollTop + delta, behavior: 'instant' })
-                    }
-                    // Observers schedule another correction if this scroll mounts more turns.
-                    // A quiet layout frame ends the correction rather than retaining a lock.
-                    quietFrame = requestAnimationFrame(cancel)
-                  }
-                  const schedule = () => {
-                    if (quietFrame !== undefined) cancelAnimationFrame(quietFrame)
-                    if (frame === undefined) frame = requestAnimationFrame(correct)
-                  }
-                  const settle = () => {
-                    root.removeEventListener('scrollend', settle)
-                    const content = contentRef.current
-                    if (content) {
-                      resize = new ResizeObserver(schedule)
-                      resize.observe(content)
-                      resize.observe(root)
-                      mutations = new MutationObserver(schedule)
-                      mutations.observe(content, { childList: true, subtree: true })
-                    }
-                    schedule()
-                  }
-                  cancelJump.current = cancel
-                  // Deferred layout can move the viewport down during an upward jump.
-                  // Keep following paused until this navigation settles or the reader acts.
-                  root.addEventListener('scroll', stopScroll, { passive: true })
-                  for (const event of events)
-                    interactionRoot.addEventListener(event, cancel, { passive: true })
-                  const instant = reducedMotion()
-                  const top = Math.max(
-                    0,
-                    Math.min(root.scrollHeight - root.clientHeight, root.scrollTop + offset()),
-                  )
-                  const unchanged = Math.abs(top - root.scrollTop) <= 1
-                  // An already aligned or clamped jump has no scrolling or layout to settle.
-                  if (unchanged) {
+                const offset = () =>
+                  target.getBoundingClientRect().top - root.getBoundingClientRect().top - 16
+                const correct = () => {
+                  frame = undefined
+                  if (
+                    !target.isConnected ||
+                    !root.contains(target) ||
+                    !root.getClientRects().length
+                  ) {
                     cancel()
                     return
                   }
-                  if (!instant) root.addEventListener('scrollend', settle, { once: true })
-                  root.scrollTo({
-                    top,
-                    behavior: instant ? 'instant' : 'smooth',
-                  })
-                  if (instant) settle()
-                }}
-              >
-                <span
-                  style={{
-                    width:
-                      hoverIndex < 0
-                        ? 8
-                        : Math.abs(index - hoverIndex) === 0
-                          ? 24
-                          : Math.abs(index - hoverIndex) === 1
-                            ? 16
-                            : Math.abs(index - hoverIndex) === 2
-                              ? 12
-                              : 8,
-                  }}
-                  className={cn(
-                    'h-[2px] rounded-full transition-[width,background-color] duration-150 ease-out group-hover:bg-foreground group-focus-visible:bg-foreground motion-reduce:transition-none',
-                    visible.has(item.id) ? 'bg-foreground/90' : 'bg-muted-foreground/30',
-                  )}
-                />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent
-              side="right"
-              sideOffset={10}
-              collisionPadding={12}
-              className="pointer-events-none w-80 max-w-[calc(100vw-5rem)] rounded-xl bg-popover px-3 py-3 text-left text-sm leading-5 shadow-lg"
+                  // Deferred turns acquire their real height during a long jump. Once the
+                  // animation ends, settle this anchor through those layout changes.
+                  const delta = offset()
+                  if (Math.abs(delta) > 1) {
+                    root.scrollTo({ top: root.scrollTop + delta, behavior: 'instant' })
+                  }
+                  // Observers schedule another correction if this scroll mounts more turns.
+                  // A quiet layout frame ends the correction rather than retaining a lock.
+                  quietFrame = requestAnimationFrame(cancel)
+                }
+                const schedule = () => {
+                  if (quietFrame !== undefined) cancelAnimationFrame(quietFrame)
+                  if (frame === undefined) frame = requestAnimationFrame(correct)
+                }
+                const settle = () => {
+                  root.removeEventListener('scrollend', settle)
+                  const content = contentRef.current
+                  if (content) {
+                    resize = new ResizeObserver(schedule)
+                    resize.observe(content)
+                    resize.observe(root)
+                    mutations = new MutationObserver(schedule)
+                    mutations.observe(content, { childList: true, subtree: true })
+                  }
+                  schedule()
+                }
+                cancelJump.current = cancel
+                // Deferred layout can move the viewport down during an upward jump.
+                // Keep following paused until this navigation settles or the reader acts.
+                root.addEventListener('scroll', stopScroll, { passive: true })
+                for (const event of events)
+                  interactionRoot.addEventListener(event, cancel, { passive: true })
+                const instant = reducedMotion()
+                const top = Math.max(
+                  0,
+                  Math.min(root.scrollHeight - root.clientHeight, root.scrollTop + offset()),
+                )
+                const unchanged = Math.abs(top - root.scrollTop) <= 1
+                // An already aligned or clamped jump has no scrolling or layout to settle.
+                if (unchanged) {
+                  cancel()
+                  return
+                }
+                if (!instant) root.addEventListener('scrollend', settle, { once: true })
+                root.scrollTo({
+                  top,
+                  behavior: instant ? 'instant' : 'smooth',
+                })
+                if (instant) settle()
+              }}
             >
-              <p className="line-clamp-2 break-words font-medium">{item.label}</p>
-              {item.preview && (
-                <p className="mt-1.5 line-clamp-3 break-words text-muted-foreground">
-                  {item.preview}
-                </p>
-              )}
-            </TooltipContent>
-          </Tooltip>
+              <span
+                style={{
+                  width:
+                    hoverIndex < 0
+                      ? 8
+                      : Math.abs(index - hoverIndex) === 0
+                        ? 24
+                        : Math.abs(index - hoverIndex) === 1
+                          ? 16
+                          : Math.abs(index - hoverIndex) === 2
+                            ? 12
+                            : 8,
+                }}
+                className={cn(
+                  'h-[2px] rounded-full transition-[width,background-color] duration-150 ease-out group-hover:bg-foreground group-focus-visible:bg-foreground motion-reduce:transition-none',
+                  visible.has(item.id) ? 'bg-foreground/90' : 'bg-muted-foreground/30',
+                )}
+              />
+            </button>
+            {hovered === item.id && (
+              <Tooltip open disableHoverableContent>
+                <TooltipTrigger asChild>
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-0" />
+                </TooltipTrigger>
+                <TooltipContent
+                  side="right"
+                  sideOffset={10}
+                  collisionPadding={12}
+                  className="pointer-events-none w-80 max-w-[calc(100vw-5rem)] rounded-xl bg-popover px-3 py-3 text-left text-sm leading-5 shadow-lg"
+                >
+                  <p className="line-clamp-2 break-words font-medium">{item.label}</p>
+                  {item.preview && (
+                    <p className="mt-1.5 line-clamp-3 break-words text-muted-foreground">
+                      {item.preview}
+                    </p>
+                  )}
+                </TooltipContent>
+              </Tooltip>
+            )}
+          </div>
         ))}
       </nav>
     </TooltipProvider>

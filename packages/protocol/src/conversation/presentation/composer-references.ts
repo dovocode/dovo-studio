@@ -1,11 +1,12 @@
 import { explicitFileMentions, maskFileMentions } from './file-mentions.js'
-import { parseModelMention } from './model-mentions.js'
+import { modelMentionLabel, parseModelMention } from './model-mentions.js'
 import { parseStudioReference, studioReference } from '../../runtime/studio-reference.js'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { providerSchema, type Agent } from '../../workspace.js'
 import {
   harnessIconProvider,
   isAntigravityAcp,
+  isAntigravityHarness,
   type HarnessBrandTarget,
 } from '../../tasks/acp-harness.js'
 import type { HarnessIconProvider } from '../../tasks/harness-icon-data.js'
@@ -19,7 +20,7 @@ export type ComposerReferenceBot = {
 export type ComposerReferenceResources = {
   skills: readonly { name: string }[]
   mcpServers: readonly { name: string; enabled: boolean }[]
-  agents?: readonly (Pick<Agent, 'id'> & HarnessBrandTarget)[]
+  agents?: readonly (Pick<Agent, 'id'> & Partial<Pick<Agent, 'name'>> & HarnessBrandTarget)[]
   bots?: readonly ComposerReferenceBot[]
 }
 
@@ -189,21 +190,29 @@ export function composerModelReference(
   const reference = parseModelMention(text)
   if (!reference) return
   const { harness, model } = reference
+  const agent = harness.startsWith('agent:')
+    ? agents.find((entry) => entry.id === harness.slice(6))
+    : undefined
   const provider: HarnessIconProvider | undefined = harness.startsWith('acp:')
     ? isAntigravityAcp(harness.slice(4), '', [])
       ? 'antigravity'
       : 'acp'
-    : harness.startsWith('agent:')
-      ? (() => {
-          const agent = agents.find((entry) => entry.id === harness.slice(6))
-          return agent ? harnessIconProvider(agent) : undefined
-        })()
-      : providerSchema.literals.find((provider) => harness === `harness:${provider}`)
+    : agent
+      ? harnessIconProvider(agent)
+      : harness.startsWith('agent:') &&
+          isAntigravityHarness({ provider: 'acp', id: harness.slice(6) })
+        ? 'antigravity'
+        : providerSchema.literals.find((provider) => harness === `harness:${provider}`)
   return {
     start: 0,
     end: text.length,
     kind: 'model',
-    label: model,
+    label: modelMentionLabel({
+      reference: text,
+      provider: agent?.name || (harness.startsWith('acp:') ? harness.slice(4) : ''),
+      model,
+      name: model,
+    }),
     ...(provider ? { provider } : {}),
   }
 }

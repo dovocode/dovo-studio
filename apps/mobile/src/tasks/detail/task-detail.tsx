@@ -35,6 +35,7 @@ import {
   cachedThread,
   retainedThread,
   cachedRuntimeThread,
+  needsThreadCacheRead,
   recentRuntimeThread,
   rememberRecentRuntimeThread,
   runtimeSnapshotCacheSchema,
@@ -394,7 +395,13 @@ export function TaskDetail({
   }, [loaded, recent, replica, task])
   const retainedHistory = retained !== task
   useEffect(() => {
-    if (loaded || !readCache || readCache.closed || retainedHistory) return
+    if (
+      loaded ||
+      !readCache ||
+      retainedHistory ||
+      !needsThreadCacheRead(readCache, connected, cacheRetry > 0)
+    )
+      return
     let stopped = false
     void readCache
       .read('snapshot', runtimeSnapshotCacheSchema)
@@ -431,7 +438,7 @@ export function TaskDetail({
     return () => {
       stopped = true
     }
-  }, [loaded, readCache, task.id, revision, retainedHistory, cacheRetry])
+  }, [loaded, readCache, task.id, revision, retainedHistory, cacheRetry, connected])
   const available = !readCache?.closed && cached?.cache === readCache && cached?.task.id === task.id
   const saved = available ? cached?.task : undefined
   const displayTask = useMemo(

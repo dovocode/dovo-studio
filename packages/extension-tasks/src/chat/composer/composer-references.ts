@@ -24,6 +24,7 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
     position: number
     node: Node
     provider: ComposerReference['provider']
+    label?: string
     avatar?: string
   }[] = []
   state.doc.descendants((block, position) => {
@@ -87,17 +88,24 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
         if (node.type === richSchema.nodes.context_reference) {
           const kind = node.attrs.kind
           if (kind === 'model' || kind === 'agent') {
+            const model =
+              kind === 'model'
+                ? composerModelReference(node.textContent, resources.agents)
+                : undefined
             const provider =
               kind === 'model'
-                ? composerModelReference(node.textContent, resources.agents)?.provider
+                ? model?.provider
                 : composerAgentReferenceProvider(
                     node.children.find((part) =>
                       part.marks.some((mark) => mark.type === richSchema.marks.code),
                     )?.text ?? '',
                     resources.agents,
                   )
-            if (node.attrs.provider !== (provider ?? null))
-              updates.push({ position: start, node, provider })
+            if (
+              node.attrs.provider !== (provider ?? null) ||
+              (model && model.label !== node.attrs.label)
+            )
+              updates.push({ position: start, node, provider, label: model?.label })
           } else if (kind === 'bot') {
             const avatar = composerBotReferenceAvatar(
               node.children.find((part) =>
@@ -125,9 +133,10 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
   })
   if (!matches.length && !updates.length) return null
   const tr = state.tr
-  for (const { position, node, provider, avatar } of updates)
+  for (const { position, node, provider, avatar, label } of updates)
     tr.setNodeMarkup(position, undefined, {
       ...node.attrs,
+      ...(label ? { label } : {}),
       ...(node.attrs.kind === 'bot' ? { avatar: avatar ?? null } : { provider: provider ?? null }),
     })
   const identities = matches.filter((match) => match.kind === 'bot' || match.kind === 'agent')

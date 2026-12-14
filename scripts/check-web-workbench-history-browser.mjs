@@ -156,9 +156,14 @@ try {
           if (event.key !== 'Enter') return
           document.removeEventListener('keydown', onKey, true)
           const started = performance.now()
-          const visibleReply = (frameTime) => {
+          const visibleReply = () => {
+            const frameTime = performance.now()
             const reply = [...document.querySelectorAll('p, [data-message-id]')].find((element) => {
-              if (element.textContent !== expected || !element.checkVisibility()) return false
+              if (
+                element.textContent !== expected ||
+                !element.checkVisibility({ visibilityProperty: true })
+              )
+                return false
               const rect = element.getBoundingClientRect()
               return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight
             })
@@ -577,6 +582,47 @@ try {
     .click()
   await thread(page, first, 'First computer')
   await page.waitForFunction(() => window.revealedSearchMessage === true)
+
+  if (process.argv.includes('--busy')) {
+    const template = first.services.store.task('same-thread-id')
+    const created = Date.now()
+    const tasks = Array.from({ length: 200 }, (_, index) => ({
+      ...template,
+      id: 'busy-' + index,
+      title: 'Busy' + index + ' thread',
+      createdAt: new Date(created - index * 10_000).toISOString(),
+      messages:
+        index < 2
+          ? Array.from({ length: 240 }, (_, i) => ({
+              id: 'm' + index + '-' + i,
+              role: i % 2 ? 'assistant' : 'user',
+              text:
+                i === 239
+                  ? 'Fixture reply from Busy' + index
+                  : 'Step ' + i + ' **message** ' + ' test words'.repeat(60),
+            }))
+          : [],
+    }))
+    first.services.store.update((workspace) => ({
+      ...workspace,
+      tasks: [...tasks, ...workspace.tasks],
+    }))
+    await selectThread('Busy0')
+    await page.getByText('Fixture reply from Busy0', { exact: true }).waitFor()
+    const timings = []
+    for (let i = 0; i < 9; i++) {
+      const name = i % 2 ? 'Busy0' : 'Busy1'
+      timings.push(rounded(await measureThreadFrame(name)))
+      await page.waitForFunction(
+        () => document.querySelectorAll('[data-conversation-anchor]').length === 120,
+      )
+    }
+    console.log('200 additional threads, 240 messages each in the two selected threads', {
+      firstSwitchMs: timings[0],
+      warmMs: timings.slice(1),
+    })
+    assert.deepEqual(errors, [])
+  }
 } finally {
   await browser?.close()
   await Promise.all([server.close(), ...[...runtimes].map((runtime) => runtime.close())])

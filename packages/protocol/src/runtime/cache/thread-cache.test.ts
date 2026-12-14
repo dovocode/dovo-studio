@@ -2,6 +2,7 @@ import { expect, it } from 'vite-plus/test'
 import {
   cachedThread,
   cachedRuntimeThread,
+  needsThreadCacheRead,
   recentRuntimeThread,
   rememberRecentRuntimeThread,
   releaseRecentRuntimeThreads,
@@ -56,6 +57,14 @@ const snapshot = (tasks: Task[], detailTaskIds?: string[]) =>
     devices: [],
     pendingDevices: [],
   })
+it('matches cached file contents by path once and keeps fresh file order and review state', () => {
+  const previous = task('review')
+  const code = previous.files[0]!
+  const added = { ...code, path: 'added.ts', before: '', after: '' }
+  const cached = { ...previous, files: [code, { ...code, after: 'duplicate' }] }
+  const summary = { ...previous, files: [added, { ...added, path: code.path, viewed: true }] }
+  expect(cachedThread(summary, cached).files).toEqual([added, { ...code, viewed: true }])
+})
 it('retains fresh side-thread provenance and receipts in cached summaries', () => {
   const previous = task('child')
   const sideThread: NonNullable<Task['sideThread']> = {
@@ -120,6 +129,10 @@ it('shares the bounded decoded writer replica without restoring removed history 
         .taskListUndoSupported,
     ).toBe(true)
     expect(cachedRuntimeThread(cache, 'a')).toBe(saved.workspace.tasks[0])
+    expect(needsThreadCacheRead(cache, true, false)).toBe(false)
+    expect(needsThreadCacheRead(cache, false, false)).toBe(true)
+    expect(needsThreadCacheRead(cache, true, true)).toBe(true)
+    expect(needsThreadCacheRead(other, true, false)).toBe(true)
     expect(cachedRuntimeThread(other, 'a')).toBeUndefined()
     await cache.close()
     expect(cachedRuntimeThread(cache, 'a')).toBeUndefined()

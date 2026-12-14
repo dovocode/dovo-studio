@@ -374,7 +374,7 @@ try {
   })
   await source.fill('@gpt')
   await source.press('End')
-  const modelOption = page.getByRole('option').filter({ hasText: 'GPT Exact' })
+  const modelOption = page.getByRole('option').filter({ hasText: 'Codex + GPT Exact' })
   await modelOption.click()
   assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact` ')
   await source.fill('@release')
@@ -441,7 +441,10 @@ try {
     '@src/file.ts',
   )
   assert.match(await editor.locator('[data-reference-kind="model"]').innerText(), /gpt\/exact/)
-  assert.equal(await editor.locator('[data-reference-kind="model"]').innerText(), 'gpt/exact')
+  assert.equal(
+    await editor.locator('[data-reference-kind="model"]').innerText(),
+    'Codex + gpt/exact',
+  )
   assert.equal(await editor.locator('[data-reference-kind="file"]').innerText(), 'file.ts')
   assert.equal(await editor.locator('[data-reference-kind="skill"]').innerText(), 'review')
   assert.equal(await editor.locator('[data-reference-kind="mcp"]').innerText(), 'docs')
@@ -565,19 +568,19 @@ try {
   })
   await setDraft('')
   await editor.pressSequentially('@opus')
-  await page.getByRole('option').filter({ hasText: 'Claude Opus' }).click()
+  await page.getByRole('option').filter({ hasText: 'Claude Code + Claude Opus' }).click()
   const opus = editor.locator('[data-reference-kind="model"]')
   const opusSource = '`model:harness%3Aclaude/opus` '
   assert.equal(await text(), opusSource)
   await opus.locator('svg[data-harness="claude"]').waitFor({ timeout: 3000 })
-  assert.equal(await opus.innerText(), 'opus')
+  assert.equal(await opus.innerText(), 'Claude Code + opus')
   await editor.pressSequentially('compare this')
   assert.equal(await text(), opusSource + 'compare this')
-  assert.equal(await opus.innerText(), 'opus')
+  assert.equal(await opus.innerText(), 'Claude Code + opus')
   const savedOpus = '`model:harness%3Aclaude/opus `'
   await setDraft(savedOpus)
   await opus.locator('svg[data-harness="claude"]').waitFor()
-  assert.equal(await opus.innerText(), 'opus')
+  assert.equal(await opus.innerText(), 'Claude Code + opus')
   await editor.press('ControlOrMeta+Shift+m')
   assert.equal(await source.inputValue(), savedOpus)
   await page.evaluate(() => {

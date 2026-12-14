@@ -69,6 +69,11 @@ export function cachedThread(summary: Task, cached: Task): Task {
       ...turn,
       checkpoint: turn.checkpoint ?? turns.get(turn.id)?.checkpoint,
     })
+  const filesByPath = new Map<string, Task['files'][number]>()
+  if (summary.files.length) {
+    for (const file of cached.files)
+      if (!filesByPath.has(file.path)) filesByPath.set(file.path, file)
+  }
   return {
     ...summary,
     messages: cached.messages,
@@ -78,7 +83,7 @@ export function cachedThread(summary: Task, cached: Task): Task {
       messages: cached.sideChats?.find((entry) => entry.id === chat.id)?.messages ?? [],
     })),
     files: summary.files.map((file) => {
-      const previous = cached.files.find((entry) => entry.path === file.path)
+      const previous = filesByPath.get(file.path)
       return previous ? { ...file, before: previous.before, after: previous.after } : file
     }),
     turns:
@@ -344,6 +349,12 @@ export function cachedRuntimeThread(cache: RuntimeReadCache, taskId: string): Ta
   const snapshot = replicas.get(cache)?.snapshot
   if (snapshot?.detailTaskIds && !snapshot.detailTaskIds.includes(taskId)) return undefined
   return snapshot?.workspace.tasks.find((task) => task.id === taskId)
+}
+
+/** When the live stream can fill a miss, avoid parsing the entire saved workspace
+ * a second time. Offline recovery and explicit retries still check durable storage. */
+export function needsThreadCacheRead(cache: RuntimeReadCache, connected: boolean, retry: boolean) {
+  return !cache.closed && (!connected || retry || !replicas.get(cache)?.snapshot)
 }
 
 export function retainedThread(summary: Task, recent?: Task, replica?: Task) {

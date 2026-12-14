@@ -57,6 +57,8 @@ it('uses primary model and reasoning controls without stale ACP overrides', () =
 
 it('uses host display names, formats raw versioned GPT IDs and keeps custom identifiers intact', () => {
   expect(modelDisplayName('gpt-5.1-sol')).toBe('5.1 Sol')
+  expect(modelDisplayName('gpt-6')).toBe('6')
+  expect(modelDisplayName('gemini-4')).toBe('4')
   expect(modelDisplayName('openai/gpt-6.1-sol')).toBe('openai/6.1 Sol')
   expect(modelDisplayName('gpt-6.1-sol', 'GPT-6.1 Sol')).toBe('6.1 Sol')
   expect(modelDisplayName('gemini-4-neon')).toBe('4 Neon')

@@ -124,8 +124,12 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         decode(runtimeDefaultsSchema, s.store.publicValue(value))
       const method = request.method
       if (method === 'POST' && path === '/api/agents/model-mentions') {
-        const { taskId, query } = decode(
-          mutableStruct({ taskId: idSchema, query: maxValue(Schema.String, 100) }),
+        const { taskId, query, progressive } = decode(
+          mutableStruct({
+            taskId: idSchema,
+            query: maxValue(Schema.String, 100),
+            progressive: Schema.optional(Schema.Boolean),
+          }),
           yield* serviceResult(body(request)),
         )
         const task = s.store.taskSummary(taskId)
@@ -141,59 +145,75 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         const harnessCatalogs = new Set<string>()
         // Reuse readiness/catalog caches and bound discoveries across all configured harnesses.
         let index = 0
-        yield* serviceResult(
-          Promise.all(
-            Array.from({ length: Math.min(4, candidates.length) }, async () => {
-              while (index < candidates.length) {
-                const { id, agent } = candidates[index++]!
-                try {
-                  const key = configuredModelCatalogKey(agent, s.agents, installations)
-                  // Reserve default catalogs before awaiting discovery. The built-in agent
-                  // aliases must not add the same models a second time. Keep scoped overrides
-                  // with different launch/account settings and all explicit saved profiles.
-                  if (id.startsWith('harness:')) harnessCatalogs.add(key)
-                  else if (builtInAgentDefinition(agent.id) && harnessCatalogs.has(key)) continue
-                  if (!(await checker.check(agent, s.agents))) continue
-                  const validate = () => {
-                    if (
-                      key !== configuredModelCatalogKey(agent, s.agents, s.acpInstallations.list())
-                    )
-                      throw new HttpError(409, 'Model configuration changed')
-                  }
-                  const adapter = await s.agents.get(agent.provider)
-                  const loadModels = adapter.models?.bind(adapter)
-                  if (!loadModels) continue
-                  const catalog = await cache.get(
-                    key,
-                    () => loadModels(s.agents.configure(agent)),
-                    false,
-                    validate,
-                  )
-                  const modelIds = new Set<string>()
-                  for (const model of catalog.models) {
-                    if (
-                      !model.id ||
-                      model.id === 'default' ||
-                      model.hidden ||
-                      modelIds.has(model.id)
-                    )
-                      continue
-                    modelIds.add(model.id)
-                    models.push({
-                      reference: modelMentionReference(id, model.id),
-                      name: model.name,
-                      provider: agent.name,
-                      model: model.id,
-                    })
-                  }
-                } catch {
-                  unavailable.push(agent.name)
+        let pending = false
+        let notifyMatch: (() => void) | undefined
+        const firstMatch = progressive
+          ? new Promise<void>((resolve) => {
+              notifyMatch = resolve
+            })
+          : undefined
+        const discovery = Promise.all(
+          Array.from({ length: Math.min(4, candidates.length) }, async () => {
+            while (!pending && index < candidates.length) {
+              const { id, agent } = candidates[index++]!
+              try {
+                const key = configuredModelCatalogKey(agent, s.agents, installations)
+                // Reserve default catalogs before awaiting discovery. The built-in agent
+                // aliases must not add the same models a second time. Keep scoped overrides
+                // with different launch/account settings and all explicit saved profiles.
+                if (id.startsWith('harness:')) harnessCatalogs.add(key)
+                else if (builtInAgentDefinition(agent.id) && harnessCatalogs.has(key)) continue
+                if (!(await checker.check(agent, s.agents, false, installations)) || pending)
+                  continue
+                const validate = () => {
+                  if (key !== configuredModelCatalogKey(agent, s.agents, s.acpInstallations.list()))
+                    throw new HttpError(409, 'Model configuration changed')
                 }
+                const adapter = await s.agents.get(agent.provider)
+                const loadModels = adapter.models?.bind(adapter)
+                if (!loadModels) continue
+                const catalog = await cache.get(
+                  key,
+                  () => loadModels(s.agents.configure(agent)),
+                  false,
+                  validate,
+                )
+                const modelIds = new Set<string>()
+                const start = models.length
+                for (const model of catalog.models) {
+                  if (!model.id || model.id === 'default' || model.hidden || modelIds.has(model.id))
+                    continue
+                  modelIds.add(model.id)
+                  models.push({
+                    reference: modelMentionReference(id, model.id),
+                    name: model.name,
+                    provider: agent.name,
+                    model: model.id,
+                  })
+                }
+                if (notifyMatch && matchingModelMentions(models.slice(start), query).length) {
+                  notifyMatch()
+                  notifyMatch = undefined
+                }
+              } catch {
+                unavailable.push(agent.name)
               }
-            }),
-          ),
+            }
+          }),
         )
-        return { models: matchingModelMentions(models, query), unavailable }
+        if (firstMatch) {
+          // Give fast catalogs one frame to finish together. Start only after a
+          // match so an empty response never costs a second round trip.
+          const ready = firstMatch.then(
+            () => new Promise<true>((resolve) => setTimeout(() => resolve(true), 16)),
+          )
+          pending = yield* serviceResult(Promise.race([discovery.then(() => false), ready]))
+        } else yield* serviceResult(discovery)
+        return {
+          models: matchingModelMentions(models, query),
+          unavailable: [...unavailable],
+          ...(pending ? { pending: true } : {}),
+        }
       }
       if (method === 'POST' && path === '/api/tasks/prompt-suggestion') {
         const { id, turnId } = decode(

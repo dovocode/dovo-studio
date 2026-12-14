@@ -10,12 +10,12 @@ export function modelDisplayName(id: string, name?: string) {
       `${prefix}Claude ${family[0].toUpperCase()}${family.slice(1)} ${major}.${minor}`,
   )
   const gemini = claude.replace(
-    /(^|\/)gemini-(\d[^/]+)/i,
+    /(^|\/)gemini-(\d[^/]*)/i,
     (_match, prefix: string, suffix: string) =>
       `${prefix}${suffix.replace(/-([a-z])/gi, (_match, letter: string) => ` ${letter.toUpperCase()}`)}`,
   )
   return gemini.replace(
-    /(^|\/)gpt-(\d[^/]+)/i,
+    /(^|\/)gpt-(\d[^/]*)/i,
     (_match, prefix: string, suffix: string) =>
       `${prefix}${suffix.replace(/-([a-z])/g, (_match, letter: string) => ` ${letter.toUpperCase()}`)}`,
   )

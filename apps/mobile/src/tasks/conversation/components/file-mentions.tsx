@@ -1,10 +1,14 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import {
+  modelMentionSuggestion,
+  modelMentionScopeKey,
+  useModelMentions,
+} from '@dovo/studio-core/model-mentions'
 import { useNativeSkills } from '@dovo/studio-core/native-skills'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import { Schema } from 'effect'
 import {
-  modelMentionsSchema,
   agentMentionSuggestions,
   contextMentionSuggestions,
   insertAgentMention,
@@ -12,7 +16,6 @@ import {
   insertBotMention,
   runtimeComputerName,
   insertModelMention,
-  type ModelMention,
   type Agent,
   type HarnessBrandTarget,
   type HarnessIconProvider,
@@ -91,11 +94,6 @@ export function FileMentions({
     files: string[]
     truncated?: boolean
   }>()
-  const [modelLookup, setModelLookup] = useState<{
-    key: string
-    models: ModelMention[]
-    error: string
-  }>()
   const mention = composerMention(text, caret)
   const trigger = mention?.trigger
   const query = mention?.query
@@ -146,35 +144,32 @@ export function FileMentions({
     }
   }, [trigger, query, taskId, connected, call, key])
   const modelsSupported = snapshot?.modelMentionsSupported === true
-  useEffect(() => {
-    if (!modelQuery || modelQuery.length < 2 || !connected || !modelsSupported) return
-    let stopped = false
-    const timer = setTimeout(() => {
-      void call(
-        '/api/agents/model-mentions',
-        { taskId, query: modelQuery },
-        modelMentionsSchema,
-      ).then(
-        (result) => {
-          if (!stopped)
-            setModelLookup({
-              key,
-              models: result.models,
-              error: result.unavailable.length
-                ? `Models unavailable: ${result.unavailable.join(', ')}`
-                : '',
-            })
-        },
-        (cause: unknown) => {
-          if (!stopped) setModelLookup({ key, models: [], error: String(cause) })
-        },
-      )
-    }, 180)
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [modelQuery, connected, modelsSupported, call, taskId, key])
+  const activeModelQuery =
+    connected && modelsSupported && modelQuery && modelQuery.trim().length >= 2
+      ? modelQuery
+      : undefined
+  const modelScopeKey = useMemo(
+    () =>
+      activeModelQuery
+        ? modelMentionScopeKey({
+            activeRuntimeId: activeId,
+            connection,
+            snapshot,
+            taskId,
+            repositoryId,
+            agents,
+          })
+        : '',
+    [activeId, activeModelQuery, agents, connection, repositoryId, snapshot, taskId],
+  )
+  const modelMentions = useModelMentions({
+    enabled: !!activeModelQuery,
+    progressive: snapshot?.progressiveModelMentionsSupported === true,
+    scopeKey: modelScopeKey,
+    taskId,
+    query: activeModelQuery,
+    request: call,
+  })
   if (!mention) return null
   const suggestedResources = threadOnly
     ? []
@@ -203,14 +198,7 @@ export function FileMentions({
           avatar: bot.avatar,
         }))
       : []),
-    ...(modelsSupported && modelLookup?.key === key
-      ? modelLookup.models.map((model) => ({
-          kind: 'model' as const,
-          value: model.reference,
-          name: model.name,
-          detail: `${model.provider} · ${model.model}`,
-        }))
-      : []),
+    ...modelMentions.models.map((model) => modelMentionSuggestion(model, agents)),
     ...(mention.trigger === '#'
       ? promptSuggestions(prompts, mention.query).map((prompt) => ({
           kind: 'prompt' as const,
@@ -256,10 +244,10 @@ export function FileMentions({
         })
       : []),
   ]
-  const modelError =
-    connected && modelsSupported && modelLookup?.key === key ? modelLookup.error : ''
+  const modelError = modelMentions.error
+  const loadingModels = modelMentions.loading && modelMentions.models.length === 0
   const truncatedNotice = mention.trigger === '@file:' && filesTruncated
-  if (!suggestions.length && !modelError && !truncatedNotice) return null
+  if (!suggestions.length && !modelError && !loadingModels && !truncatedNotice) return null
   return (
     <ScrollView
       horizontal
@@ -276,6 +264,11 @@ export function FileMentions({
       }
       contentContainerStyle={{ gap: 6, paddingHorizontal: 10, paddingVertical: 6 }}
     >
+      {loadingModels && (
+        <Text accessibilityRole="text" style={{ color: colors.muted, fontSize: 12, maxWidth: 240 }}>
+          {uiText('Loading models…')}
+        </Text>
+      )}
       {!!modelError && (
         <Text
           accessibilityRole="alert"
@@ -324,7 +317,7 @@ export function FileMentions({
                           })
                         : uiText('Mention {value0} {value1}', {
                             value0: item.kind === 'mcp' ? 'MCP server' : item.kind,
-                            value1: item.value,
+                            value1: item.kind === 'model' ? label : item.value,
                           })
             }
             onPress={() => {

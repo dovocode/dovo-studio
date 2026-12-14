@@ -449,6 +449,7 @@ export const snapshotSchema = mutableStruct({
   runtimeDictationSupported: Schema.optional(Schema.Boolean),
   textGeneratorsSupported: Schema.optional(Schema.Boolean),
   modelMentionsSupported: Schema.optional(Schema.Boolean),
+  progressiveModelMentionsSupported: Schema.optional(Schema.Boolean),
   nativeSkillMentionsSupported: Schema.optional(Schema.Boolean),
   antigravitySkillMentionsSupported: Schema.optional(Schema.Literal(true)),
   documentAttachmentPreviewSupported: Schema.optional(Schema.Boolean),

@@ -22,6 +22,7 @@ function App(){
   const [state,setState]=useState({text:'@file:old',provider:'codex',taskId:'task1',activeId:'runtime1',connected:true,connection:{address:'http://one',token:'token'},agents:[],call,readEffect});
   window.update=changes=>setState(previous=>({...previous,...changes}));
   window.runtime=state;
+  if(state.closed) return null;
   return <FileMentions provider={state.provider} antigravity={state.antigravity} taskId={state.taskId} repositoryId={state.repositoryId} agents={state.agents} text={state.text} caret={state.text.length} resources={{skills:[{name:'enabled',description:'Review changes',enabled:true},{name:'disabled',description:'Review security',enabled:false},{name:'review-empty',enabled:true}],mcpServers:[{name:'review-server',enabled:true}]}} onChange={text=>window.update({text})} onSideChat={state.sidechat ? text=>window.sidechat=text : undefined}/>;
 }
 createRoot(document.getElementById('app')).render(<App/>);`,
@@ -222,11 +223,212 @@ try {
         unavailable: [],
       }),
   )
-  await page
-    .getByRole('button', { name: 'Mention model model:harness%3Acodex/gpt-exact', exact: true })
-    .click()
+  await page.getByRole('button', { name: 'Mention model Codex + GPT Exact', exact: true }).click()
   assert.equal(await page.evaluate(() => window.runtime.text), '`model:harness%3Acodex/gpt-exact` ')
   assert.equal(await page.evaluate(() => window.runtime.provider), 'acp')
+
+  // Model suggestions format readable Harness + Model labels, reuse cached prefixes without
+  // reloading on every keystroke, and keep stale responses isolated across runtimes.
+  const modelReqCount = () =>
+    page.evaluate(
+      () =>
+        window.requests.filter((request) => request.path === '/api/agents/model-mentions').length,
+    )
+  assert.equal(
+    await page.evaluate(
+      () =>
+        'progressive' in
+        window.requests.findLast((request) => request.path === '/api/agents/model-mentions').input,
+    ),
+    false,
+  )
+  const beforeCached = await modelReqCount()
+  await update({
+    text: '@an',
+    activeId: 'mac',
+    connection: { address: 'http://mac', token: 'mac-token' },
+    snapshot: {
+      runtimeId: 'mac',
+      modelMentionsSupported: true,
+      progressiveModelMentionsSupported: true,
+    },
+  })
+  await page.waitForFunction(
+    (count) =>
+      window.requests.filter((request) => request.path === '/api/agents/model-mentions').length ===
+      count,
+    beforeCached + 1,
+  )
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.requests.findLast((request) => request.path === '/api/agents/model-mentions')?.input
+          ?.progressive,
+    ),
+    true,
+  )
+  await page.evaluate(() =>
+    window.requests
+      .findLast((request) => request.path === '/api/agents/model-mentions')
+      .resolve({
+        models: [
+          {
+            reference: 'model:acp%3Aantigravity-acp/gemini-4-neon',
+            name: 'Gemini 4 Neon',
+            provider: 'antigravity-acp',
+            model: 'gemini-4-neon',
+          },
+        ],
+        unavailable: [],
+        pending: true,
+      }),
+  )
+  const neonButton = page.getByRole('button', {
+    name: 'Mention model Antigravity + 4 Neon',
+    exact: true,
+  })
+  await neonButton.waitFor()
+  assert.equal(await neonButton.locator('span').first().innerText(), 'Antigravity + 4 Neon')
+  // Progressive pending response immediately triggers one final non-progressive request.
+  await page.waitForFunction(
+    (count) =>
+      window.requests.filter((request) => request.path === '/api/agents/model-mentions').length ===
+      count,
+    beforeCached + 2,
+  )
+  assert.equal(
+    await page.evaluate(
+      () =>
+        'progressive' in
+        (window.requests.findLast((request) => request.path === '/api/agents/model-mentions')
+          ?.input ?? {}),
+    ),
+    false,
+  )
+  await page.evaluate(() =>
+    window.requests
+      .findLast((request) => request.path === '/api/agents/model-mentions')
+      .resolve({
+        models: [
+          {
+            reference: 'model:acp%3Aantigravity-acp/gemini-4-neon',
+            name: 'Gemini 4 Neon',
+            provider: 'antigravity-acp',
+            model: 'gemini-4-neon',
+          },
+          {
+            reference: 'model:acp%3Aantigravity-acp/gemini-3.8-flash',
+            name: 'Gemini 3.8 Flash',
+            provider: 'antigravity-acp',
+            model: 'gemini-3.8-flash',
+          },
+        ],
+        unavailable: [],
+      }),
+  )
+  await page
+    .getByRole('button', {
+      name: 'Mention model Antigravity + 3.8 Flash',
+      exact: true,
+    })
+    .waitFor()
+  await update({ text: '@antigravity' })
+  await page.waitForTimeout(100)
+  assert.equal(await neonButton.count(), 1)
+  await update({ text: '@antigravity-neon' })
+  await page.waitForTimeout(100)
+  assert.equal(await neonButton.count(), 1)
+  assert.equal(await modelReqCount(), beforeCached + 2)
+
+  // Switching runtimes mid-flight isolates late responses from the previous runtime.
+  const beforeSwitch = await modelReqCount()
+  await update({ text: '@op' })
+  await page.waitForFunction(
+    (count) =>
+      window.requests.filter((request) => request.path === '/api/agents/model-mentions').length ===
+      count,
+    beforeSwitch + 1,
+  )
+  const staleMacIndex = await page.evaluate(() => window.requests.length - 1)
+  await update({
+    activeId: 'linux',
+    connection: { address: 'http://linux', token: 'linux-token' },
+    snapshot: {
+      runtimeId: 'linux',
+      modelMentionsSupported: true,
+      progressiveModelMentionsSupported: true,
+    },
+  })
+  await page.waitForFunction(
+    (count) =>
+      window.requests.filter((request) => request.path === '/api/agents/model-mentions').length ===
+      count,
+    beforeSwitch + 2,
+  )
+  const linuxIndex = await page.evaluate(() => window.requests.length - 1)
+  await page.evaluate((idx) => {
+    window.requests[idx].resolve({
+      models: [
+        {
+          reference: 'model:harness%3Aclaude/claude-opus-4-6',
+          name: 'claude-opus-4-6',
+          provider: 'claude',
+          model: 'claude-opus-4-6',
+        },
+      ],
+      unavailable: [],
+    })
+  }, linuxIndex)
+  const linuxOpus = page.getByRole('button', {
+    name: 'Mention model Claude Code + Claude Opus 4.6',
+    exact: true,
+  })
+  await linuxOpus.waitFor()
+  assert.equal(await linuxOpus.locator('span').first().innerText(), 'Claude Code + Claude Opus 4.6')
+  await page.evaluate((idx) => {
+    window.requests[idx].resolve({
+      models: [
+        {
+          reference: 'model:harness%3Acodex/stale-mac-opus',
+          name: 'Stale Mac Opus',
+          provider: 'codex',
+          model: 'stale-mac-opus',
+        },
+      ],
+      unavailable: [],
+      pending: true,
+    })
+  }, staleMacIndex)
+  await page.waitForTimeout(50)
+  assert.equal(
+    await page
+      .getByRole('button', {
+        name: 'Mention model Codex + Stale Mac Opus',
+        exact: true,
+      })
+      .count(),
+    0,
+  )
+  assert.equal(await linuxOpus.count(), 1)
+  assert.equal(await modelReqCount(), beforeSwitch + 2)
+  // Leaving the thread while the first catalog is loading must not start another search.
+  await update({ text: '@late' })
+  await page.waitForFunction(() =>
+    window.requests.some((request) => request.input.query === 'late'),
+  )
+  await update({ closed: true })
+  await page.waitForFunction(() => !document.getElementById('app').hasChildNodes())
+  await page.evaluate(async () => {
+    window.requests
+      .find((request) => request.input.query === 'late')
+      .resolve({
+        models: [],
+        unavailable: [],
+        pending: true,
+      })
+    await new Promise(requestAnimationFrame)
+  })
+  assert.equal(await modelReqCount(), beforeSwitch + 3)
   await page.evaluate(() => {
     const task = {
       id: 'same',
@@ -241,6 +443,7 @@ try {
     }
     const thread = { ...task, bot: undefined, id: 'notes', title: 'Release notes' }
     window.update({
+      closed: false,
       text: '@Release',
       repositoryId: 'project',
       agents: [{ id: 'release-agent', name: 'Release agent', provider: 'claude' }],

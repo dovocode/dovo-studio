@@ -117,7 +117,7 @@ export function DeferredTurn({
     })
     const leave = observe(target, root, retainMargin, (inside) => {
       // A hidden thread reports no intersection; keep its turns for the reader's return.
-      if (inside || !target.getClientRects().length) return
+      if (inside || !rendered.current || !target.getClientRects().length) return
       hold()
       setNear(false)
     })

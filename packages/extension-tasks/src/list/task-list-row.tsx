@@ -157,13 +157,15 @@ function TaskListRowView({
     return observeRow(element.current, root, setVisible)
   }, [rowWindow])
   useLayoutEffect(() => {
-    if (rowWindow && mounted && element.current)
-      rowWindow.measure(entryKey, element.current.offsetHeight)
-  })
-  useLayoutEffect(() => {
-    if (!rowWindow || !mounted || !element.current || typeof ResizeObserver === 'undefined') return
+    if (!rowWindow || !mounted || !element.current) return
     const row = element.current
-    const observer = new ResizeObserver(() => rowWindow.measure(entryKey, row.offsetHeight))
+    if (typeof ResizeObserver === 'undefined') {
+      rowWindow.measure(entryKey, row.offsetHeight)
+      return
+    }
+    const observer = new ResizeObserver(([entry]) =>
+      rowWindow.measure(entryKey, entry?.borderBoxSize?.[0]?.blockSize ?? row.offsetHeight),
+    )
     observer.observe(row)
     return () => observer.disconnect()
   }, [rowWindow, mounted, entryKey])

@@ -598,7 +598,7 @@
     border-color: var(--border-hairline);
     box-shadow: var(--skin-shadow-elevation-2);
   }
-  .studio-settings-group > [data-slot='card'] > * + * {
+  .studio-settings-group > [data-slot='card'] > :where(:not(:first-child)) {
     border-color: var(--border-hairline);
   }
   .studio-settings-page .studio-setting-row {

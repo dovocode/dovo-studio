@@ -166,7 +166,14 @@ export function useConversationHistory<
       : pages.length
         ? pages[0]?.before
         : live.historyBefore
+  const complete = connected && !live.historyBefore
   useEffect(() => {
+    // A complete live window has no earlier messages to recover from storage.
+    if (complete) {
+      setHydrated(scope)
+      setRestoreFinished(scope)
+      return
+    }
     let stopped = false
     setHydrated(null)
     setRestoreFinished(null)
@@ -238,7 +245,7 @@ export function useConversationHistory<
     return () => {
       stopped = true
     }
-  }, [scope, readCache, live.id, connected, revision])
+  }, [scope, readCache, live.id, connected, revision, complete])
   const currentHistory = useRef(new Map([[scope, { task, cursor, hydrated }]]))
   useEffect(() => {
     currentHistory.current.set(scope, { task, cursor, hydrated })

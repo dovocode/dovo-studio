@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test'
+import { deferred } from '../../testing/integration'
 import { startRuntime } from '../../index'
 import { randomBytes } from 'node:crypto'
 import {
@@ -127,6 +128,69 @@ it('deduplicates built-in model aliases while keeping configured identities and 
       nowSpy.mockRestore()
     }
   } finally {
+    get.mockRestore()
+    await runtime.close()
+  }
+})
+
+it('returns ready models while another harness is still loading and joins its catalog on completion', async () => {
+  const token = randomBytes(32).toString('base64url')
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
+  const slow = deferred<ModelCatalog>()
+  const loadSlow = vi.fn<() => Promise<ModelCatalog>>(() => slow.promise)
+  const get = vi.spyOn(runtime.services.agents, 'get').mockImplementation(async (provider) => ({
+    probe: async () => ({
+      provider,
+      available: provider === 'codex' || provider === 'claude',
+      detail: '',
+    }),
+    models:
+      provider === 'claude'
+        ? loadSlow
+        : async () => ({
+            models: [{ id: 'fast', name: 'Test fast' }],
+            reasoning: [],
+          }),
+    run: async () => {
+      throw new Error('Unexpected agent run')
+    },
+  }))
+  const task = decode(taskSchema, {
+    id: 'task',
+    title: 'Task',
+    repositoryId: '',
+    agentId: '',
+    status: 'draft',
+    createdAt: '',
+    messages: [],
+    files: [],
+    draft: '',
+    example: false,
+  })
+  runtime.services.store.update((workspace) => ({ ...workspace, tasks: [task] }))
+  const query = async (progressive?: boolean) => {
+    const response = await fetch(`http://127.0.0.1:${runtime.port}/api/agents/model-mentions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskId: task.id, query: 'test', progressive }),
+      signal: AbortSignal.timeout(3000),
+    })
+    expect(response.ok).toBe(true)
+    return decode(modelMentionsSchema, await response.json())
+  }
+  try {
+    const early = await query(true)
+    expect(early.pending).toBe(true)
+    expect(early.models.map((model) => model.model)).toEqual(['fast'])
+    expect(loadSlow).toHaveBeenCalledOnce()
+    slow.resolve({ models: [{ id: 'slow', name: 'Test slow' }], reasoning: [] })
+    const full = await query()
+    expect(full.pending).toBeUndefined()
+    expect(full.models.map((model) => model.model)).toEqual(['fast', 'slow'])
+    expect(await query(true)).toEqual(full)
+    expect(loadSlow).toHaveBeenCalledOnce()
+  } finally {
+    slow.resolve({ models: [], reasoning: [] })
     get.mockRestore()
     await runtime.close()
   }

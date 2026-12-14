@@ -535,9 +535,13 @@
     top: var(--space-6);
   }
 
-  /* Share the title's grid cell so a sticky close control adds no row or gap */
-  .dovo-dialog-content:not(.flex):not(:has(> [data-slot='dialog-title'].sr-only)) > :first-child {
-    grid-area: 1 / 1;
+  /* Keep :has() on the dialog. Combining it with a universal child selector
+     invalidates the whole workspace when unrelated descendants change. */
+  .dovo-dialog-content:not(.flex):not(:has(> [data-slot='dialog-title'].sr-only)) {
+    --dialog-title-cell: 1 / 1;
+  }
+  .dovo-dialog-content:not(.flex) > :first-child {
+    grid-area: var(--dialog-title-cell, revert-layer);
   }
   .dovo-dialog-content:not(.flex):not(:has(> [data-slot='dialog-title'].sr-only))
     > .dovo-dialog-close-anchor {

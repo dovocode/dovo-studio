@@ -733,6 +733,7 @@ export function runtimeSnapshot(
       runtimeDictationSupported: true,
       textGeneratorsSupported: true,
       modelMentionsSupported: true,
+      progressiveModelMentionsSupported: true,
       nativeSkillMentionsSupported: true,
       antigravitySkillMentionsSupported: true,
       documentAttachmentPreviewSupported: true,
