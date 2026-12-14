@@ -263,6 +263,11 @@ export function DesktopFollowUp({ name }: { name: string | null }) {
       return (
         <BrowserLibrary
           view={name === 'browser-history' ? 'history' : 'bookmarks'}
+          target={{ id: 'preview-browser', kind: 'web', profileId: 'default', url: '', title: '' }}
+          openTabs={[]}
+          onImport={noWrite}
+          onOpenLinks={() => 0}
+          onMove={noop}
           bookmarks={[]}
           visits={[]}
           closed={[]}
