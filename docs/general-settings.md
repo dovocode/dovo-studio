@@ -402,6 +402,10 @@ older messages, whitespace-only file filtering, proactive review panels, startin
 provider-version checks and desktop quit-shortcut controls. `$` still finds skills when slash-menu
 skills are disabled. The composer stores and sends plain Markdown.
 
+With **Open review panels automatically** enabled, hiding the right pane or closing its last tab
+keeps it closed when you return to the thread in the same window. Use **Thread tools** to show it
+again.
+
 The thread list's Working timer measures from the parent turn start and continues while its
 subagents are active. A request for human input takes priority in the row.
 

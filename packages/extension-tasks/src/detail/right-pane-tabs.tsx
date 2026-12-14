@@ -54,6 +54,7 @@ export type RightPaneFile = { path: string; line?: number; checkoutId?: string }
 type RightPaneLayout = {
   tabs: readonly RightPaneTab[]
   active: TaskSurface
+  dismissed?: boolean
   file?: RightPaneFile
   width?: number
   sideThread?: string
@@ -73,6 +74,7 @@ export function readRightPaneLayout(key: string): RightPaneLayout {
       return {
         tabs,
         active: isRightPaneTab(active) && tabs.includes(active) ? active : 'chat',
+        dismissed: 'dismissed' in saved && saved.dismissed === true,
         sideThread:
           'sideThread' in saved && typeof saved.sideThread === 'string'
             ? saved.sideThread

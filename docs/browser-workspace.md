@@ -48,9 +48,11 @@ the sidebar width.
 **Thread for this tab** links only to threads on the tab's computer. New threads default to **No
 Project**. You can select a project before you create the thread. On desktop, choose **Use
 {computer}** if that computer is not active before editing or creating its thread. The tab keeps its
-computer and profile. Restored links to another computer require choosing a matching thread.
-Device-local mobile tabs have no computer-owned thread panel; use a paired-computer tab for agent
-customization. Copying a page or selection to another computer's draft remains available.
+computer and profile. Restored links to another computer require choosing a matching thread. Closing
+the panel keeps the thread linked. When you return to the tab, choose **Thread for this tab** to
+show it again. Device-local mobile tabs have no computer-owned thread panel; use a paired-computer
+tab for agent customization. Copying a page or selection to another computer's draft remains
+available.
 
 Shared Browser sessions are separate from the thread's right-side preview. Profile names can be
 reused across both surfaces, but their login cookies are isolated; signing in on one does not sign

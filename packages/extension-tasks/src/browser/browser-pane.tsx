@@ -287,6 +287,10 @@ export function restoredSharedBrowserTabs(windowId?: string): BrowserTab[] | und
     savedTabs.get(sharedBrowserScope(windowId))?.tabs ?? readSharedBrowserTabs(windowId).state?.tabs
   )
 }
+function tabThreadOpen(tab: BrowserTab) {
+  return tab.threadPanelOpen ?? !!tab.thread
+}
+
 const emptyBrowserTab: BrowserTab = {
   id: 'empty',
   url: '',
@@ -668,9 +672,10 @@ function BrowserContent({
     )
   }, [shared, browser, store.localRuntimeId])
   const regularTabs = tabs.filter((tab) => !tab.previewOf)
-  const [threadPanels, setThreadPanels] = useApplicationState(
-    () => new Set(tabs.filter((tab) => tab.thread).map((tab) => tab.id)),
-  )
+  const setTabThreadOpen = (id: string, open: boolean) =>
+    setTabs((previous) =>
+      previous.map((tab) => (tab.id === id ? { ...tab, threadPanelOpen: open } : tab)),
+    )
   const [customization, setCustomization] = useApplicationState<BrowserWebsiteCustomization | null>(
     null,
   )
@@ -1121,7 +1126,7 @@ function BrowserContent({
       id: randomUUID(),
       text: websiteCustomizationPrompt(profileId, website, history.url || url),
     })
-    setThreadPanels((previous) => new Set([...previous, activeTab]))
+    setTabThreadOpen(activeTab, true)
   }
   const saveWebsiteCustomization = async (website: BrowserWebsiteCustomization | null) => {
     if (!customization || !websiteProfile) throw new Error('This browser profile is unavailable.')
@@ -3956,7 +3961,6 @@ function BrowserContent({
     // the later click, change or submit event can run a page action.
     flushSync(() => selectTab(previewSource))
   }
-  const openTabThread = (id: string) => setThreadPanels((previous) => new Set([...previous, id]))
   const renderNavigation = (pageActions?: ReactNode, opener?: BrowserTab) => {
     const tab = opener ?? selectedTab
     const profileId = tab.profileId ?? 'default'
@@ -4091,15 +4095,8 @@ function BrowserContent({
             <IconButton
               type="button"
               label="Thread for this tab"
-              aria-pressed={threadPanels.has(tab.id)}
-              onClick={() =>
-                setThreadPanels((previous) => {
-                  const next = new Set(previous)
-                  if (next.has(tab.id)) next.delete(tab.id)
-                  else next.add(tab.id)
-                  return next
-                })
-              }
+              aria-pressed={tabThreadOpen(tab)}
+              onClick={() => setTabThreadOpen(tab.id, !tabThreadOpen(tab))}
             >
               <MessageSquare size={15} />
             </IconButton>
@@ -4313,7 +4310,10 @@ function BrowserContent({
                   icon={<Wrench size={15} />}
                   addable={[]}
                   actions={[
-                    { label: 'Thread for this tab', onSelect: () => openTabThread(tab.id) },
+                    {
+                      label: 'Thread for this tab',
+                      onSelect: () => setTabThreadOpen(tab.id, true),
+                    },
                   ]}
                   onDevTools={browser && mode === 'web' && url ? openDevTools : undefined}
                 />
@@ -4571,7 +4571,7 @@ function BrowserContent({
         (shared || paneScope) &&
         !browserPageOnly &&
         mode !== 'devices' &&
-        threadPanels.has(activeTab) ? (
+        tabThreadOpen(selectedTab) ? (
           <BrowserThreadPanel
             key={selectedTab.id}
             runtimeId={tabRuntimeId}
@@ -4585,13 +4585,7 @@ function BrowserContent({
                 previous.map((tab) => (tab.id === activeTab ? { ...tab, thread } : tab)),
               )
             }}
-            onClose={() =>
-              setThreadPanels((previous) => {
-                const next = new Set(previous)
-                next.delete(activeTab)
-                return next
-              })
-            }
+            onClose={() => setTabThreadOpen(selectedTab.id, false)}
             onBrowser={(target) =>
               newTab(target, selectedTab.kind, profileId, selectedTab.runtimeId)
             }

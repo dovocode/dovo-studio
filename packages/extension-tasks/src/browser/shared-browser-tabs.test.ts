@@ -63,6 +63,18 @@ it('restores local and remote tabs with their profiles without storing runtime c
   expect([...values.values()][0]).not.toContain('token')
 })
 
+it('preserves panel visibility separately from thread links on open and recently closed tabs', () => {
+  storage()
+  const thread = { id: 'notes', runtimeId: 'mac' }
+  const state = {
+    tabs: [{ ...local, thread, threadPanelOpen: true }],
+    active: local.id,
+    closed: [{ ...remote, thread, threadPanelOpen: false }],
+  }
+  saveSharedBrowserTabs(state)
+  expect(readSharedBrowserTabs().state).toEqual(state)
+})
+
 it('restores Keep awake without changing the tab computer or profile', () => {
   storage()
   const tabs = [{ ...local, keepAwake: true }, remote]

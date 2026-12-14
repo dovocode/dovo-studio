@@ -22,6 +22,7 @@ export type BrowserTab = BrowserTabLifecycle & {
   /** Temporary page opened by a link; promotion keeps this exact page identity. */
   previewOf?: string
   thread?: { id: string; runtimeId: string | null }
+  threadPanelOpen?: boolean
 }
 const tabSchema = Schema.Struct({
   ...browserTabLifecycleFields,
@@ -39,6 +40,7 @@ const tabSchema = Schema.Struct({
   nativeKey: Schema.optional(Schema.String),
   pendingWindow: Schema.optional(Schema.Boolean),
   homeUrl: Schema.optional(Schema.String),
+  threadPanelOpen: Schema.optional(Schema.Boolean),
   thread: Schema.optional(
     Schema.Struct({ id: Schema.String, runtimeId: Schema.NullOr(Schema.String) }),
   ),

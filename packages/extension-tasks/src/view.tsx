@@ -442,6 +442,10 @@ export default function TasksView({
     ? 'chat'
     : (threadSurfaces[threadKey] ?? (compact ? 'chat' : savedThreadPane.active))
   const savedTabs = threadPaneTabs[threadKey] ?? savedThreadPane.tabs
+  // Older layouts with retained tabs and chat active were hidden by the user.
+  const paneDismissed =
+    surface === 'chat' &&
+    (threadSurfaces[threadKey] === 'chat' || savedThreadPane.dismissed || savedTabs.length > 0)
   const savedWidth = threadPaneWidths[threadKey] ?? savedThreadPane.width
   const savedFile =
     (threadPaneFiles[threadKey] === undefined
@@ -467,6 +471,7 @@ export default function TasksView({
     saveRightPaneLayout(threadKey, {
       tabs: restorableTabs,
       active: surface === 'pull-preview' ? 'chat' : surface,
+      dismissed: paneDismissed || undefined,
       file: restorableTabs.includes('files') ? savedFile : undefined,
       width: savedWidth,
     })
@@ -478,6 +483,7 @@ export default function TasksView({
     savedTabs,
     savedFile,
     savedWidth,
+    paneDismissed,
     surface,
     threadKey,
   ])
@@ -720,7 +726,8 @@ export default function TasksView({
       !task ||
       !historyLoaded ||
       task.status === 'running' ||
-      threadSurfaces[threadKey] !== undefined ||
+      paneDismissed ||
+      surface !== 'chat' ||
       proactiveSeen.current.has(threadKey)
     )
       return
@@ -745,7 +752,7 @@ export default function TasksView({
     return () => {
       cancelled = true
     }
-  }, [preferences.proactivePanels, task, historyLoaded, threadKey, threadSurfaces])
+  }, [preferences.proactivePanels, task, historyLoaded, threadKey, paneDismissed, surface])
   const addCodeReference = useCommittedCallback((taskId: string, text: string) => {
     setComposerInsert({
       threadKey: taskCollectionKey(activeRuntimeId, taskId),

@@ -23,6 +23,11 @@ const profile=runtimeProfile({address:'http://host.lan:8787',token:'device-token
 localStorage.setItem('dovo.runtime-registry.v1',JSON.stringify({version:1,activeId:profile.id,profiles:[profile]}));
 window.dovo={readRuntimeRegistry:async()=>JSON.stringify({version:1,activeId:profile.id,profiles:[profile]}),runtimeConnection:async()=>profile.connection};
 const task=createTask({title:'Mode switch thread',objective:'',agentId:'',repositoryId:'scratch'});
+if(window.paneRecovery){
+ task.id='pane-thread';
+ task.files=['a','b','c'].map(path=>({path,before:'old',after:'new',viewed:false}));
+ updateAppPreferences({proactivePanels:true});
+}
 if(window.customizableRows){
  task.status='running';
  task.turns=[{id:'active',assistantId:'assistant',agentId:'agent',provider:'codex',model:'fixture',status:'running',startedAt:new Date(Date.now()-240000).toISOString()}];
@@ -37,7 +42,7 @@ const snapshot=decode(snapshotSchema,{revision:1,runtimeId:'fixture',owner:false
 window.setPreferences=updateAppPreferences;window.threadId=task.id;
 const threadTab={kind:'thread',runtimeId:profile.id,id:task.id};
 sessionStorage.setItem('dovo.unified-workspace.v1',JSON.stringify({tabs:[threadTab,{kind:'browser',runtimeId:'',id:'saved-page'}],active:JSON.stringify(['thread',profile.id,task.id])}));
-localStorage.setItem('dovo.shared-browser-tabs.v1',JSON.stringify({active:'saved-page',tabs:[{id:'saved-page',kind:'web',url:'http://example.lan',title:'Saved browser page',profileId:'default',pinned:true},...(window.customizableRows?[{id:'layout-page',kind:'web',url:'http://example.lan/docs/start',title:'Documentation',profileId:'default'}]:[]),...Array.from({length:window.fullBrowser?99:0},(_,index)=>({id:'fixture-'+index,kind:'web',url:'http://example.lan/'+index,title:'Page '+index,profileId:'default'}))]}));
+if(!window.paneRecovery || !localStorage.getItem('dovo.shared-browser-tabs.v1'))localStorage.setItem('dovo.shared-browser-tabs.v1',JSON.stringify({active:'saved-page',tabs:[{id:'saved-page',kind:'web',url:'http://example.lan',title:'Saved browser page',profileId:'default',pinned:true,...(window.paneRecovery?{thread:{id:task.id,runtimeId:profile.id}}:{})},...(window.customizableRows?[{id:'layout-page',kind:'web',url:'http://example.lan/docs/start',title:'Documentation',profileId:'default'}]:[]),...Array.from({length:window.fullBrowser?99:0},(_,index)=>({id:'fixture-'+index,kind:'web',url:'http://example.lan/'+index,title:'Page '+index,profileId:'default'}))]}));
 window.calls=[];window.revision=1;window.extensionCreations=0;window.viewLoads={};
 const terminalAttempts=new Map();window.launchedTerminals=[];
 window.fetch=async(url,init={})=>{
@@ -844,7 +849,86 @@ async function checkWorkspaceRowLayouts() {
   }
 }
 
+async function checkPaneRecovery() {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  page.setDefaultTimeout(8000)
+  const errors = []
+  page.on('pageerror', (error) => {
+    errors.push(error.message)
+    console.error(error.message)
+  })
+  try {
+    await page.route('http://workspace.lan/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<div id="app"></div>' }),
+    )
+    await page.addInitScript(() => {
+      window.paneRecovery = true
+    })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const thread = async () => {
+      await page.evaluate(() =>
+        window.host.navigate({ viewId: 'tasks', entityId: window.threadId }),
+      )
+      await page.getByText('Saved user message', { exact: false }).first().waitFor()
+    }
+    const reloadThread = async () => {
+      await page.goto('http://workspace.lan')
+      await page.addScriptTag({ content: built.outputFiles[0].text })
+      await page.waitForFunction(() => !!window.host)
+      await thread()
+    }
+    const browserTab = async () => {
+      await button('Browser').click()
+      await page.getByRole('region', { name: 'Browser previews', exact: true }).waitFor()
+    }
+    const hide = button('Hide right pane')
+    const closeThread = button('Close tab thread panel')
+    await reloadThread()
+    await hide.click()
+    await hide.waitFor({ state: 'hidden' })
+    await browserTab()
+    await closeThread.click()
+    await closeThread.waitFor({ state: 'hidden' })
+    await reloadThread()
+    assert.equal(await hide.isVisible(), false, 'Automatic review respects a hidden Changes pane')
+    await browserTab()
+    assert.equal(
+      await closeThread.isVisible(),
+      false,
+      'A saved thread link does not reopen its panel',
+    )
+    await button('Workspace tools').click()
+    await page.getByRole('menuitem', { name: 'Thread for this tab', exact: true }).click()
+    await button('Open full thread').waitFor()
+    await thread()
+    await page
+      .locator('.studio-task-thread-header')
+      .getByRole('button', { name: 'Thread tools', exact: true })
+      .click()
+    await button('Show tools pane').click()
+    await page.getByRole('tab', { name: 'Changes', exact: true }).waitFor()
+    await reloadThread()
+    await button('Close Changes tab').click()
+    await hide.waitFor({ state: 'hidden' })
+    await browserTab()
+    await closeThread.waitFor()
+    await reloadThread()
+    assert.equal(
+      await hide.isVisible(),
+      false,
+      'Closing the last tab also dismisses automatic review',
+    )
+    assert.deepEqual(errors, [])
+    console.log(
+      'Right panes stay closed after reload and can be reopened with their tabs and linked thread intact.',
+    )
+  } finally {
+    await page.close()
+  }
+}
+
 const recoveryChecks = {
+  panes: checkPaneRecovery,
   terminal: checkTerminalDraft,
   capacity: checkFullBrowser,
   external: checkExternalLink,

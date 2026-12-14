@@ -449,6 +449,7 @@ export const browserWorkspaceTabSchema = mutableStruct({
   visitedAt: Schema.optional(Schema.Number),
   pinned: Schema.optional(Schema.Boolean),
   homeUrl: Schema.optional(maxValue(Schema.String, 4096)),
+  threadPanelOpen: Schema.optional(Schema.Boolean),
   thread: Schema.optional(
     mutableStruct({ id: Schema.String, runtimeId: Schema.NullOr(Schema.String) }),
   ),
