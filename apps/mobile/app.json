@@ -114,6 +114,7 @@
               "displayName": "Dovo Tasks",
               "description": "Tasks working and waiting for you",
               "ios": {
+                "initialLayout": "./src/widgets/tasks-widget.tsx",
                 "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
               }
             },
@@ -122,6 +123,7 @@
               "displayName": "Dovo Quick AI & Search",
               "description": "Open Quick AI, launcher Search, or start a task",
               "ios": {
+                "initialLayout": "./src/widgets/launcher-widget.tsx",
                 "supportedFamilies": [
                   "systemSmall",
                   "systemMedium",

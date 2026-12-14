@@ -1,5 +1,11 @@
 import { HStack, Link, Text, VStack } from '@expo/ui/swift-ui'
-import { font, foregroundStyle, lineLimit, widgetURL } from '@expo/ui/swift-ui/modifiers'
+import {
+  containerBackground,
+  font,
+  foregroundStyle,
+  lineLimit,
+  widgetURL,
+} from '@expo/ui/swift-ui/modifiers'
 import { createWidget, type WidgetEnvironment } from 'expo-widgets'
 
 export type LauncherWidgetProps = {
@@ -13,15 +19,16 @@ export default createWidget<LauncherWidgetProps>(
   (props: LauncherWidgetProps, environment: WidgetEnvironment) => {
     'widget'
     const family = environment.widgetFamily
+    const modifiers = [
+      widgetURL('dovo://quick-ai'),
+      foregroundStyle('#f5f5f5'),
+      containerBackground('#171717', 'widget'),
+    ]
     const status = props.total > 0 ? `${props.online}/${props.total} online` : 'Tap to ask'
 
     if (family === 'accessoryCircular') {
       return (
-        <VStack
-          alignment="center"
-          spacing={1}
-          modifiers={[widgetURL('dovo://quick-ai'), foregroundStyle('#f5f5f5')]}
-        >
+        <VStack alignment="center" spacing={1} modifiers={modifiers}>
           <Text modifiers={[font({ weight: 'bold', size: 12 })]}>Dovo</Text>
           <Text modifiers={[font({ weight: 'semibold', size: 11 })]}>AI</Text>
         </VStack>
@@ -30,11 +37,7 @@ export default createWidget<LauncherWidgetProps>(
 
     if (family === 'accessoryRectangular') {
       return (
-        <VStack
-          alignment="leading"
-          spacing={2}
-          modifiers={[widgetURL('dovo://quick-ai'), foregroundStyle('#f5f5f5')]}
-        >
+        <VStack alignment="leading" spacing={2} modifiers={modifiers}>
           <Text modifiers={[font({ weight: 'bold', size: 13 }), lineLimit(1)]}>Dovo Quick AI</Text>
           <Text modifiers={[font({ size: 11 }), lineLimit(1), foregroundStyle('#a3a3a3')]}>
             {status}
@@ -45,11 +48,7 @@ export default createWidget<LauncherWidgetProps>(
 
     if (family === 'systemSmall') {
       return (
-        <VStack
-          alignment="leading"
-          spacing={6}
-          modifiers={[widgetURL('dovo://quick-ai'), foregroundStyle('#f5f5f5')]}
-        >
+        <VStack alignment="leading" spacing={6} modifiers={modifiers}>
           <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
           <Text modifiers={[font({ weight: 'semibold', size: 14 })]}>Quick AI</Text>
           <Text modifiers={[font({ size: 11 }), lineLimit(1), foregroundStyle('#a3a3a3')]}>
@@ -60,11 +59,7 @@ export default createWidget<LauncherWidgetProps>(
     }
 
     return (
-      <VStack
-        alignment="leading"
-        spacing={10}
-        modifiers={[widgetURL('dovo://quick-ai'), foregroundStyle('#f5f5f5')]}
-      >
+      <VStack alignment="leading" spacing={10} modifiers={modifiers}>
         <HStack spacing={6}>
           <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
           <Text modifiers={[font({ size: 11 }), foregroundStyle('#a3a3a3')]}>{status}</Text>

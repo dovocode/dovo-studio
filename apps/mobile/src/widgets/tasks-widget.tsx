@@ -1,62 +1,85 @@
 import { HStack, Link, Text, VStack } from '@expo/ui/swift-ui'
-import { font, foregroundStyle, lineLimit, widgetURL } from '@expo/ui/swift-ui/modifiers'
+import {
+  containerBackground,
+  font,
+  foregroundStyle,
+  lineLimit,
+  widgetURL,
+} from '@expo/ui/swift-ui/modifiers'
 import { createWidget, type WidgetEnvironment } from 'expo-widgets'
 
 type Item = { title: string; status: string; url: string }
 type Props = { running: number; waiting: number; updatedLabel?: string; items: Item[] }
-export default createWidget('DovoTasks', (props: Props, environment: WidgetEnvironment) => {
-  'widget'
-  const small = environment.widgetFamily === 'systemSmall'
-  const rows = props.items.slice(0, small ? 1 : environment.widgetFamily === 'systemLarge' ? 5 : 2)
-  return (
-    <VStack
-      alignment="leading"
-      spacing={7}
-      modifiers={[widgetURL(rows[0]?.url ?? 'dovo://launch'), foregroundStyle('#f5f5f5')]}
-    >
-      <HStack spacing={6}>
-        <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
-        {!!props.updatedLabel && (
-          <Text modifiers={[font({ size: 10 }), foregroundStyle('#a3a3a3')]}>
-            {props.updatedLabel}
-          </Text>
-        )}
-      </HStack>
-      <HStack spacing={9}>
-        <Text modifiers={[font({ size: 12 })]}>{props.running} working</Text>
-        <Text modifiers={[font({ size: 12 })]}>{props.waiting} waiting</Text>
-        {!small && (
-          <Link destination="dovo://quick-ai">
-            <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#93c5fd')]}>
-              Quick AI
+export default createWidget<Props>(
+  'DovoTasks',
+  (props: Props, environment: WidgetEnvironment) => {
+    'widget'
+    const small = environment.widgetFamily === 'systemSmall'
+    const rows = props.items.slice(
+      0,
+      small ? 1 : environment.widgetFamily === 'systemLarge' ? 5 : 2,
+    )
+    return (
+      <VStack
+        alignment="leading"
+        spacing={7}
+        modifiers={[
+          widgetURL(rows[0]?.url ?? 'dovo://launch'),
+          foregroundStyle('#f5f5f5'),
+          containerBackground('#171717', 'widget'),
+        ]}
+      >
+        <HStack spacing={6}>
+          <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
+          {!!props.updatedLabel && (
+            <Text modifiers={[font({ size: 10 }), foregroundStyle('#a3a3a3')]}>
+              {props.updatedLabel}
+            </Text>
+          )}
+        </HStack>
+        <HStack spacing={9}>
+          <Text modifiers={[font({ size: 12 })]}>{props.running} working</Text>
+          <Text modifiers={[font({ size: 12 })]}>{props.waiting} waiting</Text>
+          {!small && (
+            <Link destination="dovo://quick-ai">
+              <Text
+                modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#93c5fd')]}
+              >
+                Quick AI
+              </Text>
+            </Link>
+          )}
+          {!small && (
+            <Link destination="dovo://search">
+              <Text
+                modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#d4d4d8')]}
+              >
+                Search
+              </Text>
+            </Link>
+          )}
+        </HStack>
+        {rows.map((item) => (
+          <Link key={item.url} destination={item.url}>
+            <VStack alignment="leading" spacing={2}>
+              <Text modifiers={[font({ weight: 'semibold', size: 13 }), lineLimit(1)]}>
+                {item.title}
+              </Text>
+              <Text modifiers={[font({ size: 11 }), foregroundStyle('#a3a3a3')]}>
+                {item.status}
+              </Text>
+            </VStack>
+          </Link>
+        ))}
+        {!rows.length && (
+          <Link destination="dovo://launch">
+            <Text modifiers={[font({ size: 12 }), foregroundStyle('#a3a3a3')]}>
+              Open Dovo · New thread
             </Text>
           </Link>
         )}
-        {!small && (
-          <Link destination="dovo://search">
-            <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#d4d4d8')]}>
-              Search
-            </Text>
-          </Link>
-        )}
-      </HStack>
-      {rows.map((item) => (
-        <Link key={item.url} destination={item.url}>
-          <VStack alignment="leading" spacing={2}>
-            <Text modifiers={[font({ weight: 'semibold', size: 13 }), lineLimit(1)]}>
-              {item.title}
-            </Text>
-            <Text modifiers={[font({ size: 11 }), foregroundStyle('#a3a3a3')]}>{item.status}</Text>
-          </VStack>
-        </Link>
-      ))}
-      {!rows.length && (
-        <Link destination="dovo://launch">
-          <Text modifiers={[font({ size: 12 }), foregroundStyle('#a3a3a3')]}>
-            Open Dovo · New thread
-          </Text>
-        </Link>
-      )}
-    </VStack>
-  )
-})
+      </VStack>
+    )
+  },
+  { running: 0, waiting: 0, items: [] },
+)

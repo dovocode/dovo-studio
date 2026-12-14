@@ -26,6 +26,7 @@ export const Animated={Value,View,timing(value,options){let running=false;return
   '../../../ui/controls/icon': `export const Icon=()=>null;`,
   '../../../ui/controls/action': `export const Action=()=>null;`,
   './tasks-widget': `export default {updateSnapshot:props=>window.writes.push(structuredClone(props))};`,
+  './launcher-widget': `window.launcherWrites=[];export default {updateSnapshot:props=>window.launcherWrites.push(structuredClone(props))};`,
   'react-native-webview': `import {forwardRef,useImperativeHandle,useEffect} from 'react';export const WebView=forwardRef((props,ref)=>{useImperativeHandle(ref,()=>({injectJavaScript:code=>window.commands.push(code)}));useEffect(()=>props.onMessage({nativeEvent:{data:JSON.stringify({type:'ready'})}}),[]);return null});`,
   '@react-native-async-storage/async-storage': `export default {getItem:async()=>"true",setItem:async()=>{}};`,
   './controller': `import {Effect} from 'effect';export const createActivityController=()=>Effect.sync(()=>{window.controllers++;return {sync:()=>Effect.sync(()=>window.activitySyncs++),dispose:async()=>{window.activityDisposals++}}});`,
@@ -83,6 +84,7 @@ try {
     'widget order follows creation time within priority, not streaming updatedAt',
   )
   const starts = await page.evaluate(() => window.animationStarts)
+  assert.equal(await page.evaluate(() => window.launcherWrites[0].online), 1)
   await page.evaluate(() => {
     window.preparationProgress = 0.5
     window.renderUpdates()
@@ -182,6 +184,7 @@ try {
   assert.equal(await page.evaluate(() => window.activitySyncs), disabledSyncs)
   assert.equal(await page.evaluate(() => window.pollers), 3)
   assert.equal(await page.evaluate(() => window.writes.length), 3)
+  assert.equal(await page.evaluate(() => window.launcherWrites.length), 3)
   await page.evaluate(() => {
     window.setActivities(true)
     window.setWidgets(true)

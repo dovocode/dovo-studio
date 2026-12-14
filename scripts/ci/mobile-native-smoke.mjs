@@ -55,12 +55,9 @@ try {
     ],
     mobile,
   )
-  run('xcrun', [
-    'simctl',
-    'install',
-    device,
-    resolve(derived, 'Build/Products/Release-iphonesimulator/DovoStudio.app'),
-  ])
+  const app = resolve(derived, 'Build/Products/Release-iphonesimulator/DovoStudio.app')
+  run(process.execPath, ['scripts/ci/check-ios-widgets.mjs', app])
+  run('xcrun', ['simctl', 'install', device, app])
   run('xcrun', ['simctl', 'launch', device, 'com.dovo.studio'])
   run(process.execPath, ['scripts/verify-mobile.mjs', device, '--release-smoke'])
 } catch (error) {
