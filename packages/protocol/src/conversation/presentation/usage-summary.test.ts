@@ -60,9 +60,9 @@ it('sums recent turns per model and per task', () => {
     tokens: 12_000,
     tokenTurns: 2,
   })
-  expect(summary.models.map((row) => [row.label, row.turns])).toEqual([
-    ['gpt-5', 2],
-    ['5 Mini', 1],
+  expect(summary.models).toMatchObject([
+    { label: '5', detail: 'codex', turns: 2, tokens: 12_000 },
+    { label: '5 Mini', detail: 'codex', turns: 1, tokens: 0 },
   ])
   expect(summary.tasks.map((row) => [row.label, row.detail])).toEqual([
     ['auth', 'Mac'],
