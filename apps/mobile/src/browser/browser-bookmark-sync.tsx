@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useBrowserGroups } from '@dovo/studio-core/browser-group-sync'
 import { useState } from 'react'
 import { View } from 'react-native'
@@ -115,6 +116,7 @@ function BookmarkControls({
   computer: string
   online: boolean
 }) {
+  const uiText = useInterfaceText()
   const { styles } = useTheme()
   const [expanded, setExpanded] = useState(false)
   const [password, setPassword] = useState('')
@@ -124,8 +126,12 @@ function BookmarkControls({
       <Action
         secondary
         label={
-          (groups ? 'Encrypted tab group sync' : 'Encrypted bookmark sync') +
-          (sync.conflicts.length ? ' · Review conflicts' : sync.session ? ' · On' : '')
+          (groups ? uiText('Encrypted tab group sync') : uiText('Encrypted bookmark sync')) +
+          (sync.conflicts.length
+            ? uiText(' · Review conflicts')
+            : sync.session
+              ? uiText(' · On')
+              : '')
         }
         onPress={() => setExpanded(true)}
       />
@@ -134,16 +140,22 @@ function BookmarkControls({
     <View style={{ gap: 8 }}>
       <Text style={styles.muted}>
         {groups
-          ? 'Sync names, colors and full URLs as you browse in grouped tabs. Ungrouping keeps pages open.'
-          : 'Sync full bookmark URLs, folders and deletions.'}{' '}
-        Share this profile through {computer} every 15 seconds while Browser is active. Use the same
-        separate passphrase on each device.
+          ? uiText(
+              'Sync names, colors and full URLs as you browse in grouped tabs. Ungrouping keeps pages open.',
+            )
+          : uiText('Sync full bookmark URLs, folders and deletions.')}{' '}
+        {uiText(
+          'Share this profile through {computer} every 15 seconds while Browser is active. Use the same separate passphrase on each device.',
+          { computer },
+        )}
       </Text>
-      {sync.forgotFailed && <Action label="Retry forgetting key" onPress={sync.stop} />}
+      {sync.forgotFailed && <Action label={uiText('Retry forgetting key')} onPress={sync.stop} />}
       {!sync.session ? (
         <>
           <Field
-            label={groups ? 'Tab group sync passphrase' : 'Bookmark sync passphrase'}
+            label={
+              groups ? uiText('Tab group sync passphrase') : uiText('Bookmark sync passphrase')
+            }
             secureTextEntry
             autoCorrect={false}
             autoComplete="off"
@@ -155,12 +167,16 @@ function BookmarkControls({
           {persistent && (
             <Action
               secondary
-              label={remember ? 'Automatic resume on · Turn off' : 'Remember key on this device'}
+              label={
+                remember
+                  ? uiText('Automatic resume on · Turn off')
+                  : uiText('Remember key on this device')
+              }
               onPress={() => setRemember(!remember)}
             />
           )}
           <Action
-            label={groups ? 'Start tab group sync' : 'Start bookmark sync'}
+            label={groups ? uiText('Start tab group sync') : uiText('Start bookmark sync')}
             disabled={!online || sync.busy || password.trim().length < 12}
             onPress={() => {
               sync.start(password, remember)
@@ -178,11 +194,11 @@ function BookmarkControls({
                   key={keep}
                   secondary
                   label={
-                    (keep === 'local' ? 'Keep local' : 'Use synced') +
+                    (keep === 'local' ? uiText('Keep local') : uiText('Use synced')) +
                     ' · ' +
                     (c[keep]
                       ? [c[keep]?.folder, c[keep]?.title].filter(Boolean).join(' / ')
-                      : 'Deleted')
+                      : uiText('Deleted'))
                   }
                   onPress={() => sync.resolve(c, keep)}
                 />
@@ -191,20 +207,24 @@ function BookmarkControls({
           ))}
           <Action
             secondary
-            label={groups ? 'Sync groups now' : 'Sync bookmarks now'}
+            label={groups ? uiText('Sync groups now') : uiText('Sync bookmarks now')}
             disabled={!online || sync.busy || !!sync.conflicts.length}
             onPress={sync.refresh}
           />
           <Action
             secondary
-            label={groups ? 'Stop group sync and forget key' : 'Stop bookmark sync and forget key'}
+            label={
+              groups
+                ? uiText('Stop group sync and forget key')
+                : uiText('Stop bookmark sync and forget key')
+            }
             onPress={sync.stop}
           />
           {sync.session.version && (
             <Action
               secondary
               destructive
-              label={groups ? 'Remove synced groups' : 'Remove synced bookmarks'}
+              label={groups ? uiText('Remove synced groups') : uiText('Remove synced bookmarks')}
               disabled={!online || sync.busy}
               onPress={sync.remove}
             />
@@ -213,16 +233,16 @@ function BookmarkControls({
       )}
       <Text style={styles.muted}>
         {!online
-          ? 'Offline. Local changes stay here until reconnect.'
+          ? uiText('Offline. Local changes stay here until reconnect.')
           : sync.busy
             ? groups
-              ? 'Checking groups…'
-              : 'Checking bookmarks…'
+              ? uiText('Checking groups…')
+              : uiText('Checking bookmarks…')
             : sync.status}
       </Text>
       <Action
         secondary
-        label={groups ? 'Hide group settings' : 'Hide bookmark settings'}
+        label={groups ? uiText('Hide group settings') : uiText('Hide bookmark settings')}
         onPress={() => {
           setExpanded(false)
           setPassword('')

@@ -64,12 +64,13 @@ export function BrowserLocalProfileSection({
           (confirm ? (
             <>
               <Text style={styles.muted}>
-                Close this profile’s tabs and remove its local sign-ins, site data, history and
-                bookmarks? This cannot be undone. Copies on paired computers stay there.
+                {uiText(
+                  'Close this profile’s tabs and remove its local sign-ins, site data, history and bookmarks? This cannot be undone. Copies on paired computers stay there.',
+                )}
               </Text>
               <Action
                 destructive
-                label="Delete local profile data"
+                label={uiText('Delete local profile data')}
                 disabled={disabled}
                 onPress={() => {
                   setConfirm(false)

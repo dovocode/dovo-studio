@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { PinControls } from '@dovo/studio-core/browser-pin-sync'
 import { useState } from 'react'
 import { View } from 'react-native'
@@ -7,6 +8,7 @@ import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 
 export function BrowserPinSharing({ pins, computer }: { pins: PinControls; computer: string }) {
+  const uiText = useInterfaceText()
   const { styles } = useTheme()
   const [expanded, setExpanded] = useState(false)
   const [pass, setPass] = useState('')
@@ -15,24 +17,27 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
     return (
       <Action
         secondary
-        label={pins.active ? 'Share pinned tabs · On' : 'Share pinned tabs'}
+        label={pins.active ? uiText('Share pinned tabs · On') : uiText('Share pinned tabs')}
         onPress={() => setExpanded(true)}
       />
     )
   return (
     <View style={{ gap: 8 }}>
       <Text style={styles.muted}>
-        Share full home URLs, including query strings, and unpins between selected profiles. Pages
-        stay open and sign-ins stay separate.
+        {uiText(
+          'Share full home URLs, including query strings, and unpins between selected profiles. Pages stay open and sign-ins stay separate.',
+        )}
       </Text>
       {!pins.active ? (
         <>
           <Text style={styles.text}>
-            Start with {pins.label}. Open a tab in each other profile you want to add.
+            {uiText('Start with {profile}. Open a tab in each other profile you want to add.', {
+              profile: pins.label,
+            })}
           </Text>
           <Action
             secondary
-            label="Share between profiles here"
+            label={uiText('Share between profiles here')}
             disabled={pins.busy}
             onPress={() => {
               setPass('')
@@ -42,11 +47,13 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
           {pins.canSync && (
             <>
               <Text style={styles.muted}>
-                For encrypted sync through {computer}, enter the same separate passphrase on each
-                device. Use at least 12 characters.
+                {uiText(
+                  'For encrypted sync through {computer}, enter the same separate passphrase on each device. Use at least 12 characters.',
+                  { computer },
+                )}
               </Text>
               <Field
-                label="Pinned tabs passphrase"
+                label={uiText('Pinned tabs passphrase')}
                 secureTextEntry
                 autoCorrect={false}
                 autoComplete="off"
@@ -56,7 +63,7 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
                 editable={!pins.busy}
               />
               <Action
-                label="Sync pinned tabs"
+                label={uiText('Sync pinned tabs')}
                 disabled={pins.busy || pass.trim().length < 12}
                 onPress={() => {
                   pins.start(pass)
@@ -70,31 +77,31 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
         <>
           <Text style={styles.text}>
             {pins.encrypted
-              ? 'Encrypted sync through ' + computer + ' every 15 seconds.'
-              : 'Sharing on this device only.'}{' '}
-            Leaving Browser or putting the app in the background stops sharing.
+              ? uiText('Encrypted sync through {computer} every 15 seconds.', { computer })
+              : uiText('Sharing on this device only.')}{' '}
+            {uiText('Leaving Browser or putting the app in the background stops sharing.')}
           </Text>
           {pins.profiles.map(({ id, name, joined }) => (
             <Action
               key={id}
               secondary
-              label={(joined ? 'Leave' : 'Add') + ' · ' + name}
+              label={(joined ? uiText('Leave') : uiText('Add')) + ' · ' + name}
               disabled={pins.busy}
               onPress={() => pins.toggle(id)}
             />
           ))}
           <Action
             secondary
-            label="Update pins now"
+            label={uiText('Update pins now')}
             disabled={pins.busy || (pins.encrypted && !pins.canSync)}
             onPress={pins.sync}
           />
-          <Action secondary label="Stop sharing pins" onPress={pins.stop} />
+          <Action secondary label={uiText('Stop sharing pins')} onPress={pins.stop} />
           {pins.canRemove && (
             <Action
               secondary
               destructive
-              label="Remove shared pins"
+              label={uiText('Remove shared pins')}
               disabled={pins.busy}
               onPress={pins.remove}
             />
@@ -103,14 +110,14 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
       )}
       <Text style={styles.muted}>
         {pins.busy
-          ? 'Checking pins…'
+          ? uiText('Checking pins…')
           : pins.encrypted && !pins.canSync
-            ? 'Offline. Pins will sync when reconnected.'
+            ? uiText('Offline. Pins will sync when reconnected.')
             : pins.status}
       </Text>
       <Action
         secondary
-        label="Hide pin settings"
+        label={uiText('Hide pin settings')}
         onPress={() => {
           setExpanded(false)
           setPass('')
