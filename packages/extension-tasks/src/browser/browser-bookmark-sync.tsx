@@ -1,5 +1,7 @@
+import { useState } from 'react'
+import { ChevronDown, Lock } from 'lucide-react'
 import { useBrowserGroups } from '@dovo/studio-core/browser-group-sync'
-import { randomUUID } from '@dovo/protocol'
+import { deviceSyncKeySchema, randomUUID } from '@dovo/protocol'
 import { isPrivateBrowserProfile, type BrowserLink } from '@dovo/protocol'
 import { useBrowserBookmarks } from '@dovo/studio-core/browser-bookmarks'
 import { browserBookmarkStorage } from './browser-bookmark-storage'
@@ -103,10 +105,21 @@ export function useBookmarkSync(
           refresh,
         } = sync
         return (
-          <details key={scope + i} className="space-y-2 rounded-md border p-2 text-xs">
-            <summary className="cursor-pointer font-medium">
-              {groups ? 'Encrypted tab group sync' : 'Encrypted bookmark sync'}
-              {session ? (conflicts.length ? ' · Review conflicts' : ' · On') : ''}
+          <details
+            key={scope + i}
+            className="studio-browser-disclosure space-y-2 px-3 py-2 text-xs"
+          >
+            <summary className="flex cursor-pointer items-center gap-2 font-medium text-ink-primary">
+              <Lock size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+              <span className="flex-1 truncate">
+                {groups ? 'Encrypted tab group sync' : 'Encrypted bookmark sync'}
+                {session ? (conflicts.length ? ' · Review conflicts' : ' · On') : ''}
+              </span>
+              <ChevronDown
+                size={13}
+                className="studio-browser-disclosure-chevron shrink-0 text-ink-tertiary"
+                aria-hidden="true"
+              />
             </summary>
             <p>
               {groups
@@ -118,37 +131,19 @@ export function useBookmarkSync(
             </p>
             {forgotFailed && <Button onClick={stop}>Retry forgetting key</Button>}
             {!session ? (
-              <form
-                className="flex flex-wrap gap-1"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  const password = new FormData(event.currentTarget).get('sync')
-                  const remember = new FormData(event.currentTarget).has('remember')
-                  event.currentTarget.reset()
-                  if (typeof password === 'string') start(password, remember)
-                }}
-              >
-                <Input
-                  name="sync"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={12}
-                  maxLength={512}
-                  required
-                  aria-label={groups ? 'Tab group sync passphrase' : 'Bookmark sync passphrase'}
-                  placeholder="12+ character passphrase"
-                  disabled={busy}
-                />
-                {browserBookmarkStorage && (
-                  <label className="flex items-center gap-1">
-                    <Checkbox name="remember" />
-                    Resume automatically in this browser
-                  </label>
-                )}
-                <Button size="sm" type="submit" disabled={!connected || busy}>
-                  {groups ? 'Start tab group sync' : 'Start bookmark sync'}
-                </Button>
-              </form>
+              <AutoOrManualBookmarkSync
+                groups={groups}
+                busy={busy}
+                connected={connected}
+                supportsAuto={snapshot?.deviceSyncKeySupported === true}
+                start={start}
+                setStatus={setStatus}
+                fetchKey={() =>
+                  request('/api/device-sync-key', undefined, deviceSyncKeySchema, 'GET').then(
+                    (res) => res.key,
+                  )
+                }
+              />
             ) : (
               <>
                 {conflicts.map((conflict) => (
@@ -238,5 +233,106 @@ export function useBookmarkSync(
         )
       })}
     </>
+  )
+}
+
+function AutoOrManualBookmarkSync({
+  groups,
+  busy,
+  connected,
+  supportsAuto,
+  start,
+  setStatus,
+  fetchKey,
+}: {
+  groups: boolean
+  busy: boolean
+  connected: boolean
+  supportsAuto: boolean
+  start: (passphrase: string, remember: boolean) => void
+  setStatus: (message: string) => void
+  fetchKey: () => Promise<string>
+}) {
+  const [manual, setManual] = useState(false)
+  const [autoBusy, setAutoBusy] = useState(false)
+  if (supportsAuto && !manual) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          size="sm"
+          disabled={!connected || busy || autoBusy}
+          onClick={() => {
+            setAutoBusy(true)
+            setStatus('')
+            void fetchKey()
+              .then((key) => start('dovo-auto-sync:' + key, true))
+              .catch((error) =>
+                setStatus(
+                  error instanceof Error ? error.message : 'Could not enable automatic sync.',
+                ),
+              )
+              .finally(() => setAutoBusy(false))
+          }}
+        >
+          {autoBusy
+            ? 'Enabling…'
+            : groups
+              ? 'Turn on automatic tab group sync'
+              : 'Turn on automatic bookmark sync'}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-[11px] text-ink-tertiary"
+          onClick={() => setManual(true)}
+        >
+          Use custom passphrase
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <form
+      className="flex flex-wrap items-center gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const password = new FormData(event.currentTarget).get('sync')
+        const remember = new FormData(event.currentTarget).has('remember')
+        event.currentTarget.reset()
+        if (typeof password === 'string') start(password, remember)
+      }}
+    >
+      <Input
+        name="sync"
+        type="password"
+        autoComplete="new-password"
+        minLength={12}
+        maxLength={512}
+        required
+        aria-label={groups ? 'Tab group sync passphrase' : 'Bookmark sync passphrase'}
+        placeholder="12+ character passphrase"
+        disabled={busy}
+      />
+      {browserBookmarkStorage && (
+        <label className="flex items-center gap-1">
+          <Checkbox name="remember" />
+          Resume automatically in this browser
+        </label>
+      )}
+      <Button size="sm" type="submit" disabled={!connected || busy}>
+        {groups ? 'Start tab group sync' : 'Start bookmark sync'}
+      </Button>
+      {supportsAuto && (
+        <Button
+          size="sm"
+          type="button"
+          variant="ghost"
+          className="text-[11px] text-ink-tertiary"
+          onClick={() => setManual(false)}
+        >
+          Use automatic sync
+        </Button>
+      )}
+    </form>
   )
 }

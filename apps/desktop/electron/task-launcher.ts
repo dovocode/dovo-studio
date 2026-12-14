@@ -3,6 +3,7 @@ import type { registerThreadWindows } from './thread-window.js'
 import { captureWindow, manageWindow } from './launcher-windows.js'
 import { readSelection, replaceSelection, screenImage } from './launcher-input.js'
 import { DesktopPalette } from './desktop-palette.js'
+import { pasteToActiveApplication } from './palette-apps.js'
 import { Schema } from 'effect'
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, screen } from 'electron'
 import {
@@ -130,7 +131,16 @@ export function registerTaskLauncher(
   ipcMain.handle('task-launcher:targets', (event, value: unknown) => {
     authorizeMain(event)
     palette.setTargets(
-      decode(mutableArray(strictStruct({ id: Schema.String, runtimeId: Schema.String })), value),
+      decode(
+        mutableArray(
+          strictStruct({
+            id: Schema.String,
+            runtimeId: Schema.String,
+            autoSync: Schema.optional(Schema.Boolean),
+          }),
+        ),
+        value,
+      ),
     )
   })
   ipcMain.handle('task-launcher:show-palette', (event, value: unknown) => {
@@ -144,9 +154,14 @@ export function registerTaskLauncher(
     const result = await palette.request(input)
     if (
       current === ticket &&
-      (input.action === 'copy' || input.action === 'search' || input.action === 'run')
-    )
+      (input.action === 'copy' ||
+        input.action === 'paste' ||
+        input.action === 'search' ||
+        input.action === 'run')
+    ) {
       popup?.hide()
+      if (input.action === 'paste') void pasteToActiveApplication()
+    }
     return result
   })
   ipcMain.handle('task-launcher:sync', (event, value: unknown) => {

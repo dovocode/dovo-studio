@@ -1,7 +1,7 @@
 import { expect, it } from 'vite-plus/test'
 import { randomUUID, randomBytes } from 'node:crypto'
 import { startRuntime } from '../index.js'
-import { clipboardResultSchema, createRuntimeClient } from '@dovo/protocol'
+import { clipboardResultSchema, createRuntimeClient, deviceSyncKeySchema } from '@dovo/protocol'
 import {
   clipboardVault,
   deriveClipboardKey,
@@ -22,6 +22,15 @@ it('exchanges authenticated ciphertext across paired desktops without leaking te
     }
     const first = client('Studio'),
       second = client('Laptop')
+    expect((await fetch(address + '/api/device-sync-key')).ok).toBe(false)
+    const firstKey = await first.request('/api/device-sync-key', undefined, deviceSyncKeySchema, {
+      method: 'GET',
+    })
+    const secondKey = await second.request('/api/device-sync-key', undefined, deviceSyncKeySchema, {
+      method: 'GET',
+    })
+    expect(firstKey.key).toMatch(/^[a-f0-9]{64}$/)
+    expect(secondKey.key).toBe(firstKey.key)
     const route = '/api/desktop/clipboard'
     expect((await fetch(address + route, { method: 'POST' })).ok).toBe(false)
     const pass = randomUUID()

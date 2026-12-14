@@ -870,12 +870,27 @@ export function Composer({
   const steerFirst =
     !retryAutomaticAddition && (alternative ? !defaultSteerFirst : defaultSteerFirst)
   const childStop = stoppedChildVersion(task)
+  const pausedQueue = !!task.queue?.length && !!(task.queuePaused || task.queue[0]?.paused)
+  const completedWithPausedQueue =
+    pausedQueue &&
+    !!task.messages.length &&
+    task.status !== 'running' &&
+    task.status !== 'draft' &&
+    (task.status as string) !== 'idle' &&
+    snapshot?.directMessageSupported === true
+  const directFirst =
+    childStop === undefined &&
+    !retryAutomaticAddition &&
+    !stopping &&
+    !stagingGapActive &&
+    completedWithPausedQueue
   const stageFirst =
     childStop === undefined &&
     !retryAutomaticAddition &&
     !stopping &&
+    !directFirst &&
     snapshot?.promptQueueStagingSupported === true &&
-    (stagingGapActive || (!!task.queue?.length && !!(task.queuePaused || task.queue[0]?.paused)))
+    (stagingGapActive || pausedQueue)
   const backgroundPreview = hasBackgroundAction && altPressed
   const submitShortcut = alternative ? 'Alt+Enter' : 'Enter'
   const stopLock = useRef(false)
@@ -2148,7 +2163,10 @@ export function Composer({
         }}
         onSubmit={(e) => {
           e.preventDefault()
-          void send(stageFirst ? 'stage' : steerFirst ? 'steer' : 'queue', backgroundPreview)
+          void send(
+            directFirst ? 'direct' : stageFirst ? 'stage' : steerFirst ? 'steer' : 'queue',
+            backgroundPreview,
+          )
         }}
       >
         {fileDrag && (

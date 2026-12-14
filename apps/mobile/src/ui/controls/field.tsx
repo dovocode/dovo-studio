@@ -29,16 +29,16 @@ export function SearchField({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        paddingHorizontal: 12,
-        paddingRight: 0,
-        minHeight: 44,
+        paddingLeft: 13,
+        paddingRight: clearable ? 2 : 12,
+        minHeight: 40,
         backgroundColor: colors.surface,
         borderRadius: designTokens.touchTarget / 2,
-        borderWidth: 1,
+        borderWidth: 0.5,
         borderColor: colors.border,
       }}
     >
-      <Icon name="search" size={17} color={colors.muted} />
+      <Icon name="search" size={15} color={colors.muted} />
       <TextInput
         ref={(node) => {
           input.current = node
@@ -60,17 +60,17 @@ export function SearchField({
           {
             flex: 1,
             minWidth: 0,
-            minHeight: 44,
-            paddingVertical: 10,
+            minHeight: 40,
+            paddingVertical: 8,
             color: colors.text,
-            fontSize: 17,
+            fontSize: 15,
           },
           style,
         ]}
         {...props}
       />
-      <View style={{ width: 44, minHeight: 44, flexShrink: 0 }}>
-        {clearable && (
+      {clearable && (
+        <View style={{ width: 36, minHeight: 40, flexShrink: 0 }}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uiText('Clear {value0}', { value0: label.toLowerCase() })}
@@ -79,17 +79,17 @@ export function SearchField({
               input.current?.focus()
             }}
             style={({ pressed }) => ({
-              width: 44,
-              minHeight: 44,
+              width: 36,
+              minHeight: 40,
               alignItems: 'center',
               justifyContent: 'center',
               opacity: pressed ? 0.6 : 1,
             })}
           >
-            <Icon name="close" size={16} color={colors.muted} />
+            <Icon name="close" size={15} color={colors.muted} />
           </Pressable>
-        )}
-      </View>
+        </View>
+      )}
     </View>
   )
 }

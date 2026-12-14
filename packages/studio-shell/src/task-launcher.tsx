@@ -20,16 +20,12 @@ import {
 } from '@dovo/protocol'
 import {
   Checkbox,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
   Button,
   ComposerSurface,
   ComposerTextarea,
   ComposerSubmit,
   ComposerWorkspaceBar,
+  Kbd,
   Select,
   SelectContent,
   SelectGroup,
@@ -39,7 +35,7 @@ import {
   SelectValue,
   type ComposerControlSlots,
 } from '@dovo/studio-ui'
-import { Folder, MessageCircle, ScanSearch } from 'lucide-react'
+import { ArrowLeft, Folder, MessageCircle, MessageSquarePlus, ScanSearch, X } from 'lucide-react'
 import {
   launcherDefaultAgent,
   type LauncherAgent,
@@ -60,7 +56,13 @@ export function TaskLauncher({
   const supported = JSON.stringify(
     runtimes.flatMap(({ profile, snapshot }) =>
       snapshot?.encryptedClipboardSupported && snapshot.runtimeId
-        ? [{ id: profile.id, runtimeId: snapshot.runtimeId }]
+        ? [
+            {
+              id: profile.id,
+              runtimeId: snapshot.runtimeId,
+              ...(snapshot.deviceSyncKeySupported ? { autoSync: true } : {}),
+            },
+          ]
         : [],
     ),
   )
@@ -123,10 +125,12 @@ export function TaskLauncherForm({
   bridge,
   active = true,
   prefill,
+  back,
 }: {
   bridge: TaskLauncherBridge
   active?: boolean
   prefill?: { prompt: string; runtimeId?: string; delegate?: boolean }
+  back?: () => void
 }) {
   const { runtimeRegistry, activeRuntimeId, readRuntime, runtimes } = useWorkspace()
   const [open, setOpen] = useState(true)
@@ -143,11 +147,15 @@ export function TaskLauncherForm({
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
   const [delegate, setDelegate] = useState(false)
+  const [openAfterStart, setOpenAfterStart] = useState(false)
   const [blockedPrefill, setBlockedPrefill] = useState('')
   const attempt = useRef<LauncherAttempt | null>(null)
   const submitting = useRef(false)
   const manualSelection = useRef(false)
   useEffect(() => bridge.subscribe(() => setOpen(true)), [bridge])
+  useEffect(() => {
+    if (active && open) input.current?.focus()
+  }, [active, open])
   useEffect(() => {
     if (!prefill) return
     setOpen(true)
@@ -176,10 +184,27 @@ export function TaskLauncherForm({
     if (!active || !open || attempt.current) return
     const profile = runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
     let current = true
-    setSnapshot(null)
     setError('')
-    if (!profile) return
-    setLoading(true)
+    if (!profile) {
+      setSnapshot(null)
+      return
+    }
+    const cached = runtimes.find((entry) => entry.profile.id === runtimeId)?.snapshot ?? null
+    if (cached) {
+      setSnapshot(cached)
+      setRepositoryId((id) =>
+        cached.workspace.repositories.some((repository) => repository.id === id)
+          ? id
+          : (cached.workspace.repositories.find((repository) => repository.kind === 'scratch')
+              ?.id ??
+            cached.workspace.repositories[0]?.id ??
+            ''),
+      )
+      setLoadedRuntimeId(runtimeId)
+    } else {
+      setSnapshot(null)
+      setLoading(true)
+    }
     void readRuntime(profile, '/api/snapshot', undefined, snapshotSchema, 'GET')
       .then(
         (next) => {
@@ -196,7 +221,7 @@ export function TaskLauncherForm({
           setLoadedRuntimeId(runtimeId)
         },
         (cause: unknown) => {
-          if (current) setError(cause instanceof Error ? cause.message : String(cause))
+          if (current && !cached) setError(cause instanceof Error ? cause.message : String(cause))
         },
       )
       .finally(() => {
@@ -271,10 +296,18 @@ export function TaskLauncherForm({
       const current = attempt.current
       if (!current) return
       await dispatchLauncherTask(current, readRuntime)
+      const createdTask = {
+        runtimeId: current.profile.id,
+        taskId: current.task.id,
+        title: current.task.title || 'Thread',
+      }
       attempt.current = null
       manualSelection.current = false
       setText('')
       setDelegate(false)
+      if (openAfterStart && bridge.studio) {
+        void bridge.studio.thread(createdTask).catch(() => {})
+      }
       close()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -316,42 +349,67 @@ export function TaskLauncherForm({
       {accessContainer && createPortal(access, accessContainer)}
     </>
   )
+  if (!(open && active)) return null
   return (
-    <Dialog
-      open={open && active}
-      onOpenChange={(value) => {
-        if (!busy) {
-          if (value) setOpen(true)
+    <section
+      aria-label="Start a thread"
+      className="flex h-full flex-col"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !busy) {
+          event.preventDefault()
+          if (back) back()
           else close()
         }
       }}
     >
-      <DialogContent
-        className="max-w-[calc(100vw-24px)] max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-24px)] overflow-y-auto gap-5 rounded-2xl p-6"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          input.current?.focus()
-        }}
-        onEscapeKeyDown={(event) => {
-          if (busy) event.preventDefault()
-        }}
-      >
-        <DialogHeader className="input-preview-drag">
-          <DialogTitle>Start a thread</DialogTitle>
-          <DialogDescription>
-            Choose an agent and model, then send an idea to any of your computers.
-          </DialogDescription>
-        </DialogHeader>
-        <div>
-          {blockedPrefill && (
-            <div className="mb-3 space-y-2 text-sm">
-              <p>A send was pending. This text is separate from that message.</p>
-              <textarea
-                aria-label="Waiting draft"
-                readOnly
-                className="w-full rounded border p-2"
-                value={blockedPrefill}
-              />
+      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2.5">
+        {back && (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Back to launcher"
+            disabled={busy}
+            onClick={back}
+          >
+            <ArrowLeft size={15} />
+          </Button>
+        )}
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-accent">
+          <MessageSquarePlus size={13} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-xs font-semibold tracking-tight text-ink-primary">
+            Start a thread
+          </h2>
+          <p className="truncate text-[11px] text-ink-tertiary">
+            Choose a project, agent and model, then send to any computer.
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Close launcher"
+          disabled={busy}
+          onClick={close}
+        >
+          <X size={15} />
+        </Button>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+        {blockedPrefill && (
+          <div className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/60 p-3 text-xs">
+            <p className="text-ink-secondary">
+              A send was pending. This text is separate from that message.
+            </p>
+            <textarea
+              aria-label="Waiting draft"
+              readOnly
+              className="w-full rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 p-2 text-xs text-ink-primary"
+              value={blockedPrefill}
+            />
+            <div className="flex gap-2">
               <Button
                 size="sm"
                 variant="outline"
@@ -367,8 +425,10 @@ export function TaskLauncherForm({
                 Dismiss
               </Button>
             </div>
-          )}
-          <label className="mb-3 flex items-center gap-2 text-sm">
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/40 px-3 py-2 text-xs text-ink-secondary">
+          <label className="flex cursor-pointer items-center gap-2 text-ink-primary">
             <Checkbox
               checked={delegate}
               disabled={locked}
@@ -376,194 +436,218 @@ export function TaskLauncherForm({
             />
             Delegate in a new Git worktree
           </label>
-          <ComposerSurface
-            onSubmit={(event) => {
-              event.preventDefault()
-              void dispatch()
-            }}
-            controls={
-              selection &&
-              loadedRuntimeId === runtimeId &&
-              selectedProfile &&
-              selectedRepository ? (
-                <WorkspaceScope key={runtimeId} profile={selectedProfile}>
-                  <TaskLauncherControls
-                    repository={selectedRepository}
-                    selection={selection}
-                    onChange={(selection) => {
-                      manualSelection.current = true
-                      setSelection(selection)
-                    }}
-                    disabled={locked || loading}
-                    renderControls={renderControls}
-                  />
-                </WorkspaceScope>
-              ) : (
-                <span role="status" className="px-2 text-xs text-muted-foreground">
-                  {loading ? 'Loading agent settings…' : 'Choose a computer and project below'}
-                </span>
-              )
-            }
-            actions={
-              <ComposerSubmit
-                busy={busy}
-                aria-label={attempt.current ? 'Retry dispatch' : 'Start thread'}
-                title={busy ? 'Dispatching…' : attempt.current ? 'Retry dispatch' : 'Start thread'}
-                disabled={
-                  busy ||
-                  !!selectionIssue ||
-                  !!sizeIssue ||
-                  !!destinationIssue ||
-                  (!attempt.current &&
-                    (!snapshot ||
-                      loading ||
-                      !repositoryId ||
-                      !selection ||
-                      loadedRuntimeId !== runtimeId ||
-                      !text.trim()))
-                }
+          {bridge.studio && (
+            <label className="flex cursor-pointer items-center gap-2 text-ink-primary">
+              <Checkbox
+                checked={openAfterStart}
+                disabled={locked}
+                onCheckedChange={(value) => setOpenAfterStart(value === true)}
               />
-            }
-            error={sizeIssue || destinationIssue || error || selectionIssue}
-          >
-            <ComposerTextarea
-              ref={input}
-              autoFocus
-              aria-label="Thread prompt"
-              placeholder="What would you like to build or fix?"
-              value={text}
-              maxLength={promptLimit}
-              disabled={locked}
-              onChange={(event) => setText(event.target.value)}
+              Open thread window
+            </label>
+          )}
+        </div>
+        <ComposerSurface
+          className="flex-1"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void dispatch()
+          }}
+          controls={
+            selection && loadedRuntimeId === runtimeId && selectedProfile && selectedRepository ? (
+              <WorkspaceScope key={runtimeId} profile={selectedProfile}>
+                <TaskLauncherControls
+                  repository={selectedRepository}
+                  selection={selection}
+                  onChange={(selection) => {
+                    manualSelection.current = true
+                    setSelection(selection)
+                  }}
+                  disabled={locked || loading}
+                  renderControls={renderControls}
+                />
+              </WorkspaceScope>
+            ) : (
+              <span role="status" className="px-2 text-xs text-ink-tertiary">
+                {loading ? 'Loading agent settings…' : 'Choose a computer and project below'}
+              </span>
+            )
+          }
+          actions={
+            <ComposerSubmit
+              busy={busy}
+              aria-label={attempt.current ? 'Retry dispatch' : 'Start thread'}
+              title={busy ? 'Dispatching…' : attempt.current ? 'Retry dispatch' : 'Start thread'}
+              disabled={
+                busy ||
+                !!selectionIssue ||
+                !!sizeIssue ||
+                !!destinationIssue ||
+                (!attempt.current &&
+                  (!snapshot ||
+                    loading ||
+                    !repositoryId ||
+                    !selection ||
+                    loadedRuntimeId !== runtimeId ||
+                    !text.trim()))
+              }
             />
-          </ComposerSurface>
-          <ComposerWorkspaceBar>
-            <span ref={setAccessContainer} className="contents" />
-            <div className="flex min-w-0 items-center gap-1.5 px-2">
-              {autoProject ? (
-                <ScanSearch className="size-3 shrink-0" aria-hidden="true" />
-              ) : selectedGroup?.entries[0]?.repository.kind === 'scratch' ? (
-                <MessageCircle className="size-3 shrink-0" aria-hidden="true" />
-              ) : (
-                <Folder className="size-3 shrink-0" aria-hidden="true" />
-              )}
-              <Select
-                value={autoProject ? 'auto-project' : (selectedGroup?.key ?? '')}
-                disabled={locked || !projectGroups.length}
-                onValueChange={(value) => {
-                  if (value === 'auto-project') {
-                    const scratch = snapshot?.workspace.repositories.find(
-                      (repository) => repository.kind === 'scratch',
-                    )
-                    if (scratch) {
-                      setProjectMode('auto')
-                      setRepositoryId(scratch.id)
-                    }
-                    return
-                  }
-                  setProjectMode('manual')
-                  const group = projectGroups.find((group) => group.key === value)
-                  const preferred = group && preferredProjectEntry(group.entries, runtimeId)
-                  if (preferred) {
-                    setRuntimeId(preferred.runtimeId)
-                    setRepositoryId(preferred.repository.id)
-                  }
-                }}
-              >
-                <SelectTrigger aria-label="Project" className={triggerClass}>
-                  <SelectValue placeholder={loading ? 'Loading projects…' : 'Choose a project'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {snapshot?.autoProjectSelectionEnabled &&
-                    snapshot.workspace.repositories.some(
-                      (repository) => repository.kind === 'scratch',
-                    ) && <SelectItem value="auto-project">Scope</SelectItem>}
-                  {projectOrganizationSections(projectGroups).map(({ name, projects }) => {
-                    const options = projects.map((group) => (
-                      <SelectItem
-                        key={group.key}
-                        value={group.key}
-                        disabled={!preferredProjectEntry(group.entries, runtimeId)}
-                      >
-                        {group.name}
-                      </SelectItem>
-                    ))
-                    return name ? (
-                      <SelectGroup key={name}>
-                        <SelectLabel>{name}</SelectLabel>
-                        {options}
-                      </SelectGroup>
-                    ) : (
-                      options
-                    )
-                  })}
-                </SelectContent>
-              </Select>
-            </div>
-            {runtimeRegistry.profiles.length !== 1 && (
-              <>
-                <span className="h-4 border-l border-border/60" aria-hidden="true" />
-                <div className="flex min-w-0 items-center gap-1.5 px-2">
-                  <RuntimeIcon icon={snapshot?.runtimeIcon} className="size-3 shrink-0" />
-                  <Select
-                    value={runtimeId}
-                    disabled={locked}
-                    onValueChange={(value) => {
-                      const target = selectedGroup?.entries.find(
-                        (entry) =>
-                          entry.runtimeId === value &&
-                          entry.online &&
-                          !entry.repository.gitIdentityError,
-                      )
-                      if (target) {
-                        setRuntimeId(target.runtimeId)
-                        setRepositoryId(target.repository.id)
-                      }
-                    }}
-                  >
-                    <SelectTrigger aria-label="Server" className={triggerClass}>
-                      <SelectValue placeholder="Connect a computer" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {runtimeRegistry.profiles.map((profile) => (
-                        <SelectItem
-                          key={profile.id}
-                          value={profile.id}
-                          disabled={
-                            !selectedGroup?.entries.some(
-                              (entry) =>
-                                entry.runtimeId === profile.id &&
-                                entry.online &&
-                                !entry.repository.gitIdentityError,
-                            )
-                          }
-                        >
-                          {runtimeComputerName({
-                            profile,
-                            snapshot: runtimes.find((entry) => entry.profile.id === profile.id)
-                              ?.snapshot,
-                          })}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </>
+          }
+          error={sizeIssue || destinationIssue || error || selectionIssue}
+        >
+          <ComposerTextarea
+            ref={input}
+            autoFocus
+            className="min-h-36"
+            aria-label="Thread prompt"
+            placeholder="What would you like to build or fix?"
+            value={text}
+            maxLength={promptLimit}
+            disabled={locked}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </ComposerSurface>
+        <ComposerWorkspaceBar>
+          <span ref={setAccessContainer} className="contents" />
+          <div className="flex min-w-0 items-center gap-1.5 px-2">
+            {autoProject ? (
+              <ScanSearch className="size-3 shrink-0" aria-hidden="true" />
+            ) : selectedGroup?.entries[0]?.repository.kind === 'scratch' ? (
+              <MessageCircle className="size-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <Folder className="size-3 shrink-0" aria-hidden="true" />
             )}
-          </ComposerWorkspaceBar>
-          {(error || selectionIssue) && !attempt.current && !loading && (
+            <Select
+              value={autoProject ? 'auto-project' : (selectedGroup?.key ?? '')}
+              disabled={locked || !projectGroups.length}
+              onValueChange={(value) => {
+                if (value === 'auto-project') {
+                  const scratch = snapshot?.workspace.repositories.find(
+                    (repository) => repository.kind === 'scratch',
+                  )
+                  if (scratch) {
+                    setProjectMode('auto')
+                    setRepositoryId(scratch.id)
+                  }
+                  return
+                }
+                setProjectMode('manual')
+                const group = projectGroups.find((group) => group.key === value)
+                const preferred = group && preferredProjectEntry(group.entries, runtimeId)
+                if (preferred) {
+                  setRuntimeId(preferred.runtimeId)
+                  setRepositoryId(preferred.repository.id)
+                }
+              }}
+            >
+              <SelectTrigger aria-label="Project" className={triggerClass}>
+                <SelectValue placeholder={loading ? 'Loading projects…' : 'Choose a project'} />
+              </SelectTrigger>
+              <SelectContent>
+                {snapshot?.autoProjectSelectionEnabled &&
+                  snapshot.workspace.repositories.some(
+                    (repository) => repository.kind === 'scratch',
+                  ) && <SelectItem value="auto-project">Scope</SelectItem>}
+                {projectOrganizationSections(projectGroups).map(({ name, projects }) => {
+                  const options = projects.map((group) => (
+                    <SelectItem
+                      key={group.key}
+                      value={group.key}
+                      disabled={!preferredProjectEntry(group.entries, runtimeId)}
+                    >
+                      {group.name}
+                    </SelectItem>
+                  ))
+                  return name ? (
+                    <SelectGroup key={name}>
+                      <SelectLabel>{name}</SelectLabel>
+                      {options}
+                    </SelectGroup>
+                  ) : (
+                    options
+                  )
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+          {runtimeRegistry.profiles.length !== 1 && (
+            <>
+              <span className="h-4 border-l border-border/60" aria-hidden="true" />
+              <div className="flex min-w-0 items-center gap-1.5 px-2">
+                <RuntimeIcon icon={snapshot?.runtimeIcon} className="size-3 shrink-0" />
+                <Select
+                  value={runtimeId}
+                  disabled={locked}
+                  onValueChange={(value) => {
+                    const target = selectedGroup?.entries.find(
+                      (entry) =>
+                        entry.runtimeId === value &&
+                        entry.online &&
+                        !entry.repository.gitIdentityError,
+                    )
+                    if (target) {
+                      setRuntimeId(target.runtimeId)
+                      setRepositoryId(target.repository.id)
+                    }
+                  }}
+                >
+                  <SelectTrigger aria-label="Server" className={triggerClass}>
+                    <SelectValue placeholder="Connect a computer" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {runtimeRegistry.profiles.map((profile) => (
+                      <SelectItem
+                        key={profile.id}
+                        value={profile.id}
+                        disabled={
+                          !selectedGroup?.entries.some(
+                            (entry) =>
+                              entry.runtimeId === profile.id &&
+                              entry.online &&
+                              !entry.repository.gitIdentityError,
+                          )
+                        }
+                      >
+                        {runtimeComputerName({
+                          profile,
+                          snapshot: runtimes.find((entry) => entry.profile.id === profile.id)
+                            ?.snapshot,
+                        })}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
+        </ComposerWorkspaceBar>
+        {(error || selectionIssue) && !attempt.current && !loading && (
+          <div>
             <Button
               type="button"
               size="sm"
               variant="outline"
-              className="mt-3"
               onClick={() => setRefresh((value) => value + 1)}
             >
               Retry server connection
             </Button>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+          </div>
+        )}
+      </div>
+      <footer className="flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-[11px] text-ink-tertiary">
+        <span>{busy ? 'Starting thread…' : loading ? 'Syncing computer…' : 'Ready'}</span>
+        <span className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1">
+            <Kbd>↵</Kbd> Start
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Kbd>⇧↵</Kbd> Newline
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Kbd>Esc</Kbd> {back ? 'Back' : 'Close'}
+          </span>
+        </span>
+      </footer>
+    </section>
   )
 }

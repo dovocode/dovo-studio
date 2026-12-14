@@ -54,6 +54,24 @@ it('discovers physical iPhones from modern and legacy Xcode output without dupli
     },
   ])
 })
+it('treats CoreDevice available tunnel state as ready for physical iOS devices', () => {
+  const available = {
+    identifier: 'phone-idle',
+    hardwareProperties: { reality: 'physical', platform: 'iOS', udid: 'usb-available' },
+    deviceProperties: { name: 'Idle iPhone' },
+    connectionProperties: { tunnelState: 'available', pairingState: 'paired' },
+  }
+  expect(
+    parsePhysicalIosDevices(JSON.stringify({ result: { devices: [available] } })),
+  ).toMatchObject([
+    {
+      id: 'physical-ios:usb-available',
+      kind: 'physical',
+      connection: 'available',
+      state: 'booted',
+    },
+  ])
+})
 it('includes Android authorization problems without presenting phones as emulators', () => {
   expect(
     parsePhysicalAndroidDevices(

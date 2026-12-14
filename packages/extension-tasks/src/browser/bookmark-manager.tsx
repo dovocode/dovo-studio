@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { ChevronDown, FolderCog } from 'lucide-react'
 import { useStudioHost, useWorkspace } from '@dovo/studio-core'
 import { BrowserLinkTransfer } from './browser-link-transfer'
 import { Button, Input } from '@dovo/studio-ui'
@@ -83,9 +84,17 @@ export function BookmarkManager({
     }
   }
   return (
-    <details className="rounded-md border p-2 text-xs">
-      <summary className="cursor-pointer font-medium">Manage bookmarks · {name}</summary>
-      <div className="mt-2 space-y-2">
+    <details className="studio-browser-disclosure px-3 py-2 text-xs">
+      <summary className="flex cursor-pointer items-center gap-2 font-medium text-ink-primary">
+        <FolderCog size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+        <span className="flex-1 truncate">Manage bookmarks · {name}</span>
+        <ChevronDown
+          size={13}
+          className="studio-browser-disclosure-chevron shrink-0 text-ink-tertiary"
+          aria-hidden="true"
+        />
+      </summary>
+      <div className="mt-2.5 space-y-2 pb-1">
         <p className="text-muted-foreground">
           Only the current profile on this {target.kind === 'remote' ? 'remote computer' : 'device'}
           . Supports HTML bookmarks, Chrome Bookmarks JSON, exported history JSON/CSV, open tabs

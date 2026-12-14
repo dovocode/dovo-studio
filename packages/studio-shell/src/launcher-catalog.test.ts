@@ -141,6 +141,10 @@ it('suggests a failed open pull until checks pass and respects snooze', () => {
   const suggestions = () =>
     catalogRows({ mode: 'search', text: '', key: 'test' }, [runtime], [], () => {})
   expect(suggestions()[0]?.reason).toBe('PR #42 · Checks failed')
+  expect(
+    catalogRows({ mode: 'search', text: 'pr failed', key: 'test' }, [runtime], [], vi.fn())[0]
+      ?.taskId,
+  ).toBe(task.id)
   task.snoozedUntil = '9999-12-01T00:00:00Z'
   expect(suggestions()).toEqual([])
   task.snoozedUntil = undefined
@@ -174,4 +178,26 @@ it('suggests the latest failure and unsnoozed terminal on their computer, then c
   s.runs.unshift({ ...run, id: 'fixed', status: 'completed', createdAt: new Date().toISOString() })
   s.terminals[0] = { ...terminal, snoozedUntil: new Date(Date.now() + 3600000).toISOString() }
   expect(rows().map((t) => t.reason)).toEqual(['Running'])
+})
+
+it('matches tokens across visible and hidden fields and supports fuzzy titles', () => {
+  const runtime = fixture('beta')
+  runtime.snapshot!.workspace.tasks[0]!.checkoutBranch = 'feature/ENG-42'
+  const search = (text: string) =>
+    catalogRows({ mode: 'search', key: '1', text }, [runtime], [], vi.fn())
+  for (const text of ['checkout beta', 'eng 42', 'checkout eng', 'chkout'])
+    expect(search(text)[0]?.title).toBe('Checkout beta')
+  expect(search('checkout missing')).toEqual([])
+})
+
+it('ranks an exact result ahead of 100 earlier matches before truncating', () => {
+  const commands = Array.from({ length: 100 }, (_, i) => ({
+    id: String(i),
+    title: 'Checkout ' + i,
+    run: vi.fn<() => void>(),
+  }))
+  commands.push({ id: 'last', title: 'Checkout', run: vi.fn<() => void>() })
+  const rows = catalogRows({ mode: 'search', key: '1', text: 'checkout' }, [], commands, vi.fn())
+  expect(rows).toHaveLength(100)
+  expect(rows[0]?.id).toBe('studio:last')
 })

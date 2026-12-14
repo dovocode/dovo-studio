@@ -1650,6 +1650,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         setLibrary('tabs')
       }}
       onOptions={() => setOptionsOpen(true)}
+      onThreads={fullBleed ? () => navigate('tasks') : undefined}
     />
   )
   const findBar = findOpen && capabilities.findInPage.supported && (
@@ -1675,83 +1676,105 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const remoteNavigationBar = (
     <View
       style={{
-        paddingHorizontal: width >= 380 ? 16 : 10,
+        paddingHorizontal: width >= 380 ? 14 : 10,
         paddingTop: 6,
         paddingBottom: fullBleed ? (keyboard ? 4 : 10) : 6,
       }}
     >
       {findBar}
-      <BrowserBarSurface
-        style={{
-          borderRadius: 999,
-          paddingHorizontal: 6,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          minHeight: 48,
-        }}
-      >
-        <IconButton
-          label={uiText('Browser options')}
-          icon="more"
-          onPress={() => setOptionsOpen(true)}
-        />
-        <IconButton
-          label={uiText('Page actions')}
-          icon="share"
-          disabled={!active.url || nativeOpening}
-          onPress={() => setPageActionsOpen(true)}
-        />
-        <IconButton
-          label={uiText('Bookmarks')}
-          icon="history"
-          onPress={() => {
-            setQuery('')
-            setLibrary('bookmarks')
-          }}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Tabs ({value0})', {
-            value0: recentTabs(state.tabs).length,
-          })}
-          onPress={() => {
-            setQuery('')
-            setLibrary('tabs')
-          }}
-          style={({ pressed }) => ({
-            width: 44,
-            height: 44,
-            alignItems: 'center',
-            justifyContent: 'center',
-            opacity: pressed ? 0.6 : 1,
-          })}
-        >
-          <View
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {fullBleed && (
+          <BrowserBarSurface
             style={{
-              borderWidth: 1.5,
-              borderColor: colors.text,
-              borderRadius: 6,
-              minWidth: 21,
-              height: 21,
-              paddingHorizontal: 4,
+              borderRadius: 999,
+              width: 44,
+              height: 44,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Text
+            <IconButton
+              label={uiText('Back to Threads')}
+              icon="tasks"
+              color={colors.text}
+              onPress={() => navigate('tasks')}
+            />
+          </BrowserBarSurface>
+        )}
+        <BrowserBarSurface
+          style={{
+            flex: 1,
+            minWidth: 0,
+            borderRadius: 999,
+            paddingHorizontal: 6,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            minHeight: 44,
+          }}
+        >
+          <IconButton
+            label={uiText('Browser options')}
+            icon="more"
+            onPress={() => setOptionsOpen(true)}
+          />
+          <IconButton
+            label={uiText('Page actions')}
+            icon="share"
+            disabled={!active.url || nativeOpening}
+            onPress={() => setPageActionsOpen(true)}
+          />
+          <IconButton
+            label={uiText('Bookmarks')}
+            icon="history"
+            onPress={() => {
+              setQuery('')
+              setLibrary('bookmarks')
+            }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Tabs ({value0})', {
+              value0: recentTabs(state.tabs).length,
+            })}
+            onPress={() => {
+              setQuery('')
+              setLibrary('tabs')
+            }}
+            style={({ pressed }) => ({
+              width: 44,
+              height: 44,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <View
               style={{
-                color: colors.text,
-                fontSize: 11,
-                fontWeight: '700',
-                fontVariant: ['tabular-nums'],
+                borderWidth: 1.5,
+                borderColor: colors.text,
+                borderRadius: 6,
+                minWidth: 21,
+                height: 21,
+                paddingHorizontal: 4,
+                alignItems: 'center',
+                justifyContent: 'center',
               }}
             >
-              {recentTabs(state.tabs).length}
-            </Text>
-          </View>
-        </Pressable>
-      </BrowserBarSurface>
+              <Text
+                style={{
+                  color: colors.text,
+                  fontSize: 11,
+                  fontWeight: '700',
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {recentTabs(state.tabs).length}
+              </Text>
+            </View>
+          </Pressable>
+        </BrowserBarSurface>
+      </View>
     </View>
   )
   return (
@@ -2378,12 +2401,22 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           <Text style={styles.muted}>
             {uiText('Computer')} · {browserOwner}
           </Text>
-          {active.kind === 'local' && compactLocalNavigation && navigation.forward && (
+          {active.kind === 'local' &&
+            (compactLocalNavigation || fullBleed) &&
+            navigation.forward && (
+              <Action
+                secondary
+                label={uiText('Forward')}
+                disabled={busy || nativeOpening}
+                onPress={() => optionsSheet.current?.dismiss(() => moveHistory('forward'))}
+              />
+            )}
+          {active.kind === 'local' && fullBleed && !!active.url && (
             <Action
               secondary
-              label={uiText('Forward')}
+              label={uiText('Reload')}
               disabled={busy || nativeOpening}
-              onPress={() => optionsSheet.current?.dismiss(() => moveHistory('forward'))}
+              onPress={() => optionsSheet.current?.dismiss(() => navigateLocal())}
             />
           )}
           {active.kind === 'local' && (

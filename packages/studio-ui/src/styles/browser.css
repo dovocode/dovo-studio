@@ -553,12 +553,25 @@
   }
 
   .studio-browser-settings {
-    gap: var(--space-4);
-    padding: var(--space-5);
-    border-radius: var(--radius-card);
+    gap: 0;
+    padding: 0;
+    border-radius: var(--radius-overlay);
     box-shadow: var(--skin-shadow-elevation-4);
     font-size: var(--type-body-ui-size);
     scrollbar-width: thin;
+  }
+  .studio-browser-disclosure > summary {
+    list-style: none;
+  }
+  .studio-browser-disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+  .studio-browser-disclosure > summary .studio-browser-disclosure-chevron {
+    transform: rotate(-90deg);
+    transition: transform var(--motion-instant) ease;
+  }
+  .studio-browser-disclosure[open] > summary .studio-browser-disclosure-chevron {
+    transform: none;
   }
   .studio-browser-settings > * {
     flex-shrink: 0;
@@ -728,8 +741,6 @@
     font-weight: 400;
   }
   .studio-browser-more-actions {
-    border-top: 1px solid var(--border-hairline);
-    padding-top: var(--space-3);
     color: var(--ink-secondary);
     font-size: var(--type-caption-meta-size);
   }
@@ -784,8 +795,8 @@
   }
   @media (max-width: 400px) {
     .studio-browser-settings {
-      gap: var(--space-3);
-      padding: var(--space-4);
+      gap: 0;
+      padding: 0;
     }
     .studio-browser-viewport-controls {
       flex-wrap: wrap;

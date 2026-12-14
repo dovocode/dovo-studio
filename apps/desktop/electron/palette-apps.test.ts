@@ -34,3 +34,74 @@ it('discovers Mac bundles, nested Windows shortcuts and visible Linux applicatio
     await rm(folder, { recursive: true, force: true })
   }
 })
+
+it('uses macOS Info.plist display names, localized InfoPlist.strings and multilingual aliases', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'dovo-mac-apps-'))
+  try {
+    // 1. System Settings.app with Dutch InfoPlist.strings (UTF-16LE)
+    const settingsApp = join(folder, 'System Settings.app')
+    await mkdir(join(settingsApp, 'Contents', 'Resources', 'nl.lproj'), { recursive: true })
+    await writeFile(
+      join(settingsApp, 'Contents', 'Info.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleDisplayName</key><string>System Settings</string></dict></plist>',
+    )
+    const utf16 = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from('"CFBundleDisplayName" = "Systeeminstellingen";\n', 'utf16le'),
+    ])
+    await writeFile(
+      join(settingsApp, 'Contents', 'Resources', 'nl.lproj', 'InfoPlist.strings'),
+      utf16,
+    )
+
+    // 2. Custom bundle whose filename differs from CFBundleDisplayName
+    const customApp = join(folder, 'Code.app')
+    await mkdir(join(customApp, 'Contents'), { recursive: true })
+    await writeFile(
+      join(customApp, 'Contents', 'Info.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleDisplayName</key><string>Visual Studio Code</string></dict></plist>',
+    )
+
+    const discovered = await discoverApplications('darwin', [folder], 'nl-NL')
+    const settings = discovered.find((app) => app.id === settingsApp)
+    const vscode = discovered.find((app) => app.id === customApp)
+
+    expect(settings?.name).toBe('Systeeminstellingen')
+    expect(settings?.aliases).toEqual(
+      expect.arrayContaining(['System Settings', 'Systemeinstellungen', 'Settings']),
+    )
+    expect(vscode?.name).toBe('Visual Studio Code')
+    expect(vscode?.aliases).toEqual(expect.arrayContaining(['Code', 'VS Code']))
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+it('resolves Linux .desktop localized names, keywords aliases, and icon data URLs', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'dovo-linux-apps-'))
+  try {
+    const iconPath = join(folder, 'calc.svg')
+    await writeFile(iconPath, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"/>')
+    await writeFile(
+      join(folder, 'calc.desktop'),
+      [
+        '[Desktop Entry]',
+        'Type=Application',
+        'Name=Calculator',
+        'Name[nl]=Rekenmachine',
+        'GenericName=Scientific Calculator',
+        'Keywords=math;arithmetic;',
+        `Icon=${iconPath}`,
+      ].join('\n'),
+    )
+    const discovered = await discoverApplications('linux', [folder], 'nl-NL')
+    expect(discovered).toHaveLength(1)
+    expect(discovered[0]?.name).toBe('Rekenmachine')
+    expect(discovered[0]?.aliases).toEqual(
+      expect.arrayContaining(['Calculator', 'Scientific Calculator', 'math', 'arithmetic']),
+    )
+    expect(discovered[0]?.icon).toMatch(/^data:image\/svg\+xml;base64,/)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})

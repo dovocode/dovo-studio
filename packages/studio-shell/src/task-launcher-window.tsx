@@ -22,6 +22,7 @@ import { TaskLauncherForm } from './task-launcher'
 function Content({ bridge }: { bridge: TaskLauncherBridge }) {
   useAppearance()
   const [target, setTarget] = useState<Awaited<ReturnType<TaskLauncherBridge['paletteTarget']>>>()
+  const [fromPalette, setFromPalette] = useState(false)
   const [recent, setRecent] = useState<AiChat[]>([])
   const [revision, setRevision] = useState(0)
   const [registry, setRegistry] = useState<RuntimeRegistry | null>(null)
@@ -35,6 +36,7 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
         .then(([value, next]) => {
           if (mounted && current === sequence) {
             setTarget(next)
+            setFromPalette(false)
             setRevision((n) => n + 1)
             const registry = decode(runtimeRegistrySchema, value)
             setRecent((chats) =>
@@ -64,9 +66,12 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
     }
   }, [bridge])
   return (
-    <main className="h-screen rounded-xl border bg-background text-foreground">
+    <main className="studio-menu-surface flex h-screen flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-default bg-[var(--surface-overlay-effective)] text-ink-primary shadow-[var(--skin-shadow-elevation-4)]">
       {error && (
-        <p role="alert" className="p-6 text-sm text-destructive">
+        <p
+          role="alert"
+          className="border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs text-destructive"
+        >
           {error}
         </p>
       )}
@@ -78,6 +83,14 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
                 bridge={bridge}
                 active={typeof target === 'object' && 'prompt' in target}
                 prefill={typeof target === 'object' && 'prompt' in target ? target : undefined}
+                back={
+                  fromPalette
+                    ? () => {
+                        setFromPalette(false)
+                        setTarget('search')
+                      }
+                    : undefined
+                }
               />
               {target && (typeof target === 'string' || !('prompt' in target)) && (
                 <DesktopPaletteView
@@ -103,16 +116,21 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
                     )
                   }
                   clear={() => setRecent([])}
-                  prompt={(prompt, runtimeId, delegate) =>
+                  prompt={(prompt, runtimeId, delegate) => {
+                    setFromPalette(true)
                     setTarget({ prompt, runtimeId, delegate })
-                  }
+                  }}
                 />
               )}
             </StudioToastProvider>
           </StudioConfirmationProvider>
         </LauncherWorkspaceProvider>
       ) : (
-        !error && <p className="p-6 text-sm text-muted-foreground">Loading computers…</p>
+        !error && (
+          <div className="flex flex-1 items-center justify-center p-6 text-xs text-ink-secondary">
+            Loading computers…
+          </div>
+        )
       )}
     </main>
   )

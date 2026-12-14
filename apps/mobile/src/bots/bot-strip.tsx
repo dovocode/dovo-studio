@@ -220,11 +220,11 @@ function BotTile({
             ? {
                 flexDirection: 'row',
                 alignItems: 'center',
-                minHeight: 38,
+                minHeight: 36,
                 paddingVertical: 4,
                 paddingLeft: 5,
-                paddingRight: 12,
-                gap: 7,
+                paddingRight: 13,
+                gap: 8,
                 borderRadius: 999,
                 borderWidth: attention || unread ? 1 : highContrast ? 1 : 0.5,
                 borderColor: attention ? attentionColor : unread ? colors.accent : colors.border,
@@ -322,12 +322,13 @@ function BotTile({
             style={[
               styles.text,
               {
-                fontSize: rows ? 15.5 : 14.5,
-                lineHeight: rows ? 20 : 19,
+                fontSize: rows ? 15.5 : capsule ? 13.5 : 14.5,
+                lineHeight: rows ? 20 : capsule ? 18 : 19,
+                letterSpacing: capsule ? -0.15 : undefined,
                 textAlign: rows || capsule ? 'left' : 'center',
                 color: colors.text,
-                opacity: attention || unread || highContrast ? 1 : 0.9,
-                fontWeight: attention || unread ? '600' : '500',
+                opacity: attention || unread || highContrast ? 1 : 0.92,
+                fontWeight: attention || unread ? '600' : capsule ? '600' : '500',
               },
             ]}
           >

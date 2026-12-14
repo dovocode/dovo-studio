@@ -26,6 +26,7 @@ const bookmarkReplica = strictStruct({
 })
 export type BookmarkReplica = typeof bookmarkReplica.Type
 export const browserTransferCheck = strictStruct({ vault: sharingKeySchema })
+export const deviceSyncKeySchema = strictStruct({ key: sharingKeySchema })
 export const browserTransferInfo = Schema.NullOr(
   strictStruct({ version: sharingKeySchema, expires: Schema.Int }),
 )

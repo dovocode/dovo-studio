@@ -17,6 +17,7 @@ const launch = vi.hoisted(() => vi.fn<() => Promise<void>>())
 vi.mock('./palette-apps', () => ({
   discoverApplications: async () => [{ id: '/app', name: 'Test' }],
   launchApplication: launch,
+  pasteToActiveApplication: async () => {},
 }))
 vi.mock('./renderer-trust', () => ({
   requireTrustedRenderer: () => {},

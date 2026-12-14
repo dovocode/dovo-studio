@@ -145,7 +145,10 @@ export function parsePhysicalIosDevices(raw: string): PreviewDevice[] {
         liveSupported: true,
         name: device.properties?.state.name ?? device.deviceProperties?.name ?? 'iPhone',
         platform: 'ios' as const,
-        state: connection === 'connected' ? ('booted' as const) : ('stopped' as const),
+        state:
+          connection === 'connected' || connection === 'available'
+            ? ('booted' as const)
+            : ('stopped' as const),
         connection,
         runtime: hardware.udid,
       },
@@ -440,7 +443,7 @@ export async function previewDeviceAction(
     throw new HttpError(409, 'This device already has an operation in progress.')
   pending.add(input.id)
   try {
-    const discovered = await previewDevices()
+    const discovered = await previewDevices(input.id)
     const device = discovered.devices.find((d) => d.id === input.id)
     assertCurrent()
     if (!device) {
@@ -576,6 +579,7 @@ export async function previewDeviceAction(
           'info',
           'apps',
           ...target,
+          '--quiet',
           '--json-output',
           '-',
         ])

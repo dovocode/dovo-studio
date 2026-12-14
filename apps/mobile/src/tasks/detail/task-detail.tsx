@@ -139,6 +139,7 @@ const selectTaskDetailContentRuntime = (runtime: Runtime) => ({
   overviews: runtime.overviews,
 })
 import { Action } from '../../ui/controls/action'
+import { Icon } from '../../ui/controls/icon'
 import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
 import {
@@ -198,8 +199,8 @@ function threadHasChanges(task: Task, localRepository: boolean) {
 const compactThreadToolbarWidth = 480
 
 function threadHeaderTitleWidth(width: number, directActions: number) {
-  // Reserve room for the back button, More, the title chevron and the bar's insets.
-  return Math.max(0, Math.min(420, width - 160 - directActions * 48))
+  // Reserve room for the back button, More and the bar's insets.
+  return Math.max(0, Math.min(420, width - 144 - directActions * 48))
 }
 
 /** Keep the title and context at the same size before and after history arrives. */
@@ -212,6 +213,7 @@ function ThreadHeaderTitle({
   harness,
   computer,
   computerIcon,
+  menu = false,
 }: {
   bot?: Task['bot']
   title: string
@@ -221,6 +223,7 @@ function ThreadHeaderTitle({
   harness?: ReturnType<typeof threadHeaderHarness>
   computer: string
   computerIcon?: RuntimeIconName
+  menu?: boolean
 }) {
   const { colors } = useTheme()
   return (
@@ -233,24 +236,45 @@ function ThreadHeaderTitle({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
+        paddingHorizontal: 2,
         width,
         flexShrink: 1,
         minWidth: 0,
       }}
     >
       {bot && <BotAvatar avatar={bot.avatar} name={title} size={32} />}
-      <View style={{ flex: 1, minWidth: 0, justifyContent: 'center' }}>
-        <Text numberOfLines={1} style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}>
-          {title}
-        </Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          {harness && <HarnessIcon provider={harness.iconProvider} size={12} />}
-          <RuntimeIcon icon={computerIcon} size={12} color={colors.muted} />
+      <View style={{ flex: 1, minWidth: 0, justifyContent: 'center', gap: 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 }}>
+          <Text
+            numberOfLines={1}
+            style={{
+              color: colors.text,
+              fontSize: 15.5,
+              lineHeight: 20,
+              fontWeight: '600',
+              letterSpacing: -0.25,
+              flexShrink: 1,
+            }}
+          >
+            {title}
+          </Text>
+          {menu && <Icon name="down" size={11} color={colors.muted} />}
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
+          {harness && <HarnessIcon provider={harness.iconProvider} size={11} />}
+          <RuntimeIcon icon={computerIcon} size={11} color={colors.muted} />
           <Text
             testID="Task device subtitle"
             accessibilityLabel={subtitle}
             numberOfLines={1}
-            style={{ color: colors.muted, fontSize: 11, lineHeight: 15, flexShrink: 1 }}
+            style={{
+              color: colors.muted,
+              fontSize: 11.5,
+              lineHeight: 15,
+              fontWeight: '500',
+              letterSpacing: -0.1,
+              flexShrink: 1,
+            }}
           >
             {[subtitle, status].filter(Boolean).join(' · ')}
           </Text>
@@ -517,6 +541,7 @@ export function TaskDetail({
               computer={runtimeHost}
               computerIcon={snapshot?.runtimeIcon}
               status={connected ? 'Loading conversation…' : 'Offline'}
+              menu
               width={threadHeaderTitleWidth(
                 detailWidth,
                 Number(!compactToolbar && !car && hasProject) +
@@ -1182,6 +1207,7 @@ function TaskDetailContent({
               computer={runtimeHost}
               computerIcon={snapshot?.runtimeIcon}
               status={status}
+              menu={!startup?.temporary}
               width={threadHeaderTitleWidth(
                 detailWidth,
                 Number(!!task.bot) +

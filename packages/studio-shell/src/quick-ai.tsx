@@ -329,12 +329,14 @@ export function QuickAi({
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b px-3 py-2">
-        <Button variant="ghost" aria-label="Back" onClick={back}>
-          <ArrowLeft size={16} />
+      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+          <ArrowLeft size={15} />
         </Button>
-        <Sparkles size={16} className="text-primary" />
-        <h2 className="flex-1 text-sm font-medium">Quick AI</h2>
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-accent">
+          <Sparkles size={13} />
+        </span>
+        <h2 className="flex-1 text-xs font-semibold tracking-tight text-ink-primary">Quick AI</h2>
         <Button
           size="sm"
           variant="ghost"
@@ -345,13 +347,18 @@ export function QuickAi({
           <Plus size={14} />
           New chat
         </Button>
-        <Button variant="ghost" aria-label="Close palette" onClick={() => void bridge.dismiss()}>
-          <X size={16} />
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Close palette"
+          onClick={() => void bridge.dismiss()}
+        >
+          <X size={15} />
         </Button>
       </header>
       {chat && profile ? (
         <>
-          <div className="flex items-center gap-2 border-b px-4 py-2 text-xs">
+          <div className="flex items-center gap-2 border-b border-border-hairline bg-surface-l1/60 px-3.5 py-2 text-xs">
             <div className="min-w-0 flex-1">
               <ChoicePicker
                 aria-label="AI computer"
@@ -462,18 +469,22 @@ export function QuickAi({
             )}
             {chat.turns.map((turn, i) => (
               <div key={i} className="mb-4 space-y-3">
-                <p className="ml-auto w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-xl bg-muted px-3 py-2">
+                <p className="ml-auto w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-3 py-2 text-ink-primary">
                   {turn.question}
                 </p>
                 {turn.context && (
-                  <details className="text-xs text-muted-foreground">
-                    <summary className="cursor-pointer">Attached text</summary>
-                    <p className="whitespace-pre-wrap break-words">{turn.context}</p>
+                  <details className="rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1/60 px-2.5 py-1.5 text-xs text-ink-secondary">
+                    <summary className="cursor-pointer font-medium text-ink-secondary">
+                      Attached text
+                    </summary>
+                    <p className="mt-1.5 whitespace-pre-wrap break-words text-ink-tertiary">
+                      {turn.context}
+                    </p>
                   </details>
                 )}
-                <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Sparkles size={13} />
-                  {turn.modelName}
+                <p className="flex items-center gap-2 text-xs text-ink-tertiary">
+                  <Sparkles size={13} className="text-ink-accent" />
+                  <span className="font-medium text-ink-secondary">{turn.modelName}</span>
                   {turn === last && (!!turn.previous?.length || !!turn.next?.length) && (
                     <span className="ml-auto flex shrink-0 items-center gap-1">
                       {(['previous', 'next'] as const).map((direction) => (
@@ -575,7 +586,7 @@ export function QuickAi({
               </p>
             )}
           </div>
-          <div className="space-y-2 border-t p-3">
+          <div className="space-y-2 border-t border-border-hairline bg-surface-l2/60 p-3">
             {(problem || error) && (
               <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
                 <span className="flex-1">{problem || error}</span>
@@ -657,7 +668,7 @@ export function QuickAi({
               <div className="flex items-start gap-1">
                 <textarea
                   disabled={busy || reading}
-                  className="h-20 min-w-0 flex-1 resize-none rounded-lg border bg-muted p-2 text-xs"
+                  className="h-20 min-w-0 flex-1 resize-none rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 p-2.5 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
                   aria-label="Attached text"
                   placeholder="Paste or type the text to work on…"
                   value={chat.context}
@@ -678,7 +689,7 @@ export function QuickAi({
               </div>
             )}
             <textarea
-              className="block h-16 w-full resize-none rounded-lg border bg-background p-3 text-sm focus-visible:outline-primary"
+              className="block h-16 w-full resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-3 text-sm text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
               ref={input}
               aria-label="Ask Quick AI"
               placeholder={last ? 'Ask a follow-up…' : 'Ask anything…'}

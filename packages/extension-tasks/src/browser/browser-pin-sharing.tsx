@@ -1,12 +1,26 @@
+import { useState } from 'react'
+import { ChevronDown, Pin } from 'lucide-react'
+import { deviceSyncKeySchema } from '@dovo/protocol'
+import { useWorkspace } from '@dovo/studio-core'
 import type { PinControls } from '@dovo/studio-core/browser-pin-sync'
 import { Button, Input } from '@dovo/studio-ui'
 
 export function BrowserPinSharing({ pins, computer }: { pins: PinControls; computer: string }) {
+  const { snapshot, request } = useWorkspace()
+  const [manual, setManual] = useState(false)
+  const [autoBusy, setAutoBusy] = useState(false)
   if (!pins.visible) return null
+  const supportsAuto = snapshot?.deviceSyncKeySupported === true
   return (
-    <details className="space-y-2 rounded-md border p-2 text-xs">
-      <summary className="cursor-pointer font-medium">
-        Share pinned tabs{pins.active ? ' · On' : ''}
+    <details className="studio-browser-disclosure space-y-2 px-3 py-2 text-xs">
+      <summary className="flex cursor-pointer items-center gap-2 font-medium text-ink-primary">
+        <Pin size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+        <span className="flex-1 truncate">Share pinned tabs{pins.active ? ' · On' : ''}</span>
+        <ChevronDown
+          size={13}
+          className="studio-browser-disclosure-chevron shrink-0 text-ink-tertiary"
+          aria-hidden="true"
+        />
       </summary>
       <p>
         Share full home URLs, including query strings, and unpins between selected profiles. Pages
@@ -18,7 +32,32 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
           <Button variant="outline" size="sm" disabled={pins.busy} onClick={() => pins.start()}>
             Share between profiles here
           </Button>
-          {pins.canSync && (
+          {pins.canSync && supportsAuto && !manual && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="sm"
+                disabled={pins.busy || autoBusy}
+                onClick={() => {
+                  setAutoBusy(true)
+                  void request('/api/device-sync-key', undefined, deviceSyncKeySchema, 'GET')
+                    .then(({ key }) => pins.start('dovo-auto-pins:' + key))
+                    .catch(() => {})
+                    .finally(() => setAutoBusy(false))
+                }}
+              >
+                {autoBusy ? 'Connecting…' : 'Sync pinned tabs automatically'}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-[11px] text-ink-tertiary"
+                onClick={() => setManual(true)}
+              >
+                Use custom passphrase
+              </Button>
+            </div>
+          )}
+          {pins.canSync && (!supportsAuto || manual) && (
             <form
               className="flex flex-wrap gap-1"
               onSubmit={(event) => {
@@ -45,6 +84,17 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
               <Button size="sm" type="submit" disabled={pins.busy}>
                 Sync pinned tabs
               </Button>
+              {supportsAuto && (
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                  className="text-[11px] text-ink-tertiary"
+                  onClick={() => setManual(false)}
+                >
+                  Use automatic sync
+                </Button>
+              )}
             </form>
           )}
         </>

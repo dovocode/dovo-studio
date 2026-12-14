@@ -544,6 +544,14 @@ export function useConversationActions(task: Task, visible = true) {
     JSON.stringify(retryAttempt.attachmentIds) ===
       JSON.stringify(task.draftAttachments?.map((file) => file.id) ?? [])
   const childStop = stoppedChildVersion(task)
+  const pausedQueue = !!task.queue?.length && !!(task.queuePaused || task.queue[0]?.paused)
+  const completedWithPausedQueue =
+    pausedQueue &&
+    !!task.messages.length &&
+    task.status !== 'running' &&
+    task.status !== 'draft' &&
+    (task.status as string) !== 'idle' &&
+    snapshot?.directMessageSupported === true
   const defaultSendMode =
     childStop === undefined &&
     !retryAutomaticAddition &&
@@ -551,9 +559,11 @@ export function useConversationActions(task: Task, visible = true) {
     stageSupported &&
     ((!!stageIntent && !stageIntentObserved) ||
       retryStage ||
-      (!!task.queue?.length && (task.queuePaused || task.queue[0]?.paused)))
+      (pausedQueue && !completedWithPausedQueue))
       ? 'stage'
-      : 'queue'
+      : childStop === undefined && !retryAutomaticAddition && !stopping && completedWithPausedQueue
+        ? 'direct'
+        : 'queue'
   const canStartInBackground =
     !editing &&
     firstMessage &&

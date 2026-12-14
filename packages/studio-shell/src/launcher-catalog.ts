@@ -1,3 +1,4 @@
+import { rankLauncherRow, matchLauncherText } from './launcher-ranker'
 import {
   readSharedBrowserLibrary,
   readSharedBrowserTabs,
@@ -43,13 +44,41 @@ export function catalogRows(
   commands: StudioCommand[],
   open: (profile: string, view: string, entityId?: string) => void,
 ) {
-  const rows: Action[] = []
+  const rows: { row: Action; score: number }[] = []
   const now = Date.now()
   const needle = query.text.toLowerCase().trim()
   const related = query.mode === 'related'
   const agents = query.mode === 'agents'
-  const match = (...words: (string | undefined)[]) =>
-    !needle || words.some((w) => w?.toLowerCase().includes(needle))
+  const tokens = needle.split(/\s+/)
+  function add(row: Action, ...hidden: (string | undefined)[]) {
+    if (!needle || related) {
+      rows.push({ row, score: row.priority ?? 0 })
+      return
+    }
+    const candidate = { ...row, kind: '' }
+    const result = rankLauncherRow(candidate, needle, { fuzzy: true })
+    if (result) {
+      rows.push({ row, score: result.score })
+      return
+    }
+    if (!hidden.some(Boolean)) return
+    let score = 0
+    for (const token of tokens) {
+      const visible =
+        tokens.length > 1
+          ? rankLauncherRow({ ...candidate, priority: 0 }, token, { fuzzy: true })
+          : undefined
+      const best = Math.max(
+        visible?.score ?? 0,
+        ...hidden.map((value) =>
+          value ? (matchLauncherText(value, token, true)?.score ?? 0) * 0.35 : 0,
+        ),
+      )
+      if (!best) return
+      score += best
+    }
+    rows.push({ row, score: score / tokens.length + (row.priority ?? 0) })
+  }
   for (const { profile, snapshot, unauthorized, connected } of runtimes) {
     if (!snapshot || unauthorized) continue
     const runtimeId = profile.id
@@ -62,7 +91,7 @@ export function catalogRows(
       const suggestion = !agents && !related && !needle
       if (suggestion && isSnoozed(task, now)) continue
       const failedPull =
-        (suggestion || agents) && (task.pullStatus || task.pullStatuses?.length)
+        task.pullStatus || task.pullStatuses?.length
           ? taskPullLinks(task).find((pull) => {
               const state = taskPullStatusFor(task, pull.url)
               return state?.state.toLowerCase() === 'open' && state.checks === 'failed'
@@ -97,45 +126,46 @@ export function catalogRows(
           : reason
             ? 1
             : 0
-      if (!related && match(title, detail, task.checkoutBranch))
-        rows.push({
-          id,
-          title,
-          detail,
-          category: 'Thread',
-          runtimeId,
-          taskId: task.id,
-          runId: task.activeRunId,
-          reason,
-          priority,
-          run,
-        })
+      if (!related)
+        add(
+          {
+            id,
+            title,
+            detail,
+            category: 'Thread',
+            runtimeId,
+            taskId: task.id,
+            runId: task.activeRunId,
+            reason,
+            priority,
+            run,
+          },
+          task.checkoutBranch,
+        )
       if (agents || (!needle && !related)) continue
       for (const link of launcherWorkLinks(task)) {
-        if (related || match(link.category, link.title))
-          rows.push({
-            id: JSON.stringify([runtimeId, task.id, link.category, link.key]),
-            title: link.title,
-            detail: [related ? undefined : label, repos.get(task.repositoryId), title, task.status]
-              .filter(Boolean)
-              .join(' · '),
-            category: link.category,
-            run,
-            taskId: task.id,
-            runtimeId,
-            priority: related ? Date.parse(task.updatedAt ?? task.createdAt) || 0 : 0,
-          })
+        add({
+          id: JSON.stringify([runtimeId, task.id, link.category, link.key]),
+          title: link.title,
+          detail: [related ? undefined : label, repos.get(task.repositoryId), title, task.status]
+            .filter(Boolean)
+            .join(' · '),
+          category: link.category,
+          run,
+          taskId: task.id,
+          runtimeId,
+          priority: related ? Date.parse(task.updatedAt ?? task.createdAt) || 0 : 0,
+        })
       }
       if (related) continue
       for (const file of task.files)
-        if (match(file.path))
-          rows.push({
-            id: id + 'file:' + file.path,
-            title: file.path,
-            detail,
-            category: 'Changed file',
-            run,
-          })
+        add({
+          id: id + 'file:' + file.path,
+          title: file.path,
+          detail,
+          category: 'Changed file',
+          run,
+        })
     }
     if (related || agents) continue
     const latest = new Map<string, (typeof snapshot.runs)[number]>()
@@ -154,8 +184,8 @@ export function catalogRows(
         : next && next - now <= 3600000
           ? 'Scheduled for ' + new Date(next).toLocaleTimeString()
           : undefined
-      if (needle ? !match(flow.name, 'Automation', reason) : !connected || !reason) continue
-      rows.push({
+      if (!needle && (!connected || !reason)) continue
+      add({
         id: JSON.stringify(['automation', runtimeId, flow.id, failed ? last.id : (next ?? '')]),
         category: 'Automation',
         runtimeId,
@@ -191,7 +221,7 @@ export function catalogRows(
           )
             continue
           const reason = 'Exited with code ' + terminal.exitCode
-          rows.push({
+          add({
             id: JSON.stringify(['terminal', runtimeId, terminal.id]),
             category: 'Terminal',
             runtimeId,
@@ -209,28 +239,30 @@ export function catalogRows(
         }
       continue
     }
-    if (match(profile.name))
-      rows.push({
-        id: 'computer:' + runtimeId,
-        title: profile.name,
-        category: 'Computer',
-        detail: 'Switch computer',
-        run: () => open(runtimeId, 'tasks'),
-      })
+    add({
+      id: 'computer:' + runtimeId,
+      title: profile.name,
+      category: 'Computer',
+      detail: 'Switch computer',
+      run: () => open(runtimeId, 'tasks'),
+    })
     for (const repo of snapshot.workspace.repositories) {
-      if (!repo.archived && match(repo.name, repo.path, repo.branch))
-        rows.push({
-          id: JSON.stringify(['repo', runtimeId, repo.id]),
-          title: repo.name,
-          category: 'Project',
-          detail: label + ' · ' + repo.path,
-          run: () => open(runtimeId, 'projects', repo.id),
-        })
+      if (!repo.archived)
+        add(
+          {
+            id: JSON.stringify(['repo', runtimeId, repo.id]),
+            title: repo.name,
+            category: 'Project',
+            detail: label + ' · ' + repo.path,
+            run: () => open(runtimeId, 'projects', repo.id),
+          },
+          repo.branch,
+        )
     }
     for (const link of snapshot.workspace.jiraIssueLinks ?? []) {
       const project = repos.get(link.repositoryId)
-      if (!project || !match('Jira', link.issueId)) continue
-      rows.push({
+      if (!project) continue
+      add({
         id: JSON.stringify(['jira', runtimeId, link.sourceId, link.issueId]),
         title: 'Jira ' + link.issueId,
         category: 'Project link',
@@ -241,19 +273,18 @@ export function catalogRows(
     for (const terminal of snapshot.terminals) {
       const title = terminal.customTitle || terminal.title || 'Terminal'
       const standalone = terminal.taskId === STUDIO_TERMINAL_SCOPE
-      if (match(title, 'terminal', label))
-        rows.push({
-          id: JSON.stringify(['terminal', runtimeId, terminal.id]),
-          title,
-          category: 'Terminal',
-          detail: label,
-          run: () =>
-            open(
-              runtimeId,
-              standalone ? 'terminals' : 'tasks',
-              standalone ? terminal.id : terminal.taskId,
-            ),
-        })
+      add({
+        id: JSON.stringify(['terminal', runtimeId, terminal.id]),
+        title,
+        category: 'Terminal',
+        detail: label,
+        run: () =>
+          open(
+            runtimeId,
+            standalone ? 'terminals' : 'tasks',
+            standalone ? terminal.id : terminal.taskId,
+          ),
+      })
     }
   }
   if (!agents && !related && needle)
@@ -262,18 +293,22 @@ export function catalogRows(
         ['studio.desktop-palette', 'studio.quick-ai', 'studio.task-launcher'].includes(command.id)
       )
         continue
-      if (match(command.title, command.category, command.subtitle, ...(command.aliases ?? [])))
-        rows.push({
+      add(
+        {
           id: 'studio:' + command.id,
           title: command.title,
           detail: command.subtitle || command.category || 'Studio',
           category: 'Studio',
           run: command.run,
-        })
+        },
+        command.category,
+        ...(command.aliases ?? []),
+      )
     }
   return rows
-    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
+    .sort((a, b) => b.score - a.score)
     .slice(0, needle || agents ? 100 : 10)
+    .map(({ row }) => row)
 }
 
 export function useLauncherCatalog(studio: LauncherStudio | undefined, commands: StudioCommand[]) {

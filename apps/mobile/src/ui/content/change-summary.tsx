@@ -101,8 +101,8 @@ export function ChangeSummary({
       })}
       style={{
         flexDirection: 'row',
-        height: 3,
-        gap: 1.5,
+        height: 3.5,
+        gap: 2,
         overflow: 'hidden',
         borderRadius: 999,
         marginHorizontal: 12,
@@ -171,15 +171,14 @@ export function ChangeSummary({
               width: 28,
               height: 28,
               borderRadius: 8,
-              backgroundColor: colors.elevated ?? colors.surface,
-              borderWidth: hairline,
-              borderColor: colors.border,
+              backgroundColor:
+                mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
               alignItems: 'center',
               justifyContent: 'center',
               flexShrink: 0,
             }}
           >
-            <Icon name="fileText" size={14} color={colors.text} />
+            <Icon name="fileText" size={14} color={colors.muted} />
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -189,6 +188,7 @@ export function ChangeSummary({
                   color: colors.text,
                   fontSize: 13.5,
                   fontWeight: '600',
+                  letterSpacing: -0.2,
                   flexShrink: 1,
                 }}
               >
@@ -236,15 +236,17 @@ export function ChangeSummary({
         </Pressable>
         {actions}
       </View>
-      {!!files.length && multiCategory && <View style={{ paddingBottom: 8 }}>{bar}</View>}
+      {!!files.length && multiCategory && <View style={{ paddingBottom: 4 }}>{bar}</View>}
       {multiCategory && (
         <View
           style={{
             flexDirection: 'row',
             flexWrap: 'wrap',
-            gap: 6,
+            columnGap: 6,
+            rowGap: expanded ? 0 : 6,
             paddingHorizontal: 12,
-            paddingBottom: 10,
+            paddingTop: expanded ? 2 : 4,
+            paddingBottom: expanded ? 4 : 10,
           }}
         >
           {expanded && (
@@ -255,28 +257,47 @@ export function ChangeSummary({
               onPress={() => onChange(undefined)}
               style={({ pressed }) => ({
                 minHeight: 44,
-                paddingHorizontal: 11,
-                paddingVertical: 6,
-                borderRadius: 10,
-                borderWidth: hairline,
-                borderColor: !value ? colors.accent : colors.border,
-                backgroundColor: !value || pressed ? colors.selection : colors.surface,
-                flexDirection: 'row',
-                alignItems: 'center',
                 justifyContent: 'center',
-                opacity: pressed ? 0.8 : 1,
+                opacity: pressed ? 0.72 : 1,
               })}
             >
-              <Text
+              <View
                 style={{
-                  color: colors.text,
-                  fontSize: 12,
-                  fontWeight: !value ? '600' : '500',
-                  fontVariant: ['tabular-nums'],
+                  height: 28,
+                  paddingHorizontal: 10,
+                  borderRadius: 999,
+                  borderWidth: !value ? hairline : 0,
+                  borderColor: !value ? colors.accent : 'transparent',
+                  backgroundColor: !value
+                    ? colors.selection
+                    : mode === 'dark'
+                      ? 'rgba(255, 255, 255, 0.06)'
+                      : 'rgba(15, 23, 42, 0.05)',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
                 }}
               >
-                {uiText('All')} {files.length}
-              </Text>
+                <Text
+                  style={{
+                    color: colors.text,
+                    fontSize: 12,
+                    fontWeight: !value ? '600' : '500',
+                  }}
+                >
+                  {uiText('All')}
+                </Text>
+                <Text
+                  style={{
+                    color: !value ? colors.text : colors.muted,
+                    fontSize: 11.5,
+                    fontWeight: '500',
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {files.length}
+                </Text>
+              </View>
             </Pressable>
           )}
           {categories.map((category) => {
@@ -289,39 +310,31 @@ export function ChangeSummary({
               categoryFiles.some((file) => file.additions == null || file.deletions == null) ||
               (total != null && total > files.length)
             const selected = value === category.kind
-            const hasAmounts = categoryStats.additions !== null || categoryStats.deletions !== null
+            const categoryCount = distribution.counts.get(category.kind) ?? 0
             const content = (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                <CategoryIcon size={expanded ? 13 : 12} color={category[mode]} />
+                <CategoryIcon size={12} color={category[mode]} />
+                {expanded && (
+                  <Text
+                    style={{
+                      color: colors.text,
+                      fontSize: 12,
+                      fontWeight: selected ? '600' : '500',
+                    }}
+                  >
+                    {category.label}
+                  </Text>
+                )}
                 <Text
                   style={{
-                    color: colors.text,
-                    fontSize: 12,
-                    fontWeight: selected ? '600' : '500',
+                    color: selected || !expanded ? colors.text : colors.muted,
+                    fontSize: 11.5,
+                    fontWeight: '500',
                     fontVariant: ['tabular-nums'],
                   }}
                 >
-                  {expanded ? `${category.label} ` : ''}
-                  {distribution.counts.get(category.kind) ?? 0}
+                  {categoryCount}
                 </Text>
-                {expanded && hasAmounts && (
-                  <Text style={{ fontSize: 11, fontVariant: ['tabular-nums'] }}>
-                    {categoryStats.additions !== null && (
-                      <Text style={{ color: colors.success }}>+{categoryStats.additions}</Text>
-                    )}
-                    {categoryStats.additions !== null && categoryStats.deletions !== null
-                      ? ' '
-                      : null}
-                    {categoryStats.deletions !== null && (
-                      <Text style={{ color: colors.error }}>−{categoryStats.deletions}</Text>
-                    )}
-                    {categoryPartial && (
-                      <Text style={{ color: colors.muted }}>
-                        <InterfaceText>{' · available'}</InterfaceText>
-                      </Text>
-                    )}
-                  </Text>
-                )}
               </View>
             )
             return expanded ? (
@@ -330,26 +343,35 @@ export function ChangeSummary({
                 accessibilityRole="button"
                 accessibilityLabel={uiText('Filter {value0}: {value1} files', {
                   value0: category.label,
-                  value1: distribution.counts.get(category.kind) ?? 0,
+                  value1: categoryCount,
                 })}
                 accessibilityHint={statsHint(categoryStats, categoryPartial)}
                 accessibilityState={{ selected }}
                 onPress={() => onChange(selected ? undefined : category.kind)}
                 style={({ pressed }) => ({
                   minHeight: 44,
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderRadius: 10,
-                  borderWidth: hairline,
-                  borderColor: selected ? colors.accent : colors.border,
-                  backgroundColor: selected || pressed ? colors.selection : colors.surface,
-                  flexDirection: 'row',
-                  alignItems: 'center',
                   justifyContent: 'center',
-                  opacity: pressed ? 0.8 : 1,
+                  opacity: pressed ? 0.72 : 1,
                 })}
               >
-                {content}
+                <View
+                  style={{
+                    height: 28,
+                    paddingHorizontal: 10,
+                    borderRadius: 999,
+                    borderWidth: selected ? hairline : 0,
+                    borderColor: selected ? colors.accent : 'transparent',
+                    backgroundColor: selected
+                      ? colors.selection
+                      : mode === 'dark'
+                        ? 'rgba(255, 255, 255, 0.06)'
+                        : 'rgba(15, 23, 42, 0.05)',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                  }}
+                >
+                  {content}
+                </View>
               </Pressable>
             ) : (
               <View
@@ -357,16 +379,15 @@ export function ChangeSummary({
                 accessible
                 accessibilityLabel={uiText('{value0}, {value1} files', {
                   value0: category.label,
-                  value1: distribution.counts.get(category.kind),
+                  value1: categoryCount,
                 })}
                 accessibilityHint={statsHint(categoryStats, categoryPartial)}
                 style={{
                   borderRadius: 999,
-                  borderWidth: hairline,
-                  borderColor: colors.border,
                   paddingHorizontal: 8,
                   paddingVertical: 3,
-                  backgroundColor: colors.elevated ?? colors.surface,
+                  backgroundColor:
+                    mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
                 }}
               >
                 {content}
@@ -384,8 +405,8 @@ export function ChangeSummary({
       )}
       {expanded && (
         <View>
-          <View style={{ height: hairline, backgroundColor: colors.border }} />
-          <View style={{ paddingHorizontal: 6, paddingVertical: 4, gap: 4 }}>{children}</View>
+          <View style={{ height: hairline, backgroundColor: colors.border, opacity: 0.7 }} />
+          <View style={{ paddingHorizontal: 8, paddingVertical: 6, gap: 2 }}>{children}</View>
         </View>
       )}
     </Surface>

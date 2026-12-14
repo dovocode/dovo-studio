@@ -305,3 +305,46 @@ it('reports failed Android deep links and requires a target app on physical iOS'
   ).rejects.toThrow('bundleId')
   expect(command.mock.calls.some(([, args]) => args.includes('launch'))).toBe(false)
 })
+
+it('scopes physical iOS actions to physical iOS discovery and passes --quiet for app listing', async () => {
+  setup()
+  command.mockImplementation(async (file, args) => {
+    if (file === 'xcrun' && args[0] === 'devicectl' && args.includes('apps')) {
+      return {
+        stdout: JSON.stringify({
+          result: { apps: [{ name: 'Dovo', bundleIdentifier: 'com.dovo.studio' }] },
+        }),
+        stderr: '',
+      }
+    }
+    return respond(file, args)
+  })
+  const result = await previewDeviceAction({
+    taskId: 'task',
+    id: 'physical-ios:phone',
+    action: 'apps',
+  })
+  expect(result).toEqual({
+    ok: true,
+    apps: [{ name: 'Dovo', bundleId: 'com.dovo.studio' }],
+  })
+  expect(command.mock.calls.some(([, args]) => args[0] === 'simctl')).toBe(false)
+  expect(command.mock.calls.some(([file]) => basename(file) === 'adb')).toBe(false)
+  expect(command).toHaveBeenLastCalledWith(
+    'xcrun',
+    [
+      'devicectl',
+      'device',
+      'info',
+      'apps',
+      '--device',
+      'phone',
+      '--timeout',
+      '30',
+      '--quiet',
+      '--json-output',
+      '-',
+    ],
+    expect.anything(),
+  )
+})

@@ -13,12 +13,41 @@ import { LauncherAgent } from './launcher-agent'
 import { launcherUtilities } from './launcher-utilities'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { type LauncherEntry, type LauncherWindowAction } from '@dovo/protocol'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  classifyClip,
+  extractCssColor,
+  formatRelativeTime,
+  generateLauncherValue,
+  type ClipAnalysis,
+} from './launcher-clipboard-helpers'
+import { LauncherActionPanel, type LauncherActionItem } from './launcher-action-panel'
+import { LauncherDevTools, type DevToolMode } from './launcher-devtools'
+import { LauncherEmoji } from './launcher-emoji'
+import { appendToFloatingNote, LauncherNotes } from './launcher-notes'
+import { activeTimerRemaining, formatCountdown, LauncherTimer } from './launcher-timer'
+import { LauncherWorldClock } from './launcher-world-clock'
 import { QuickAi } from './quick-ai'
 import type { AiChat, AiSeed } from './quick-ai-session'
-import { Button, Input, ChoicePicker, Checkbox } from '@dovo/studio-ui'
+import { compareLauncherRows, rankLauncherRow, type LauncherMatchResult } from './launcher-ranker'
+import { Badge, Button, Input, ChoicePicker, Checkbox, Kbd } from '@dovo/studio-ui'
 import {
+  AppWindow,
   ArrowLeft,
+  ArrowRight,
+  Calculator,
+  Code2,
+  Copy,
+  FolderSearch,
+  Globe,
+  Image,
+  LayoutPanelLeft,
+  Link2,
+  Monitor,
+  PanelRight,
+  Pencil,
+  Plus,
+  Smile,
   Sparkles,
   Pin,
   PinOff,
@@ -29,6 +58,14 @@ import {
   MessageSquarePlus,
   Search,
   Settings2,
+  StickyNote,
+  Tag,
+  Timer,
+  Trash2,
+  Volume1,
+  Volume2,
+  VolumeX,
+  Wand2,
   X,
 } from 'lucide-react'
 import {
@@ -102,246 +139,327 @@ function Settings({
   const update = (patch: Partial<DesktopPaletteSettings>) => set({ ...settings, ...patch })
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex-1 space-y-4 overflow-auto px-5 py-4 text-sm">
-        <h3 className="font-medium">Global shortcuts</h3>
-        <p className="text-xs text-muted-foreground">
-          Press {mac ? '⌘' : 'Ctrl'} or Alt with a letter, number, Space or function key. Backspace
-          clears a shortcut.
-        </p>
-        {(['shortcut', 'historyShortcut', 'aiShortcut', 'selectionShortcut'] as const).map(
-          (field, index) => {
-            const label = [
-              'Command palette',
-              'Clipboard history',
-              'Quick AI',
-              'Quick AI with selection',
-            ][index]!
-            return (
-              <label key={field} className="flex items-center justify-between">
-                {label}
-                <Hotkey
-                  label={label}
-                  value={settings[field] ?? ''}
-                  change={(value) => update({ [field]: value })}
-                />
-              </label>
-            )
-          },
-        )}
-        <label className="flex items-center gap-2">
-          <Checkbox
-            checked={settings.aiTab ?? false}
-            onCheckedChange={(v) => update({ aiTab: v === true })}
-          />
-          Send search text immediately with Tab
-        </label>
-        <p className="text-xs text-muted-foreground">
-          By default Tab opens Quick AI for review. Enable this to send to the active computer’s
-          first available model.
-        </p>
-        <label className="flex items-center gap-2">
-          <Checkbox
-            checked={settings.suggestions !== false}
-            onCheckedChange={(v) => update({ suggestions: v === true })}
-          />
-          Suggest threads, terminals and automations that need attention
-        </label>
-        <label className="flex items-center gap-2">
-          <Checkbox
-            checked={settings.learn === true}
-            onCheckedChange={(v) => update({ learn: v === true })}
-          />
-          Learn my frequent commands on this desktop
-        </label>
-        <p className="text-xs text-muted-foreground">
-          Uses the last 128 choices for up to 30 days. Turn off and save to forget them.
-        </p>
-        <label className="flex items-center gap-2">
-          <Checkbox
-            checked={settings.appContext === true}
-            onCheckedChange={(v) => update({ appContext: v === true })}
-          />
-          Use context from the previous window
-        </label>
-        <p className="text-xs text-muted-foreground">
-          Read the app and available title, file or URL when the launcher opens. Review before
-          sharing. With learning on, the app helps rank commands.
-        </p>
-        {!!settings.dismissed?.length && (
-          <Button variant="outline" size="sm" onClick={() => update({ dismissed: [] })}>
-            Restore dismissed suggestions
-          </Button>
-        )}
-        <label className="flex items-center gap-2">
-          <Checkbox
-            checked={settings.skipSensitive !== false}
-            onCheckedChange={(v) => update({ skipSensitive: v === true })}
-          />
-          Skip likely tokens, keys and passwords in new copies
-        </label>
-        <hr />
-        <h3 className="font-medium">Links, prompts, AI commands and snippets</h3>
-        {settings.commands.map((item) => (
-          <div key={item.id} className="flex items-center gap-2">
-            <Button
-              className="min-w-0 flex-1 justify-start truncate"
-              variant="ghost"
-              onClick={() => setEditor(item)}
-            >
-              {item.name}
-            </Button>
-            <kbd>{display(item.shortcut)}</kbd>
-            <Button
-              variant="ghost"
-              aria-label={'Remove ' + item.name}
-              onClick={() =>
-                update({
-                  commands: settings.commands.filter((c) => c.id !== item.id),
-                  pinned: settings.pinned?.filter((id) => id !== item.id),
-                })
-              }
-            >
-              <X size={14} />
-            </Button>
+      <div className="flex-1 space-y-4 overflow-auto px-4 py-4 text-xs">
+        <div className="space-y-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3.5">
+          <div>
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+              Global shortcuts
+            </h3>
+            <p className="mt-1 text-xs text-ink-tertiary">
+              Press {mac ? '⌘' : 'Ctrl'} or Alt with a letter, number, Space or function key.
+              Backspace clears a shortcut.
+            </p>
           </div>
-        ))}
-        {editor ? (
-          <div className="space-y-2 rounded-lg border p-3">
-            <Input
-              aria-label="Command name"
-              placeholder="Name"
-              value={editor.name}
-              onChange={(e) => setEditor({ ...editor, name: e.target.value })}
+          {(['shortcut', 'historyShortcut', 'aiShortcut', 'selectionShortcut'] as const).map(
+            (field, index) => {
+              const label = [
+                'Command palette',
+                'Clipboard history',
+                'Quick AI',
+                'Quick AI with selection',
+              ][index]!
+              return (
+                <label
+                  key={field}
+                  className="flex items-center justify-between gap-3 text-xs text-ink-primary"
+                >
+                  {label}
+                  <Hotkey
+                    label={label}
+                    value={settings[field] ?? ''}
+                    change={(value) => update({ [field]: value })}
+                  />
+                </label>
+              )
+            },
+          )}
+        </div>
+        <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3.5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+            Ranking & suggestions
+          </h3>
+          <label className="flex items-center gap-2 text-ink-primary">
+            <Checkbox
+              checked={settings.aiTab ?? false}
+              onCheckedChange={(v) => update({ aiTab: v === true })}
             />
-            <textarea
-              className="w-full rounded-md border bg-background p-2"
-              aria-label="Command value"
-              placeholder={
-                editor.kind === 'link'
-                  ? 'https://…'
-                  : editor.kind === 'ai'
-                    ? 'Instructions for Quick AI'
-                    : editor.kind === 'snippet'
-                      ? 'Text to copy'
-                      : 'Prompt to review before sending'
-              }
-              value={editor.value}
-              onChange={(e) => setEditor({ ...editor, value: e.target.value })}
+            Send search text immediately with Tab
+          </label>
+          <p className="pl-6 text-xs text-ink-tertiary">
+            By default Tab opens Quick AI for review. Enable this to send to the active computer’s
+            first available model.
+          </p>
+          <label className="flex items-center gap-2 text-ink-primary">
+            <Checkbox
+              checked={settings.suggestions !== false}
+              onCheckedChange={(v) => update({ suggestions: v === true })}
             />
-            {editor.kind === 'link' && (
-              <p className="text-xs text-muted-foreground">
-                To ask for a search term, use a link like https://example.com/search?q={'{query}'}
-              </p>
-            )}
-            {editor.kind !== 'link' && (
-              <p className="text-xs text-muted-foreground">
-                Use placeholders like{' '}
-                {
-                  '{input}, {app}, {title}, {selection}, {clipboard}, {project}, {file}, {branch}, {url}, {thread}, {screenshot}'
-                }
-                . Fill them in and review before use.
-              </p>
-            )}
-            {editor.kind === 'ai' && (
-              <LauncherWorkflow
-                key={editor.id}
-                registry={registry}
-                value={editor.workflow ?? {}}
-                change={(workflow) => setEditor({ ...editor, workflow })}
-              />
-            )}
-            {editor.kind === 'snippet' && (
-              <p className="text-xs text-muted-foreground">
-                Copies this text when you run the command. Keep secrets out of snippets.
-              </p>
-            )}
-            <div className="flex items-center gap-2">
-              <Hotkey
-                label="Command shortcut"
-                value={editor.shortcut}
-                change={(shortcut) => setEditor({ ...editor, shortcut })}
-              />
-              <Button variant="ghost" onClick={() => setEditor(undefined)}>
-                Cancel
-              </Button>
+            Suggest threads, terminals and automations that need attention
+          </label>
+          <label className="flex items-center gap-2 text-ink-primary">
+            <Checkbox
+              checked={settings.learn === true}
+              onCheckedChange={(v) => update({ learn: v === true })}
+            />
+            Learn my frequent commands on this desktop
+          </label>
+          <p className="pl-6 text-xs text-ink-tertiary">
+            Uses the last 128 choices for up to 30 days. Turn off and save to forget them.
+          </p>
+          <label className="flex items-center gap-2 text-ink-primary">
+            <Checkbox
+              checked={settings.appContext === true}
+              onCheckedChange={(v) => update({ appContext: v === true })}
+            />
+            Use context from the previous window
+          </label>
+          <p className="pl-6 text-xs text-ink-tertiary">
+            Read the app and available title, file or URL when the launcher opens. Review before
+            sharing. With learning on, the app helps rank commands.
+          </p>
+          {!!settings.dismissed?.length && (
+            <Button variant="outline" size="sm" onClick={() => update({ dismissed: [] })}>
+              Restore dismissed suggestions
+            </Button>
+          )}
+          <label className="flex items-center gap-2 text-ink-primary">
+            <Checkbox
+              checked={settings.skipSensitive !== false}
+              onCheckedChange={(v) => update({ skipSensitive: v === true })}
+            />
+            Skip likely tokens, keys and passwords in new copies
+          </label>
+        </div>
+        <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3.5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+            Links, prompts, AI commands and snippets
+          </h3>
+          {settings.commands.map((item) => (
+            <div key={item.id} className="flex items-center gap-2">
               <Button
-                disabled={!editor.name.trim() || !editor.value.trim()}
-                onClick={() => {
-                  update({
-                    commands: [...settings.commands.filter((c) => c.id !== editor.id), editor],
-                  })
-                  setEditor(undefined)
-                }}
+                className="min-w-0 flex-1 justify-start truncate"
+                variant="ghost"
+                size="sm"
+                onClick={() => setEditor(item)}
               >
-                Done
+                {item.name}
+              </Button>
+              {item.alias && (
+                <Badge variant="secondary" className="shrink-0 px-1.5 py-0 font-mono text-[10px]">
+                  {item.alias}
+                </Badge>
+              )}
+              {item.shortcut && <Kbd className="shrink-0">{display(item.shortcut)}</Kbd>}
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={'Remove ' + item.name}
+                onClick={() =>
+                  update({
+                    commands: settings.commands.filter((c) => c.id !== item.id),
+                    pinned: settings.pinned?.filter((id) => id !== item.id),
+                  })
+                }
+              >
+                <X size={14} />
               </Button>
             </div>
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {(['link', 'prompt', 'ai', 'snippet'] as const).map((kind) => (
-              <Button
-                variant="outline"
-                key={kind}
-                onClick={() =>
-                  setEditor({ kind, name: '', value: '', shortcut: '', id: randomUUID() })
+          ))}
+          {editor ? (
+            <div className="space-y-2 rounded-[var(--radius-inner)] border border-border-default bg-surface-l1 p-3">
+              <Input
+                aria-label="Command name"
+                placeholder="Name"
+                value={editor.name}
+                onChange={(e) => setEditor({ ...editor, name: e.target.value })}
+              />
+              <textarea
+                className="w-full rounded-[var(--radius-inner)] border border-border-default bg-surface-l0 p-2 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                aria-label="Command value"
+                placeholder={
+                  editor.kind === 'link'
+                    ? 'https://…'
+                    : editor.kind === 'ai'
+                      ? 'Instructions for Quick AI'
+                      : editor.kind === 'snippet'
+                        ? 'Text to copy'
+                        : 'Prompt to review before sending'
                 }
-              >
-                Add {kind === 'ai' ? 'AI command' : kind}
-              </Button>
-            ))}
-          </div>
-        )}
-        <hr />
-        <label className="flex items-center gap-2">
-          <Checkbox
-            checked={settings.capture}
-            onCheckedChange={(v) => update({ capture: v === true })}
-          />
-          Remember copied text
-        </label>
-        <p className="text-xs text-muted-foreground">
-          Up to 100 items per history, 8,000 characters each. Text may include secrets. Unknown apps
-          are skipped when exclusions are set.
-        </p>
-        <label className="flex items-center gap-2">
-          <Checkbox
-            checked={settings.selectiveSync === true}
-            onCheckedChange={(v) => update({ selectiveSync: v === true })}
-          />
-          Share only selected copies
-        </label>
-        <p className="text-xs text-muted-foreground">
-          Keep new copies local until you select them in Clipboard history. Previously shared copies
-          and pending transfers stay shared.
-        </p>
-        <label className="flex items-center justify-between">
-          Keep for
-          <ChoicePicker
-            aria-label="Keep for"
-            value={String(settings.days)}
-            onValueChange={(v) => update({ days: v === '1' ? 1 : v === '7' ? 7 : 30 })}
-          >
-            <option value="1">24 hours</option>
-            <option value="7">7 days</option>
-            <option value="30">30 days</option>
-          </ChoicePicker>
-        </label>
-        <label className="block space-y-1">
-          Skip copies from these apps
-          <Input
-            aria-label="Clipboard exclusions"
-            value={excluded}
-            onChange={(e) => setExcluded(e.target.value)}
-          />
-        </label>
-        <p className="text-xs text-muted-foreground">
-          Separate app names or process names with commas. On Mac and X11, matching uses the
-          foreground app when a copy is detected. Some Wayland sessions cannot identify it.
-        </p>
+                value={editor.value}
+                onChange={(e) => setEditor({ ...editor, value: e.target.value })}
+              />
+              {editor.kind === 'link' && (
+                <p className="text-xs text-ink-tertiary">
+                  To ask for a search term, use a link like https://example.com/search?q=
+                  {'{query}'}
+                </p>
+              )}
+              {editor.kind !== 'link' && (
+                <p className="text-xs text-ink-tertiary">
+                  Use placeholders like{' '}
+                  {
+                    '{input}, {app}, {title}, {selection}, {clipboard}, {project}, {file}, {branch}, {url}, {thread}, {screenshot}'
+                  }
+                  . Fill them in and review before use.
+                </p>
+              )}
+              {editor.kind === 'ai' && (
+                <LauncherWorkflow
+                  key={editor.id}
+                  registry={registry}
+                  value={editor.workflow ?? {}}
+                  change={(workflow) => setEditor({ ...editor, workflow })}
+                />
+              )}
+              {editor.kind === 'snippet' && (
+                <p className="text-xs text-ink-tertiary">
+                  Copies this text when you run the command. Keep secrets out of snippets.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  aria-label="Command alias"
+                  className="w-28 font-mono text-xs"
+                  maxLength={32}
+                  placeholder="Alias (e.g. gh)"
+                  value={editor.alias ?? ''}
+                  onChange={(e) => setEditor({ ...editor, alias: e.target.value })}
+                />
+                <Hotkey
+                  label="Command shortcut"
+                  value={editor.shortcut}
+                  change={(shortcut) => setEditor({ ...editor, shortcut })}
+                />
+                <Button size="sm" variant="ghost" onClick={() => setEditor(undefined)}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={!editor.name.trim() || !editor.value.trim()}
+                  onClick={() => {
+                    const cleanAlias = editor.alias?.trim()
+                    const nextItem = cleanAlias
+                      ? { ...editor, alias: cleanAlias }
+                      : { ...editor, alias: undefined }
+                    update({
+                      commands: [...settings.commands.filter((c) => c.id !== editor.id), nextItem],
+                    })
+                    setEditor(undefined)
+                  }}
+                >
+                  Done
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                {(['link', 'prompt', 'ai', 'snippet'] as const).map((kind) => (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    key={kind}
+                    onClick={() =>
+                      setEditor({ kind, name: '', value: '', shortcut: '', id: randomUUID() })
+                    }
+                  >
+                    Add {kind === 'ai' ? 'AI command' : kind}
+                  </Button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[11px] text-ink-tertiary">Starter quicklinks:</span>
+                {(
+                  [
+                    ['gh', 'GitHub Search', 'https://github.com/search?q={query}'],
+                    ['npm', 'npm Package', 'https://www.npmjs.com/search?q={query}'],
+                    ['mdn', 'MDN Docs', 'https://developer.mozilla.org/en-US/search?q={query}'],
+                    ['g', 'Google', 'https://www.google.com/search?q={query}'],
+                    ['so', 'Stack Overflow', 'https://stackoverflow.com/search?q={query}'],
+                  ] as const
+                )
+                  .filter(
+                    ([alias]) =>
+                      !settings.commands.some((c) => c.alias?.trim().toLowerCase() === alias),
+                  )
+                  .map(([alias, name, value]) => (
+                    <Button
+                      key={alias}
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 gap-1 border border-border-hairline px-2 text-[11px]"
+                      onClick={() =>
+                        update({
+                          commands: [
+                            ...settings.commands,
+                            { id: randomUUID(), kind: 'link', name, value, shortcut: '', alias },
+                          ],
+                        })
+                      }
+                    >
+                      <Plus size={11} />
+                      <span className="font-mono text-ink-accent">{alias}</span> {name}
+                    </Button>
+                  ))}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3.5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+            Clipboard history
+          </h3>
+          <label className="flex items-center gap-2 text-ink-primary">
+            <Checkbox
+              checked={settings.capture}
+              onCheckedChange={(v) => update({ capture: v === true })}
+            />
+            Remember copied text
+          </label>
+          <p className="pl-6 text-xs text-ink-tertiary">
+            Up to 100 items per history, 8,000 characters each. Text may include secrets. Unknown
+            apps are skipped when exclusions are set.
+          </p>
+          <label className="flex items-center gap-2 text-ink-primary">
+            <Checkbox
+              checked={settings.selectiveSync === true}
+              onCheckedChange={(v) => update({ selectiveSync: v === true })}
+            />
+            Share only selected copies
+          </label>
+          <p className="pl-6 text-xs text-ink-tertiary">
+            Keep new copies local until you select them in Clipboard history. Previously shared
+            copies and pending transfers stay shared.
+          </p>
+          <label className="flex items-center justify-between gap-3 text-ink-primary">
+            Keep for
+            <ChoicePicker
+              aria-label="Keep for"
+              value={String(settings.days)}
+              onValueChange={(v) => update({ days: v === '1' ? 1 : v === '7' ? 7 : 30 })}
+            >
+              <option value="1">24 hours</option>
+              <option value="7">7 days</option>
+              <option value="30">30 days</option>
+            </ChoicePicker>
+          </label>
+          <label className="block space-y-1.5 text-ink-primary">
+            Skip copies from these apps
+            <Input
+              aria-label="Clipboard exclusions"
+              value={excluded}
+              onChange={(e) => setExcluded(e.target.value)}
+            />
+          </label>
+          <p className="text-xs text-ink-tertiary">
+            Separate app names or process names with commas. On Mac and X11, matching uses the
+            foreground app when a copy is detected. Some Wayland sessions cannot identify it.
+          </p>
+        </div>
       </div>
-      <div className="flex justify-end border-t p-3">
+      <div className="flex justify-end border-t border-border-hairline bg-surface-l2/60 px-4 py-2.5">
         <Button
+          size="sm"
           disabled={!!editor}
           onClick={() =>
             save({
@@ -366,25 +484,77 @@ type Row = {
   detail: string
   kind: 'AI' | 'Snippet' | 'App' | 'Prompt' | 'Link' | 'Clipboard' | 'Settings' | 'History'
   key?: string
+  alias?: string
+  aliases?: string[]
+  icon?: string
+  preview?: string
+  primaryLabel?: string
+  clipMeta?: {
+    source: string
+    created: number
+    shared: boolean
+    analysis: ClipAnalysis
+  }
   entry?: LauncherEntry
   select: () => void
 }
+
+const HISTORY_FILTERS = ['All', 'Pinned', 'Links', 'Code', 'Colors', 'Shared'] as const
+type HistoryFilter = (typeof HISTORY_FILTERS)[number]
+const PINNED_CLIPS_KEY = 'dovo:launcher:pinned-clips'
+
+function loadPinnedClips(): string[] {
+  try {
+    const raw = localStorage.getItem(PINNED_CLIPS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const SEARCH_SCOPES = [
+  'All',
+  'Apps',
+  'Threads',
+  'Commands',
+  'AI',
+  'Snippets',
+  'Links',
+  'Windows',
+] as const
+type SearchScope = (typeof SEARCH_SCOPES)[number]
+function paletteOptionId(id: string) {
+  return `desktop-palette-option-${encodeURIComponent(id)}`
+}
+
+function HighlightedText({ text, ranges }: { text: string; ranges: readonly [number, number][] }) {
+  if (!ranges.length) return <>{text}</>
+  const parts: ReactNode[] = []
+  let cursor = 0
+  for (const [start, end] of ranges) {
+    if (start > cursor) parts.push(<span key={`t-${cursor}`}>{text.slice(cursor, start)}</span>)
+    parts.push(
+      <mark
+        key={`m-${start}`}
+        className="rounded-[2px] bg-surface-selection px-0.5 font-semibold text-ink-primary"
+      >
+        {text.slice(start, end)}
+      </mark>,
+    )
+    cursor = end
+  }
+  if (cursor < text.length) parts.push(<span key={`t-${cursor}`}>{text.slice(cursor)}</span>)
+  return <>{parts}</>
+}
+
 export function paletteRank(
   row: Pick<Row, 'title' | 'detail' | 'kind'>,
   query: string,
   fuzzy: boolean,
 ) {
-  if (!query) return 0
-  const name = row.title.toLowerCase()
-  if (name === query) return 0
-  if (name.startsWith(query)) return 1
-  if (name.includes(query)) return 2
-  if (fuzzy && query.length >= 2) {
-    let matched = 0
-    for (const c of name) if (c === query[matched] && ++matched === query.length) return 3
-  }
-  if ((row.detail + ' ' + row.kind).toLowerCase().includes(query)) return 4
-  return undefined
+  const result = rankLauncherRow({ id: '', ...row }, query, { fuzzy })
+  return result ? -result.score : undefined
 }
 function Sync({
   state,
@@ -394,61 +564,102 @@ function Sync({
   submit: (request: PaletteRequest) => void
 }) {
   const [selection, choose] = useState('')
-  const machine = state.machines.find((m) => m.id === selection)?.id ?? state.machines[0]?.id ?? ''
+  const selected = state.machines.find((m) => m.id === selection) ?? state.machines[0]
+  const machine = selected?.id ?? ''
+  const supportsAuto = selected?.autoSync === true
   const [phrase, set] = useState('')
+  const [manual, setManual] = useState(false)
   return (
-    <details className="border-b px-5 py-3 text-xs">
-      <summary className="cursor-pointer font-medium">
+    <details className="border-b border-border-hairline bg-surface-l1/60 px-4 py-2.5 text-xs">
+      <summary className="cursor-pointer font-medium text-ink-primary">
         {state.syncId
-          ? 'Manage encrypted sync'
+          ? 'Automatic encrypted sync · On'
           : state.settings.selectiveSync
             ? 'Share selected copies across computers'
-            : 'Share new copies across computers'}
+            : 'Sync copies across paired devices'}
       </summary>
-      <p className="my-2 text-muted-foreground">
-        Use the same paired runtime and separate passphrase on each desktop.{' '}
+      <p className="my-2 text-ink-tertiary">
+        {supportsAuto
+          ? 'Paired devices share an encrypted sync key automatically through your computer.'
+          : 'Use the same paired runtime and separate passphrase on each desktop.'}{' '}
         {state.settings.selectiveSync
           ? 'Select local copies to share them.'
           : 'New copies sync automatically.'}
-        Check the vault IDs match. Unlock again after restarting Studio. Stopping sync drops shared
-        copies and pending transfers here.
       </p>
       {state.syncId ? (
         <Button
+          size="sm"
           variant="outline"
           onClick={() => submit({ action: 'sync', machine: '', passphrase: '' })}
         >
           Stop sync
         </Button>
       ) : state.machines.length ? (
-        <div className="flex gap-2">
-          <ChoicePicker value={machine} aria-label="Sync computer" onValueChange={choose}>
-            {state.machines.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </ChoicePicker>
-          <Input
-            aria-label="Sync passphrase"
-            type="password"
-            autoComplete="new-password"
-            placeholder="16+ character passphrase"
-            value={phrase}
-            onChange={(e) => set(e.target.value)}
-          />
-          <Button
-            disabled={phrase.trim().length < 16}
-            onClick={() => {
-              submit({ action: 'sync', machine, passphrase: phrase })
-              set('')
-            }}
-          >
-            Unlock
-          </Button>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {state.machines.length > 1 && (
+              <ChoicePicker value={machine} aria-label="Sync computer" onValueChange={choose}>
+                {state.machines.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </ChoicePicker>
+            )}
+            {supportsAuto && !manual ? (
+              <>
+                <Button
+                  size="sm"
+                  onClick={() => submit({ action: 'sync', machine, passphrase: '' })}
+                >
+                  Turn on automatic sync
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-[11px] text-ink-tertiary"
+                  onClick={() => setManual(true)}
+                >
+                  Use custom passphrase
+                </Button>
+              </>
+            ) : (
+              <>
+                <Input
+                  aria-label="Sync passphrase"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="16+ character passphrase"
+                  className="h-7 flex-1 text-xs"
+                  value={phrase}
+                  onChange={(e) => set(e.target.value)}
+                />
+                <Button
+                  size="sm"
+                  disabled={phrase.trim().length < 16}
+                  onClick={() => {
+                    submit({ action: 'sync', machine, passphrase: phrase })
+                    set('')
+                  }}
+                >
+                  Unlock
+                </Button>
+                {supportsAuto && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-[11px] text-ink-tertiary"
+                    onClick={() => setManual(false)}
+                  >
+                    Use automatic sync
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
         </div>
       ) : (
-        <p>Connect an updated Dovo computer to enable sync.</p>
+        <p className="text-ink-tertiary">Connect an updated Dovo computer to enable sync.</p>
       )}
     </details>
   )
@@ -492,7 +703,44 @@ export function DesktopPaletteView({
     | 'files'
     | 'clips'
     | 'layouts'
+    | 'snippets'
+    | 'notes'
+    | 'emoji'
+    | 'devtools'
+    | 'timer'
+    | 'world-clock'
   >(target)
+  const [devToolMode, setDevToolMode] = useState<DevToolMode>('jwt')
+  const [diffSeed, setDiffSeed] = useState<{ left: string; right: string }>()
+  const [showDetails, setShowDetails] = useState(false)
+  const [aliasEditor, setAliasEditor] = useState<{ id: string; title: string; value: string }>()
+  const [editingClip, setEditingClip] = useState<{ id: string; text: string }>()
+  const [newSnippet, setNewSnippet] = useState<{ name: string; alias: string; value: string }>()
+  const [timerMs, setTimerMs] = useState<number | undefined>(() => activeTimerRemaining())
+  useEffect(() => {
+    const tick = () => setTimerMs(activeTimerRemaining())
+    tick()
+    const id = setInterval(tick, 1000)
+    return () => clearInterval(id)
+  }, [page])
+  const [scope, setScope] = useState<SearchScope>('All')
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('All')
+  const [pinnedClips, setPinnedClips] = useState<string[]>(loadPinnedClips)
+  const [prettyJson, setPrettyJson] = useState(true)
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const togglePinClip = (id: string) => {
+    setPinnedClips((current) => {
+      const next = current.includes(id)
+        ? current.filter((x) => x !== id)
+        : [id, ...current].slice(0, 50)
+      try {
+        localStorage.setItem(PINNED_CLIPS_KEY, JSON.stringify(next))
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }
   const [context, setContext] = useState<LauncherContext>()
   const [objective, setObjective] = useState('')
   const [quote, setQuote] = useState<{ pair: string; value: LauncherRate }>()
@@ -640,6 +888,33 @@ export function DesktopPaletteView({
       })
     return stop
   }, [bridge, page, query, agent])
+  if (page === 'emoji')
+    return <LauncherEmoji back={() => navigate('search')} dismiss={() => void bridge.dismiss()} />
+  if (page === 'devtools')
+    return (
+      <LauncherDevTools
+        initialMode={devToolMode}
+        initialDiff={diffSeed}
+        back={() => {
+          setDiffSeed(undefined)
+          navigate('search')
+        }}
+        dismiss={() => void bridge.dismiss()}
+      />
+    )
+  if (page === 'timer') return <LauncherTimer back={() => navigate('search')} />
+  if (page === 'world-clock')
+    return (
+      <LauncherWorldClock back={() => navigate('search')} dismiss={() => void bridge.dismiss()} />
+    )
+  if (page === 'notes')
+    return (
+      <LauncherNotes
+        back={() => navigate('search')}
+        ask={(context) => openAi('', context)}
+        prompt={(text) => prompt(text)}
+      />
+    )
   if (page === 'layouts' && bridge.studio)
     return <LauncherLayouts studio={bridge.studio} back={() => navigate('search')} />
   if ((page === 'files' || page === 'clips') && bridge.studio)
@@ -858,7 +1133,7 @@ export function DesktopPaletteView({
             kind: 'Clipboard',
             title: item.text,
             detail: 'Clipboard · ' + item.source,
-            select: () => void request({ action: 'copy', id: item.id }),
+            select: () => void request({ action: 'paste', id: item.id }),
           })
         }
       }
@@ -886,18 +1161,59 @@ export function DesktopPaletteView({
       }
     }
     if (page === 'history') {
-      for (const item of state.history)
+      const now = Date.now()
+      const ordered = [...state.history].sort(
+        (a, b) => Number(pinnedClips.includes(b.id)) - Number(pinnedClips.includes(a.id)),
+      )
+      for (const item of ordered) {
+        const analysis = classifyClip(item.text)
+        if (historyFilter === 'Pinned' && !pinnedClips.includes(item.id)) continue
+        if (historyFilter === 'Links' && analysis.kind !== 'url') continue
+        if (historyFilter === 'Code' && analysis.kind !== 'code' && analysis.kind !== 'json')
+          continue
+        if (historyFilter === 'Colors' && analysis.kind !== 'color') continue
+        if (historyFilter === 'Shared' && !item.shared) continue
         rows.push({
           id: item.id,
           title: item.text,
           detail: [
-            item.shared ? 'Shared' : 'Local',
-            item.source,
-            new Date(item.created).toLocaleString(),
-          ].join(' · '),
+            item.source || (item.shared ? 'Shared' : 'Local'),
+            formatRelativeTime(item.created, now),
+          ]
+            .filter(Boolean)
+            .join(' · '),
           kind: 'Clipboard',
-          select: () => void request({ action: 'copy', id: item.id }),
+          preview: item.text,
+          primaryLabel: 'Copy',
+          clipMeta: {
+            source: item.source || 'Unknown app',
+            created: item.created,
+            shared: item.shared,
+            analysis,
+          },
+          select: () => void request({ action: 'paste', id: item.id }),
         })
+      }
+    } else if (page === 'snippets') {
+      for (const c of settings.commands) {
+        if (c.kind !== 'snippet') continue
+        rows.push({
+          id: c.id,
+          title: c.name,
+          detail: c.value,
+          kind: 'Snippet',
+          key: c.shortcut,
+          alias: c.alias,
+          preview: c.value,
+          primaryLabel: 'Copy Snippet',
+          select: () => {
+            if (launcherVariables(c.value).length) return configure(c.id)
+            void copyTextToClipboard(c.value)
+              .then(() => bridge.dismiss())
+              .catch((e) => fail(String(e)))
+          },
+        })
+      }
     } else if (page === 'search') {
       rows.push(
         {
@@ -922,6 +1238,146 @@ export function DesktopPaletteView({
           kind: 'History',
           key: settings.historyShortcut,
           select: () => navigate('history'),
+        },
+        {
+          id: 'snippets',
+          title: 'Search Snippets',
+          detail: 'Browse, preview and copy reusable text snippets',
+          kind: 'Snippet',
+          select: () => navigate('snippets'),
+        },
+        {
+          id: 'notes',
+          title: 'Floating Notes',
+          detail: 'Quick auto-saved scratchpad for thoughts and drafts',
+          kind: 'Prompt',
+          select: () => navigate('notes'),
+        },
+        {
+          id: 'emoji',
+          title: 'Emoji & Symbols',
+          detail: 'Search emoji, arrows, math and keyboard symbols',
+          kind: 'Snippet',
+          select: () => navigate('emoji'),
+        },
+        {
+          id: 'gen:uuid',
+          title: 'Generate UUID',
+          detail: 'Create and copy a random v4 UUID',
+          kind: 'Snippet',
+          primaryLabel: 'Generate & Copy',
+          select: () =>
+            void copyTextToClipboard(generateLauncherValue('uuid'))
+              .then(() => bridge.dismiss())
+              .catch((e) => fail(String(e))),
+        },
+        {
+          id: 'gen:password',
+          title: 'Generate Secure Password',
+          detail: 'Create and copy a 24-character random password',
+          kind: 'Snippet',
+          primaryLabel: 'Generate & Copy',
+          select: () =>
+            void copyTextToClipboard(generateLauncherValue('password'))
+              .then(() => bridge.dismiss())
+              .catch((e) => fail(String(e))),
+        },
+        {
+          id: 'gen:timestamp',
+          title: 'Copy Current Timestamp (ISO)',
+          detail: 'Copy the current UTC ISO-8601 timestamp',
+          kind: 'Snippet',
+          primaryLabel: 'Copy Timestamp',
+          select: () =>
+            void copyTextToClipboard(generateLauncherValue('timestamp'))
+              .then(() => bridge.dismiss())
+              .catch((e) => fail(String(e))),
+        },
+        {
+          id: 'dev:jwt',
+          title: 'JWT Decoder',
+          detail: 'Decode JWT header, payload and expiry locally offline',
+          kind: 'Settings',
+          primaryLabel: 'Open Decoder',
+          select: () => {
+            setDevToolMode('jwt')
+            navigate('devtools')
+          },
+        },
+        {
+          id: 'dev:regex',
+          title: 'Regex Tester',
+          detail: 'Test regular expressions, flags and extract matches live',
+          kind: 'Settings',
+          primaryLabel: 'Open Tester',
+          select: () => {
+            setDevToolMode('regex')
+            navigate('devtools')
+          },
+        },
+        {
+          id: 'dev:color',
+          title: 'Color Studio',
+          detail: 'Pick colors, convert HEX/RGB/HSL/OKLCH and check WCAG contrast',
+          kind: 'Settings',
+          primaryLabel: 'Open Color Studio',
+          select: () => {
+            setDevToolMode('color')
+            navigate('devtools')
+          },
+        },
+        {
+          id: 'dev:diff',
+          title: 'Text Diff',
+          detail: 'Compare two blocks of text line by line offline',
+          kind: 'Settings',
+          primaryLabel: 'Open Diff',
+          select: () => {
+            setDiffSeed(undefined)
+            setDevToolMode('diff')
+            navigate('devtools')
+          },
+        },
+        {
+          id: 'dev:cron',
+          title: 'Cron Inspector',
+          detail: 'Preview the next 5 scheduled runs for any 5-field cron expression',
+          kind: 'Settings',
+          primaryLabel: 'Open Cron',
+          select: () => {
+            setDevToolMode('cron')
+            navigate('devtools')
+          },
+        },
+        {
+          id: 'dev:codec',
+          title: 'Base64 & URL Codec',
+          detail: 'Encode and decode Base64 and URL strings live',
+          kind: 'Settings',
+          primaryLabel: 'Open Codec',
+          select: () => {
+            setDevToolMode('codec')
+            navigate('devtools')
+          },
+        },
+        {
+          id: 'world-clock',
+          title: 'World Clock & Timezones',
+          detail: 'Live team timezones with meeting time slider',
+          kind: 'Settings',
+          primaryLabel: 'Open World Clock',
+          select: () => navigate('world-clock'),
+        },
+        {
+          id: 'timer',
+          title: 'Focus Timer',
+          detail:
+            timerMs && timerMs > 0
+              ? `Running · ${formatCountdown(timerMs)} remaining`
+              : 'Pomodoro and countdown timer that runs in the background',
+          kind: 'Settings',
+          primaryLabel: 'Open Timer',
+          select: () => navigate('timer'),
         },
       )
     }
@@ -961,6 +1417,16 @@ export function DesktopPaletteView({
                   ? 'Snippet'
                   : 'Link',
           key: source ? undefined : c.shortcut,
+          alias: c.alias,
+          preview: c.value,
+          primaryLabel:
+            c.kind === 'snippet'
+              ? 'Copy Snippet'
+              : c.kind === 'link'
+                ? 'Open Link'
+                : c.kind === 'ai'
+                  ? 'Run AI Command'
+                  : 'Use Prompt',
           select: () => {
             if (c.kind !== 'link' && launcherVariables(c.value).length) return configure(c.id)
             if (c.kind === 'ai') return openAi(c.value, source || undefined, false, c.workflow)
@@ -1004,11 +1470,20 @@ export function DesktopPaletteView({
     if (page === 'search' || page === 'apps')
       for (const app of state.apps) {
         if (page === 'search' && settings.hidden.includes(app.id)) continue
+        const rawBundle = app.id.toLowerCase().endsWith('.app')
+          ? app.id.split(/[/\\]/).pop()?.slice(0, -4)
+          : undefined
+        const detail =
+          rawBundle && rawBundle.toLowerCase() !== app.name.toLowerCase()
+            ? `Application · ${rawBundle}`
+            : 'Application'
         rows.push({
           id: app.id,
           title: app.name,
-          detail: 'Application',
+          detail,
           kind: 'App',
+          aliases: app.aliases,
+          icon: app.icon,
           key: settings.appKeys.find((k) => k.id === app.id)?.shortcut,
           select: () => void request({ action: 'run', id: app.id }),
         })
@@ -1065,9 +1540,9 @@ export function DesktopPaletteView({
         select: () => void bridge.studio?.window(action).catch((e) => fail(String(e))),
       })
   }
-  const suggestions = page === 'search' && !q && settings?.learn ? (state?.predictions ?? []) : []
-  const score = (id: string) => suggestions.findIndex((item) => item.id === id)
-  const priority = (id: string) => (score(id) < 0 ? 0 : 3 - score(id))
+  const learned = settings?.learn ? (state?.predictions ?? []) : []
+  const predictionMap = new Map(learned.map((item) => [item.id, item]))
+  const suggestions = page === 'search' && !q ? learned.slice(0, 3) : []
   function activate(row: Row) {
     if (
       page === 'search' &&
@@ -1077,34 +1552,132 @@ export function DesktopPaletteView({
       !row.id.startsWith('utility:') &&
       row.id !== 'currency'
     )
-      void bridge.palette({ action: 'choose', id: row.id }).catch(() => {})
+      void bridge
+        .palette({ action: 'choose', id: row.id, ...(q ? { query: q.slice(0, 64) } : {}) })
+        .catch(() => {})
     row.select()
   }
   const pins = settings?.pinned ?? []
-  const matches = rows.flatMap((row) => {
-    const rank =
-      paletteRank(row, q, page === 'search' || page === 'actions') ?? (row.entry ? 4 : undefined)
-    return rank === undefined ? [] : [{ ...row, rank }]
-  })
-  if (page === 'search' || page === 'actions')
-    matches.sort(
-      (a, b) =>
-        a.rank - b.rank ||
-        Number(pins.includes(b.id)) - Number(pins.includes(a.id)) ||
-        priority(b.id) - priority(a.id),
-    )
-  if (page === 'search' && q && bridge.studio && query.length <= 512)
-    matches.push({
-      id: 'messages',
-      title: 'Search message history',
-      detail: 'Send this search to connected computers',
-      kind: 'Prompt',
-      rank: 4,
-      select: () => {
-        select(undefined)
-        show('messages')
+  type MatchedRow = Row & {
+    score: number
+    titleHighlights: LauncherMatchResult['titleHighlights']
+    pinned: boolean
+    priority: number
+    learnedScore: number
+  }
+  const matchesScope = (row: Row): boolean => {
+    if (page !== 'search' || scope === 'All') return true
+    if (scope === 'Apps')
+      return (
+        row.kind === 'App' &&
+        !row.id.startsWith('system:') &&
+        !row.id.startsWith('window:') &&
+        row.id !== 'files'
+      )
+    if (scope === 'Threads') return row.entry?.category === 'Thread' || row.id === 'agents'
+    if (scope === 'AI') return row.kind === 'AI'
+    if (scope === 'Snippets') return row.kind === 'Snippet' || row.id === 'snippets'
+    if (scope === 'Links') return row.kind === 'Link'
+    if (scope === 'Windows') return row.id.startsWith('window:') || row.id === 'layouts'
+    return row.kind !== 'App' || row.id.startsWith('system:') || row.id === 'files'
+  }
+  const aliasMap = new Map(settings?.aliases?.map((entry) => [entry.id, entry.alias]) ?? [])
+  const matches: MatchedRow[] = rows.flatMap((row) => {
+    if (!matchesScope(row)) return []
+    const pinned = pins.includes(row.id)
+    const prediction = predictionMap.get(row.id)
+    const learnedScore = prediction?.score ?? 0
+    const learnedQueryScore = q ? prediction?.queries?.[q] : undefined
+    const priority = row.entry?.priority ?? 0
+    const alias = row.alias ?? aliasMap.get(row.id)
+    const result = rankLauncherRow(
+      {
+        id: row.id,
+        title: row.title,
+        detail: row.detail,
+        kind: row.kind,
+        category: row.entry?.category,
+        alias,
+        aliases: row.aliases,
+        priority,
+        isEntry: !!row.entry,
+        pinned,
+        learnedScore,
+        learnedQueryScore,
       },
-    })
+      q,
+      { fuzzy: page === 'search' || page === 'actions' || page === 'snippets' },
+    )
+    return result
+      ? [
+          {
+            ...row,
+            alias,
+            score: result.score,
+            titleHighlights: result.titleHighlights,
+            pinned,
+            priority,
+            learnedScore,
+          },
+        ]
+      : []
+  })
+  if (page === 'search' || page === 'actions' || page === 'snippets')
+    matches.sort(compareLauncherRows)
+  const fallbackRow = (row: Row): MatchedRow => ({
+    ...row,
+    score: 0,
+    titleHighlights: [],
+    pinned: false,
+    priority: 0,
+    learnedScore: 0,
+  })
+  // Inline Quicklink alias trigger: e.g. "gh react hooks" directly runs a {query} quicklink with alias "gh"
+  if (page === 'search' && q && settings) {
+    const space = query.trim().indexOf(' ')
+    if (space > 0) {
+      const trigger = query.trim().slice(0, space).toLowerCase()
+      const term = query
+        .trim()
+        .slice(space + 1)
+        .trim()
+      if (term && term.length <= 1000) {
+        const quicklink = settings.commands.find(
+          (c) =>
+            c.kind === 'link' &&
+            c.value.includes('{query}') &&
+            c.alias?.trim().toLowerCase() === trigger,
+        )
+        if (quicklink) {
+          matches.unshift({
+            ...fallbackRow({
+              id: 'quicklink:' + quicklink.id,
+              title: `Search ${quicklink.name} for "${term}"`,
+              detail: quicklink.value.replace('{query}', encodeURIComponent(term)),
+              kind: 'Link',
+              alias: quicklink.alias,
+              primaryLabel: 'Open Link',
+              select: () => void request({ action: 'search', id: quicklink.id, query: term }),
+            }),
+            score: 1200,
+          })
+        }
+      }
+    }
+  }
+  if (page === 'search' && q && bridge.studio && query.length <= 512)
+    matches.push(
+      fallbackRow({
+        id: 'messages',
+        title: 'Search message history',
+        detail: 'Send this search to connected computers',
+        kind: 'Prompt',
+        select: () => {
+          select(undefined)
+          show('messages')
+        },
+      }),
+    )
   if (
     page === 'search' &&
     q &&
@@ -1112,35 +1685,38 @@ export function DesktopPaletteView({
     query.length <= 512 &&
     !matches.some((row) => row.id === 'related')
   )
-    matches.push({
-      id: 'related',
-      title: 'Find related work',
-      detail: 'Review linked work before searching with AI',
-      kind: 'AI',
-      rank: 4,
-      select: () => {
-        setObjective(query)
-        show('related')
-      },
-    })
+    matches.push(
+      fallbackRow({
+        id: 'related',
+        title: 'Find related work',
+        detail: 'Review linked work before searching with AI',
+        kind: 'AI',
+        select: () => {
+          setObjective(query)
+          show('related')
+        },
+      }),
+    )
   if (page === 'search' && q) {
-    matches.push({
-      id: 'ask',
-      title: 'Ask Quick AI',
-      detail: query,
-      kind: 'AI',
-      rank: 4,
-      key: 'Tab',
-      select: () => openAi(query),
-    })
-    matches.push({
-      rank: 4,
-      id: 'custom',
-      title: 'Start a thread with this text',
-      detail: query,
-      kind: 'Prompt',
-      select: () => prompt(query),
-    })
+    matches.push(
+      fallbackRow({
+        id: 'ask',
+        title: 'Ask Quick AI',
+        detail: query,
+        kind: 'AI',
+        key: 'Tab',
+        select: () => openAi(query),
+      }),
+    )
+    matches.push(
+      fallbackRow({
+        id: 'custom',
+        title: 'Start a thread with this text',
+        detail: query,
+        kind: 'Prompt',
+        select: () => prompt(query),
+      }),
+    )
   }
   for (const item of utilities.slice(0, 24).reverse()) {
     const common = /^(text|case|slug|word|stats|string):/.test(item.id)
@@ -1150,13 +1726,15 @@ export function DesktopPaletteView({
       void copyTextToClipboard(item.value)
         .then(() => bridge.dismiss())
         .catch((e) => fail(String(e)))
-    const row: Row & { rank: number } = {
-      rank: 0,
-      id: 'utility:' + item.id,
-      title: item.value,
-      detail: item.title + ' · Copy result',
-      kind: 'Snippet',
-      select: copy,
+    const row: MatchedRow = {
+      ...fallbackRow({
+        id: 'utility:' + item.id,
+        title: item.value,
+        detail: item.title + ' · Copy result',
+        kind: 'Snippet',
+        select: copy,
+      }),
+      score: 1000,
     }
     if (page === 'actions' || !common) matches.unshift(row)
   }
@@ -1175,37 +1753,39 @@ export function DesktopPaletteView({
         }).format(amount * rate.rate)
       : ''
     matches.unshift({
-      id: 'currency',
-      rank: 0,
-      kind: 'Snippet',
-      title: rate
-        ? formatted
-        : converting
-          ? 'Fetching rate…'
-          : 'Convert ' + amount + ' ' + from + ' to ' + to,
-      detail: rate
-        ? (rate.stale ? 'Offline cache · ' : '') +
-          rate.source +
-          ' · ' +
-          rate.date +
-          ' · Copy result'
-        : 'Get ECB rate from Frankfurter · sends currency codes only',
-      select: () => {
-        if (rate) {
-          void copyTextToClipboard(formatted)
-            .then(() => bridge.dismiss())
+      ...fallbackRow({
+        id: 'currency',
+        kind: 'Snippet',
+        title: rate
+          ? formatted
+          : converting
+            ? 'Fetching rate…'
+            : 'Convert ' + amount + ' ' + from + ' to ' + to,
+        detail: rate
+          ? (rate.stale ? 'Offline cache · ' : '') +
+            rate.source +
+            ' · ' +
+            rate.date +
+            ' · Copy result'
+          : 'Get ECB rate from Frankfurter · sends currency codes only',
+        select: () => {
+          if (rate) {
+            void copyTextToClipboard(formatted)
+              .then(() => bridge.dismiss())
+              .catch((e) => fail(String(e)))
+            return
+          }
+          if (converting) return
+          convert(true)
+          fail('')
+          void studio
+            .currency(from, to)
+            .then((value) => setQuote({ pair, value }))
             .catch((e) => fail(String(e)))
-          return
-        }
-        if (converting) return
-        convert(true)
-        fail('')
-        void studio
-          .currency(from, to)
-          .then((value) => setQuote({ pair, value }))
-          .catch((e) => fail(String(e)))
-          .finally(() => convert(false))
-      },
+            .finally(() => convert(false))
+        },
+      }),
+      score: 1001,
     })
   }
   const session = state?.syncSession
@@ -1214,16 +1794,301 @@ export function DesktopPaletteView({
     copies.length > 0 &&
     copies.every((id) => state.history.some((c) => c.id === id && !c.shared))
   const shareKey = JSON.stringify([session, copies])
-  const active = selectedId === undefined ? 0 : matches.findIndex((row) => row.id === selectedId)
+  const active =
+    selectedId === undefined
+      ? 0
+      : Math.max(
+          0,
+          matches.findIndex((row) => row.id === selectedId),
+        )
+  const activeRow = matches[active]
+  const heroRow =
+    page === 'search' &&
+    q &&
+    matches[0] &&
+    (matches[0].id.startsWith('utility:') || matches[0].id === 'currency')
+      ? matches[0]
+      : undefined
+  const heroColor = heroRow ? (extractCssColor(heroRow.title) ?? extractCssColor(query)) : undefined
+  const splitPreview =
+    page === 'history' || page === 'snippets' || (page === 'search' && showDetails)
+  const historyCounts = useMemo(() => {
+    const counts: Record<HistoryFilter, number> = {
+      All: state?.history.length ?? 0,
+      Pinned: 0,
+      Links: 0,
+      Code: 0,
+      Colors: 0,
+      Shared: 0,
+    }
+    for (const item of state?.history ?? []) {
+      if (pinnedClips.includes(item.id)) counts.Pinned++
+      if (item.shared) counts.Shared++
+      const kind = classifyClip(item.text).kind
+      if (kind === 'url') counts.Links++
+      if (kind === 'code' || kind === 'json') counts.Code++
+      if (kind === 'color') counts.Colors++
+    }
+    return counts
+  }, [state?.history, pinnedClips])
+  const buildRowActions = (row: MatchedRow | undefined): LauncherActionItem[] => {
+    if (!row) return []
+    const saveSettings = (patch: Partial<DesktopPaletteSettings>) => {
+      if (settings) void request({ action: 'save', settings: { ...settings, ...patch } })
+    }
+    const isClipboardRow = page === 'history' || row.kind === 'Clipboard'
+    const items: LauncherActionItem[] = [
+      {
+        id: 'primary',
+        label:
+          row.primaryLabel ??
+          (isClipboardRow
+            ? 'Paste to Active App'
+            : row.id.startsWith('utility:')
+              ? 'Copy Result'
+              : row.kind === 'App'
+                ? 'Open Application'
+                : 'Open'),
+        section: 'primary',
+        shortcut: '↵',
+        icon: <ArrowRight size={13} />,
+        run: () => activate(row),
+      },
+    ]
+    if (isClipboardRow) {
+      items.push({
+        id: 'copy-clip',
+        label: 'Copy to Clipboard',
+        section: 'clipboard',
+        shortcut: mac ? '⌥↵' : 'Alt+↵',
+        icon: <Copy size={13} />,
+        run: () => void request({ action: 'copy', id: row.id }),
+      })
+    } else {
+      items.push({
+        id: 'copy-title',
+        label: row.preview ? 'Copy Full Content' : 'Copy Title',
+        section: 'clipboard',
+        shortcut: mac ? '⌘⇧C' : 'Ctrl+Shift+C',
+        icon: <Copy size={13} />,
+        run: () =>
+          void copyTextToClipboard(row.preview ?? row.title)
+            .then(() => bridge.dismiss())
+            .catch((e) => fail(String(e))),
+      })
+    }
+    if (page === 'history' || row.preview || q) {
+      items.push({
+        id: 'ask-ai',
+        label: 'Ask Quick AI',
+        section: 'ai',
+        shortcut: mac ? '⌘↵' : 'Ctrl+↵',
+        icon: <Sparkles size={13} />,
+        run: () => openAi(page === 'search' && q ? query : '', row.preview ?? row.title),
+      })
+    }
+    if (page === 'search' && q) {
+      items.push({
+        id: 'text-transforms',
+        label: 'Text Transforms & Actions',
+        section: 'ai',
+        icon: <Wand2 size={13} />,
+        run: () => actions(),
+      })
+    }
+    const canPin =
+      page === 'search' &&
+      !row.entry &&
+      row.kind !== 'Clipboard' &&
+      !row.id.startsWith('utility:') &&
+      !row.id.startsWith('quicklink:') &&
+      settings &&
+      row.id !== 'currency' &&
+      row.id !== 'custom' &&
+      row.id !== 'ask'
+    if (canPin) {
+      const pinned = pins.includes(row.id)
+      items.push({
+        id: 'pin',
+        label: pinned ? 'Unpin Item' : 'Pin to Top',
+        section: 'organize',
+        shortcut: mac ? '⌘⇧P' : 'Ctrl+Shift+P',
+        icon: pinned ? <PinOff size={13} /> : <Pin size={13} />,
+        run: () => {
+          saveSettings({
+            pinned: pinned ? pins.filter((id) => id !== row.id) : [row.id, ...pins],
+          })
+          select(undefined)
+          input.current?.focus()
+        },
+      })
+    }
+    if (page === 'history' || row.preview || q) {
+      items.push({
+        id: 'start-thread',
+        label: 'Start Thread with This',
+        section: 'ai',
+        icon: <MessageSquarePlus size={13} />,
+        run: () => prompt(row.preview ?? (page === 'search' && q ? query : row.title)),
+      })
+    }
+    if (page === 'history') {
+      const clipPinned = pinnedClips.includes(row.id)
+      items.push({
+        id: 'pin-clip',
+        label: clipPinned ? 'Unpin Copy' : 'Pin Copy',
+        section: 'organize',
+        shortcut: mac ? '⌘⇧P' : 'Ctrl+Shift+P',
+        icon: clipPinned ? <PinOff size={13} /> : <Pin size={13} />,
+        run: () => togglePinClip(row.id),
+      })
+      items.push({
+        id: 'transform-clip',
+        label: 'Transform Copy…',
+        section: 'ai',
+        icon: <Wand2 size={13} />,
+        run: () => actions(row.title),
+      })
+    }
+    if (page === 'history' && settings && row.title.length <= 4000) {
+      items.push({
+        id: 'save-snippet',
+        label: 'Save as Snippet',
+        section: 'organize',
+        icon: <StickyNote size={13} />,
+        run: () =>
+          saveSettings({
+            commands: [
+              ...settings.commands,
+              {
+                kind: 'snippet',
+                name: 'Saved copy ' + new Date().toLocaleString(),
+                id: randomUUID(),
+                shortcut: '',
+                value: row.title,
+              },
+            ],
+          }),
+      })
+      items.push({
+        id: 'forget-copy',
+        label: 'Delete from History',
+        section: 'danger',
+        destructive: true,
+        icon: <Trash2 size={13} />,
+        run: () => void request({ action: 'forget', id: row.id }),
+      })
+    }
+    if (page === 'search' && !q && row.entry?.reason) {
+      items.push({
+        id: 'dismiss-suggestion',
+        label: 'Dismiss Suggestion',
+        section: 'danger',
+        icon: <X size={13} />,
+        run: () =>
+          saveSettings({
+            dismissed: [row.entry!.id, ...(settings?.dismissed ?? [])].slice(0, 100),
+          }),
+      })
+    }
+    if (
+      page === 'search' &&
+      settings &&
+      !row.entry &&
+      row.kind !== 'Clipboard' &&
+      !row.id.startsWith('utility:') &&
+      !row.id.startsWith('quicklink:') &&
+      row.id !== 'currency' &&
+      row.id !== 'custom' &&
+      row.id !== 'ask'
+    ) {
+      items.push({
+        id: 'set-alias',
+        label: row.alias ? `Edit Alias (${row.alias})` : 'Set Quick Alias…',
+        section: 'organize',
+        icon: <Tag size={13} />,
+        run: () => setAliasEditor({ id: row.id, title: row.title, value: row.alias ?? '' }),
+      })
+    }
+    if (page === 'search') {
+      items.push({
+        id: 'toggle-details',
+        label: showDetails ? 'Hide Detail Inspector' : 'Show Detail Inspector',
+        section: 'view',
+        shortcut: mac ? '⌘I' : 'Ctrl+I',
+        icon: <PanelRight size={13} />,
+        run: () => setShowDetails((v) => !v),
+      })
+    }
+    items.push({
+      id: 'open-settings',
+      label: 'Configure Launcher Settings',
+      section: 'settings',
+      icon: <Settings2 size={13} />,
+      run: () => navigate('settings'),
+    })
+    return items
+  }
+  const rowActions = buildRowActions(activeRow)
+  const pageLabels: Partial<Record<typeof page, string>> = {
+    agents: 'Agents',
+    actions: 'Actions',
+    history: 'Clipboard',
+    snippets: 'Snippets',
+    messages: 'Messages',
+    apps: 'Apps',
+  }
+  const sectionFor = (row: MatchedRow): string | undefined => {
+    if (page !== 'search' || q) return undefined
+    if (row.pinned) return 'Pinned'
+    if (row.entry?.reason) return 'Needs attention'
+    if (suggestions.some((s) => s.id === row.id)) return 'Suggested'
+    if (
+      row.kind === 'App' &&
+      !row.id.startsWith('system:') &&
+      !row.id.startsWith('window:') &&
+      row.id !== 'files'
+    )
+      return 'Applications'
+    return 'Commands'
+  }
   const icons = {
     AI: Sparkles,
     Snippet: ClipboardCopy,
-    App: LayoutGrid,
+    App: AppWindow,
     Prompt: MessageSquarePlus,
     Settings: Settings2,
     Clipboard: ClipboardList,
     History: ClipboardList,
     Link: ExternalLink,
+  }
+  const iconSpecForRow = (row: Row) => {
+    if (row.id === 'emoji') return { Icon: Smile, tint: 'text-amber-400' }
+    if (row.id === 'notes') return { Icon: StickyNote, tint: 'text-amber-400' }
+    if (row.id === 'devtools' || row.id.startsWith('devtool:'))
+      return { Icon: Code2, tint: 'text-cyan-400' }
+    if (row.id === 'timer') return { Icon: Timer, tint: 'text-rose-400' }
+    if (row.id === 'world-clock') return { Icon: Globe, tint: 'text-sky-400' }
+    if (row.id === 'files') return { Icon: FolderSearch, tint: 'text-blue-400' }
+    if (row.id === 'clips') return { Icon: Image, tint: 'text-violet-400' }
+    if (row.id === 'layouts') return { Icon: LayoutPanelLeft, tint: 'text-indigo-400' }
+    if (row.id === 'snippets') return { Icon: ClipboardCopy, tint: 'text-emerald-400' }
+    if (row.id === 'history') return { Icon: ClipboardList, tint: 'text-teal-400' }
+    if (row.id === 'links') return { Icon: Link2, tint: 'text-sky-400' }
+    if (row.id === 'apps') return { Icon: LayoutGrid, tint: 'text-blue-400' }
+    if (row.id === 'system:volume-up') return { Icon: Volume2, tint: 'text-emerald-400' }
+    if (row.id === 'system:volume-down') return { Icon: Volume1, tint: 'text-emerald-400' }
+    if (row.id === 'system:mute') return { Icon: VolumeX, tint: 'text-amber-400' }
+    if (row.id === 'system:display-settings') return { Icon: Monitor, tint: 'text-sky-400' }
+    if (row.id.startsWith('window:')) return { Icon: AppWindow, tint: 'text-indigo-400' }
+    if (row.id.startsWith('calc:') || row.id.startsWith('util:'))
+      return { Icon: Calculator, tint: 'text-emerald-400' }
+    if (row.kind === 'AI') return { Icon: Sparkles, tint: 'text-ink-accent' }
+    if (row.kind === 'Prompt') return { Icon: MessageSquarePlus, tint: 'text-ink-accent' }
+    if (row.kind === 'Link') return { Icon: ExternalLink, tint: 'text-sky-400' }
+    if (row.kind === 'Snippet') return { Icon: ClipboardCopy, tint: 'text-emerald-400' }
+    if (row.kind === 'Settings') return { Icon: Settings2, tint: 'text-ink-secondary' }
+    return { Icon: icons[row.kind], tint: '' }
   }
   return (
     <div
@@ -1236,21 +2101,32 @@ export function DesktopPaletteView({
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b px-4 py-3">
+      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2.5">
         {page !== 'search' && (
-          <Button aria-label="Back" variant="ghost" onClick={returnToSearch}>
-            <ArrowLeft size={16} />
+          <Button size="icon-sm" aria-label="Back" variant="ghost" onClick={returnToSearch}>
+            <ArrowLeft size={15} />
           </Button>
         )}
         {page === 'settings' ? (
-          <h2 className="flex-1 text-sm font-medium">Palette settings</h2>
+          <h2 className="flex-1 text-xs font-semibold tracking-tight text-ink-primary">
+            Palette settings
+          </h2>
         ) : (
           <>
-            <Search size={18} className="text-muted-foreground" />
+            <Search size={15} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
+            {pageLabels[page] && (
+              <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+                {pageLabels[page]}
+              </Badge>
+            )}
             <Input
               ref={input}
+              role="combobox"
+              aria-expanded={true}
+              aria-controls="desktop-palette-options"
+              aria-activedescendant={activeRow ? paletteOptionId(activeRow.id) : undefined}
               aria-label={page === 'actions' ? 'Filter actions' : 'Search palette'}
-              className="flex-1 border-none bg-transparent shadow-none focus-visible:ring-0"
+              className="h-8 flex-1 border-none bg-transparent px-0 text-sm text-ink-primary placeholder:text-ink-tertiary shadow-none focus-visible:ring-0"
               placeholder={
                 page === 'agents'
                   ? 'Search agents and threads…'
@@ -1260,7 +2136,7 @@ export function DesktopPaletteView({
                       ? 'Search copied text…'
                       : page === 'apps'
                         ? 'Manage applications…'
-                        : 'Search apps and commands, or ask Quick AI…'
+                        : 'Search apps, threads and commands, or ask Quick AI…'
               }
               readOnly={page === 'messages'}
               value={query}
@@ -1279,13 +2155,68 @@ export function DesktopPaletteView({
                 }
                 if (!matches.length) return
                 if (
-                  page === 'search' &&
-                  q &&
                   (e.ctrlKey || e.metaKey) &&
-                  e.key.toLowerCase() === 'k'
+                  !e.shiftKey &&
+                  !e.altKey &&
+                  /^[1-9]$/.test(e.key) &&
+                  page !== 'apps'
+                ) {
+                  const idx = Number(e.key) - 1
+                  const targetRow = matches[idx]
+                  if (targetRow) {
+                    e.preventDefault()
+                    activate(targetRow)
+                    return
+                  }
+                }
+                if (
+                  page === 'search' &&
+                  (e.ctrlKey || e.metaKey) &&
+                  !e.shiftKey &&
+                  e.key.toLowerCase() === 'i'
                 ) {
                   e.preventDefault()
-                  actions()
+                  setShowDetails((v) => !v)
+                  return
+                }
+                if (
+                  (e.ctrlKey || e.metaKey) &&
+                  !e.shiftKey &&
+                  e.key.toLowerCase() === 'k' &&
+                  page !== 'apps'
+                ) {
+                  e.preventDefault()
+                  if (activeRow) setActionsOpen((open) => !open)
+                  return
+                }
+                if (
+                  (page === 'search' || page === 'history') &&
+                  (e.ctrlKey || e.metaKey) &&
+                  !e.shiftKey &&
+                  e.key.toLowerCase() === 'p'
+                ) {
+                  e.preventDefault()
+                  if (page === 'history') {
+                    const nextIdx =
+                      (HISTORY_FILTERS.indexOf(historyFilter) + 1) % HISTORY_FILTERS.length
+                    setHistoryFilter(HISTORY_FILTERS[nextIdx]!)
+                  } else {
+                    const nextIdx = (SEARCH_SCOPES.indexOf(scope) + 1) % SEARCH_SCOPES.length
+                    setScope(SEARCH_SCOPES[nextIdx]!)
+                  }
+                  select(undefined)
+                  return
+                }
+                if (
+                  (e.ctrlKey || e.metaKey) &&
+                  e.shiftKey &&
+                  e.key.toLowerCase() === 'c' &&
+                  activeRow
+                ) {
+                  e.preventDefault()
+                  void copyTextToClipboard(activeRow.preview ?? activeRow.title)
+                    .then(() => bridge.dismiss())
+                    .catch((err) => fail(String(err)))
                   return
                 }
                 if (
@@ -1306,13 +2237,36 @@ export function DesktopPaletteView({
                   if (chosen) openAi('', chosen.title)
                   return
                 }
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                if (
+                  e.key === 'Enter' &&
+                  e.altKey &&
+                  !e.ctrlKey &&
+                  !e.metaKey &&
+                  !e.shiftKey &&
+                  page !== 'apps'
+                ) {
+                  const chosen = matches[active]
+                  if (chosen && (page === 'history' || chosen.kind === 'Clipboard')) {
+                    e.preventDefault()
+                    void request({ action: 'copy', id: chosen.id })
+                    return
+                  }
+                }
+                if (
+                  e.key === 'ArrowDown' ||
+                  e.key === 'ArrowUp' ||
+                  e.key === 'Home' ||
+                  e.key === 'End'
+                ) {
                   e.preventDefault()
-                  select(
-                    matches[
-                      (active + matches.length + (e.key === 'ArrowDown' ? 1 : -1)) % matches.length
-                    ]?.id,
-                  )
+                  const next =
+                    e.key === 'Home'
+                      ? 0
+                      : e.key === 'End'
+                        ? matches.length - 1
+                        : (active + matches.length + (e.key === 'ArrowDown' ? 1 : -1)) %
+                          matches.length
+                  select(matches[next]?.id)
                 }
                 if (e.key === 'Enter' && page !== 'apps') {
                   e.preventDefault()
@@ -1321,44 +2275,157 @@ export function DesktopPaletteView({
                 }
               }}
             />
+            {page === 'search' && timerMs !== undefined && timerMs > 0 && (
+              <button
+                type="button"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border-default bg-surface-l3 px-2 py-0.5 font-mono text-[10px] font-medium text-ink-accent transition-colors hover:bg-control-hover"
+                onClick={() => navigate('timer')}
+              >
+                <Timer size={11} />
+                {formatCountdown(timerMs)}
+              </button>
+            )}
+            {page === 'snippets' && settings && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+                onClick={() => setNewSnippet({ name: '', alias: '', value: '' })}
+              >
+                <Plus size={12} /> New
+              </Button>
+            )}
+            {page === 'search' && q && (
+              <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
+                {matches.length}
+              </Badge>
+            )}
+            {page === 'search' && (
+              <div className="shrink-0">
+                <ChoicePicker
+                  aria-label="Filter category"
+                  value={scope}
+                  onValueChange={(next) => {
+                    setScope(next as SearchScope)
+                    select(undefined)
+                  }}
+                >
+                  {SEARCH_SCOPES.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </ChoicePicker>
+              </div>
+            )}
           </>
         )}
         {page !== 'settings' && page !== 'actions' && (
           <Button
+            size="icon-sm"
             aria-label="Palette settings"
             variant="ghost"
             onClick={() => navigate('settings')}
           >
-            <Settings2 size={16} />
+            <Settings2 size={15} />
           </Button>
         )}
-        <Button aria-label="Close palette" variant="ghost" onClick={() => void bridge.dismiss()}>
-          <X size={16} />
+        <Button
+          size="icon-sm"
+          aria-label="Close palette"
+          variant="ghost"
+          onClick={() => void bridge.dismiss()}
+        >
+          <X size={15} />
         </Button>
       </header>
       {page === 'history' && clearing && (
-        <p className="px-5 py-2 text-sm">
+        <p className="border-b border-border-hairline bg-surface-l2/40 px-4 py-2 text-xs text-ink-secondary">
           This also removes local images and text files in Saved clips.
         </p>
       )}
       {page === 'actions' && (
-        <p className="truncate border-b px-5 py-3 text-xs text-muted-foreground">
+        <p className="truncate border-b border-border-hairline bg-surface-l1/60 px-4 py-2 text-xs text-ink-secondary">
           Use this text · {actionText}
         </p>
       )}
       {error && (
-        <p role="alert" className="px-4 py-2 text-sm text-destructive">
+        <p
+          role="alert"
+          className="border-b border-border-hairline px-4 py-2 text-xs text-destructive"
+        >
           {error}
         </p>
       )}
       {state?.status && (
-        <p role="status" className="px-4 py-2 text-xs text-muted-foreground">
+        <p
+          role="status"
+          className="border-b border-border-hairline px-4 py-2 text-xs text-ink-tertiary"
+        >
           {state.status}
         </p>
       )}
       {page === 'history' && !!copies.length && (
-        <div className="flex gap-2 p-2">
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border-hairline bg-surface-l2/40 px-3 py-2">
           <Button
+            size="sm"
+            variant="outline"
+            className="h-6 px-2 text-[11px]"
+            onClick={() => {
+              const joined = copies
+                .flatMap((id) => state?.history.filter((c) => c.id === id).map((c) => c.text) ?? [])
+                .join('\n')
+              void copyTextToClipboard(joined)
+                .then(() => {
+                  combine([])
+                  return bridge.dismiss()
+                })
+                .catch((e) => fail(String(e)))
+            }}
+          >
+            <Copy size={12} /> Copy {copies.length} combined
+          </Button>
+          {copies.length === 2 && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => {
+                const pair = copies.flatMap(
+                  (id) => state?.history.filter((c) => c.id === id).map((c) => c.text) ?? [],
+                )
+                if (pair.length === 2) {
+                  setDiffSeed({ left: pair[0]!, right: pair[1]! })
+                  setDevToolMode('diff')
+                  combine([])
+                  show('devtools')
+                }
+              }}
+            >
+              Diff 2 copies
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6 px-2 text-[11px]"
+            onClick={() => {
+              const bullets = copies
+                .flatMap(
+                  (id) => state?.history.filter((c) => c.id === id).map((c) => `- ${c.text}`) ?? [],
+                )
+                .join('\n')
+              appendToFloatingNote(bullets)
+              combine([])
+              navigate('notes')
+            }}
+          >
+            Send to Notes
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6 px-2 text-[11px]"
             onClick={() =>
               actions(
                 copies
@@ -1369,29 +2436,214 @@ export function DesktopPaletteView({
               )
             }
           >
-            Transform {copies.length} copies
+            Transform {copies.length}
           </Button>
           {session && canShare && (
             <Button
+              size="sm"
               variant="outline"
+              className="h-6 px-2 text-[11px]"
               onClick={() => {
                 if (shareReview !== shareKey) return setShareReview(shareKey)
                 setShareReview('')
                 void request({ action: 'share', session, ids: copies }, () => combine([]))
               }}
             >
-              {shareReview === shareKey ? 'Confirm encrypted share' : 'Share selected'}
+              {shareReview === shareKey ? 'Confirm share' : 'Share selected'}
             </Button>
           )}
           <Button
+            size="sm"
             variant="ghost"
+            className="h-6 px-2 text-[11px]"
             onClick={() => {
               combine([])
               setShareReview('')
             }}
           >
-            Clear selection
+            Clear
           </Button>
+        </div>
+      )}
+      {aliasEditor && settings && (
+        <form
+          className="flex items-center gap-2 border-b border-border-hairline bg-surface-l2/70 px-3.5 py-2 text-xs"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const clean = aliasEditor.value.trim().toLowerCase()
+            const isCustom = settings.commands.some((c) => c.id === aliasEditor.id)
+            const nextSettings: DesktopPaletteSettings = isCustom
+              ? {
+                  ...settings,
+                  commands: settings.commands.map((c) =>
+                    c.id === aliasEditor.id ? { ...c, alias: clean || undefined } : c,
+                  ),
+                }
+              : {
+                  ...settings,
+                  aliases: [
+                    ...(settings.aliases ?? []).filter((a) => a.id !== aliasEditor.id),
+                    ...(clean ? [{ id: aliasEditor.id, alias: clean }] : []),
+                  ],
+                }
+            void request({ action: 'save', settings: nextSettings }, () => {
+              setAliasEditor(undefined)
+              input.current?.focus()
+            })
+          }}
+        >
+          <Tag size={13} className="shrink-0 text-ink-accent" />
+          <span className="truncate text-ink-secondary">
+            Alias for <strong className="text-ink-primary">{aliasEditor.title}</strong>
+          </span>
+          <Input
+            autoFocus
+            aria-label="Quick alias"
+            maxLength={32}
+            placeholder="e.g. ch, gh, ai"
+            className="h-7 w-28 font-mono text-xs"
+            value={aliasEditor.value}
+            onChange={(e) => setAliasEditor({ ...aliasEditor, value: e.target.value })}
+          />
+          <Button size="sm" type="submit" className="h-7 px-2.5 text-xs">
+            Save
+          </Button>
+          <Button
+            size="sm"
+            type="button"
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            onClick={() => {
+              setAliasEditor(undefined)
+              input.current?.focus()
+            }}
+          >
+            Cancel
+          </Button>
+        </form>
+      )}
+      {page === 'snippets' && newSnippet && settings && (
+        <form
+          className="space-y-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-3 text-xs"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!newSnippet.name.trim() || !newSnippet.value.trim()) return
+            const cleanAlias = newSnippet.alias.trim()
+            void request(
+              {
+                action: 'save',
+                settings: {
+                  ...settings,
+                  commands: [
+                    ...settings.commands,
+                    {
+                      id: randomUUID(),
+                      kind: 'snippet',
+                      name: newSnippet.name.trim(),
+                      value: newSnippet.value,
+                      shortcut: '',
+                      ...(cleanAlias ? { alias: cleanAlias } : {}),
+                    },
+                  ],
+                },
+              },
+              () => setNewSnippet(undefined),
+            )
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <Input
+              autoFocus
+              aria-label="Snippet name"
+              placeholder="Snippet name"
+              className="h-7 flex-1 text-xs"
+              value={newSnippet.name}
+              onChange={(e) => setNewSnippet({ ...newSnippet, name: e.target.value })}
+            />
+            <Input
+              aria-label="Snippet alias"
+              placeholder="Alias"
+              maxLength={32}
+              className="h-7 w-24 font-mono text-xs"
+              value={newSnippet.alias}
+              onChange={(e) => setNewSnippet({ ...newSnippet, alias: e.target.value })}
+            />
+          </div>
+          <textarea
+            aria-label="Snippet content"
+            placeholder="Snippet text (supports {clipboard}, {input}, {app}…)"
+            className="h-16 w-full resize-none rounded-[var(--radius-inner)] border border-border-default bg-surface-l1 p-2 font-mono text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+            value={newSnippet.value}
+            onChange={(e) => setNewSnippet({ ...newSnippet, value: e.target.value })}
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              size="sm"
+              type="button"
+              variant="ghost"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => setNewSnippet(undefined)}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              type="submit"
+              className="h-7 px-2.5 text-xs"
+              disabled={!newSnippet.name.trim() || !newSnippet.value.trim()}
+            >
+              Save Snippet
+            </Button>
+          </div>
+        </form>
+      )}
+      {page === 'history' && state && (
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-border-hairline bg-surface-l1/60 px-3 py-1.5">
+          {HISTORY_FILTERS.map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={
+                'inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-inner)] px-2 py-1 text-[11px] font-medium transition-colors ' +
+                (historyFilter === item
+                  ? 'bg-surface-l3 text-ink-primary ring-1 ring-inset ring-border-default'
+                  : 'text-ink-tertiary hover:bg-control-hover hover:text-ink-primary')
+              }
+              onClick={() => {
+                setHistoryFilter(item)
+                select(undefined)
+              }}
+            >
+              <span>{item}</span>
+              <span className="font-mono text-[10px] opacity-70">{historyCounts[item]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {page === 'search' && !q && (
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-border-hairline bg-surface-l1/60 px-3 py-1.5">
+          {(
+            [
+              ['Quick AI', () => openAi()],
+              ['Clipboard', () => navigate('history')],
+              ['Snippets', () => navigate('snippets')],
+              ['Notes', () => navigate('notes')],
+              ['Emoji', () => navigate('emoji')],
+              ['Clock', () => navigate('world-clock')],
+              ['Timer', () => navigate('timer')],
+              ['DevTools', () => navigate('devtools')],
+              ['Start Thread', () => prompt('')],
+            ] as const
+          ).map(([label, go]) => (
+            <button
+              key={label}
+              type="button"
+              className="shrink-0 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
+              onClick={go}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       )}
       {page === 'history' && state && (
@@ -1407,216 +2659,621 @@ export function DesktopPaletteView({
         />
       ) : (
         <>
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            {!matches.length && (
-              <p className="p-8 text-center text-sm text-muted-foreground">
-                {!state || loadingMessages
-                  ? 'Loading…'
-                  : page === 'history' && !settings?.capture
-                    ? 'Clipboard history is off. Enable it in Palette settings.'
-                    : 'No matching items'}
-              </p>
-            )}
-            {matches.map((row, i) => {
-              const Icon = icons[row.kind]
-              const hidden = settings?.hidden.includes(row.id)
-              const save = (patch: Partial<DesktopPaletteSettings>) => {
-                if (settings) void request({ action: 'save', settings: { ...settings, ...patch } })
+          {heroRow && (
+            <div
+              className={
+                'mx-2 mt-2 overflow-hidden rounded-[var(--radius-card)] border transition-colors ' +
+                (active === 0
+                  ? 'border-border-focus bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]'
+                  : 'border-border-hairline bg-surface-l2/60')
               }
-              return (
-                <div
-                  key={row.id}
-                  className={
-                    'group flex items-center gap-2 rounded-lg px-2 ' +
-                    (i === active ? 'bg-accent text-accent-foreground' : '')
-                  }
-                >
-                  {page === 'apps' && settings ? (
-                    <>
-                      <span className="flex-1 truncate py-3 text-sm">{row.title}</span>
-                      {!hidden && (
-                        <Hotkey
-                          label={'Shortcut for ' + row.title}
-                          value={row.key || ''}
-                          change={(shortcut) =>
-                            save({
-                              appKeys: [
-                                ...settings.appKeys.filter((k) => k.id !== row.id),
-                                ...(shortcut ? [{ id: row.id, shortcut }] : []),
-                              ],
-                            })
-                          }
-                        />
-                      )}
-                      <Button
-                        variant="ghost"
-                        aria-label={(hidden ? 'Show ' : 'Hide ') + row.title}
-                        onClick={() =>
-                          save({
-                            hidden: hidden
-                              ? settings.hidden.filter((id) => id !== row.id)
-                              : [...settings.hidden, row.id],
-                          })
+            >
+              <button
+                type="button"
+                onClick={() => activate(heroRow)}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-control-hover/40"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[11px] font-medium text-ink-tertiary">
+                    {heroRow.detail.replace(/ · Copy result$/, '')}
+                  </p>
+                  <p className="truncate font-mono text-xs text-ink-secondary">{query.trim()}</p>
+                </div>
+                <ArrowRight size={15} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
+                <div className="flex min-w-0 items-center gap-2.5 text-right">
+                  {heroColor && (
+                    <span
+                      className="size-7 shrink-0 rounded-[var(--radius-inner)] border border-border-default shadow-sm"
+                      style={{ backgroundColor: heroColor }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-lg font-semibold tabular-nums tracking-tight text-ink-primary">
+                      {heroRow.title}
+                    </p>
+                    <p className="text-[10px] text-ink-tertiary">Press ↵ to copy</p>
+                  </div>
+                </div>
+              </button>
+              {matches.slice(1, 4).some((item) => item.id.startsWith('utility:')) && (
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-border-hairline/70 bg-surface-l1/40 px-3 py-1.5">
+                  {matches
+                    .slice(1, 4)
+                    .filter((item) => item.id.startsWith('utility:'))
+                    .map((alt) => (
+                      <button
+                        key={alt.id}
+                        type="button"
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/80 px-2 py-0.5 text-[11px] text-ink-secondary transition-colors hover:border-border-default hover:text-ink-primary"
+                        onClick={() => activate(alt)}
+                      >
+                        <span className="truncate font-mono font-medium text-ink-primary">
+                          {alt.title}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-ink-tertiary">
+                          {alt.detail.replace(/ · Copy result$/, '')}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
+          <div className="flex min-h-0 flex-1">
+            <div
+              id="desktop-palette-options"
+              role="listbox"
+              aria-label="Launcher results"
+              className={
+                'min-h-0 space-y-0.5 overflow-y-auto overscroll-contain p-2 ' +
+                (splitPreview ? 'w-[46%] border-r border-border-hairline' : 'flex-1')
+              }
+            >
+              {!matches.length && (
+                <p className="p-8 text-center text-xs text-ink-tertiary">
+                  {!state || loadingMessages
+                    ? 'Loading…'
+                    : page === 'history' && !settings?.capture
+                      ? 'Clipboard history is off. Enable it in Palette settings.'
+                      : 'No matching items'}
+                </p>
+              )}
+              {matches.map((row, i) => {
+                if (heroRow && i === 0) return null
+                const { Icon, tint } = iconSpecForRow(row)
+                const hidden = settings?.hidden.includes(row.id)
+                const save = (patch: Partial<DesktopPaletteSettings>) => {
+                  if (settings)
+                    void request({ action: 'save', settings: { ...settings, ...patch } })
+                }
+                const section = sectionFor(row)
+                const prevSection = i > 0 ? sectionFor(matches[i - 1]!) : undefined
+                const showSection = section && section !== prevSection
+                const isSelected = i === active
+                const suggestionReason = suggestions.find((s) => s.id === row.id)?.reason
+                return (
+                  <div key={row.id}>
+                    {showSection && (
+                      <div
+                        className={
+                          'px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary ' +
+                          (i > 0 ? 'pt-2.5' : 'pt-1')
                         }
                       >
-                        {hidden ? 'Show' : 'Hide'}
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        ref={i === active ? selected : null}
-                        className="flex min-w-0 flex-1 items-center gap-3 p-2 text-left"
-                        onClick={() => activate(row)}
-                        onFocus={() => select(row.id)}
-                      >
-                        <Icon
-                          className={
-                            row.kind === 'App'
-                              ? 'shrink-0 text-muted-foreground'
-                              : 'shrink-0 text-primary'
-                          }
-                          size={18}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{row.title}</span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {suggestions.find((s) => s.id === row.id)?.reason ?? row.detail}
+                        {section}
+                      </div>
+                    )}
+                    <div
+                      id={paletteOptionId(row.id)}
+                      role="option"
+                      aria-selected={isSelected}
+                      className={
+                        'group flex items-center gap-1.5 rounded-[var(--radius-inner)] border px-2 transition-colors duration-[var(--motion-instant)] ' +
+                        (isSelected
+                          ? 'border-border-focus bg-[var(--studio-selected-fill)] text-ink-primary [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]'
+                          : 'border-transparent text-ink-secondary hover:bg-control-hover hover:text-ink-primary')
+                      }
+                    >
+                      {page === 'apps' && settings ? (
+                        <>
+                          {row.icon ? (
+                            <img
+                              src={row.icon}
+                              alt=""
+                              className="size-5 shrink-0 rounded-[5px] object-contain"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Icon
+                              size={15}
+                              className="shrink-0 text-ink-secondary"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="flex-1 truncate py-2.5 text-xs font-medium text-ink-primary">
+                            {row.title}
                           </span>
-                        </span>
-                        <kbd className="text-xs text-muted-foreground">
-                          {row.key ? display(row.key) : row.kind}
-                        </kbd>
-                      </button>
-                      {page === 'history' && settings && row.title.length <= 4000 && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label="Save as snippet"
-                          onClick={() => {
-                            if (saveCopy !== row.id) {
-                              setSaveCopy(row.id)
-                              return
-                            }
-                            setSaveCopy('')
-                            save({
-                              commands: [
-                                ...settings.commands,
-                                {
-                                  kind: 'snippet',
-                                  name: 'Saved copy ' + new Date().toLocaleString(),
-                                  id: randomUUID(),
-                                  shortcut: '',
-                                  value: row.title,
-                                },
-                              ],
-                            })
-                          }}
-                        >
-                          {saveCopy === row.id ? 'Keep as snippet' : <Pin size={14} />}
-                        </Button>
-                      )}
-                      {page === 'history' && (
-                        <Checkbox
-                          aria-label="Select copy"
-                          checked={copies.includes(row.id)}
-                          onCheckedChange={(v) => {
-                            setShareReview('')
-                            combine((current) =>
-                              v ? [...current, row.id] : current.filter((id) => id !== row.id),
-                            )
-                          }}
-                        />
-                      )}
-                      {page === 'search' && !q && row.entry?.reason && (
-                        <Button
-                          aria-label={'Dismiss ' + row.title}
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            save({
-                              dismissed: [row.entry!.id, ...(settings?.dismissed ?? [])].slice(
-                                0,
-                                100,
-                              ),
-                            })
-                          }
-                        >
-                          <X size={14} />
-                        </Button>
-                      )}
-                      {page === 'search' &&
-                        !row.entry &&
-                        row.kind !== 'Clipboard' &&
-                        !row.id.startsWith('utility:') &&
-                        settings &&
-                        row.id !== 'currency' &&
-                        row.id !== 'custom' &&
-                        row.id !== 'ask' && (
+                          {!hidden && (
+                            <Hotkey
+                              label={'Shortcut for ' + row.title}
+                              value={row.key || ''}
+                              change={(shortcut) =>
+                                save({
+                                  appKeys: [
+                                    ...settings.appKeys.filter((k) => k.id !== row.id),
+                                    ...(shortcut ? [{ id: row.id, shortcut }] : []),
+                                  ],
+                                })
+                              }
+                            />
+                          )}
                           <Button
                             size="sm"
                             variant="ghost"
-                            className={
-                              pins.includes(row.id)
-                                ? 'text-primary'
-                                : 'text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-                            }
-                            aria-label={(pins.includes(row.id) ? 'Unpin ' : 'Pin ') + row.title}
-                            onClick={() => {
+                            aria-label={(hidden ? 'Show ' : 'Hide ') + row.title}
+                            onClick={() =>
                               save({
-                                pinned: pins.includes(row.id)
-                                  ? pins.filter((id) => id !== row.id)
-                                  : [row.id, ...pins],
+                                hidden: hidden
+                                  ? settings.hidden.filter((id) => id !== row.id)
+                                  : [...settings.hidden, row.id],
                               })
-                              select(undefined)
-                              input.current?.focus()
-                            }}
+                            }
                           >
-                            {pins.includes(row.id) ? <PinOff size={14} /> : <Pin size={14} />}
+                            {hidden ? 'Show' : 'Hide'}
                           </Button>
-                        )}
-                      {page === 'history' && (
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            ref={isSelected ? selected : null}
+                            className="flex min-w-0 flex-1 items-center gap-2.5 py-2 text-left outline-none"
+                            onMouseMove={() => {
+                              if (selectedId !== row.id) select(row.id)
+                            }}
+                            onClick={() => activate(row)}
+                            onFocus={() => select(row.id)}
+                          >
+                            {row.icon ? (
+                              <span className="flex size-7 shrink-0 items-center justify-center">
+                                <img
+                                  src={row.icon}
+                                  alt=""
+                                  className="size-6 rounded-[6px] object-contain"
+                                  aria-hidden="true"
+                                />
+                              </span>
+                            ) : (
+                              <span
+                                className={
+                                  'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border ' +
+                                  (isSelected
+                                    ? 'border-border-focus/40 bg-surface-l3 text-ink-primary'
+                                    : row.kind === 'AI'
+                                      ? 'border-border-hairline bg-surface-l2 text-ink-accent'
+                                      : 'border-border-hairline bg-surface-l2/70 text-ink-secondary')
+                                }
+                              >
+                                {row.clipMeta?.analysis.color ? (
+                                  <span
+                                    className="size-4 rounded-[3px] border border-border-default"
+                                    style={{ backgroundColor: row.clipMeta.analysis.color }}
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <Icon
+                                    size={14}
+                                    className={!isSelected && tint ? tint : undefined}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </span>
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-medium text-ink-primary">
+                                <HighlightedText text={row.title} ranges={row.titleHighlights} />
+                              </span>
+                              <span className="block truncate text-[11px] text-ink-tertiary">
+                                {suggestionReason ?? row.detail}
+                              </span>
+                            </span>
+                            {page === 'search' && q && i < 9 && (
+                              <Kbd className="hidden shrink-0 opacity-60 sm:inline-flex">
+                                {mac ? `⌘${i + 1}` : `^${i + 1}`}
+                              </Kbd>
+                            )}
+                            {row.alias && (
+                              <Badge
+                                variant="secondary"
+                                className="shrink-0 px-1.5 py-0 font-mono text-[10px]"
+                              >
+                                {row.alias}
+                              </Badge>
+                            )}
+                            {row.entry?.reason && (
+                              <Badge
+                                variant="secondary"
+                                className="shrink-0 px-1.5 py-0 text-[10px]"
+                              >
+                                {row.entry.reason}
+                              </Badge>
+                            )}
+                            {row.entry ? (
+                              <Badge
+                                variant="secondary"
+                                className="shrink-0 px-1.5 py-0 text-[10px] font-normal"
+                              >
+                                {row.entry.category}
+                              </Badge>
+                            ) : row.key ? (
+                              <Kbd className="shrink-0">{display(row.key)}</Kbd>
+                            ) : (
+                              <Badge
+                                variant="secondary"
+                                className="shrink-0 px-1.5 py-0 text-[10px] font-normal"
+                              >
+                                {row.kind}
+                              </Badge>
+                            )}
+                          </button>
+                          {page === 'history' && settings && row.title.length <= 4000 && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label="Save as snippet"
+                              onClick={() => {
+                                if (saveCopy !== row.id) {
+                                  setSaveCopy(row.id)
+                                  return
+                                }
+                                setSaveCopy('')
+                                save({
+                                  commands: [
+                                    ...settings.commands,
+                                    {
+                                      kind: 'snippet',
+                                      name: 'Saved copy ' + new Date().toLocaleString(),
+                                      id: randomUUID(),
+                                      shortcut: '',
+                                      value: row.title,
+                                    },
+                                  ],
+                                })
+                              }}
+                            >
+                              {saveCopy === row.id ? 'Keep as snippet' : <Pin size={14} />}
+                            </Button>
+                          )}
+                          {page === 'history' && (
+                            <Checkbox
+                              aria-label="Select copy"
+                              checked={copies.includes(row.id)}
+                              onCheckedChange={(v) => {
+                                setShareReview('')
+                                combine((current) =>
+                                  v ? [...current, row.id] : current.filter((id) => id !== row.id),
+                                )
+                              }}
+                            />
+                          )}
+                          {page === 'search' && !q && row.entry?.reason && (
+                            <Button
+                              aria-label={'Dismiss ' + row.title}
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() =>
+                                save({
+                                  dismissed: [row.entry!.id, ...(settings?.dismissed ?? [])].slice(
+                                    0,
+                                    100,
+                                  ),
+                                })
+                              }
+                            >
+                              <X size={13} />
+                            </Button>
+                          )}
+                          {page === 'search' &&
+                            !row.entry &&
+                            row.kind !== 'Clipboard' &&
+                            !row.id.startsWith('utility:') &&
+                            settings &&
+                            row.id !== 'currency' &&
+                            row.id !== 'custom' &&
+                            row.id !== 'ask' && (
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                className={
+                                  pins.includes(row.id)
+                                    ? 'text-ink-accent'
+                                    : 'text-ink-tertiary opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                                }
+                                aria-label={(pins.includes(row.id) ? 'Unpin ' : 'Pin ') + row.title}
+                                onClick={() => {
+                                  save({
+                                    pinned: pins.includes(row.id)
+                                      ? pins.filter((id) => id !== row.id)
+                                      : [row.id, ...pins],
+                                  })
+                                  select(undefined)
+                                  input.current?.focus()
+                                }}
+                              >
+                                {pins.includes(row.id) ? <PinOff size={13} /> : <Pin size={13} />}
+                              </Button>
+                            )}
+                          {page === 'history' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              aria-label="Ask about this copy"
+                              onClick={() => openAi('', row.title)}
+                            >
+                              <Sparkles size={13} />
+                              Ask
+                            </Button>
+                          )}
+                          {page === 'history' && (
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              aria-label="Forget copy"
+                              onClick={() => void request({ action: 'forget', id: row.id })}
+                            >
+                              <X size={13} />
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            {splitPreview && (
+              <aside className="flex min-h-0 flex-1 flex-col bg-surface-l1/40">
+                {activeRow ? (
+                  <>
+                    <div className="min-h-0 flex-1 space-y-3 overflow-auto p-4">
+                      {activeRow.clipMeta?.analysis.color && (
+                        <div className="space-y-2">
+                          <div
+                            className="h-16 w-full rounded-[var(--radius-card)] border border-border-default shadow-sm"
+                            style={{ backgroundColor: activeRow.clipMeta.analysis.color }}
+                          />
+                          <div className="flex flex-wrap gap-1.5">
+                            {launcherUtilities(activeRow.clipMeta.analysis.color)
+                              .slice(0, 4)
+                              .map((fmt) => (
+                                <Button
+                                  key={fmt.id}
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 font-mono text-[11px]"
+                                  onClick={() =>
+                                    void copyTextToClipboard(fmt.value)
+                                      .then(() => bridge.dismiss())
+                                      .catch((e) => fail(String(e)))
+                                  }
+                                >
+                                  {fmt.value}
+                                </Button>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                      {activeRow.clipMeta?.analysis.prettyJson && (
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                            JSON
+                          </Badge>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() => setPrettyJson((v) => !v)}
+                            >
+                              {prettyJson ? 'Show raw' : 'Prettify'}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() =>
+                                void copyTextToClipboard(activeRow.clipMeta!.analysis.prettyJson!)
+                                  .then(() => bridge.dismiss())
+                                  .catch((e) => fail(String(e)))
+                              }
+                            >
+                              Copy pretty
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                      {editingClip?.id === activeRow.id ? (
+                        <div className="space-y-2">
+                          <textarea
+                            autoFocus
+                            aria-label="Edit copy before copying"
+                            className="h-44 w-full resize-none rounded-[var(--radius-inner)] border border-border-focus bg-surface-l0 p-2.5 font-mono text-xs leading-relaxed text-ink-primary focus-visible:outline-none"
+                            value={editingClip.text}
+                            onChange={(e) =>
+                              setEditingClip({ ...editingClip, text: e.target.value })
+                            }
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              className="h-6 px-2.5 text-[11px]"
+                              onClick={() =>
+                                void copyTextToClipboard(editingClip.text)
+                                  .then(() => {
+                                    setEditingClip(undefined)
+                                    return bridge.dismiss()
+                                  })
+                                  .catch((e) => fail(String(e)))
+                              }
+                            >
+                              <Copy size={12} /> Copy edited
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() => setEditingClip(undefined)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-ink-primary">
+                          {prettyJson && activeRow.clipMeta?.analysis.prettyJson
+                            ? activeRow.clipMeta.analysis.prettyJson
+                            : (activeRow.preview ?? activeRow.title)}
+                        </pre>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 border-t border-border-hairline bg-surface-l2/30 px-3 py-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() => activate(activeRow)}
+                      >
+                        <Copy size={12} /> {activeRow.primaryLabel ?? 'Copy'}
+                      </Button>
+                      {page === 'history' && editingClip?.id !== activeRow.id && (
                         <Button
                           size="sm"
-                          variant="outline"
-                          aria-label="Ask about this copy"
-                          onClick={() => openAi('', row.title)}
-                        >
-                          <Sparkles size={14} />
-                          Ask
-                        </Button>
-                      )}
-                      {page === 'history' && (
-                        <Button
                           variant="ghost"
-                          aria-label="Forget copy"
-                          onClick={() => void request({ action: 'forget', id: row.id })}
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() =>
+                            setEditingClip({ id: activeRow.id, text: activeRow.title })
+                          }
                         >
-                          <X size={14} />
+                          <Pencil size={12} /> Edit
                         </Button>
                       )}
-                    </>
-                  )}
-                </div>
-              )
-            })}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() => openAi('', activeRow.preview ?? activeRow.title)}
+                      >
+                        <Sparkles size={12} /> Quick AI
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() => prompt(activeRow.preview ?? activeRow.title)}
+                      >
+                        <MessageSquarePlus size={12} /> Thread
+                      </Button>
+                      {page === 'history' && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => actions(activeRow.title)}
+                          >
+                            <Wand2 size={12} /> Transform
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => togglePinClip(activeRow.id)}
+                          >
+                            {pinnedClips.includes(activeRow.id) ? (
+                              <>
+                                <PinOff size={12} /> Unpin
+                              </>
+                            ) : (
+                              <>
+                                <Pin size={12} /> Pin
+                              </>
+                            )}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-border-hairline bg-surface-l2/50 px-3.5 py-2.5 text-[11px]">
+                      {activeRow.clipMeta ? (
+                        <>
+                          <span className="text-ink-tertiary">Source</span>
+                          <span className="truncate text-right font-medium text-ink-primary">
+                            {activeRow.clipMeta.source}
+                          </span>
+                          <span className="text-ink-tertiary">Type</span>
+                          <span className="truncate text-right font-medium capitalize text-ink-primary">
+                            {activeRow.clipMeta.analysis.hostname
+                              ? `URL · ${activeRow.clipMeta.analysis.hostname}`
+                              : activeRow.clipMeta.analysis.kind}
+                          </span>
+                          <span className="text-ink-tertiary">Size</span>
+                          <span className="truncate text-right font-medium tabular-nums text-ink-primary">
+                            {activeRow.clipMeta.analysis.chars} chars ·{' '}
+                            {activeRow.clipMeta.analysis.words} words
+                            {activeRow.clipMeta.analysis.lines > 1
+                              ? ` · ${activeRow.clipMeta.analysis.lines} lines`
+                              : ''}
+                          </span>
+                          <span className="text-ink-tertiary">Copied</span>
+                          <span
+                            className="truncate text-right font-medium text-ink-primary"
+                            title={new Date(activeRow.clipMeta.created).toLocaleString()}
+                          >
+                            {formatRelativeTime(activeRow.clipMeta.created)} ·{' '}
+                            {activeRow.clipMeta.shared ? 'Shared' : 'Local'}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-ink-tertiary">
+                            {activeRow.entry ? activeRow.entry.category : activeRow.kind}
+                          </span>
+                          <span className="truncate text-right font-medium text-ink-primary">
+                            {activeRow.title}
+                          </span>
+                          {activeRow.alias && (
+                            <>
+                              <span className="text-ink-tertiary">Alias</span>
+                              <span className="truncate text-right font-mono font-medium text-ink-primary">
+                                {activeRow.alias}
+                              </span>
+                            </>
+                          )}
+                          <span className="text-ink-tertiary">Details</span>
+                          <span className="truncate text-right font-medium text-ink-primary">
+                            {activeRow.detail}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-1 items-center justify-center p-6 text-xs text-ink-tertiary">
+                    Select an item to preview
+                  </div>
+                )}
+              </aside>
+            )}
           </div>
-          <footer className="flex items-center justify-between border-t px-4 py-3 text-xs text-muted-foreground">
-            <span>
+          <footer className="flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-[11px] text-ink-tertiary">
+            <span className="flex min-w-0 items-center gap-2 truncate">
               {page === 'apps' ? (
                 'Hidden apps stay available here.'
-              ) : (
-                <span className="flex items-center gap-3">
-                  {page === 'search' && q ? (
-                    <span>{mac ? '⌘⇧' : 'Ctrl+Shift+'}↵ Delegate</span>
-                  ) : (
-                    <span>↑ ↓ Select</span>
-                  )}
-                  <span>↵ {page === 'history' ? 'Copy' : 'Open'}</span>
-                  {page === 'search' && (
-                    <span className="max-w-48 truncate">
-                      Tab{' '}
+              ) : page === 'search' ? (
+                <>
+                  <span className="inline-flex items-center gap-1 truncate">
+                    <Kbd>Tab</Kbd>
+                    <span className="truncate">
                       {settings?.aiTab && registry.profiles.length > 0
                         ? 'Send to ' +
                           (
@@ -1625,34 +3282,88 @@ export function DesktopPaletteView({
                           )?.name
                         : 'Quick AI'}
                     </span>
+                  </span>
+                  {scope !== 'All' && (
+                    <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                      {scope}
+                    </Badge>
                   )}
-                  {page === 'history' && <span>{mac ? '⌘' : 'Ctrl+'}↵ Ask</span>}
-                  {page === 'search' && q ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label="Text actions"
-                      onClick={() => actions()}
-                    >
-                      {mac ? '⌘' : 'Ctrl+'}K Actions
-                    </Button>
-                  ) : (
-                    <span>esc {page === 'search' ? 'Close' : 'Back'}</span>
-                  )}
+                </>
+              ) : (
+                <span className="inline-flex items-center gap-1">
+                  <Kbd>Esc</Kbd> Back
                 </span>
               )}
             </span>
-            {page === 'history' && state?.canClear && (
-              <Button
-                variant="outline"
-                onClick={() =>
-                  clearing ? void request({ action: 'clear' }, () => confirm(false)) : confirm(true)
-                }
-              >
-                {clearing ? 'Confirm clear local and shared copies' : 'Clear history'}
-              </Button>
-            )}
+            <span className="flex shrink-0 items-center gap-2">
+              {page === 'history' && state?.canClear && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() =>
+                    clearing
+                      ? void request({ action: 'clear' }, () => confirm(false))
+                      : confirm(true)
+                  }
+                >
+                  {clearing ? 'Confirm clear' : 'Clear history'}
+                </Button>
+              )}
+              {page !== 'apps' && activeRow && (
+                <>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-[11px] font-medium text-ink-primary transition-colors hover:bg-control-hover"
+                    onClick={() => activate(activeRow)}
+                  >
+                    <span>
+                      {activeRow.primaryLabel ??
+                        (page === 'history' || activeRow.kind === 'Clipboard'
+                          ? 'Paste'
+                          : activeRow.id.startsWith('utility:')
+                            ? 'Copy Result'
+                            : 'Open')}
+                    </span>
+                    <Kbd>↵</Kbd>
+                  </button>
+                  {(page === 'history' || activeRow.kind === 'Clipboard') && (
+                    <>
+                      <span className="h-3.5 w-px bg-border-hairline" aria-hidden="true" />
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary"
+                        onClick={() => void request({ action: 'copy', id: activeRow.id })}
+                      >
+                        <span>Copy</span>
+                        <Kbd>{mac ? '⌥↵' : 'Alt+↵'}</Kbd>
+                      </button>
+                    </>
+                  )}
+                  <span className="h-3.5 w-px bg-border-hairline" aria-hidden="true" />
+                  <button
+                    type="button"
+                    aria-label="Open actions panel"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary"
+                    onClick={() => setActionsOpen((open) => !open)}
+                  >
+                    <span>Actions</span>
+                    <Kbd>{mac ? '⌘K' : 'Ctrl+K'}</Kbd>
+                  </button>
+                </>
+              )}
+            </span>
           </footer>
+          {actionsOpen && activeRow && (
+            <LauncherActionPanel
+              title={activeRow.title}
+              actions={rowActions}
+              onClose={() => {
+                setActionsOpen(false)
+                input.current?.focus()
+              }}
+            />
+          )}
         </>
       )}
     </div>

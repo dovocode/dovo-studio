@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { Button } from '@dovo/studio-ui'
 import { readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 import {
@@ -47,22 +48,29 @@ export function LauncherTemplate({
   }
   return (
     <div
-      className="flex h-full flex-col gap-3 p-5 text-sm"
+      className="flex h-full flex-col text-sm"
       onKeyDown={(e) => {
         if (e.key === 'Escape') cancel()
       }}
     >
-      <h2 className="font-semibold">{command.name}</h2>
-      <div className="min-h-0 flex-1 space-y-3 overflow-auto">
+      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={cancel}>
+          <ArrowLeft size={15} />
+        </Button>
+        <h2 className="truncate text-xs font-semibold tracking-tight text-ink-primary">
+          {command.name}
+        </h2>
+      </header>
+      <div className="min-h-0 flex-1 space-y-3 overflow-auto p-4">
         {names.map((name, i) => (
-          <div key={name}>
-            <label className="block capitalize">
+          <div key={name} className="space-y-1.5">
+            <label className="block text-xs font-medium capitalize text-ink-secondary">
               {name}
               <textarea
                 aria-label={'Value for ' + name}
                 autoFocus={i === 0}
                 disabled={loading === name}
-                className="mt-1 block w-full rounded-md border bg-background p-2"
+                className="mt-1.5 block w-full rounded-[var(--radius-inner)] border border-border-default bg-surface-l1 p-2.5 text-sm text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
                 value={resolved[name] ?? ''}
                 onChange={(event) => setFields({ ...fields, [name]: event.target.value })}
               />
@@ -79,15 +87,21 @@ export function LauncherTemplate({
             )}
           </div>
         ))}
-        <h3 className="font-medium">Preview</h3>
-        <p className="whitespace-pre-wrap break-words rounded-lg bg-muted p-3">{preview}</p>
+        <div className="space-y-1.5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+            Preview
+          </h3>
+          <p className="whitespace-pre-wrap break-words rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/60 p-3 text-xs text-ink-primary">
+            {preview}
+          </p>
+        </div>
       </div>
       {error && (
-        <p role="alert" className="text-destructive">
+        <p role="alert" className="px-4 py-1.5 text-xs text-destructive">
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-2 border-t border-border-hairline bg-surface-l2/60 px-4 py-2.5">
         <Button variant="outline" onClick={cancel}>
           Cancel
         </Button>

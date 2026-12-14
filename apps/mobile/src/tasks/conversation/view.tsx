@@ -182,7 +182,7 @@ function CheckpointRow({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles, highContrast } = useTheme()
+  const { colors, mode, styles } = useTheme()
 
   const { collapseChangedFiles } = useMobilePreferences()
   const [expanded, setExpanded] = useApplicationState<boolean | null>(null)
@@ -225,13 +225,14 @@ function CheckpointRow({
               flexDirection: 'row',
               alignItems: 'center',
               gap: 4,
-              minHeight: 30,
+              height: 28,
               paddingHorizontal: 10,
-              paddingVertical: 5,
               borderRadius: 999,
-              borderWidth: highContrast ? 1 : 0.5,
-              borderColor: colors.border,
-              backgroundColor: pressed ? colors.selection : colors.elevated,
+              backgroundColor: pressed
+                ? colors.selection
+                : mode === 'dark'
+                  ? 'rgba(255, 255, 255, 0.08)'
+                  : 'rgba(15, 23, 42, 0.06)',
               opacity: pressed ? 0.8 : 1,
             })}
           >

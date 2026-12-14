@@ -55,10 +55,11 @@ try {
       ],
     })),
   )
-  await page.waitForFunction(() => window.actions.defaultSendMode === 'stage')
+  await page.waitForFunction(() => window.actions.defaultSendMode === 'direct')
   await page.evaluate(() => void window.actions.run(() => window.actions.submit()))
   await page.waitForFunction(() => window.requests.length === 3)
-  assert.equal(await page.evaluate(() => window.requests[2].input.queueOnly), true)
+  assert.equal(await page.evaluate(() => window.requests[2].input.sendNow), true)
+  assert.equal(await page.evaluate(() => window.requests[2].input.queueOnly), undefined)
   await page.evaluate(() => window.finish())
   await page.waitForFunction(() => !window.actions.busy)
   await page.evaluate(() => {
@@ -80,12 +81,13 @@ try {
     })),
   )
   await page.waitForFunction(
-    () => !window.task.queuePaused && window.actions.defaultSendMode === 'stage',
+    () => !window.task.queuePaused && window.actions.defaultSendMode === 'direct',
   )
   await input.fill('Behind paused first prompt')
   await page.evaluate(() => void window.actions.run(() => window.actions.submit()))
   await page.waitForFunction(() => window.requests.length === 5)
-  assert.equal(await page.evaluate(() => window.requests[4].input.queueOnly), true)
+  assert.equal(await page.evaluate(() => window.requests[4].input.sendNow), true)
+  assert.equal(await page.evaluate(() => window.requests[4].input.queueOnly), undefined)
   await page.evaluate(() => window.finish())
   await page.waitForFunction(() => !window.actions.busy)
   await input.fill('Unsupported stage')
@@ -138,7 +140,7 @@ try {
       })),
     { gapA, gapB },
   )
-  await page.waitForFunction(() => window.actions.defaultSendMode === 'stage')
+  await page.waitForFunction(() => window.actions.defaultSendMode === 'direct')
   await page.evaluate(() =>
     window.setTask((task) => ({
       ...task,

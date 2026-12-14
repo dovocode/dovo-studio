@@ -257,6 +257,7 @@ export async function physicalDevice(
   })
   child.on('exit', () => {
     nativeExited = true
+    if (closed) return
     // Allow readline to consume the helper's final error line before reporting exit.
     setImmediate(() =>
       report(new Error(`Physical device connection ended. ${nativeDiagnostics}`.trim())),
@@ -270,6 +271,41 @@ export async function physicalDevice(
   })
   let nativeReady = false
   let completeStartup = () => {}
+  lines.on('line', (line) => {
+    if (!line.startsWith('{')) {
+      nativeDiagnostics = (nativeDiagnostics + line + '\n').slice(-2000)
+      return
+    }
+    let value: unknown
+    try {
+      value = JSON.parse(line)
+    } catch {
+      report(new Error('Invalid native device response'))
+      return
+    }
+    const parsed = decodeResult(eventSchema, value)
+    if (!parsed.success) {
+      report(new Error('Invalid native device response'))
+      return
+    }
+    const event = parsed.data
+    if (event.type === 'error') report(new Error(event.message))
+    else if (event.type === 'ready') {
+      if (event.device !== device.runtime) {
+        report(new Error('Physical device identity changed'))
+        return
+      }
+      nativeReady = true
+      completeStartup()
+    } else {
+      const operation = pending.get(event.id)
+      if (operation) {
+        pending.delete(event.id)
+        clearTimeout(operation.timer)
+        operation.resolve()
+      }
+    }
+  })
   let encoding = false,
     next: Buffer | undefined
   const publish = async (data: Buffer) => {
@@ -328,44 +364,11 @@ export async function physicalDevice(
             clearTimeout(timer)
             reject(error)
           }
-          lines.on('line', (line) => {
-            if (!line.startsWith('{')) {
-              nativeDiagnostics = (nativeDiagnostics + line + '\n').slice(-2000)
-              return
-            }
-            let value: unknown
-            try {
-              value = JSON.parse(line)
-            } catch {
-              report(new Error('Invalid native device response'))
-              return
-            }
-            const parsed = decodeResult(eventSchema, value)
-            if (!parsed.success) {
-              report(new Error('Invalid native device response'))
-              return
-            }
-            const event = parsed.data
-            if (event.type === 'error') report(new Error(event.message))
-            else if (event.type === 'ready') {
-              if (event.device !== device.runtime) {
-                report(new Error('Physical device identity changed'))
-                return
-              }
-              nativeReady = true
-              completeStartup()
-            } else {
-              const operation = pending.get(event.id)
-              if (operation) {
-                pending.delete(event.id)
-                clearTimeout(operation.timer)
-                operation.resolve()
-              }
-            }
-          })
           if (failure) {
             clearTimeout(timer)
             reject(failure)
+          } else {
+            completeStartup()
           }
         }),
     )
@@ -474,12 +477,22 @@ export async function physicalDevice(
                 stdio: ['pipe', 'ignore', 'pipe'],
               },
             )
+            let copyErr = ''
+            copy.stderr?.on('data', (chunk: Buffer) => {
+              copyErr = (copyErr + chunk.toString()).slice(-1000)
+            })
             copy.on('error', reject)
             copy.stdin.on('error', reject)
             copy.on('exit', (code) =>
               code === 0
                 ? resolve()
-                : reject(new Error('Could not copy text to the device pasteboard')),
+                : reject(
+                    new Error(
+                      /0xFB0|locked|passcode/i.test(copyErr)
+                        ? 'Unlock the iPhone before pasting text to it.'
+                        : `Could not copy text to the device pasteboard${copyErr.trim() ? `: ${copyErr.trim()}` : ''}`,
+                    ),
+                  ),
             )
             copy.stdin.end(input.text)
           })

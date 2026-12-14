@@ -714,7 +714,7 @@ export function Workbench() {
       shortcutSaved,
       error,
       tabBar: {
-        hidden: keyboard || detail,
+        hidden: keyboard || detail || active === 'browser',
         active,
         car,
         hasProfiles: !!runtime.profiles.length,

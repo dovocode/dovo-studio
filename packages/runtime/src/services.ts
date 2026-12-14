@@ -63,7 +63,7 @@ import { SharedThreads } from './studio/shared-threads.js'
 import { ScratchWorkspaces } from './scm/repositories/scratch-workspaces.js'
 import { AcpInstallations } from './agents/configuration/acp-installations.js'
 import type { ExternalListener } from './http/external-listener.js'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { RuntimeDefaults } from './storage/runtime-defaults.js'
@@ -168,6 +168,17 @@ export function createServices(
   const runtimeId: unknown = JSON.parse(identity)
   if (typeof runtimeId !== 'string' || !runtimeId)
     throw new Error('Invalid persisted runtime identity')
+  db.prepare("INSERT OR IGNORE INTO documents (id, value) VALUES ('device-sync-key', ?)").run(
+    JSON.stringify(randomBytes(32).toString('hex')),
+  )
+  const rawSyncKey = db
+    .prepare("SELECT value FROM documents WHERE id = 'device-sync-key'")
+    .pluck()
+    .get()
+  if (typeof rawSyncKey !== 'string') throw new Error('Missing device sync key')
+  const deviceSyncKey: unknown = JSON.parse(rawSyncKey)
+  if (typeof deviceSyncKey !== 'string' || !/^[a-f0-9]{64}$/.test(deviceSyncKey))
+    throw new Error('Invalid persisted device sync key')
   const activity = new Activity(db)
   const threadServers = new ThreadServers(runtimeId)
   const commands = new Commands(db)
@@ -960,6 +971,7 @@ export function createServices(
     mutations,
     instanceId: randomUUID(),
     runtimeId,
+    deviceSyncKey,
     runtimeAddresses: () => [],
     peers: (peerConnections = new PeerConnections(db, devices, policy)),
     mcpApps,
@@ -1288,6 +1300,7 @@ export interface Services {
   harnessPlugins: HarnessPlugins
   instanceId: string
   runtimeId: string
+  deviceSyncKey: string
   runtimeAddresses: () => string[]
   peers: PeerConnections
   scratch: ScratchWorkspaces

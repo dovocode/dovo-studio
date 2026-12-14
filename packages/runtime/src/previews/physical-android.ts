@@ -49,10 +49,12 @@ export async function physicalAndroid(
       let stopped = false,
         failures = 0
       let next: ReturnType<typeof setTimeout> | undefined
+      const captureController = new AbortController()
       const capture = async () => {
         if (stopped) return
         try {
           const { stdout } = await exec(adb, [...target, 'exec-out', 'screencap', '-p'], {
+            signal: captureController.signal,
             windowsHide: true,
             encoding: 'buffer',
             timeout: 10000,
@@ -70,6 +72,7 @@ export async function physicalAndroid(
           failures = 0
           if (!stopped) publish({ type: 'frame', data, width: width / 2, height: height / 2 })
         } catch (error) {
+          if (stopped) return
           if (++failures >= 3) {
             if (!stopped) report(error instanceof Error ? error : new Error(String(error)))
             return
@@ -81,6 +84,7 @@ export async function physicalAndroid(
       stop = () => {
         stopped = true
         clearTimeout(next)
+        captureController.abort()
       }
       return stop
     },

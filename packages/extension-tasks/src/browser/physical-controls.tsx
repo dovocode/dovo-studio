@@ -20,6 +20,8 @@ import {
 } from '@dovo/studio-ui'
 export function PhysicalControls({ taskId, device }: { taskId: string; device: PreviewDevice }) {
   const { request, connection } = useWorkspace()
+  const [open, setOpen] = useApplicationState(false)
+  const [appsLoaded, setAppsLoaded] = useApplicationState(false)
   const [apps, setApps] = useApplicationState<
     Array<{
       name: string
@@ -32,7 +34,16 @@ export function PhysicalControls({ taskId, device }: { taskId: string; device: P
     [error, setError] = useApplicationState(''),
     [message, setMessage] = useApplicationState('')
   useEffect(() => {
+    setApps([])
+    setSelected('')
+    setAppsLoaded(false)
+    setError('')
+    setMessage('')
+  }, [device.id, taskId])
+  useEffect(() => {
+    if (!open || appsLoaded) return
     let live = true
+    setError('')
     void request(
       '/api/previews/action',
       {
@@ -45,7 +56,8 @@ export function PhysicalControls({ taskId, device }: { taskId: string; device: P
       .then((result) => {
         if (live) {
           setApps(result.apps ?? [])
-          setSelected(result.apps?.[0]?.bundleId ?? '')
+          setSelected((current) => current || (result.apps?.[0]?.bundleId ?? ''))
+          setAppsLoaded(true)
         }
       })
       .catch((error) => {
@@ -54,7 +66,7 @@ export function PhysicalControls({ taskId, device }: { taskId: string; device: P
     return () => {
       live = false
     }
-  }, [device.id, taskId, request])
+  }, [open, appsLoaded, device.id, taskId, request])
   const act = async (action: string) => {
     setBusy(true)
     setError('')
@@ -82,7 +94,7 @@ export function PhysicalControls({ taskId, device }: { taskId: string; device: P
     }
   }
   return (
-    <Popover.Root>
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <IconButton label="Device settings" className="size-7">
           <SlidersHorizontal size={15} />

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { Button, Input } from '@dovo/studio-ui'
 import type { LauncherStudio, LayoutRequest, LayoutResult } from '@dovo/protocol'
 
@@ -38,83 +39,90 @@ export function LauncherLayouts({ studio, back }: { studio: LauncherStudio; back
   }
   return (
     <section
-      className="flex h-full flex-col gap-3 p-4 text-sm"
+      className="flex h-full flex-col text-sm"
       onKeyDown={(e) => {
         if (e.key === 'Escape') back()
       }}
     >
-      <div className="flex items-center gap-3">
-        <Button size="sm" variant="outline" onClick={back}>
-          Back
+      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+          <ArrowLeft size={15} />
         </Button>
-        <h2 className="font-semibold">Thread layouts</h2>
-      </div>
-      <p>
-        Save up to 12 open thread windows. Restore reopens and positions them without closing other
-        windows.
-      </p>
-      {data && (
-        <p className="text-xs text-muted-foreground">
-          {data.temporary
-            ? 'Layouts last until you quit Studio.'
-            : 'Layouts are encrypted on this desktop.'}
+        <h2 className="text-xs font-semibold tracking-tight text-ink-primary">Thread layouts</h2>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+        <p className="text-xs leading-relaxed text-ink-secondary">
+          Save up to 12 open thread windows. Restore reopens and positions them without closing
+          other windows.
         </p>
-      )}
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void perform({ action: 'save', name })
-        }}
-      >
-        <Input
-          autoFocus
-          maxLength={100}
-          disabled={busy}
-          aria-label="Layout name"
-          value={name}
-          placeholder="Layout name"
-          onChange={(e) => edit(e.target.value)}
-        />
-        <Button type="submit" disabled={!data || busy || !name.trim()}>
-          Save layout
-        </Button>
-      </form>
-      {error ? (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      ) : (
-        data?.notice && <p role="status">{data.notice}</p>
-      )}
-      <div className="min-h-0 flex-1 space-y-2 overflow-auto">
-        {data?.layouts.map((item) => (
-          <div key={item.id} className="flex items-center gap-2 rounded-lg border p-3">
-            <div className="min-w-0 flex-1">
-              <strong className="block truncate">{item.name}</strong>
-              <p className="break-words text-xs text-muted-foreground">{item.titles.join(' · ')}</p>
+        {data && (
+          <p className="text-xs text-ink-tertiary">
+            {data.temporary
+              ? 'Layouts last until you quit Studio.'
+              : 'Layouts are encrypted on this desktop.'}
+          </p>
+        )}
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void perform({ action: 'save', name })
+          }}
+        >
+          <Input
+            autoFocus
+            maxLength={100}
+            disabled={busy}
+            aria-label="Layout name"
+            value={name}
+            placeholder="Layout name"
+            onChange={(e) => edit(e.target.value)}
+          />
+          <Button type="submit" disabled={!data || busy || !name.trim()}>
+            Save layout
+          </Button>
+        </form>
+        {error ? (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        ) : (
+          data?.notice && <p role="status">{data.notice}</p>
+        )}
+        <div className="min-h-0 flex-1 space-y-2 overflow-auto">
+          {data?.layouts.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-center gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3"
+            >
+              <div className="min-w-0 flex-1">
+                <strong className="block truncate text-xs font-semibold text-ink-primary">
+                  {item.name}
+                </strong>
+                <p className="break-words text-xs text-ink-tertiary">{item.titles.join(' · ')}</p>
+              </div>
+              <Button
+                disabled={busy}
+                size="sm"
+                onClick={() => void perform({ action: 'restore', id: item.id })}
+              >
+                Restore
+              </Button>
+              <Button
+                disabled={busy}
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  confirm === item.id
+                    ? void perform({ action: 'delete', id: item.id })
+                    : review(item.id)
+                }
+              >
+                {confirm === item.id ? 'Confirm remove' : 'Remove'}
+              </Button>
             </div>
-            <Button
-              disabled={busy}
-              size="sm"
-              onClick={() => void perform({ action: 'restore', id: item.id })}
-            >
-              Restore
-            </Button>
-            <Button
-              disabled={busy}
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                confirm === item.id
-                  ? void perform({ action: 'delete', id: item.id })
-                  : review(item.id)
-              }
-            >
-              {confirm === item.id ? 'Confirm remove' : 'Remove'}
-            </Button>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </section>
   )

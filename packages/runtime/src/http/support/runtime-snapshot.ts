@@ -582,6 +582,7 @@ export function runtimeSnapshot(
       webFetchPolicyAndLayoutSupported: true,
       stagedAttachmentUploadsSupported: true,
       encryptedClipboardSupported: true,
+      deviceSyncKeySupported: true,
       quickAiStreamSupported: true,
       launcherOcrSupported: true,
       quickAiSupported: true,

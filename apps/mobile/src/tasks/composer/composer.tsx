@@ -162,7 +162,7 @@ export function Composer({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles, reduceMotion } = useTheme()
+  const { colors, mode, styles, reduceMotion } = useTheme()
   const { showContextUsage, minimalComposer, showPlanButton } = useMobilePreferences()
   const motion = reduceMotion ? ReduceMotion.Always : ReduceMotion.System
   const transition = LinearTransition.duration(280)
@@ -1261,9 +1261,14 @@ export function Composer({
           testID="Composer input surface"
           style={{
             borderRadius: designTokens.radius.composer,
-            padding: 3,
+            padding: 4,
             gap: 0,
-            ...(focused ? { borderColor: colors.accent } : {}),
+            ...(focused
+              ? {
+                  borderColor:
+                    mode === 'dark' ? 'rgba(255, 255, 255, 0.2)' : 'rgba(15, 23, 42, 0.2)',
+                }
+              : {}),
           }}
         >
           <MessageAttachments
@@ -1410,7 +1415,7 @@ export function Composer({
               testID="Composer input row"
               style={{
                 flexDirection: 'row',
-                alignItems: 'flex-end',
+                alignItems: 'flex-start',
                 minHeight: 44,
               }}
             >
@@ -1477,6 +1482,7 @@ export function Composer({
                         label={uiText('Dismiss keyboard')}
                         variant="plain"
                         icon="keyboard"
+                        color={colors.muted}
                         onPress={() => dismissComposerKeyboard()}
                       />
                     </Animated.View>
@@ -1660,44 +1666,63 @@ export function Composer({
                         minHeight: 44,
                         flexDirection: 'row',
                         alignItems: 'center',
-                        gap: 3,
                         opacity: pressed || modelSettingsDisabled ? 0.5 : 1,
                       })}
                     >
-                      {automaticModel ? (
-                        <Icon
-                          name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
-                          size={15}
-                          color={colors.muted}
-                        />
-                      ) : (
-                        <>
-                          {composerAgent && (
-                            <HarnessIcon
-                              provider={composerAgent.provider}
-                              harness={composerAgent}
-                              size={15}
-                            />
-                          )}
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.muted, { flexShrink: 1, fontSize: 13 }]}
-                          >
-                            {modelLabel}
-                          </Text>
-                        </>
-                      )}
-                      {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
-                      {!automaticModel && reasoning === 'ultra' && (
-                        <Icon name="ultra" size={12} color={colors.muted} />
-                      )}
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.muted, { fontSize: 11, flexShrink: 0 }]}
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                          height: 30,
+                          paddingHorizontal: 4,
+                          flexShrink: 1,
+                          maxWidth: '100%',
+                        }}
                       >
-                        {reasoningLabel}
-                      </Text>
-                      <Icon name="down" size={10} color={colors.muted} />
+                        {automaticModel ? (
+                          <Icon
+                            name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
+                            size={14}
+                            color={colors.muted}
+                          />
+                        ) : (
+                          <>
+                            {composerAgent && (
+                              <HarnessIcon
+                                provider={composerAgent.provider}
+                                harness={composerAgent}
+                                size={14}
+                              />
+                            )}
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.muted,
+                                {
+                                  flexShrink: 1,
+                                  fontSize: 12.5,
+                                  fontWeight: '500',
+                                  color: colors.text,
+                                },
+                              ]}
+                            >
+                              {modelLabel}
+                            </Text>
+                          </>
+                        )}
+                        {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
+                        {!automaticModel && reasoning === 'ultra' && (
+                          <Icon name="ultra" size={12} color={colors.muted} />
+                        )}
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.muted, { fontSize: 11.5, flexShrink: 0 }]}
+                        >
+                          {reasoningLabel}
+                        </Text>
+                        <Icon name="down" size={10} color={colors.muted} />
+                      </View>
                     </Pressable>
                   </Animated.View>
                 )}
@@ -1775,6 +1800,7 @@ export function Composer({
                 variant="plain"
                 icon="microphone"
                 label={uiText('Dictate message')}
+                color={colors.muted}
                 disabled={!canDictate}
                 onPress={() => void dictation.start(selection.current)}
               />

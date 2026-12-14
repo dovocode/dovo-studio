@@ -38,12 +38,14 @@ const workflow = strictStruct({
   contains: Schema.optional(maxValue(Schema.String, 120)),
 })
 export type AiWorkflow = typeof workflow.Type
+const alias = maxValue(Schema.String, 32)
 const command = strictStruct({
   id: uuidSchema,
   kind: Schema.Literals(['link', 'prompt', 'ai', 'snippet']),
   name,
   value: minValue(maxValue(Schema.String, 4000), 1),
   shortcut: binding,
+  alias: Schema.optional(alias),
   workflow: Schema.optional(workflow),
 })
 export const desktopPaletteSettingsSchema = strictStruct({
@@ -59,6 +61,7 @@ export const desktopPaletteSettingsSchema = strictStruct({
   aiShortcut: Schema.optional(binding),
   pinned: Schema.optional(maxValue(mutableArray(maxValue(Schema.String, 2048)), 100)),
   selectiveSync: Schema.optional(Schema.Boolean),
+  autoSyncMachine: Schema.optional(maxValue(Schema.String, 2048)),
   capture: Schema.Boolean,
   days: Schema.Literals([1, 7, 30]),
   excluded: maxValue(mutableArray(name), 100),
@@ -67,6 +70,9 @@ export const desktopPaletteSettingsSchema = strictStruct({
   appKeys: maxValue(
     mutableArray(strictStruct({ id: maxValue(Schema.String, 2048), shortcut: binding })),
     100,
+  ),
+  aliases: Schema.optional(
+    maxValue(mutableArray(strictStruct({ id: maxValue(Schema.String, 2048), alias })), 200),
   ),
 })
 export type DesktopPaletteSettings = typeof desktopPaletteSettingsSchema.Type
@@ -91,12 +97,12 @@ export function launcherVariables(value: string) {
 export type LauncherContext = { app: string; title?: string; url?: string; file?: string }
 export type LauncherRate = { rate: number; date: string; source: string; stale: boolean }
 export type PaletteState = {
-  predictions?: { id: string; reason: string }[]
+  predictions?: { id: string; reason: string; score?: number; queries?: Record<string, number> }[]
 
   settings: DesktopPaletteSettings
-  apps: { id: string; name: string }[]
+  apps: { id: string; name: string; aliases?: string[]; icon?: string }[]
   history: { id: string; text: string; source: string; created: number; shared: boolean }[]
-  machines: { id: string; name: string }[]
+  machines: { id: string; name: string; autoSync?: boolean }[]
   canClear: boolean
   syncSession?: string
   syncId: string
@@ -104,14 +110,18 @@ export type PaletteState = {
 }
 export const paletteRequestSchema = Schema.Union([
   strictStruct({ action: Schema.Literal('read') }),
-  strictStruct({ action: Schema.Literal('choose'), id: maxValue(Schema.String, 2048) }),
+  strictStruct({
+    action: Schema.Literal('choose'),
+    id: maxValue(Schema.String, 2048),
+    query: Schema.optional(maxValue(Schema.String, 64)),
+  }),
   strictStruct({ action: Schema.Literal('save'), settings: desktopPaletteSettingsSchema }),
   strictStruct({
     action: Schema.Literal('sync'),
     machine: Schema.String,
     passphrase: maxValue(Schema.String, 512),
   }),
-  strictStruct({ action: Schema.Literals(['copy', 'forget', 'run']), id: Schema.String }),
+  strictStruct({ action: Schema.Literals(['copy', 'paste', 'forget', 'run']), id: Schema.String }),
   strictStruct({
     action: Schema.Literal('search'),
     id: uuidSchema,

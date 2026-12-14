@@ -621,6 +621,8 @@ export const snapshotSchema = mutableStruct({
   /** Background staged attachment uploads & send-while-uploading. */
   stagedAttachmentUploadsSupported: Schema.optional(Schema.Literal(true)),
   encryptedClipboardSupported: Schema.optional(Schema.Literal(true)),
+  /** Automatic paired-device sync key endpoint for zero-passphrase clipboard, bookmark, group & pin sync. */
+  deviceSyncKeySupported: Schema.optional(Schema.Literal(true)),
   quickAiStreamSupported: Schema.optional(Schema.Literal(true)),
   launcherOcrSupported: Schema.optional(Schema.Literal(true)),
   quickAiSupported: Schema.optional(Schema.Literal(true)),

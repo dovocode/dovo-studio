@@ -68,7 +68,7 @@ export type TaskLauncherBridge = {
   palette: (request: PaletteRequest) => Promise<PaletteState>
   showPalette: (target: PaletteTarget) => Promise<void>
   paletteTarget: () => Promise<LauncherTarget>
-  syncTargets: (machines: { id: string; runtimeId: string }[]) => Promise<void>
+  syncTargets: (machines: { id: string; runtimeId: string; autoSync?: boolean }[]) => Promise<void>
   configure: (
     shortcut: TaskLauncherShortcut,
   ) => Promise<{ registered: boolean; error: string | null }>

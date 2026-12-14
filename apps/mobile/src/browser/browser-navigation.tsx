@@ -23,6 +23,7 @@ export function BrowserNavigation({
   tabs,
   onTabs,
   onOptions,
+  onThreads,
 }: {
   address: string
   addressRef?: Ref<ComponentRef<typeof TextInput>>
@@ -39,6 +40,7 @@ export function BrowserNavigation({
   tabs: number
   onTabs: () => void
   onOptions: () => void
+  onThreads?: () => void
 }) {
   const uiText = useInterfaceText()
 
@@ -53,38 +55,66 @@ export function BrowserNavigation({
   return (
     <View
       accessibilityLabel={uiText('Browser navigation')}
-      style={{ paddingHorizontal: 10, paddingVertical: 4 }}
+      style={{
+        paddingHorizontal: 10,
+        paddingTop: 2,
+        paddingBottom: 6,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+      }}
     >
+      {onThreads && !focused && (
+        <BrowserBarSurface
+          style={{
+            borderRadius: 999,
+            width: 44,
+            height: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <IconButton
+            label={uiText('Back to Threads')}
+            icon="tasks"
+            color={colors.text}
+            onPress={onThreads}
+          />
+        </BrowserBarSurface>
+      )}
       <BrowserBarSurface
         testID="Browser navigation surface"
         style={{
+          flex: 1,
+          minWidth: 0,
           borderRadius: 999,
-          paddingHorizontal: 2,
+          paddingHorizontal: 4,
           flexDirection: 'row',
           alignItems: 'center',
-          minHeight: 48,
+          minHeight: 44,
         }}
       >
-        <IconButton label={uiText('Browser options')} icon="more" onPress={onOptions} />
         {!focused && (
           <>
             <IconButton
               label={uiText('Back')}
               icon="back"
+              color={back ? colors.text : colors.muted}
               disabled={disabled || !back}
               onPress={onBack}
             />
-            {!compact && (
+            {!compact && !onThreads && (
               <IconButton
                 label={uiText('Forward')}
                 icon="next"
+                color={forward ? colors.text : colors.muted}
                 disabled={disabled || !forward}
                 onPress={onForward}
               />
             )}
           </>
         )}
-        <View style={{ flex: 1, minWidth: 0, height: 44, justifyContent: 'center' }}>
+        <View style={{ flex: 1, minWidth: 0, height: 42, justifyContent: 'center' }}>
           <TextInput
             ref={addressRef}
             accessibilityLabel={uiText('Search or enter address')}
@@ -110,26 +140,38 @@ export function BrowserNavigation({
               onEditing(false)
             }}
             style={{
-              height: 44,
+              height: 42,
               minWidth: 0,
               fontSize: 15,
               textAlign: 'center',
               color: focused ? colors.text : 'transparent',
-              paddingHorizontal: 0,
+              paddingHorizontal: 4,
               paddingVertical: 8,
             }}
             caretHidden={!focused}
           />
           {!focused && !!domain && (
-            <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0 }}>
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: 4,
+                right: 4,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 5,
+              }}
+            >
               <Text
                 numberOfLines={1}
                 style={{
                   color: colors.text,
-                  fontSize: 15,
-                  fontWeight: '500',
-                  letterSpacing: -0.2,
+                  fontSize: 14.5,
+                  fontWeight: '600',
+                  letterSpacing: -0.25,
                   textAlign: 'center',
+                  flexShrink: 1,
                 }}
               >
                 {domain}
@@ -137,19 +179,22 @@ export function BrowserNavigation({
             </View>
           )}
         </View>
-        <IconButton
-          label={changed ? uiText('Go') : uiText('Reload')}
-          icon={changed ? 'next' : 'refresh'}
-          disabled={disabled || !address.trim()}
-          onPress={onNavigate}
-        />
+        {(changed || focused || !onThreads) && (
+          <IconButton
+            label={changed ? uiText('Go') : uiText('Reload')}
+            icon={changed ? 'next' : 'refresh'}
+            color={changed ? colors.accent : colors.muted}
+            disabled={disabled || !address.trim()}
+            onPress={onNavigate}
+          />
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={uiText('Tabs ({value0})', { value0: tabs })}
           onPress={onTabs}
           style={({ pressed }) => ({
-            width: 44,
-            height: 44,
+            width: 38,
+            height: 42,
             alignItems: 'center',
             justifyContent: 'center',
             opacity: pressed ? 0.6 : 1,
@@ -160,8 +205,8 @@ export function BrowserNavigation({
               borderWidth: 1.5,
               borderColor: colors.text,
               borderRadius: 6,
-              minWidth: 21,
-              height: 21,
+              minWidth: 20,
+              height: 20,
               paddingHorizontal: 4,
               alignItems: 'center',
               justifyContent: 'center',
@@ -179,6 +224,12 @@ export function BrowserNavigation({
             </Text>
           </View>
         </Pressable>
+        <IconButton
+          label={uiText('Browser options')}
+          icon="more"
+          color={colors.muted}
+          onPress={onOptions}
+        />
       </BrowserBarSurface>
     </View>
   )

@@ -63,6 +63,7 @@ vi.mock('@dovo/studio-ui', () => ({
       'ComposerTextarea',
       'ComposerSubmit',
       'ComposerWorkspaceBar',
+      'Kbd',
       'Select',
       'SelectContent',
       'SelectGroup',

@@ -653,6 +653,11 @@ export function route(
           Date.now(),
         )
       }
+      if (method === 'GET' && path === '/api/device-sync-key') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Device sync requires a paired human client.')
+        return { key: s.deviceSyncKey }
+      }
       if (method === 'POST' && path === '/api/desktop/clipboard') {
         if (agentDeviceAccess)
           throw new HttpError(403, 'Clipboard sync requires a paired human client.')

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Button } from '@dovo/studio-ui'
+import { ArrowLeft, RotateCw } from 'lucide-react'
+import { Badge, Button } from '@dovo/studio-ui'
 import {
   approvalActions,
   randomUUID,
@@ -84,172 +85,190 @@ export function LauncherAgent({
   const client = createRuntimeClient(profile.connection)
   return (
     <section
-      className="h-full overflow-auto p-5 text-sm"
+      className="flex h-full flex-col text-sm"
       onKeyDown={(e) => {
         if (e.key === 'Escape') back()
       }}
     >
-      <div className="flex items-center justify-between">
-        <Button autoFocus variant="outline" onClick={back}>
-          Back
+      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+        <Button autoFocus size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+          <ArrowLeft size={15} />
         </Button>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-xs font-semibold tracking-tight text-ink-primary">
+            {entry.title}
+          </h2>
+          <p className="truncate text-[11px] text-ink-tertiary">
+            {profile.name}
+            {task?.agentName ? ` · ${task.agentName}` : ''}
+          </p>
+        </div>
+        {task?.status && (
+          <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+            {task.status}
+          </Badge>
+        )}
         <Button
+          size="icon-sm"
           variant="ghost"
+          aria-label="Refresh"
           onClick={() => {
             fail('')
             review('')
             refresh((v) => v + 1)
           }}
         >
-          Refresh
+          <RotateCw size={14} />
         </Button>
-      </div>
-      <h2 className="mt-4 text-base font-semibold">{entry.title}</h2>
-      <p className="mb-4 text-xs text-muted-foreground">
-        {profile.name} · {task?.agentName} · {task?.status ?? 'Connecting…'}
-      </p>
-      {error && (
-        <p role="alert" className="mb-2 text-destructive">
-          {error}
-        </p>
-      )}
-      {snapshot && !task && <p>Thread no longer available.</p>}
-      {snapshot && task && (
-        <>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void bridge.studio?.run(entry.id).catch((e) => fail(String(e)))}>
-              Open thread
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() =>
-                ask(
-                  [
-                    'Thread: ' + task.title,
-                    'Status: ' + task.status,
-                    project && 'Project: ' + project.name,
-                    (task.checkoutBranch || project?.branch) &&
-                      'Branch: ' + (task.checkoutBranch || project?.branch),
-                    task.files.length > 0 && 'Changed files:',
-                    ...task.files.slice(0, 40).map((file) => file.path),
-                    task.files.length > 40 && '(additional files omitted)',
-                  ]
-                    .filter(Boolean)
-                    .join('\n'),
-                )
-              }
-            >
-              Ask about this thread
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() =>
-                delegate(
-                  'Investigate this thread on ' +
-                    profile.name +
-                    ': ' +
-                    task.title +
-                    ' (' +
-                    task.id +
-                    '). Reproduce the issue and verify a fix. Do not publish changes.',
-                )
-              }
-            >
-              Delegate investigation
-            </Button>
-            {task.status === 'running' &&
-              task.activeRunId &&
-              controls(
-                'Stop turn',
-                () =>
-                  client.request(
-                    '/api/tasks/cancel',
-                    { id: task.id, runId: task.activeRunId },
-                    responses.ok,
-                  ),
-                task.activeRunId,
-              )}
-            {!!task.queue?.length &&
-              controls(task.queuePaused ? 'Resume queue' : 'Pause queue', () =>
-                client.request(
-                  '/api/tasks/queue',
-                  { id: task.id, action: task.queuePaused ? 'resume' : 'pause' },
-                  responses.queueAction,
-                ),
-              )}
-          </div>
-          {task.status === 'running' && task.activeRunId && (
-            <div className="my-3 space-y-2">
-              <textarea
-                className="w-full rounded-md border bg-background p-2"
-                aria-label="Redirect agent"
-                placeholder="Give the running agent new instructions…"
-                readOnly={busy}
-                value={steer.text}
-                onChange={(e) => {
-                  review('')
-                  edit({ text: e.target.value, messageId: randomUUID() })
-                }}
-              />
-              {steer.text.trim() &&
+      </header>
+      <div className="min-h-0 flex-1 overflow-auto p-4">
+        {error && (
+          <p role="alert" className="mb-2 text-destructive">
+            {error}
+          </p>
+        )}
+        {snapshot && !task && <p>Thread no longer available.</p>}
+        {snapshot && task && (
+          <>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={() => void bridge.studio?.run(entry.id).catch((e) => fail(String(e)))}
+              >
+                Open thread
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  ask(
+                    [
+                      'Thread: ' + task.title,
+                      'Status: ' + task.status,
+                      project && 'Project: ' + project.name,
+                      (task.checkoutBranch || project?.branch) &&
+                        'Branch: ' + (task.checkoutBranch || project?.branch),
+                      task.files.length > 0 && 'Changed files:',
+                      ...task.files.slice(0, 40).map((file) => file.path),
+                      task.files.length > 40 && '(additional files omitted)',
+                    ]
+                      .filter(Boolean)
+                      .join('\n'),
+                  )
+                }
+              >
+                Ask about this thread
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  delegate(
+                    'Investigate this thread on ' +
+                      profile.name +
+                      ': ' +
+                      task.title +
+                      ' (' +
+                      task.id +
+                      '). Reproduce the issue and verify a fix. Do not publish changes.',
+                  )
+                }
+              >
+                Delegate investigation
+              </Button>
+              {task.status === 'running' &&
+                task.activeRunId &&
                 controls(
-                  'Redirect agent',
-                  async () => {
-                    await client.request(
-                      '/api/tasks/steer',
-                      { ...steer, id: task.id, attachmentIds: [], runId: task.activeRunId },
+                  'Stop turn',
+                  () =>
+                    client.request(
+                      '/api/tasks/cancel',
+                      { id: task.id, runId: task.activeRunId },
                       responses.ok,
-                    )
-                    edit({ text: '', messageId: randomUUID() })
-                  },
-                  steer.messageId + task.activeRunId,
+                    ),
+                  task.activeRunId,
+                )}
+              {!!task.queue?.length &&
+                controls(task.queuePaused ? 'Resume queue' : 'Pause queue', () =>
+                  client.request(
+                    '/api/tasks/queue',
+                    { id: task.id, action: task.queuePaused ? 'resume' : 'pause' },
+                    responses.queueAction,
+                  ),
                 )}
             </div>
-          )}
-          {snapshot.approvals
-            .filter((a) => a.taskId === task.id)
-            .map((a) => (
-              <div key={a.id} className="mt-4 space-y-2 rounded-lg border p-3">
-                <h3 className="font-semibold">{a.title}</h3>
-                <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-words text-xs">
-                  {a.detail}
-                </pre>
-                {approvalActions(a).some((action) => action.decision === 'approve') &&
+            {task.status === 'running' && task.activeRunId && (
+              <div className="my-3 space-y-2">
+                <textarea
+                  className="w-full rounded-md border bg-background p-2"
+                  aria-label="Redirect agent"
+                  placeholder="Give the running agent new instructions…"
+                  readOnly={busy}
+                  value={steer.text}
+                  onChange={(e) => {
+                    review('')
+                    edit({ text: e.target.value, messageId: randomUUID() })
+                  }}
+                />
+                {steer.text.trim() &&
                   controls(
-                    'Allow once',
+                    'Redirect agent',
+                    async () => {
+                      await client.request(
+                        '/api/tasks/steer',
+                        { ...steer, id: task.id, attachmentIds: [], runId: task.activeRunId },
+                        responses.ok,
+                      )
+                      edit({ text: '', messageId: randomUUID() })
+                    },
+                    steer.messageId + task.activeRunId,
+                  )}
+              </div>
+            )}
+            {snapshot.approvals
+              .filter((a) => a.taskId === task.id)
+              .map((a) => (
+                <div key={a.id} className="mt-4 space-y-2 rounded-lg border p-3">
+                  <h3 className="font-semibold">{a.title}</h3>
+                  <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-words text-xs">
+                    {a.detail}
+                  </pre>
+                  {approvalActions(a).some((action) => action.decision === 'approve') &&
+                    controls(
+                      'Allow once',
+                      () =>
+                        client.request(
+                          '/api/approvals',
+                          { id: a.id, allow: true, decision: 'approve' },
+                          responses.ok,
+                        ),
+                      'once' + a.id,
+                    )}
+
+                  {controls(
+                    'Deny',
                     () =>
                       client.request(
                         '/api/approvals',
-                        { id: a.id, allow: true, decision: 'approve' },
+                        { id: a.id, allow: false, decision: 'deny' },
                         responses.ok,
                       ),
-                    'once' + a.id,
+                    'deny' + a.id,
                   )}
-
-                {controls(
-                  'Deny',
-                  () =>
-                    client.request(
-                      '/api/approvals',
-                      { id: a.id, allow: false, decision: 'deny' },
-                      responses.ok,
-                    ),
-                  'deny' + a.id,
-                )}
-              </div>
-            ))}
-          {!!task.files.length && (
-            <div className="mt-4 space-y-1">
-              <h3 className="font-semibold">Changed files</h3>
-              {task.files.map((f) => (
-                <p key={f.path} className="break-all font-mono text-xs">
-                  {f.path}
-                </p>
+                </div>
               ))}
-            </div>
-          )}
-        </>
-      )}
+            {!!task.files.length && (
+              <div className="mt-4 space-y-1.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+                  Changed files
+                </h3>
+                {task.files.map((f) => (
+                  <p key={f.path} className="break-all font-mono text-xs text-ink-secondary">
+                    {f.path}
+                  </p>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </section>
   )
 }

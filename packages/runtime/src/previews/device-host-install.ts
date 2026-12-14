@@ -48,7 +48,7 @@ export async function installNative(
   authorize: () => void = () => {},
   signal?: AbortSignal,
 ) {
-  const device = (await previewDevices()).devices.find((device) => device.id === id)
+  const device = (await previewDevices(id)).devices.find((device) => device.id === id)
   if (!device) throw new HttpError(404, 'Device is no longer available')
   requireInstallReady((await deviceReadiness(device, signal, authorize)).state)
   authorize()

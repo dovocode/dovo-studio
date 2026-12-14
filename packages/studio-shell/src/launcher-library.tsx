@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { Button, Input } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import type { LauncherStudio, LauncherClips, LauncherFile } from '@dovo/protocol'
@@ -53,183 +54,197 @@ export function LauncherLibrary({
   )
   return (
     <section
-      className="flex h-full flex-col gap-3 p-4 text-sm"
+      className="flex h-full flex-col text-sm"
       onKeyDown={(e) => {
         if (e.key === 'Escape') close()
       }}
     >
-      <div className="flex items-center gap-3">
-        <Button size="sm" variant="outline" onClick={close}>
-          Back
+      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={close}>
+          <ArrowLeft size={15} />
         </Button>
-        <h2 className="font-semibold">{saved ? 'Saved clips' : 'Find files on this desktop'}</h2>
-      </div>
-      {error && (
-        <p role="alert" className="break-words text-destructive">
-          {error}
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
-      {preview ? (
-        <>
-          <div className="min-h-0 flex-1 space-y-3 overflow-auto break-words">
-            <strong>{preview.name}</strong>
-            {preview.png && (
-              <img
-                alt={preview.name}
-                src={'data:image/png;base64,' + preview.png}
-                className="w-full"
-              />
-            )}
-            <pre className="whitespace-pre-wrap">{preview.text}</pre>
-          </div>
-          <div className="flex gap-2">
-            <Button
-              disabled={busy}
-              onClick={() =>
-                void perform(async () => {
-                  await copyTextToClipboard(preview.text)
-                  notify('Copied text')
-                })
-              }
-            >
-              Copy text
-            </Button>
-            <Button
-              variant="outline"
-              disabled={preview.text.length > 16000}
-              onClick={() => ask(preview.text)}
-            >
-              Review in Quick AI
-            </Button>
-          </div>
-        </>
-      ) : (
-        <>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (!saved) void perform(async () => show(await studio.files(query)))
-            }}
-          >
-            <Input
-              autoFocus
-              maxLength={200}
-              disabled={busy}
-              aria-label={saved ? 'Filter saved clips' : 'File name'}
-              value={query}
-              placeholder={saved ? 'Search names and extracted text' : 'Enter a file name'}
-              onChange={(e) => {
-                edit(e.target.value)
-                show(undefined)
-                review('')
-              }}
-            />
-            {!saved && (
-              <Button disabled={busy || !query.trim()} type="submit">
-                {busy ? 'Searching…' : 'Find files'}
-              </Button>
-            )}
-          </form>
-          {saved && (
-            <>
-              <p className="text-xs text-muted-foreground">
-                Save a region during text extraction in Quick AI, or add a UTF-8 text file.{' '}
-                {clips?.temporary ? 'Session only.' : 'Encrypted on this desktop.'} Clipboard
-                retention applies. Clear history also removes saved clips.
-              </p>
-              <input
-                aria-label="Add text file"
+        <h2 className="text-xs font-semibold tracking-tight text-ink-primary">
+          {saved ? 'Saved clips' : 'Find files on this desktop'}
+        </h2>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+        {error && (
+          <p role="alert" className="break-words text-destructive">
+            {error}
+          </p>
+        )}
+        {notice && <p role="status">{notice}</p>}
+        {preview ? (
+          <>
+            <div className="min-h-0 flex-1 space-y-3 overflow-auto break-words">
+              <strong>{preview.name}</strong>
+              {preview.png && (
+                <img
+                  alt={preview.name}
+                  src={'data:image/png;base64,' + preview.png}
+                  className="w-full"
+                />
+              )}
+              <pre className="whitespace-pre-wrap">{preview.text}</pre>
+            </div>
+            <div className="flex gap-2">
+              <Button
                 disabled={busy}
-                type="file"
-                accept=".txt,.md,.csv,.log,.json"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  e.target.value = ''
-                  if (!file) return
+                onClick={() =>
                   void perform(async () => {
-                    if (file.size > 64000 || !/\.(txt|md|log|csv|json)$/i.test(file.name))
-                      throw new Error('Choose a small text, Markdown, JSON, CSV or log file.')
-                    const text = new TextDecoder('utf-8', { fatal: true }).decode(
-                      await file.arrayBuffer(),
-                    )
-                    if (text.length > 16000 || text.includes('\0'))
-                      throw new Error('Choose up to 16,000 characters of text.')
-                    set(
-                      await studio.clips({
-                        action: 'save',
-                        content: { name: file.name.slice(0, 120), text },
-                      }),
-                    )
-                    edit('')
+                    await copyTextToClipboard(preview.text)
+                    notify('Copied text')
                   })
+                }
+              >
+                Copy text
+              </Button>
+              <Button
+                variant="outline"
+                disabled={preview.text.length > 16000}
+                onClick={() => ask(preview.text)}
+              >
+                Review in Quick AI
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (!saved) void perform(async () => show(await studio.files(query)))
+              }}
+            >
+              <Input
+                autoFocus
+                maxLength={200}
+                disabled={busy}
+                aria-label={saved ? 'Filter saved clips' : 'File name'}
+                value={query}
+                placeholder={saved ? 'Search names and extracted text' : 'Enter a file name'}
+                onChange={(e) => {
+                  edit(e.target.value)
+                  show(undefined)
+                  review('')
                 }}
               />
-            </>
-          )}
-          <div className="min-h-0 flex-1 space-y-2 overflow-auto">
-            {items?.map((item) => (
-              <div key={item.id} className="flex items-center gap-2 rounded-lg border p-2">
-                <button
-                  className="min-w-0 flex-1 text-left"
-                  disabled={busy}
-                  onClick={() =>
-                    void perform(async () =>
-                      read((await studio.clips({ action: 'get', id: item.id })).content),
-                    )
-                  }
-                >
-                  <strong className="block truncate">{item.name}</strong>
-                  <span className="block truncate">{item.text}</span>
-                  <span className="text-xs text-muted-foreground">
-                    Expires {new Date(item.expires).toLocaleString()}
-                  </span>
-                </button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    if (confirm !== item.id) return review(item.id)
-                    void perform(async () =>
-                      set(await studio.clips({ action: 'delete', id: item.id })),
-                    )
-                  }}
-                >
-                  {confirm === item.id ? 'Confirm remove' : 'Remove'}
+              {!saved && (
+                <Button disabled={busy || !query.trim()} type="submit">
+                  {busy ? 'Searching…' : 'Find files'}
                 </Button>
-              </div>
-            ))}
-            {files?.map((file) => (
-              <div key={file.id} className="space-y-2 rounded-lg border p-3">
-                <strong>{file.name}</strong>
-                <p className="break-words text-xs text-muted-foreground">{file.path}</p>
-                <div className="flex gap-2">
-                  {(['preview', 'reveal', 'open'] as const).map((action) => (
-                    <Button
-                      key={action}
-                      disabled={busy}
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        void perform(async () => {
-                          const result = await studio.file(file.id, action)
-                          if (action === 'preview') read({ name: file.name, text: result })
-                          else notify(result)
-                        })
-                      }
-                    >
-                      {action === 'preview' ? 'Preview' : action === 'reveal' ? 'Reveal' : 'Open'}
-                    </Button>
-                  ))}
+              )}
+            </form>
+            {saved && (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  Save a region during text extraction in Quick AI, or add a UTF-8 text file.{' '}
+                  {clips?.temporary ? 'Session only.' : 'Encrypted on this desktop.'} Clipboard
+                  retention applies. Clear history also removes saved clips.
+                </p>
+                <input
+                  aria-label="Add text file"
+                  disabled={busy}
+                  type="file"
+                  accept=".txt,.md,.csv,.log,.json"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!file) return
+                    void perform(async () => {
+                      if (file.size > 64000 || !/\.(txt|md|log|csv|json)$/i.test(file.name))
+                        throw new Error('Choose a small text, Markdown, JSON, CSV or log file.')
+                      const text = new TextDecoder('utf-8', { fatal: true }).decode(
+                        await file.arrayBuffer(),
+                      )
+                      if (text.length > 16000 || text.includes('\0'))
+                        throw new Error('Choose up to 16,000 characters of text.')
+                      set(
+                        await studio.clips({
+                          action: 'save',
+                          content: { name: file.name.slice(0, 120), text },
+                        }),
+                      )
+                      edit('')
+                    })
+                  }}
+                />
+              </>
+            )}
+            <div className="min-h-0 flex-1 space-y-2 overflow-auto">
+              {items?.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-2.5"
+                >
+                  <button
+                    className="min-w-0 flex-1 text-left"
+                    disabled={busy}
+                    onClick={() =>
+                      void perform(async () =>
+                        read((await studio.clips({ action: 'get', id: item.id })).content),
+                      )
+                    }
+                  >
+                    <strong className="block truncate text-xs font-semibold text-ink-primary">
+                      {item.name}
+                    </strong>
+                    <span className="block truncate text-xs text-ink-secondary">{item.text}</span>
+                    <span className="text-[11px] text-ink-tertiary">
+                      Expires {new Date(item.expires).toLocaleString()}
+                    </span>
+                  </button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      if (confirm !== item.id) return review(item.id)
+                      void perform(async () =>
+                        set(await studio.clips({ action: 'delete', id: item.id })),
+                      )
+                    }}
+                  >
+                    {confirm === item.id ? 'Confirm remove' : 'Remove'}
+                  </Button>
                 </div>
-              </div>
-            ))}
-            {(items?.length === 0 || files?.length === 0) && <p>No matches</p>}
-          </div>
-        </>
-      )}
+              ))}
+              {files?.map((file) => (
+                <div
+                  key={file.id}
+                  className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3"
+                >
+                  <strong className="text-xs font-semibold text-ink-primary">{file.name}</strong>
+                  <p className="break-words text-xs text-ink-tertiary">{file.path}</p>
+                  <div className="flex gap-2">
+                    {(['preview', 'reveal', 'open'] as const).map((action) => (
+                      <Button
+                        key={action}
+                        disabled={busy}
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void perform(async () => {
+                            const result = await studio.file(file.id, action)
+                            if (action === 'preview') read({ name: file.name, text: result })
+                            else notify(result)
+                          })
+                        }
+                      >
+                        {action === 'preview' ? 'Preview' : action === 'reveal' ? 'Reveal' : 'Open'}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {(items?.length === 0 || files?.length === 0) && (
+                <p className="py-6 text-center text-xs text-ink-tertiary">No matches</p>
+              )}
+            </div>
+          </>
+        )}
+      </div>
     </section>
   )
 }

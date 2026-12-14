@@ -78,14 +78,21 @@ export function ScreenHeader({
       disabled={titleMenuDisabled}
       accessibilityState={{ disabled: titleMenuDisabled }}
       onPress={() => setMenu(true)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        opacity: pressed ? 0.72 : 1,
+      })}
     >
       {titleContent ?? (
-        <Text numberOfLines={1} style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}>
-          {title}
-        </Text>
+        <>
+          <Text numberOfLines={1} style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}>
+            {title}
+          </Text>
+          <Icon name="down" size={13} color={colors.muted} />
+        </>
       )}
-      <Icon name="down" size={14} color={colors.muted} />
     </Pressable>
   ) : (
     titleContent

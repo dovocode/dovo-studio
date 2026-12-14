@@ -1,5 +1,11 @@
 import { LauncherClipsStore } from './launcher-clips.js'
-import { choicesSchema, recentChoices, predictions, type Choices } from './launcher-learning.js'
+import {
+  choicesSchema,
+  normalizedQuery,
+  recentChoices,
+  predictions,
+  type Choices,
+} from './launcher-learning.js'
 import { app, clipboard, globalShortcut, safeStorage, shell } from 'electron'
 import { randomUUID, createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
@@ -12,6 +18,7 @@ import {
   createRuntimeClient,
   decode,
   desktopPaletteSettingsSchema,
+  deviceSyncKeySchema,
   mutableArray,
   strictStruct,
   uuidSchema,
@@ -47,12 +54,13 @@ export function sensitiveCopy(text: string) {
   )
 }
 export function allowedSource(source: string, excluded: string[]) {
-  return (
-    source !== '-' &&
-    (!excluded.length ||
-      (!!source &&
-        !excluded.some((part) => source.toLowerCase().includes(part.trim().toLowerCase()))))
-  )
+  if (source === '-') return false
+  if (!source || !excluded.length) return true
+  const lower = source.toLowerCase()
+  return !excluded.some((part) => {
+    const token = part.trim().toLowerCase()
+    return !!token && lower.includes(token)
+  })
 }
 export function webLink(value: string) {
   const url = new URL(value)
@@ -134,7 +142,8 @@ export class DesktopPalette {
     running: boolean
     status: string
   }
-  private targets = new Map<string, string>()
+  private targets = new Map<string, { runtimeId: string; autoSync: boolean }>()
+  private autoConnecting = false
   constructor(
     private readonly show: (target: LauncherTarget) => void,
     private readonly registry: () => RuntimeRegistry,
@@ -227,8 +236,24 @@ export class DesktopPalette {
     )
     this.timer.unref()
   }
-  setTargets(list: { id: string; runtimeId: string }[]) {
-    this.targets = new Map(list.map((t) => [t.id, t.runtimeId]))
+  setTargets(list: { id: string; runtimeId: string; autoSync?: boolean }[]) {
+    this.targets = new Map(
+      list.map((t) => [t.id, { runtimeId: t.runtimeId, autoSync: t.autoSync === true }]),
+    )
+    const autoMachine = this.settings.autoSyncMachine
+    if (
+      autoMachine &&
+      !this.sync &&
+      !this.autoConnecting &&
+      this.targets.get(autoMachine)?.autoSync
+    ) {
+      this.autoConnecting = true
+      void this.request({ action: 'sync', machine: autoMachine, passphrase: '' })
+        .catch(() => {})
+        .finally(() => {
+          this.autoConnecting = false
+        })
+    }
   }
   private register(settings: DesktopPaletteSettings) {
     const next = bindings(settings)
@@ -338,7 +363,7 @@ export class DesktopPalette {
     if (
       !profile ||
       (profile.connection.runtimeId && profile.connection.runtimeId !== sync.runtimeId) ||
-      this.targets.get(sync.machine) !== sync.runtimeId
+      this.targets.get(sync.machine)?.runtimeId !== sync.runtimeId
     ) {
       sync.status = 'Waiting for the paired computer with clipboard support.'
       return
@@ -424,7 +449,10 @@ export class DesktopPalette {
         ) {
           const at = Date.now()
           this.choices = recentChoices(
-            [...this.choices, { id: input.id, source: this.source, at }],
+            [
+              ...this.choices,
+              { id: input.id, source: this.source, at, query: normalizedQuery(input.query) },
+            ],
             at,
           )
           this.save()
@@ -451,11 +479,30 @@ export class DesktopPalette {
       case 'sync': {
         if (!input.machine) {
           this.sync = undefined
+          if (this.settings.autoSyncMachine) {
+            this.settings = { ...this.settings, autoSyncMachine: undefined }
+          }
         } else {
           if (this.sync) throw new Error('Stop sync before choosing another computer.')
-          const runtimeId = this.targets.get(input.machine)
-          if (!runtimeId) throw new Error('Choose a supported paired computer.')
-          const key = await deriveClipboardKey(input.passphrase, runtimeId)
+          const target = this.targets.get(input.machine)
+          if (!target) throw new Error('Choose a supported paired computer.')
+          let secret = input.passphrase
+          let isAuto = false
+          if (!secret.trim()) {
+            if (!target.autoSync)
+              throw new Error('This computer requires a manual sync passphrase.')
+            const profile = this.registry().profiles.find((p) => p.id === input.machine)
+            if (!profile) throw new Error('Paired computer unavailable.')
+            const { key: syncKey } = await createRuntimeClient(profile.connection).request(
+              '/api/device-sync-key',
+              undefined,
+              deviceSyncKeySchema,
+              { method: 'GET' },
+            )
+            secret = 'dovo-auto-clipboard:' + syncKey
+            isAuto = true
+          }
+          const key = await deriveClipboardKey(secret, target.runtimeId)
           const vault = clipboardVault(key)
           if (this.locked && this.locked.vault !== vault.vault)
             throw new Error(
@@ -464,12 +511,15 @@ export class DesktopPalette {
           this.sync = {
             session: randomUUID(),
             machine: input.machine,
-            runtimeId,
+            runtimeId: target.runtimeId,
             vault,
             pending: this.locked?.add.map(vault.open) ?? [],
             remove: this.locked?.remove ?? [],
             running: false,
             status: 'Connecting…',
+          }
+          if (isAuto) {
+            this.settings = { ...this.settings, autoSyncMachine: input.machine }
           }
         }
         this.locked = undefined
@@ -511,7 +561,8 @@ export class DesktopPalette {
         await this.exchange()
         break
       }
-      case 'copy': {
+      case 'copy':
+      case 'paste': {
         const clip = this.history().find((c) => c.id === input.id)
         if (!clip) throw new Error('Clipboard item expired.')
         await this.copy(clip.text)
@@ -557,7 +608,7 @@ export class DesktopPalette {
       history: this.history(),
       machines: this.registry()
         .profiles.filter((p) => this.targets.has(p.id))
-        .map(({ id, name }) => ({ id, name })),
+        .map(({ id, name }) => ({ id, name, autoSync: this.targets.get(id)?.autoSync })),
       canClear: !!(
         this.clips.active ||
         this.local.length ||
