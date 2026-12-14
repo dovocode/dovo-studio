@@ -1,7 +1,7 @@
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, isAbsolute, join, matchesGlob, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
   codeIntelToolInputSchema,
@@ -116,17 +116,22 @@ const SKIP_DIRS = new Set([
   'coverage',
 ])
 
-function fallbackNodeRegexSearch(
+async function fallbackRegexSearch(
   cwd: string,
   args: string[],
-): { stdout: string; exitCode: number } {
+  timeout: number,
+): Promise<{ stdout: string; exitCode: number }> {
   let patternStr = ''
   let maxPerFile = 10
+  let glob = ''
+  const filesOnly = args.includes('--files-with-matches')
   const targets: string[] = []
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (arg === '-e' && i + 1 < args.length) {
       patternStr = args[++i]!
+    } else if (arg === '--glob' && i + 1 < args.length) {
+      glob = args[++i]!
     } else if (arg.startsWith('--max-count=')) {
       maxPerFile = Math.max(1, Number(arg.slice('--max-count='.length)) || 10)
     } else if (!arg.startsWith('-')) {
@@ -134,9 +139,40 @@ function fallbackNodeRegexSearch(
     }
   }
   if (!patternStr) return { stdout: '', exitCode: 1 }
+  const included = (path: string) => {
+    if (!glob) return true
+    const exclude = glob.startsWith('!')
+    const pattern = exclude ? glob.slice(1) : glob
+    return matchesGlob(pattern.includes('/') ? path : basename(path), pattern) !== exclude
+  }
+  if (filesOnly && existsSync(join(cwd, '.git'))) {
+    // Let Git apply ignore rules before searching tracked and new project files.
+    const { stdout } = await runExec(
+      'git',
+      [
+        'grep',
+        '-I',
+        '-i',
+        '-l',
+        '-z',
+        '-E',
+        '--untracked',
+        '--exclude-standard',
+        '-e',
+        patternStr,
+        '--',
+        '.',
+      ],
+      { cwd, timeout, maxBuffer: 2 * 1024 * 1024 },
+    )
+    const files = stdout
+      .split('\0')
+      .filter((path) => path && !path.startsWith('.') && !path.includes('/.') && included(path))
+    return { stdout: files.join('\0'), exitCode: files.length ? 0 : 1 }
+  }
   let regex: RegExp
   try {
-    regex = new RegExp(patternStr)
+    regex = new RegExp(patternStr, args.includes('--ignore-case') ? 'i' : '')
   } catch {
     return { stdout: '', exitCode: 2 }
   }
@@ -146,7 +182,7 @@ function fallbackNodeRegexSearch(
     if (lines.length >= maxTotal) return
     let st
     try {
-      st = statSync(absPath)
+      st = lstatSync(absPath)
     } catch {
       return
     }
@@ -159,12 +195,15 @@ function fallbackNodeRegexSearch(
       }
       for (const entry of entries) {
         if (lines.length >= maxTotal) return
+        if (filesOnly && entry.name.startsWith('.')) continue
         if (entry.isDirectory() && SKIP_DIRS.has(entry.name)) continue
         walk(join(absPath, entry.name))
       }
       return
     }
     if (!st.isFile() || st.size > 512 * 1024) return
+    const rel = relative(cwd, absPath).replaceAll('\\', '/')
+    if (!included(rel)) return
     let content: string
     try {
       const buf = readFileSync(absPath)
@@ -173,7 +212,10 @@ function fallbackNodeRegexSearch(
     } catch {
       return
     }
-    const rel = relative(cwd, absPath).replaceAll('\\', '/')
+    if (filesOnly) {
+      if (regex.test(content)) lines.push(rel)
+      return
+    }
     let fileMatches = 0
     const split = content.split('\n')
     for (let idx = 0; idx < split.length; idx++) {
@@ -188,7 +230,7 @@ function fallbackNodeRegexSearch(
   for (const target of targets.length ? targets : ['.']) {
     walk(resolve(cwd, target))
   }
-  return { stdout: lines.join('\n'), exitCode: lines.length > 0 ? 0 : 1 }
+  return { stdout: lines.join(filesOnly ? '\0' : '\n'), exitCode: lines.length > 0 ? 0 : 1 }
 }
 
 async function runRipgrep(
@@ -207,7 +249,7 @@ async function runRipgrep(
     const err = error as { code?: number | string; stdout?: string; message?: string }
     if (err.code === 1) return { stdout: err.stdout ?? '', exitCode: 1 }
     if (err.code === 'ENOENT') {
-      return fallbackNodeRegexSearch(cwd, args)
+      return fallbackRegexSearch(cwd, args, timeoutMs)
     }
     return { stdout: err.stdout ?? '', exitCode: typeof err.code === 'number' ? err.code : 2 }
   }
@@ -836,6 +878,7 @@ export async function runSemanticSearchTool(s: Services, taskId: string, raw: un
       if (terms.length) {
         const rg = await runRipgrep(root, [
           '--files-with-matches',
+          '--null',
           '--ignore-case',
           '--max-count=1',
           ...(command.glob ? ['--glob', command.glob] : []),
@@ -844,8 +887,8 @@ export async function runSemanticSearchTool(s: Services, taskId: string, raw: un
           '.',
         ])
         const matchedFiles = rg.stdout
-          .split('\n')
-          .map((line) => line.trim().replace(/^\.\//, ''))
+          .split('\0')
+          .map((path) => path.replace(/^\.\//, ''))
           .filter(Boolean)
           .slice(0, 25)
         for (const relPath of matchedFiles) {

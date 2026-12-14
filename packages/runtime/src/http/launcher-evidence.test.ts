@@ -10,6 +10,8 @@ it('limits project evidence to paired clients and the selected project without r
   try {
     const s = f.runtime.services
     const task = { ...f.draft(), repositoryId: 'repo', title: 'Checkout' }
+    await writeFile(join(repo.directory, '.gitignore'), 'ignored.md\n')
+    await writeFile(join(repo.directory, 'ignored.md'), 'Private payments')
     await writeFile(
       join(repo.directory, 'decision.md'),
       'Payments retry policy for duplicate charges',

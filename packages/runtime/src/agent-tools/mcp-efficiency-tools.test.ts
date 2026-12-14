@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { openDatabase } from '../storage/database.js'
 import { WorkspaceStore } from '../storage/workspace.js'
 import { DailyErgonomicsStore } from '../runtime-daily-ergonomics.js'
@@ -125,6 +125,27 @@ function createHarness() {
 }
 
 describe('MCP efficiency tools end-to-end runtime handlers', () => {
+  it('finds project files by content and respects the glob without ripgrep', async () => {
+    const { s, dir } = createHarness()
+    writeFileSync(join(dir, 'decision.md'), 'Payments retry policy\nPayments history')
+    writeFileSync(join(dir, 'other.txt'), 'payments')
+    vi.stubEnv('PATH', dir)
+    try {
+      const result = await runSemanticSearchTool(s, 'task-1', {
+        scope: 'code',
+        query: 'payments',
+        glob: '*.md',
+      })
+      expect(result.hits.map((hit) => hit.path)).toEqual(['decision.md'])
+      const refs = await runCodeIntelTool(s, 'task-1', { action: 'references', symbol: 'TAX_RATE' })
+      expect(refs).toMatchObject({
+        matches: [expect.objectContaining({ file: 'sample.ts', line: 5 })],
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('supports code_intel outline, read_symbol, and references without reading full files', async () => {
     const { s } = createHarness()
     const outline = (await runCodeIntelTool(s, 'task-1', {
