@@ -12,12 +12,8 @@ import { ExternalListener } from './http/external-listener.js'
 import { errorMessage } from './errors.js'
 import { startupProfile } from './diagnostics/startup-profile.js'
 export { startupProfile } from './diagnostics/startup-profile.js'
-export { RuntimeBackups, restoreRuntimeBackup, verifyRuntimeBackup } from './storage/backups.js'
-export { exportRuntimeRecovery, rehearseRuntimeRestore } from './storage/recovery.js'
-export { rotateRuntimeLog } from './storage/log-rotation.js'
+export * from './server-maintenance.js'
 export { recordLastCrash } from './storage/last-crash.js'
-export { backupRuntimeDatabase } from './storage/backup.js'
-export { stopOwnedChild } from './agents/execution/stop-owned-child.js'
 export { checkAdapterUpdates, type AdapterDiagnostic } from './agents/execution/diagnostics.js'
 
 export interface RuntimeOptions {
@@ -393,8 +389,6 @@ export async function startRuntime(options: RuntimeOptions): Promise<{
     throw error
   }
 }
-export { acquireProcessLock } from './storage/process-lock.js'
-
 export { initializeAgentDefaults } from './agents/configuration/automatic-defaults.js'
 
 export { startStudioMcp } from './studio/mcp.js'

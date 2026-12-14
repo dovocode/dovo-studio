@@ -10,7 +10,7 @@ import {
   recoverServerUpdate,
   type ServiceControls,
 } from './server-update-recovery.js'
-import { rotateRuntimeLog } from '@dovo/runtime'
+import { rotateRuntimeLog } from '@dovo/runtime/log-rotation'
 interface ServerRelease {
   entrypoint: string
   previousEntrypoint?: string

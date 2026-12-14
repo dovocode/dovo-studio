@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { setupServer, writePrivateJson } from './server-config'
-// Launching the bundled runtime imports native SDKs, especially on Windows runners.
+// Allow for process startup and filesystem work on shared runners.
 vi.setConfig({ testTimeout: 30_000 })
 it('runs doctor in the selected release so bundled SDK diagnostics do not use checkout versions', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'dovo-release-doctor-'))
@@ -91,8 +91,19 @@ it('creates, lists, restores and exports backups through the CLI while preservin
       '{broken',
     )
     db.close()
+    // Recovery must work even when agent SDKs are unavailable.
+    const offline = `import { registerHooks } from 'node:module'
+      registerHooks({
+        resolve(specifier, context, next) {
+          if (specifier === '@anthropic-ai/claude-agent-sdk' || specifier === '@opencode/client')
+            throw new Error('Recovery loaded ' + specifier)
+          return next(specifier, context)
+        }
+      })`
     const call = async (command: string, ...args: string[]) => {
       const result = await promisify(execFile)(process.execPath, [
+        '--import',
+        'data:text/javascript,' + encodeURIComponent(offline),
         fileURLToPath(new URL('../dist/server-cli.js', import.meta.url)),
         command,
         '--data-dir',

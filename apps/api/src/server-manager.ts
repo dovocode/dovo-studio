@@ -1,4 +1,4 @@
-import { rotateRuntimeLog, stopOwnedChild } from '@dovo/runtime'
+import { rotateRuntimeLog, stopOwnedChild } from '@dovo/runtime/server-maintenance'
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'

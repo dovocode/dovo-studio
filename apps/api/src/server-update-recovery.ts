@@ -1,4 +1,4 @@
-import { backupRuntimeDatabase, verifyRuntimeBackup } from '@dovo/runtime'
+import { backupRuntimeDatabase, verifyRuntimeBackup } from '@dovo/runtime/server-maintenance'
 import { decodeResult, mutableArray, mutableStruct } from '@dovo/protocol'
 import { Schema } from 'effect'
 import {

@@ -3,8 +3,7 @@ import {
   restoreRuntimeBackup,
   rehearseRuntimeRestore,
   exportRuntimeRecovery,
-  startStudioMcp,
-} from '@dovo/runtime'
+} from '@dovo/runtime/server-maintenance'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -15,7 +14,6 @@ import { acquireProcessLock } from './process-lock.js'
 import { existsSync, mkdirSync } from 'node:fs'
 import { selectedEntrypoint, sourceEntrypoint, updateServer } from './server-update.js'
 import { recoverServerUpdate, packagedServiceWarning } from './server-update-recovery.js'
-import { serverDoctor } from './server-doctor.js'
 import { protectionReportText } from './server-service-protection.js'
 import { ManagedPolicy } from '@dovo/runtime/managed-policy'
 import { runRemoteServerUpdate } from './server-remote-update.js'
@@ -169,6 +167,7 @@ Build first: pnpm --filter @dovo/api... -r build`
   )
     throw new Error(`Invalid command. Run ${cliName} --help.`)
   if (command === 'studio-tools') {
+    const { startStudioMcp } = await import('@dovo/runtime')
     await startStudioMcp()
     return
   }
@@ -369,6 +368,7 @@ Build first: pnpm --filter @dovo/api... -r build`
       await forwardNode(doctorArgs)
       return
     }
+    const { serverDoctor } = await import('./server-doctor.js')
     const report = await serverDoctor(directory, values['check-updates'])
     if (values.json) console.log(JSON.stringify(report))
     else

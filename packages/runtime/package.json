@@ -7,6 +7,12 @@
   ],
   "type": "module",
   "exports": {
+    "./server-maintenance": {
+      "types": "./src/server-maintenance.ts",
+      "development": "./src/server-maintenance.ts",
+      "import": "./dist/server-maintenance.js",
+      "default": "./dist/server-maintenance.js"
+    },
     "./log-rotation": {
       "types": "./src/storage/log-rotation.ts",
       "development": "./src/storage/log-rotation.ts",

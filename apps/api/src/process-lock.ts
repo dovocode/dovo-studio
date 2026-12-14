@@ -1,1 +1,1 @@
-export { acquireProcessLock } from '@dovo/runtime'
+export { acquireProcessLock } from '@dovo/runtime/server-maintenance'
