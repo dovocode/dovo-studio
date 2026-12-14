@@ -31,7 +31,7 @@ const device = xcrun(
 try {
   run('xcrun', ['simctl', 'boot', device])
   run('xcrun', ['simctl', 'bootstatus', device, '-b'])
-  run('pnpm', ['--filter', '@dovo/runtime...', '--filter', '@dovo/mobile...', '-r', 'build'])
+  run('pnpm', ['run', 'build:mobile-smoke'])
   run('pnpm', ['exec', 'expo', 'prebuild', '--platform', 'ios', '--no-install'], mobile)
   run('pod', ['install'], resolve(mobile, 'ios'))
   const derived = resolve(root, 'work/mobile-smoke-build')

@@ -68,7 +68,7 @@ jobs:
           restore-keys: android-modules-v1-${{ runner.arch }}-
       - name: Build an installable Android release
         run: |
-          pnpm --filter @dovo/runtime... --filter @dovo/mobile... -r build
+          pnpm run build:mobile-smoke
           pnpm --filter @dovo/mobile exec expo prebuild --platform android --no-install
           cd apps/mobile/android
           bash "$GITHUB_WORKSPACE/scripts/ci/build-android-release.sh"

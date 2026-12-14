@@ -159,7 +159,11 @@ The script owns and deletes only the simulator it creates. Its fixture pairing a
 to the named test phone; it does not use a user's paired computers or phone. Failure screenshots and
 Maestro diagnostics are retained in the Mobile integration run.
 
-The installed iOS and Android CI builds pair with a fixture runtime over HTTP. Each platform has a
+Both native jobs run `pnpm run build:mobile-smoke` to build the mobile assets and compile the
+fixture server. This skips runtime release packaging, including the local vision model download. Use
+`pnpm --filter @dovo/runtime... -r build` for the complete runtime with offline vision.
+
+The installed iOS and Android CI builds pair with the fixture runtime over HTTP. Each platform has a
 smoke test that cuts both requests and the live stream, restarts the app with a draft, and checks
 that reconnect delivers the draft once through the original pairing. The fixture keeps the saved
 proxy address as its only route, so closing the proxy tests an outage even when route discovery
