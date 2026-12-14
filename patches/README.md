@@ -20,6 +20,13 @@ without checking the applied patch and its fixture.
 
 # Compatibility patches and version constraints
 
+- **@react-native/gradle-plugin 0.88.2** requests Java 17 for all four projects. On JDK 17, skip
+  downloading the Foojay resolver so an outage cannot block Android builds before compilation. Other
+  JVMs still load the pinned resolver to provision JDK 17. To verify, use a Gradle cache with the
+  Android dependencies available and Foojay absent. Run
+  `./gradlew --offline :app:assembleRelease -PreactNativeArchitectures=x86_64` in the generated
+  `apps/mobile/android` directory with JDK 17. Recheck the toolchain version on React Native
+  upgrades.
 - **@electron/osx-sign 1.3.3:** add opt-in bounded signing concurrency (Dovo uses four), retaining
   the upstream per-file signer and validation. Canonicalize and deduplicate framework symlink paths,
   finish each depth before parents, sign the root app last, and drain active tasks on failure before

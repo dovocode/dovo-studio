@@ -1,0 +1,16 @@
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -16 +16,11 @@
+-plugins { id("org.gradle.toolchains.foojay-resolver-convention").version("1.0.0") }
++// All four projects request JVM 17. Only load a JDK resolver on a different JVM.
++buildscript {
++  if (JavaVersion.current() != JavaVersion.VERSION_17) {
++    repositories { gradlePluginPortal() }
++    dependencies { classpath("org.gradle.toolchains:foojay-resolver:1.0.0") }
++  }
++}
++
++if (JavaVersion.current() != JavaVersion.VERSION_17) {
++  apply(plugin = "org.gradle.toolchains.foojay-resolver-convention")
++}
