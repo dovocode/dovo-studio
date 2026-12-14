@@ -11,8 +11,9 @@ import { Schema } from 'effect'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { resolveThreadRuntime } from '@dovo/protocol'
 import { LinkedThreadPreview } from './linked-thread-preview'
-import type { StudioViewProps, RuntimeProfile } from '@dovo/studio-core'
-import { useRuntimeSources, useStudioHost, useWorkspace, WorkspaceScope } from '@dovo/studio-core'
+import type { StudioViewProps, RuntimeProfile, WorkspaceContextValue } from '@dovo/studio-core'
+import { useRuntimeSources, useStudioHost, WorkspaceScope } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import {
   Button,
   Dialog,
@@ -24,6 +25,39 @@ import {
 import { PairingClient } from './pairing-client'
 import { DeviceManager } from './device-manager'
 import { WindowsRuntimeSettings } from './windows-runtime'
+function selectRuntimeViewWorkspace(store: WorkspaceContextValue) {
+  return {
+    runtimeRegistry: store.runtimeRegistry,
+    runtimes: store.runtimes,
+    activeRuntimeId: store.activeRuntimeId,
+    runtimeId: store.snapshot?.runtimeId,
+  }
+}
+
+function sameRuntimeViewWorkspace(
+  left: ReturnType<typeof selectRuntimeViewWorkspace>,
+  right: ReturnType<typeof selectRuntimeViewWorkspace>,
+): boolean {
+  if (
+    left.runtimeRegistry !== right.runtimeRegistry ||
+    left.activeRuntimeId !== right.activeRuntimeId ||
+    left.runtimeId !== right.runtimeId
+  )
+    return false
+  if (left.runtimes === right.runtimes) return true
+  if (left.runtimes.length !== right.runtimes.length) return false
+  for (let i = 0; i < left.runtimes.length; i++) {
+    const a = left.runtimes[i]!
+    const b = right.runtimes[i]!
+    if (a.profile !== b.profile || a.snapshot?.runtimeId !== b.snapshot?.runtimeId) return false
+  }
+  return true
+}
+
+function selectLastCrashWorkspace(store: WorkspaceContextValue) {
+  return { readRuntime: store.readRuntime, refreshRuntime: store.refreshRuntime }
+}
+
 export default function RuntimeView({
   entityId,
   navigationKey,
@@ -33,7 +67,10 @@ export default function RuntimeView({
 
   const sources = useRuntimeSources()
   const studio = useStudioHost()
-  const { runtimeRegistry, runtimes, activeRuntimeId, snapshot } = useWorkspace()
+  const { runtimeRegistry, runtimes, activeRuntimeId, runtimeId } = useSelectedWorkspace(
+    selectRuntimeViewWorkspace,
+    sameRuntimeViewWorkspace,
+  )
   const resumed = useRef<StudioViewProps['threadConnection']>(undefined)
   const pairedTarget = threadConnection?.runtimeIdentity
     ? resolveThreadRuntime(threadConnection, runtimeRegistry.profiles, runtimes)
@@ -52,11 +89,11 @@ export default function RuntimeView({
     parent &&
     parent.runtimeId === null &&
     activeRuntimeId === null &&
-    (!parent.runtimeIdentity || parent.runtimeIdentity === snapshot?.runtimeId)
+    (!parent.runtimeIdentity || parent.runtimeIdentity === runtimeId)
   useEffect(() => {
     if (!threadConnection || !pairedTarget || resumed.current === threadConnection) return
     resumed.current = threadConnection
-    studio.openThread?.({ ...threadConnection, runtimeId: pairedTarget.id })
+    void studio.openThread?.({ ...threadConnection, runtimeId: pairedTarget.id })
   }, [threadConnection, pairedTarget, studio])
   const [discovered, setDiscovered] = useState<{ address: string } | undefined>(undefined)
   useEffect(() => {
@@ -238,7 +275,7 @@ export default function RuntimeView({
 /** A runtime that exited on an uncaught exception reports why on its next start. */
 function LastCrashNotice({ source }: { source: ReturnType<typeof useRuntimeSources>[number] }) {
   const crash = source.snapshot?.lastCrash
-  const { readRuntime, refreshRuntime } = useWorkspace()
+  const { readRuntime, refreshRuntime } = useSelectedWorkspace(selectLastCrashWorkspace)
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
   if (!crash) return null

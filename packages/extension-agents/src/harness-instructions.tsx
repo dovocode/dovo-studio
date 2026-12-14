@@ -1,17 +1,45 @@
-import { useWorkspace, useSettingsDraft, useConfirmation } from '@dovo/studio-core'
+import * as studioCore from '@dovo/studio-core'
+import { useSettingsDraft, useConfirmation, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useHarnessInstructions } from '@dovo/studio-core/harness-instructions'
 import { providerDisplayName, runtimeComputerName } from '@dovo/protocol'
 import { Button, ChoicePicker, Disclosure, FormField, Textarea } from '@dovo/studio-ui'
 import { useState } from 'react'
 
+function useSelectedInstructionsWorkspace<T>(select: (store: WorkspaceContextValue) => T): T {
+  const selector =
+    'useWorkspaceSelector' in studioCore ? studioCore.useWorkspaceSelector : undefined
+  const sameFields =
+    'sameWorkspaceFields' in studioCore ? studioCore.sameWorkspaceFields : undefined
+  if (typeof selector === 'function')
+    return selector(
+      select,
+      typeof sameFields === 'function' ? (sameFields as (a: T, b: T) => boolean) : Object.is,
+    )
+  return select(studioCore.useWorkspace())
+}
+
 export function HarnessInstructions() {
-  const { request, connected, snapshot, activeRuntimeId, connection } = useWorkspace()
+  const {
+    request,
+    connected,
+    harnessInstructionsSupported,
+    runtimeHost,
+    activeRuntimeId,
+    connection,
+  } = useSelectedInstructionsWorkspace((store) => ({
+    request: store.request,
+    connected: store.connected,
+    harnessInstructionsSupported: store.snapshot?.harnessInstructionsSupported === true,
+    runtimeHost: store.snapshot?.runtimeHost,
+    activeRuntimeId: store.activeRuntimeId,
+    connection: store.connection,
+  }))
   const [opened, setOpened] = useState(false)
   const editor = useHarnessInstructions({
     scope: JSON.stringify([activeRuntimeId, connection?.address, connection?.token]),
     request,
     connected,
-    supported: snapshot?.harnessInstructionsSupported === true && opened,
+    supported: harnessInstructionsSupported && opened,
   })
   useSettingsDraft(editor.dirty, editor.busy)
   const confirm = useConfirmation(
@@ -29,10 +57,10 @@ export function HarnessInstructions() {
     >
       <div className="mt-3 space-y-3">
         <p className="text-xs text-muted-foreground">
-          Edit the files each harness reads on {runtimeComputerName({ snapshot })}. Files can be
-          shared by several profiles. Review the diff before saving.
+          Edit the files each harness reads on {runtimeComputerName({ snapshot: { runtimeHost } })}.
+          Files can be shared by several profiles. Review the diff before saving.
         </p>
-        {snapshot?.harnessInstructionsSupported !== true ? (
+        {!harnessInstructionsSupported ? (
           <p role="status" className="text-xs text-muted-foreground">
             Update Dovo on this computer to edit harness instruction files.
           </p>

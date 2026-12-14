@@ -472,7 +472,32 @@ export class Jobs {
       return retained
     })()
   }
+  private cachedAllList?: { revision: number; storeVersion: number; items: JobRun[] }
   list(automationId?: string, subject?: AutomationRunSubject): JobRun[] {
+    if (automationId === undefined && subject === undefined) {
+      const storeVersion = this.store.version()
+      if (
+        this.cachedAllList &&
+        this.cachedAllList.revision === this.revision &&
+        (this.cachedAllList.storeVersion === -1 || this.cachedAllList.storeVersion === storeVersion)
+      )
+        return this.cachedAllList.items
+      let needsStoreVersion = false
+      const items = [...this.runs.values()]
+        .reverse()
+        .sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
+        .filter((run, index) => index < 100 || run.status === 'running' || run.status === 'waiting')
+        .map((run) => {
+          if (runSteps(run).some((step) => !step.workStartedAt)) needsStoreVersion = true
+          return decode(jobRunSchema, this.withTiming(run))
+        })
+      this.cachedAllList = {
+        revision: this.revision,
+        storeVersion: needsStoreVersion ? storeVersion : -1,
+        items,
+      }
+      return items
+    }
     const subjectKey = subject && automationRunSubjectKey(subject)
     return [...this.runs.values()]
       .filter(

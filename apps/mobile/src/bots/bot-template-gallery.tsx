@@ -3,7 +3,8 @@ import { Schema } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Pressable, View } from 'react-native'
 import { CURATED_BOT_TEMPLATES, type BotImportPlan, type BotTemplateV2 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { Field } from '../ui/controls/field'
@@ -17,7 +18,14 @@ export function MobileBotTemplateGallery({
   onSelectImportPlan?: (plan: BotImportPlan) => void
 }) {
   const uiText = useInterfaceText()
-  const { snapshot, connected, call } = useRuntime()
+  const { connected, call, botImportSupported } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      connected: runtime.connected,
+      call: runtime.call,
+      botImportSupported: !!runtime.snapshot?.botImportSupported,
+    }),
+  )
   const { colors, styles } = useTheme()
   const [search, setSearch] = useState('')
   const [importPath, setImportPath] = useState('')
@@ -87,7 +95,7 @@ export function MobileBotTemplateGallery({
         ))}
       </View>
 
-      {snapshot?.botImportSupported && !!onSelectImportPlan && (
+      {botImportSupported && !!onSelectImportPlan && (
         <View style={{ gap: 6, marginTop: 4 }}>
           <Field
             label={uiText('Import a Bot')}

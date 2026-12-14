@@ -3,20 +3,39 @@ import { PairingGuide } from './pairing-guide'
 import { ConnectSettings } from './connect-settings'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useRef } from 'react'
-import { responses, useWorkspace } from '@dovo/studio-core'
+import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { Button } from '@dovo/studio-ui'
 import { type PeerConfig } from '@dovo/protocol'
+function selectDeviceManagerWorkspace(store: WorkspaceContextValue) {
+  return {
+    owner: store.snapshot?.owner,
+    pendingDevices: store.snapshot?.pendingDevices,
+    pendingPeerUpgrades: store.snapshot?.pendingPeerUpgrades,
+    devices: store.snapshot?.devices,
+    request: store.request,
+    connected: store.connected,
+    connection: store.connection,
+    activeRuntimeId: store.activeRuntimeId,
+    runtimeRegistry: store.runtimeRegistry,
+    refreshRuntime: store.refreshRuntime,
+  }
+}
+
 /** `connectPhone` starts pairing immediately, for entry points that exist only to pair. */
 export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean }) {
   const {
-    snapshot,
+    owner,
+    pendingDevices,
+    pendingPeerUpgrades,
+    devices,
     request,
     connected,
     connection,
     activeRuntimeId,
     runtimeRegistry,
     refreshRuntime,
-  } = useWorkspace()
+  } = useSelectedWorkspace(selectDeviceManagerWorkspace)
   const profile = runtimeRegistry.profiles.find((entry) => entry.id === activeRuntimeId)
   const runtimeNetworkBridge =
     typeof window !== 'undefined' &&
@@ -55,10 +74,10 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
   }
   const started = useRef(false)
   useEffect(() => {
-    if (!connectPhone || started.current || !connected || !snapshot?.owner) return
+    if (!connectPhone || started.current || !connected || !owner) return
     started.current = true
     act(async () => setCode(await request('/api/pair/code', {}, responses.pairCode)))
-  }, [connectPhone, connected, snapshot?.owner])
+  }, [connectPhone, connected, owner])
   return (
     <article className="space-y-3 rounded-md border p-3">
       <ConnectSettings key={activeRuntimeId} />
@@ -69,7 +88,7 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
             Phones and clients paired with this computer. Revoking a device removes its access.
           </p>
         </div>
-        {snapshot?.owner && (
+        {owner && (
           <Button
             size="sm"
             disabled={!connected || busy}
@@ -81,7 +100,7 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
           </Button>
         )}
       </div>
-      {snapshot?.owner && (
+      {owner && (
         <DesktopNetwork
           onChanged={async (moved) => {
             if (moved) {
@@ -93,7 +112,7 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
           }}
         />
       )}
-      {snapshot?.pendingDevices.map((device) => (
+      {pendingDevices?.map((device) => (
         <div key={device.id} className="flex items-center justify-between gap-3 rounded border p-3">
           <span className="text-xs">
             {device.name} requests full access to files, agents, and terminal commands on this
@@ -150,8 +169,8 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
           </div>
         </div>
       ))}
-      {snapshot?.owner &&
-        snapshot.pendingPeerUpgrades?.map((upgrade) => (
+      {owner &&
+        pendingPeerUpgrades?.map((upgrade) => (
           <div key={upgrade.id} className="space-y-2 rounded border p-3 text-xs">
             <p>
               <strong>{upgrade.name}</strong> requests internet access using its existing pairing.
@@ -198,7 +217,7 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
           key={code.code}
           code={code}
           fallbackAddress={profile?.connection.address}
-          pending={!!snapshot?.pendingDevices.length}
+          pending={!!pendingDevices?.length}
           enablingNetwork={busy}
           onEnableNetwork={
             runtimeNetworkBridge && connection
@@ -213,7 +232,7 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
         />
       )}
 
-      {snapshot?.devices.map((device) => (
+      {devices?.map((device) => (
         <div
           key={device.id}
           className="flex flex-wrap items-center justify-between gap-2 border-b py-2 text-xs"
@@ -221,7 +240,7 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
           <span className="min-w-0 break-words">
             {device.name} · {device.revokedAt ? 'Revoked' : 'Trusted'}
           </span>
-          {snapshot.owner && !device.revokedAt && (
+          {owner && !device.revokedAt && (
             <Button
               size="sm"
               variant="ghost"
@@ -245,7 +264,7 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
           )}
         </div>
       ))}
-      {!snapshot?.devices.length && (
+      {!devices?.length && (
         <p className="text-xs text-muted-foreground">
           No paired devices yet. Generate a code on the desktop host, then enter it on the
           connecting device.

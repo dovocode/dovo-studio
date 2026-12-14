@@ -4,9 +4,10 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import { randomUUID } from 'expo-crypto'
-import { isPrivateBrowserProfile } from '@dovo/protocol'
+import { deviceSyncKeySchema, isPrivateBrowserProfile } from '@dovo/protocol'
 import { useBrowserBookmarks, type BookmarkKeyStore } from '@dovo/studio-core/browser-bookmarks'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
 import { Action } from '../ui/controls/action'
 import { Field } from '../ui/controls/field'
 import { Text } from '../ui/content/text'
@@ -30,13 +31,25 @@ export function useMobileBookmarkSync(
   change: (update: (state: BrowserState) => BrowserState) => void,
   profileStore?: string | null,
 ) {
-  const runtime = useRuntime()
+  const runtime = useSelectedRuntime(
+    runtimeProvider,
+    (value) => ({
+      profile: value.profile,
+      connected: value.connected,
+      hasSnapshot: !!value.snapshot,
+      browserBookmarkSyncSupported: value.snapshot?.browserBookmarkSyncSupported,
+      snapshotRuntimeId: value.snapshot?.runtimeId,
+      deviceSyncKeySupported: value.snapshot?.deviceSyncKeySupported,
+      readRuntime: value.readRuntime,
+    }),
+    sameRuntimeSlice,
+  )
   const profile = runtime.profile
   const allowed =
     enabled && tab.kind === 'local' && !tab.previewOf && !isPrivateBrowserProfile(tab.profileId)
   const runtimeId =
-    allowed && profile && runtime.snapshot?.browserBookmarkSyncSupported
-      ? runtime.snapshot.runtimeId
+    allowed && profile && runtime.browserBookmarkSyncSupported
+      ? runtime.snapshotRuntimeId
       : undefined
   const scope = JSON.stringify([
     allowed,
@@ -49,7 +62,7 @@ export function useMobileBookmarkSync(
     scope,
     runtimeId,
     connected: runtime.connected,
-    ready: !!runtime.snapshot,
+    ready: runtime.hasSnapshot,
     store: deviceStorage,
     check: (vault, schema) =>
       runtime.readRuntime(profile!, '/api/browser/transfer/check', { vault }, schema),
@@ -70,7 +83,7 @@ export function useMobileBookmarkSync(
     scope,
     runtimeId,
     connected: runtime.connected,
-    ready: !!runtime.snapshot,
+    ready: runtime.hasSnapshot,
     store: deviceStorage,
     check: (vault, schema) =>
       runtime.readRuntime(profile!, '/api/browser/transfer/check', { vault }, schema),
@@ -88,6 +101,11 @@ export function useMobileBookmarkSync(
       visitedAt: Date.now(),
     }),
   })
+  const supportsAuto = runtime.deviceSyncKeySupported === true && !!profile
+  const fetchKey = () =>
+    runtime
+      .readRuntime(profile!, '/api/device-sync-key', undefined, deviceSyncKeySchema, 'GET')
+      .then((res) => res.key)
   return allowed && (runtimeId || sync.session || groups.session) ? (
     <>
       {[sync, groups].map((controller, i) => (
@@ -98,6 +116,8 @@ export function useMobileBookmarkSync(
           sync={controller}
           computer={profile?.name ?? 'the paired computer'}
           online={runtime.connected}
+          supportsAuto={supportsAuto}
+          fetchKey={fetchKey}
         />
       ))}
     </>
@@ -109,18 +129,25 @@ function BookmarkControls({
   computer,
   online,
   persistent,
+  supportsAuto,
+  fetchKey,
 }: {
   persistent: boolean
   groups: boolean
   sync: ReturnType<typeof useBrowserBookmarks>
   computer: string
   online: boolean
+  supportsAuto: boolean
+  fetchKey: () => Promise<string>
 }) {
   const uiText = useInterfaceText()
   const { styles } = useTheme()
   const [expanded, setExpanded] = useState(false)
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(false)
+  const [manual, setManual] = useState(false)
+  const [autoBusy, setAutoBusy] = useState(false)
+  const [autoError, setAutoError] = useState('')
   if (!expanded)
     return (
       <Action
@@ -151,39 +178,73 @@ function BookmarkControls({
       </Text>
       {sync.forgotFailed && <Action label={uiText('Retry forgetting key')} onPress={sync.stop} />}
       {!sync.session ? (
-        <>
-          <Field
-            label={
-              groups ? uiText('Tab group sync passphrase') : uiText('Bookmark sync passphrase')
-            }
-            secureTextEntry
-            autoCorrect={false}
-            autoComplete="off"
-            maxLength={512}
-            value={password}
-            onChangeText={setPassword}
-            editable={!sync.busy}
-          />
-          {persistent && (
+        supportsAuto && !manual ? (
+          <>
             <Action
-              secondary
               label={
-                remember
-                  ? uiText('Automatic resume on · Turn off')
-                  : uiText('Remember key on this device')
+                autoBusy
+                  ? uiText('Enabling…')
+                  : groups
+                    ? uiText('Start tab group sync')
+                    : uiText('Start bookmark sync')
               }
-              onPress={() => setRemember(!remember)}
+              disabled={!online || sync.busy || autoBusy}
+              onPress={() => {
+                setAutoBusy(true)
+                setAutoError('')
+                void fetchKey()
+                  .then((key) => sync.start('dovo-auto-sync:' + key, persistent))
+                  .catch((error: unknown) =>
+                    setAutoError(error instanceof Error ? error.message : String(error)),
+                  )
+                  .finally(() => setAutoBusy(false))
+              }}
             />
-          )}
-          <Action
-            label={groups ? uiText('Start tab group sync') : uiText('Start bookmark sync')}
-            disabled={!online || sync.busy || password.trim().length < 12}
-            onPress={() => {
-              sync.start(password, remember)
-              setPassword('')
-            }}
-          />
-        </>
+            <Action secondary label={uiText('Manual')} onPress={() => setManual(true)} />
+            {!!autoError && (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {autoError}
+              </Text>
+            )}
+          </>
+        ) : (
+          <>
+            <Field
+              label={
+                groups ? uiText('Tab group sync passphrase') : uiText('Bookmark sync passphrase')
+              }
+              secureTextEntry
+              autoCorrect={false}
+              autoComplete="off"
+              maxLength={512}
+              value={password}
+              onChangeText={setPassword}
+              editable={!sync.busy}
+            />
+            {persistent && (
+              <Action
+                secondary
+                label={
+                  remember
+                    ? uiText('Automatic resume on · Turn off')
+                    : uiText('Remember key on this device')
+                }
+                onPress={() => setRemember(!remember)}
+              />
+            )}
+            <Action
+              label={groups ? uiText('Start tab group sync') : uiText('Start bookmark sync')}
+              disabled={!online || sync.busy || password.trim().length < 12}
+              onPress={() => {
+                sync.start(password, remember)
+                setPassword('')
+              }}
+            />
+            {supportsAuto && (
+              <Action secondary label={uiText('Automatic')} onPress={() => setManual(false)} />
+            )}
+          </>
+        )
       ) : (
         <>
           {sync.conflicts.map((c) => (

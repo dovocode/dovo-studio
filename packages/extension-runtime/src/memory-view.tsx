@@ -3,7 +3,8 @@ import { useConfirmation } from '@dovo/studio-core'
 import { SearchField } from '@dovo/studio-ui'
 import { useCallback, useEffect, useRef } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { responses, useSettingsDraft, useWorkspace } from '@dovo/studio-core'
+import { responses, useSettingsDraft } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import {
   memoryEntrySchema,
   memoryPageSize,
@@ -49,7 +50,10 @@ export default function MemoryView({ entityId }: { entityId?: string }) {
 function MemorySettings() {
   const uiText = useInterfaceText()
 
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connected: store.connected,
+  }))
   const [settings, setSettings] = useApplicationState<MemorySettings | null>(null)
   const [projects, setProjects] = useApplicationState<typeof memoryProjectsSchema.Type.projects>([])
   const [selection, setSelection] = useApplicationState('system')

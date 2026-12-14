@@ -1,12 +1,17 @@
 import { useState } from 'react'
 import { MessageSquareText, Send, X } from 'lucide-react'
 import { randomUUID, pendingReviewComments, reviewCommentsPrompt } from '@dovo/protocol'
-import { responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { responses, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { Button, IconButton } from '@dovo/studio-ui'
 
+const selectReviewCommentsWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+})
 /** Review comments waiting to reach the agent, sent together with one follow-up. */
 export function ReviewCommentsTray({ task, className = '' }: { task: Task; className?: string }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectReviewCommentsWorkspace)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

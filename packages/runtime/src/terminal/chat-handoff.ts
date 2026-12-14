@@ -19,6 +19,13 @@ import { HttpError } from '../errors.js'
 /** Durable single-writer ownership store for Chat <-> Interactive PTY Handoff
  * and Safe Idle Session Hibernation state. */
 export class SessionLifecycleStore {
+  private _revision = 0
+  private activePtyCache?: Record<string, ThreadExecutionOwner>
+
+  get revision(): number {
+    return this._revision
+  }
+
   constructor(private readonly db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS thread_execution_owners (
       task_id TEXT PRIMARY KEY,
@@ -54,6 +61,8 @@ export class SessionLifecycleStore {
          ON CONFLICT(task_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
       )
       .run(taskId, JSON.stringify(owner), new Date().toISOString())
+    this.activePtyCache = undefined
+    this._revision++
   }
 
   canSendStructuredMessage(taskId: string): boolean {
@@ -61,17 +70,20 @@ export class SessionLifecycleStore {
   }
 
   listActivePtyOwners(): Record<string, ThreadExecutionOwner> {
-    const rows = this.db
-      .prepare<[], { task_id: string; payload: string }>(
-        'SELECT task_id, payload FROM thread_execution_owners',
-      )
-      .all()
-    const active: Record<string, ThreadExecutionOwner> = {}
-    for (const row of rows) {
-      const owner = decode(threadExecutionOwnerSchema, JSON.parse(row.payload))
-      if (owner.kind === 'interactive-pty') active[row.task_id] = owner
+    if (!this.activePtyCache) {
+      const rows = this.db
+        .prepare<[], { task_id: string; payload: string }>(
+          'SELECT task_id, payload FROM thread_execution_owners',
+        )
+        .all()
+      const active: Record<string, ThreadExecutionOwner> = {}
+      for (const row of rows) {
+        const owner = decode(threadExecutionOwnerSchema, JSON.parse(row.payload))
+        if (owner.kind === 'interactive-pty') active[row.task_id] = owner
+      }
+      this.activePtyCache = active
     }
-    return active
+    return this.activePtyCache
   }
 
   handoffToTerminal(input: {

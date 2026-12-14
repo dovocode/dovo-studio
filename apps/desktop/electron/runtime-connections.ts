@@ -206,7 +206,8 @@ export class RuntimeConnections {
       return { ...snapshot, detailTaskIds: previous.detailTaskIds, workspace: previous.workspace }
     return {
       ...snapshot,
-      detailTaskIds: [...details],
+      detailTaskIds:
+        sameSelection && previous?.detailTaskIds ? previous.detailTaskIds : [...details],
       workspace: {
         ...snapshot.workspace,
         tasks: snapshot.workspace.tasks.map((task) =>

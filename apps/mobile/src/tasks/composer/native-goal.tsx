@@ -3,13 +3,20 @@ import { View } from 'react-native'
 import * as Crypto from 'expo-crypto'
 import { type Task, responses } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+const selectNativeGoalRuntime = (runtime: Runtime) => ({
+  call: runtime.call,
+  connected: runtime.connected,
+})
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 
 export function NativeGoal({ task }: { task: Task }) {
-  const { call, connected } = useRuntime()
+  const { call, connected } = useSelectedRuntime(runtimeProvider, selectNativeGoalRuntime)
   const uiText = useInterfaceText()
   const { styles, colors } = useTheme()
   const [busy, setBusy] = useState(false)

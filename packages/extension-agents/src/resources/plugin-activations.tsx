@@ -5,7 +5,7 @@ import {
   type InstalledHarnessPlugin,
   type ResourceSettings,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Select,
@@ -34,17 +34,28 @@ export function PluginActivations({
   disabled: boolean
   change: (update: (value: ResourceSettings) => ResourceSettings) => Promise<void>
 }) {
-  const { request, connected, snapshot } = useWorkspace()
-  const supported = snapshot?.harnessPluginsSupported === true
+  const { request, connected, supported } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connected: store.connected,
+    supported: store.snapshot?.harnessPluginsSupported === true,
+  }))
   const [installed, setInstalled] = useState<InstalledHarnessPlugin[]>()
   const [error, setError] = useState('')
   const headingId = useId()
   useEffect(() => {
     if (!supported || !connected) return
+    let active = true
     void request('/api/agents/plugins', { action: 'list' }, harnessPluginStateSchema).then(
-      (state) => setInstalled(state.plugins),
-      (cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)),
+      (state) => {
+        if (active) setInstalled(state.plugins)
+      },
+      (cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+      },
     )
+    return () => {
+      active = false
+    }
   }, [supported, connected, request])
   if (!supported) return null
 

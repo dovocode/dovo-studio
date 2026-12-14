@@ -5,12 +5,16 @@ import {
   automationReplayLines,
   type AutomationReplay,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { Button } from '@dovo/studio-ui'
 import type { Schema } from 'effect'
 
 export function RunAudit({ runId, replayEnabled }: { runId: string; replayEnabled?: boolean }) {
-  const { request, connection, connected } = useWorkspace()
+  const { request, connection, connected } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connection: store.connection,
+    connected: store.connected,
+  }))
   const [audit, setAudit] = useState<Schema.Schema.Type<typeof runAuditSchema>>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)

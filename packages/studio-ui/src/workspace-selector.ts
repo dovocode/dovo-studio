@@ -12,10 +12,11 @@ export const useSelectedWorkspace: <T>(
   equals?: (a: T, b: T) => boolean,
 ) => T =
   typeof studioCore.useWorkspaceSelector === 'function'
-    ? (select, equals = shallowFieldsEqual) => studioCore.useWorkspaceSelector(select, equals)
+    ? (select, equals = shallowFieldsEqual) =>
+        studioCore.useWorkspaceSelector(select, equals, studioCore.useWorkspace)
     : (select) => select(studioCore.useWorkspace())
 
 export const useSelectedWorkspaceExact: <T>(select: (store: WorkspaceContextValue) => T) => T =
   typeof studioCore.useWorkspaceSelector === 'function'
-    ? (select) => studioCore.useWorkspaceSelector(select, Object.is)
+    ? (select) => studioCore.useWorkspaceSelector(select, Object.is, studioCore.useWorkspace)
     : (select) => select(studioCore.useWorkspace())

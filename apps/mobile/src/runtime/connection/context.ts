@@ -1,5 +1,8 @@
-import { createContext, useContext } from 'react'
+import { createContext, use, useContext, useMemo, useRef } from 'react'
 import type { Effect, Schema } from 'effect'
+import { Atom } from 'effect/reactivity'
+import { RegistryContext, useAtomValue } from '@effect/atom-react'
+import { sameShallowFields } from '@dovo/client-runtime'
 import type {
   PairingProof,
   PeerConfig,
@@ -146,9 +149,55 @@ export type Runtime = {
 }
 
 export const RuntimeContext = createContext<Runtime | null>(null)
+export const RuntimeStateContext = createContext<Atom.Writable<Runtime> | null>(null)
+const emptyRuntimeAtom = Atom.make<unknown>(undefined)
 
 export function useRuntime() {
   const runtime = useContext(RuntimeContext)
   if (!runtime) throw new Error('RuntimeProvider required')
   return runtime
+}
+
+/**
+ * Re-render only when the selected value changes. Keep `select` and `equals` stable, for
+ * example at module scope or with useCallback, so the derived subscription is reused.
+ */
+export function useRuntimeSelector<A>(
+  select: (runtime: Runtime) => A,
+  equals: (previous: A, next: A) => boolean = Object.is,
+): A {
+  const atom = useContext(RuntimeStateContext)
+  const selected = useMemo(
+    () => (atom ? Atom.withEquality(Atom.map(atom, select), equals) : emptyRuntimeAtom),
+    [atom, select, equals],
+  )
+  const atomValue = useAtomValue(selected)
+  if (atom) return atomValue as A
+  // Support direct RuntimeContext.Provider trees (such as isolated tests and catalogs) without
+  // subscribing RuntimeValueProvider trees to broad RuntimeContext updates.
+  const fallback = use(RuntimeContext)
+  if (!fallback) throw new Error('RuntimeProvider required')
+  return select(fallback)
+}
+
+/** Compare selected records field by field, for action and identity slices. */
+export const sameRuntimeFields = sameShallowFields
+
+/** Read the latest Runtime inside handlers or effects without subscribing to snapshot updates. */
+export function useRuntimeRef(): { readonly current: Runtime } {
+  const atom = useContext(RuntimeStateContext)
+  const registry = useContext(RegistryContext)
+  const fallback = atom ? null : use(RuntimeContext)
+  const fallbackRef = useRef(fallback)
+  fallbackRef.current = fallback
+  return useMemo(
+    () => ({
+      get current() {
+        if (atom) return registry.get(atom)
+        if (!fallbackRef.current) throw new Error('RuntimeProvider required')
+        return fallbackRef.current
+      },
+    }),
+    [atom, registry],
+  )
 }

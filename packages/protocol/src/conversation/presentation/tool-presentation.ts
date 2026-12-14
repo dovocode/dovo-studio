@@ -1,10 +1,86 @@
-import { mutableArray, mutableStruct } from '../../shared/schema.js'
-import { decodeResult } from '../../shared/schema.js'
-import { Schema } from 'effect'
 import type { recentTools } from '../../automation/activity.js'
 import { claudeToolStatus, toolContentText as text } from '../claude-tools.js'
-const record = Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))
-const object = (value: unknown) => decodeResult(record, value).data ?? {}
+const emptyRecord: Record<string, unknown> = {}
+const object = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : emptyRecord
+function recordBlocks(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return []
+  for (let i = 0; i < value.length; i++) {
+    const item = value[i]
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return []
+  }
+  return value as Record<string, unknown>[]
+}
+const VALID_TOOL_KINDS = new Set<ToolKind>([
+  'computer',
+  'command',
+  'web',
+  'search',
+  'file',
+  'tool',
+  'reasoning',
+])
+function parseCompactPresentation(
+  value: unknown,
+): (ToolPresentation & { contextAt?: number }) | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const v = value as Record<string, unknown>
+  if (
+    typeof v.title !== 'string' ||
+    typeof v.input !== 'string' ||
+    typeof v.output !== 'string' ||
+    typeof v.kind !== 'string' ||
+    !VALID_TOOL_KINDS.has(v.kind as ToolKind)
+  )
+    return undefined
+  if (v.detail !== undefined && typeof v.detail !== 'string') return undefined
+  if (v.diff !== undefined && typeof v.diff !== 'string') return undefined
+  if (
+    v.contextAt !== undefined &&
+    (typeof v.contextAt !== 'number' || !Number.isInteger(v.contextAt))
+  )
+    return undefined
+  return {
+    title: v.title,
+    input: v.input,
+    output: v.output,
+    kind: v.kind as ToolKind,
+    ...(v.detail !== undefined ? { detail: v.detail } : {}),
+    ...(v.diff !== undefined ? { diff: v.diff } : {}),
+    ...(v.contextAt !== undefined ? { contextAt: v.contextAt } : {}),
+  }
+}
+function parseFileChanges(
+  value: unknown,
+): Array<{ path: string; diff?: string; kind?: unknown }> | undefined {
+  if (!Array.isArray(value)) return undefined
+  for (let i = 0; i < value.length; i++) {
+    const item = value[i]
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return undefined
+    const v = item as Record<string, unknown>
+    if (typeof v.path !== 'string') return undefined
+    if (v.diff !== undefined && typeof v.diff !== 'string') return undefined
+  }
+  return value as Array<{ path: string; diff?: string; kind?: unknown }>
+}
+function parsePatchSummary(
+  value: unknown,
+): { added: number; files: number; removed: number } | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const v = value as Record<string, unknown>
+  if (
+    typeof v.added !== 'number' ||
+    typeof v.files !== 'number' ||
+    typeof v.removed !== 'number' ||
+    Number.isNaN(v.added) ||
+    Number.isNaN(v.files) ||
+    Number.isNaN(v.removed)
+  )
+    return undefined
+  return { added: v.added, files: v.files, removed: v.removed }
+}
 const parse = (value: string): unknown => {
   try {
     return JSON.parse(value)
@@ -96,20 +172,7 @@ function computePresentation(
       kind: 'tool',
     }
   const envelope = object(parsed)
-  const compact = decodeResult(
-    mutableStruct({
-      title: Schema.String,
-      input: Schema.String,
-      output: Schema.String,
-      kind: Schema.Literals(['computer', 'command', 'web', 'search', 'file', 'tool', 'reasoning']),
-      detail: Schema.optional(Schema.String),
-      diff: Schema.optional(Schema.String),
-      contextAt: Schema.optional(
-        Schema.Number.pipe(Schema.check(Schema.isFinite()), Schema.check(Schema.isInt())),
-      ),
-    }),
-    envelope.presentation,
-  ).data
+  const compact = parseCompactPresentation(envelope.presentation)
   if (compact) {
     // Compacted starts lose the raw args; deriving context again is only safe while the
     // full raw payload is retained. The marker keeps later raw updates on this path.
@@ -185,7 +248,7 @@ function computePresentation(
   const part = object(object(event.properties).part)
   const state = object(part.state)
   const update = object(event.update)
-  const blocks = decodeResult(mutableArray(record), object(event.message).content).data ?? []
+  const blocks = recordBlocks(object(event.message).content)
   const tool = blocks.find((block) => claudeToolStatus(block) === 'running')
   const args = {
     ...argument(item.arguments),
@@ -232,24 +295,8 @@ function computePresentation(
               /^(?:read|edit|write|apply_patch|read_file|edit_file|write_file)$/i.test(name)
             ? 'file'
             : 'tool'
-  const changes = decodeResult(
-    mutableArray(
-      mutableStruct({
-        path: Schema.String,
-        diff: Schema.optional(Schema.String),
-        kind: Schema.optional(Schema.Unknown),
-      }),
-    ),
-    item.changes,
-  ).data
-  const patch = decodeResult(
-    mutableStruct({
-      added: Schema.Number,
-      files: Schema.Number,
-      removed: Schema.Number,
-    }),
-    item.patchSummary,
-  ).data
+  const changes = parseFileChanges(item.changes)
+  const patch = parsePatchSummary(item.patchSummary)
   const patchCounts = patch
     ? `${patch.added ? `+${patch.added}` : ''}${patch.added && patch.removed ? ' ' : ''}${patch.removed ? `−${patch.removed}` : ''}`
     : ''

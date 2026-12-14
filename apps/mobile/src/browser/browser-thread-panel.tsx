@@ -6,13 +6,55 @@ import {
   type BrowserWebsiteCustomization,
 } from '@dovo/protocol'
 import { MobileDesignAnnotationTray } from './design-annotation-tray'
-import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { RuntimeScope } from '../runtime/connection/provider'
+import type { Runtime } from '../runtime/connection/context'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { TaskDetail } from '../tasks/detail/task-detail'
 import { Sheet, type SheetHandle } from '../ui/layout/sheet'
 import { Action } from '../ui/controls/action'
 import { SearchField } from '../ui/controls/field'
 import { Text } from '../ui/content/text'
 import type { BrowserTab } from './browser-state'
+
+function BrowserThreadChoices({
+  runtimeId,
+  query,
+  busy,
+  onChoose,
+}: {
+  runtimeId: string
+  query: string
+  busy: boolean
+  onChoose: (thread: NonNullable<BrowserTab['thread']>) => void
+}) {
+  const uiText = useInterfaceText()
+  const entry = useSelectedRuntime(runtimeProvider, (runtime: Runtime) =>
+    runtime.overviews.find((item) => item.profile.id === runtimeId),
+  )
+  if (!entry) return null
+  const lowered = query.toLowerCase()
+  return (
+    <>
+      {(entry.snapshot?.workspace.tasks ?? [])
+        .filter(
+          (task) =>
+            !task.archived &&
+            !task.example &&
+            `${task.title} ${entry.profile.name}`.toLowerCase().includes(lowered),
+        )
+        .map((task) => (
+          <Action
+            key={`${entry.profile.id}:${task.id}`}
+            label={`${task.title || uiText('Untitled thread')} · ${entry.profile.name}`}
+            secondary
+            disabled={!entry.connected || busy}
+            onPress={() => onChoose({ id: task.id, runtimeId: entry.profile.id })}
+          />
+        ))}
+    </>
+  )
+}
 
 export function BrowserThreadPanel({
   runtimeId,
@@ -31,7 +73,6 @@ export function BrowserThreadPanel({
 }) {
   const uiText = useInterfaceText()
 
-  const runtime = useRuntime()
   const sheet = useRef<SheetHandle>(null)
   const matchingThread = thread?.runtimeId === runtimeId ? thread : undefined
   const [choosing, setChoosing] = useState(!matchingThread)
@@ -93,28 +134,12 @@ export function BrowserThreadPanel({
             value={query}
             onChangeText={setQuery}
           />
-          {runtime.overviews
-            .filter((entry) => entry.profile.id === runtimeId)
-            .flatMap((entry) =>
-              (entry.snapshot?.workspace.tasks ?? [])
-                .filter(
-                  (task) =>
-                    !task.archived &&
-                    !task.example &&
-                    `${task.title} ${entry.profile.name}`
-                      .toLowerCase()
-                      .includes(query.toLowerCase()),
-                )
-                .map((task) => (
-                  <Action
-                    key={`${entry.profile.id}:${task.id}`}
-                    label={`${task.title || uiText('Untitled thread')} · ${entry.profile.name}`}
-                    secondary
-                    disabled={!entry.connected || busy}
-                    onPress={() => void choose({ id: task.id, runtimeId: entry.profile.id })}
-                  />
-                )),
-            )}
+          <BrowserThreadChoices
+            runtimeId={runtimeId}
+            query={query}
+            busy={busy}
+            onChoose={(value) => void choose(value)}
+          />
         </>
       ) : matchingThread ? (
         <RuntimeScope runtimeId={matchingThread.runtimeId}>
@@ -143,9 +168,14 @@ function Thread({
 }) {
   const uiText = useInterfaceText()
 
-  const runtime = useRuntime()
+  const { task, browserDesignModeSupported } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime: Runtime) => ({
+      task: runtime.snapshot?.workspace.tasks.find((item) => item.id === id),
+      browserDesignModeSupported: runtime.snapshot?.browserDesignModeSupported === true,
+    }),
+  )
   const [trayItems, setTrayItems] = useState<BrowserAnnotationItem[]>([])
-  const task = runtime.snapshot?.workspace.tasks.find((task) => task.id === id)
   if (!task)
     return (
       <Text>
@@ -157,7 +187,7 @@ function Thread({
   const proposal = origin && websiteCustomizationProposal(task.messages, origin)
   return (
     <>
-      {runtime.snapshot?.browserDesignModeSupported && trayItems.length > 0 && (
+      {browserDesignModeSupported && trayItems.length > 0 && (
         <MobileDesignAnnotationTray
           items={trayItems}
           onUpdateNote={(itemId, note) =>

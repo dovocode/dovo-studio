@@ -84,9 +84,10 @@ it('rejects incomplete credentials before opening storage', async () => {
 
 async function serverFixture(serverOptions: Partial<Parameters<typeof createAuthServer>[1]> = {}) {
   const identity = await fixture()
+  const serviceKey = serverOptions.serviceKey ?? 'test-service-key-at-least-thirty-two-characters'
   const server = createAuthServer(identity, {
     origin: options.origin,
-    serviceKey: 'test-service-key-at-least-thirty-two-characters',
+    serviceKey,
     ...serverOptions,
   })
   server.listen(0, '127.0.0.1')
@@ -104,6 +105,8 @@ async function serverFixture(serverOptions: Partial<Parameters<typeof createAuth
   return {
     identity,
     server,
+    base,
+    serviceKey,
     get: (path: string) => fetch(base + path),
   }
 }
@@ -215,4 +218,28 @@ it('fails /ready closed on dependency check failure or timeout without affecting
     ready: true,
     checks: { database: true, oauthClient: true, auth: true, upstream: true },
   })
+})
+
+it('returns 400 for malformed percent-encoded identity deletion paths', async () => {
+  const f = await serverFixture()
+  const response = await fetch(`${f.base}/internal/identities/%E0%A4%A`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${f.serviceKey}` },
+  })
+  expect(response.status).toBe(400)
+})
+
+it('requires the Bearer scheme prefix on internal service routes', async () => {
+  const f = await serverFixture()
+  const withoutBearer = await fetch(`${f.base}/internal/identities/user-missing`, {
+    method: 'DELETE',
+    headers: { Authorization: f.serviceKey },
+  })
+  expect(withoutBearer.status).toBe(401)
+
+  const withBearer = await fetch(`${f.base}/internal/identities/user-missing`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${f.serviceKey}` },
+  })
+  expect(withBearer.status).toBe(204)
 })

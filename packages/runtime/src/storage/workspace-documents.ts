@@ -98,6 +98,15 @@ export class WorkspaceDocuments {
   private readonly serializedTasks = new WeakMap<TaskSummary, { metadata: string; files: string }>()
   private readonly serializedFiles = new WeakMap<TaskSummary['files'], string>()
   private readonly serializedHistories = new WeakMap<TaskSummary['history'], string>()
+  private readonly tasksWithExternalFiles = new Set<string>()
+  private upsertTaskStmt?: Database.Statement
+  private upsertHistoryStmt?: Database.Statement
+  private upsertTaskFilesStmt?: Database.Statement
+  private deleteTaskFilesStmt?: Database.Statement
+  private deleteTaskStmt?: Database.Statement
+  private deleteHistoryStmt?: Database.Statement
+  private upsertDocStmt?: Database.Statement
+  private readTaskFilesStmt?: Database.Statement
   private unreadableTaskIds: string[] = []
   private readonly recoveredTasks = new Map<
     string,
@@ -171,12 +180,17 @@ export class WorkspaceDocuments {
       task_id TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS workspace_task_files (
       task_id TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+    for (const row of db.prepare('SELECT task_id FROM workspace_task_files').all() as Array<{
+      task_id?: unknown
+    }>) {
+      if (typeof row.task_id === 'string') this.tasksWithExternalFiles.add(row.task_id)
+    }
   }
   taskFiles(taskId: string): TaskSummary['files'] | undefined {
-    const row = decode(
-      valueSchema,
-      this.db.prepare('SELECT value FROM workspace_task_files WHERE task_id = ?').get(taskId),
-    )
+    const stmt = (this.readTaskFilesStmt ??= this.db.prepare(
+      'SELECT value FROM workspace_task_files WHERE task_id = ?',
+    ))
+    const row = decode(valueSchema, stmt.get(taskId))
     if (!row) return undefined
     const parsed = decodeResult(filesSchema, JSON.parse(row.value))
     return parsed.success ? parsed.data : undefined
@@ -415,7 +429,13 @@ export class WorkspaceDocuments {
             `Task ${id} is unreadable and cannot be replaced. Restore it from a backup.`,
           )
     }
-    const before = new Map(previous.tasks.map((task) => [task.id, task]))
+    const sameTaskOrder =
+      !full &&
+      next.tasks.length === previous.tasks.length &&
+      next.tasks.every((task, index) => task.id === previous.tasks[index]?.id)
+    const before = sameTaskOrder
+      ? undefined
+      : new Map(previous.tasks.map((task) => [task.id, task]))
     if (full) {
       const preserved = JSON.stringify(this.unreadableTaskIds)
       this.db
@@ -433,6 +453,9 @@ export class WorkspaceDocuments {
           'DELETE FROM workspace_task_files WHERE task_id NOT IN (SELECT value FROM json_each(?))',
         )
         .run(preserved)
+      const keep = new Set(this.unreadableTaskIds)
+      for (const id of this.tasksWithExternalFiles)
+        if (!keep.has(id)) this.tasksWithExternalFiles.delete(id)
     }
     for (const [id, row] of this.recoveredTasks)
       this.db
@@ -447,16 +470,22 @@ export class WorkspaceDocuments {
       this.db
         .prepare("INSERT OR IGNORE INTO documents VALUES ('workspace-v2-recovery-checked', 'done')")
         .run()
-    const upsert = this.db.prepare(`INSERT INTO workspace_tasks VALUES (?, ?, ?, ?)
+    const upsert = (this.upsertTaskStmt ??= this.db
+      .prepare(`INSERT INTO workspace_tasks VALUES (?, ?, ?, ?)
       ON CONFLICT(task_id) DO UPDATE SET value = excluded.value, messages = excluded.messages,
-      turns = excluded.turns`)
-    const upsertHistory = this.db.prepare(`INSERT INTO workspace_task_histories VALUES (?, ?)
-      ON CONFLICT(task_id) DO UPDATE SET value = excluded.value`)
-    const upsertTaskFiles = this.db.prepare(`INSERT INTO workspace_task_files VALUES (?, ?)
-      ON CONFLICT(task_id) DO UPDATE SET value = excluded.value`)
-    const deleteTaskFiles = this.db.prepare('DELETE FROM workspace_task_files WHERE task_id = ?')
-    for (const task of next.tasks) {
-      const old = before.get(task.id)
+      turns = excluded.turns`))
+    const upsertHistory = (this.upsertHistoryStmt ??= this.db
+      .prepare(`INSERT INTO workspace_task_histories VALUES (?, ?)
+      ON CONFLICT(task_id) DO UPDATE SET value = excluded.value`))
+    const upsertTaskFiles = (this.upsertTaskFilesStmt ??= this.db
+      .prepare(`INSERT INTO workspace_task_files VALUES (?, ?)
+      ON CONFLICT(task_id) DO UPDATE SET value = excluded.value`))
+    const deleteTaskFiles = (this.deleteTaskFilesStmt ??= this.db.prepare(
+      'DELETE FROM workspace_task_files WHERE task_id = ?',
+    ))
+    for (let index = 0; index < next.tasks.length; index++) {
+      const task = next.tasks[index]!
+      const old = sameTaskOrder ? previous.tasks[index] : before!.get(task.id)
       if (!full && task === old) continue
       const inactive = isInactiveTask(task)
       const hasBodies = hasInlineTaskFileBodies(task.files)
@@ -466,9 +495,13 @@ export class WorkspaceDocuments {
       const historyChanged = full || old?.history !== task.history
       if (historyChanged) upsertHistory.run(task.id, this.serializeHistory(task.history))
       if (inactive) {
-        if (hasBodies) upsertTaskFiles.run(task.id, JSON.stringify(task.files))
-        else if (task.files.length === 0) deleteTaskFiles.run(task.id)
-      } else {
+        if (hasBodies) {
+          upsertTaskFiles.run(task.id, JSON.stringify(task.files))
+          this.tasksWithExternalFiles.add(task.id)
+        } else if (task.files.length === 0 && this.tasksWithExternalFiles.delete(task.id)) {
+          deleteTaskFiles.run(task.id)
+        }
+      } else if (this.tasksWithExternalFiles.delete(task.id)) {
         deleteTaskFiles.run(task.id)
       }
       if (!full && old && !historyChanged) {
@@ -486,35 +519,54 @@ export class WorkspaceDocuments {
         task.history.turns ?? 0,
       )
     }
-    const retained = new Set(next.tasks.map((task) => task.id))
-    if (!full)
-      for (const id of before.keys())
+    if (!full && !sameTaskOrder) {
+      const retained = new Set(next.tasks.map((task) => task.id))
+      const deleteTask = (this.deleteTaskStmt ??= this.db.prepare(
+        'DELETE FROM workspace_tasks WHERE task_id = ?',
+      ))
+      const deleteHistory = (this.deleteHistoryStmt ??= this.db.prepare(
+        'DELETE FROM workspace_task_histories WHERE task_id = ?',
+      ))
+      for (const id of before!.keys())
         if (!retained.has(id)) {
-          this.db.prepare('DELETE FROM workspace_tasks WHERE task_id = ?').run(id)
-          this.db.prepare('DELETE FROM workspace_task_histories WHERE task_id = ?').run(id)
-          deleteTaskFiles.run(id)
+          deleteTask.run(id)
+          deleteHistory.run(id)
+          if (this.tasksWithExternalFiles.delete(id)) deleteTaskFiles.run(id)
         }
-    const shellChanged =
-      full ||
-      this.recoveredTasks.size > 0 ||
-      next.tasks.length !== previous.tasks.length ||
-      next.tasks.some((task, index) => task.id !== previous.tasks[index]?.id) ||
-      new Set([...Object.keys(next), ...Object.keys(previous)]).size !== Object.keys(next).length ||
-      Object.entries(next).some(
-        ([key, value]) => key !== 'tasks' && value !== previous[key as keyof WorkspaceSummary],
-      )
+    }
+    let shellChanged = full || this.recoveredTasks.size > 0 || !sameTaskOrder
+    if (!shellChanged) {
+      let nextKeyCount = 0
+      for (const key in next) {
+        if (!Object.hasOwn(next, key)) continue
+        nextKeyCount++
+        if (key === 'tasks') continue
+        if (
+          !Object.hasOwn(previous, key) ||
+          next[key as keyof WorkspaceSummary] !== previous[key as keyof WorkspaceSummary]
+        ) {
+          shellChanged = true
+          break
+        }
+      }
+      if (!shellChanged) {
+        let prevKeyCount = 0
+        for (const key in previous) {
+          if (Object.hasOwn(previous, key)) prevKeyCount++
+        }
+        if (prevKeyCount !== nextKeyCount) shellChanged = true
+      }
+    }
     if (!shellChanged) return
     // An empty v2 history manifest makes older runtimes report a newer format instead of
     // misreading this document; they never rewrite it.
     const shell = JSON.stringify({ ...next, tasks: undefined })
-    this.db
-      .prepare(
-        'INSERT INTO documents VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value',
-      )
-      .run(
-        'workspace',
-        `{"storageVersion":3,"historyCounts":{},"taskIds":${JSON.stringify([...next.tasks.map((task) => task.id), ...this.unreadableTaskIds])},"workspace":${shell}}`,
-      )
+    ;(this.upsertDocStmt ??= this.db.prepare(
+      'INSERT INTO documents VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value',
+    )).run(
+      'workspace',
+      `{"storageVersion":3,"historyCounts":{},"taskIds":${JSON.stringify([...next.tasks.map((task) => task.id), ...this.unreadableTaskIds])},"workspace":${shell}}`,
+    )
   }
   /** Task rows keep the shape of a task with empty history, as earlier version 3 rows did. */
   private serializeTask(task: TaskSummary) {

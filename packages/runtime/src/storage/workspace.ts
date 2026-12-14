@@ -4,6 +4,10 @@ import { propagateDelegatedPermissions } from '../agents/tasks/delegation-permis
 import { projectDelegatedAgents } from '../agents/tasks/delegation-state.js'
 import { versionReviewedFiles } from './file-review-versions.js'
 import { Conversations } from './conversations.js'
+import {
+  deferConversationPageCheckpoints,
+  deferTurns,
+} from '../http/support/checkpoint-previews.js'
 import { TaskHistories, type HistoryBudget } from './task-histories.js'
 import {
   compactTaskFiles,
@@ -121,6 +125,19 @@ function validatedItems<S extends Schema.Codec<unknown, unknown>>(
 const metadataKeys = Object.keys(taskMetadataSchema.fields).filter(
   (key): key is keyof TaskMetadata => Object.hasOwn(taskMetadataSchema.fields, key),
 )
+const pickedMetadataSchemas = new Map<string, Schema.Codec<Partial<TaskMetadata>, unknown>>()
+function pickedMetadataSchema(keys: readonly (keyof TaskMetadata)[]) {
+  const cacheKey = keys.join('\0')
+  let schema = pickedMetadataSchemas.get(cacheKey)
+  if (!schema) {
+    schema = taskMetadataSchema.mapFields(Struct.pick(keys)) as unknown as Schema.Codec<
+      Partial<TaskMetadata>,
+      unknown
+    >
+    if (pickedMetadataSchemas.size < 256) pickedMetadataSchemas.set(cacheKey, schema)
+  }
+  return schema
+}
 type History = Pick<Task, 'messages' | 'turns'>
 /** One workspace update. A summary keeps its stored history; a complete task replaces it. */
 export type WorkspaceDraft = Omit<Workspace, 'tasks'> & { tasks: (TaskSummary | Task)[] }
@@ -231,6 +248,7 @@ export interface WorkspaceStoreOptions {
 export class WorkspaceStore {
   private readonly runtimeId?: string
   private readonly secrets: McpSecrets
+  private readonly runtimeDefaults: RuntimeDefaults
   private workspace: WorkspaceSummary
   private readonly conversations: Conversations
   private readonly histories: TaskHistories
@@ -340,6 +358,7 @@ export class WorkspaceStore {
     this.usageHubs = new UsageHubs(db)
     this.usage = new UsageHistory(db)
     this.usagePricing = new UsagePricing(db)
+    this.runtimeDefaults = new RuntimeDefaults(db)
     const keyRow = db.prepare('SELECT value FROM documents WHERE id = ?').get('mcp-projection-key')
     const key = keyRow ? decode(rowSchema, keyRow).value : newSecret()
     if (!keyRow) db.prepare('INSERT INTO documents VALUES (?, ?)').run('mcp-projection-key', key)
@@ -642,6 +661,7 @@ export class WorkspaceStore {
       this.seed = seed
       this.rewriteDocuments = rewriteDocuments
       this.projected = projected
+      this.conversations.clearCaches()
       throw error
     } finally {
       this.transactionDepth--
@@ -686,19 +706,9 @@ export class WorkspaceStore {
   /** The client projection of task summaries, with MCP secrets replaced by references. */
   publicWorkspace(): WorkspaceSummary {
     if (this.projected?.revision !== this.revision) {
-      const workspace = this.validateWorkspace(
-        this.secrets.public(this.workspace),
-        this.projected?.workspace,
-      )
       this.projected = {
         revision: this.revision,
-        workspace: {
-          ...workspace,
-          tasks: workspace.tasks.map((task) => {
-            if (!('history' in task)) throw new Error(`Task ${task.id} has no history summary.`)
-            return task
-          }),
-        },
+        workspace: this.secrets.public(this.workspace) as WorkspaceSummary,
       }
     }
     return this.projected.workspace
@@ -733,14 +743,11 @@ export class WorkspaceStore {
     return this.secrets.public(value)
   }
   restoreSecrets(value: unknown) {
-    return this.secrets.restore(value, {
-      workspace: this.workspace,
-      defaults: new RuntimeDefaults(this.db).get(),
-    })
+    return this.secrets.restoreFrom(value, [this.workspace, this.runtimeDefaults.peek()])
   }
   projectSettings(repositoryId?: string) {
     return resolveScopedSettings(
-      new RuntimeDefaults(this.db).get(),
+      this.runtimeDefaults.peek(),
       this.workspace.repositories.find((repo) => repo.id === repositoryId),
     )
   }
@@ -751,13 +758,13 @@ export class WorkspaceStore {
     return taskResources(
       task,
       { ...this.workspace, runtimeId: this.runtimeId },
-      new RuntimeDefaults(this.db).get(),
+      this.runtimeDefaults.peek(),
       agent,
     )
   }
   agentsFor(repositoryId?: string) {
     return resolveScopedAgents(
-      new RuntimeDefaults(this.db).get(),
+      this.runtimeDefaults.peek(),
       this.workspace.repositories.find((repo) => repo.id === repositoryId),
       this.workspace.agents,
     )
@@ -772,16 +779,27 @@ export class WorkspaceStore {
     old: readonly TaskSummary[],
   ): (TaskSummary | TaskMetadata)[] {
     if (items === old) return [...old]
-    const known = new Map(old.map((task) => [task.id, task]))
-    // A summary's facts must be the committed ones; `update` rejects any other value.
-    const committed = new Map(this.workspace.tasks.map((task) => [task.id, task.history]))
-    return decode(Schema.Array(Schema.Unknown), items).map((value): TaskSummary | TaskMetadata => {
+    const list = Array.isArray(items) ? items : decode(Schema.Array(Schema.Unknown), items)
+    let known: Map<string, TaskSummary> | undefined
+    let committed: Map<string, TaskSummary['history']> | undefined
+    const sameBase = old === this.workspace.tasks
+    return list.map((value, index): TaskSummary | TaskMetadata => {
+      const samePos = old[index]
+      if (samePos !== undefined && value === samePos) return samePos
       if (!value || typeof value !== 'object' || !('id' in value) || typeof value.id !== 'string')
         return decode(taskMetadataSchema, value)
-      const previous = known.get(value.id)
-      if (value === previous) return previous
+      const previous =
+        samePos?.id === value.id
+          ? samePos
+          : (known ??= new Map(old.map((task) => [task.id, task]))).get(value.id)
+      if (previous && value === previous) return previous
       const candidate = decode(Schema.Record(Schema.String, Schema.Unknown), value)
-      const stored = committed.get(value.id)
+      const stored =
+        sameBase && samePos?.id === value.id
+          ? samePos.history
+          : (committed ??= new Map(
+              this.workspace.tasks.map((task) => [task.id, task.history]),
+            )).get(value.id)
       const history = stored && candidate.history === stored ? stored : undefined
       // Projections of an unchanged summary keep their identity across revisions.
       const memo = history && this.validatedSummaries.get(value)
@@ -790,11 +808,13 @@ export class WorkspaceStore {
       if (!previous) metadata = decode(taskMetadataSchema, value)
       else {
         const keys = metadataKeys.filter((key) => candidate[key] !== previous[key])
-        const changed = decode(
-          taskMetadataSchema.mapFields(Struct.pick(keys)),
-          Object.fromEntries(keys.map((key) => [key, candidate[key]])),
-        )
-        metadata = { ...taskMetadata(previous), ...changed }
+        if (keys.length === 0) metadata = taskMetadata(previous)
+        else {
+          const patch: Record<string, unknown> = {}
+          for (const key of keys) patch[key] = candidate[key]
+          const changed = decode(pickedMetadataSchema(keys), patch)
+          metadata = { ...taskMetadata(previous), ...changed }
+        }
       }
       if (!history) return metadata
       const summary = { ...metadata, history }
@@ -812,16 +832,19 @@ export class WorkspaceStore {
     ): S['Type'][] => {
       return validatedItems(schema, items, old)
     }
-    const shell = decode(workspaceSchema, {
-      ...candidate,
-      agents: [],
-      repositories: [],
-      tasks: [],
-      automations: [],
-      jiraSources: undefined,
-      jiraIssueLinks: undefined,
-      planLimits: undefined,
-    })
+    const shell =
+      previous && candidate.version === 1 && typeof candidate.runtimeAddress === 'string'
+        ? { version: 1 as const, runtimeAddress: candidate.runtimeAddress }
+        : decode(workspaceSchema, {
+            ...candidate,
+            agents: [],
+            repositories: [],
+            tasks: [],
+            automations: [],
+            jiraSources: undefined,
+            jiraIssueLinks: undefined,
+            planLimits: undefined,
+          })
     return {
       ...shell,
       agents: collection(agentSchema, candidate.agents, previous?.agents ?? []),
@@ -933,14 +956,23 @@ export class WorkspaceStore {
       )
         throw new HttpError(409, 'This project is being deleted.')
     }
-    const previousTasks = new Map(this.workspace.tasks.map((task) => [task.id, task]))
+    const priorList = this.workspace.tasks
+    let previousTasksMap: Map<string, TaskSummary> | undefined
+    const previousTaskById = (id: string, indexHint?: number): TaskSummary | undefined => {
+      if (indexHint !== undefined) {
+        const at = priorList[indexHint]
+        if (at && at.id === id) return at
+      }
+      previousTasksMap ??= new Map(priorList.map((task) => [task.id, task]))
+      return previousTasksMap.get(id)
+    }
     const written = new Map<string, History>()
-    const candidates = draft.tasks.map((task): TaskSummary | TaskMetadata => {
+    const candidates = draft.tasks.map((task, index): TaskSummary | TaskMetadata => {
       if ('history' in task) {
         // Facts are derived from the stored history; they cannot be edited directly.
         if ('messages' in task || 'turns' in task)
           throw new Error(`Task ${task.id} mixes a summary with conversation history.`)
-        if (previousTasks.get(task.id)?.history !== task.history)
+        if (previousTaskById(task.id, index)?.history !== task.history)
           throw new Error(`Write the complete history of task ${task.id} to change it.`)
         return task
       }
@@ -952,13 +984,13 @@ export class WorkspaceStore {
       this.validateWorkspace(this.restoreSecrets({ ...draft, tasks: candidates }), this.workspace),
     )
     const histories = new Map<string, History>()
-    const summaries = parsed.tasks.map((task): TaskSummary => {
+    const summaries = parsed.tasks.map((task, index): TaskSummary => {
       const history = written.get(task.id)
       if (!history) {
         if (!('history' in task)) throw new Error(`Task ${task.id} has no history.`)
         return task
       }
-      const previous = previousTasks.get(task.id)
+      const previous = previousTaskById(task.id, index)
       const prior = previous && this.histories.peek(previous)
       const messages = validatedItems(messageSchema, history.messages, prior?.messages ?? [])
       const turns =
@@ -993,193 +1025,214 @@ export class WorkspaceStore {
     })
     // A business rule for edits only: a stored harness that a newer or older build no longer
     // supports must not keep the workspace from loading at startup.
-    for (const repository of parsed.repositories) {
-      const harness = repository.taskDefaults?.harness
-      const previous = this.workspace.repositories.find((item) => item.id === repository.id)
-      if (harness && !isDeepStrictEqual(previous?.taskDefaults?.harness, harness))
-        validateDefaultHarness(harness)
+    if (parsed.repositories !== this.workspace.repositories) {
+      const previousRepos = new Map(this.workspace.repositories.map((item) => [item.id, item]))
+      for (const repository of parsed.repositories) {
+        const harness = repository.taskDefaults?.harness
+        const previous = previousRepos.get(repository.id)
+        if (harness && !isDeepStrictEqual(previous?.taskDefaults?.harness, harness))
+          validateDefaultHarness(harness)
+      }
     }
-    let defaults: ReturnType<RuntimeDefaults['get']> | undefined
-    const getDefaults = () => (defaults ??= new RuntimeDefaults(this.db).get())
+    let defaults: ReturnType<RuntimeDefaults['peek']> | undefined
+    const getDefaults = () => (defaults ??= this.runtimeDefaults.peek())
+    const agentsUnchanged = parsed.agents === this.workspace.agents
+    let reposByIdMap: Map<string, (typeof parsed.repositories)[number]> | undefined
+    const repoById = (id: string) =>
+      (reposByIdMap ??= new Map(parsed.repositories.map((repo) => [repo.id, repo]))).get(id)
+    const nextTasksList: TaskSummary[] = []
+    for (let index = 0; index < summaries.length; index++) {
+      let task = summaries[index]!
+      if (task.example) continue
+      const previous = previousTaskById(task.id, index)
+      if (
+        previous &&
+        task === previous &&
+        agentsUnchanged &&
+        options?.initialModelSelectionTaskId !== task.id
+      ) {
+        nextTasksList.push(task)
+        continue
+      }
+      if (
+        previous &&
+        task.draft !== previous.draft &&
+        isDeepStrictEqual(task.draftConsumption, previous.draftConsumption)
+      )
+        task = { ...task, draftConsumption: undefined }
+      if (task.status === 'failed') {
+        if (!task.failureVersion || (previous && previous.status !== 'failed'))
+          task = { ...task, failureVersion: randomUUID() }
+      } else if (task.failureVersion !== undefined) task = { ...task, failureVersion: undefined }
+      if (task.archived) {
+        const settledAt =
+          options?.preserveSettledAt && task.settledAt
+            ? task.settledAt
+            : previous?.archived
+              ? (previous.settledAt ?? new Date().toISOString())
+              : new Date().toISOString()
+        if (task.settledAt !== settledAt) task = { ...task, settledAt }
+      } else if (task.settledAt !== undefined) task = { ...task, settledAt: undefined }
+      task = versionReviewedFiles(task, previous)
+      if (
+        task.sideThread &&
+        [...(task.linkedCheckouts ?? []), ...(task.pendingLinkedCheckouts ?? [])].some(
+          (link) => link.access !== 'read-only',
+        )
+      )
+        throw new HttpError(403, 'Side-thread linked checkouts must be read-only.')
+      if (
+        task.sideThread &&
+        (!previous ||
+          previous.agentId !== task.agentId ||
+          !isDeepStrictEqual(previous.harness, task.harness) ||
+          !isDeepStrictEqual(previous.agentOverrides, task.agentOverrides) ||
+          !isDeepStrictEqual(previous.draftTurnSettings, task.draftTurnSettings) ||
+          previous.modelSelection !== task.modelSelection ||
+          previous.modelSelectionDifficulty !== task.modelSelectionDifficulty ||
+          previous.harnessCustomized !== task.harnessCustomized)
+      ) {
+        const childAgent = resolveTaskAgent(task, parsed.agents)
+        const parent = summaries.find((entry) => entry.id === task.sideThread?.parentTaskId)
+        const parentAgent = parent && resolveTaskAgent(parent, parsed.agents)
+        if (
+          !childAgent ||
+          !permissionPolicyWithinCeiling(task.sideThread.permissionCeiling, childAgent) ||
+          !parentAgent ||
+          !permissionPolicyWithinCeiling(parentAgent, childAgent)
+        )
+          throw new HttpError(403, 'Side-thread permissions cannot exceed their parent.')
+      }
+      const childPermissionChanged =
+        task.delegation &&
+        (!previous ||
+          previous.agentId !== task.agentId ||
+          !isDeepStrictEqual(
+            resolveTaskAgent(previous, this.workspace.agents),
+            resolveTaskAgent(task, parsed.agents),
+          ) ||
+          !isDeepStrictEqual(previous.harness, task.harness) ||
+          !isDeepStrictEqual(previous.agentOverrides, task.agentOverrides) ||
+          previous.delegation?.parentTaskId !== task.delegation.parentTaskId ||
+          previous.delegation?.checkoutId !== task.delegation.checkoutId)
+      if (previous && task.history.messages < previous.history.messages)
+        task = { ...task, historyRevision: (previous.historyRevision ?? 0) + 1 }
+      if (
+        !task.harness &&
+        task.agentId &&
+        (!previous ||
+          previous.agentId !== task.agentId ||
+          previous.repositoryId !== task.repositoryId ||
+          !agentsUnchanged)
+      ) {
+        const repository = repoById(task.repositoryId)
+        const agents = resolveScopedAgents(getDefaults(), repository, parsed.agents)
+        const selected = agents.find((agent) => agent.id === task.agentId)
+        const scoped = resolveScopedSettings(getDefaults(), repository).agents?.some(
+          (agent) => agent.id === task.agentId,
+        )
+        if (selected && scoped)
+          task = {
+            ...task,
+            agentName: selected.name,
+            agentIcon: selected.icon,
+            harness: decode(taskHarnessSchema, selected),
+          }
+      }
+      if (task.agentId && task.harness && previous?.agentId !== task.agentId) {
+        const selected = resolveScopedAgents(
+          getDefaults(),
+          repoById(task.repositoryId),
+          parsed.agents,
+        ).find((agent) => agent.id === task.agentId)
+        if (selected) task = { ...task, agentName: selected.name, agentIcon: selected.icon }
+      }
+      if (task.delegation && childPermissionChanged) {
+        const parent = summaries.find((entry) => entry.id === task.delegation?.parentTaskId)
+        const parentAgent = parent && resolveTaskAgent(parent, parsed.agents)
+        const childAgent = resolveTaskAgent(task, parsed.agents)
+        const checkout = parent?.linkedCheckouts?.find(
+          (link) => link.id === task.delegation?.checkoutId,
+        )
+        if (
+          parentAgent &&
+          childAgent &&
+          ((task.delegation.checkoutId && !checkout) ||
+            !permissionPolicyWithinCeiling(
+              parentAgent,
+              childAgent,
+              checkout?.access === 'read-only',
+            ))
+        )
+          throw new HttpError(
+            403,
+            'Child permissions cannot exceed their parent or checkout access',
+          )
+      }
+      const segmentChanged = previous?.harnessHandoff?.id !== task.harnessHandoff?.id
+      const selectingInitialModel = options?.initialModelSelectionTaskId === task.id
+      const locked =
+        segmentChanged || selectingInitialModel
+          ? lockedTaskProvider(task, parsed.agents)
+          : previous
+            ? lockedTaskProvider(previous, this.workspace.agents)
+            : undefined
+      const provider = resolveTaskAgent(task, parsed.agents)?.provider
+      const previousInstallation = previous
+        ? (resolveTaskAgent(previous, this.workspace.agents)?.acpInstallationId ?? '')
+        : ''
+      const nextInstallation = resolveTaskAgent(task, parsed.agents)?.acpInstallationId ?? ''
+      const configChanged =
+        previous &&
+        (previous.agentId !== task.agentId ||
+          !isDeepStrictEqual(previous.harness, task.harness) ||
+          resolveTaskAgent(previous, this.workspace.agents)?.provider !== provider)
+      if (locked && configChanged && provider !== locked)
+        throw new HttpError(
+          409,
+          `This task uses ${locked}. After the first message, choose models and settings within the same provider. Create a new task to use another provider.`,
+        )
+      if (
+        !segmentChanged &&
+        !selectingInitialModel &&
+        locked === 'acp' &&
+        previousInstallation !== nextInstallation
+      )
+        throw new HttpError(
+          409,
+          'This thread uses a different ACP installation. Start a new task to use another agent.',
+        )
+      const providerLock = locked ?? lockedTaskProvider(task, parsed.agents)
+      const updated =
+        previous?.status === 'running' && task.status !== 'running'
+          ? {
+              ...task,
+              subagents: task.subagents?.map((agent) =>
+                agent.status === 'working' && !agent.sessionLive
+                  ? {
+                      ...agent,
+                      status: 'unknown' as const,
+                    }
+                  : agent,
+              ),
+            }
+          : task
+      nextTasksList.push(
+        providerLock && updated.providerLock !== providerLock
+          ? {
+              ...updated,
+              providerLock,
+            }
+          : updated,
+      )
+    }
     let next: WorkspaceSummary = {
       ...parsed,
-      tasks: summaries
-        .filter((task) => !task.example)
-        .map((task) => {
-          const previous = previousTasks.get(task.id)
-          if (
-            previous &&
-            task.draft !== previous.draft &&
-            isDeepStrictEqual(task.draftConsumption, previous.draftConsumption)
-          )
-            task = { ...task, draftConsumption: undefined }
-          if (task.status === 'failed') {
-            if (!task.failureVersion || (previous && previous.status !== 'failed'))
-              task = { ...task, failureVersion: randomUUID() }
-          } else if (task.failureVersion !== undefined)
-            task = { ...task, failureVersion: undefined }
-          if (task.archived) {
-            const settledAt =
-              options?.preserveSettledAt && task.settledAt
-                ? task.settledAt
-                : previous?.archived
-                  ? (previous.settledAt ?? new Date().toISOString())
-                  : new Date().toISOString()
-            if (task.settledAt !== settledAt) task = { ...task, settledAt }
-          } else if (task.settledAt !== undefined) task = { ...task, settledAt: undefined }
-          task = versionReviewedFiles(task, previous)
-          if (
-            task.sideThread &&
-            [...(task.linkedCheckouts ?? []), ...(task.pendingLinkedCheckouts ?? [])].some(
-              (link) => link.access !== 'read-only',
-            )
-          )
-            throw new HttpError(403, 'Side-thread linked checkouts must be read-only.')
-          if (
-            task.sideThread &&
-            (!previous ||
-              previous.agentId !== task.agentId ||
-              !isDeepStrictEqual(previous.harness, task.harness) ||
-              !isDeepStrictEqual(previous.agentOverrides, task.agentOverrides) ||
-              !isDeepStrictEqual(previous.draftTurnSettings, task.draftTurnSettings) ||
-              previous.modelSelection !== task.modelSelection ||
-              previous.modelSelectionDifficulty !== task.modelSelectionDifficulty ||
-              previous.harnessCustomized !== task.harnessCustomized)
-          ) {
-            const childAgent = resolveTaskAgent(task, parsed.agents)
-            const parent = summaries.find((entry) => entry.id === task.sideThread?.parentTaskId)
-            const parentAgent = parent && resolveTaskAgent(parent, parsed.agents)
-            if (
-              !childAgent ||
-              !permissionPolicyWithinCeiling(task.sideThread.permissionCeiling, childAgent) ||
-              !parentAgent ||
-              !permissionPolicyWithinCeiling(parentAgent, childAgent)
-            )
-              throw new HttpError(403, 'Side-thread permissions cannot exceed their parent.')
-          }
-          const childPermissionChanged =
-            task.delegation &&
-            (!previous ||
-              previous.agentId !== task.agentId ||
-              !isDeepStrictEqual(
-                resolveTaskAgent(previous, this.workspace.agents),
-                resolveTaskAgent(task, parsed.agents),
-              ) ||
-              !isDeepStrictEqual(previous.harness, task.harness) ||
-              !isDeepStrictEqual(previous.agentOverrides, task.agentOverrides) ||
-              previous.delegation?.parentTaskId !== task.delegation.parentTaskId ||
-              previous.delegation?.checkoutId !== task.delegation.checkoutId)
-          if (previous && task.history.messages < previous.history.messages)
-            task = { ...task, historyRevision: (previous.historyRevision ?? 0) + 1 }
-          if (
-            !task.harness &&
-            task.agentId &&
-            (task !== previous || parsed.agents !== this.workspace.agents)
-          ) {
-            const agents = resolveScopedAgents(
-              getDefaults(),
-              parsed.repositories.find((repo) => repo.id === task.repositoryId),
-              parsed.agents,
-            )
-            const selected = agents.find((agent) => agent.id === task.agentId)
-            const scoped = resolveScopedSettings(
-              getDefaults(),
-              parsed.repositories.find((repo) => repo.id === task.repositoryId),
-            ).agents?.some((agent) => agent.id === task.agentId)
-            if (selected && scoped)
-              task = {
-                ...task,
-                agentName: selected.name,
-                agentIcon: selected.icon,
-                harness: decode(taskHarnessSchema, selected),
-              }
-          }
-          if (task.agentId && task.harness && previous?.agentId !== task.agentId) {
-            const selected = resolveScopedAgents(
-              getDefaults(),
-              parsed.repositories.find((repo) => repo.id === task.repositoryId),
-              parsed.agents,
-            ).find((agent) => agent.id === task.agentId)
-            if (selected) task = { ...task, agentName: selected.name, agentIcon: selected.icon }
-          }
-          if (task.delegation && childPermissionChanged) {
-            const parent = summaries.find((entry) => entry.id === task.delegation?.parentTaskId)
-            const parentAgent = parent && resolveTaskAgent(parent, parsed.agents)
-            const childAgent = resolveTaskAgent(task, parsed.agents)
-            const checkout = parent?.linkedCheckouts?.find(
-              (link) => link.id === task.delegation?.checkoutId,
-            )
-            if (
-              parentAgent &&
-              childAgent &&
-              ((task.delegation.checkoutId && !checkout) ||
-                !permissionPolicyWithinCeiling(
-                  parentAgent,
-                  childAgent,
-                  checkout?.access === 'read-only',
-                ))
-            )
-              throw new HttpError(
-                403,
-                'Child permissions cannot exceed their parent or checkout access',
-              )
-          }
-          const segmentChanged = previous?.harnessHandoff?.id !== task.harnessHandoff?.id
-          const selectingInitialModel = options?.initialModelSelectionTaskId === task.id
-          const locked =
-            segmentChanged || selectingInitialModel
-              ? lockedTaskProvider(task, parsed.agents)
-              : previous
-                ? lockedTaskProvider(previous, this.workspace.agents)
-                : undefined
-          const provider = resolveTaskAgent(task, parsed.agents)?.provider
-          const previousInstallation = previous
-            ? (resolveTaskAgent(previous, this.workspace.agents)?.acpInstallationId ?? '')
-            : ''
-          const nextInstallation = resolveTaskAgent(task, parsed.agents)?.acpInstallationId ?? ''
-          const configChanged =
-            previous &&
-            (previous.agentId !== task.agentId ||
-              !isDeepStrictEqual(previous.harness, task.harness) ||
-              resolveTaskAgent(previous, this.workspace.agents)?.provider !== provider)
-          if (locked && configChanged && provider !== locked)
-            throw new HttpError(
-              409,
-              `This task uses ${locked}. After the first message, choose models and settings within the same provider. Create a new task to use another provider.`,
-            )
-          if (
-            !segmentChanged &&
-            !selectingInitialModel &&
-            locked === 'acp' &&
-            previousInstallation !== nextInstallation
-          )
-            throw new HttpError(
-              409,
-              'This thread uses a different ACP installation. Start a new task to use another agent.',
-            )
-          const providerLock = locked ?? lockedTaskProvider(task, parsed.agents)
-          const updated =
-            previous?.status === 'running' && task.status !== 'running'
-              ? {
-                  ...task,
-                  subagents: task.subagents?.map((agent) =>
-                    agent.status === 'working' && !agent.sessionLive
-                      ? {
-                          ...agent,
-                          status: 'unknown' as const,
-                        }
-                      : agent,
-                  ),
-                }
-              : task
-          return providerLock && updated.providerLock !== providerLock
-            ? {
-                ...updated,
-                providerLock,
-              }
-            : updated
-        }),
+      tasks: nextTasksList,
     }
+    const sameTaskOrder =
+      next.tasks.length === this.workspace.tasks.length &&
+      next.tasks.every((task, index) => task.id === this.workspace.tasks[index]?.id)
     // Collections are addressed by identity throughout the runtime. In particular,
     // duplicate tasks would merge histories while retaining incompatible manifest counts.
     for (const collection of [
@@ -1189,25 +1242,29 @@ export class WorkspaceStore {
       'automations',
       'jiraSources',
     ] as const) {
+      if (next[collection] === this.workspace[collection]) continue
+      if (collection === 'tasks' && sameTaskOrder) continue
       const ids = new Set<string>()
       for (const item of next[collection] ?? []) {
         if (ids.has(item.id)) throw new HttpError(400, `Duplicate ${collection} ID: ${item.id}`)
         ids.add(item.id)
       }
     }
-    const issueLinks = new Set<string>()
-    for (const link of next.jiraIssueLinks ?? []) {
-      const key = JSON.stringify([link.sourceId, link.issueId])
-      if (issueLinks.has(key))
-        throw new HttpError(400, `Duplicate Jira issue link: ${link.sourceId} / ${link.issueId}`)
-      issueLinks.add(key)
+    if (next.jiraIssueLinks !== this.workspace.jiraIssueLinks) {
+      const issueLinks = new Set<string>()
+      for (const link of next.jiraIssueLinks ?? []) {
+        const key = JSON.stringify([link.sourceId, link.issueId])
+        if (issueLinks.has(key))
+          throw new HttpError(400, `Duplicate Jira issue link: ${link.sourceId} / ${link.issueId}`)
+        issueLinks.add(key)
+      }
     }
     if (next.tasks.some((task) => task.replica || task.id.startsWith('replica:')))
       throw new HttpError(400, 'Replicated threads cannot enter the execution workspace')
     next.tasks = propagateDelegatedPermissions(this.workspace, next)
     next.tasks = projectDelegatedAgents(next.tasks, next.agents)
-    const nextTaskIds = new Set(next.tasks.map((task) => task.id))
-    const removed = [...previousTasks.values()].filter((task) => !nextTaskIds.has(task.id))
+    const nextTaskIds = sameTaskOrder ? undefined : new Set(next.tasks.map((task) => task.id))
+    const removed = sameTaskOrder ? [] : priorList.filter((task) => !nextTaskIds!.has(task.id))
     const changes = new Map<string, { before?: Task; after: Task }>()
     this.db.transaction(() => {
       if (this.rewriteDocuments) {
@@ -1225,9 +1282,10 @@ export class WorkspaceStore {
       // Only written histories are recorded. Version 1 migration seeds every history at once.
       const recorded: Task[] = []
       const recordedBefore = new Map<string, Task>()
-      for (const task of next.tasks) {
+      for (let index = 0; index < next.tasks.length; index++) {
+        const task = next.tasks[index]!
         const history = histories.get(task.id)
-        const previous = previousTasks.get(task.id)
+        const previous = previousTaskById(task.id, index)
         const before = previous && (history || this.seed) ? this.loadComplete(previous) : undefined
         const after = history
           ? withHistory(task, history)
@@ -1245,8 +1303,9 @@ export class WorkspaceStore {
       // Usage records carry the title and session of each turn's task.
       const usage = [...recorded]
       const usageBefore = new Map(recordedBefore)
-      for (const task of next.tasks) {
-        const previous = previousTasks.get(task.id)
+      for (let index = 0; index < next.tasks.length; index++) {
+        const task = next.tasks[index]!
+        const previous = previousTaskById(task.id, index)
         if (
           !changes.has(task.id) &&
           previous &&
@@ -1283,7 +1342,10 @@ export class WorkspaceStore {
         this.db.prepare('DELETE FROM queue_restore_receipts WHERE task_id = ?').run(id)
       }
       for (const collection of ['tasks', 'agents', 'repositories', 'automations'] as const) {
-        const retained = new Set(next[collection].map((item) => item.id))
+        if (next[collection] === this.workspace[collection]) continue
+        if (collection === 'tasks' && sameTaskOrder) continue
+        const retained =
+          collection === 'tasks' ? nextTaskIds! : new Set(next[collection].map((item) => item.id))
         for (const item of this.workspace[collection])
           if (!retained.has(item.id))
             this.db
@@ -1293,10 +1355,10 @@ export class WorkspaceStore {
                 JSON.stringify({ deletedAt: new Date().toISOString() }),
               )
       }
-      const beforeById = new Map(this.workspace.tasks.map((task) => [task.id, task]))
-      let restoredFiles = false
-      const preparedTasks = next.tasks.map((task) => {
-        const prior = beforeById.get(task.id)
+      let preparedTasks: TaskSummary[] | undefined
+      for (let index = 0; index < next.tasks.length; index++) {
+        const task = next.tasks[index]!
+        const prior = sameTaskOrder ? this.workspace.tasks[index] : previousTaskById(task.id, index)
         if (
           prior &&
           isInactiveTask(prior) &&
@@ -1306,23 +1368,22 @@ export class WorkspaceStore {
         ) {
           const hydrated = this.hydrateTaskFiles({ ...task, archived: true })
           if (hydrated.files !== task.files) {
-            restoredFiles = true
-            return { ...task, files: hydrated.files }
+            preparedTasks ??= [...next.tasks]
+            preparedTasks[index] = { ...task, files: hydrated.files }
           }
         }
-        return task
-      })
-      if (restoredFiles) next = { ...next, tasks: preparedTasks }
+      }
+      if (preparedTasks) next = { ...next, tasks: preparedTasks }
       this.documents.write(next, this.workspace, this.rewriteDocuments)
-      let compacted = false
-      const residentTasks = next.tasks.map((task) => {
+      let residentTasks: TaskSummary[] | undefined
+      for (let index = 0; index < next.tasks.length; index++) {
+        const task = next.tasks[index]!
         if (isInactiveTask(task) && hasInlineTaskFileBodies(task.files)) {
-          compacted = true
-          return { ...task, files: compactTaskFiles(task.files) }
+          residentTasks ??= [...next.tasks]
+          residentTasks[index] = { ...task, files: compactTaskFiles(task.files) }
         }
-        return task
-      })
-      if (compacted) next = { ...next, tasks: residentTasks }
+      }
+      if (residentTasks) next = { ...next, tasks: residentTasks }
       this.onUpdate?.({ before: this.workspace, after: next, histories: changes })
     })()
     this.seedHistory = false
@@ -1332,9 +1393,15 @@ export class WorkspaceStore {
     this.workspace = next
     this.revision++
     for (const { id } of removed) this.histories.forget(id)
-    for (const task of next.tasks) {
-      const written = histories.has(task.id) && changes.get(task.id)
-      if (written) this.histories.remember(task, written.after)
+    if (histories.size > 0) {
+      let remaining = histories.size
+      for (const task of next.tasks) {
+        const written = histories.has(task.id) && changes.get(task.id)
+        if (written) {
+          this.histories.remember(task, written.after)
+          if (--remaining === 0) break
+        }
+      }
     }
     this.committed(committedBefore)
     return next
@@ -1352,7 +1419,7 @@ export class WorkspaceStore {
   }
   taskDefaults(repositoryId?: string) {
     return resolveTaskDefaults(
-      new RuntimeDefaults(this.db).get(),
+      this.runtimeDefaults.peek(),
       this.workspace.repositories.find((repo) => repo.id === repositoryId),
     )
   }
@@ -1466,7 +1533,7 @@ export class WorkspaceStore {
   }
   /** Reuse a retained committed history without loading or retaining any additional histories.
    * Otherwise read one bounded SQLite page. Undefined when the cursor no longer exists. */
-  historyPage(id: string, before?: string, includeTurns = true) {
+  historyPage(id: string, before?: string, includeTurns = true, checkpointMetadata = false) {
     const summary = this.taskSummary(id)
     const retained = this.seed?.get(id) ?? this.histories.peek(summary)
     if (retained) {
@@ -1475,13 +1542,23 @@ export class WorkspaceStore {
       return conversationPage(
         {
           messages: retained.messages,
-          turns: includeTurns ? retained.turns : undefined,
+          turns: includeTurns
+            ? checkpointMetadata
+              ? deferTurns(retained.turns)
+              : retained.turns
+            : undefined,
           historyRevision: summary.historyRevision,
         },
         before,
       )
     }
-    return this.conversations.page(id, before, summary.historyRevision, includeTurns)
+    return this.conversations.page(
+      id,
+      before,
+      summary.historyRevision,
+      includeTurns,
+      checkpointMetadata,
+    )
   }
   /** Group contiguous storage pages for the recent-history refill. */
   recentHistory(
@@ -1489,11 +1566,12 @@ export class WorkspaceStore {
     before: string | undefined,
     targetMessages: number,
     project?: (page: ConversationPage) => ConversationPage,
+    checkpointMetadata = project === deferConversationPageCheckpoints,
   ) {
     const maxBytes = 1024 * 1024
     const maxPages = 25
     const read = (cursor?: string) => {
-      const page = this.historyPage(id, cursor)
+      const page = this.historyPage(id, cursor, true, checkpointMetadata)
       return page && project ? project(page) : page
     }
     const first = read(before)
@@ -1655,6 +1733,39 @@ export class WorkspaceStore {
       undefined,
       { initialModelSelectionTaskId: id },
     )
+  }
+  /** Updates one existing message in place without hydrating historical turns when evicted from cache. */
+  updateTaskMessage(
+    id: string,
+    messageId: string,
+    fn: (message: Task['messages'][number]) => Task['messages'][number],
+  ) {
+    const summary = this.taskSummary(id)
+    if (
+      this.seed?.get(id) ||
+      this.histories.peek(summary) ||
+      (summary.autoSettled && !summary.archivedAt)
+    ) {
+      this.updateTaskHistory(id, (task) => {
+        let changed = false
+        const messages = task.messages.map((message) => {
+          if (message.id !== messageId) return message
+          const next = fn(message)
+          if (next !== message) changed = true
+          return next
+        })
+        return changed ? { ...task, messages } : task
+      })
+      return
+    }
+    const existing = this.conversations.messageWithOrdinal(id, messageId)
+    if (!existing) return
+    const next = decode(messageSchema, fn(existing.message))
+    if (next === existing.message || isDeepStrictEqual(next, existing.message)) return
+    this.transaction(() => {
+      this.conversations.updateMessageInPlace(id, next, existing.ordinal)
+      this.updateTask(id, (task) => ({ ...task, updatedAt: new Date().toISOString() }))
+    })
   }
   /** Updates one complete task, writing the difference in its messages and turns. */
   updateTaskHistory(

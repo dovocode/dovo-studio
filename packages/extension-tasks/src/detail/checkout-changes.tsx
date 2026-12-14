@@ -9,7 +9,8 @@ import {
   type ChangedFile,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
-import { responses, useWorkspace } from '@dovo/studio-core'
+import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, FileBrowserTree, FileChangeCounts, IconButton, cn } from '@dovo/studio-ui'
 import { CheckpointDiff } from '../files/saved-file-diff'
@@ -18,6 +19,12 @@ import { fileStats } from '../files/presentation'
 
 const revisionResponse = mutableStruct({ revision: Schema.String })
 
+const selectCheckoutChangesWorkspace = (store: WorkspaceContextValue) => ({
+  connected: store.connected,
+  request: store.request,
+  metadataOnly: store.snapshot?.selectedCheckoutDiffSupported || undefined,
+  watchRevision: store.snapshot?.checkoutChangesRevisionSupported === true,
+})
 /** Working tree changes for a terminal or project checkout in the workspace tools pane. */
 export function CheckoutChanges({
   repositoryId,
@@ -32,9 +39,9 @@ export function CheckoutChanges({
   onSelect: (path: string) => void
 }) {
   const uiText = useInterfaceText()
-  const { connected, request, snapshot } = useWorkspace()
-  const metadataOnly = snapshot?.selectedCheckoutDiffSupported || undefined
-  const watchRevision = snapshot?.checkoutChangesRevisionSupported === true
+  const { connected, request, metadataOnly, watchRevision } = useSelectedWorkspace(
+    selectCheckoutChangesWorkspace,
+  )
   const [files, setFiles] = useState<ChangedFile[]>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)

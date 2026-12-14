@@ -5,7 +5,7 @@ import {
   RuntimeRequestError,
   type ForgeSourceIdentity,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 
 /** Forms and embedded queries stay on their scoped computer and pin the verified
  * account across all pages. Identity discovery itself is a safe read. */
@@ -14,16 +14,22 @@ export function useVerifiedRead(target: {
   jiraSourceId?: string
   connectionId?: string
 }) {
-  const { request, activeRuntimeId, connection, workspace } = useWorkspace()
-  const repository = workspace.repositories.find((entry) => entry.id === target.repositoryId)
-  const jira = workspace.jiraSources?.find((entry) => entry.id === target.jiraSourceId)
-  const scope = JSON.stringify([
-    activeRuntimeId,
-    connection,
-    target,
-    repository?.forge,
-    jira ? [jira.id, jira.site, jira.project] : undefined,
-  ])
+  const { request, scope } = useSelectedWorkspace((store) => {
+    const repository = store.workspace.repositories.find(
+      (entry) => entry.id === target.repositoryId,
+    )
+    const jira = store.workspace.jiraSources?.find((entry) => entry.id === target.jiraSourceId)
+    return {
+      request: store.request,
+      scope: JSON.stringify([
+        store.activeRuntimeId,
+        store.connection,
+        target,
+        repository?.forge,
+        jira ? [jira.id, jira.site, jira.project] : undefined,
+      ]),
+    }
+  })
   const pin = useRef<{ scope: string; lookup?: Promise<ForgeSourceIdentity | undefined> }>({
     scope,
   })

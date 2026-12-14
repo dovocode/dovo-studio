@@ -5,9 +5,9 @@ import {
   useConfirmSettingsNavigation,
   useOptionalSettingsTarget,
   useRuntimeSources,
-  useWorkspace,
   WorkspaceScope,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { ChoicePicker } from './choice-picker'
 import { Button } from './components/ui/button'
 
@@ -31,7 +31,10 @@ export function HostSettingsPage({
   const sources = useRuntimeSources()
   const confirmNavigation = useConfirmSettingsNavigation()
   const settingsTarget = useOptionalSettingsTarget()
-  const { activeRuntimeId, refreshRuntime } = useWorkspace()
+  const { activeRuntimeId, refreshRuntime } = useSelectedWorkspace((store) => ({
+    activeRuntimeId: store.activeRuntimeId,
+    refreshRuntime: store.refreshRuntime,
+  }))
   const [chosen, setChosen] = useApplicationState(initialRuntimeId ?? '')
   const [refreshing, setRefreshing] = useApplicationState(false)
   const [error, setError] = useApplicationState('')

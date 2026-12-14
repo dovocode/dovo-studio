@@ -73,75 +73,83 @@ export function workspaceItems(
   tabs: readonly BrowserTab[],
   now: number,
   threadContext: ReadonlySet<string> = new Set(),
+  includeThreads = true,
 ): WorkspaceItem[] {
   const items: WorkspaceItem[] = []
   for (const owner of overviews) {
     const workspace = owner.snapshot?.workspace
     const computer = runtimeComputerName(owner)
-    const input = taskFamilyInputIds(workspace?.tasks ?? [], [
-      ...(owner.snapshot?.approvals ?? []).map((entry) => entry.taskId),
-      ...(owner.snapshot?.questions ?? [])
-        .filter((entry) => entry.routing !== 'parent')
-        .map((entry) => entry.taskId),
-      ...(owner.snapshot?.secureInputs ?? []).map((entry) => entry.taskId),
-    ])
-    for (const task of workspace?.tasks ?? []) {
-      if (
-        (task.archivedAt && !threadContext.has(runtimeResourceKey(owner.profile.id, task.id))) ||
-        task.example ||
-        task.sideThread
-      )
-        continue
-      const repository = workspace?.repositories.find((entry) => entry.id === task.repositoryId)
-      const needsInput = input.has(task.id)
-      const section: WorkspaceSection = task.archived
-        ? 'settled'
-        : isSnoozed(task, now)
-          ? 'snoozed'
-          : task.pinned
-            ? 'pinned'
-            : needsInput
-              ? 'needs-input'
-              : taskIsWorking(task)
-                ? 'working'
-                : task.waitingForFeedback
-                  ? 'waiting'
-                  : 'active'
-      items.push({
-        kind: 'thread',
-        key: JSON.stringify(['thread', owner.profile.id, task.id]),
-        runtimeId: owner.profile.id,
-        task,
-        repository,
-        needsInput,
-        title: task.title,
-        detail: task.bot
-          ? `Bot · ${task.bot.role} · ${computer}`
-          : `${repository?.kind === 'scratch' ? 'No Project' : (repository?.name ?? 'Project')} · ${computer}`,
-        status:
-          task.bot?.state === 'paused' && !taskIsWorking(task) && !needsInput
-            ? 'Paused'
-            : task.archived
-              ? 'Settled'
+    const repositoriesById = new Map(
+      (workspace?.repositories ?? []).map((entry) => [entry.id, entry] as const),
+    )
+    if (includeThreads) {
+      const input = taskFamilyInputIds(workspace?.tasks ?? [], [
+        ...(owner.snapshot?.approvals ?? []).map((entry) => entry.taskId),
+        ...(owner.snapshot?.questions ?? [])
+          .filter((entry) => entry.routing !== 'parent')
+          .map((entry) => entry.taskId),
+        ...(owner.snapshot?.secureInputs ?? []).map((entry) => entry.taskId),
+      ])
+      for (const task of workspace?.tasks ?? []) {
+        if (
+          (task.archivedAt && !threadContext.has(runtimeResourceKey(owner.profile.id, task.id))) ||
+          task.example ||
+          task.sideThread
+        )
+          continue
+        const repository = repositoriesById.get(task.repositoryId)
+        const needsInput = input.has(task.id)
+        const section: WorkspaceSection = task.archived
+          ? 'settled'
+          : isSnoozed(task, now)
+            ? 'snoozed'
+            : task.pinned
+              ? 'pinned'
               : needsInput
-                ? 'Needs input'
+                ? 'needs-input'
                 : taskIsWorking(task)
-                  ? 'Working'
+                  ? 'working'
                   : task.waitingForFeedback
-                    ? 'Waiting'
-                    : task.status === 'failed'
-                      ? 'Failed'
-                      : task.status === 'draft'
-                        ? 'Draft'
-                        : 'Ready',
-        section,
-        pinned: !!task.pinned,
-        offline: !owner.connected,
-      })
+                    ? 'waiting'
+                    : 'active'
+        items.push({
+          kind: 'thread',
+          key: JSON.stringify(['thread', owner.profile.id, task.id]),
+          runtimeId: owner.profile.id,
+          task,
+          repository,
+          needsInput,
+          title: task.title,
+          detail: task.bot
+            ? `Bot · ${task.bot.role} · ${computer}`
+            : `${repository?.kind === 'scratch' ? 'No Project' : (repository?.name ?? 'Project')} · ${computer}`,
+          status:
+            task.bot?.state === 'paused' && !taskIsWorking(task) && !needsInput
+              ? 'Paused'
+              : task.archived
+                ? 'Settled'
+                : needsInput
+                  ? 'Needs input'
+                  : taskIsWorking(task)
+                    ? 'Working'
+                    : task.waitingForFeedback
+                      ? 'Waiting'
+                      : task.status === 'failed'
+                        ? 'Failed'
+                        : task.status === 'draft'
+                          ? 'Draft'
+                          : 'Ready',
+          section,
+          pinned: !!task.pinned,
+          offline: !owner.connected,
+        })
+      }
     }
     for (const terminal of owner.snapshot?.terminals ?? []) {
       if (terminal.taskId !== STUDIO_TERMINAL_SCOPE) continue
-      const repository = workspace?.repositories.find((entry) => entry.id === terminal.repositoryId)
+      const repository = terminal.repositoryId
+        ? repositoriesById.get(terminal.repositoryId)
+        : undefined
       const status = terminalStatus(terminal, owner.connected, owner.snapshot?.terminals)
       const section: WorkspaceSection = terminal.settledAt
         ? 'settled'

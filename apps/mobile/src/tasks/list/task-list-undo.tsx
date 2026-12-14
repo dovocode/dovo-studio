@@ -12,7 +12,9 @@ import {
 import { AccessibilityInfo, Alert, Pressable, View } from 'react-native'
 import { Schema } from 'effect'
 import type { RuntimeProfile, Task } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/context'
+import * as runtimeContext from '../../runtime/connection/context'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
 import { useTheme } from '../../ui/theme'
@@ -27,10 +29,15 @@ type UndoContext = {
 }
 const Context = createContext<UndoContext | null>(null)
 
+const selectUndoActions = (runtime: Runtime) => ({
+  readRuntime: runtime.readRuntime,
+  refreshRuntime: runtime.refreshRuntime,
+})
+
 export function TaskListUndoProvider({ children }: { children: ReactNode }) {
   const uiText = useInterfaceText()
 
-  const { readRuntime, refreshRuntime } = useRuntime()
+  const { readRuntime, refreshRuntime } = useSelectedRuntime(runtimeContext, selectUndoActions)
   const { colors } = useTheme()
   const [notice, setNotice] = useState<Notice | null>(null)
   const [busy, setBusy] = useState(false)

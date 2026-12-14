@@ -8,20 +8,23 @@ import { View } from 'react-native'
 import { type Task, issueLabel } from '@dovo/protocol'
 import { router } from 'expo-router'
 import { issueHref, jiraIssueHref, pipelineHref } from '../../shell/source-route'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useSheetNavigation } from '../../ui/layout/sheet'
 import { useNavigation } from '../../shell/navigation'
 import { Action } from '../../ui/controls/action'
 import { IconButton } from '../../ui/controls/icon-button'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
+const selectTaskSourceActiveId = (runtime: Runtime) => runtime.activeId
 export function TaskSource({ task, onNavigate }: { task: Task; onNavigate?: () => void }) {
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
 
   const { openWork } = useNavigation()
-  const { activeId } = useRuntime()
+  const activeId = useSelectedRuntime(runtimeProvider, selectTaskSourceActiveId)
   const navigateAfterSheet = useSheetNavigation()
   const [error, setError] = useApplicationState('')
   const source = task.workItem

@@ -17,8 +17,9 @@ import {
   type AutomationDryRunRequest,
   type DryRunScenario,
 } from '@dovo/protocol'
-import { useDryRunScenarios, useWorkspace } from '@dovo/studio-core'
+import { useDryRunScenarios } from '@dovo/studio-core'
 import { Button, ChoicePicker, cn, FormField, Input, Textarea } from '@dovo/studio-ui'
+import { useSelectedWorkspace } from './workspace-selector'
 
 const statusIcons = { ran: Check, simulated: FlaskConical, 'not-reached': Circle }
 const statusTone: Record<AutomationDryRunStepStatus, string> = {
@@ -29,7 +30,14 @@ const statusTone: Record<AutomationDryRunStepStatus, string> = {
 
 /** Test a flow with sample data. The runtime runs no external step and saves nothing. */
 export function DryRunPanel({ flow }: { flow: Automation }) {
-  const { request, connection, connected, snapshot } = useWorkspace()
+  const { request, connection, connected, scenariosSupported, savedAutomation } =
+    useSelectedWorkspace((store) => ({
+      request: store.request,
+      connection: store.connection,
+      connected: store.connected,
+      scenariosSupported: !!store.snapshot?.automationDryRunScenariosSupported,
+      savedAutomation: !!store.snapshot?.workspace.automations.some((item) => item.id === flow.id),
+    }))
   const [fields, setFields] = useState(() => automationDryRunFields(flow))
   const [result, setResult] = useState<AutomationDryRun>()
   const [error, setError] = useState('')
@@ -38,9 +46,7 @@ export function DryRunPanel({ flow }: { flow: Automation }) {
   const [scenarioName, setScenarioName] = useState('')
   const [editing, setEditing] = useState<DryRunScenario>()
   const scenarioId = useRef<string | undefined>(undefined)
-  const canSaveScenarios =
-    !!snapshot?.automationDryRunScenariosSupported &&
-    snapshot.workspace.automations.some((item) => item.id === flow.id)
+  const canSaveScenarios = scenariosSupported && savedAutomation
   const scenarios = useDryRunScenarios(flow, request, connection, canSaveScenarios && connected)
   const generation = useRef(0)
   useEffect(() => {
@@ -133,7 +139,7 @@ export function DryRunPanel({ flow }: { flow: Automation }) {
           </FormField>
         </>
       )}
-      {snapshot?.automationDryRunScenariosSupported && use.results.length > 0 && (
+      {scenariosSupported && use.results.length > 0 && (
         <FormField label="Sample step results (JSON)">
           <Textarea
             aria-label="Sample step results (JSON)"

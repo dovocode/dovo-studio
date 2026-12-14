@@ -1,7 +1,8 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useState } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { responses, useWorkspace } from '@dovo/studio-core'
+import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { runtimeComputerName, worktreeListSchema, type WorktreeList } from '@dovo/protocol'
 import {
   Button,
@@ -41,10 +42,21 @@ const stateLabels = {
   missing: 'Orphaned',
 } as const
 
+function selectWorktreeListWorkspace(store: WorkspaceContextValue) {
+  return {
+    request: store.request,
+    connected: store.connected,
+    connection: store.connection,
+    computerName: runtimeComputerName({ snapshot: store.snapshot }),
+  }
+}
+
 function WorktreeList({ revision }: { revision: number }) {
   const uiText = useInterfaceText()
 
-  const { request, connected, snapshot, connection } = useWorkspace()
+  const { request, connected, connection, computerName } = useSelectedWorkspace(
+    selectWorktreeListWorkspace,
+  )
   const [list, setList] = useApplicationState<WorktreeList | null>(null)
   const [orphanedOnly, setOrphanedOnly] = useApplicationState(false)
   const [busy, setBusy] = useApplicationState('')
@@ -141,7 +153,7 @@ function WorktreeList({ revision }: { revision: number }) {
         <DialogContent>
           <DialogTitle>
             {uiText('Remove')} {removal.length} worktree{removal.length === 1 ? '' : 's'} on{' '}
-            {runtimeComputerName({ snapshot }) || connection?.address}?
+            {computerName || connection?.address}?
           </DialogTitle>
           <DialogDescription>
             Only unused, clean Dovo checkouts are removed. Branches are kept. Ignored local files in

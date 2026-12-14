@@ -80,7 +80,7 @@ export class AppToolViews {
       receive: (input: unknown) => {
         if (closed) return
         authorize()
-        if (Buffer.byteLength(JSON.stringify(input)) > 128 * 1024)
+        if (Buffer.byteLength(JSON.stringify(input) ?? '') > 128 * 1024)
           throw new HttpError(413, 'MCP App message too large')
         const value = object(input)
         if (value.type === 'tools') {
@@ -158,7 +158,7 @@ export class AppToolViews {
     view.authorize()
     signal.throwIfAborted()
     if (view.pending.size >= 16) throw new HttpError(429, 'MCP App tools are busy')
-    if (Buffer.byteLength(JSON.stringify(args)) > 64 * 1024)
+    if (Buffer.byteLength(JSON.stringify(args) ?? '') > 64 * 1024)
       throw new HttpError(413, 'MCP App tool arguments too large')
     const requestId = randomUUID()
     return new Promise<unknown>((resolve, reject) => {

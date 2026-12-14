@@ -16,7 +16,8 @@ import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
 import { useRef } from 'react'
 import { approvalShortcutKeys, useApprovalShortcuts } from '@dovo/studio-ui/human-input-shortcuts'
-import { responses, useWorkspace, useStudioHost, type Task } from '@dovo/studio-core'
+import { responses, useStudioHost, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import { Button } from '@dovo/studio-ui'
 import { ApprovalButtons, ApprovalDetails } from './approval-details'
 export function RunControls({
@@ -32,10 +33,54 @@ export function RunControls({
 
   const host = useStudioHost()
   const remoteInputs = taskRemoteHumanInputs(task)
-  const { request, connected, snapshot, runtimes, runtimeRegistry, activeRuntimeId } =
-      useWorkspace(),
-    [error, setError] = useApplicationState(''),
-    [busy, setBusy] = useApplicationState(false)
+  const {
+    request,
+    connected,
+    activeRuntimeId,
+    hasSnapshot,
+    executionHost,
+    approvalsKey,
+    hasRunForTask,
+    actionApprovalsSupported,
+    editableApprovalArgsSupported,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => {
+    const snap = store.snapshot
+    const tasks = snap?.workspace.tasks ?? []
+    const visibleApprovals = snap?.approvals.length
+      ? snap.approvals.filter((approval) => taskInputVisible(tasks, task.id, approval))
+      : []
+    const activeProfile = store.runtimes.find(
+      (entry) => entry.profile.id === store.activeRuntimeId,
+    )?.profile
+    return {
+      request: store.request,
+      connected: store.connected,
+      activeRuntimeId: store.activeRuntimeId,
+      hasSnapshot: !!snap,
+      executionHost: runtimeComputerName({
+        profile: activeProfile,
+        snapshot: { runtimeHost: task.turns?.at(-1)?.runtimeHost ?? snap?.runtimeHost },
+      }),
+      approvalsKey: visibleApprovals.length
+        ? visibleApprovals
+            .map(
+              (a) =>
+                `${a.id}:${a.taskId}:${a.title}:${a.taskId !== task.id ? (tasks.find((c) => c.id === a.taskId)?.title ?? '') : ''}`,
+            )
+            .join('\0')
+        : '',
+      hasRunForTask:
+        (!!task.restartRecovery || (showFailure && task.status === 'failed')) &&
+        !!snap?.runs.some((run) => run.taskIds.includes(task.id)),
+      actionApprovalsSupported:
+        visibleApprovals.length > 0 && snap?.actionApprovalsSupported === true,
+      editableApprovalArgsSupported:
+        visibleApprovals.length > 0 && snap?.editableApprovalArgsSupported === true,
+    }
+  })
+  const workspaceRef = useWorkspaceLiveRef()
+  const [error, setError] = useApplicationState('')
+  const [busy, setBusy] = useApplicationState(false)
   const [approvalResponse, setApprovalResponse] = useApplicationState<{
     id: string
     error?: string
@@ -118,10 +163,13 @@ export function RunControls({
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setBusy(false))
   }
+  const snap = workspaceRef.current.snapshot
   const approvals =
-    snapshot?.approvals.filter((approval) =>
-      taskInputVisible(snapshot.workspace.tasks, task.id, approval),
-    ) ?? []
+    approvalsKey && snap?.approvals.length
+      ? snap.approvals.filter((approval) =>
+          taskInputVisible(snap.workspace.tasks, task.id, approval),
+        )
+      : []
   const pendingCount = approvals.length + remoteInputs.length
   const missingApproval = approvalId && !approvals.some((approval) => approval.id === approvalId)
   const controls = useRef<HTMLDivElement>(null)
@@ -135,10 +183,6 @@ export function RunControls({
       if (approval && approvalActions(approval).some((action) => action.decision === decision))
         return answerApproval(id, decision)
     },
-  })
-  const executionHost = runtimeComputerName({
-    profile: runtimes.find((entry) => entry.profile.id === activeRuntimeId)?.profile,
-    snapshot: { runtimeHost: task.turns?.at(-1)?.runtimeHost ?? snapshot?.runtimeHost },
   })
   const failed = showFailure && task.status === 'failed'
   const alert =
@@ -167,25 +211,22 @@ export function RunControls({
           {executionHost} is offline. Your draft is saved here.
         </p>
       )}
-      {task.restartRecovery &&
-        task.status !== 'running' &&
-        !task.archived &&
-        !snapshot?.runs.some((run) => run.taskIds.includes(task.id)) && (
-          <div className="mx-auto max-w-[var(--chat-max)]">
-            <Button
-              size="sm"
-              disabled={busy || !connected}
-              onClick={() =>
-                act('/api/tasks/run', {
-                  id: task.id,
-                  ...(task.runPhase === 'finalizing' ? { saveOnly: true } : {}),
-                })
-              }
-            >
-              {task.runPhase === 'finalizing' ? 'Retry saving changes' : 'Resume thread'}
-            </Button>
-          </div>
-        )}
+      {task.restartRecovery && task.status !== 'running' && !task.archived && !hasRunForTask && (
+        <div className="mx-auto max-w-[var(--chat-max)]">
+          <Button
+            size="sm"
+            disabled={busy || !connected}
+            onClick={() =>
+              act('/api/tasks/run', {
+                id: task.id,
+                ...(task.runPhase === 'finalizing' ? { saveOnly: true } : {}),
+              })
+            }
+          >
+            {task.runPhase === 'finalizing' ? 'Retry saving changes' : 'Resume thread'}
+          </Button>
+        </div>
+      )}
       {task.status === 'cancelled' && !task.archived && !task.restartRecovery && (
         <div className="mx-auto flex max-w-[var(--chat-max)] items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/60 px-3 py-2">
           <p className="text-xs text-muted-foreground">
@@ -207,7 +248,7 @@ export function RunControls({
           data-request-id={approvalId}
           className="mx-auto max-w-[var(--chat-max)] rounded-lg border px-3 py-2 text-xs text-muted-foreground"
         >
-          {connected && snapshot
+          {connected && hasSnapshot
             ? uiText('This approval is no longer pending.')
             : uiText('Reconnect to check this approval.')}
         </p>
@@ -242,10 +283,10 @@ export function RunControls({
                   onClick={() => {
                     const owner = resolveThreadRuntime(
                       { runtimeId: input.runtimeId, runtimeIdentity: input.ownerRuntimeIdentity },
-                      runtimeRegistry.profiles,
-                      runtimes,
+                      workspaceRef.current.runtimeRegistry.profiles,
+                      workspaceRef.current.runtimes,
                     )
-                    host.openThread?.({
+                    void host.openThread?.({
                       runtimeId: owner?.id ?? input.runtimeId,
                       runtimeIdentity: owner ? input.ownerRuntimeIdentity : input.runtimeIdentity,
                       threadId: owner ? input.ownerTaskId : input.taskId,
@@ -260,10 +301,10 @@ export function RunControls({
             {approvals.map((approval) => {
               const actions = approvalActions(approval)
               const response = approvalResponse?.id === approval.id ? approvalResponse : null
-              const riskClass = snapshot?.actionApprovalsSupported
+              const riskClass = actionApprovalsSupported
                 ? classifyApprovalActionKind({ toolName: approval.title })
                 : undefined
-              const editableFields = snapshot?.editableApprovalArgsSupported
+              const editableFields = editableApprovalArgsSupported
                 ? extractEditableFields(approval.detail)
                 : []
               const editingThis = editingApprovalId === approval.id && editableFields.length > 0
@@ -305,9 +346,8 @@ export function RunControls({
                             <>
                               {' '}
                               · For child thread:{' '}
-                              {snapshot?.workspace.tasks.find(
-                                (child) => child.id === approval.taskId,
-                              )?.title ?? approval.taskId}
+                              {snap?.workspace.tasks.find((child) => child.id === approval.taskId)
+                                ?.title ?? approval.taskId}
                             </>
                           )}
                         </p>
@@ -379,12 +419,7 @@ export function RunControls({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={
-                  !connected ||
-                  busy ||
-                  !!task.activeRunId ||
-                  !!snapshot?.runs.some((run) => run.taskIds.includes(task.id))
-                }
+                disabled={!connected || busy || !!task.activeRunId || hasRunForTask}
                 onClick={() => act('/api/tasks/retry-failed', { id: task.id }, setRetryError)}
               >
                 {busy ? 'Retrying…' : 'Retry'}

@@ -19,6 +19,21 @@ export class BotRoomStore {
   private _revision = 0
   private allCache?: BotRoom[]
   private activeCache?: BotRoom[]
+  private byIdCache?: Map<string, BotRoom>
+  private readonly listAllStmt: Database.Statement<[], { payload: string }>
+  private readonly getByIdStmt: Database.Statement<[string], { payload: string }>
+  private readonly upsertRoomStmt: Database.Statement
+  private readonly listMessagesStmt: Database.Statement<[string], { payload: string }>
+  private readonly listDispatchesStmt: Database.Statement<[string], { payload: string }>
+  private readonly dispatchesByMessageStmt: Database.Statement<
+    [string, string],
+    { payload: string }
+  >
+  private readonly messageByMutationStmt: Database.Statement<[string, string], { payload: string }>
+  private readonly insertMessageStmt: Database.Statement
+  private readonly insertDispatchStmt: Database.Statement
+  private readonly getDispatchStmt: Database.Statement<[string, string], { payload: string }>
+  private readonly updateDispatchStmt: Database.Statement
 
   get revision(): number {
     return this._revision
@@ -27,6 +42,7 @@ export class BotRoomStore {
   private invalidate(): void {
     this.allCache = undefined
     this.activeCache = undefined
+    this.byIdCache = undefined
     this._revision++
   }
 
@@ -46,6 +62,9 @@ export class BotRoomStore {
     db.exec(
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_room_mutation ON bot_room_messages (room_id, mutation_id) WHERE mutation_id IS NOT NULL`,
     )
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS idx_bot_room_messages_room_created ON bot_room_messages (room_id, created_at ASC)`,
+    )
     db.exec(`CREATE TABLE IF NOT EXISTS bot_room_dispatches (
       dispatch_id TEXT PRIMARY KEY,
       room_id TEXT NOT NULL,
@@ -53,33 +72,69 @@ export class BotRoomStore {
       payload TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`)
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS idx_bot_room_dispatches_room_updated ON bot_room_dispatches (room_id, updated_at DESC)`,
+    )
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS idx_bot_room_dispatches_room_message ON bot_room_dispatches (room_id, message_id)`,
+    )
+    this.listAllStmt = db.prepare<[], { payload: string }>(
+      'SELECT payload FROM bot_rooms ORDER BY updated_at DESC',
+    )
+    this.getByIdStmt = db.prepare<[string], { payload: string }>(
+      'SELECT payload FROM bot_rooms WHERE id = ?',
+    )
+    this.upsertRoomStmt = db.prepare(
+      `INSERT INTO bot_rooms (id, payload, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
+    )
+    this.listMessagesStmt = db.prepare<[string], { payload: string }>(
+      'SELECT payload FROM bot_room_messages WHERE room_id = ? ORDER BY created_at ASC',
+    )
+    this.listDispatchesStmt = db.prepare<[string], { payload: string }>(
+      'SELECT payload FROM bot_room_dispatches WHERE room_id = ? ORDER BY updated_at DESC',
+    )
+    this.dispatchesByMessageStmt = db.prepare<[string, string], { payload: string }>(
+      'SELECT payload FROM bot_room_dispatches WHERE room_id = ? AND message_id = ? ORDER BY updated_at DESC',
+    )
+    this.messageByMutationStmt = db.prepare<[string, string], { payload: string }>(
+      'SELECT payload FROM bot_room_messages WHERE room_id = ? AND mutation_id = ?',
+    )
+    this.insertMessageStmt = db.prepare(
+      `INSERT INTO bot_room_messages (id, room_id, mutation_id, payload, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    this.insertDispatchStmt = db.prepare(
+      `INSERT INTO bot_room_dispatches (dispatch_id, room_id, message_id, payload, updated_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    this.getDispatchStmt = db.prepare<[string, string], { payload: string }>(
+      'SELECT payload FROM bot_room_dispatches WHERE room_id = ? AND dispatch_id = ?',
+    )
+    this.updateDispatchStmt = db.prepare(
+      'UPDATE bot_room_dispatches SET payload = ?, updated_at = ? WHERE room_id = ? AND dispatch_id = ?',
+    )
   }
 
   list(includeArchived = false): BotRoom[] {
     if (!this.allCache) {
-      const rows = this.db
-        .prepare<[], { payload: string }>('SELECT payload FROM bot_rooms ORDER BY updated_at DESC')
-        .all()
-      this.allCache = rows.map((r) => decode(botRoomSchema, JSON.parse(r.payload)))
-      this.activeCache = this.allCache.filter((r) => !r.archivedAt)
+      const rows = this.listAllStmt.all()
+      const rooms = rows.map((r) => decode(botRoomSchema, JSON.parse(r.payload)))
+      this.allCache = rooms
+      this.activeCache = rooms.filter((r) => !r.archivedAt)
+      this.byIdCache = new Map(rooms.map((r) => [r.id, r]))
     }
     return includeArchived ? this.allCache : (this.activeCache ?? [])
   }
 
   get(roomId: string): BotRoom | undefined {
-    const row = this.db
-      .prepare<[string], { payload: string }>('SELECT payload FROM bot_rooms WHERE id = ?')
-      .get(roomId)
+    if (this.byIdCache) return this.byIdCache.get(roomId)
+    const row = this.getByIdStmt.get(roomId)
     return row ? decode(botRoomSchema, JSON.parse(row.payload)) : undefined
   }
 
   private persistRoom(room: BotRoom): void {
-    this.db
-      .prepare(
-        `INSERT INTO bot_rooms (id, payload, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
-      )
-      .run(room.id, JSON.stringify(room), room.updatedAt)
+    this.upsertRoomStmt.run(room.id, JSON.stringify(room), room.updatedAt)
     this.invalidate()
   }
 
@@ -130,20 +185,12 @@ export class BotRoomStore {
   }
 
   messages(roomId: string): BotRoomMessage[] {
-    const rows = this.db
-      .prepare<[string], { payload: string }>(
-        'SELECT payload FROM bot_room_messages WHERE room_id = ? ORDER BY created_at ASC',
-      )
-      .all(roomId)
+    const rows = this.listMessagesStmt.all(roomId)
     return rows.map((r) => decode(botRoomMessageSchema, JSON.parse(r.payload)))
   }
 
   dispatches(roomId: string): BotRoomDispatch[] {
-    const rows = this.db
-      .prepare<[string], { payload: string }>(
-        'SELECT payload FROM bot_room_dispatches WHERE room_id = ? ORDER BY updated_at DESC',
-      )
-      .all(roomId)
+    const rows = this.listDispatchesStmt.all(roomId)
     return rows.map((r) => decode(botRoomDispatchSchema, JSON.parse(r.payload)))
   }
 
@@ -169,16 +216,12 @@ export class BotRoomStore {
     if (!room || room.archivedAt) throw new HttpError(404, 'Bot Room not found.')
 
     if (input.mutationId) {
-      const existingRow = this.db
-        .prepare<[string, string], { payload: string }>(
-          'SELECT payload FROM bot_room_messages WHERE room_id = ? AND mutation_id = ?',
-        )
-        .get(input.roomId, input.mutationId)
+      const existingRow = this.messageByMutationStmt.get(input.roomId, input.mutationId)
       if (existingRow) {
         const message = decode(botRoomMessageSchema, JSON.parse(existingRow.payload))
-        const existingDispatches = this.dispatches(input.roomId).filter(
-          (d) => d.messageId === message.id,
-        )
+        const existingDispatches = this.dispatchesByMessageStmt
+          .all(input.roomId, message.id)
+          .map((r) => decode(botRoomDispatchSchema, JSON.parse(r.payload)))
         return {
           message,
           dispatches: existingDispatches,
@@ -216,16 +259,8 @@ export class BotRoomStore {
       createdAt: now,
     })
 
-    this.db
-      .prepare(
-        `INSERT INTO bot_room_messages (id, room_id, mutation_id, payload, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .run(message.id, room.id, message.mutationId ?? null, JSON.stringify(message), now)
-
-    const dispatches: BotRoomDispatch[] = []
-    for (const d of plan.dispatches) {
-      const record = decode(botRoomDispatchSchema, {
+    const dispatches: BotRoomDispatch[] = plan.dispatches.map((d) =>
+      decode(botRoomDispatchSchema, {
         dispatchId: `${message.id}:${d.member.runtimeId}:${d.member.botId}`,
         messageId: message.id,
         memberRuntimeId: d.member.runtimeId,
@@ -233,17 +268,29 @@ export class BotRoomStore {
         status: d.status,
         ...(d.error ? { error: d.error } : {}),
         updatedAt: now,
-      })
-      this.db
-        .prepare(
-          `INSERT INTO bot_room_dispatches (dispatch_id, room_id, message_id, payload, updated_at)
-           VALUES (?, ?, ?, ?, ?)`,
+      }),
+    )
+    const updatedRoom = { ...room, updatedAt: now }
+    this.db.transaction(() => {
+      this.insertMessageStmt.run(
+        message.id,
+        room.id,
+        message.mutationId ?? null,
+        JSON.stringify(message),
+        now,
+      )
+      for (const record of dispatches) {
+        this.insertDispatchStmt.run(
+          record.dispatchId,
+          room.id,
+          message.id,
+          JSON.stringify(record),
+          now,
         )
-        .run(record.dispatchId, room.id, message.id, JSON.stringify(record), now)
-      dispatches.push(record)
-    }
-
-    this.persistRoom({ ...room, updatedAt: now })
+      }
+      this.upsertRoomStmt.run(updatedRoom.id, JSON.stringify(updatedRoom), updatedRoom.updatedAt)
+    })()
+    this.invalidate()
     return { message, dispatches, duplicateMutation: false, depthExceeded: plan.depthExceeded }
   }
 
@@ -253,11 +300,7 @@ export class BotRoomStore {
     status: BotRoomDispatch['status'],
     error?: string,
   ): BotRoomDispatch {
-    const row = this.db
-      .prepare<[string, string], { payload: string }>(
-        'SELECT payload FROM bot_room_dispatches WHERE room_id = ? AND dispatch_id = ?',
-      )
-      .get(roomId, dispatchId)
+    const row = this.getDispatchStmt.get(roomId, dispatchId)
     if (!row) throw new HttpError(404, 'Room dispatch not found.')
     const current = decode(botRoomDispatchSchema, JSON.parse(row.payload))
     const now = new Date().toISOString()
@@ -267,11 +310,7 @@ export class BotRoomStore {
       ...(error ? { error } : {}),
       updatedAt: now,
     }
-    this.db
-      .prepare(
-        'UPDATE bot_room_dispatches SET payload = ?, updated_at = ? WHERE room_id = ? AND dispatch_id = ?',
-      )
-      .run(JSON.stringify(next), now, roomId, dispatchId)
+    this.updateDispatchStmt.run(JSON.stringify(next), now, roomId, dispatchId)
     return next
   }
 

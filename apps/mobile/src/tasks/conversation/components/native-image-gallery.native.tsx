@@ -5,8 +5,12 @@ import { Platform, type ViewProps } from 'react-native'
 import { randomUUID, attachmentReadSchema, isImageAttachment } from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
 import type { NativeImageGalleryProps } from './native-image-gallery.types'
+
+const selectCallEffect = (runtime: Runtime) => runtime.callEffect
 
 type ImageItem = { id: string; name: string; uri?: string; error?: string }
 type GalleryViewProps = ViewProps & {
@@ -27,7 +31,7 @@ const retentionMs = 24 * 60 * 60 * 1000
 
 function Gallery({ taskId, files, initial, onClose, onEdit }: NativeImageGalleryProps) {
   const uiText = useInterfaceText()
-  const { callEffect } = useRuntime()
+  const callEffect = useSelectedRuntime(runtimeProvider, selectCallEffect)
   const [selectedID, setSelectedID] = useState(initial.attachment.id)
   const [cacheVersion, setCacheVersion] = useState(0)
   const [items, setItems] = useState<ImageItem[]>(() =>

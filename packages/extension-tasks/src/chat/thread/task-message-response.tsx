@@ -32,6 +32,7 @@ import { TaskVisualization } from './task-visualization'
 import { ConversationVisibilityContext } from '../conversation-visibility'
 import { ChatImageFrame, EditChatImage } from '../composer/chat-image-edit-context'
 import {
+  memo,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -60,6 +61,19 @@ import {
 } from '@dovo/studio-core'
 
 const markdownParts = cachedMarkdownParts(richMarkdown)
+const NO_REFERENCE_STATE = {
+  id: undefined,
+  repositoryId: undefined,
+  agentId: undefined,
+  agentOverrides: undefined,
+  harness: undefined,
+  bot: undefined,
+  botMention: undefined,
+  resourceBot: undefined,
+  agents: undefined,
+  repositories: undefined,
+  defaults: undefined,
+} as const
 
 function TaskImage({
   taskId,
@@ -125,7 +139,7 @@ function TaskImage({
     <span role="status">Loading {alt}…</span>
   )
 }
-export function TaskMessageResponse({
+export const TaskMessageResponse = memo(function TaskMessageResponse({
   taskId,
   onUseTemplate,
   userMessage = false,
@@ -141,6 +155,9 @@ export function TaskMessageResponse({
     sameWorkspaceFields,
   )
   const hasIssueLink = /\/(?:issues|browse|_workitems)\//i.test(children)
+  const hasReferenceToken = userMessage && /[@$`]/.test(children)
+  const hasBotMentionToken =
+    hasReferenceToken && children.includes('@') && children.includes('studio:')
   const repositoryId = useWorkspaceSelector(
     useCallback(
       (value: ReturnType<typeof useWorkspace>) =>
@@ -165,9 +182,8 @@ export function TaskMessageResponse({
   const referenceState = useWorkspaceSelector(
     useCallback(
       (value: ReturnType<typeof useWorkspace>) => {
-        const task = userMessage
-          ? value.workspace.tasks.find((task) => task.id === taskId)
-          : undefined
+        if (!hasReferenceToken) return NO_REFERENCE_STATE
+        const task = value.workspace.tasks.find((task) => task.id === taskId)
         const botMention = value.snapshot?.botInvocationResourcesSupported
           ? task?.botMention
           : undefined
@@ -182,19 +198,19 @@ export function TaskMessageResponse({
           resourceBot: botMention?.sourceRuntimeId
             ? value.workspace.tasks.find((candidate) => candidate.id === botMention.botId)
             : undefined,
-          agents: userMessage ? value.workspace.agents : undefined,
-          repositories: userMessage ? value.workspace.repositories : undefined,
-          defaults: userMessage ? value.snapshot?.defaults : undefined,
+          agents: value.workspace.agents,
+          repositories: value.workspace.repositories,
+          defaults: value.snapshot?.defaults,
         }
       },
-      [taskId, userMessage],
+      [taskId, hasReferenceToken],
     ),
     sameWorkspaceFields,
   )
   const botAvatarSig = useWorkspaceSelector(
     useCallback(
       (value: ReturnType<typeof useWorkspace>) => {
-        if (!userMessage) return ''
+        if (!hasBotMentionToken) return ''
         return composerBotAvatarSignature(
           composerReferenceBots([
             {
@@ -217,12 +233,12 @@ export function TaskMessageResponse({
           ]),
         )
       },
-      [userMessage],
+      [hasBotMentionToken],
     ),
     Object.is,
   )
   const referenceResources = useMemo(() => {
-    if (!userMessage) return undefined
+    if (!hasReferenceToken) return undefined
     const { agents = [], repositories = [], defaults, resourceBot } = referenceState
     const task = {
       ...referenceState,
@@ -243,7 +259,7 @@ export function TaskMessageResponse({
       ),
       bots: parseBotAvatarSignature(botAvatarSig),
     }
-  }, [referenceState, taskId, userMessage, botAvatarSig])
+  }, [referenceState, taskId, hasReferenceToken, botAvatarSig])
   const [error, setError] = useState('')
   const [previewPath, setPreviewPath] = useState<string>()
   const openFile = useCallback(
@@ -406,7 +422,7 @@ export function TaskMessageResponse({
       )}
     </div>
   )
-}
+})
 
 function RemoteChatImage({ uri, label }: { uri: string; label: string }) {
   const [open, setOpen] = useState(false)

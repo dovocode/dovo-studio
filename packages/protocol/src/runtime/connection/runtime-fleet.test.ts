@@ -856,3 +856,13 @@ it('patches an exact overview, ignores unrelated bases and falls back on downgra
   expect((await read(reset)).snapshot).toEqual(snapshot)
   expect(fetch).toHaveBeenCalledTimes(7)
 })
+
+it('handles missing or blank profile names safely in runtimeComputerName and runtimeHasCustomName', () => {
+  const partialProfile = {
+    connection: { address: 'http://one.local:51464', token: 'tok' },
+  } as unknown as Parameters<typeof runtimeHasCustomName>[0]
+  expect(runtimeHasCustomName(partialProfile)).toBe(false)
+  expect(runtimeHasCustomName({ ...partialProfile, name: '   ' })).toBe(false)
+  expect(runtimeComputerName({ profile: partialProfile, snapshot })).toBe('reported-hostname')
+  expect(runtimeComputerName({ profile: partialProfile, snapshot: null })).toBe('Unknown computer')
+})

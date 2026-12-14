@@ -116,14 +116,23 @@ export class LocalOtlpExporter {
       ],
     }
 
-    const res = await fetch(target, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(OTLP_TIMEOUT_MS),
-    })
+    let res: Response
+    try {
+      res = await fetch(target, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(OTLP_TIMEOUT_MS),
+      })
+    } catch (error) {
+      const room = Math.max(0, MAX_BUFFERED_SPANS - this.buffer.length)
+      if (room > 0) this.buffer.unshift(...batch.slice(0, room))
+      throw error
+    }
+    void res.body?.cancel().catch(() => {})
     if (!res.ok) {
-      this.buffer.unshift(...batch.slice(0, MAX_BUFFERED_SPANS - this.buffer.length))
+      const room = Math.max(0, MAX_BUFFERED_SPANS - this.buffer.length)
+      if (room > 0) this.buffer.unshift(...batch.slice(0, room))
       return { sent: 0, status: res.status, skippedReason: `http_${res.status}` }
     }
     return { sent: batch.length, status: res.status }

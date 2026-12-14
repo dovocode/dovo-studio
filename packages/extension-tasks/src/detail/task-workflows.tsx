@@ -5,7 +5,8 @@ import {
   type Subagent,
   type TaskMetadata,
 } from '@dovo/protocol'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { ChevronRight, Workflow } from 'lucide-react'
 import { AutomationSubjectRuns } from '@dovo/studio-ui/automation-subject-runs'
 
@@ -16,10 +17,19 @@ export function TaskWorkflows({
   task: TaskMetadata
   onOpenThread: (thread: { taskId: string; agent: Subagent }) => void
 }) {
-  const { workspace, connected, activeRuntimeId, snapshot } = useWorkspace()
+  const hasWorkflows =
+    !!task.workflows?.length || !!task.subagents?.some((agent) => !!agent.workflow)
+  const { tasks, connected, activeRuntimeId, automationRunSubjectSupported } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      tasks: hasWorkflows ? store.workspace.tasks : undefined,
+      connected: store.connected,
+      activeRuntimeId: store.activeRuntimeId,
+      automationRunSubjectSupported: store.snapshot?.automationRunSubjectSupported === true,
+    }),
+  )
   const host = useStudioHost()
-  const workflows = taskWorkflows(task, workspace.tasks)
-  if (!workflows.length && !snapshot?.automationRunSubjectSupported) return null
+  const workflows = hasWorkflows ? taskWorkflows(task, tasks ?? []) : []
+  if (!workflows.length && !automationRunSubjectSupported) return null
   return (
     <div className="space-y-3 px-4 pt-4" aria-label="Workflows">
       <AutomationSubjectRuns subject={{ kind: 'thread', threadId: task.id }} />
@@ -66,7 +76,7 @@ export function TaskWorkflows({
                     disabled={member.taskId ? !host.openThread : !member.agent}
                     onClick={() => {
                       if (member.taskId)
-                        host.openThread?.({
+                        void host.openThread?.({
                           runtimeId:
                             member.runtimeId === 'local'
                               ? activeRuntimeId

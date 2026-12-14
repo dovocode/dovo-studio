@@ -360,34 +360,31 @@ export function attachBrowserSocket(
         )
         return
       }
-      const input = simulatorId
-        ? decode(simulatorInputSchema, value)
-        : decode(remoteBrowserInputSchema, value)
-      if (input.type === 'visibility' && !simulatorId) {
-        visible = input.visible
-        if (visible) resumedAt = performance.now()
-      }
-      const operation =
-        input.type === 'visibility' && !simulatorId
-          ? services.browsers.visibility(resourceId, receive, input.visible)
-          : simulatorId
-            ? (foreignAuthorize ? services.hostSimulators : services.simulators).input(
-                resourceId,
-                input,
-                authorize,
-              )
-            : services.browsers.input(
-                resourceId,
-                decode(remoteBrowserInputSchema, value),
-                authorize,
-              )
-      void operation.catch((error) => {
-        const navigation =
-          !simulatorId &&
-          (input.type === 'navigate' ||
+      let navigation = false
+      let operation: Promise<void>
+      if (simulatorId) {
+        const input = decode(simulatorInputSchema, value)
+        operation = (foreignAuthorize ? services.hostSimulators : services.simulators).input(
+          resourceId,
+          input,
+          authorize,
+        )
+      } else {
+        const input = decode(remoteBrowserInputSchema, value)
+        if (input.type === 'visibility') {
+          visible = input.visible
+          if (visible) resumedAt = performance.now()
+          operation = services.browsers.visibility(resourceId, receive, input.visible)
+        } else {
+          navigation =
+            input.type === 'navigate' ||
             input.type === 'back' ||
             input.type === 'forward' ||
-            input.type === 'reload')
+            input.type === 'reload'
+          operation = services.browsers.input(resourceId, input, authorize)
+        }
+      }
+      void operation.catch((error) => {
         send({
           type: 'error',
           message: errorMessage(error),

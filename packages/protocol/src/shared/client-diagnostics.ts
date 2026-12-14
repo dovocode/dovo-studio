@@ -55,15 +55,37 @@ function wrapRedacted(value: string) {
   return `${quote}[redacted]${quote}`
 }
 
+const WHITESPACE_RE = /\s/
+
 /** Supported credential assignments, headers, URLs, private keys and embedded JSON; not
  * arbitrary secret detection. Applying it twice changes nothing. */
 export function redactCredentialText(text: string) {
+  if (text.length < 5) return text
   let value = text
-  for (const [pattern, replacement] of credentialPatterns)
-    value =
-      typeof replacement === 'string'
-        ? value.replace(pattern, replacement)
-        : value.replace(pattern, replacement)
+  if (value.includes('PRIVATE KEY-----')) {
+    const [p0, r0] = credentialPatterns[0]!
+    value = value.replace(p0, r0 as (...parts: string[]) => string)
+    if (value.includes('-----END ')) {
+      const [p1, r1] = credentialPatterns[1]!
+      value = value.replace(p1, r1 as string)
+    }
+  }
+  if (value.includes('://') && value.includes('@')) {
+    const [p2, r2] = credentialPatterns[2]!
+    value = value.replace(p2, r2 as string)
+  }
+  if (WHITESPACE_RE.test(value)) {
+    const [p3, r3] = credentialPatterns[3]!
+    value = value.replace(p3, r3 as string)
+    if (value.includes('--')) {
+      const [p4, r4] = credentialPatterns[4]!
+      value = value.replace(p4, r4 as (...parts: string[]) => string)
+    }
+  }
+  if (value.includes(':') || value.includes('=')) {
+    const [p5, r5] = credentialPatterns[5]!
+    value = value.replace(p5, r5 as (...parts: string[]) => string)
+  }
   return value
 }
 

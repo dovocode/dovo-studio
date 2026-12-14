@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { spreadsheetPreviewSchema, type SpreadsheetPreview } from '@dovo/protocol'
 import {
   Button,
@@ -10,6 +11,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@dovo/studio-ui'
+
+function selectProjectSpreadsheetWorkspace(store: WorkspaceContextValue) {
+  return {
+    request: store.request,
+    activeRuntimeId: store.activeRuntimeId,
+    connection: store.connection,
+  }
+}
 
 export function ProjectSpreadsheet({
   taskId,
@@ -24,7 +33,9 @@ export function ProjectSpreadsheet({
 }) {
   const uiText = useInterfaceText()
 
-  const { request, activeRuntimeId, connection } = useWorkspace()
+  const { request, activeRuntimeId, connection } = useSelectedWorkspace(
+    selectProjectSpreadsheetWorkspace,
+  )
   const [sheet, setSheet] = useState('')
   const [retry, setRetry] = useState(0)
   const identity = JSON.stringify([

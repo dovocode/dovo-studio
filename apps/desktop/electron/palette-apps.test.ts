@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { discoverApplications } from './palette-apps.js'
-vi.mock('electron', () => ({ shell: {} }))
+vi.mock('electron', () => ({ shell: {}, app: {} }))
 it('discovers Mac bundles, nested Windows shortcuts and visible Linux applications only', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'dovo-apps-'))
   try {

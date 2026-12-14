@@ -4,13 +4,19 @@ import { Effect } from 'effect'
 import { clientTaskScope, runClientEffect } from '@dovo/client-runtime'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { AppState } from 'react-native'
 import type { SendAttempt } from '../composer/send-attempts'
 import { type DraftRecord, type PendingQueueRestore, type PendingFork } from './storage'
 import { hydrateDraft } from './hydration'
+const selectDraftRuntime = (runtime: Runtime) => ({
+  activeId: runtime.activeId,
+  legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
+})
 export function useDraft(taskId: string, initial = '', deliveredIds: readonly string[] = []) {
-  const { activeId, legacyDraftRuntimeId } = useRuntime()
+  const { activeId, legacyDraftRuntimeId } = useSelectedRuntime(runtimeProvider, selectDraftRuntime)
   const key = `dovo.draft.${encodeURIComponent(activeId ?? '')}.${taskId}`
   const migrateLegacy = !!activeId && activeId === legacyDraftRuntimeId
   // Only external edits are sent back to the native input; keyboard edits already live there.

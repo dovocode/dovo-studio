@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Effect } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { responses, useWorkspace } from '@dovo/studio-core'
+import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import type { ChangedFile, ProjectDirectory } from '@dovo/protocol'
 import { Button, FileChangeCounts, FileTypeIcon, IconButton } from '@dovo/studio-ui'
 import { ChevronRight, Folder, FolderOpen, PanelRightOpen } from 'lucide-react'
@@ -22,10 +23,14 @@ type Props = {
   active: boolean
 } & ({ taskId: string; terminalId?: never } | { terminalId: string; taskId?: never })
 
-type BranchProps = Props & Pick<ReturnType<typeof useWorkspace>, 'requestEffect' | 'connected'>
+function selectDirectoryTreeWorkspace(store: WorkspaceContextValue) {
+  return { requestEffect: store.requestEffect, connected: store.connected }
+}
+
+type BranchProps = Props & Pick<WorkspaceContextValue, 'requestEffect' | 'connected'>
 
 export function ProjectDirectoryTree({ directory = '', ...props }: Props & { directory?: string }) {
-  const { requestEffect, connected } = useWorkspace()
+  const { requestEffect, connected } = useSelectedWorkspace(selectDirectoryTreeWorkspace)
   return (
     <nav aria-label="Project folders">
       <Directory

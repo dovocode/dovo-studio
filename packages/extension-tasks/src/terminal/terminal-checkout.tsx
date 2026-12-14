@@ -6,10 +6,13 @@ import {
   type CreateWorkspaceTerminal,
   type RuntimeOverview,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, ChoicePicker } from '@dovo/studio-ui'
 
 type Checkout = 'main' | 'existing' | 'worktree'
+
+const selectReadRuntime = (store: WorkspaceContextValue) => store.readRuntime
 
 /** Both terminal entry points read checkout choices from the draft's computer. */
 export function useTerminalCheckout({
@@ -21,7 +24,7 @@ export function useTerminalCheckout({
   repositoryId: string
   enabled?: boolean
 }) {
-  const { readRuntime } = useWorkspace()
+  const readRuntime = useSelectedWorkspace(selectReadRuntime)
   const target = JSON.stringify([owner?.profile.id, repositoryId])
   const [selection, setSelection] = useState({
     target,

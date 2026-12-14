@@ -2,7 +2,8 @@ import { Disclosure } from '@dovo/studio-ui'
 import { useEffect } from 'react'
 import { Effect, Schema } from 'effect'
 import { decode, decodeResult, mutableStruct } from '@dovo/protocol'
-import { clientTaskScope, connectionSchema, useWorkspace } from '@dovo/studio-core'
+import { clientTaskScope, connectionSchema } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { Button, Input } from '@dovo/studio-ui'
 const statusSchema = mutableStruct({
@@ -25,7 +26,11 @@ const bridgeSchema = mutableStruct({
   }),
 })
 export function DesktopNetwork({ onChanged }: { onChanged: (moved: boolean) => Promise<void> }) {
-  const { connection, connect, activeRuntimeId } = useWorkspace()
+  const { connection, connect, activeRuntimeId } = useSelectedWorkspace((store) => ({
+    connection: store.connection,
+    connect: store.connect,
+    activeRuntimeId: store.activeRuntimeId,
+  }))
   const [status, setStatus] = useApplicationState<Schema.Schema.Type<typeof statusSchema> | null>(
     null,
   )

@@ -137,3 +137,14 @@ it('strips volatile per-thread server attribution env vars from prewarm environm
     CUSTOM: 'keep',
   })
 })
+it('closes a displaced non-working idle provider when the same key is overwritten', async () => {
+  const { idle, close } = pool()
+  const first = { working: false }
+  const second = { working: false }
+  idle.set('task-1', first)
+  idle.set('task-1', second)
+  await Promise.resolve()
+  expect(close).toHaveBeenCalledTimes(1)
+  expect(close).toHaveBeenCalledWith(first)
+  expect(idle.get('task-1')).toBe(second)
+})

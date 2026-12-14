@@ -11,13 +11,14 @@ import { pullDescriptionTasks, togglePullDescriptionTask } from '@dovo/protocol'
 import {
   forgeLabels,
   pullActionResultSchema,
-  useWorkspace,
   type PullAction,
   type PullComment,
   type PullDetail,
   type PullSignal,
+  type WorkspaceContextValue,
   readAppPreferences,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import {
   Button,
   Checkbox,
@@ -67,6 +68,11 @@ const titles: Record<ActionKind, string> = {
   close: 'Close pull request',
   reopen: 'Reopen pull request',
 }
+const selectConnected = (store: WorkspaceContextValue) => store.connected
+const selectRequestAndConnected = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+})
 export function PullActions(
   props: PullActionContext & {
     mergeStatus: MergeStatus
@@ -74,7 +80,7 @@ export function PullActions(
     extraMenuItems?: ReactNode
   },
 ) {
-  const { connected } = useWorkspace()
+  const connected = useSelectedWorkspace(selectConnected)
   const [action, setAction] = useApplicationState<ActionKind | null>(null)
   const [notice, setNotice] = useApplicationState('')
   const supported = props.detail.capabilities?.actions ?? []
@@ -236,7 +242,7 @@ export function PullCommentActions({
 }: PullActionContext & {
   comment: PullComment
 }) {
-  const { connected } = useWorkspace()
+  const connected = useSelectedWorkspace(selectConnected)
   const [action, setAction] = useApplicationState<'reply' | 'resolve' | null>(null)
   const supported = context.detail.capabilities?.actions ?? []
   const reply =
@@ -295,7 +301,7 @@ function PullActionDialog({
   // A background refresh must not reverse the operation being confirmed.
   // The server still validates this captured head and account before writing.
   const detail = useRef(initialDetail).current
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectRequestAndConnected)
   const [body, setBody] = useApplicationState(kind === 'edit' ? detail.pull.body : '')
   const checklist = useMemo(() => (kind === 'edit' ? pullDescriptionTasks(body) : []), [kind, body])
   const [title, setTitle] = useApplicationState(detail.pull.title)
@@ -895,7 +901,7 @@ function PullActionDialog({
 }
 
 export function PullCommentComposer({ repositoryId, detail, onDone }: PullActionContext) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectRequestAndConnected)
   const draftKey = usePullStateKey(
     repositoryId,
     detail.pull.number,

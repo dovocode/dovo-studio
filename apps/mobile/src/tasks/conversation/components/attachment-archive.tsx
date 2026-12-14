@@ -19,7 +19,9 @@ import {
 } from '@dovo/protocol'
 import { nativeEffect, mobileWorkflow } from '../../../runtime/state/native-effect'
 import { useApplicationState } from '../../../runtime/state/application-state'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
 import { SafeModal } from '../../../ui/layout/safe-modal'
 import { Text } from '../../../ui/content/text'
 import { formatArchiveDateTime } from '../../../ui/content/format-date'
@@ -48,6 +50,21 @@ export function archiveChildren(entries: AttachmentArchiveEntry[], folder: strin
 const imageMimeTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 /** Archive bytes remain on the owning runtime; the phone downloads only the selected entry. */
+function selectAttachmentArchiveRuntime(runtime: Runtime) {
+  return {
+    connected: runtime.connected,
+    readEffect: runtime.readEffect,
+    callEffect: runtime.callEffect,
+    profile: runtime.profile,
+    requestAttachmentEffect: runtime.requestAttachmentEffect,
+    attachmentPendingEffect: runtime.attachmentPendingEffect,
+    reviewAttachments: runtime.reviewAttachments,
+    readRuntimeEffect: runtime.readRuntimeEffect,
+    refreshRuntimeEffect: runtime.refreshRuntimeEffect,
+    finishAttachmentEffect: runtime.finishAttachmentEffect,
+  }
+}
+
 export function AttachmentArchive({
   taskId,
   attachment,
@@ -74,7 +91,7 @@ export function AttachmentArchive({
     readRuntimeEffect,
     refreshRuntimeEffect,
     finishAttachmentEffect,
-  } = useRuntime()
+  } = useSelectedRuntime(runtimeProvider, selectAttachmentArchiveRuntime)
   const { colors, styles } = useTheme()
   const [entries, setEntries] = useApplicationState<AttachmentArchiveEntry[] | null>(null)
   const [folder, setFolder] = useApplicationState('')

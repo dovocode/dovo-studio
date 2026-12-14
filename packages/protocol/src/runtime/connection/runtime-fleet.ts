@@ -184,6 +184,7 @@ export type RuntimeOverview = {
 export function runtimeHasCustomName(
   profile: Pick<RuntimeProfile, 'name' | 'nameIsCustom' | 'connection'>,
 ) {
+  if (!profile.name?.trim()) return false
   return profile.nameIsCustom ?? profile.name !== new URL(profile.connection.address).hostname
 }
 /** An explicit Dovo name wins; otherwise use the computer's reported hostname. */
@@ -194,10 +195,11 @@ export function runtimeComputerName({
   profile?: Pick<RuntimeProfile, 'name' | 'nameIsCustom' | 'connection'> | null
   snapshot?: Pick<RuntimeSnapshot, 'runtimeHost'> | null
 }) {
+  const name = typeof profile?.name === 'string' ? profile.name.trim() : ''
   return (
-    (profile && runtimeHasCustomName(profile) ? profile.name.trim() : '') ||
+    (profile && name && runtimeHasCustomName(profile) ? name : '') ||
     snapshot?.runtimeHost?.trim() ||
-    profile?.name ||
+    name ||
     'Unknown computer'
   )
 }
@@ -460,6 +462,15 @@ export type RuntimeTask = {
   online: boolean
   reachability: RuntimeReachability
 }
+const taskResourceKeys = new WeakMap<Task, { profileId: string; key: string }>()
+function cachedTaskResourceKey(profileId: string, task: Task): string {
+  const cached = taskResourceKeys.get(task)
+  if (cached && cached.profileId === profileId) return cached.key
+  const key = runtimeResourceKey(profileId, task.id)
+  taskResourceKeys.set(task, { profileId, key })
+  return key
+}
+
 export function aggregateRuntimeTasks(
   entries: readonly RuntimeOverview[],
   now = Date.now(),
@@ -473,34 +484,33 @@ export function aggregateRuntimeTasks(
       tasks: entry.snapshot?.workspace.tasks.filter((task) => !task.replica) ?? [],
     })),
   )
-  const tasks = entries.flatMap((entry) => {
-    if (!entry.snapshot) return []
+  const tasks: RuntimeTask[] = []
+  for (const entry of entries) {
+    if (!entry.snapshot) continue
     const { snapshot, profile } = entry
     const runtimeName = runtimeComputerName(entry)
     const reachability = runtimeReachability(entry)
-    const needsInput = taskFamilyInputIds(
-      snapshot.workspace.tasks,
-      [
-        ...snapshot.approvals,
-        ...snapshot.questions.filter((question) => question.routing !== 'parent'),
-        ...(snapshot.secureInputs ?? []),
-      ].map((item) => item.taskId),
-    )
-    const projects = new Map(
-      snapshot.workspace.repositories.map((repository) => [
-        repository.id,
-        projectDisplayName(repository),
-      ]),
-    )
-    return snapshot.workspace.tasks
-      .filter(
-        (task) =>
-          !task.example &&
-          preferred.has(task) &&
-          (includeInactive || (!task.archived && !task.archivedAt && !isSnoozed(task, now))),
+    const inputSeeds: string[] = []
+    for (const item of snapshot.approvals) inputSeeds.push(item.taskId)
+    for (const question of snapshot.questions)
+      if (question.routing !== 'parent') inputSeeds.push(question.taskId)
+    if (snapshot.secureInputs) {
+      for (const item of snapshot.secureInputs) inputSeeds.push(item.taskId)
+    }
+    const needsInput = taskFamilyInputIds(snapshot.workspace.tasks, inputSeeds)
+    const projects = new Map<string, string>()
+    for (const repository of snapshot.workspace.repositories) {
+      projects.set(repository.id, projectDisplayName(repository))
+    }
+    for (const task of snapshot.workspace.tasks) {
+      if (
+        task.example ||
+        !preferred.has(task) ||
+        (!includeInactive && (task.archived || task.archivedAt || isSnoozed(task, now)))
       )
-      .map((task) => ({
-        key: runtimeResourceKey(profile.id, task.id),
+        continue
+      tasks.push({
+        key: cachedTaskResourceKey(profile.id, task),
         runtimeId: profile.id,
         runtimeName,
         task,
@@ -508,15 +518,19 @@ export function aggregateRuntimeTasks(
         needsInput: needsInput.has(task.id),
         online: entry.connected,
         reachability,
-      }))
-  })
+      })
+    }
+  }
   const priority = (item: RuntimeTask) =>
     item.needsInput ? 0 : item.task.status === 'failed' ? 1 : item.task.status === 'running' ? 2 : 3
-  return tasks.sort(
-    (a, b) =>
-      Number(!!b.task.pinned) - Number(!!a.task.pinned) ||
-      priority(a) - priority(b) ||
-      (b.task.updatedAt ?? b.task.createdAt).localeCompare(a.task.updatedAt ?? a.task.createdAt) ||
-      a.key.localeCompare(b.key),
-  )
+  return tasks.sort((a, b) => {
+    const pinnedDiff = Number(!!b.task.pinned) - Number(!!a.task.pinned)
+    if (pinnedDiff) return pinnedDiff
+    const priorityDiff = priority(a) - priority(b)
+    if (priorityDiff) return priorityDiff
+    const aTime = a.task.updatedAt ?? a.task.createdAt
+    const bTime = b.task.updatedAt ?? b.task.createdAt
+    if (aTime !== bTime) return bTime < aTime ? -1 : 1
+    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+  })
 }

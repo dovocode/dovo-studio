@@ -2,9 +2,17 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { Globe, RefreshCw, Square } from 'lucide-react'
 import { threadServersSchema, responses, type ThreadServer } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, IconButton } from '@dovo/studio-ui'
 import { startLiveRefresh } from './live-refresh'
+
+const selectThreadServers = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connection: store.connection,
+  connected: store.connected,
+  threadServersSupported: store.snapshot?.threadServersSupported,
+})
 
 export function ThreadServers({
   taskId,
@@ -15,7 +23,8 @@ export function ThreadServers({
 }) {
   const uiText = useInterfaceText()
 
-  const { request, connection, connected, snapshot } = useWorkspace()
+  const { request, connection, connected, threadServersSupported } =
+    useSelectedWorkspace(selectThreadServers)
   const scope = JSON.stringify([taskId, connection?.address, connection?.token])
   const [listing, setListing] = useState<{ scope: string; servers: ThreadServer[] }>({
     scope,
@@ -32,7 +41,7 @@ export function ThreadServers({
     setListing({ scope, servers: [] })
     setError('')
     setStopping(null)
-    if (!connected || !snapshot?.threadServersSupported) return
+    if (!connected || !threadServersSupported) return
     const stop = startLiveRefresh(
       async () => {
         const read = ++revision.current
@@ -60,7 +69,7 @@ export function ThreadServers({
     connection?.address,
     connection?.token,
     connected,
-    snapshot?.threadServersSupported,
+    threadServersSupported,
     request,
     retry,
     scope,

@@ -1,6 +1,6 @@
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useWorkspace } from '@dovo/studio-core'
 import { useCallback, type Dispatch, type SetStateAction } from 'react'
+import { useSelectedWorkspace } from '../workspace-selector'
 
 /** Small navigation fields and drafts only; never retain mounted views or request closures. */
 export function createPullStateCache<T>(limit: number) {
@@ -65,16 +65,17 @@ export function usePullStateKey(
   account?: string,
   url?: string,
 ) {
-  const { activeRuntimeId, connection, workspace } = useWorkspace()
-  const repository = workspace.repositories.find((repo) => repo.id === repositoryId)
-  return JSON.stringify([
-    activeRuntimeId,
-    connection?.address,
-    repositoryId,
-    repository?.path,
-    repository?.forge,
-    account,
-    url,
-    number,
-  ])
+  return useSelectedWorkspace((store) => {
+    const repository = store.workspace.repositories.find((repo) => repo.id === repositoryId)
+    return JSON.stringify([
+      store.activeRuntimeId,
+      store.connection?.address,
+      repositoryId,
+      repository?.path,
+      repository?.forge,
+      account,
+      url,
+      number,
+    ])
+  }, Object.is)
 }

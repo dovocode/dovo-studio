@@ -15,7 +15,8 @@ import { ScrollView, View } from 'react-native'
 import { Effect } from 'effect'
 import { Text } from '../../ui/content/text'
 import { responses } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useRuntimeLiveRef, useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
 import { triggerNotificationHaptic } from '../../ui/haptics'
 import { useTheme } from '../../ui/theme'
@@ -36,32 +37,77 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
 
   const { styles, colors } = useTheme()
 
-  const { snapshot, connected, profile, profiles, overviews, connection, readEffect, callEffect } =
-      useRuntime(),
-    { busy, error, act } = useAction()
   const route = useLocalSearchParams<{ approvalId?: string }>()
   const inline = useContext(InlineThreadInputContext)
   const approvalId = inline ? inline.approvalId : route.approvalId
+  const {
+    connected,
+    profile,
+    connection,
+    readEffect,
+    callEffect,
+    runtimeId,
+    computerName,
+    hasTask,
+    approvalsKey,
+    remoteInputsKey,
+    familyKey,
+  } = useSelectedRuntime(runtimeProvider, (runtime) => {
+    const snap = runtime.snapshot
+    const tasks = snap?.workspace.tasks ?? []
+    const visibleApprovals = snap?.approvals.length
+      ? selectTaskApprovals(
+          snap.approvals.filter((item) => taskInputVisible(tasks, taskId, item)),
+          approvalId,
+        )
+      : []
+    const foundTask = tasks.find((item) => item.id === taskId)
+    const remote = !approvalId && foundTask ? taskRemoteHumanInputs(foundTask) : []
+    const needFamily = !!approvalId && !visibleApprovals.length && !!foundTask
+    return {
+      connected: runtime.connected,
+      profile: runtime.profile,
+      connection: runtime.connection,
+      readEffect: runtime.readEffect,
+      callEffect: runtime.callEffect,
+      runtimeId: snap?.runtimeId,
+      computerName: visibleApprovals.length
+        ? runtimeComputerName({ profile: runtime.profile, snapshot: snap })
+        : '',
+      hasTask: !!foundTask,
+      approvalsKey: visibleApprovals.length
+        ? visibleApprovals
+            .map(
+              (item) =>
+                `${item.id}:${item.taskId}:${item.title}:${item.taskId !== taskId ? (tasks.find((child) => child.id === item.taskId)?.title ?? '') : ''}`,
+            )
+            .join('\0')
+        : '',
+      remoteInputsKey: remote.length
+        ? remote.map((input) => `${input.runtimeIdentity}:${input.id}:${input.title}`).join('\0')
+        : '',
+      familyKey: needFamily ? JSON.stringify([...taskFamilyIds(tasks, taskId)]) : '',
+    }
+  })
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const { busy, error, act } = useAction()
   const scope = JSON.stringify([
     profile?.id,
     clientScopeKey(connection),
-    snapshot?.runtimeId,
+    runtimeId,
     taskId,
     approvalId,
   ])
   const current = useOperationGuard(scope)
   const visible = useConversationSelector((conversation) => conversation.visible)
-  const approvals = useMemo(
-    () =>
-      selectTaskApprovals(
-        snapshot?.approvals.filter((item) =>
-          taskInputVisible(snapshot.workspace.tasks, taskId, item),
-        ) ?? [],
-        approvalId,
-      ),
-    [snapshot, taskId, approvalId],
-  )
-  const task = snapshot?.workspace.tasks.find((task) => task.id === taskId)
+  const snapshot = runtimeRef.current.snapshot
+  const approvals = useMemo(() => {
+    if (!approvalsKey || !snapshot?.approvals.length) return []
+    return selectTaskApprovals(
+      snapshot.approvals.filter((item) => taskInputVisible(snapshot.workspace.tasks, taskId, item)),
+      approvalId,
+    )
+  }, [approvalsKey, snapshot, taskId, approvalId])
   const [attempt, setAttempt] = useState(0)
   const [receipt, setReceipt] = useState<{
     scope: string
@@ -73,16 +119,12 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
   const outcome = result?.outcome
   // The runtime records an approval under the thread that asked. A child's approval opened from
   // its parent is in the child's scope, so match the exact ID anywhere in the visible family.
-  const family = useMemo(
-    () => (snapshot ? [...taskFamilyIds(snapshot.workspace.tasks, taskId)] : [taskId]),
-    [snapshot, taskId],
-  )
-  const familyKey = JSON.stringify(family)
-  const lookup = !!task && !!approvalId && !approvals.length && connected && visible && !outcome
+  const lookup = hasTask && !!approvalId && !approvals.length && connected && visible && !outcome
   useEffect(() => {
     if (!lookup || !approvalId) return
     const controller = new AbortController()
     setReceipt(undefined)
+    const familyIds: string[] = familyKey ? (JSON.parse(familyKey) as string[]) : [taskId]
     void runClientEffect(
       readEffect('/api/activity', { kind: 'approval', query: approvalId }, activitySchema),
       controller.signal,
@@ -92,7 +134,7 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
           setReceipt({
             scope,
             attempt,
-            outcome: recordedApprovalOutcome(events, new Set(family), approvalId),
+            outcome: recordedApprovalOutcome(events, new Set(familyIds), approvalId),
           })
       },
       () => {
@@ -100,7 +142,7 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
       },
     )
     return () => controller.abort()
-  }, [lookup, approvalId, familyKey, scope, attempt, readEffect])
+  }, [lookup, approvalId, familyKey, scope, attempt, readEffect, taskId])
   const decision = outcome && 'decision' in outcome ? outcome.decision : undefined
   const ended = outcome && 'ended' in outcome ? outcome.ended : undefined
   const decisionLabel =
@@ -132,6 +174,8 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
         : result.failed
           ? uiText('Could not check this approval.')
           : uiText('This approval has already been resolved or is no longer pending.'))
+  const task =
+    remoteInputsKey && snapshot ? snapshot.workspace.tasks.find((t) => t.id === taskId) : undefined
   const remoteInputs = !approvalId && task ? taskRemoteHumanInputs(task) : []
   const pendingCount = approvals.length + remoteInputs.length
   return (
@@ -201,7 +245,7 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
             <Text style={styles.muted}>
               <InterfaceText
                 values={{
-                  value0: runtimeComputerName({ profile, snapshot }),
+                  value0: computerName || runtimeComputerName({ profile, snapshot }),
                   value1:
                     item.taskId !== taskId &&
                     uiText(' · For child thread: {value0}', {
@@ -274,7 +318,11 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
           <Action
             label={uiText('Review request')}
             secondary
-            onPress={() => router.push(remoteInputHref(input, profiles, overviews))}
+            onPress={() =>
+              router.push(
+                remoteInputHref(input, runtimeRef.current.profiles, runtimeRef.current.overviews),
+              )
+            }
           />
         </View>
       ))}

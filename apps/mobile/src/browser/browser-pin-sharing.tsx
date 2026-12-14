@@ -7,11 +7,24 @@ import { Field } from '../ui/controls/field'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 
-export function BrowserPinSharing({ pins, computer }: { pins: PinControls; computer: string }) {
+export function BrowserPinSharing({
+  pins,
+  computer,
+  supportsAuto = false,
+  fetchKey,
+}: {
+  pins: PinControls
+  computer: string
+  supportsAuto?: boolean
+  fetchKey?: () => Promise<string>
+}) {
   const uiText = useInterfaceText()
   const { styles } = useTheme()
   const [expanded, setExpanded] = useState(false)
   const [pass, setPass] = useState('')
+  const [manual, setManual] = useState(false)
+  const [autoBusy, setAutoBusy] = useState(false)
+  const [autoError, setAutoError] = useState('')
   if (!pins.visible) return null
   if (!expanded)
     return (
@@ -44,7 +57,31 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
               pins.start()
             }}
           />
-          {pins.canSync && (
+          {pins.canSync && supportsAuto && fetchKey && !manual && (
+            <>
+              <Action
+                label={autoBusy ? uiText('Connecting…') : uiText('Sync pinned tabs')}
+                disabled={pins.busy || autoBusy}
+                onPress={() => {
+                  setAutoBusy(true)
+                  setAutoError('')
+                  void fetchKey()
+                    .then((key) => pins.start('dovo-auto-pins:' + key))
+                    .catch((error: unknown) =>
+                      setAutoError(error instanceof Error ? error.message : String(error)),
+                    )
+                    .finally(() => setAutoBusy(false))
+                }}
+              />
+              <Action secondary label={uiText('Manual')} onPress={() => setManual(true)} />
+              {!!autoError && (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {autoError}
+                </Text>
+              )}
+            </>
+          )}
+          {pins.canSync && (!supportsAuto || !fetchKey || manual) && (
             <>
               <Text style={styles.muted}>
                 {uiText(
@@ -70,6 +107,9 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
                   setPass('')
                 }}
               />
+              {supportsAuto && fetchKey && (
+                <Action secondary label={uiText('Automatic')} onPress={() => setManual(false)} />
+              )}
             </>
           )}
         </>

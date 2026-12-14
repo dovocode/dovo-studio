@@ -13,6 +13,7 @@ export function createRelay(options: {
 }) {
   if (options.token.length < 32)
     throw new Error('DOVO_RELAY_TOKEN must contain at least 32 characters')
+  const expectedAuthDigest = digest(`Bearer ${options.token}`)
   const receipts = options.receiptPath ? new DeliveryReceipts(options.receiptPath) : undefined
   const recent = new Map<string, { expires: number; result: DeliveryResult }>()
   const pending = new Map<string, Promise<DeliveryResult>>()
@@ -24,12 +25,7 @@ export function createRelay(options: {
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     if (request.method === 'GET' && request.url === '/health')
       return respond(response, 200, { ok: true, platforms: options.platforms })
-    if (
-      !timingSafeEqual(
-        digest(request.headers.authorization ?? ''),
-        digest(`Bearer ${options.token}`),
-      )
-    )
+    if (!timingSafeEqual(digest(request.headers.authorization ?? ''), expectedAuthDigest))
       return respond(response, 401, { error: 'Relay authentication required' })
     if (request.method !== 'POST' || request.url !== '/v1/notifications')
       return respond(response, 404, { error: 'Not found' })
@@ -56,7 +52,11 @@ export function createRelay(options: {
         return respond(response, 400, { error: 'Invalid Apple token' })
       if (!options.platforms[value.platform])
         return respond(response, 503, { error: 'Push provider is not configured' })
-      for (const [key, entry] of recent) if (entry.expires <= Date.now()) recent.delete(key)
+      const now = Date.now()
+      for (const [entryKey, entry] of recent) {
+        if (entry.expires <= now) recent.delete(entryKey)
+        else break
+      }
       // Deduplication is scoped to token and payload, not a client-supplied id alone.
       const key = createHash('sha256').update(JSON.stringify(value)).digest('hex')
       const cached = recent.get(key)
@@ -85,6 +85,7 @@ export function createRelay(options: {
         const oldest = recent.keys().next().value
         if (oldest) recent.delete(oldest)
       }
+      recent.delete(key)
       recent.set(key, { expires: Date.now() + 3_600_000, result })
       respond(response, 200, result)
     } finally {

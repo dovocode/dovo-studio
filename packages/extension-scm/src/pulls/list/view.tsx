@@ -23,17 +23,18 @@ import {
   comparePulls,
   matchesPull,
   pullNeedsAttention,
-  useWorkspace,
   pullChecks,
   useAppPreferences,
   updateAppPreferences,
   useStudioHost,
   WorkspaceRuntimeScope,
   repositorySourceKey,
+  type WorkspaceContextValue,
   type RepositorySource,
   type StudioViewProps,
   type StudioPullTarget,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import {
   Button,
   Dialog,
@@ -64,13 +65,47 @@ const urlCache = createPullStateCache<string | null>(60)
 const personalCache = createPullStateCache<'all' | 'authored' | 'assigned' | 'involved' | 'review'>(
   20,
 )
+type PullRuntimeSummary = {
+  profile: WorkspaceContextValue['runtimes'][number]['profile']
+  connected: boolean
+  codeReviewsEnabled: boolean
+}
+const selectPullListRuntimes = (store: WorkspaceContextValue) => ({
+  activeRuntimeId: store.activeRuntimeId,
+  runtimes: store.runtimes.map((entry): PullRuntimeSummary => ({
+    profile: entry.profile,
+    connected: entry.connected,
+    codeReviewsEnabled: entry.snapshot?.codeReviewsEnabled === true,
+  })),
+})
+function samePullListRuntimes(
+  a: ReturnType<typeof selectPullListRuntimes>,
+  b: ReturnType<typeof selectPullListRuntimes>,
+) {
+  return (
+    a.activeRuntimeId === b.activeRuntimeId &&
+    a.runtimes.length === b.runtimes.length &&
+    a.runtimes.every((entry, index) => {
+      const other = b.runtimes[index]
+      return (
+        other !== undefined &&
+        entry.profile === other.profile &&
+        entry.connected === other.connected &&
+        entry.codeReviewsEnabled === other.codeReviewsEnabled
+      )
+    })
+  )
+}
 export default function PullRequestsView({ entityId, pullTarget, navigationKey }: StudioViewProps) {
   const uiText = useInterfaceText()
 
   const [sidebarVisible] = useLeftSidebar()
   const host = useStudioHost()
   const { transition, style: detailStyle } = useDetailTransition()
-  const { activeRuntimeId, runtimes } = useWorkspace()
+  const { activeRuntimeId, runtimes } = useSelectedWorkspace(
+    selectPullListRuntimes,
+    samePullListRuntimes,
+  )
   // This is a merged collection, independent of the computer selected for task execution.
   const { pullProjectVisibility } = useAppPreferences()
   const listKey = 'merged-pulls'
@@ -980,7 +1015,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                             runtimes.some(
                               (runtime) =>
                                 runtime.profile.id === p.source.runtimeId &&
-                                runtime.snapshot?.codeReviewsEnabled,
+                                runtime.codeReviewsEnabled,
                             )
                               ? (intent) =>
                                   open(p.source, p.number, undefined, false, {

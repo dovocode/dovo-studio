@@ -3,14 +3,28 @@ import { clientScopeKey } from '@dovo/client-runtime'
 import { linkedThreadPageSchema, type LinkedThreadRead } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useLinkedThread } from '@dovo/studio-core/linked-thread'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 
+function selectLinkedThreadPreview(runtime: Runtime) {
+  return {
+    connected: runtime.connected,
+    read: runtime.read,
+    linkedThreadReadSupported: runtime.snapshot?.linkedThreadReadSupported === true,
+    connection: runtime.connection,
+  }
+}
+
 export function LinkedThreadPreview({ target }: { target: LinkedThreadRead }) {
-  const { connected, read, snapshot, connection } = useRuntime()
-  if (!snapshot?.linkedThreadReadSupported) return null
+  const { connected, read, linkedThreadReadSupported, connection } = useSelectedRuntime(
+    runtimeProvider,
+    selectLinkedThreadPreview,
+  )
+  if (!linkedThreadReadSupported) return null
   return (
     <Transcript
       key={clientScopeKey(connection)}

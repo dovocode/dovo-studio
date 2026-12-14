@@ -226,6 +226,13 @@ export class McpOAuth {
   constructor(
     private readonly db: Database.Database,
     private readonly now = () => Date.now(),
+    private readonly timers: {
+      setTimeout: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>
+      clearTimeout: (handle?: ReturnType<typeof setTimeout>) => void
+    } = {
+      setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
+      clearTimeout: (handle) => globalThis.clearTimeout(handle),
+    },
   ) {
     db.exec(
       'CREATE TABLE IF NOT EXISTS mcp_oauth_credentials (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
@@ -347,7 +354,7 @@ export class McpOAuth {
       status: 'pending',
       listener,
       // A claimed code is being exchanged; the exchange decides the outcome, not the clock.
-      timer: setTimeout(() => {
+      timer: this.timers.setTimeout(() => {
         if (!flow.claimed) this.finish(flow, 'expired', 'Sign-in expired')
       }, FLOW_MS),
     }
@@ -436,7 +443,7 @@ export class McpOAuth {
     if (!code) throw new HttpError(400, 'The address has no authorization code')
     // Claim the code once, so a pasted address and the loopback request cannot both exchange it.
     flow.claimed = true
-    clearTimeout(flow.timer)
+    this.timers.clearTimeout(flow.timer)
     try {
       const result = await auth(new FlowProvider(this, flow, () => {}), {
         serverUrl: flow.server.url,
@@ -492,7 +499,7 @@ export class McpOAuth {
   close() {
     for (const flow of this.flows.values()) {
       if (flow.status === 'pending') this.end(flow, 'cancelled')
-      clearTimeout(flow.forget)
+      this.timers.clearTimeout(flow.forget)
     }
     this.flows.clear()
   }
@@ -500,7 +507,7 @@ export class McpOAuth {
   private finish(flow: Flow, status: Exclude<FlowStatus, 'pending'>, error?: string) {
     this.end(flow, status, error)
     // Keep the final state briefly so the client can read it, then forget the flow.
-    flow.forget = setTimeout(() => this.flows.delete(flow.id), FLOW_MS)
+    flow.forget = this.timers.setTimeout(() => this.flows.delete(flow.id), FLOW_MS)
     flow.forget.unref?.()
   }
 
@@ -508,7 +515,7 @@ export class McpOAuth {
     flow.status = status
     flow.error = error
     flow.verifier = undefined
-    clearTimeout(flow.timer)
+    this.timers.clearTimeout(flow.timer)
     // Stop new connections; an in-flight callback still receives its page.
     flow.listener.close()
     flow.listener.closeIdleConnections?.()

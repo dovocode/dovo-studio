@@ -10,7 +10,6 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { sameShallowFields } from '@dovo/client-runtime'
 import { WorkspaceContext, type WorkspaceContextValue } from './context'
 
 const WorkspaceStateContext = createContext<Atom.Writable<WorkspaceContextValue> | null>(null)
@@ -52,6 +51,7 @@ export function WorkspaceValueProvider({
 export function useWorkspaceSelector<A>(
   select: (value: WorkspaceContextValue) => A,
   equals: (previous: A, next: A) => boolean = Object.is,
+  fallbackRead?: () => WorkspaceContextValue,
 ): A {
   const atom = useContext(WorkspaceStateContext)
   const selected = useMemo(
@@ -60,6 +60,7 @@ export function useWorkspaceSelector<A>(
   )
   const atomValue = useAtomValue(selected)
   if (atom) return atomValue as A
+  if (fallbackRead) return select(fallbackRead())
   // Support direct WorkspaceContext.Provider trees (such as isolated tests) without subscribing
   // WorkspaceValueProvider trees to broad WorkspaceContext updates.
   const fallback = use(WorkspaceContext)
@@ -68,4 +69,35 @@ export function useWorkspaceSelector<A>(
 }
 
 /** Compare selected records field by field, for action and identity slices. */
-export const sameWorkspaceFields = sameShallowFields
+export function sameWorkspaceFields<T extends Record<string, unknown>>(previous: T, next: T) {
+  if (previous === next) return true
+  const keys = Object.keys(previous)
+  return (
+    keys.length === Object.keys(next).length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(next, key) && Object.is(previous[key], next[key]),
+    )
+  )
+}
+
+/** Read the latest workspace value inside handlers or effects without subscribing to snapshot updates. */
+export function useWorkspaceRef(fallbackRead?: () => WorkspaceContextValue): {
+  readonly current: WorkspaceContextValue
+} {
+  const atom = useContext(WorkspaceStateContext)
+  const registry = useContext(RegistryContext)
+  const fallback = atom ? null : fallbackRead ? fallbackRead() : use(WorkspaceContext)
+  const fallbackRef = useRef(fallback)
+  fallbackRef.current = fallback
+  return useMemo(
+    () => ({
+      get current() {
+        if (atom) return registry.get(atom)
+        if (!fallbackRef.current) throw new Error('WorkspaceProvider is required')
+        return fallbackRef.current
+      },
+    }),
+    [atom, registry],
+  )
+}

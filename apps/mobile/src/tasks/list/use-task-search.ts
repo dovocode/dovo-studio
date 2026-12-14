@@ -8,8 +8,12 @@ import {
   type TaskSearchScope,
   type RuntimeOverview,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useAppActive } from '../../runtime/state/app-active'
+
+const selectReadRuntimeEffect = (runtime: Runtime) => runtime.readRuntimeEffect
 
 // Stream chunks update updatedAt. Observe committed input, structural history changes and
 // turn boundaries while running; idle edits also change updatedAt without a new turn.
@@ -50,7 +54,7 @@ export function useTaskSearch(
   enabled = true,
   scopes?: Readonly<Record<string, TaskSearchScope>>,
 ) {
-  const { readRuntimeEffect } = useRuntime()
+  const readRuntimeEffect = useSelectedRuntime(runtimeProvider, selectReadRuntimeEffect)
   const active = useAppActive() && enabled
   const needle = query.trim().toLowerCase()
   // History signatures are built only while a query is active.

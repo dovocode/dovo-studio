@@ -137,12 +137,15 @@ export class PullRequestWatch {
   private eventKeys = new Set<string>()
   private eventTimer?: ReturnType<typeof setTimeout>
   private streams = new GithubEventStreams((key) => {
+    if (this.stopped) return
     this.eventKeys.add(key)
-    if (!this.eventTimer)
+    if (!this.eventTimer) {
       this.eventTimer = setTimeout(() => {
         this.eventTimer = undefined
-        this.poller?.refresh()
+        if (!this.stopped) this.poller?.refresh()
       }, 250)
+      this.eventTimer.unref()
+    }
   })
   private busy = false
   private stopped = false
@@ -1201,6 +1204,7 @@ export class PullRequestWatch {
     this.stopped = true
     this.streams.retain(new Set())
     clearTimeout(this.eventTimer)
+    this.eventTimer = undefined
     await this.poller?.stop()
   }
 }

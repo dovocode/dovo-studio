@@ -5,13 +5,21 @@ import {
   hasUnviewedTaskCompletion,
   latestCompletedTaskTurn,
   responses,
-  useWorkspace,
   type Task,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 
+const selectTaskViewedWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+  connection: store.connection,
+  activeRuntimeId: store.activeRuntimeId,
+})
 /** Only a foreground conversation can acknowledge a completed response. */
 export function useTaskViewed(task: Task, visible: boolean) {
-  const { request, connected, connection, activeRuntimeId } = useWorkspace()
+  const { request, connected, connection, activeRuntimeId } =
+    useSelectedWorkspace(selectTaskViewedWorkspace)
   const turnId = !task.archived ? latestCompletedTaskTurn(task)?.id : undefined
   const unread = hasUnviewedTaskCompletion(task)
   const expectedRevision = task.viewedRevision ?? 0

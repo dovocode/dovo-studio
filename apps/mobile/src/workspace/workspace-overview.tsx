@@ -10,7 +10,14 @@ import {
   runtimeComputerName,
   threadDescendants,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import type { Runtime } from '../runtime/connection/context'
+import {
+  sameArrayBy,
+  sameRuntimeSlice,
+  sameTerminalOverview,
+  useSelectedRuntime,
+} from '../runtime/connection/selector'
 import { useForegroundInterval } from '../runtime/state/app-active'
 import {
   useMobilePreferences,
@@ -20,7 +27,7 @@ import {
 import { useNavigation } from '../shell/navigation'
 import { useMoreActions } from '../shell/more-actions'
 import { useBrowserWorkspace } from '../browser/browser-workspace'
-import { useBrowserTabProfiles } from '../browser/use-browser-tab-profiles'
+import { useBrowserTabProfilesWithRuntime } from '../browser/use-browser-tab-profiles'
 import { visitTab } from '../browser/browser-state'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { SearchField } from '../ui/controls/field'
@@ -51,13 +58,39 @@ type Row =
   | { kind: 'section'; id: WorkspaceSection; title: string; count: number }
   | { kind: 'pages'; items: Extract<WorkspaceItem, { kind: 'browser' }>[] }
   | { kind: 'item'; item: WorkspaceItem }
+const emptyThreadProjection: ReturnType<typeof taskListProjection> = new Map()
+const emptyThreadTree: ReturnType<typeof mobileThreadTree> = {
+  roots: [],
+  nodes: new Map(),
+  rootKeys: new Map(),
+  contextKeys: new Set(),
+}
+const selectWorkspaceOverviewRuntime = (runtime: Runtime) => ({
+  overviews: runtime.overviews,
+  profiles: runtime.profiles,
+  refreshAll: runtime.refreshAll,
+  readRuntime: runtime.readRuntime,
+})
+type WorkspaceOverviewSlice = ReturnType<typeof selectWorkspaceOverviewRuntime>
+const sameTerminalWorkspaceSlice = (a: WorkspaceOverviewSlice, b: WorkspaceOverviewSlice) =>
+  a.profiles === b.profiles &&
+  a.refreshAll === b.refreshAll &&
+  a.readRuntime === b.readRuntime &&
+  sameArrayBy(a.overviews, b.overviews, sameTerminalOverview)
+const sameHiddenWorkspaceSlice = (a: WorkspaceOverviewSlice, b: WorkspaceOverviewSlice) =>
+  a.profiles === b.profiles && a.refreshAll === b.refreshAll && a.readRuntime === b.readRuntime
+
 export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const uiText = useInterfaceText()
 
-  const runtime = useRuntime()
+  const { navigate, focused } = useNavigation()
+  const runtime = useSelectedRuntime(
+    runtimeProvider,
+    selectWorkspaceOverviewRuntime,
+    !unified ? sameTerminalWorkspaceSlice : focused ? sameRuntimeSlice : sameHiddenWorkspaceSlice,
+  )
   const browser = useBrowserWorkspace()
   const preferences = useMobilePreferences()
-  const { navigate, focused } = useNavigation()
   const more = useMoreActions(navigate)
   const { styles, colors, highContrast } = useTheme()
   const { view, setView, scroll: savedScroll } = useWorkspaceView(unified)
@@ -72,9 +105,12 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const [error, setError] = useState('')
   const [starterActive, setStarterActive] = useState(false)
   const [creatingBot, setCreatingBot] = useState(false)
-  const tabProfile = useBrowserTabProfiles(
+  const tabProfile = useBrowserTabProfilesWithRuntime(
     browser.state.tabs,
     focused && unified && (!!preferences.workspaceRowLayouts?.website || rowLayoutOpen),
+    undefined,
+    runtime.overviews,
+    runtime.readRuntime,
   )
   const previousTree = useRef<ReturnType<typeof mobileThreadTree>['nodes']>(new Map())
   useForegroundInterval(() => setNow(Date.now()), focused ? 15000 : null)
@@ -82,25 +118,31 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     (entry) => !entry.snapshot && !entry.error && !entry.unauthorized,
   )
   const threadRows = useMemo(
-    () => taskListProjection(runtime.overviews, now, previousThreads.current),
-    [runtime.overviews, now],
+    () =>
+      unified
+        ? taskListProjection(runtime.overviews, now, previousThreads.current)
+        : emptyThreadProjection,
+    [unified, runtime.overviews, now],
   )
   const tree = useMemo(
     () =>
-      mobileThreadTree(
-        threadRows,
-        runtime.overviews,
-        previousTree.current,
-        (row) =>
-          !row.task.archivedAt && (view.computer === 'all' || row.runtimeId === view.computer),
-        (child) => view.computer === 'all' || child.runtimeId === view.computer,
-      ),
-    [threadRows, runtime.overviews, view.computer],
+      unified
+        ? mobileThreadTree(
+            threadRows,
+            runtime.overviews,
+            previousTree.current,
+            (row) =>
+              !row.task.archivedAt && (view.computer === 'all' || row.runtimeId === view.computer),
+            (child) => view.computer === 'all' || child.runtimeId === view.computer,
+          )
+        : emptyThreadTree,
+    [unified, threadRows, runtime.overviews, view.computer],
   )
   useLayoutEffect(() => {
+    if (!unified) return
     previousThreads.current = threadRows
     previousTree.current = tree.nodes
-  }, [threadRows, tree])
+  }, [unified, threadRows, tree])
   useEffect(() => {
     if (
       view.computer !== 'all' &&
@@ -117,6 +159,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
         unified ? browser.state.tabs : [],
         now,
         tree.contextKeys,
+        unified,
       ).filter((item) => unified || item.kind === 'terminal'),
     [runtime.overviews, browser.state.tabs, unified, now, tree.contextKeys],
   )

@@ -6,7 +6,8 @@ import { Alert, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { resetCreditsSchema, resetCreditResultSchema, type PlanLimit } from '@dovo/protocol'
 import type { Schema } from 'effect'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import { SettingsAction as Action } from './settings-controls'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
@@ -15,26 +16,43 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
 
   const { styles } = useTheme()
 
-  const { overviews, readRuntime, refreshRuntime } = useRuntime()
-  const sources = overviews.flatMap((entry) => {
-    const limit = entry.snapshot?.workspace.planLimits?.find(
-      (limit) =>
-        limit.account?.id === window.account?.id && (!!limit.sourceTaskId || !!limit.agentId),
-    )
-    return limit && entry.connected
-      ? [
-          {
-            profile: entry.profile,
-            taskId:
-              limit.sourceTaskId &&
-              entry.snapshot?.workspace.tasks.some((task) => task.id === limit.sourceTaskId)
-                ? limit.sourceTaskId
-                : undefined,
-            agentId: limit.agentId,
-          },
-        ]
-      : []
-  })
+  const { sources, readRuntime, refreshRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      sources: runtime.overviews.flatMap((entry) => {
+        const limit = entry.snapshot?.workspace.planLimits?.find(
+          (limit) =>
+            limit.account?.id === window.account?.id && (!!limit.sourceTaskId || !!limit.agentId),
+        )
+        return limit && entry.connected
+          ? [
+              {
+                profile: entry.profile,
+                taskId:
+                  limit.sourceTaskId &&
+                  entry.snapshot?.workspace.tasks.some((task) => task.id === limit.sourceTaskId)
+                    ? limit.sourceTaskId
+                    : undefined,
+                agentId: limit.agentId,
+              },
+            ]
+          : []
+      }),
+      readRuntime: runtime.readRuntime,
+      refreshRuntime: runtime.refreshRuntime,
+    }),
+    (a, b) =>
+      a.readRuntime === b.readRuntime &&
+      a.refreshRuntime === b.refreshRuntime &&
+      sameArrayBy(
+        a.sources,
+        b.sources,
+        (left, right) =>
+          left.profile === right.profile &&
+          left.taskId === right.taskId &&
+          left.agentId === right.agentId,
+      ),
+  )
   const [runtimeId, setRuntimeId] = useState(window.sourceId ?? '')
   const source = sources.find((source) => source.profile.id === runtimeId) ?? sources[0]
   const profile = source?.profile

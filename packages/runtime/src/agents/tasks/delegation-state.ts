@@ -15,6 +15,12 @@ function ownedBy(record: Subagent) {
  * Records for children that no longer exist are dropped so parents never link to a
  * missing task. */
 export function projectDelegatedAgents(tasks: TaskSummary[], agents: Agent[]) {
+  if (
+    !tasks.some(
+      (task) => task.delegation || task.subagents?.some((record) => ownedBy(record) !== undefined),
+    )
+  )
+    return tasks
   const familyWorking = indexTaskFamilyWorking(tasks)
   const children = new Map<string, TaskSummary[]>()
   for (const task of tasks)

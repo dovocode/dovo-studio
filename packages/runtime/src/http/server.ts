@@ -79,6 +79,7 @@ export function createRuntimeServer(
   }
   let stopping = false
   let closing: Promise<void> | undefined
+  const configuredHosts = [osHostname(), 'host.docker.internal']
   const connections = new Set<Socket>()
   const requests = new Map<IncomingMessage, Promise<void>>()
   const closeIncompleteConnections = () => {
@@ -113,7 +114,6 @@ export function createRuntimeServer(
       return
     }
     if (!tunnel && !peer && request.headers.host) {
-      const configuredHosts = [osHostname(), 'host.docker.internal']
       if (!validateLocalHostHeader(request.headers.host, configuredHosts)) {
         // Also allow explicit custom hostnames configured in runtimeAddresses/sshAddress.
         const prefHost = services.preferences.get().sshAddress?.split('@').pop()?.split(':')[0]
@@ -195,7 +195,12 @@ export function createRuntimeServer(
         if (url.pathname === '/api/agent-tools/mcp' && !peer)
           return handleAgentToolsMcpRequest(services, request, response)
         if (url.pathname.startsWith('/api/mcp/up/') && !peer) {
-          const serverId = decodeURIComponent(url.pathname.slice('/api/mcp/up/'.length))
+          let serverId: string
+          try {
+            serverId = decodeURIComponent(url.pathname.slice('/api/mcp/up/'.length))
+          } catch {
+            throw new HttpError(400, 'Invalid MCP server ID')
+          }
           return handleMcpGatewayUpstream(services, request, response, serverId)
         }
         if (request.method === 'GET' && url.pathname.startsWith(browserDownloadPath))
@@ -260,11 +265,23 @@ export function createRuntimeServer(
     requests.set(request, done)
     void done.catch((error: unknown) => console.error('Runtime request failed', error))
   })
-  if (!internal && advertise)
-    services.runtimeAddresses = () =>
-      pairingAddresses(services.network?.pairingAddress() ?? server.address()).map(
-        (entry) => entry.address,
-      )
+  if (!internal && advertise) {
+    let cachedAddresses: { key: string; at: number; value: string[] } | undefined
+    services.runtimeAddresses = () => {
+      const listener = services.network?.pairingAddress() ?? server.address()
+      const key =
+        !listener || typeof listener === 'string'
+          ? ''
+          : `${listener.family}:${listener.address}:${listener.port}`
+      const now = Date.now()
+      if (cachedAddresses && cachedAddresses.key === key && now - cachedAddresses.at < 5_000) {
+        return cachedAddresses.value
+      }
+      const value = pairingAddresses(listener).map((entry) => entry.address)
+      cachedAddresses = { key, at: now, value }
+      return value
+    }
+  }
   // Mobile clients reuse idle sockets; closing them sooner than the client's pool races new
   // requests into "network connection was lost". TCP keepalive detects peers that left the LAN/VPN.
   server.keepAliveTimeout = 65_000

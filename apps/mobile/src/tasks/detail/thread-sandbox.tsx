@@ -8,24 +8,34 @@ import {
   type ContainerSandbox,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
 import { useTheme } from '../../ui/theme'
 
 function useThreadSandbox(task: Task) {
-  const { snapshot } = useRuntime()
-  const repository = snapshot?.workspace.repositories.find((item) => item.id === task.repositoryId)
-  const sandbox = snapshot?.containerSandboxSupported
-    ? taskContainerSandbox(task, snapshot.defaults, repository)
-    : undefined
+  const { supported, defaults, repository, status, thread } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => {
+      const snap = runtime.snapshot
+      const containerSandbox = snap?.containerSandbox
+      return {
+        supported: snap?.containerSandboxSupported === true,
+        defaults: snap?.defaults,
+        repository: snap?.workspace.repositories.find((item) => item.id === task.repositoryId),
+        status: containerSandbox,
+        thread: containerSandbox?.threads.find((item) => item.taskId === task.id),
+      }
+    },
+  )
+  const sandbox = supported ? taskContainerSandbox(task, defaults, repository) : undefined
   return {
-    supported: snapshot?.containerSandboxSupported === true,
+    supported,
     sandbox,
-    projectDefault: resolveScopedSettings(snapshot?.defaults, repository).taskDefaults
-      ?.containerSandbox,
-    status: snapshot?.containerSandbox,
-    thread: snapshot?.containerSandbox?.threads.find((item) => item.taskId === task.id),
+    projectDefault: resolveScopedSettings(defaults, repository).taskDefaults?.containerSandbox,
+    status,
+    thread,
   }
 }
 

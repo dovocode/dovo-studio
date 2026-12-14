@@ -24,7 +24,6 @@ import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { usePullDetail } from './use-pull-detail'
 import {
-  useWorkspace,
   useStudioHost,
   pullState,
   pullChecks,
@@ -35,7 +34,9 @@ import {
   forgeLabels,
   formatDateTime,
   type PullSignal,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import {
   HeaderContent,
   Button,
@@ -94,7 +95,9 @@ type PullDetailProps = {
   }
 }
 export function PullDetail(props: PullDetailProps) {
-  const { activeRuntimeId } = useWorkspace()
+  const activeRuntimeId = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => store.activeRuntimeId,
+  )
   return (
     <PullDetailSelection
       key={JSON.stringify([activeRuntimeId, props.repositoryId, props.number, props.connectionId])}
@@ -134,8 +137,20 @@ function PullDetailContent({
   const uiText = useInterfaceText()
   const host = useStudioHost()
 
-  const { connected, workspace, snapshot, activeRuntimeId } = useWorkspace()
-  const repository = workspace.repositories.find((repo) => repo.id === repositoryId)
+  const {
+    connected,
+    repository,
+    activeRuntimeId,
+    githubPullRevisionComparisonSupported,
+    codeReviewsEnabled,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
+    connected: store.connected,
+    repository: store.workspace.repositories.find((repo) => repo.id === repositoryId),
+    activeRuntimeId: store.activeRuntimeId,
+    githubPullRevisionComparisonSupported:
+      store.snapshot?.githubPullRevisionComparisonSupported === true,
+    codeReviewsEnabled: Boolean(store.snapshot?.codeReviewsEnabled),
+  }))
   const changed = () => {
     invalidate()
     onChanged()
@@ -237,7 +252,7 @@ function PullDetailContent({
   const comparison = usePullRevisionComparison({
     detail,
     previous: previousChanges,
-    supported: snapshot?.githubPullRevisionComparisonSupported === true,
+    supported: githubPullRevisionComparisonSupported,
     scope: JSON.stringify([repositoryId, number, connectionId]),
     load: compareRevisions,
     switchRevision: () => setPreviousChanges(detail),
@@ -265,8 +280,8 @@ function PullDetailContent({
     canRun: boolean
   }>({ running: false, findings: 0, stale: false, hasReport: false, canRun: false })
   useEffect(() => {
-    if (tab === 'review' && !snapshot?.codeReviewsEnabled) setTab('overview')
-  }, [tab, snapshot?.codeReviewsEnabled])
+    if (tab === 'review' && !codeReviewsEnabled) setTab('overview')
+  }, [tab, codeReviewsEnabled])
   const [objectiveBaseline, setObjectiveBaseline] = useApplicationState<
     { headSha: string; expectedDestination?: string } | undefined
   >(undefined)
@@ -413,7 +428,7 @@ function PullDetailContent({
           )}
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <ProjectIcon
-              repository={workspace.repositories.find((repo) => repo.id === repositoryId)}
+              repository={repository}
               className="size-4 shrink-0 max-sm:hidden @max-sm/pr-detail:hidden"
             />
             <h1 className="studio-titlebar-heading min-w-0 flex-1" title={detail?.pull.title}>
@@ -616,7 +631,7 @@ function PullDetailContent({
                       },
                     ] as const
                   )
-                    .filter((item) => item.id !== 'review' || snapshot?.codeReviewsEnabled)
+                    .filter((item) => item.id !== 'review' || codeReviewsEnabled)
                     .map((item) => (
                       <TabsTab
                         key={item.id}
@@ -798,7 +813,7 @@ function PullDetailContent({
                   {warning}
                 </p>
               ))}
-              {snapshot?.codeReviewsEnabled && (
+              {codeReviewsEnabled && (
                 <TabsPanel
                   value="review"
                   keepMounted
@@ -853,7 +868,7 @@ function PullDetailContent({
                     <FileDiff className="size-3.5" />
                     {uiText('Review changes')}
                   </Button>
-                  {snapshot?.codeReviewsEnabled && (
+                  {codeReviewsEnabled && (
                     <div className="flex flex-wrap items-center gap-2">
                       <Button
                         size="sm"
@@ -1266,12 +1281,18 @@ function PullQuickApproveButton({
   draft?: boolean
   onApproved: () => void
 }) {
-  const { request, connected, snapshot } = useWorkspace()
+  const { request, connected, prQuickApproveSupported } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      request: store.request,
+      connected: store.connected,
+      prQuickApproveSupported: Boolean(store.snapshot?.prQuickApproveSupported),
+    }),
+  )
   const [armed, setArmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const gate = canQuickApprovePull({ state, draft, headSha })
-  if (!snapshot?.prQuickApproveSupported || !gate.allowed || !headSha) return null
+  if (!prQuickApproveSupported || !gate.allowed || !headSha) return null
 
   const submit = () => {
     setBusy(true)

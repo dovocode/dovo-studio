@@ -6,23 +6,38 @@ import {
   taskContainerSandbox,
   type ContainerSandbox,
 } from '@dovo/protocol'
-import { canChangeTaskCheckout, updateTask, useWorkspace, type Task } from '@dovo/studio-core'
+import {
+  canChangeTaskCheckout,
+  updateTask,
+  type Task,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, DropdownMenu } from '@dovo/studio-ui'
 
 /** Sandbox choice before the first message, and the thread's sandbox badge afterwards. */
 export function ComposerSandbox({ task, disabled }: { task: Task; disabled: boolean }) {
   const uiText = useInterfaceText()
-  const { workspace, setWorkspace, snapshot } = useWorkspace()
-  if (!snapshot?.containerSandboxSupported) return null
-  const repository = workspace.repositories.find((item) => item.id === task.repositoryId)
-  const projectDefault = resolveScopedSettings(snapshot.defaults, repository).taskDefaults
-    ?.containerSandbox
+  const { supported, setWorkspace, repository, defaults, status, thread } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => {
+      const snap = store.snapshot
+      const containerSandbox = snap?.containerSandbox
+      return {
+        supported: snap?.containerSandboxSupported === true,
+        setWorkspace: store.setWorkspace,
+        repository: store.workspace.repositories.find((item) => item.id === task.repositoryId),
+        defaults: snap?.defaults,
+        status: containerSandbox,
+        thread: containerSandbox?.threads.find((item) => item.taskId === task.id),
+      }
+    },
+  )
+  if (!supported) return null
+  const projectDefault = resolveScopedSettings(defaults, repository).taskDefaults?.containerSandbox
   const editable = canChangeTaskCheckout(task)
-  const sandbox = taskContainerSandbox(task, snapshot.defaults, repository)
+  const sandbox = taskContainerSandbox(task, defaults, repository)
   const enabled = containerSandboxEnabled(sandbox)
-  const status = snapshot.containerSandbox
-  const thread = status?.threads.find((item) => item.taskId === task.id)
   const detail = [
     thread?.detail,
     sandbox?.network === 'none' ? uiText(sandboxNetworkWarning) : '',

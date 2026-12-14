@@ -15,13 +15,25 @@ import { useEffect, useRef } from 'react'
 import { ScrollView, View } from 'react-native'
 import { Text } from '../ui/content/text'
 import { canChangeTaskCheckout, responses, type Task } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import type { Runtime } from '../runtime/connection/context'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { Action } from '../ui/controls/action'
 import { IconButton } from '../ui/controls/icon-button'
 import { useTheme } from '../ui/theme'
 import { useAction } from '../ui/controls/use-action'
 import { TerminalSession } from './terminal-session'
 import { TerminalRename } from './terminal-rename'
+const selectMobileTerminalPane = (runtime: Runtime) => ({
+  allTerminals: runtime.snapshot?.terminals,
+  terminalTurnsSupported: runtime.snapshot?.terminalTurnsSupported,
+  repositories: runtime.snapshot?.workspace?.repositories,
+  computerName: runtimeComputerName({ profile: runtime.profile, snapshot: runtime.snapshot }),
+  connected: runtime.connected,
+  callEffect: runtime.callEffect,
+  connection: runtime.connection,
+})
+
 export function TerminalPane({
   task,
   selected,
@@ -37,7 +49,15 @@ export function TerminalPane({
 
   const { colors, styles } = useTheme()
 
-  const { snapshot, profile, connected, callEffect, connection } = useRuntime(),
+  const {
+      allTerminals,
+      terminalTurnsSupported,
+      repositories,
+      computerName,
+      connected,
+      callEffect,
+      connection,
+    } = useSelectedRuntime(runtimeProvider, selectMobileTerminalPane),
     { busy, error, act } = useAction()
   const [savedGroups, setGroups] = useApplicationState<TerminalGroup[]>([])
   const scope = JSON.stringify([
@@ -78,7 +98,10 @@ export function TerminalPane({
     setRenaming('')
   }, [scope, visible, connected])
   const autoTried = useRef(false)
-  const terminals = snapshot?.terminals.filter((t) => t.taskId === task.id) ?? [],
+  useEffect(() => {
+    autoTried.current = false
+  }, [scope])
+  const terminals = allTerminals?.filter((t) => t.taskId === task.id) ?? [],
     active =
       terminals.find((t) => t.id === selected) ??
       terminals.find((terminal) =>
@@ -87,7 +110,7 @@ export function TerminalPane({
           ?.sessions.includes(terminal.id),
       ) ??
       terminals[0]
-  const view = terminalViewChange(active, snapshot?.terminalTurnsSupported)
+  const view = terminalViewChange(active, terminalTurnsSupported)
   const renameTarget = terminals.find((terminal) => terminal.id === renaming)
   const groups = terminalGroups(
     savedGroups,
@@ -189,7 +212,7 @@ export function TerminalPane({
             { id: '', name: uiText('Primary checkout') },
             ...task.linkedCheckouts.map((link) => ({
               id: link.id,
-              name: `${snapshot?.workspace.repositories.find((repo) => repo.id === link.repositoryId)?.name ?? link.repositoryId} · ${link.branch ?? link.execution}`,
+              name: `${repositories?.find((repo) => repo.id === link.repositoryId)?.name ?? link.repositoryId} · ${link.branch ?? link.execution}`,
             })),
           ]}
           onChange={setCheckoutId}
@@ -341,7 +364,7 @@ export function TerminalPane({
                   style={[styles.muted, { paddingHorizontal: 8, paddingVertical: 4, fontSize: 12 }]}
                 >
                   {[
-                    runtimeComputerName({ profile, snapshot }),
+                    computerName,
                     terminal.checkoutBranch ??
                       (terminal.checkoutId
                         ? task.linkedCheckouts?.find((link) => link.id === terminal.checkoutId)

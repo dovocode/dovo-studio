@@ -11,7 +11,8 @@ import {
   projectTransferSchema,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useNavigation } from '../../shell/navigation'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
@@ -30,21 +31,32 @@ export function MachineHandoffNotice({
 }) {
   const uiText = useInterfaceText()
 
-  const runtime = useRuntime()
+  const { connected, call, job, draftSummary, targetProfileId, targetProfileName } =
+    useSelectedRuntime(runtimeProvider, (runtime) => {
+      const foundJob = findMachineHandoffJob(handoff, taskId, runtime.snapshot?.projectTransfers)
+      const task =
+        handoff.state === 'staged'
+          ? undefined
+          : runtime.snapshot?.workspace.tasks.find((item) => item.id === taskId)
+      const foundTarget = runtime.overviews.find(
+        (entry) =>
+          (entry.profile.connection.runtimeId ?? entry.snapshot?.runtimeId) ===
+          handoff.targetRuntimeId,
+      )
+      return {
+        connected: runtime.connected,
+        call: runtime.call,
+        job: foundJob,
+        draftSummary: handoff.state === 'staged' ? undefined : preservedDraftSummary(task),
+        targetProfileId: foundTarget?.profile.id,
+        targetProfileName: foundTarget?.profile.name,
+      }
+    })
   const { navigate } = useNavigation()
   const { styles, colors } = useTheme()
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
-  // The handoff ID is the transfer job ID; it also survives later copies of this thread.
-  const jobs = runtime.snapshot?.projectTransfers
-  const job = findMachineHandoffJob(handoff, taskId, jobs)
-  const task = runtime.snapshot?.workspace.tasks.find((item) => item.id === taskId)
-  const draftSummary = handoff.state === 'staged' ? undefined : preservedDraftSummary(task)
-  const target = runtime.overviews.find(
-    (entry) =>
-      (entry.profile.connection.runtimeId ?? entry.snapshot?.runtimeId) === handoff.targetRuntimeId,
-  )
-  const name = job?.targetName ?? target?.profile.name ?? 'another computer'
+  const name = job?.targetName ?? targetProfileName ?? 'another computer'
   const targetTaskId = handoff.targetTaskId ?? job?.targetTaskId
   const status = machineHandoffStatus(handoff, job, name)
   const act = async (action: () => Promise<unknown>) => {
@@ -86,7 +98,7 @@ export function MachineHandoffNotice({
             {projectTransferLabel(job)}
           </Text>
         )}
-        {status.canOpen && targetTaskId && !target && (
+        {status.canOpen && targetTaskId && !targetProfileId && (
           <Text style={styles.muted}>
             <InterfaceText values={{ value0: name }}>
               {'Pair {value0} to open this thread.'}
@@ -98,9 +110,9 @@ export function MachineHandoffNotice({
         <Action
           secondary
           label={uiText('Open on {value0}', { value0: name })}
-          disabled={busy || !target}
+          disabled={busy || !targetProfileId}
           onPress={() => {
-            if (target) navigate('tasks', targetTaskId, target.profile.id)
+            if (targetProfileId) navigate('tasks', targetTaskId, targetProfileId)
           }}
         />
       )}
@@ -108,14 +120,10 @@ export function MachineHandoffNotice({
         <Action
           secondary
           label={uiText('Retry move')}
-          disabled={busy || !runtime.connected}
+          disabled={busy || !connected}
           onPress={() =>
             void act(() =>
-              runtime.call(
-                '/api/scm/project-transfer/retry',
-                { id: job.id },
-                projectTransferSchema,
-              ),
+              call('/api/scm/project-transfer/retry', { id: job.id }, projectTransferSchema),
             )
           }
         />
@@ -124,10 +132,10 @@ export function MachineHandoffNotice({
         <Action
           secondary
           label={uiText('Cancel move')}
-          disabled={busy || !runtime.connected}
+          disabled={busy || !connected}
           onPress={() =>
             void act(() =>
-              runtime.call(
+              call(
                 '/api/scm/project-transfer/cancel',
                 { id: job.id },
                 Schema.Struct({ ok: Schema.Boolean }),

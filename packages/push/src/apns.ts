@@ -29,6 +29,7 @@ export function apnsConfig(
 export class Apns {
   private jwt?: { value: string; expires: number }
   private signing?: Promise<{ value: string; expires: number }>
+  private signingKey?: Promise<Awaited<ReturnType<typeof importPKCS8>>>
   constructor(readonly config: ApnsConfig) {}
   async send(
     token: string,
@@ -50,7 +51,13 @@ export class Apns {
   ): Promise<{ status: number; reason?: string }> {
     if (!this.jwt || this.jwt.expires < Date.now()) {
       const pending = (this.signing ??= (async () => {
-        const key = await importPKCS8(await readFile(this.config.keyPath, 'utf8'), 'ES256')
+        const keyPromise = (this.signingKey ??= readFile(this.config.keyPath, 'utf8')
+          .then((pem) => importPKCS8(pem, 'ES256'))
+          .catch((error) => {
+            if (this.signingKey === keyPromise) this.signingKey = undefined
+            throw error
+          }))
+        const key = await keyPromise
         const value = await new SignJWT({})
           .setProtectedHeader({ alg: 'ES256', kid: this.config.keyId })
           .setIssuer(this.config.teamId)
@@ -83,6 +90,10 @@ export class Apns {
         else resolve({ status, reason })
       }
       client.once('error', (error) => finish(error))
+      client.once('goaway', () => finish(new Error('APNs closed the connection')))
+      client.once('close', () =>
+        finish(new Error('APNs connection closed before response completed')),
+      )
       client.setTimeout(10_000, () => finish(new Error('APNs connection timed out')))
       const request = client.request({
         ':method': 'POST',
@@ -109,7 +120,12 @@ export class Apns {
         if (received <= 4096) chunks.push(chunk)
       })
       request.once('error', (error) => finish(error))
+      request.once('aborted', () => finish(new Error('APNs stream aborted')))
       request.once('end', () => {
+        if (!status) {
+          finish(new Error('APNs stream ended without a response'))
+          return
+        }
         if (chunks.length && received <= 4096) {
           try {
             const data: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -125,6 +141,9 @@ export class Apns {
           }
         }
         finish(undefined, status)
+      })
+      request.once('close', () => {
+        if (!settled) finish(new Error('APNs stream closed before response completed'))
       })
       request.end(JSON.stringify(payload))
     })

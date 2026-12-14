@@ -12,6 +12,11 @@ export function equalSecret(a: string, b: string) {
 type DeviceRevision = { revision: number; checkAt: number }
 const revisions = new WeakMap<Database.Database, DeviceRevision>()
 export class Devices {
+  private readonly ownerTokenHash: Buffer
+  private readonly authStmt: Database.Statement
+  private readonly listStmt: Database.Statement
+  private readonly provisionalCheckStmt: Database.Statement
+  private readonly provisionalMinStmt: Database.Statement
   private get state() {
     let state = revisions.get(this.db)
     if (!state) revisions.set(this.db, (state = { revision: 0, checkAt: 0 }))
@@ -34,6 +39,15 @@ export class Devices {
     db.exec(
       'CREATE TABLE IF NOT EXISTS provisional_devices (device_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)',
     )
+    this.ownerTokenHash = Buffer.from(hashSecret(ownerToken))
+    this.authStmt = db.prepare('SELECT id FROM devices WHERE token_hash=? AND revoked_at IS NULL')
+    this.listStmt = db.prepare(
+      'SELECT id,name,created_at as createdAt,revoked_at as revokedAt FROM devices',
+    )
+    this.provisionalCheckStmt = db.prepare(
+      'SELECT device_id FROM provisional_devices WHERE expires_at<=? LIMIT 1',
+    )
+    this.provisionalMinStmt = db.prepare('SELECT MIN(expires_at) AS at FROM provisional_devices')
     this.invalidate()
     this.expireProvisional()
   }
@@ -43,18 +57,14 @@ export class Devices {
     // Expiry is a deadline, not a polling delay. The bounded refresh also observes
     // changes made by another connection to the database.
     const nextCheck = () => {
-      const next = this.db.prepare('SELECT MIN(expires_at) AS at FROM provisional_devices').get()
+      const next = this.provisionalMinStmt.get()
       const at =
         next && typeof next === 'object' && 'at' in next && typeof next.at === 'number'
           ? next.at
           : Infinity
       this.state.checkAt = Math.min(now + 15000, at)
     }
-    if (
-      !this.db
-        .prepare('SELECT device_id FROM provisional_devices WHERE expires_at<=? LIMIT 1')
-        .get(now)
-    ) {
+    if (!this.provisionalCheckStmt.get(now)) {
       nextCheck()
       return
     }
@@ -94,19 +104,17 @@ export class Devices {
   }
   authenticate(token: string) {
     this.expireProvisional()
-    if (token && equalSecret(token, this.ownerToken))
+    const tokenHash = hashSecret(token)
+    if (token && timingSafeEqual(Buffer.from(tokenHash), this.ownerTokenHash))
       return {
         id: 'owner',
         owner: true,
       }
-    const row = this.db
-      .prepare(
-        'SELECT id,name,created_at as createdAt,revoked_at as revokedAt FROM devices WHERE token_hash=? AND revoked_at IS NULL',
-      )
-      .get(hashSecret(token))
-    if (!row) throw new HttpError(401, 'Device authentication required')
+    const row = this.authStmt.get(tokenHash) as { id?: unknown } | undefined
+    if (!row || typeof row.id !== 'string')
+      throw new HttpError(401, 'Device authentication required')
     return {
-      id: decode(deviceSchema, row).id,
+      id: row.id,
       owner: false,
     }
   }
@@ -126,10 +134,7 @@ export class Devices {
   }
   list() {
     this.expireProvisional()
-    return this.db
-      .prepare('SELECT id,name,created_at as createdAt,revoked_at as revokedAt FROM devices')
-      .all()
-      .map((row) => decode(deviceSchema, row))
+    return this.listStmt.all().map((row) => decode(deviceSchema, row))
   }
   revoke(id: string) {
     const changed = this.db.transaction(() => {

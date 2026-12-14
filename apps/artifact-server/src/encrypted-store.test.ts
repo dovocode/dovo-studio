@@ -152,6 +152,12 @@ it('bounds and deduplicates encrypted suggestions and deletes them with the publ
     )
   f.store.suggest(f.id, suggestion)
   f.store.suggest(f.id, suggestion)
+  expect(() =>
+    f.store.suggest(f.id, {
+      ...suggestion,
+      box: { ...suggestion.box, nonce: '0'.repeat(48) },
+    }),
+  ).toThrow('Suggestion already exists')
   expect(f.store.suggestions(f.id, 'owner')).toHaveLength(1)
   expect(
     JSON.stringify(f.artifacts.db.prepare('SELECT * FROM encrypted_suggestions').all()),

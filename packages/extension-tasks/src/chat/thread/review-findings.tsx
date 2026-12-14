@@ -1,9 +1,14 @@
 import { useState } from 'react'
 import { SearchCheck, Wrench } from 'lucide-react'
 import { randomUUID, fixFindingsPrompt, reviewFindings, type ReviewFinding } from '@dovo/protocol'
-import { responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { responses, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { Button } from '@dovo/studio-ui'
 
+const selectReviewFindingsWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+})
 /** The agent's own review, as a list: open a finding, or ask for fixes. */
 export function ReviewFindings({
   task,
@@ -14,7 +19,7 @@ export function ReviewFindings({
   onOpen?: (finding: ReviewFinding) => void
   className?: string
 }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectReviewFindingsWorkspace)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const findings = reviewFindings(task)

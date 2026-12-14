@@ -12,7 +12,7 @@ import {
   type Task,
   type ThreadAction,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import {
   Button,
   Dialog,
@@ -47,9 +47,13 @@ export function ResponseActionCard(props: {
   action: ThreadAction
   onTerminal?: (id: string) => void
 }) {
-  const store = useWorkspace()
+  const { snapshotRuntimeId, activeRuntimeId, connection } = useSelectedWorkspace((s) => ({
+    snapshotRuntimeId: s.snapshot?.runtimeId,
+    activeRuntimeId: s.activeRuntimeId,
+    connection: s.connection,
+  }))
   const scope = JSON.stringify([
-    botScope(store.snapshot?.runtimeId ?? store.activeRuntimeId, store.connection),
+    botScope(snapshotRuntimeId ?? activeRuntimeId, connection),
     props.task.id,
     props.action.id,
   ])
@@ -69,7 +73,12 @@ function ResponseActionBody({
 }) {
   const uiText = useInterfaceText()
 
-  const store = useWorkspace()
+  const workspaceRef = useWorkspaceLiveRef()
+  const { activeRuntimeId, connected, responseActionsSupported } = useSelectedWorkspace((s) => ({
+    activeRuntimeId: s.activeRuntimeId,
+    connected: s.connected,
+    responseActionsSupported: s.snapshot?.responseActionsSupported,
+  }))
   const [receipt, setReceipt] = useState<ThreadAction>()
   const [draft, setDraft] = useState<Draft>(
     () =>
@@ -84,13 +93,13 @@ function ResponseActionBody({
   const lock = useRef(false)
   const current = receipt && receipt.updatedAt >= action.updatedAt ? receipt : action
   const response = current.response
-  if (!response || current.state === 'dismissed' || !store.snapshot?.responseActionsSupported)
-    return null
-  const client = taskActionClient(store, {
-    runtimeId: store.activeRuntimeId,
-    online: store.connected,
-    name: 'Source computer',
-  })
+  if (!response || current.state === 'dismissed' || !responseActionsSupported) return null
+  const getClient = () =>
+    taskActionClient(workspaceRef.current, {
+      runtimeId: activeRuntimeId,
+      online: connected,
+      name: 'Source computer',
+    })
   const write = (value: Draft) => {
     drafts.set(scope, value)
     setDraft(value)
@@ -111,6 +120,7 @@ function ResponseActionBody({
   }
   const review = (actionId = draft.actionId) =>
     run(async () => {
+      const client = getClient()
       const dispatch =
         response.kind === 'form' ? { actionId, values: draft.values ?? {} } : undefined
       const result = await client.request(
@@ -139,6 +149,7 @@ function ResponseActionBody({
     })
   const send = () =>
     run(async () => {
+      const client = getClient()
       const attempt =
         draft.attempt ??
         decode(responseActionSendSchema, {
@@ -226,7 +237,7 @@ function ResponseActionBody({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy || !store.connected}
+              disabled={busy || !connected}
               onClick={() => void review()}
             >
               Refresh result
@@ -237,7 +248,7 @@ function ResponseActionBody({
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
-            disabled={busy || !store.connected}
+            disabled={busy || !connected}
             onClick={() => {
               if (frozen || response.kind === 'form') setEditing(true)
               else void review()
@@ -248,10 +259,10 @@ function ResponseActionBody({
           <Button
             size="sm"
             variant="ghost"
-            disabled={busy || !store.connected || frozen}
+            disabled={busy || !connected || frozen}
             onClick={() =>
               void run(async () => {
-                const result = await client.request(
+                const result = await getClient().request(
                   '/api/thread-actions/dismiss',
                   { sourceTaskId: task.id, actionId: action.id },
                   threadActionResultSchema,
@@ -343,7 +354,7 @@ function ResponseActionBody({
                       <Button
                         key={item.id}
                         variant="outline"
-                        disabled={busy || frozen || !store.connected}
+                        disabled={busy || frozen || !connected}
                         onClick={() => void review(item.id)}
                       >
                         Review {item.title}
@@ -409,7 +420,7 @@ function ResponseActionBody({
                 {!frozen && (response.kind !== 'form' || !!draft.actionId) && (
                   <Button
                     variant="outline"
-                    disabled={busy || !store.connected}
+                    disabled={busy || !connected}
                     onClick={() => void review()}
                   >
                     Refresh review
@@ -417,9 +428,7 @@ function ResponseActionBody({
                 )}
                 <Button
                   disabled={
-                    busy ||
-                    !store.connected ||
-                    (!frozen && (!reviewed || (prompt && !draft.text.trim())))
+                    busy || !connected || (!frozen && (!reviewed || (prompt && !draft.text.trim())))
                   }
                   onClick={() => void send()}
                 >

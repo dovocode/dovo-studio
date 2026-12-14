@@ -86,3 +86,24 @@ it('counts live data toward account and service quotas without losing the previo
     store.db.close()
   }
 })
+
+it('surfaces the real error instead of a secondary rollback failure when stored duplicate metadata is corrupt', () => {
+  const store = new ArtifactStore(':memory:')
+  try {
+    const input = {
+      sourceId: randomUUID(),
+      revision: 1,
+      title: 'Report',
+      format: 'html' as const,
+      content: '<p>Same</p>',
+    }
+    const first = store.publish('owner', input)
+    store.db.prepare('UPDATE publications SET metadata = ? WHERE id = ?').run('{not-json', first.id)
+    expect(() => store.publish('owner', input)).toThrow(/JSON|Unexpected|Expected/)
+    // Store remains usable after the failed duplicate read (no dangling transaction).
+    const next = store.publish('owner', { ...input, revision: 2 })
+    expect(next.revision).toBe(2)
+  } finally {
+    store.db.close()
+  }
+})

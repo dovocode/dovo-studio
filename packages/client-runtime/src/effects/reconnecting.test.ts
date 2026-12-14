@@ -104,3 +104,37 @@ it('accumulates backoff across short-lived flapping sessions and resets only aft
   expect(starts).toEqual([0, 3_000, 7_000, 13_000, 39_000])
   await session.stop()
 })
+
+it('serializes rapid synchronous restarts without overlapping or orphaning earlier attempts', async () => {
+  let active = 0
+  let peak = 0
+  let attempts = 0
+  const errors = vi.fn<(error: Error) => void>()
+  const session = startReconnecting(
+    (signal) =>
+      new Promise<void>((resolve) => {
+        attempts++
+        peak = Math.max(peak, ++active)
+        signal.addEventListener(
+          'abort',
+          () => {
+            active--
+            resolve()
+          },
+          { once: true },
+        )
+      }),
+    errors,
+  )
+  await new Promise((resolve) => setTimeout(resolve, 15))
+  session.restart()
+  session.restart()
+  session.restart()
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  expect(peak).toBe(1)
+  expect(active).toBe(1)
+  expect(attempts).toBe(2)
+  await session.stop()
+  expect(active).toBe(0)
+  expect(errors).not.toHaveBeenCalled()
+})

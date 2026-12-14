@@ -80,3 +80,31 @@ it('cleans friendships, invitations and owned organisations when deleting an acc
   expect(people.directory('alice')).toEqual({ friends: [], organizations: [] })
   expect(people.memberships('alice')).toEqual([])
 })
+
+it('preserves invitation privacy and excludes deleting accounts across batched directory and membership queries', () => {
+  const { store, people } = fixture()
+  people.mutate('owner', { action: 'createOrganization', name: 'Alpha' })
+  const org = people.directory('owner').organizations[0]!
+  people.mutate('owner', { action: 'inviteMember', organizationId: org.id, userId: 'alice' })
+  people.mutate('alice', { action: 'acceptOrganization', organizationId: org.id })
+  people.mutate('owner', { action: 'inviteMember', organizationId: org.id, userId: 'bob' })
+
+  // Invited-only user (bob) only sees the owner, never other members like alice
+  expect(people.directory('bob').organizations[0]?.members.map((m) => m.id)).toEqual(['owner'])
+  // Accepted member (alice) sees owner, alice, and invited bob
+  expect(people.directory('alice').organizations[0]?.members.map((m) => m.id)).toEqual([
+    'alice',
+    'bob',
+    'owner',
+  ])
+  // Deleting bob hides bob from alice's directory immediately
+  store.beginDeletion('bob')
+  expect(people.directory('alice').organizations[0]?.members.map((m) => m.id)).toEqual([
+    'alice',
+    'owner',
+  ])
+  // Deleting owner hides the org from alice's directory and memberships immediately
+  store.beginDeletion('owner')
+  expect(people.directory('alice').organizations).toEqual([])
+  expect(people.memberships('alice')).toEqual([])
+})

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import { taskInputVisible, type RuntimeConnection } from '@dovo/protocol'
 import {
   createRuntimeClient,
@@ -10,10 +11,29 @@ import {
 } from '@dovo/protocol/secure-input'
 
 export function TaskSecureInputs({ taskId }: { taskId: string }) {
-  const { snapshot, connection, connected } = useWorkspace()
-  if (!connection) return null
-  return (snapshot?.secureInputs ?? [])
-    .filter((input) => taskInputVisible(snapshot?.workspace.tasks ?? [], taskId, input))
+  const { connection, connected, inputsKey } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => {
+      const snap = store.snapshot
+      const visible =
+        store.connection && snap?.secureInputs?.length
+          ? snap.secureInputs.filter((input) =>
+              taskInputVisible(snap.workspace.tasks, taskId, input),
+            )
+          : []
+      return {
+        connection: store.connection,
+        connected: store.connected,
+        inputsKey: visible.length
+          ? visible.map((input) => `${input.id}:${input.publicKey}:${input.status}`).join('\0')
+          : '',
+      }
+    },
+  )
+  const workspaceRef = useWorkspaceLiveRef()
+  if (!connection || !inputsKey) return null
+  const snap = workspaceRef.current.snapshot
+  return (snap?.secureInputs ?? [])
+    .filter((input) => taskInputVisible(snap?.workspace.tasks ?? [], taskId, input))
     .map((input) => (
       <SecureInputCard
         key={`${input.id}:${input.publicKey}:${connection.address}`}

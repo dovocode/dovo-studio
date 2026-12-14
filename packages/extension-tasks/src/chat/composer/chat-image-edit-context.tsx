@@ -7,7 +7,8 @@ import {
   type ReactNode,
 } from 'react'
 import { Pencil } from 'lucide-react'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import type { ChatImageSource } from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
 
@@ -35,6 +36,7 @@ export function useChatImageUploader(upload: ChatImageUpload, enabled: boolean) 
   return context?.busy ?? false
 }
 
+const selectConnected = (store: WorkspaceContextValue) => store.connected
 export function EditChatImage({
   source,
   label,
@@ -49,7 +51,7 @@ export function EditChatImage({
   overlay?: boolean
 }) {
   const context = useContext(ChatImageEditContext)
-  const { connected } = useWorkspace()
+  const connected = useSelectedWorkspace(selectConnected)
   if (!context) return null
   return (
     <Button

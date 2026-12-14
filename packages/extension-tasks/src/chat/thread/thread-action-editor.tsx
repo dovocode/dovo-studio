@@ -7,7 +7,7 @@ import {
   resolveScopedAgents,
   type TaskHarness,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import {
   Button,
   Dialog,
@@ -49,10 +49,17 @@ export function ThreadActionEditor({
 }) {
   const uiText = useInterfaceText()
 
-  const { connected, snapshot, workspace } = useWorkspace()
+  const { connected, repositories, workspaceAgents, defaults, permissionPolicySupported } =
+    useSelectedWorkspace((store) => ({
+      connected: store.connected,
+      repositories: store.workspace.repositories,
+      workspaceAgents: store.workspace.agents,
+      defaults: store.snapshot?.defaults,
+      permissionPolicySupported: store.snapshot?.permissionPolicySupported === true,
+    }))
   const [draft, setDraft] = useState<Draft>(() => drafts.get(draftKey) ?? initial)
-  const repository = workspace.repositories.find((item) => item.id === draft.repositoryId)
-  const agents = resolveScopedAgents(snapshot?.defaults, repository, workspace.agents)
+  const repository = repositories.find((item) => item.id === draft.repositoryId)
+  const agents = resolveScopedAgents(defaults, repository, workspaceAgents)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const lock = useRef(false)
@@ -70,7 +77,7 @@ export function ThreadActionEditor({
     drafts.set(draftKey, next)
     setDraft(next)
   }
-  const issue = permissionPolicyUIIssue(draft.harness, snapshot?.permissionPolicySupported === true)
+  const issue = permissionPolicyUIIssue(draft.harness, permissionPolicySupported)
   const send = async () => {
     if (lock.current || !connected || issue || !repository || !draft.prompt.trim()) return
     lock.current = true
@@ -143,7 +150,7 @@ export function ThreadActionEditor({
                       Unavailable project
                     </SelectItem>
                   )}
-                  {workspace.repositories.map((item) => (
+                  {repositories.map((item) => (
                     <SelectItem key={item.id} value={item.id}>
                       {item.kind === 'scratch' ? 'No project' : item.name}
                     </SelectItem>

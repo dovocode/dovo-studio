@@ -54,7 +54,13 @@ import { IconButton } from '../ui/controls/icon-button'
 import { Text } from '../ui/content/text'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { SafeAreaView as NativeSafeAreaView } from 'react-native-screens/experimental'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import type { Runtime } from '../runtime/connection/provider'
+import {
+  sameRuntimeSlice,
+  useRuntimeLiveRef,
+  useSelectedRuntime,
+} from '../runtime/connection/selector'
 import { createMobileExtensions } from './extensions'
 import { useTheme } from '../ui/theme'
 const SceneContext = createContext<{
@@ -239,21 +245,26 @@ export function WorkbenchScene({ tab, sidebar = false }: { tab: Tab | 'scm'; sid
   const context = useContext(SceneContext)
   const focused = useIsFocused()
   const pathname = usePathname()
-  if (!context) return null
-  const navigation = context.navigations[tab === 'scm' ? 'tasks' : tab]
+  const navigation = context?.navigations[tab === 'scm' ? 'tasks' : tab]
+  const navValue = useMemo(
+    () =>
+      navigation
+        ? {
+            ...navigation,
+            focused: navigation.focused && focused,
+            navigate: (view: string, id?: string, runtimeId?: string) => {
+              if (sidebar && pathname !== '/' && view === 'tasks' && id && runtimeId) {
+                Keyboard.dismiss()
+                router.replace(taskHref(runtimeId, id))
+              } else navigation.navigate(view, id, runtimeId)
+            },
+          }
+        : null,
+    [navigation, focused, sidebar, pathname],
+  )
+  if (!context || !navValue) return null
   return (
-    <NavigationContext.Provider
-      value={{
-        ...navigation,
-        focused: navigation.focused && focused,
-        navigate: (view, id, runtimeId) => {
-          if (sidebar && pathname !== '/' && view === 'tasks' && id && runtimeId) {
-            Keyboard.dismiss()
-            router.replace(taskHref(runtimeId, id))
-          } else navigation.navigate(view, id, runtimeId)
-        },
-      }}
-    >
+    <NavigationContext.Provider value={navValue}>
       <WorkbenchSafeArea top={!sidebar && tab !== 'browser'}>
         <WorkbenchNotices insetTop={Platform.OS === 'ios' && !sidebar && tab === 'browser'} />
         {context.scenes[tab] ?? null}
@@ -275,15 +286,20 @@ export function WorkbenchDetailRoute({
 }) {
   const context = useContext(SceneContext)
   const focused = useIsFocused()
-  if (!context) return null
-  const navigation = context.navigations[tab]
+  const navigation = context?.navigations[tab]
+  const navValue = useMemo(
+    () =>
+      navigation
+        ? {
+            ...navigation,
+            focused: navigation.focused && focused,
+          }
+        : null,
+    [navigation, focused],
+  )
+  if (!context || !navValue) return null
   return (
-    <NavigationContext.Provider
-      value={{
-        ...navigation,
-        focused: navigation.focused && focused,
-      }}
-    >
+    <NavigationContext.Provider value={navValue}>
       <WorkbenchSafeArea bottom={bottomInset}>
         <WorkbenchNotices />
         {children}
@@ -291,12 +307,28 @@ export function WorkbenchDetailRoute({
     </NavigationContext.Provider>
   )
 }
+const selectWorkbenchRuntime = (runtime: Runtime) => {
+  const activeOverviewError = runtime.overviews.find(
+    (entry) => entry.profile.id === runtime.activeId,
+  )?.error
+  return {
+    ready: runtime.ready,
+    activeId: runtime.activeId,
+    profiles: runtime.profiles,
+    readRuntime: runtime.readRuntime,
+    hasOnlineComputer: runtime.overviews.some((entry) => entry.connected),
+    artifactsEnabled: runtime.overviews.some((entry) => entry.snapshot?.artifactsEnabled),
+    dashboardsEnabled: runtime.overviews.some((entry) => entry.snapshot?.dashboardsSupported),
+    workbenchError: runtime.error !== activeOverviewError ? runtime.error : '',
+  }
+}
 export function Workbench() {
   const uiText = useInterfaceText()
 
   const { colors, styles, mode } = useTheme()
 
-  const runtime = useRuntime(),
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const runtime = useSelectedRuntime(runtimeProvider, selectWorkbenchRuntime, sameRuntimeSlice),
     [extensions] = useApplicationState(createMobileExtensions)
   const [work, setWork] = useApplicationState<{
     target: WorkTarget
@@ -351,8 +383,7 @@ export function Workbench() {
     terminalWorkspaceEnabled,
     ready: workspacePreferencesReady,
   } = useMobilePreferences()
-  const artifactsEnabled = runtime.overviews.some((entry) => entry.snapshot?.artifactsEnabled)
-  const dashboardsEnabled = runtime.overviews.some((entry) => entry.snapshot?.dashboardsSupported)
+  const { artifactsEnabled, dashboardsEnabled, hasOnlineComputer } = runtime
   useEffect(() => {
     if (runtime.ready && active === 'dashboards' && (!dashboardsEnabled || car)) router.replace('/')
   }, [runtime.ready, active, dashboardsEnabled, car])
@@ -405,7 +436,6 @@ export function Workbench() {
   useCompanionDeepLinks()
   const shortcuts = useShortcuts()
   const routedShortcut = useRef('')
-  const hasOnlineComputer = runtime.overviews.some((entry) => entry.connected)
   const newThread = useCallback(() => {
     if (hasOnlineComputer) router.push('/new', { withAnchor: true })
   }, [hasOnlineComputer])
@@ -445,10 +475,10 @@ export function Workbench() {
         if (!input) return
         return yield* mobileWorkflow(function* () {
           if (runtimeId && input.source !== 'share') {
-            const owner = runtime.profiles.find((entry) => entry.id === runtimeId)
+            const owner = runtimeRef.current.profiles.find((entry) => entry.id === runtimeId)
             if (!owner) return yield* Effect.fail(new Error('This computer is no longer saved'))
             yield* nativeEffect(() =>
-              runtime.readRuntime(owner, '/api/shortcuts/received', input, responses.ok),
+              runtimeRef.current.readRuntime(owner, '/api/shortcuts/received', input, responses.ok),
             )
           }
           yield* nativeEffect(() => shortcuts.consume(input.id))
@@ -700,13 +730,7 @@ export function Workbench() {
         }
       : scenes
   const shortcutSaved = !!shortcuts.input && !hasOnlineComputer
-  const error =
-    loadError ||
-    shortcuts.error ||
-    (runtime.error !==
-    runtime.overviews.find((entry) => entry.profile.id === runtime.activeId)?.error
-      ? runtime.error
-      : '')
+  const error = loadError || shortcuts.error || runtime.workbenchError
   const sceneContext = useMemo(
     () => ({
       scenes: content,

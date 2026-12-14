@@ -13,6 +13,9 @@ export function openDatabase(path: string): Database.Database {
       ? Number(taskSearchPhraseMatches(text, phrase))
       : 0
   })
+  if (path !== ':memory:' && Number(db.pragma('page_count', { simple: true })) === 0) {
+    db.pragma('auto_vacuum = INCREMENTAL')
+  }
   db.pragma('journal_mode = WAL')
   db.pragma('synchronous = NORMAL')
   db.pragma('busy_timeout = 5000')

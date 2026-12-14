@@ -2,11 +2,12 @@ import { useState } from 'react'
 import {
   browserTransferVault,
   browserTransferResult,
+  deviceSyncKeySchema,
   type BrowserTransfer,
   type BrowserLinks,
   type browserTransferRequest,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, Input } from '@dovo/studio-ui'
 import type { BookmarkLink } from './bookmark-transfer'
 
@@ -24,7 +25,12 @@ export function BrowserLinkTransfer({
   tabs: BookmarkLink[]
   review: (links?: BookmarkLink[]) => void
 }) {
-  const { request, snapshot, connected } = useWorkspace()
+  const { request, connected, supportsAuto, runtimeHost } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connected: store.connected,
+    supportsAuto: store.snapshot?.deviceSyncKeySupported === true,
+    runtimeHost: store.snapshot?.runtimeHost,
+  }))
   const [session, updateSession] = useState<Connection>()
   function setSession(next?: Connection) {
     review()
@@ -32,6 +38,7 @@ export function BrowserLinkTransfer({
   }
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [manual, setManual] = useState(false)
   const exchange = (input: typeof browserTransferRequest.Type) =>
     request('/api/browser/transfer', input, browserTransferResult)
   const run = async (action: () => Promise<void>) => {
@@ -64,40 +71,79 @@ export function BrowserLinkTransfer({
   }
   return (
     <div className="space-y-2 border-t pt-2">
-      <p className="font-medium">
-        Encrypted transfer · {snapshot?.runtimeHost ?? 'Active computer'}
-      </p>
+      <p className="font-medium">Encrypted transfer · {runtimeHost ?? 'Active computer'}</p>
       <p className="text-muted-foreground">
         Transfer titles, full URLs and folders to another device paired with this computer. Each
         passphrase holds one copy for 7 days. Use the same separate passphrase on both devices.
       </p>
       {!session ? (
-        <form
-          className="flex gap-1"
-          onSubmit={(event) => {
-            event.preventDefault()
-            const form = event.currentTarget
-            const pass = new FormData(form).get('passphrase')
-            if (typeof pass !== 'string') return
-            form.reset()
-            void run(async () => refresh(await browserTransferVault(pass, runtimeId)))
-          }}
-        >
-          <Input
-            name="passphrase"
-            aria-label="Browser transfer passphrase"
-            placeholder="12+ character passphrase"
-            type="password"
-            autoComplete="new-password"
-            minLength={12}
-            maxLength={512}
-            required
-            disabled={busy}
-          />
-          <Button type="submit" variant="outline" size="sm" disabled={busy || !connected}>
-            Check transfer
-          </Button>
-        </form>
+        supportsAuto && !manual ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="sm"
+              disabled={busy || !connected}
+              onClick={() =>
+                void run(async () => {
+                  const { key } = await request(
+                    '/api/device-sync-key',
+                    undefined,
+                    deviceSyncKeySchema,
+                    'GET',
+                  )
+                  await refresh(await browserTransferVault('dovo-auto-transfer:' + key, runtimeId))
+                })
+              }
+            >
+              {busy ? 'Checking…' : 'Check transfer'}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-[11px] text-ink-tertiary"
+              onClick={() => setManual(true)}
+            >
+              Use custom passphrase
+            </Button>
+          </div>
+        ) : (
+          <form
+            className="flex flex-wrap items-center gap-1"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const form = event.currentTarget
+              const pass = new FormData(form).get('passphrase')
+              if (typeof pass !== 'string') return
+              form.reset()
+              void run(async () => refresh(await browserTransferVault(pass, runtimeId)))
+            }}
+          >
+            <Input
+              name="passphrase"
+              aria-label="Browser transfer passphrase"
+              placeholder="12+ character passphrase"
+              type="password"
+              autoComplete="new-password"
+              minLength={12}
+              maxLength={512}
+              required
+              disabled={busy}
+            />
+            <Button type="submit" variant="outline" size="sm" disabled={busy || !connected}>
+              Check transfer
+            </Button>
+            {supportsAuto && (
+              <Button
+                size="sm"
+                type="button"
+                variant="ghost"
+                className="text-[11px] text-ink-tertiary"
+                onClick={() => setManual(false)}
+              >
+                Use automatic sync
+              </Button>
+            )}
+          </form>
+        )
       ) : (
         <>
           {session.content && session.snapshot ? (

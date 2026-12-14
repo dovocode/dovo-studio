@@ -13,6 +13,7 @@ import { HttpError } from '../../errors.js'
 
 /** Resolve ancestors first and persist the whole family in the enclosing workspace transaction. */
 export function propagateDelegatedPermissions(before: WorkspaceSummary, next: WorkspaceSummary) {
+  if (!next.tasks.some((task) => task.delegation)) return next.tasks
   const previous = new Map(before.tasks.map((task) => [task.id, task]))
   const tasks = new Map(next.tasks.map((task) => [task.id, task]))
   const resolved = new Set<string>()

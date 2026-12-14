@@ -14,6 +14,20 @@ import { HttpError } from '../../errors.js'
 /** Isolated multi-account auth home manager for Codex, Claude Code, OpenCode, etc.
  * Never mutates the user's system default (~/.codex, ~/.claude). */
 export class ProviderAccountStore {
+  private _revision = 0
+  private cachedAll?: ProviderAccountProfile[]
+  private cachedByProvider = new Map<ProviderAccountProfile['provider'], ProviderAccountProfile[]>()
+
+  get revision() {
+    return this._revision
+  }
+
+  private invalidate() {
+    this._revision++
+    this.cachedAll = undefined
+    this.cachedByProvider.clear()
+  }
+
   constructor(
     private readonly db: Database.Database,
     private readonly accountsRootDir: string,
@@ -28,18 +42,21 @@ export class ProviderAccountStore {
   }
 
   list(provider?: ProviderAccountProfile['provider']): ProviderAccountProfile[] {
-    const rows = provider
-      ? this.db
-          .prepare<[string], { payload: string }>(
-            'SELECT payload FROM provider_accounts WHERE provider = ? ORDER BY created_at ASC',
-          )
-          .all(provider)
-      : this.db
-          .prepare<[], { payload: string }>(
-            'SELECT payload FROM provider_accounts ORDER BY provider ASC, created_at ASC',
-          )
-          .all()
-    return rows.map((r) => decode(providerAccountProfileSchema, JSON.parse(r.payload)))
+    if (!this.cachedAll) {
+      const rows = this.db
+        .prepare<[], { payload: string }>(
+          'SELECT payload FROM provider_accounts ORDER BY provider ASC, created_at ASC',
+        )
+        .all()
+      this.cachedAll = rows.map((r) => decode(providerAccountProfileSchema, JSON.parse(r.payload)))
+    }
+    if (!provider) return this.cachedAll
+    let filtered = this.cachedByProvider.get(provider)
+    if (!filtered) {
+      filtered = this.cachedAll.filter((acc) => acc.provider === provider)
+      this.cachedByProvider.set(provider, filtered)
+    }
+    return filtered
   }
 
   createIsolatedAccount(
@@ -68,6 +85,7 @@ export class ProviderAccountStore {
         `INSERT INTO provider_accounts (id, provider, active, payload, created_at) VALUES (?, ?, ?, ?, ?)`,
       )
       .run(profile.id, profile.provider, active ? 1 : 0, JSON.stringify(profile), profile.createdAt)
+    this.invalidate()
     return profile
   }
 
@@ -81,6 +99,7 @@ export class ProviderAccountStore {
         .prepare('UPDATE provider_accounts SET active = ?, payload = ? WHERE id = ?')
         .run(next.active ? 1 : 0, JSON.stringify(next), acc.id)
     }
+    this.invalidate()
     return { ...target, active: true }
   }
 
@@ -124,6 +143,7 @@ export class ProviderAccountStore {
         `INSERT INTO provider_accounts (id, provider, active, payload, created_at) VALUES (?, ?, ?, ?, ?)`,
       )
       .run(profile.id, profile.provider, active ? 1 : 0, JSON.stringify(profile), profile.createdAt)
+    this.invalidate()
     return profile
   }
 
@@ -137,6 +157,7 @@ export class ProviderAccountStore {
     this.db
       .prepare('UPDATE provider_accounts SET payload = ? WHERE id = ?')
       .run(JSON.stringify(next), accountId)
+    this.invalidate()
     return next
   }
 

@@ -3,7 +3,9 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 import { nativeTodoSummary, responses, type Task } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Icon } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
 import { Surface } from '../../ui/layout/surface'
@@ -13,28 +15,30 @@ import { NativeTodos } from '../conversation/components/native-todos'
 import { MessageQueue } from './message-queue'
 import { pendingQueue } from './pending-send'
 
+const selectQueuedActivityRuntime = (runtime: Runtime) => ({
+  call: runtime.call,
+  connected: runtime.connected,
+})
+
 function QueuedActivity({ task, attached = false }: { task: Task; attached?: boolean }) {
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
   const { actions } = useTaskConversation()
-  const { call, connected } = useRuntime()
+  const { call, connected } = useSelectedRuntime(runtimeProvider, selectQueuedActivityRuntime)
   const [selected, setSelected] = useState('queue')
   const [collapsed, setCollapsed] = useState(false)
   const previousInputs = useRef(new Set<string>())
-  const { snapshot } = actions
+  const questions = actions.questions ?? actions.snapshot?.questions
+  const approvals = actions.approvals ?? actions.snapshot?.approvals
   useEffect(() => {
     const inputs = [
-      ...(snapshot?.questions ?? [])
-        .filter((item) => item.taskId === task.id)
-        .map((item) => item.id),
-      ...(snapshot?.approvals ?? [])
-        .filter((item) => item.taskId === task.id)
-        .map((item) => item.id),
+      ...(questions ?? []).filter((item) => item.taskId === task.id).map((item) => item.id),
+      ...(approvals ?? []).filter((item) => item.taskId === task.id).map((item) => item.id),
     ]
     if (inputs.some((id) => !previousInputs.current.has(id))) setCollapsed(true)
     previousInputs.current = new Set(inputs)
-  }, [task.id, snapshot?.questions, snapshot?.approvals])
+  }, [task.id, questions, approvals])
   const summary = nativeTodoSummary(task)
   const queue = pendingQueue(task, actions.pendingMessages)
   const pausedCount = task.queuePaused

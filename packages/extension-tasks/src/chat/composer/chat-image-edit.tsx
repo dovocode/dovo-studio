@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChatImageEditContext, type ChatImageUpload } from './chat-image-edit-context'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
@@ -43,7 +43,8 @@ export function ChatImageEditProvider({
     controller.current?.abort()
     setError('')
   }, [connection?.address, connection?.token])
-  const edit = async (source: ChatImageSource, label: string) => {
+  const editRef = useRef<(source: ChatImageSource, label: string) => Promise<void>>(async () => {})
+  editRef.current = async (source: ChatImageSource, label: string) => {
     if (locked.current || disabled || !uploader.current) return
     locked.current = true
     setBusy(true)
@@ -99,8 +100,16 @@ export function ChatImageEditProvider({
       setBusy(false)
     }
   }
+  const edit = useCallback(
+    (source: ChatImageSource, label: string) => editRef.current(source, label),
+    [],
+  )
+  const contextValue = useMemo(
+    () => ({ edit, busy, disabled, available, register }),
+    [edit, busy, disabled, available, register],
+  )
   return (
-    <ChatImageEditContext value={{ edit, busy, disabled, available, register }}>
+    <ChatImageEditContext value={contextValue}>
       {children}
       <Dialog
         open={!!error}

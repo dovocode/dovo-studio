@@ -7,10 +7,18 @@ import { useCallback, useEffect, useRef } from 'react'
 import { Alert, Keyboard } from 'react-native'
 import { useIsFocused } from 'expo-router'
 import { useMobileDictation } from './dictation-provider'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useMobilePreferences } from '../../runtime/preferences/app-preferences'
 import { drafts } from '../draft/runtime-drafts'
 import { DictationDraftEdit, type DraftSelection } from './dictation-draft'
+const selectDictationRuntime = (runtime: Runtime) => ({
+  profile: runtime.profile,
+  readRuntime: runtime.readRuntime,
+  runtimeId: runtime.snapshot?.runtimeId ?? runtime.profile?.connection.runtimeId,
+  runtimeDictationSupported: !!runtime.snapshot?.runtimeDictationSupported,
+})
 type Cleanup = {
   status: 'cleaning' | 'failed' | 'done'
   raw: string
@@ -44,9 +52,11 @@ export function useComposerDictation({
   const service = useMobileDictation()
   const serviceRef = useRef(service)
   serviceRef.current = service
-  const { profile, snapshot, readRuntime } = useRuntime()
+  const { profile, readRuntime, runtimeId, runtimeDictationSupported } = useSelectedRuntime(
+    runtimeProvider,
+    selectDictationRuntime,
+  )
   const preferences = useMobilePreferences()
-  const runtimeId = snapshot?.runtimeId ?? profile?.connection.runtimeId
   const selected = !!(runtimeId && preferences.runtimeDictationIds.includes(runtimeId))
   const owns = service.owner?.key === draftKey
   const speech = (owns ? service.owner?.remote : selected) ? service.runtime : service.local
@@ -187,7 +197,7 @@ export function useComposerDictation({
         selected
           ? {
               taskId,
-              ready: connected && !!snapshot?.runtimeDictationSupported && !!profile,
+              ready: connected && runtimeDictationSupported && !!profile,
               language: preferences.dictationLanguage,
               call: (path, input, schema, method, options) => {
                 if (!profile) return Promise.reject(new Error('This computer is no longer paired.'))

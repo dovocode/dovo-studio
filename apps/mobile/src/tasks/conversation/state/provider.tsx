@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react'
 import { RegistryContext, useAtomValue } from '@effect/atom-react'
+import { Atom } from 'effect/reactivity'
 import { applicationState } from '@dovo/client-runtime'
 import { AssistantRuntimeProvider } from '@assistant-ui/react-native'
 import { useExternalStoreRuntime } from '@assistant-ui/core/react'
@@ -70,10 +71,31 @@ const PendingContext = createContext(noPendingMessages)
 type ConversationControls = Pick<Conversation, 'actions' | 'send' | 'stop' | 'followLatest'>
 const ControlsContext = createContext<ConversationControls | null>(null)
 const wholeConversation = (value: Conversation) => value
-export function useConversationSelector<A>(selector: (value: Conversation) => A) {
+export function useConversationSelector<A>(
+  selector: (value: Conversation) => A,
+  equals?: (previous: A, next: A) => boolean,
+) {
   const atom = useContext(Context)
   if (!atom) throw new Error('Task conversation provider is missing')
-  return useAtomValue(atom, selector)
+  const selected = useMemo(
+    () => (equals ? Atom.withEquality(Atom.map(atom, selector), equals) : null),
+    [atom, selector, equals],
+  )
+  return selected ? useAtomValue(selected) : useAtomValue(atom, selector)
+}
+/** Read the latest conversation snapshot inside event handlers without subscribing to streaming ticks. */
+export function useConversationRef(): { readonly current: Conversation } {
+  const atom = useContext(Context)
+  const registry = useContext(RegistryContext)
+  if (!atom) throw new Error('Task conversation provider is missing')
+  return useMemo(
+    () => ({
+      get current() {
+        return registry.get(atom)
+      },
+    }),
+    [atom, registry],
+  )
 }
 /** Read the current draft only when the user chooses a template. */
 export function useAppendConversationTemplate() {
@@ -137,22 +159,46 @@ export function ConversationProvider({
   const task = history.task
   const projectTimeline = useMemo(createConversationTimeline, [task.id])
   const timeline = projectTimeline(task)
-  const childResultIds = useMemo(
-    () =>
-      new Set(
-        task.messages.filter((message) => message.subagentResultId).map((message) => message.id),
+  const previousChildResultIds = useRef<ReadonlySet<string>>(new Set())
+  const childResultIds = useMemo(() => {
+    const next = new Set(
+      task.messages.filter((message) => message.subagentResultId).map((message) => message.id),
+    )
+    const prev = previousChildResultIds.current
+    if (prev.size === next.size) {
+      let same = true
+      for (const id of next) {
+        if (!prev.has(id)) {
+          same = false
+          break
+        }
+      }
+      if (same) return prev
+    }
+    previousChildResultIds.current = next
+    return next
+  }, [task.messages])
+  const previousMessageSources = useRef<ReadonlyMap<string, MessageSource>>(new Map())
+  const messageSources = useMemo(() => {
+    const next = new Map(
+      task.messages.flatMap((message) =>
+        message.source ? [[message.id, message.source] as const] : [],
       ),
-    [task.messages],
-  )
-  const messageSources = useMemo(
-    () =>
-      new Map(
-        task.messages.flatMap((message) =>
-          message.source ? [[message.id, message.source] as const] : [],
-        ),
-      ),
-    [task.messages],
-  )
+    )
+    const prev = previousMessageSources.current
+    if (prev.size === next.size) {
+      let same = true
+      for (const [id, source] of next) {
+        if (prev.get(id) !== source) {
+          same = false
+          break
+        }
+      }
+      if (same) return prev
+    }
+    previousMessageSources.current = next
+    return next
+  }, [task.messages])
   const retainPresentation = useMemo(() => {
     let previous: ReturnType<typeof conversationPresentation> = new Map()
     return (next: ReturnType<typeof conversationPresentation>) => {
@@ -244,7 +290,7 @@ export function ConversationProvider({
   const [collapsedTurns, setCollapsedTurns] = useApplicationState<Record<string, boolean>>({})
   const [followRequest, setFollowRequest] = useApplicationState(0)
   const { active: dictating, stop: finishDictation } = actions.dictation
-  const answeringQuestion = actions.snapshot?.questions.some(
+  const answeringQuestion = actions.questions?.some(
     (question) => question.taskId === task.id && question.prompt.blocking !== false,
   )
   useKeepScreenOn(task.id, visible && task.status === 'running')
@@ -404,7 +450,7 @@ export function ConversationProvider({
                 !!task.archivedAt ||
                 !!task.example ||
                 actions.busy ||
-                (!!actions.editing && !actions.snapshot?.fullTurnSettingsSupported)
+                (!!actions.editing && !actions.fullTurnSettingsSupported)
               }
             >
               <ControlsContext.Provider value={value}>

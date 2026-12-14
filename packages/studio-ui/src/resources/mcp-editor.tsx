@@ -12,12 +12,8 @@ import {
 import { useApplicationState } from '@dovo/studio-core/state'
 import { decode } from '@dovo/protocol'
 import { resourceError } from './error'
-import {
-  mcpServerSchema,
-  mcpTestResultSchema,
-  useWorkspace,
-  type McpServer,
-} from '@dovo/studio-core'
+import { mcpServerSchema, mcpTestResultSchema, type McpServer } from '@dovo/studio-core'
+import { useSelectedWorkspaceExact } from '../workspace-selector'
 import {
   Button,
   Checkbox,
@@ -66,7 +62,7 @@ export function McpEditor({
 }) {
   const uiText = useInterfaceText()
 
-  const { request } = useWorkspace()
+  const request = useSelectedWorkspaceExact((store) => store.request)
   const [draft, setDraft] = useApplicationState<McpServer>(
     initial ?? {
       name: '',

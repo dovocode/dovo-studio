@@ -8,7 +8,15 @@ import { nativeEffect } from '../runtime/state/native-effect'
 import { Effect } from 'effect'
 import { clientTaskScope, startPolling, runClientEffect } from '@dovo/client-runtime'
 import { useApplicationState } from '../runtime/state/application-state'
-import { createContext, useContext, useEffect, useRef, useMemo, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useMemo,
+  type ReactNode,
+} from 'react'
 import { AppState, Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import AsyncStorage from '@react-native-async-storage/async-storage'
@@ -245,27 +253,28 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
       void commands.stop()
     }
   }, [supported])
-  const setEnabled = (value: boolean) => {
-    updateEnabled(value)
-    setError('')
-    void runClientEffect(
-      nativeEffect(() => AsyncStorage.setItem(preferenceKey, String(value))).pipe(
-        Effect.catch(() =>
-          nativeEffect(() => setError(uiText('Could not save Live Activity preferences.'))),
+  const setEnabled = useCallback(
+    (value: boolean) => {
+      updateEnabled(value)
+      setError('')
+      void runClientEffect(
+        nativeEffect(() => AsyncStorage.setItem(preferenceKey, String(value))).pipe(
+          Effect.catch(() =>
+            nativeEffect(() => setError(uiText('Could not save Live Activity preferences.'))),
+          ),
         ),
-      ),
-    )
-  }
-  return (
-    <Context.Provider
-      value={{
-        enabled,
-        supported,
-        error,
-        setEnabled,
-      }}
-    >
-      {children}
-    </Context.Provider>
+      )
+    },
+    [updateEnabled, setError, uiText],
   )
+  const contextValue = useMemo(
+    () => ({
+      enabled,
+      supported,
+      error,
+      setEnabled,
+    }),
+    [enabled, supported, error, setEnabled],
+  )
+  return <Context.Provider value={contextValue}>{children}</Context.Provider>
 }

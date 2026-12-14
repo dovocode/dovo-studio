@@ -30,3 +30,26 @@ it('correlates Pi JSONL responses and delivers events while keeping Unicode sepa
     await rpc.close()
   }
 })
+
+it('cleans up pending request state when stdin.write throws synchronously', async () => {
+  const dir = await fs.mkdtemp(join(tmpdir(), 'dovo-pi-rpc-throw-'))
+  directories.push(dir)
+  const script = join(dir, 'server.cjs')
+  await fs.writeFile(script, 'process.stdin.resume()')
+  const rpc = new PiRpc(process.execPath, [script], dir, process.env)
+  const internals = rpc as unknown as {
+    child: { stdin: { write: () => boolean } }
+    pending: Map<string, unknown>
+  }
+  internals.child.stdin.write = () => {
+    throw new Error('broken pipe')
+  }
+  try {
+    await expect(
+      rpc.request({ type: 'get_state' }, new AbortController().signal, 60_000),
+    ).rejects.toThrow('broken pipe')
+    expect(internals.pending.size).toBe(0)
+  } finally {
+    await rpc.close()
+  }
+})

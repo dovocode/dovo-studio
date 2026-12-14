@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vite-plus/test'
 import { sharingRecoverySecret } from './sharing-recovery.js'
+import { AccountStore, runTransaction } from './store.js'
 
 it('persists the server sealing key privately and never replaces a missing or invalid key for existing recoveries', () => {
   const directory = mkdtempSync(join(tmpdir(), 'dovo-sharing-recovery-'))
@@ -20,5 +21,22 @@ it('persists the server sealing key privately and never replaces a missing or in
     expect(readFileSync(path, 'utf8')).toBe('broken')
   } finally {
     rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it('preserves original errors in runTransaction without masking them with a rollback failure', () => {
+  const store = new AccountStore(':memory:')
+  try {
+    expect(() =>
+      runTransaction(store.db, () => {
+        store.db.exec('ROLLBACK')
+        throw new Error('original failure')
+      }),
+    ).toThrow('original failure')
+    // Store remains usable after safe rollback handling.
+    const { login } = store.createLogin()
+    expect(store.login(login.id)?.id).toBe(login.id)
+  } finally {
+    store.db.close()
   }
 })

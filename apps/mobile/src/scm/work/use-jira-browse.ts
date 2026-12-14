@@ -8,7 +8,8 @@ import {
   type RuntimeReadCache,
 } from '@dovo/protocol'
 import { verifiedSourceRead } from '../source-reader'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { workSourceContentIdentity, workSourceInput, type WorkSource } from './work-sources'
 
 function useBrowseResource<T extends { stale?: boolean; refreshError?: string }, I>(
@@ -108,7 +109,14 @@ export function useJiraBrowse(
   closed: boolean,
   enabled: boolean,
 ) {
-  const { readRuntimeEffect, cacheForRuntime } = useRuntime()
+  const { readRuntimeEffect, cacheForRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      readRuntimeEffect: runtime.readRuntimeEffect,
+      cacheForRuntime: runtime.cacheForRuntime,
+    }),
+    sameRuntimeSlice,
+  )
   const key = JSON.stringify(['jira-browse', source && workSourceContentIdentity(source)])
   const cache = source ? cacheForRuntime(source.profile) : undefined
   const request = <T, I>(operation: string, schema: Schema.Codec<T, I>, refresh: boolean) =>

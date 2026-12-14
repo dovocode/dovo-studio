@@ -139,4 +139,41 @@ describe('Thread parent linking & thread_grouping MCP tool', () => {
     }) as { unlinkedTaskIds: string[] }
     expect(unlinked.unlinkedTaskIds).toEqual(['sub-1'])
   })
+
+  it('removes a deleted local task atomically across groups while preserving remote entries and refreshing cache', () => {
+    const s = createMockServices()
+    const g1 = s.threadGroups.create({
+      name: 'Group A',
+      members: [{ taskId: 'sub-1' }, { taskId: 'sub-2' }],
+    })
+    const g2 = s.threadGroups.create({
+      name: 'Group B',
+      members: [
+        { taskId: 'sub-1' },
+        { taskId: 'sub-1', runtimeId: 'remote-mac' },
+        { taskId: 'parent-1' },
+      ],
+    })
+    const g3 = s.threadGroups.create({
+      name: 'Group C',
+      members: [{ taskId: 'parent-1' }],
+    })
+    expect(s.threadGroups.list()).toHaveLength(3)
+    expect(s.threadGroups.get(g1.id)?.members).toHaveLength(2)
+
+    const revBefore = s.threadGroups.revision
+    s.threadGroups.removeTask('sub-1')
+    expect(s.threadGroups.revision).toBe(revBefore + 1)
+    expect(s.threadGroups.get(g1.id)?.members).toEqual([{ taskId: 'sub-2' }])
+    expect(s.threadGroups.get(g2.id)?.members).toEqual([
+      { taskId: 'sub-1', runtimeId: 'remote-mac' },
+      { taskId: 'parent-1' },
+    ])
+    expect(s.threadGroups.get(g3.id)?.members).toEqual([{ taskId: 'parent-1' }])
+
+    // Removing a task not in any group is a no-op and does not bump revision
+    const revAfter = s.threadGroups.revision
+    s.threadGroups.removeTask('sub-1')
+    expect(s.threadGroups.revision).toBe(revAfter)
+  })
 })

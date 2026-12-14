@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { checkpointFiles, sideThreadChangesResultSchema } from '@dovo/protocol'
 import type { Schema } from 'effect'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
 import { Choice } from '../../ui/controls/choice'
 import { Text } from '../../ui/content/text'
@@ -13,18 +15,23 @@ import { SavedFilePreview } from '../files/saved-file-preview'
 
 type SideThreadChanges = Schema.Schema.Type<typeof sideThreadChangesResultSchema>
 
+const selectMobileSideThreadChanges = (runtime: Runtime) => ({
+  read: runtime.read,
+  connected: runtime.connected,
+  profile: runtime.profile,
+  runtimeId: runtime.snapshot?.runtimeId,
+})
+
 /** Compare against the child's creation snapshot so inherited parent edits are excluded. */
 export function SideThreadChanges({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const uiText = useInterfaceText()
 
-  const { read, connected, profile, snapshot } = useRuntime()
+  const { read, connected, profile, runtimeId } = useSelectedRuntime(
+    runtimeProvider,
+    selectMobileSideThreadChanges,
+  )
   const { styles } = useTheme()
-  const scope = JSON.stringify([
-    profile?.id,
-    profile?.connection.address,
-    snapshot?.runtimeId,
-    taskId,
-  ])
+  const scope = JSON.stringify([profile?.id, profile?.connection.address, runtimeId, taskId])
   const [attempt, setAttempt] = useState(0)
   const [selected, setSelected] = useState('')
   const [state, setState] = useState<{

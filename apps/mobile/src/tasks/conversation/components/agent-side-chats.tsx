@@ -15,7 +15,9 @@ import {
   sideThreadPeers,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { sameArrayBy, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { taskHref, type OpenThreadInInspector } from '../../../shell/task-route'
 import { ChildThreadName } from '../../detail/child-thread-name'
 import { Action } from '../../../ui/controls/action'
@@ -32,6 +34,40 @@ import { useOperationGuard } from '../../../runtime/state/use-operation-guard'
 
 const resultSchema = mutableStruct({ id: Schema.String })
 
+type ChildWithRequest = {
+  row: ReturnType<typeof threadChildren<Task>>[number]
+  local: boolean
+  target: SideThreadRequest | undefined
+}
+type AgentSideChatsSlice = {
+  runtimeId: string | undefined
+  profile: Runtime['profile']
+  connected: boolean
+  call: Runtime['call']
+  legacyDraftRuntimeId: Runtime['legacyDraftRuntimeId']
+  canCreate: boolean
+  children: ChildWithRequest[]
+}
+
+const sameChildWithRequest = (a: ChildWithRequest, b: ChildWithRequest) =>
+  a.local === b.local &&
+  a.row.task === b.row.task &&
+  a.row.runtimeId === b.row.runtimeId &&
+  a.row.runtimeIdentity === b.row.runtimeIdentity &&
+  a.row.mention === b.row.mention &&
+  a.row.mentionSourceTitle === b.row.mentionSourceTitle &&
+  a.target?.kind === b.target?.kind &&
+  a.target?.requestId === b.target?.requestId
+
+const sameAgentSideChatsSlice = (a: AgentSideChatsSlice, b: AgentSideChatsSlice) =>
+  a.runtimeId === b.runtimeId &&
+  a.profile === b.profile &&
+  a.connected === b.connected &&
+  a.call === b.call &&
+  a.legacyDraftRuntimeId === b.legacyDraftRuntimeId &&
+  a.canCreate === b.canCreate &&
+  sameArrayBy(a.children, b.children, sameChildWithRequest)
+
 export function AgentSideChats({
   task,
   inline,
@@ -47,37 +83,70 @@ export function AgentSideChats({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, profile, overviews, connected, call, legacyDraftRuntimeId } = useRuntime()
+  const {
+    runtimeId: activeRuntimeIdentity,
+    profile,
+    connected,
+    call,
+    legacyDraftRuntimeId,
+    canCreate,
+    children,
+  } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime: Runtime): AgentSideChatsSlice => {
+      const snap = runtime.snapshot
+      const repository = snap?.workspace.repositories.find((item) => item.id === task.repositoryId)
+      const list = threadChildren(
+        [
+          {
+            runtimeId: runtime.profile?.id ?? null,
+            runtimeIdentity: snap?.runtimeId,
+            tasks: snap?.workspace.tasks ?? [],
+          },
+          ...sideThreadPeers(runtime.overviews ?? [], snap?.runtimeId).flatMap((source) =>
+            source.profile.id !== runtime.profile?.id && source.snapshot
+              ? [
+                  {
+                    runtimeId: source.profile.id,
+                    runtimeIdentity: source.snapshot.runtimeId,
+                    tasks: source.snapshot.workspace.tasks,
+                  },
+                ]
+              : [],
+          ),
+        ],
+        { id: task.id, runtimeId: runtime.profile?.id ?? null, runtimeIdentity: snap?.runtimeId },
+      )
+      return {
+        runtimeId: snap?.runtimeId,
+        profile: runtime.profile,
+        connected: runtime.connected,
+        call: runtime.call,
+        legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
+        canCreate: !!repository && (!repository.kind || repository.kind === 'scratch'),
+        children: list.map((row) => {
+          const local =
+            row.runtimeId === runtime.profile?.id && row.runtimeIdentity === snap?.runtimeId
+          const source = local
+            ? snap
+            : runtime.overviews?.find((entry) => entry.profile.id === row.runtimeId)?.snapshot
+          return {
+            row,
+            local,
+            target: sideThreadRequest(source, row.task.id),
+          }
+        }),
+      }
+    },
+    sameAgentSideChatsSlice,
+  )
   const current = useOperationGuard(
-    JSON.stringify([profile?.id, profile?.connection.address, snapshot?.runtimeId, task.id]),
+    JSON.stringify([profile?.id, profile?.connection.address, activeRuntimeIdentity, task.id]),
   )
   const { styles } = useTheme()
   const action = useAction()
   const sheet = useRef<SheetHandle>(null)
   const childId = useRef(randomUUID())
-  const repository = snapshot?.workspace.repositories.find((item) => item.id === task.repositoryId)
-  const canCreate = !!repository && (!repository.kind || repository.kind === 'scratch')
-  const children = threadChildren(
-    [
-      {
-        runtimeId: profile?.id ?? null,
-        runtimeIdentity: snapshot?.runtimeId,
-        tasks: snapshot?.workspace.tasks ?? [],
-      },
-      ...sideThreadPeers(overviews ?? [], snapshot?.runtimeId).flatMap((source) =>
-        source.profile.id !== profile?.id && source.snapshot
-          ? [
-              {
-                runtimeId: source.profile.id,
-                runtimeIdentity: source.snapshot.runtimeId,
-                tasks: source.snapshot.workspace.tasks,
-              },
-            ]
-          : [],
-      ),
-    ],
-    { id: task.id, runtimeId: profile?.id ?? null, runtimeIdentity: snapshot?.runtimeId },
-  )
   const open = (
     id: string,
     runtimeId: string | null | undefined,
@@ -144,7 +213,7 @@ export function AgentSideChats({
               resultSchema,
             )
             await finishRuntimeSideThread(profile.id, task.id, id)
-            open(result.id, profile.id, snapshot?.runtimeId)
+            open(result.id, profile.id, activeRuntimeIdentity)
           })
         }
       />
@@ -166,12 +235,8 @@ export function AgentSideChats({
           <InterfaceText>{'Your agent side chats will appear here.'}</InterfaceText>
         </Text>
       )}
-      {children.map(({ task: child, runtimeId, runtimeIdentity, mention, mentionSourceTitle }) => {
-        const local = runtimeId === profile?.id && runtimeIdentity === snapshot?.runtimeId
-        const source = local
-          ? snapshot
-          : overviews?.find((entry) => entry.profile.id === runtimeId)?.snapshot
-        const target = sideThreadRequest(source, child.id)
+      {children.map(({ row, local, target }) => {
+        const { task: child, runtimeId, runtimeIdentity, mention, mentionSourceTitle } = row
         const attention = target?.kind
         const label =
           attention === 'approval'
@@ -252,14 +317,25 @@ export function SideThreadActions({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, profile, connected, call, legacyDraftRuntimeId } = useRuntime()
+  const { runtimeId, profile, connected, call, legacyDraftRuntimeId, parent } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime: Runtime) => ({
+      runtimeId: runtime.snapshot?.runtimeId,
+      profile: runtime.profile,
+      connected: runtime.connected,
+      call: runtime.call,
+      legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
+      parent: runtime.snapshot?.workspace.tasks.find(
+        (item) => item.id === task.sideThread?.parentTaskId,
+      ),
+    }),
+  )
   const { styles } = useTheme()
   const action = useAction()
   const [delivered, setDelivered] = useState('')
   const current = useOperationGuard(
-    JSON.stringify([profile?.id, profile?.connection.address, snapshot?.runtimeId, task.id]),
+    JSON.stringify([profile?.id, profile?.connection.address, runtimeId, task.id]),
   )
-  const parent = snapshot?.workspace.tasks.find((item) => item.id === task.sideThread?.parentTaskId)
   if (!task.sideThread) return null
   const latest = task.turns?.at(-1)
   const hasResult =
@@ -357,10 +433,28 @@ export function SideChatAttention({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, profile, overviews } = useRuntime()
+  const {
+    profileId,
+    runtimeIdentity,
+    kind,
+    targetId,
+    requestId,
+    ownerRuntimeId,
+    ownerRuntimeIdentity,
+  } = useSelectedRuntime(runtimeProvider, (runtime) => {
+    const target = sideThreadAttentionTarget(runtime.snapshot, task.id, runtime.overviews)
+    return {
+      profileId: runtime.profile?.id,
+      runtimeIdentity: runtime.snapshot?.runtimeId,
+      kind: target?.kind,
+      targetId: target?.id,
+      requestId: target?.requestId,
+      ownerRuntimeId: target?.owner?.runtimeId,
+      ownerRuntimeIdentity: target?.owner?.runtimeIdentity,
+    }
+  })
   const { styles } = useTheme()
-  const target = sideThreadAttentionTarget(snapshot, task.id, overviews)
-  if (!target || !profile) return null
+  if (!kind || !targetId || !profileId) return null
   return (
     <View
       style={{
@@ -373,23 +467,23 @@ export function SideChatAttention({
     >
       <Text accessibilityRole="status" style={styles.muted}>
         <InterfaceText
-          values={{ value0: target.kind === 'approval' ? uiText('approval') : uiText('an answer') }}
+          values={{ value0: kind === 'approval' ? uiText('approval') : uiText('an answer') }}
         >
           {'Side chat needs {value0}.'}
         </InterfaceText>
       </Text>
       <Action
         secondary
-        label={target.kind === 'approval' ? uiText('Open approval') : uiText('Open question')}
+        label={kind === 'approval' ? uiText('Open approval') : uiText('Open question')}
         onPress={() => {
           const href = taskHref(
-            target.owner?.runtimeId ?? profile.id,
-            target.id,
-            target.kind === 'input' ? target.requestId : undefined,
+            ownerRuntimeId ?? profileId,
+            targetId,
+            kind === 'input' ? requestId : undefined,
             undefined,
-            target.owner?.runtimeIdentity ?? snapshot?.runtimeId,
+            ownerRuntimeIdentity ?? runtimeIdentity,
             undefined,
-            target.kind === 'approval' ? target.requestId : undefined,
+            kind === 'approval' ? requestId : undefined,
           )
           if (!onOpenChild?.(href)) router.push(href)
         }}

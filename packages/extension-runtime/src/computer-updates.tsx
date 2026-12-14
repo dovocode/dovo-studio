@@ -19,12 +19,57 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@dovo/studio-ui'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
+
+function hasRunningWork(snapshot: WorkspaceContextValue['runtimes'][number]['snapshot']): boolean {
+  if (!snapshot) return false
+  return (
+    snapshot.workspace.tasks.some((task) => !task.replica && task.status === 'running') ||
+    snapshot.runs.some((run) => run.status === 'running')
+  )
+}
+
+function selectUpgradeWorkspace(store: WorkspaceContextValue) {
+  return { runtimes: store.runtimes, refreshRuntime: store.refreshRuntime }
+}
+
+function sameUpgradeWorkspace(
+  left: ReturnType<typeof selectUpgradeWorkspace>,
+  right: ReturnType<typeof selectUpgradeWorkspace>,
+): boolean {
+  if (left.refreshRuntime !== right.refreshRuntime) return false
+  if (left.runtimes === right.runtimes) return true
+  if (left.runtimes.length !== right.runtimes.length) return false
+  for (let i = 0; i < left.runtimes.length; i++) {
+    const a = left.runtimes[i]!
+    const b = right.runtimes[i]!
+    if (a.profile !== b.profile || a.connected !== b.connected) return false
+    const as = a.snapshot
+    const bs = b.snapshot
+    if (as === bs) continue
+    if (!as || !bs) return false
+    if (
+      as.runtimeId !== bs.runtimeId ||
+      as.runtimeHost !== bs.runtimeHost ||
+      as.releaseVersion !== bs.releaseVersion ||
+      as.releaseDistribution !== bs.releaseDistribution ||
+      as.releaseCanUpdate !== bs.releaseCanUpdate ||
+      as.desktopApp !== bs.desktopApp ||
+      hasRunningWork(as) !== hasRunningWork(bs)
+    )
+      return false
+  }
+  return true
+}
 
 export function ComputerUpdates() {
   const uiText = useInterfaceText()
 
-  const { runtimes, refreshRuntime } = useWorkspace()
+  const { runtimes, refreshRuntime } = useSelectedWorkspace(
+    selectUpgradeWorkspace,
+    sameUpgradeWorkspace,
+  )
   const targets = runtimeUpgradeTargets(runtimes)
   const current = useRef({ runtimes: targets, refreshRuntime })
   current.current = { runtimes: targets, refreshRuntime }

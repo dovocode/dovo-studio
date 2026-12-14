@@ -7,7 +7,11 @@ import {
   type ArtifactMetadata,
   type RuntimeProfile,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+const selectReadRuntime = (runtime: Runtime) => runtime.readRuntime
 import { ArtifactFormatIcon } from './artifact-presentation'
 import { Text } from './text'
 import { useTheme } from '../theme'
@@ -27,7 +31,7 @@ export function ArtifactSnapshot({
 }) {
   const uiText = useInterfaceText()
 
-  const { readRuntime } = useRuntime()
+  const readRuntime = useSelectedRuntime(runtimeProvider, selectReadRuntime)
   const { colors } = useTheme()
   const identity = JSON.stringify([
     artifactOwnerKey(profile),

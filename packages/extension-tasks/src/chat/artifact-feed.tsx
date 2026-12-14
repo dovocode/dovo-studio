@@ -1,5 +1,6 @@
 import type { AccountClient, Artifact, OpenShare } from '@dovo/protocol'
-import { useArtifactFeed, useWorkspace } from '@dovo/studio-core'
+import { useArtifactFeed } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Input,
@@ -26,7 +27,11 @@ export function ArtifactFeedSetup({
   encryptedShare?: OpenShare
   onShareChange?: (share: OpenShare) => void
 }) {
-  const { request, connected, activeRuntimeId } = useWorkspace()
+  const { request, connected, activeRuntimeId } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connected: store.connected,
+    activeRuntimeId: store.activeRuntimeId,
+  }))
   const feed = useArtifactFeed({
     artifact,
     publicationId,

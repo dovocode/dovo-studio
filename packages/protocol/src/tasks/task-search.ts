@@ -30,7 +30,16 @@ export type TaskSearchHit = TaskSearchResult['hits'][number]
 export function taskSearchNeedle(query: string) {
   return query.trim().normalize('NFKD').replaceAll('\r', ' ')
 }
+// ASCII strings are already in NFKD form with no combining marks, final sigma, or smart quotes.
+function isAscii(text: string): boolean {
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) > 0x7f) return false
+  return true
+}
+const queryCache = new Map<string, { words: string[]; phrases: string[] }>()
+const phrasePatternCache = new Map<string, RegExp>()
+
 function taskSearchPhraseText(text: string) {
+  if (isAscii(text)) return text.toLowerCase()
   return text
     .normalize('NFKD')
     .toLowerCase()
@@ -42,6 +51,7 @@ function taskSearchPhraseText(text: string) {
     .replace(/[‘’]/g, "'")
 }
 export function taskSearchText(text: string) {
+  if (isAscii(text)) return text.toLowerCase()
   return text
     .normalize('NFKD')
     .toLowerCase()
@@ -61,6 +71,8 @@ export function taskSearchTerms(needle: string) {
 
 /** Unquoted terms match substrings. Quoted phrases match whole words in order. */
 export function taskSearchQuery(needle: string) {
+  const cached = queryCache.get(needle)
+  if (cached) return cached
   const words = new Set<string>()
   const phrases = new Set<string>()
   for (const [, phrase, word] of parsedSearchTerms(needle)) {
@@ -68,7 +80,13 @@ export function taskSearchQuery(needle: string) {
     if (term) words.add(term)
     if (phrase?.trim()) phrases.add(taskSearchPhraseText(phrase.trim()))
   }
-  return { words: [...words], phrases: [...phrases] }
+  const result = { words: [...words], phrases: [...phrases] }
+  if (queryCache.size >= 128) {
+    const oldest = queryCache.keys().next().value
+    if (oldest !== undefined) queryCache.delete(oldest)
+  }
+  queryCache.set(needle, result)
+  return result
 }
 
 const phraseWord = /(?:[\p{L}\p{N}\p{M}_]|\u200c|\u200d)/u.source
@@ -76,11 +94,19 @@ const startsWithPhraseWord = new RegExp(`^${phraseWord}`, 'u')
 const endsWithPhraseWord = new RegExp(`${phraseWord}$`, 'u')
 
 export function taskSearchPhrasePattern(phrase: string) {
+  const cached = phrasePatternCache.get(phrase)
+  if (cached) return cached
   const literal = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/gu, '\\s+')
-  return new RegExp(
+  const pattern = new RegExp(
     `${startsWithPhraseWord.test(phrase) ? `(?<!${phraseWord})` : ''}${literal}${endsWithPhraseWord.test(phrase) ? `(?!${phraseWord})` : ''}`,
     'u',
   )
+  if (phrasePatternCache.size >= 256) {
+    const oldest = phrasePatternCache.keys().next().value
+    if (oldest !== undefined) phrasePatternCache.delete(oldest)
+  }
+  phrasePatternCache.set(phrase, pattern)
+  return pattern
 }
 export function taskSearchPhraseMatches(text: string, phrase: string) {
   return taskSearchPhrasePattern(phrase).test(taskSearchPhraseText(text))

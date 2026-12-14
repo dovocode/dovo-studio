@@ -12,7 +12,8 @@ import {
 import { startMcpAppTools, useConfirmation, clientScopeKey } from '@dovo/studio-core'
 import { memo, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ConversationVisibilityContext } from './conversation-visibility'
-import { useWorkspace, useResolvedTheme, useStudioHost } from '@dovo/studio-core'
+import { useResolvedTheme, useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import html from '../../../studio-ui/mcp-apps/host.json'
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' ? Object.fromEntries(Object.entries(value)) : {}
@@ -38,7 +39,16 @@ export const McpAppView = memo(function McpAppView({
     documentVisible,
   )
   const visible = paneVisible && documentIsVisible
-  const { request, connected, activeRuntimeId, connection, workspace } = useWorkspace()
+  const { request, connected, activeRuntimeId, connection, repositoryId } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      request: store.request,
+      connected: store.connected,
+      activeRuntimeId: store.activeRuntimeId,
+      connection: store.connection,
+      repositoryId: store.workspace.tasks.find((task) => task.id === reference.taskId)
+        ?.repositoryId,
+    }),
+  )
   const { openLink } = useStudioHost()
   const [app, setApp] = useState<McpApp>()
   const inline = !!app && isA2uiApp(app)
@@ -56,7 +66,7 @@ export const McpAppView = memo(function McpAppView({
   const linkOrigin = useRef<{ runtimeId?: string; repositoryId?: string }>({})
   linkOrigin.current = {
     runtimeId: activeRuntimeId ?? undefined,
-    repositoryId: workspace.tasks.find((task) => task.id === reference.taskId)?.repositoryId,
+    repositoryId,
   }
   const linkOperation = useRef<AbortController | null>(null)
   useEffect(() => {

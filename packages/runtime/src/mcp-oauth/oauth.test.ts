@@ -459,8 +459,34 @@ it('matches the Lean McpOAuthFlow conformance cases', async () => {
   for (const { input, final } of cases) {
     const provider = await simulatedOAuthProvider()
     const db = openDatabase(':memory:')
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const oauth = new McpOAuth(db)
+    let now = Date.now()
+    let nextTimerId = 1
+    const scheduled = new Map<number, { due: number; fn: () => void }>()
+    const advanceTimers = (ms: number) => {
+      now += ms
+      for (const [id, entry] of [...scheduled.entries()]) {
+        if (entry.due <= now) {
+          scheduled.delete(id)
+          entry.fn()
+        }
+      }
+    }
+    const oauth = new McpOAuth(db, () => now, {
+      setTimeout: (fn, ms) => {
+        const id = nextTimerId++
+        scheduled.set(id, { due: now + ms, fn })
+        return {
+          id,
+          unref() {
+            return this
+          },
+        } as unknown as ReturnType<typeof setTimeout>
+      },
+      clearTimeout: (handle) => {
+        const id = (handle as unknown as { id?: number } | undefined)?.id
+        if (id !== undefined) scheduled.delete(id)
+      },
+    })
     let release = () => {}
     try {
       const server = { name: 'tracker', url: provider.url }
@@ -476,11 +502,11 @@ it('matches the Lean McpOAuthFlow conformance cases', async () => {
       })
       const flow = await oauth.connect(server)
       const callbackUrl = await provider.consent(flow.authorizationUrl)
-      if (input.expiryAt === 'before-claim') await vi.advanceTimersByTimeAsync(FLOW_MS)
+      if (input.expiryAt === 'before-claim') advanceTimers(FLOW_MS)
       const completion = oauth.complete(flow.flowId, callbackUrl)
       if (input.expiryAt !== 'before-claim') {
         await exchanging
-        if (input.expiryAt === 'during-exchange') await vi.advanceTimersByTimeAsync(FLOW_MS)
+        if (input.expiryAt === 'during-exchange') advanceTimers(FLOW_MS)
         release()
       }
       const { state } = await completion
@@ -490,7 +516,6 @@ it('matches the Lean McpOAuthFlow conformance cases', async () => {
       release()
       oauth.close()
       db.close()
-      vi.useRealTimers()
       await provider.close()
     }
   }

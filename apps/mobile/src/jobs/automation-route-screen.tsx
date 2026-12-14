@@ -4,7 +4,8 @@ import { useAutomationRun } from '@dovo/studio-core'
 import { useApplicationState } from '../runtime/state/application-state'
 import { useLocalSearchParams } from 'expo-router'
 import { ScrollView, View } from 'react-native'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { RuntimeRoute } from '../shell/runtime-route'
 import { backToCollection } from '../shell/source-route'
 import { IconButton } from '../ui/controls/icon-button'
@@ -37,14 +38,24 @@ function RequestedRun({ automationId, runId }: { automationId: string; runId: st
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
-  const { snapshot, profile, connected, read } = useRuntime()
+  const { hasSnapshot, summary, profile, connected, read, automationRunLookupSupported } =
+    useSelectedRuntime(runtimeProvider, (runtime) => ({
+      hasSnapshot: !!runtime.snapshot,
+      summary: runtime.snapshot?.runs.find(
+        (item) => item.id === runId && item.automationId === automationId,
+      ),
+      profile: runtime.profile,
+      connected: runtime.connected,
+      read: runtime.read,
+      automationRunLookupSupported: runtime.snapshot?.automationRunLookupSupported,
+    }))
   const { run, error, loading, retry } = useAutomationRun({
     automationId,
     runId,
-    summary: snapshot?.runs.find((item) => item.id === runId && item.automationId === automationId),
+    summary,
     connection: profile?.connection,
     connected,
-    supported: snapshot?.automationRunLookupSupported,
+    supported: automationRunLookupSupported,
     request: read,
   })
   return (
@@ -57,9 +68,9 @@ function RequestedRun({ automationId, runId }: { automationId: string; runId: st
       ) : (
         <Text style={styles.muted}>
           {error ??
-            (loading || !snapshot
+            (loading || !hasSnapshot
               ? uiText('Loading the requested run…')
-              : snapshot.automationRunLookupSupported && !connected
+              : automationRunLookupSupported && !connected
                 ? uiText('Reconnect to load the requested run.')
                 : uiText('This run is not in the recent run history on this computer.'))}
         </Text>
@@ -73,14 +84,16 @@ function AutomationDetail({ automationId, runId }: { automationId: string; runId
 
   const { styles } = useTheme()
 
-  const { snapshot, profile } = useRuntime()
+  const { flow, computerName } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    flow: runtime.snapshot?.workspace.automations.find((item) => item.id === automationId),
+    computerName: runtimeComputerName({ profile: runtime.profile, snapshot: runtime.snapshot }),
+  }))
   const [editing, setEditing] = useApplicationState(false)
-  const flow = snapshot?.workspace.automations.find((flow) => flow.id === automationId)
   return (
     <SettingsPage>
       <ScreenHeader
         title={flow?.name ?? (runId ? uiText('Automation run') : uiText('Automation unavailable'))}
-        subtitle={runtimeComputerName({ profile, snapshot })}
+        subtitle={computerName}
         leading={
           <IconButton
             label={uiText('Back to automations')}

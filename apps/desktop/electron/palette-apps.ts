@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { homedir } from 'node:os'
 import { join, basename, extname, isAbsolute } from 'node:path'
-import { access, readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { app as electronApp, shell } from 'electron'
 
 const run = promisify(execFile)
@@ -320,14 +320,54 @@ function buildMacAppAliases(rawName: string, displayName: string, metadata: Bund
 }
 
 const iconCache = new Map<string, string | null>()
+let linuxIconIndexCache: { builtAt: number; index: Map<string, string> } | undefined
+const linuxIconIndexTtlMs = 60_000
 
-async function fileExists(path: string) {
-  try {
-    await access(path)
-    return true
-  } catch {
-    return false
+async function getLinuxIconIndex(): Promise<Map<string, string>> {
+  const now = Date.now()
+  if (linuxIconIndexCache && now - linuxIconIndexCache.builtAt < linuxIconIndexTtlMs) {
+    return linuxIconIndexCache.index
   }
+  const home = homedir()
+  const baseDirs = [
+    join(process.env.XDG_DATA_HOME || join(home, '.local/share'), 'icons'),
+    join(home, '.local/share/flatpak/exports/share/icons'),
+    '/var/lib/flatpak/exports/share/icons',
+    '/usr/local/share/icons',
+    '/usr/share/icons',
+  ]
+  const subdirs = [
+    'hicolor/48x48/apps',
+    'hicolor/64x64/apps',
+    'hicolor/128x128/apps',
+    'hicolor/32x32/apps',
+    'hicolor/scalable/apps',
+  ]
+  const dirs: string[] = []
+  for (const dir of baseDirs) {
+    for (const sub of subdirs) dirs.push(join(dir, sub))
+  }
+  dirs.push('/usr/share/pixmaps')
+  const listed = await Promise.all(
+    dirs.map(async (dir) => ({ dir, files: await readdir(dir).catch(() => [] as string[]) })),
+  )
+  const index = new Map<string, string>()
+  for (const { dir, files } of listed) {
+    // Prefer raster PNG/WebP over SVG in the same directory when both exist.
+    const ordered = files.slice().sort((a, b) => {
+      const rank = (f: string) => (f.endsWith('.png') ? 0 : f.endsWith('.webp') ? 1 : 2)
+      return rank(a) - rank(b)
+    })
+    for (const file of ordered) {
+      if (!/\.(png|svg|webp|jpe?g)$/i.test(file)) continue
+      const fullPath = join(dir, file)
+      if (!index.has(file)) index.set(file, fullPath)
+      const stem = file.slice(0, -extname(file).length)
+      if (stem && !index.has(stem)) index.set(stem, fullPath)
+    }
+  }
+  linuxIconIndexCache = { builtAt: now, index }
+  return index
 }
 
 async function readImageDataUrl(path: string): Promise<string | undefined> {
@@ -348,43 +388,19 @@ async function readImageDataUrl(path: string): Promise<string | undefined> {
   return `data:${mime};base64,${data.toString('base64')}`
 }
 
-async function resolveLinuxIcon(iconName: string): Promise<string | undefined> {
+async function resolveLinuxIcon(
+  iconName: string,
+  indexPromise?: Promise<Map<string, string>>,
+): Promise<string | undefined> {
   const key = `linux:${iconName}`
   if (iconCache.has(key)) return iconCache.get(key) ?? undefined
   let resolved: string | undefined
   if (isAbsolute(iconName)) {
     resolved = await readImageDataUrl(iconName)
   } else {
-    const home = homedir()
-    const baseDirs = [
-      join(process.env.XDG_DATA_HOME || join(home, '.local/share'), 'icons'),
-      join(home, '.local/share/flatpak/exports/share/icons'),
-      '/var/lib/flatpak/exports/share/icons',
-      '/usr/local/share/icons',
-      '/usr/share/icons',
-    ]
-    const subdirs = [
-      'hicolor/48x48/apps',
-      'hicolor/64x64/apps',
-      'hicolor/128x128/apps',
-      'hicolor/32x32/apps',
-      'hicolor/scalable/apps',
-    ]
-    const candidates: string[] = []
-    const hasExt = /\.(png|svg|webp|jpe?g)$/i.test(iconName)
-    const names = hasExt ? [iconName] : [`${iconName}.png`, `${iconName}.svg`]
-    for (const dir of baseDirs) {
-      for (const sub of subdirs) {
-        for (const name of names) candidates.push(join(dir, sub, name))
-      }
-    }
-    for (const name of names) candidates.push(join('/usr/share/pixmaps', name))
-    for (const candidate of candidates) {
-      if (await fileExists(candidate)) {
-        resolved = await readImageDataUrl(candidate)
-        if (resolved) break
-      }
-    }
+    const index = await (indexPromise ?? getLinuxIconIndex())
+    const matched = index.get(iconName)
+    if (matched) resolved = await readImageDataUrl(matched)
   }
   iconCache.set(key, resolved ?? null)
   return resolved
@@ -520,7 +536,9 @@ export async function discoverApplications(
   for (const folder of roots) await visit(folder, 0)
 
   if (platform === 'darwin') {
-    const batch = await readMacBundleMetadataBatch(rawEntries.map((entry) => entry.id))
+    const batch = locale
+      ? {}
+      : await readMacBundleMetadataBatch(rawEntries.map((entry) => entry.id))
     const resolved = await mapLimited(rawEntries, 8, async (entry) => {
       const nativeMeta = batch[entry.id]
       const diskMeta =
@@ -562,8 +580,10 @@ export async function discoverApplications(
       if (app.name && !apps.has(app.name)) apps.set(app.name, app)
     }
   } else {
+    const needsIndex = rawEntries.some((entry) => entry.iconName && !isAbsolute(entry.iconName))
+    const indexPromise = needsIndex ? getLinuxIconIndex() : undefined
     const resolved = await mapLimited(rawEntries, 8, async (entry) => {
-      const icon = entry.iconName ? await resolveLinuxIcon(entry.iconName) : undefined
+      const icon = entry.iconName ? await resolveLinuxIcon(entry.iconName, indexPromise) : undefined
       return {
         id: entry.id,
         name: entry.rawName,

@@ -79,3 +79,65 @@ it('returns a failed after-turn check to the same provider session and stops aft
   expect(repairStarted).toHaveBeenCalledTimes(2)
   expect(report).toHaveBeenCalledTimes(3)
 })
+
+it('keeps independent matchers when two hooks share a name and rejects invalid regexes with hook context', async () => {
+  const approve = vi.fn<AgentRun['approve']>(async () => 'approve')
+  const run = {
+    cwd: process.cwd(),
+    prompt: 'original',
+    sessionId: undefined,
+    signal: new AbortController().signal,
+    agent: { permission: 'full', provider: 'codex' },
+    onSession: vi.fn<(id: string) => void>(),
+    approve,
+  } as unknown as AgentRun
+  const adapter = {
+    run: vi.fn<(input: AgentRun) => Promise<void>>(async (input) => {
+      await input.approve('bash', 'echo ok', 'command', undefined, input.signal)
+      await input.approve('write', 'file.ts', undefined, undefined, input.signal)
+    }),
+  }
+  const report = vi.fn<(result: import('./agent-hooks.js').HookResult) => void>()
+  const hooks = [
+    {
+      name: 'audit',
+      enabled: true,
+      event: 'permission-request' as const,
+      matcher: '^bash$',
+      command: 'node -e "process.stdout.write(\'bash-hook\')"',
+      timeoutSeconds: 10,
+    },
+    {
+      name: 'audit',
+      enabled: true,
+      event: 'permission-request' as const,
+      matcher: '^write$',
+      command: 'node -e "process.stdout.write(\'write-hook\')"',
+      timeoutSeconds: 10,
+    },
+  ]
+
+  await runWithHooks(adapter, run, hooks, report, vi.fn())
+  expect(report.mock.calls.map(([result]) => result.output)).toEqual(['bash-hook', 'write-hook'])
+
+  const invalidAdapter = { run: vi.fn<(input: AgentRun) => Promise<void>>() }
+  await expect(
+    runWithHooks(
+      invalidAdapter,
+      run,
+      [
+        {
+          name: 'bad-matcher',
+          enabled: true,
+          event: 'permission-request' as const,
+          matcher: '[unclosed',
+          command: 'node -e "process.exit(0)"',
+          timeoutSeconds: 10,
+        },
+      ],
+      vi.fn(),
+      vi.fn(),
+    ),
+  ).rejects.toThrow('Invalid matcher regex for hook "bad-matcher"')
+  expect(invalidAdapter.run).not.toHaveBeenCalled()
+})

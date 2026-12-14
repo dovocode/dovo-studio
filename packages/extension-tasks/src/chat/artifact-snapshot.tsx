@@ -5,7 +5,7 @@ import {
   type ArtifactMetadata,
   type RuntimeProfile,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { ArtifactThumbnail } from './artifact-presentation'
 
 export function ArtifactSnapshot({
@@ -21,7 +21,7 @@ export function ArtifactSnapshot({
   connecting?: boolean
   refreshKey: number
 }) {
-  const { readRuntime } = useWorkspace()
+  const readRuntime = useSelectedWorkspace((store) => store.readRuntime, Object.is)
   const ref = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
   const identity = JSON.stringify([

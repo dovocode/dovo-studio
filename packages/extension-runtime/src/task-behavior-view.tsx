@@ -1,12 +1,15 @@
 import { Disclosure } from '@dovo/studio-ui'
 import { useEffect, useRef } from 'react'
-import { useStudioHost, useWorkspace, useSettingsTarget } from '@dovo/studio-core'
+import { useStudioHost, useSettingsTarget, type WorkspaceContextValue } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { SettingsScopePage, TaskBehaviorSettings } from '@dovo/studio-ui'
+import { useSelectedWorkspaceExact } from './workspace-selector'
+
+const selectActiveRuntimeId = (store: WorkspaceContextValue) => store.activeRuntimeId
 
 function ComputerDefaultsLinks() {
   const host = useStudioHost()
-  const { activeRuntimeId } = useWorkspace()
+  const activeRuntimeId = useSelectedWorkspaceExact(selectActiveRuntimeId)
   return (
     <div className="mt-2 space-y-1">
       <div className="flex flex-wrap gap-x-4 gap-y-1">

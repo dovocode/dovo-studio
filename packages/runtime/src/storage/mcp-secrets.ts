@@ -5,6 +5,8 @@ import { HttpError } from '../errors.js'
 const prefix = 'dovo-stored-secret:'
 const container = (key: string) => key === 'envValues' || key === 'headerValues'
 
+const emptySecrets = new Map<string, string>()
+
 // Only literal MCP credentials are projected. The private workspace stays on the host.
 export class McpSecrets {
   private readonly publicCache = new WeakMap<object, unknown>()
@@ -19,17 +21,32 @@ export class McpSecrets {
       return value
     if (sensitive && typeof value === 'string') return transform(value)
     if (Array.isArray(value)) {
-      const next = value.map((entry) => this.visit(entry, transform, sensitive))
-      return next.every((entry, index) => entry === value[index]) ? value : next
+      let changed = false
+      let next: unknown[] | undefined
+      for (let i = 0; i < value.length; i++) {
+        const entry = value[i]
+        const visited = this.visit(entry, transform, sensitive)
+        if (visited !== entry) {
+          if (!next) next = value.slice()
+          next[i] = visited
+          changed = true
+        }
+      }
+      return changed ? next! : value
     }
     if (value && typeof value === 'object') {
-      const entries = Object.entries(value)
-      const next = entries.map(
-        ([key, entry]) => [key, this.visit(entry, transform, sensitive || container(key))] as const,
-      )
-      return next.every(([, entry], index) => entry === entries[index][1])
-        ? value
-        : Object.fromEntries(next)
+      const record = value as Record<string, unknown>
+      let next: Record<string, unknown> | undefined
+      for (const key in record) {
+        if (!Object.hasOwn(record, key)) continue
+        const entry = record[key]
+        const visited = this.visit(entry, transform, sensitive || container(key))
+        if (visited !== entry) {
+          if (!next) next = { ...record }
+          next[key] = visited
+        }
+      }
+      return next ?? value
     }
     return value
   }
@@ -48,43 +65,90 @@ export class McpSecrets {
       return isExternalSecretUri(value) ? value : this.reference(value)
     }
     if (Array.isArray(value)) {
-      const next = value.map((entry) =>
-        sensitive ? this.project(entry, true) : this.public(entry),
-      )
-      return next.every((entry, index) => entry === value[index]) ? value : next
+      let next: unknown[] | undefined
+      for (let i = 0; i < value.length; i++) {
+        const entry = value[i]
+        const projected = sensitive ? this.project(entry, true) : this.public(entry)
+        if (projected !== entry) {
+          if (!next) next = value.slice()
+          next[i] = projected
+        }
+      }
+      return next ?? value
     }
     if (value && typeof value === 'object') {
-      const entries = Object.entries(value)
-      const next = entries.map(
-        ([key, entry]) =>
-          [
-            key,
-            sensitive || container(key) ? this.project(entry, true) : this.public(entry),
-          ] as const,
-      )
-      return next.every(([, entry], index) => entry === entries[index][1])
-        ? value
-        : Object.fromEntries(next)
+      const record = value as Record<string, unknown>
+      let next: Record<string, unknown> | undefined
+      for (const key in record) {
+        if (!Object.hasOwn(record, key)) continue
+        const entry = record[key]
+        const projected =
+          sensitive || container(key) ? this.project(entry, true) : this.public(entry)
+        if (projected !== entry) {
+          if (!next) next = { ...record }
+          next[key] = projected
+        }
+      }
+      return next ?? value
     }
     return value
   }
   private collect(value: unknown, sensitive = false): Map<string, string> {
     if (sensitive && typeof value === 'string') {
-      return isExternalSecretUri(value) ? new Map() : new Map([[this.reference(value), value]])
+      return isExternalSecretUri(value) ? emptySecrets : new Map([[this.reference(value), value]])
     }
-    if (!value || typeof value !== 'object') return new Map()
+    if (!value || typeof value !== 'object') return emptySecrets
     this.privateObjects.add(value)
     const cached = sensitive ? undefined : this.secretCache.get(value)
     if (cached) return cached
-    const secrets = new Map<string, string>()
-    for (const [key, entry] of Object.entries(value))
-      for (const [reference, secret] of this.collect(entry, sensitive || container(key)))
-        secrets.set(reference, secret)
-    if (!sensitive) this.secretCache.set(value, secrets)
-    return secrets
+    let secrets: Map<string, string> | undefined
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) {
+        const found = this.collect(value[i], sensitive)
+        if (found.size > 0) {
+          secrets ??= new Map()
+          for (const [reference, secret] of found) secrets.set(reference, secret)
+        }
+      }
+    } else {
+      const record = value as Record<string, unknown>
+      for (const key in record) {
+        if (!Object.hasOwn(record, key)) continue
+        const found = this.collect(record[key], sensitive || container(key))
+        if (found.size > 0) {
+          secrets ??= new Map()
+          for (const [reference, secret] of found) secrets.set(reference, secret)
+        }
+      }
+    }
+    const result = secrets ?? emptySecrets
+    if (!sensitive) this.secretCache.set(value, result)
+    return result
   }
   restore(value: unknown, workspace: unknown, allowMissing = false) {
     const secrets = this.collect(workspace)
+    return this.visit(value, (secret) => {
+      if (!secret.startsWith(prefix)) return secret
+      const stored = secrets.get(secret)
+      if (stored === undefined && allowMissing) return secret
+      if (stored === undefined)
+        throw new HttpError(409, 'Stored MCP value changed. Refresh and enter the value again.')
+      return stored
+    })
+  }
+  /** Restore literal MCP secrets from multiple cached root objects without allocating a wrapper. */
+  restoreFrom(value: unknown, sources: readonly unknown[], allowMissing = false) {
+    let secrets: Map<string, string> = emptySecrets
+    for (const source of sources) {
+      const found = this.collect(source)
+      if (found.size === 0) continue
+      if (secrets === emptySecrets) secrets = found
+      else {
+        const merged = new Map(secrets)
+        for (const [reference, secret] of found) merged.set(reference, secret)
+        secrets = merged
+      }
+    }
     return this.visit(value, (secret) => {
       if (!secret.startsWith(prefix)) return secret
       const stored = secrets.get(secret)

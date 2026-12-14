@@ -16,6 +16,16 @@ const taskFingerprints = new WeakMap<object, string>()
 const workspaceFingerprints = new WeakMap<object, string>()
 const immutableSnapshotValues = new WeakSet<object>()
 const immutableJsonStrings = new WeakMap<object, string>()
+const quotedSnapshotKeys = new Map<string, string>()
+
+function quotedSnapshotKey(key: string): string {
+  let quoted = quotedSnapshotKeys.get(key)
+  if (quoted === undefined) {
+    quoted = JSON.stringify(key)
+    if (quotedSnapshotKeys.size < 1024) quotedSnapshotKeys.set(key, quoted)
+  }
+  return quoted
+}
 
 /**
  * Mark a strictly immutable snapshot field value (e.g. cached defaults or cached Bot store arrays)
@@ -141,14 +151,18 @@ export function snapshotTag(data: unknown) {
     if (key === 'workspace') continue
     const value = record[key]
     if (value === undefined) continue
-    const serialized =
-      value !== null && typeof value === 'object' && immutableSnapshotValues.has(value)
-        ? cachedImmutableJson(value)
-        : JSON.stringify(value)
+    let serialized: string | undefined
+    if (value === true) serialized = 'true'
+    else if (value === false) serialized = 'false'
+    else if (value === null) serialized = 'null'
+    else if (typeof value === 'number') serialized = Number.isFinite(value) ? String(value) : 'null'
+    else if (typeof value === 'object' && immutableSnapshotValues.has(value))
+      serialized = cachedImmutableJson(value)
+    else serialized = JSON.stringify(value)
     if (serialized === undefined) continue
     if (!first) hash.update(',')
     first = false
-    hash.update(JSON.stringify(key))
+    hash.update(quotedSnapshotKey(key))
     hash.update(':')
     hash.update(serialized)
   }

@@ -241,12 +241,45 @@ export function replicatedThreadList(
 export function preferredThreadCopies(
   sources: readonly { runtimeId: string; connected: boolean; tasks: readonly Task[] }[],
 ) {
-  const preferred = new Map<string, { task: Task; rank: number; source: string }>()
-  for (const source of sources)
+  let hasReplica = false
+  let hasDuplicateRuntime = false
+  if (sources.length > 1) {
+    const seenRuntimes = new Set<string>()
+    for (const source of sources) {
+      if (seenRuntimes.has(source.runtimeId)) {
+        hasDuplicateRuntime = true
+        break
+      }
+      seenRuntimes.add(source.runtimeId)
+    }
+  }
+  if (!hasDuplicateRuntime) {
+    outer: for (const source of sources) {
+      for (const task of source.tasks) {
+        if (task.replica) {
+          hasReplica = true
+          break outer
+        }
+      }
+    }
+  }
+  if (!hasReplica && !hasDuplicateRuntime) {
+    const all = new Set<Task>()
+    for (const source of sources) {
+      for (const task of source.tasks) all.add(task)
+    }
+    return all
+  }
+  const byOwner = new Map<string, Map<string, { task: Task; rank: number; source: string }>>()
+  for (const source of sources) {
     for (const task of source.tasks) {
       const owner = task.replica?.ownerRuntimeId ?? source.runtimeId
       const id = task.replica?.threadId ?? task.id
-      const key = JSON.stringify([owner, id])
+      let ownerMap = byOwner.get(owner)
+      if (!ownerMap) {
+        ownerMap = new Map()
+        byOwner.set(owner, ownerMap)
+      }
       // A Bot lives only on its home runtime. Its known original, even cached while that
       // runtime is offline, wins over a plain copy an earlier build shared.
       const rank =
@@ -261,7 +294,7 @@ export function preferredThreadCopies(
             : task.replica
               ? 0
               : 1
-      const previous = preferred.get(key)
+      const previous = ownerMap.get(id)
       if (
         !previous ||
         rank > previous.rank ||
@@ -272,9 +305,14 @@ export function preferredThreadCopies(
               (previous.task.updatedAt ?? previous.task.createdAt) &&
               source.runtimeId < previous.source)))
       )
-        preferred.set(key, { task, rank, source: source.runtimeId })
+        ownerMap.set(id, { task, rank, source: source.runtimeId })
     }
-  return new Set([...preferred.values()].map((entry) => entry.task))
+  }
+  const result = new Set<Task>()
+  for (const ownerMap of byOwner.values()) {
+    for (const entry of ownerMap.values()) result.add(entry.task)
+  }
+  return result
 }
 export const decodeThreadRecord = (value: unknown) => decode(threadRecordSchema, value)
 

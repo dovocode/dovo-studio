@@ -45,7 +45,7 @@ export const Icon=({name})=><i data-icon={name}/>;
 export const IconButton=({label,onPress,disabled})=><button aria-label={label} onClick={onPress} disabled={disabled}>{label}</button>;
 export const Action=({label,onPress,disabled})=><button onClick={onPress} disabled={disabled}>{label}</button>;
 export const SettingsAction=Action;
-export const SettingsSearchField=({label,value,onChangeText,inputRef,onFocus,onBlur})=><input ref={inputRef} aria-label={label} value={value} onFocus={onFocus} onBlur={onBlur} onChange={event=>onChangeText(event.target.value)}/>;
+export const SettingsSearchField=({label,value,onChangeText,inputRef,onFocus,onBlur,trailingAction})=><>{<input ref={inputRef} aria-label={label} value={value} onFocus={onFocus} onBlur={onBlur} onChange={event=>onChangeText(event.target.value)}/>}{trailingAction&&<button aria-label={trailingAction.label} aria-pressed={!!trailingAction.selected} onClick={trailingAction.onPress}>{trailingAction.label}</button>}</>;
 const SheetNavigation=window.fixtureSheetNavigation??=createContext(callback=>callback());
 export const useSheetNavigation=()=>useContext(SheetNavigation);
 export const Sheet=forwardRef(function Sheet({title,children,onClose},ref){const parent=useSheetNavigation();const dismiss=after=>{onClose();after?.()};useImperativeHandle(ref,()=>({dismiss}));return <div role="dialog" aria-label={title}><SheetNavigation.Provider value={callback=>dismiss(()=>parent(callback))}>{children}</SheetNavigation.Provider><button onClick={onClose}>Close details</button></div>});

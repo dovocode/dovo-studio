@@ -37,7 +37,14 @@ import {
 import { pendingReviewComments, reviewFindings } from '@dovo/protocol'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { CommitBar } from './commit-bar'
-import { useWorkspace, responses, updateTask, type ChangedFile, type Task } from '@dovo/studio-core'
+import {
+  responses,
+  updateTask,
+  type ChangedFile,
+  type Task,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   DropdownMenu,
@@ -66,6 +73,19 @@ type DiffSource =
   | { kind: 'working' | 'branch' | 'latest' }
   | { kind: 'turn' | 'review'; id: string }
   | { kind: 'commit'; id: string; subject: string }
+const selectPrimaryReviewWorkspace = (store: WorkspaceContextValue) => ({
+  setWorkspace: store.setWorkspace,
+  request: store.request,
+  connected: store.connected,
+  activeRuntimeId: store.activeRuntimeId,
+  connection: store.connection,
+  codeReviewsEnabled: Boolean(store.snapshot?.codeReviewsEnabled),
+  selectedWorkingChangeSupported: Boolean(store.snapshot?.selectedWorkingChangeSupported),
+  selectedCheckoutDiffSupported: store.snapshot?.selectedCheckoutDiffSupported === true,
+  gitGraphSupported: Boolean(store.snapshot?.gitGraphSupported),
+  batchedReviewAnnotationsSupported: Boolean(store.snapshot?.batchedReviewAnnotationsSupported),
+  diffAttributionSupported: Boolean(store.snapshot?.diffAttributionSupported),
+})
 function PrimaryReviewPane({
   task,
   onClose,
@@ -84,12 +104,24 @@ function PrimaryReviewPane({
   const { hideWhitespaceChanges } = useAppPreferences()
   const uiText = useInterfaceText()
   const [hideTests, setHideTests] = useApplicationState(false)
-  const { setWorkspace, request, connected, snapshot, activeRuntimeId, connection } = useWorkspace()
+  const {
+    setWorkspace,
+    request,
+    connected,
+    activeRuntimeId,
+    connection,
+    codeReviewsEnabled,
+    selectedWorkingChangeSupported,
+    selectedCheckoutDiffSupported,
+    gitGraphSupported,
+    batchedReviewAnnotationsSupported,
+    diffAttributionSupported,
+  } = useSelectedWorkspace(selectPrimaryReviewWorkspace)
   const [selected, setSelected] = useApplicationState(initialFinding?.path ?? '')
   const [focusedFinding, setFocusedFinding] = useApplicationState(initialFinding)
   const [requestedTab, setTab] = useApplicationState<ReviewTab>(initialTab)
   const [fileBarActions, setFileBarActions] = useState<HTMLDivElement | null>(null)
-  const tab = snapshot?.codeReviewsEnabled ? requestedTab : 'diff'
+  const tab = codeReviewsEnabled ? requestedTab : 'diff'
   const codeReview = useTaskReview(
     task.id,
     JSON.stringify([
@@ -284,7 +316,7 @@ function PrimaryReviewPane({
   )
   const file = files.find((item) => item.path === selected) ?? files[0]
   const workingPreview = useWorkingChangePreview(
-    connected && !!snapshot?.selectedWorkingChangeSupported && source.kind === 'working',
+    connected && selectedWorkingChangeSupported && source.kind === 'working',
     task,
     file,
     request,
@@ -319,7 +351,7 @@ function PrimaryReviewPane({
         ? branchDiff.base.slice(0, 8)
         : branchDiff.base.replace(/^refs\/(heads|remotes)\//, '')
       : ''
-  const lazyCheckout = snapshot?.selectedCheckoutDiffSupported === true
+  const lazyCheckout = selectedCheckoutDiffSupported
   const refreshBranch = useCallback(async () => {
     try {
       const result = await request(
@@ -766,9 +798,9 @@ function PrimaryReviewPane({
           />
           {source.kind === 'working' &&
             file &&
-            (snapshot?.selectedWorkingChangeSupported || snapshot?.gitGraphSupported) && (
+            (selectedWorkingChangeSupported || gitGraphSupported) && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/15 px-3 py-1 text-[11px]">
-                {snapshot?.selectedWorkingChangeSupported && (
+                {selectedWorkingChangeSupported && (
                   <div
                     role="group"
                     aria-label="Single-file diff scope"
@@ -824,7 +856,7 @@ function PrimaryReviewPane({
                     ))}
                   </div>
                 )}
-                {snapshot?.gitGraphSupported && (
+                {gitGraphSupported && (
                   <Button
                     type="button"
                     size="sm"
@@ -879,7 +911,7 @@ function PrimaryReviewPane({
                 )}
               </div>
             )}
-          {gitInsightsOpen && snapshot?.gitGraphSupported && (
+          {gitInsightsOpen && gitGraphSupported && (
             <div className="max-h-64 shrink-0 space-y-2 overflow-y-auto border-b p-2">
               <GitGraphView graph={gitGraphData} />
               <GitBlameView blame={gitBlameData} />
@@ -916,7 +948,7 @@ function PrimaryReviewPane({
           {actionsOpen && source.kind === 'working' && (
             <div className="max-h-[34%] shrink-0 overflow-y-auto border-b bg-muted/10">
               <ReviewCommentsTray task={task} className="p-1.5" />
-              {snapshot?.batchedReviewAnnotationsSupported && (
+              {batchedReviewAnnotationsSupported && (
                 <div className="space-y-1.5 p-1.5">
                   {file && (
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -976,13 +1008,13 @@ function PrimaryReviewPane({
                   )}
                   {(batchedAnnotations.length > 0 ||
                     showAiAttribution ||
-                    snapshot.diffAttributionSupported) && (
+                    diffAttributionSupported) && (
                     <ReviewAnnotationTray
                       annotations={batchedAnnotations}
                       showAiAttribution={showAiAttribution}
                       attributionSpans={attributionSpans}
                       onToggleAiAttribution={
-                        snapshot.diffAttributionSupported
+                        diffAttributionSupported
                           ? (next) => {
                               setShowAiAttribution(next)
                               if (next && connected && file) {
@@ -1166,7 +1198,9 @@ function PrimaryReviewPane({
 }
 
 export function ReviewPane(props: Parameters<typeof PrimaryReviewPane>[0]) {
-  const { workspace } = useWorkspace()
+  const repositories = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => store.workspace.repositories,
+  )
   const [checkoutId, setCheckoutId] = useApplicationState('')
   const [editing, setEditing] = useApplicationState(false)
   const editingChanged = useCallback(
@@ -1188,7 +1222,7 @@ export function ReviewPane(props: Parameters<typeof PrimaryReviewPane>[0]) {
           <option value="">Primary checkout</option>
           {props.task.linkedCheckouts.map((link) => (
             <option key={link.id} value={link.id}>
-              {workspace.repositories.find((repo) => repo.id === link.repositoryId)?.name ??
+              {repositories.find((repo) => repo.id === link.repositoryId)?.name ??
                 link.repositoryId}{' '}
               · {link.branch ?? link.execution}
             </option>

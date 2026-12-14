@@ -9,12 +9,24 @@ import {
   type ReviewContext,
   type ReviewSessionState,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 export function useFileReview(context: ReviewContext, version: string, enabled = true) {
   const { focused } = useNavigation()
   const active = enabled && focused
-  const { read, call, connected, profile, connection } = useRuntime()
-  const key = JSON.stringify([profile?.id, connection?.address, connection?.token, context])
+  const { read, call, connected, profileId, address, token } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      read: runtime.read,
+      call: runtime.call,
+      connected: runtime.connected,
+      profileId: runtime.profile?.id,
+      address: runtime.connection?.address,
+      token: runtime.connection?.token,
+    }),
+    sameRuntimeSlice,
+  )
+  const key = JSON.stringify([profileId, address, token, context])
   const [value, setValue] = useState<{ key: string; state: ReviewSessionState } | null>(null)
   const session = useRef<{ key: string; session: ReturnType<typeof createReviewSession> } | null>(
     null,

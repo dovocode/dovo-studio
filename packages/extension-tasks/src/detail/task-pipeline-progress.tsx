@@ -1,12 +1,21 @@
 import { useCallback } from 'react'
 import { Activity, ArrowUpRight, GitCommitHorizontal } from 'lucide-react'
 import { taskWaitingSchema, pipelineSignal, type taskWaitingRequestSchema } from '@dovo/protocol'
-import { useTaskWaiting, useWorkspace } from '@dovo/studio-core'
+import { useTaskWaiting, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Card } from '@dovo/studio-ui'
 
+const selectTaskPipelineWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+  activeRuntimeId: store.activeRuntimeId,
+  connection: store.connection,
+})
 /** Read the watcher's saved snapshot. The client never polls the forge. */
 export function TaskPipelineProgress({ taskId, active }: { taskId: string; active: boolean }) {
-  const { request, connected, activeRuntimeId, connection } = useWorkspace()
+  const { request, connected, activeRuntimeId, connection } = useSelectedWorkspace(
+    selectTaskPipelineWorkspace,
+  )
   const read = useCallback(
     (input: typeof taskWaitingRequestSchema.Type) =>
       request('/api/tasks/waiting', input, taskWaitingSchema),

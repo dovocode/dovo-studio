@@ -155,6 +155,12 @@ class RuntimeSync {
     }
   >()
   private lastOwnerSnapshot?: { signature: string; checked: number; snapshot: RuntimeSnapshot }
+  private inflightBase?: {
+    signature: string
+    checked: number
+    hasDetailTasks: boolean
+    pending: Promise<RuntimeSnapshot>
+  }
   private projectionKey(view: View) {
     return JSON.stringify([
       view.taskIds && [...new Set(view.taskIds)].sort(),
@@ -187,6 +193,7 @@ class RuntimeSync {
       pending.push(projection.pending.then(() => {}))
     this.projections.clear()
     this.lastOwnerSnapshot = undefined
+    this.inflightBase = undefined
     await Promise.allSettled(pending)
   }
   private view(
@@ -336,7 +343,7 @@ class RuntimeSync {
           Date.now() - connectedAt < 60_000
         ) {
           client.progressSentAt = Date.now()
-          this.send(
+          this.sendControl(
             client,
             JSON.stringify({ type: 'progress', phase: 'building' } satisfies SyncFrame),
           )
@@ -610,6 +617,7 @@ class RuntimeSync {
         this.wakeup = undefined
         this.projections.clear()
         this.lastOwnerSnapshot = undefined
+        this.inflightBase = undefined
       }
     })
     if (!this.timer) {
@@ -629,6 +637,61 @@ class RuntimeSync {
       return
     }
     client.socket.send(wire)
+  }
+  private sendControl(client: Client, wire: string) {
+    // Allow tiny liveness/progress frames past the 64 KB data backpressure gate so slow
+    // readers draining a baseline stay alive while still respecting `client.bufferLimit`.
+    if (client.socket.readyState !== WebSocket.OPEN) return false
+    if (client.socket.bufferedAmount >= client.bufferLimit) return false
+    client.socket.send(wire)
+    return true
+  }
+  private keepAlive(view: View) {
+    const now = Date.now()
+    for (const client of view.clients) {
+      if (client.socket.readyState !== WebSocket.OPEN) continue
+      if (client.ready && !client.resuming) {
+        if (now - client.heartbeat >= 15000) {
+          if (
+            this.sendControl(
+              client,
+              JSON.stringify({
+                type: 'heartbeat',
+                epoch: view.epoch,
+                sequence: client.sequence,
+              } satisfies SyncFrame),
+            )
+          )
+            client.heartbeat = now
+        } else if (
+          client.progress &&
+          view.publishing &&
+          now - client.progressSentAt >= 4000 &&
+          now - client.heartbeat >= 4000
+        ) {
+          if (
+            this.sendControl(
+              client,
+              JSON.stringify({ type: 'progress', phase: 'building' } satisfies SyncFrame),
+            )
+          )
+            client.progressSentAt = now
+        }
+      } else if (
+        client.progress &&
+        (view.publishing || view.pending) &&
+        now - client.progressSentAt >= 4000 &&
+        now - client.heartbeat >= 4000
+      ) {
+        if (
+          this.sendControl(
+            client,
+            JSON.stringify({ type: 'progress', phase: 'building' } satisfies SyncFrame),
+          )
+        )
+          client.progressSentAt = now
+      }
+    }
   }
   private writable(client: Client) {
     // Bound queued live traffic to a small window. A single baseline/frame may be
@@ -678,7 +741,7 @@ class RuntimeSync {
       s.botSuggestions.revision,
       s.botRooms.revision,
       s.botItems.revision,
-      s.terminals.list(),
+      s.terminals.revision,
       s.jobs.revision,
       s.studioExtensions.revision,
       s.projectTransfers.revision,
@@ -688,8 +751,14 @@ class RuntimeSync {
       s.peers.internet.status(),
       s.peers.relay.status(),
       s.defaults.version(),
-      s.acpInstallations.list(),
+      s.acpInstallations.revision,
       s.sandboxes.revision,
+      s.threadGroups.revision,
+      s.sessionGrants.revision,
+      s.externalTrust.revision,
+      s.linearSettings.revision,
+      s.preferences.revision,
+      s.sessionLifecycle.revision,
     ])
   }
   private async build(view: View, signature: string) {
@@ -706,6 +775,7 @@ class RuntimeSync {
     ) {
       const now = Date.now()
       let reusableBase: RuntimeSnapshot | undefined
+      let pendingBase: Promise<RuntimeSnapshot> | undefined
       if (view.taskIds) {
         if (
           this.lastOwnerSnapshot &&
@@ -726,22 +796,36 @@ class RuntimeSync {
               break
             }
           }
+          if (
+            !reusableBase &&
+            this.inflightBase &&
+            this.inflightBase.signature === signature &&
+            now - this.inflightBase.checked < 15000 &&
+            (!this.inflightBase.hasDetailTasks || view.taskIds.length > 0)
+          ) {
+            pendingBase = this.inflightBase.pending
+          }
         }
       }
-      const nextProjection: {
-        signature: string
-        checked: number
-        pending: Promise<RuntimeSnapshot>
-        resolved?: RuntimeSnapshot
-      } = {
-        signature,
-        checked: now,
-        pending: memoryAttribution(s).measure('sync snapshot', () =>
+      const isBaseBuild = !reusableBase && !pendingBase
+      const pending = (async () => {
+        let base = reusableBase
+        if (!base && pendingBase) {
+          try {
+            const candidate = await pendingBase
+            if (!this.controller.signal.aborted && candidate.revision === s.store.version()) {
+              base = candidate
+            }
+          } catch {
+            // Fall back to building a fresh snapshot if the sibling base projection failed.
+          }
+        }
+        return memoryAttribution(s).measure('sync snapshot', () =>
           Effect.runPromise(
-            reusableBase && view.taskIds
+            base && view.taskIds
               ? reprojectRuntimeSnapshot(
                   s,
-                  reusableBase,
+                  base,
                   view.taskIds,
                   view.pagedHistory,
                   view.settledLimit,
@@ -760,10 +844,32 @@ class RuntimeSync {
               signal: this.controller.signal,
             },
           ),
-        ),
+        )
+      })()
+      const nextProjection: {
+        signature: string
+        checked: number
+        pending: Promise<RuntimeSnapshot>
+        resolved?: RuntimeSnapshot
+      } = {
+        signature,
+        checked: now,
+        pending,
       }
       projection = nextProjection
       this.projections.set(key, nextProjection)
+      if (isBaseBuild) {
+        const inflight = {
+          signature,
+          checked: now,
+          hasDetailTasks: (view.taskIds?.length ?? 0) > 0,
+          pending,
+        }
+        this.inflightBase = inflight
+        void pending.finally(() => {
+          if (this.inflightBase === inflight) this.inflightBase = undefined
+        })
+      }
       nextProjection.pending.then(
         (resolved) => {
           nextProjection.resolved = resolved
@@ -849,25 +955,19 @@ class RuntimeSync {
     const signature = this.signature()
     for (const view of this.views.values()) {
       if (!view.clients.size) continue
+      try {
+        this.services.devices.authenticate(view.token)
+      } catch {
+        for (const client of view.clients)
+          client.socket.close(1008, 'Device authentication required')
+        continue
+      }
+      // Deliver heartbeats and build-progress frames independently of refresh completion
+      // and the 64 KB data backpressure gate so slow builds or draining frames do not
+      // trigger client disconnect/baseline storms.
+      this.keepAlive(view)
       if (view.publishing) {
         view.publishAgain = true
-        // Keep opted-in clients informed while a slow snapshot projection is still building
-        // so they do not treat runtime work as a dead WebSocket and re-request full baselines.
-        const now = Date.now()
-        for (const client of view.clients) {
-          if (
-            client.progress &&
-            client.socket.readyState === WebSocket.OPEN &&
-            now - client.progressSentAt >= 4000 &&
-            now - client.heartbeat >= 4000
-          ) {
-            client.progressSentAt = now
-            this.send(
-              client,
-              JSON.stringify({ type: 'progress', phase: 'building' } satisfies SyncFrame),
-            )
-          }
-        }
         continue
       }
       view.publishing = this.publish(view, signature).finally(() => {
@@ -894,41 +994,52 @@ class RuntimeSync {
       const events = client.detailScopes.has(scope)
         ? cached.full
         : (cached.compact ??= cached.compactEvents(cached.full))
-      const old = new Map(previous.map((event) => [event.id, event]))
-      const changed = events.filter((event) => {
-        const prior = old.get(event.id)
-        return (
-          !prior ||
-          event.payload !== prior.payload ||
-          event.summary !== prior.summary ||
-          event.time !== prior.time ||
-          event.kind !== prior.kind ||
-          event.scope !== prior.scope
+      if (view.compact && !initial) {
+        const delta = activityDelta(previous, events)
+        if (delta.changes.length || delta.order) {
+          this.send(
+            client,
+            JSON.stringify({
+              type: 'activity-delta',
+              scope,
+              delta,
+            } satisfies SyncFrame),
+          )
+        }
+      } else {
+        const old = previous.length
+          ? new Map(previous.map((event) => [event.id, event]))
+          : undefined
+        const changed = old
+          ? events.filter((event) => {
+              const prior = old.get(event.id)
+              return (
+                !prior ||
+                (prior !== event &&
+                  (event.payload !== prior.payload ||
+                    event.summary !== prior.summary ||
+                    event.time !== prior.time ||
+                    event.kind !== prior.kind ||
+                    event.scope !== prior.scope))
+              )
+            })
+          : events
+        if (
+          initial ||
+          changed.length ||
+          events.length !== previous.length ||
+          events.some((event, index) => event.id !== previous[index]?.id)
         )
-      })
-      if (
-        initial ||
-        changed.length ||
-        events.some((event, index) => event.id !== previous[index]?.id) ||
-        events.length !== previous.length
-      )
-        this.send(
-          client,
-          JSON.stringify(
-            view.compact && !initial
-              ? ({
-                  type: 'activity-delta',
-                  scope,
-                  delta: activityDelta(previous, events),
-                } satisfies SyncFrame)
-              : ({
-                  type: 'activity',
-                  scope,
-                  order: events.map((event) => event.id),
-                  events: changed,
-                } satisfies SyncFrame),
-          ),
-        )
+          this.send(
+            client,
+            JSON.stringify({
+              type: 'activity',
+              scope,
+              order: events.map((event) => event.id),
+              events: changed,
+            } satisfies SyncFrame),
+          )
+      }
       client.scopes.set(scope, events)
       client.activityVersions.set(scope, revision)
     }
@@ -950,19 +1061,8 @@ class RuntimeSync {
         if (!client.ready || !this.writable(client)) continue
         this.catchUp(view, client)
         this.flushClientActivity(view, client)
-        // Application-level heartbeat works in both browser and React Native sockets.
-        if (this.writable(client) && Date.now() - client.heartbeat >= 15000) {
-          client.heartbeat = Date.now()
-          this.send(
-            client,
-            JSON.stringify({
-              type: 'heartbeat',
-              epoch: view.epoch,
-              sequence: client.sequence,
-            } satisfies SyncFrame),
-          )
-        }
       }
+      this.keepAlive(view)
     } catch {
       for (const client of view.clients) client.socket.close(1011, 'Sync unavailable')
     }

@@ -29,12 +29,23 @@ const candidates = [
   'logo.svg',
 ]
 const cache = new Map<string, { icon?: string; source?: string; expires: number }>()
+let lastCacheSweep = 0
+
+/** Synchronously read a warm, unexpired project icon cache entry without allocating a Promise. */
+export function peekProjectIcon(path: string): { hit: true; icon?: string } | { hit: false } {
+  const cached = cache.get(path)
+  if (cached && cached.expires > Date.now()) return { hit: true, icon: cached.icon }
+  return { hit: false }
+}
 
 /** Read only common app assets inside the checkout, then send a bounded thumbnail to clients. */
 export async function discoverProjectIcon(path: string): Promise<string | undefined> {
   const now = Date.now()
-  // Keep source identity across refreshes, but release icons from inactive projects.
-  for (const [key, entry] of cache) if (entry.expires + 300_000 <= now) cache.delete(key)
+  // Keep source identity across refreshes, but release icons from inactive projects periodically.
+  if (now - lastCacheSweep >= 30_000) {
+    lastCacheSweep = now
+    for (const [key, entry] of cache) if (entry.expires + 300_000 <= now) cache.delete(key)
+  }
   const cached = cache.get(path)
   if (cached && cached.expires > now) {
     cache.delete(path)

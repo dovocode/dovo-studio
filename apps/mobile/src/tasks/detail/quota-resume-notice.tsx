@@ -1,7 +1,8 @@
 import { View } from 'react-native'
 import { quotaRetryTurn, responses, type Task } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../../ui/theme'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
@@ -10,12 +11,19 @@ import { useAction } from '../../ui/controls/use-action'
 export function QuotaResumeNotice({ task }: { task: Task }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
-  const { snapshot, connected, activeId, callEffect } = useRuntime()
+  const { quotaResumeSupported, isAutomationOrigin, connected, activeId, callEffect } =
+    useSelectedRuntime(runtimeProvider, (runtime) => ({
+      quotaResumeSupported: runtime.snapshot?.quotaResumeSupported === true,
+      isAutomationOrigin:
+        !!task.origin &&
+        !!runtime.snapshot?.workspace?.automations?.some((routine) => routine.id === task.origin),
+      connected: runtime.connected,
+      activeId: runtime.activeId,
+      callEffect: runtime.callEffect,
+    }))
   const continuation = task.quotaContinuation
   const offer =
-    snapshot?.quotaResumeSupported &&
-    !continuation?.resume &&
-    !snapshot.workspace?.automations?.some((routine) => routine.id === task.origin)
+    quotaResumeSupported && !continuation?.resume && !isAutomationOrigin
       ? quotaRetryTurn(task, task.turns?.at(-1), Date.now())
       : undefined
   const turnId = offer?.turnId ?? continuation?.turnId

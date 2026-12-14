@@ -3,7 +3,9 @@ import { Alert } from 'react-native'
 import { Schema } from 'effect'
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypto'
 import { mutableStruct, taskForkResultSchema, type Task, type TurnSettings } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useNavigation } from '../../shell/navigation'
 import { mobileWorkflow, nativeEffect } from '../../runtime/state/native-effect'
 import { useAction } from '../../ui/controls/use-action'
@@ -23,6 +25,13 @@ type ForkDraft = Pick<
   | 'discardForkEffect'
 >
 
+const selectForkDraftRuntime = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  profile: runtime.profile,
+  activeId: runtime.activeId,
+  callEffect: runtime.callEffect,
+})
+
 /** A fork's delivery identity belongs to its original computer/thread, beyond a mount. */
 export function useForkDraft({
   task,
@@ -35,7 +44,10 @@ export function useForkDraft({
   disabled: boolean
   turnSettings: TurnSettings | null
 }) {
-  const { connected, profile, activeId, callEffect } = useRuntime()
+  const { connected, profile, activeId, callEffect } = useSelectedRuntime(
+    runtimeProvider,
+    selectForkDraftRuntime,
+  )
   const { navigate } = useNavigation()
   const action = useAction()
   const current = useRef({ task, key: draft.key, activeId })

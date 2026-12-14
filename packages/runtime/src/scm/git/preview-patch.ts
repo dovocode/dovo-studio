@@ -113,7 +113,12 @@ function acquireSlot(): WorkerSlot | undefined {
 function dispatchNext() {
   while (queue.length > 0) {
     const slot = acquireSlot()
-    if (!slot) return
+    if (!slot) {
+      if (slots.size === 0) {
+        while (queue.length > 0) queue.shift()?.resolve(undefined)
+      }
+      return
+    }
     const job = queue.shift()
     if (!job) return
     runOnSlot(slot, job)

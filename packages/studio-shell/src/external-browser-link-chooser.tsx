@@ -11,9 +11,10 @@ import {
   useAppPreferences,
   updateAppPreferences,
   useStudioHost,
-  useWorkspace,
   useRemoteBrowserProfiles,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 
@@ -216,6 +217,38 @@ export function ExternalBrowserLinkChooser({
   )
 }
 
+type ChooserConnectedRuntime = {
+  profile: RuntimeProfile
+  name: string
+  runtimeIcon?: RuntimeIconName
+}
+
+type ChooserSlice = {
+  localRuntimeId: string | null
+  connectedRuntimes: ChooserConnectedRuntime[]
+}
+
+const selectChooserRuntimes = (store: WorkspaceContextValue): ChooserSlice => ({
+  localRuntimeId: store.localRuntimeId,
+  connectedRuntimes: (store.runtimes ?? [])
+    .filter((runtime) => runtime.connected)
+    .map((runtime) => ({
+      profile: runtime.profile,
+      name: runtimeComputerName(runtime),
+      runtimeIcon: runtime.snapshot?.runtimeIcon,
+    })),
+})
+
+const sameChooserRuntimes = (a: ChooserSlice, b: ChooserSlice) =>
+  a.localRuntimeId === b.localRuntimeId &&
+  a.connectedRuntimes.length === b.connectedRuntimes.length &&
+  a.connectedRuntimes.every(
+    (entry, index) =>
+      entry.profile === b.connectedRuntimes[index]!.profile &&
+      entry.name === b.connectedRuntimes[index]!.name &&
+      entry.runtimeIcon === b.connectedRuntimes[index]!.runtimeIcon,
+  )
+
 function ExternalBrowserLinkChooserDialog({
   browser,
   link,
@@ -229,15 +262,14 @@ function ExternalBrowserLinkChooserDialog({
   onOpen: (tabId: string) => void
   onConsume: (id: string) => void
 }) {
-  const { runtimes, localRuntimeId } = useWorkspace()
+  const { localRuntimeId, connectedRuntimes } = useSelectedWorkspace(
+    selectChooserRuntimes,
+    sameChooserRuntimes,
+  )
   const { browserProfiles } = useAppPreferences()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const summary = useMemo(() => parseLinkSummary(link.url), [link.url])
-  const connectedRuntimes = useMemo(
-    () => runtimes.filter((runtime) => runtime.connected),
-    [runtimes],
-  )
   const localProfiles = browserProfiles.length
     ? browserProfiles
     : [{ id: 'default', name: 'Default', emoji: undefined }]
@@ -252,10 +284,7 @@ function ExternalBrowserLinkChooserDialog({
     setBusy(true)
     setError('')
     try {
-      if (
-        runtimeId &&
-        !runtimes.some((runtime) => runtime.profile.id === runtimeId && runtime.connected)
-      )
+      if (runtimeId && !connectedRuntimes.some((runtime) => runtime.profile.id === runtimeId))
         throw new Error('Reconnect to this computer before opening the link.')
       await browser({
         action: 'open-tab',
@@ -356,8 +385,8 @@ function ExternalBrowserLinkChooserDialog({
                   <RemoteComputerRow
                     key={runtime.profile.id}
                     profile={runtime.profile}
-                    name={runtimeComputerName(runtime)}
-                    runtimeIcon={runtime.snapshot?.runtimeIcon}
+                    name={runtime.name}
+                    runtimeIcon={runtime.runtimeIcon}
                     busy={busy}
                     choose={(profileId, runtimeId) => void choose(profileId, runtimeId)}
                   />

@@ -5,10 +5,11 @@ import {
   useAccount,
   useAppPreferences,
   useStudioHost,
-  useWorkspace,
   sharedContentSchema,
   sharingStatusSchema,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
 import type { AccountStorage, SharingWriterConfig } from '@dovo/protocol'
 import { SharingPanel } from './sharing-panel'
@@ -55,8 +56,14 @@ function SignedInThreadSharing({
     </>
   )
 }
+const selectSharingContent = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+  activeRuntimeId: store.activeRuntimeId,
+})
+const selectActiveRuntimeId = (store: WorkspaceContextValue) => store.activeRuntimeId
 function Content({ taskId, account }: { taskId: string; account: ReturnType<typeof useAccount> }) {
-  const { request, connected, activeRuntimeId } = useWorkspace()
+  const { request, connected, activeRuntimeId } = useSelectedWorkspace(selectSharingContent)
   const runtime = useMemo(
     () =>
       connected
@@ -106,7 +113,7 @@ function InlineContent({
   open: (url: string) => Promise<void>
 }) {
   const account = useAccount(storage, open, useAppPreferences())
-  const { activeRuntimeId } = useWorkspace()
+  const activeRuntimeId = useSelectedWorkspace(selectActiveRuntimeId)
   if (!account.directory || account.deletionPending) return null
   return (
     <ThreadSuggestions

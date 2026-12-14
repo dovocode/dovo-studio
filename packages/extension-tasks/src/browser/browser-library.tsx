@@ -5,7 +5,7 @@ import type { BrowserMigrationTab } from './browser-migration'
 import { BrowserMigrationPanel } from './browser-migration-panel'
 import { BrowserFavicon } from './browser-favicon'
 import { useBrowserProfileName } from './browser-profile-label'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { runtimeComputerName } from '@dovo/protocol'
 import { useState, type ReactNode } from 'react'
 import { Bookmark, Folder, History, Search, Trash2 } from 'lucide-react'
@@ -60,13 +60,13 @@ function BrowserLibraryEntry({
   onRemove?: () => void
 }) {
   const [editing, setEditing] = useState(false)
-  const { runtimes } = useWorkspace()
+  const ownerName = useSelectedWorkspace((store) => {
+    if (tab.kind === 'web') return ''
+    const owner = store.runtimes.find((entry) => entry.profile.id === tab.runtimeId)
+    return owner ? runtimeComputerName(owner) : 'Unavailable computer'
+  }, Object.is)
   const profile = useBrowserProfileName(tab)
-  const owner = runtimes.find((entry) => entry.profile.id === tab.runtimeId)
-  const computer =
-    tab.kind === 'web'
-      ? 'Local · this device'
-      : `Remote · ${owner ? runtimeComputerName(owner) : 'Unavailable computer'}`
+  const computer = tab.kind === 'web' ? 'Local · this device' : `Remote · ${ownerName}`
   const source = `${computer} · ${profile}`
   if (
     !`${tab.title} ${tab.url} ${source} ${tab.folder ?? ''}`
@@ -188,7 +188,10 @@ export function BrowserLibrary({
   onReopen,
 }: BrowserLibraryProps) {
   const uiText = useInterfaceText()
-  const { snapshot } = useWorkspace()
+  const { runtimeId, browserTransferSupported } = useSelectedWorkspace((store) => ({
+    runtimeId: store.snapshot?.runtimeId,
+    browserTransferSupported: store.snapshot?.browserTransferSupported === true,
+  }))
 
   const [query, setQuery] = useState('')
   const [hours, setHours] = useState(0)
@@ -366,8 +369,8 @@ export function BrowserLibrary({
                 {bookmarkSync}
                 <BookmarkManager
                   key={JSON.stringify([
-                    snapshot?.runtimeId,
-                    snapshot?.browserTransferSupported,
+                    runtimeId,
+                    browserTransferSupported,
                     target.id,
                     target.kind,
                     target.runtimeId,

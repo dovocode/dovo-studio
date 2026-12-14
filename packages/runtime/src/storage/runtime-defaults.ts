@@ -121,6 +121,10 @@ export class RuntimeDefaults {
   version() {
     return this.cached().revision
   }
+  /** Read-only view of the cached defaults for hot paths that do not mutate the object. */
+  peek(): Readonly<RuntimeDefaultsValue> {
+    return this.cached().value
+  }
   get() {
     // Callers historically receive an independent settings object.
     return structuredClone(this.cached().value)

@@ -8,8 +8,9 @@ import {
   type RepositoryOpenTarget,
   sshRepositoryOpenTargets,
 } from '@dovo/protocol'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
+import { useSelectedWorkspace } from './workspace-selector'
 
 /** Detect only applications on the desktop client that will launch the editor. */
 export function RepositoryOpenItems({
@@ -21,7 +22,10 @@ export function RepositoryOpenItems({
   itemClass: string
   onSelect: (target: RepositoryOpenTarget, name: string) => void
 }) {
-  const { connected, snapshot } = useWorkspace()
+  const { connected, runtimeId } = useSelectedWorkspace((store) => ({
+    connected: store.connected,
+    runtimeId: store.snapshot?.runtimeId,
+  }))
   const { repositoryOpener } = useStudioHost()
   const [revision, setRevision] = useApplicationState(0)
   const [state, setState] = useApplicationState<{
@@ -40,8 +44,7 @@ export function RepositoryOpenItems({
               .filter(isRepositoryOpenTarget)
               .filter(
                 (target) =>
-                  snapshot?.runtimeId === localRuntimeId ||
-                  sshRepositoryOpenTargets.includes(target),
+                  runtimeId === localRuntimeId || sshRepositoryOpenTargets.includes(target),
               ),
             error: '',
           })
@@ -54,7 +57,7 @@ export function RepositoryOpenItems({
     return () => {
       cancelled = true
     }
-  }, [connected, repositoryOpener, snapshot?.runtimeId, revision, setState])
+  }, [connected, repositoryOpener, runtimeId, revision, setState])
   if (!repositoryOpener)
     return (
       <p className="max-w-64 px-2 py-2 text-xs text-muted-foreground">

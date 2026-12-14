@@ -111,6 +111,7 @@ export class GitBlobReader {
         this.failure ??= error
       })
       child.once('close', (code) => {
+        clearTimeout(this.timer)
         if (code !== 0) this.failure ??= new Error(stderr || `Git blob reader exited (${code})`)
         resolve()
       })
@@ -119,6 +120,7 @@ export class GitBlobReader {
       this.failure = new HttpError(504, 'Git blob reads timed out.')
       child.kill('SIGKILL')
     }, 120000)
+    this.timer.unref()
     this.signal?.addEventListener('abort', this.abort, { once: true })
     if (this.signal?.aborted) this.abort()
   }

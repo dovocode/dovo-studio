@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { closeSync, existsSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import {
@@ -24,25 +32,41 @@ function writeStatus(value: ServerUpdateStatus) {
   renameSync(temporary, statusPath())
 }
 
+let canUpdateServerCache: { key: string; result: boolean } | undefined
+
 export function canUpdateServer() {
-  if (process.env.DOVO_SERVER_DISTRIBUTION !== 'archive' || !existsSync(recordPath())) return false
+  if (process.env.DOVO_SERVER_DISTRIBUTION !== 'archive') return false
+  const filePath = recordPath()
+  let stamp: string
   try {
-    const record: unknown = JSON.parse(readFileSync(recordPath(), 'utf8'))
-    if (
-      !record ||
-      typeof record !== 'object' ||
-      !('launcher' in record) ||
-      typeof record.launcher !== 'string'
-    )
-      return false
-    const launcher = resolve(record.launcher)
-    return (
-      process.platform === 'linux' &&
-      launcher.startsWith(join(homedir(), '.local', 'share', 'dovo', 'server') + '/')
-    )
+    const info = statSync(filePath, { bigint: true })
+    stamp = `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
   } catch {
     return false
   }
+  const cacheKey = `${filePath}\0${stamp}\0${process.platform}\0${homedir()}`
+  if (canUpdateServerCache && canUpdateServerCache.key === cacheKey) {
+    return canUpdateServerCache.result
+  }
+  let result = false
+  try {
+    const record: unknown = JSON.parse(readFileSync(filePath, 'utf8'))
+    if (
+      record &&
+      typeof record === 'object' &&
+      'launcher' in record &&
+      typeof record.launcher === 'string'
+    ) {
+      const launcher = resolve(record.launcher)
+      result =
+        process.platform === 'linux' &&
+        launcher.startsWith(join(homedir(), '.local', 'share', 'dovo', 'server') + '/')
+    }
+  } catch {
+    result = false
+  }
+  canUpdateServerCache = { key: cacheKey, result }
+  return result
 }
 
 function activationCommitted() {

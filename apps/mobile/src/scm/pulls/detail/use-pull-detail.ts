@@ -11,7 +11,8 @@ import { useEffect, useRef, useMemo } from 'react'
 import { Effect, Fiber } from 'effect'
 import { startPolling, runClientEffect } from '@dovo/client-runtime'
 import { useSourceReader } from '../../source-reader'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { useApplicationState } from '../../../runtime/state/application-state'
 import { pullDetailSchema, type PullDetailSection, type PullDetail as Detail } from '@dovo/protocol'
 import { AppState } from 'react-native'
@@ -27,28 +28,41 @@ function usePullSection(
   revision?: string,
 ) {
   const { focused } = useNavigation()
-  const { connected, snapshot, readCache } = useRuntime()
+  const { connected, readCache, repoPath, repoForge } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => {
+      const repository = runtime.snapshot?.workspace.repositories.find(
+        (repo) => repo.id === repositoryId,
+      )
+      return {
+        connected: runtime.connected,
+        readCache: runtime.readCache,
+        repoPath: repository?.path ?? '',
+        repoForge: repository?.forge,
+      }
+    },
+    sameRuntimeSlice,
+  )
   const { readEffect: request, acceptCurrentAccount: acceptReader } = reader
   const readConnected = connected
-  const repository = snapshot?.workspace.repositories.find((repo) => repo.id === repositoryId)
   const cacheKey = JSON.stringify([
     'pulls',
     'detail-section',
     section,
     revision,
     repositoryId,
-    repository?.path ?? '',
+    repoPath,
     number,
-    repository?.forge,
+    repoForge,
     connectionId,
   ])
   const legacyCacheKey = JSON.stringify([
     'pulls',
     'detail',
     repositoryId,
-    repository?.path ?? '',
+    repoPath,
     number,
-    repository?.forge,
+    repoForge,
     connectionId,
   ])
   const [state, setState, stateRef] = useApplicationState({

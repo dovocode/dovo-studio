@@ -7,7 +7,8 @@ import {
   type TerminalInfo,
   type UpdateTerminal,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { useTaskLifecycle, chooseSnoozeDuration } from '../tasks/detail/use-task-lifecycle'
 import { useCopyThreadStudioId } from '../tasks/detail/copy-thread-studio-id'
 import { useBrowserWorkspace } from '../browser/browser-workspace'
@@ -21,8 +22,20 @@ import type { WorkspaceItem } from './workspace-items'
 export function useTerminalActions(runtimeId: string, terminal: TerminalInfo | undefined) {
   const uiText = useInterfaceText()
 
-  const { overviews, readRuntime, refreshRuntime } = useRuntime()
-  const owner = overviews.find((entry) => entry.profile.id === runtimeId)
+  const { owner, readRuntime, refreshRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      owner: runtime.overviews.find((entry) => entry.profile.id === runtimeId),
+      readRuntime: runtime.readRuntime,
+      refreshRuntime: runtime.refreshRuntime,
+    }),
+    (a, b) =>
+      a.readRuntime === b.readRuntime &&
+      a.refreshRuntime === b.refreshRuntime &&
+      a.owner?.profile === b.owner?.profile &&
+      a.owner?.connected === b.owner?.connected &&
+      a.owner?.snapshot?.terminalTurnsSupported === b.owner?.snapshot?.terminalTurnsSupported,
+  )
   const locked = useRef(false)
   const [busy, setBusy] = useState(false)
   const update = async (changes: Omit<UpdateTerminal, 'id'>) => {
@@ -72,7 +85,7 @@ function ThreadActions({
 }) {
   const uiText = useInterfaceText()
 
-  const runtime = useRuntime()
+  const runtime = runtimeProvider.useRuntime()
   const owner = runtime.overviews.find((source) => source.profile.id === item.runtimeId)
   const task =
     owner?.snapshot?.workspace.tasks.find((task) => task.id === item.task.id) ?? item.task

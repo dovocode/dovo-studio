@@ -7,7 +7,6 @@ import {
   restorableAutomation,
   type Automation,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
 import {
   Button,
   Dialog,
@@ -16,15 +15,24 @@ import {
   DialogDescription,
   Textarea,
 } from '@dovo/studio-ui'
+import { useSelectedWorkspace, useSelectedWorkspaceExact } from './workspace-selector'
 
 const drafts = new Map<string, { text: string; expected?: Automation }>()
 export function RestoreDefinition({ runId }: { runId: string }) {
-  const { connection } = useWorkspace()
+  const connection = useSelectedWorkspaceExact((store) => store.connection)
   const scope = JSON.stringify([connection, runId])
   return <RestoreEditor key={scope} scope={scope} runId={runId} />
 }
 function RestoreEditor({ scope, runId }: { scope: string; runId: string }) {
-  const { request, connected, connection, snapshot, flush, syncError } = useWorkspace()
+  const { request, connected, connection, restoreSupported, flush, syncError } =
+    useSelectedWorkspace((store) => ({
+      request: store.request,
+      connected: store.connected,
+      connection: store.connection,
+      restoreSupported: !!store.snapshot?.automationRestoreSupported,
+      flush: store.flush,
+      syncError: store.syncError,
+    }))
   const [draft, updateDraft] = useState(drafts.get(scope)?.text ?? '')
   const setDraft = (text: string) => {
     if (text) drafts.set(scope, { ...drafts.get(scope), text })
@@ -81,7 +89,7 @@ function RestoreEditor({ scope, runId }: { scope: string; runId: string }) {
       <Button
         size="sm"
         variant="outline"
-        disabled={!connected || busy || !snapshot?.automationRestoreSupported}
+        disabled={!connected || busy || !restoreSupported}
         onClick={() =>
           void act(async (version) => {
             if (!drafts.has(scope) && drafts.size >= 40)
@@ -102,7 +110,7 @@ function RestoreEditor({ scope, runId }: { scope: string; runId: string }) {
       >
         Restore definition from this run
       </Button>
-      {!snapshot?.automationRestoreSupported && (
+      {!restoreSupported && (
         <p className="text-xs text-muted-foreground">
           Update this computer to restore a run definition.
         </p>

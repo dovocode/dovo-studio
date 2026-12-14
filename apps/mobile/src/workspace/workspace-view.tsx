@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -19,12 +20,13 @@ const Context = createContext<{ unified: SavedView; terminal: SavedView } | null
 function useSavedView(): SavedView {
   const [view, setView] = useState<WorkspaceView>({ search: '', kind: 'all', computer: 'all' })
   const scroll = useRef(0)
-  return { view, setView, scroll }
+  return useMemo(() => ({ view, setView, scroll }), [view])
 }
 export function WorkspaceViewProvider({ children }: { children: ReactNode }) {
   const unified = useSavedView()
   const terminal = useSavedView()
-  return <Context.Provider value={{ unified, terminal }}>{children}</Context.Provider>
+  const value = useMemo(() => ({ unified, terminal }), [unified, terminal])
+  return <Context.Provider value={value}>{children}</Context.Provider>
 }
 export function useWorkspaceView(unified: boolean) {
   const context = useContext(Context)

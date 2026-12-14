@@ -12,6 +12,7 @@ import { resolveSettingsTarget, type SettingsTarget } from '@dovo/protocol'
 import { useConfirmation } from './confirmation'
 import { useApplicationState } from './runtime/application-state'
 import { useWorkspace } from './workspace/provider'
+import { useWorkspaceSelector } from './workspace/selector'
 import { useRuntimeSources } from './workspace/runtime-sources'
 
 type DraftScope = 'settings' | 'workspace'
@@ -134,11 +135,13 @@ export function useOptionalSettingsTarget() {
   const context = useContext(Context)
   return context ? { target: context.target, setTarget: context.setTarget } : null
 }
+const selectActiveRuntimeId = (store: { activeRuntimeId: string | null }) => store.activeRuntimeId
+
 export function useSettingsTarget() {
   const context = useContext(Context)
   if (!context) throw new Error('SettingsTargetProvider is required')
   const sources = useRuntimeSources()
-  const { activeRuntimeId } = useWorkspace()
+  const activeRuntimeId = useWorkspaceSelector(selectActiveRuntimeId, Object.is, useWorkspace)
   const { target, hasDraft } = context
   const previous = useRef<{ target: SettingsTarget; ownerId: string } | undefined>(undefined)
   const ownerId =

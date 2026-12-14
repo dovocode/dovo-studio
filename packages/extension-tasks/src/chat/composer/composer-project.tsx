@@ -3,12 +3,15 @@ import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import {
   canChangeTaskCheckout,
   updateTask,
-  useWorkspace,
   useStudioHost,
   WorkspaceScope,
   type Task,
   type Repository,
+  type RuntimeSnapshot,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { runtimeComputerName } from '@dovo/protocol'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import {
   changeTaskAutoProject,
   taskProjectGroups,
@@ -33,6 +36,86 @@ import { useRef, useState, type ComponentProps } from 'react'
 import { taskSources, type TaskSource } from '../../list/task-collection'
 import { moveTaskDraft } from './task-machine-selector'
 import { changeTaskProject } from './task-project-selection'
+
+type ComposerProjectSource = {
+  runtimeId: string | null
+  name: string
+  online: boolean
+  repositories: readonly Repository[]
+  defaults: RuntimeSnapshot['defaults']
+  runtimeIcon: RuntimeSnapshot['runtimeIcon']
+}
+
+type ComposerProjectSlice = {
+  activeRuntimeId: string | null
+  connected: boolean
+  autoAvailable: boolean
+  repositories: readonly Repository[]
+  runtimeRegistryProfiles: WorkspaceContextValue['runtimeRegistry']['profiles']
+  sources: ComposerProjectSource[]
+}
+
+function selectComposerProjectWorkspace(store: WorkspaceContextValue): ComposerProjectSlice {
+  const active = store.runtimes.find((entry) => entry.profile.id === store.activeRuntimeId)
+  const sources: ComposerProjectSource[] = [
+    {
+      runtimeId: store.activeRuntimeId,
+      name: active ? runtimeComputerName(active) : (store.snapshot?.runtimeHost ?? 'This computer'),
+      online: store.connected,
+      repositories: store.workspace.repositories,
+      defaults: store.snapshot?.defaults,
+      runtimeIcon: store.snapshot?.runtimeIcon,
+    },
+    ...store.runtimes.flatMap((entry) =>
+      entry.profile.id === store.activeRuntimeId || !entry.snapshot
+        ? []
+        : [
+            {
+              runtimeId: entry.profile.id,
+              name: runtimeComputerName(entry),
+              online: entry.connected,
+              repositories: entry.snapshot.workspace.repositories,
+              defaults: entry.snapshot.defaults,
+              runtimeIcon: entry.snapshot.runtimeIcon,
+            },
+          ],
+    ),
+  ]
+  return {
+    activeRuntimeId: store.activeRuntimeId,
+    connected: store.connected,
+    autoAvailable: store.snapshot?.autoProjectSelectionEnabled === true,
+    repositories: store.workspace.repositories,
+    runtimeRegistryProfiles: store.runtimeRegistry.profiles,
+    sources,
+  }
+}
+
+function sameComposerProjectSlice(a: ComposerProjectSlice, b: ComposerProjectSlice): boolean {
+  if (
+    a.activeRuntimeId !== b.activeRuntimeId ||
+    a.connected !== b.connected ||
+    a.autoAvailable !== b.autoAvailable ||
+    a.repositories !== b.repositories ||
+    a.runtimeRegistryProfiles !== b.runtimeRegistryProfiles ||
+    a.sources.length !== b.sources.length
+  )
+    return false
+  for (let i = 0; i < a.sources.length; i++) {
+    const left = a.sources[i]!
+    const right = b.sources[i]!
+    if (
+      left.runtimeId !== right.runtimeId ||
+      left.name !== right.name ||
+      left.online !== right.online ||
+      left.repositories !== right.repositories ||
+      left.defaults !== right.defaults ||
+      left.runtimeIcon !== right.runtimeIcon
+    )
+      return false
+  }
+  return true
+}
 
 export function ComposerProject({
   task,
@@ -61,20 +144,26 @@ export function ComposerProject({
 
   const search = useRef<HTMLInputElement>(null)
   const projects = useRef<HTMLDivElement>(null)
-  const store = useWorkspace()
+  const storeRef = useWorkspaceLiveRef()
+  const {
+    activeRuntimeId,
+    connected,
+    autoAvailable,
+    repositories,
+    runtimeRegistryProfiles,
+    sources,
+  } = useSelectedWorkspace(selectComposerProjectWorkspace, sameComposerProjectSlice)
   const host = useStudioHost()
   const [open, setOpen] = useState(false)
   const [serverOpen, setServerOpen] = useState(false)
   const [transferring, setTransferring] = useState(false)
   const [query, setQuery] = useState('')
-  const [adding, setAdding] = useState<TaskSource | null>(null)
+  const [adding, setAdding] = useState<ComposerProjectSource | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const sources = taskSources(store)
-  const current = sources.find((source) => source.runtimeId === store.activeRuntimeId)
-  const autoAvailable = store.snapshot?.autoProjectSelectionEnabled === true
+  const current = sources.find((source) => source.runtimeId === activeRuntimeId)
   const multipleMachines = sources.length > 1
-  const repository = store.workspace.repositories.find((item) => item.id === task.repositoryId)
+  const repository = repositories.find((item) => item.id === task.repositoryId)
   const editable =
     canChangeTaskCheckout(task) && !task.archivedAt && !task.pullRequest && !task.workItem
   const locked =
@@ -84,33 +173,39 @@ export function ComposerProject({
     !!task.archived ||
     !!task.example ||
     !!task.draftAttachments?.length ||
-    (prominent && !store.connected)
-  const scratchRepository = store.workspace.repositories.find((item) => item.kind === 'scratch')
+    (prominent && !connected)
+  const scratchRepository = repositories.find((item) => item.kind === 'scratch')
   const selectedProject =
     !task.autoProject && repository?.kind !== 'scratch' ? repository : undefined
   const startLabel = selectedProject?.name ?? 'Scope'
   const projectSelected = !!task.autoProject || !!selectedProject
   const chooseScope = () => {
     if (locked || !autoAvailable || !scratchRepository || !current?.online) return
+    const live = storeRef.current
     if (!task.autoProject)
-      store.setWorkspace((workspace) =>
+      live.setWorkspace((workspace) =>
         updateTask(workspace, task.id, (draft) =>
           changeTaskAutoProject(
             draft,
             workspace.repositories.find((item) => item.id === draft.repositoryId),
             scratchRepository,
-            store.snapshot?.defaults,
+            live.snapshot?.defaults,
             workspace.agents,
-            store.snapshot?.autoProjectModelSelection ?? 'inherit',
+            live.snapshot?.autoProjectModelSelection ?? 'inherit',
           ),
         ),
       )
     setOpen(false)
   }
-  const choose = async (source: TaskSource, target: Repository, preserveAuto = false) => {
+  const choose = async (
+    source: ComposerProjectSource,
+    target: Repository,
+    preserveAuto = false,
+  ) => {
     if (locked || !source.online || target.gitIdentityError) return
+    const live = storeRef.current
     if (
-      source.runtimeId === store.activeRuntimeId &&
+      source.runtimeId === live.activeRuntimeId &&
       target.id === task.repositoryId &&
       (preserveAuto || !task.autoProject)
     ) {
@@ -122,38 +217,42 @@ export function ComposerProject({
     onMoving?.(true)
     setError('')
     try {
-      if (source.runtimeId === store.activeRuntimeId) {
-        store.setWorkspace((workspace) =>
+      if (source.runtimeId === live.activeRuntimeId) {
+        live.setWorkspace((workspace) =>
           updateTask(workspace, task.id, (draft) => ({
             ...changeTaskProject(
               draft,
               workspace.repositories.find((item) => item.id === draft.repositoryId),
               target,
-              store.snapshot?.defaults,
+              live.snapshot?.defaults,
               workspace.agents,
             ),
             autoProject: preserveAuto ? task.autoProject : undefined,
             autoProjectExecution: preserveAuto ? task.autoProjectExecution : undefined,
           })),
         )
-      } else if (onSelectRemote)
-        await onSelectRemote(
-          source,
-          target,
-          preserveAuto ? task.autoProject : undefined,
-          preserveAuto ? task.autoProjectExecution : undefined,
-          task.harnessCustomized ? task.modelSelection : undefined,
-          task.modelSelectionDifficulty,
-          task,
-        )
-      else
-        await moveTaskDraft(
-          store,
-          host,
-          { ...task, autoProject: preserveAuto ? task.autoProject : undefined },
-          source,
-          target,
-        )
+      } else {
+        const fullSource = taskSources(live).find((item) => item.runtimeId === source.runtimeId)
+        if (!fullSource) throw new Error('Selected computer is no longer available.')
+        if (onSelectRemote)
+          await onSelectRemote(
+            fullSource,
+            target,
+            preserveAuto ? task.autoProject : undefined,
+            preserveAuto ? task.autoProjectExecution : undefined,
+            task.harnessCustomized ? task.modelSelection : undefined,
+            task.modelSelectionDifficulty,
+            task,
+          )
+        else
+          await moveTaskDraft(
+            live,
+            host,
+            { ...task, autoProject: preserveAuto ? task.autoProject : undefined },
+            fullSource,
+            target,
+          )
+      }
       setOpen(false)
       setServerOpen(false)
     } catch (cause) {
@@ -165,12 +264,12 @@ export function ComposerProject({
   }
   const groups = taskProjectGroups(
     sources.flatMap((source) =>
-      source.workspace.repositories.map((repository) => ({
+      source.repositories.map((repository) => ({
         repository,
         source,
         runtimeId: source.runtimeId,
         online: source.online,
-        defaults: source.snapshot?.defaults,
+        defaults: source.defaults,
       })),
     ),
   )
@@ -186,14 +285,14 @@ export function ComposerProject({
   )
   const scratch = groups.find((group) => group.key === 'scratch')
   const projectRow = (group: (typeof groups)[number]) => {
-    const preferred = preferredProjectEntry(group.entries, store.activeRuntimeId)
+    const preferred = preferredProjectEntry(group.entries, activeRuntimeId)
     const defaultId = projectDefaultServer(group.entries)
     const defaultSource = sources.find((item) => item.runtimeId === defaultId)
     const selected =
       !task.autoProject &&
       group.entries.some(
         ({ repository, runtimeId }) =>
-          runtimeId === store.activeRuntimeId && repository.id === task.repositoryId,
+          runtimeId === activeRuntimeId && repository.id === task.repositoryId,
       )
     const serverCount = new Set(group.entries.map((entry) => entry.runtimeId)).size
     return (
@@ -236,13 +335,13 @@ export function ComposerProject({
       </button>
     )
   }
-  const serverRepository = (source: TaskSource) =>
-    source.workspace.repositories.find((item) =>
+  const serverRepository = (source: ComposerProjectSource) =>
+    source.repositories.find((item) =>
       task.autoProject || repository?.kind === 'scratch'
         ? item.kind === 'scratch'
         : repository?.gitIdentity
           ? item.gitIdentity === repository.gitIdentity
-          : source.runtimeId === store.activeRuntimeId && item.id === task.repositoryId,
+          : source.runtimeId === activeRuntimeId && item.id === task.repositoryId,
     )
   const feedback = (
     <>
@@ -258,9 +357,7 @@ export function ComposerProject({
       )}
     </>
   )
-  const addingProfile = store.runtimeRegistry.profiles.find(
-    (profile) => profile.id === adding?.runtimeId,
-  )
+  const addingProfile = runtimeRegistryProfiles.find((profile) => profile.id === adding?.runtimeId)
   const dialog = adding && (
     <RepositoryDialog
       projectLabels
@@ -504,7 +601,7 @@ export function ComposerProject({
                 : 'h-6 min-w-0 gap-1.5 rounded-lg px-2 text-[0.6875rem] font-normal'
             }
           >
-            <RuntimeIcon icon={current?.snapshot?.runtimeIcon} className="size-3.5" />
+            <RuntimeIcon icon={current?.runtimeIcon} className="size-3.5" />
             <span className="max-w-48 truncate" title={current?.name ?? 'This server'}>
               {current?.name ?? 'This server'}
             </span>
@@ -540,12 +637,12 @@ export function ComposerProject({
                     key={source.runtimeId ?? 'local'}
                     type="button"
                     aria-label={source.name}
-                    aria-pressed={source.runtimeId === store.activeRuntimeId}
+                    aria-pressed={source.runtimeId === activeRuntimeId}
                     disabled={locked || !source.online || !!target.gitIdentityError}
                     onClick={() => void choose(source, target, true)}
                     className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent disabled:opacity-40"
                   >
-                    <RuntimeIcon icon={source.snapshot?.runtimeIcon} className="size-4 shrink-0" />
+                    <RuntimeIcon icon={source.runtimeIcon} className="size-4 shrink-0" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{source.name}</span>
                       {(!source.online || target.gitIdentityError) && (
@@ -554,9 +651,7 @@ export function ComposerProject({
                         </span>
                       )}
                     </span>
-                    {source.runtimeId === store.activeRuntimeId && (
-                      <Check className="size-4 shrink-0" />
-                    )}
+                    {source.runtimeId === activeRuntimeId && <Check className="size-4 shrink-0" />}
                   </button>
                 )
               })}
@@ -564,7 +659,7 @@ export function ComposerProject({
               <Button
                 type="button"
                 variant="ghost"
-                disabled={locked || !store.connected}
+                disabled={locked || !connected}
                 className="mt-2 w-full justify-start gap-2 border-t px-2 text-sm font-normal"
                 onClick={() => {
                   setServerOpen(false)
@@ -615,7 +710,7 @@ export function ComposerProject({
         <ProjectTransferDialog repository={repository} onClose={() => setTransferring(false)} />
       )}
       {adding &&
-        (adding.runtimeId === store.activeRuntimeId ? (
+        (adding.runtimeId === activeRuntimeId ? (
           dialog
         ) : addingProfile ? (
           <WorkspaceScope profile={addingProfile}>{dialog}</WorkspaceScope>

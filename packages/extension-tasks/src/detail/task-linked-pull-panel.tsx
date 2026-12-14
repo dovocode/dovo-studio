@@ -1,11 +1,14 @@
 import { taskPullStatusFor } from '@dovo/protocol'
 import { useState } from 'react'
 import { GitPullRequest, X } from 'lucide-react'
-import { useWorkspace, type Task } from '@dovo/studio-core'
+import { type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, IconButton } from '@dovo/studio-ui'
 import { taskPullLinks } from './task-pull-links'
 import { TaskPullStatus } from './task-pull-status'
 import { TaskPullLinkDialog } from '../dialogs/task-pull-link-dialog'
+
+const selectConnected = (store: WorkspaceContextValue) => store.connected
 
 export function TaskLinkedPullPanel({
   task,
@@ -16,7 +19,7 @@ export function TaskLinkedPullPanel({
   onPullLink: (url: string) => boolean
   onClose?: () => void
 }) {
-  const { connected } = useWorkspace()
+  const connected = useSelectedWorkspace(selectConnected)
   const [linking, setLinking] = useState(false)
   const pulls = taskPullLinks(task)
   return (

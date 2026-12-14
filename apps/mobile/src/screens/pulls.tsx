@@ -44,7 +44,8 @@ import { useDeferredValue, useMemo, useRef } from 'react'
 import { Alert, Keyboard, FlatList, Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { Text } from '../ui/content/text'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameArrayBy, samePullsOverview, useSelectedRuntime } from '../runtime/connection/selector'
 import { usePulls } from '../scm/pulls/list/use-pulls'
 import { Choice } from '../ui/controls/choice'
 import { SearchField } from '../ui/controls/field'
@@ -75,7 +76,16 @@ export default function PullsScreen() {
   const { colors, styles, highContrast } = useTheme()
   const { pullProjectVisibility } = useMobilePreferences()
 
-  const { overviews, cacheForRuntime } = useRuntime()
+  const { overviews, cacheForRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      overviews: runtime.overviews,
+      cacheForRuntime: runtime.cacheForRuntime,
+    }),
+    (a, b) =>
+      a.cacheForRuntime === b.cacheForRuntime &&
+      sameArrayBy(a.overviews, b.overviews, samePullsOverview),
+  )
   const { focused } = useNavigation()
   const listOffset = useRef(0)
   const [creating, setCreating] = useApplicationState(false)

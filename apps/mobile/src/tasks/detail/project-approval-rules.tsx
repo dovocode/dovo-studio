@@ -2,7 +2,8 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { Effect } from 'effect'
 import { View } from 'react-native'
 import { responses, workspacePatchResultSchema } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
 import { useAction } from '../../ui/controls/use-action'
 import { Sheet } from '../../ui/layout/sheet'
@@ -18,11 +19,21 @@ export function ProjectApprovalRules({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, connected, callEffect } = useRuntime()
+  const { connected, callEffect, project, allowWebRequests, trustLedgerSupported } =
+    useSelectedRuntime(
+      runtimeProvider,
+      (runtime) => ({
+        connected: runtime.connected,
+        callEffect: runtime.callEffect,
+        project: runtime.snapshot?.workspace.repositories.find((item) => item.id === repositoryId),
+        allowWebRequests: runtime.snapshot?.allowWebRequests,
+        trustLedgerSupported: runtime.snapshot?.trustLedgerSupported === true,
+      }),
+      sameRuntimeSlice,
+    )
   const { styles } = useTheme()
   const { act, busy, error } = useAction()
-  const project = snapshot?.workspace.repositories.find((item) => item.id === repositoryId)
-  const webRulesSupported = snapshot?.allowWebRequests !== undefined
+  const webRulesSupported = allowWebRequests !== undefined
   const approvedCommands = project?.approvedCommands ?? []
   const savedRulesCount = approvedCommands.length + (project?.approvedWebRequests ? 1 : 0)
   return (
@@ -32,7 +43,7 @@ export function ProjectApprovalRules({
           values={{
             value0: !webRulesSupported
               ? uiText('Update Dovo on this computer to use web approval rules.')
-              : snapshot?.allowWebRequests
+              : allowWebRequests
                 ? uiText(
                     'Web requests are always allowed on this computer. Change that in computer preferences before changing the project rule.',
                   )
@@ -53,9 +64,7 @@ export function ProjectApprovalRules({
             ? uiText('Ask before web requests')
             : uiText('Always allow web requests')
         }
-        disabled={
-          !connected || busy || !project || !webRulesSupported || snapshot?.allowWebRequests
-        }
+        disabled={!connected || busy || !project || !webRulesSupported || allowWebRequests}
         onPress={() =>
           act(() =>
             callEffect(
@@ -76,7 +85,7 @@ export function ProjectApprovalRules({
           )
         }
       />
-      {snapshot?.trustLedgerSupported && project && savedRulesCount > 0 && (
+      {trustLedgerSupported && project && savedRulesCount > 0 && (
         <View style={[styles.card, { gap: 8 }]}>
           <Text style={[styles.muted, { fontWeight: '600' }]}>
             {uiText('Saved project rules ({value0})', { value0: String(savedRulesCount) })}

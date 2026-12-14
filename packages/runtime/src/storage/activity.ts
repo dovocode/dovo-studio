@@ -13,31 +13,197 @@ import { Schema } from 'effect'
 import type { ChatMessage, TaskSummary } from '@dovo/protocol'
 import type { WorkspaceChange, WorkspaceStore } from './workspace.js'
 import { RemoteMcpEvents } from './remote-mcp-events.js'
+const SECRET_FLAG_RE = /^--?(token|secret|password|api-key|authorization)$/i
+const SECRET_KEY_RE =
+  /token|secret|password|authorization|ticket|apikey|managementkey|contentkey|signingseed|^(?:code|pairingcode|env|headerenv|envvalues|headervalues)$/i
+const NON_ALNUM_RE = /[^a-z0-9]/gi
+const VALIDATION_ERROR_RE = /Expected[\s\S]*, actual /
+const secretKeyDecisionCache = new Map<string, boolean>()
+function isRedactedKey(key: string): boolean {
+  const cached = secretKeyDecisionCache.get(key)
+  if (cached !== undefined) return cached
+  const redacted = SECRET_KEY_RE.test(key.replace(NON_ALNUM_RE, ''))
+  if (secretKeyDecisionCache.size < 2048) secretKeyDecisionCache.set(key, redacted)
+  return redacted
+}
 export function redact(value: unknown): unknown {
+  if (typeof value === 'string') return redactCredentialText(value)
+  if (!value || typeof value !== 'object') return value
   if (Array.isArray(value))
     return value.map((v, i) =>
-      i > 0 &&
-      typeof value[i - 1] === 'string' &&
-      /^--?(token|secret|password|api-key|authorization)$/i.test(value[i - 1])
+      i > 0 && typeof value[i - 1] === 'string' && SECRET_FLAG_RE.test(value[i - 1])
         ? '[redacted]'
         : redact(v),
     )
-  if (value && typeof value === 'object')
-    return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [
-        k,
-        /token|secret|password|authorization|ticket|apikey|managementkey|contentkey|signingseed|^(?:code|pairingcode|env|headerenv|envvalues|headervalues)$/i.test(
-          k.replace(/[^a-z0-9]/gi, ''),
-        )
-          ? '[redacted]'
-          : k === 'error' && typeof v === 'string' && /Expected[\s\S]*, actual /.test(v)
-            ? '[redacted validation error]'
-            : redact(v),
-      ]),
-    )
-  if (typeof value === 'string') return redactCredentialText(value)
-  return value
+  const record = value as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const k in record) {
+    if (!Object.hasOwn(record, k)) continue
+    const v = record[k]
+    out[k] = isRedactedKey(k)
+      ? '[redacted]'
+      : k === 'error' && typeof v === 'string' && VALIDATION_ERROR_RE.test(v)
+        ? '[redacted validation error]'
+        : redact(v)
+  }
+  return out
 }
+const MAX_ACTIVITY_PAYLOAD_BYTES = 64 * 1024
+const MAX_MESSAGE_ACTIVITY_PAYLOAD_BYTES = 256 * 1024
+const IMAGE_DATA_URL_RE = /^data:image\/(?:png|jpe?g|gif|webp);base64,/i
+const PRESERVED_METADATA_KEYS = new Set([
+  'turnId',
+  'toolId',
+  'messageId',
+  'textOffset',
+  'status',
+  'providerTool',
+  'providerSessionId',
+  'terminalCommand',
+  'toolImages',
+  'type',
+  'kind',
+  'title',
+  'id',
+  'tool_use_id',
+  'mimeType',
+  'media_type',
+  'name',
+  'tool',
+  'command',
+  'archiveId',
+])
+
+function isImageObject(record: Record<string, unknown>) {
+  const type = record.type
+  if (type === 'image' || type === 'imageGeneration' || type === 'base64') return true
+  if (typeof record.mimeType === 'string' && record.mimeType.startsWith('image/')) return true
+  if (typeof record.media_type === 'string' && record.media_type.startsWith('image/')) return true
+  return false
+}
+
+function truncateStringHeadTail(text: string, maxChars: number) {
+  if (text.length <= maxChars || IMAGE_DATA_URL_RE.test(text)) return text
+  const head = Math.max(256, Math.floor(maxChars * 0.65))
+  const tail = Math.max(128, maxChars - head)
+  const omitted = text.length - head - tail
+  if (omitted <= 64) return text
+  return `${text.slice(0, head)}\n… [truncated ${omitted} chars] …\n${text.slice(text.length - tail)}`
+}
+
+function boundActivityValue(
+  value: unknown,
+  maxStringChars: number,
+  maxArrayItems: number,
+  maxObjectKeys: number,
+  depth = 0,
+): unknown {
+  if (typeof value === 'string') return truncateStringHeadTail(value, maxStringChars)
+  if (!value || typeof value !== 'object') return value
+  if (depth >= 8) return '[truncated nested value]'
+  if (Array.isArray(value)) {
+    if (value.length <= maxArrayItems)
+      return value.map((item) =>
+        boundActivityValue(item, maxStringChars, maxArrayItems, maxObjectKeys, depth + 1),
+      )
+    const headCount = Math.max(1, Math.floor(maxArrayItems * 0.7))
+    const tailCount = Math.max(0, maxArrayItems - headCount)
+    const omitted = value.length - headCount - tailCount
+    return [
+      ...value
+        .slice(0, headCount)
+        .map((item) =>
+          boundActivityValue(item, maxStringChars, maxArrayItems, maxObjectKeys, depth + 1),
+        ),
+      { truncatedItems: omitted },
+      ...value
+        .slice(value.length - tailCount)
+        .map((item) =>
+          boundActivityValue(item, maxStringChars, maxArrayItems, maxObjectKeys, depth + 1),
+        ),
+    ]
+  }
+  const obj = value as Record<string, unknown>
+  const imageObject = isImageObject(obj)
+  const keys = Object.keys(obj)
+  const out: Record<string, unknown> = {}
+  let kept = 0
+  let omittedKeys = 0
+  for (const key of keys) {
+    const val = obj[key]
+    if (
+      imageObject &&
+      (key === 'data' || key === 'result' || key === 'url') &&
+      typeof val === 'string'
+    ) {
+      out[key] = val
+      kept++
+      continue
+    }
+    if (kept >= maxObjectKeys && !PRESERVED_METADATA_KEYS.has(key)) {
+      omittedKeys++
+      continue
+    }
+    out[key] = boundActivityValue(val, maxStringChars, maxArrayItems, maxObjectKeys, depth + 1)
+    kept++
+  }
+  if (omittedKeys > 0) out._truncatedKeys = omittedKeys
+  return out
+}
+
+function serializeBoundedPayload(
+  redacted: unknown,
+  preserveFull: boolean,
+  maxBytes = MAX_ACTIVITY_PAYLOAD_BYTES,
+) {
+  const initial = JSON.stringify(redacted)
+  if (preserveFull || Buffer.byteLength(initial) <= maxBytes) {
+    return { value: redacted, serialized: initial }
+  }
+  const pass1 = boundActivityValue(redacted, 12 * 1024, 80, 120)
+  const serialized1 = JSON.stringify(pass1)
+  if (Buffer.byteLength(serialized1) <= maxBytes) {
+    return { value: pass1, serialized: serialized1 }
+  }
+  const pass2 = boundActivityValue(redacted, 2 * 1024, 30, 40)
+  return { value: pass2, serialized: JSON.stringify(pass2) }
+}
+
+function extractToolIndexFields(payload: unknown) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return {
+      turnId: null as string | null,
+      toolId: null as string | null,
+      hasBlocks: 0,
+      terminalInput: null as string | null,
+      providerTool: 0,
+      providerSessionId: null as string | null,
+    }
+  }
+  const obj = payload as Record<string, unknown>
+  const turnId = typeof obj.turnId === 'string' ? obj.turnId : null
+  const toolId = typeof obj.toolId === 'string' ? obj.toolId : null
+  const event =
+    obj.event && typeof obj.event === 'object' ? (obj.event as Record<string, unknown>) : undefined
+  const message =
+    event?.message && typeof event.message === 'object'
+      ? (event.message as Record<string, unknown>)
+      : undefined
+  const hasBlocks = Array.isArray(message?.content) ? 1 : 0
+  const presentation =
+    obj.presentation && typeof obj.presentation === 'object'
+      ? (obj.presentation as Record<string, unknown>)
+      : undefined
+  const terminalInput =
+    (obj.terminalCommand === true || obj.terminalCommand === 1) &&
+    typeof presentation?.input === 'string'
+      ? presentation.input
+      : null
+  const providerTool = obj.providerTool === true || obj.providerTool === 1 ? 1 : 0
+  const providerSessionId = typeof obj.providerSessionId === 'string' ? obj.providerSessionId : null
+  return { turnId, toolId, hasBlocks, terminalInput, providerTool, providerSessionId }
+}
+
 const record = mutableStruct({
   id: Schema.String,
   time: Schema.String,
@@ -46,6 +212,19 @@ const record = mutableStruct({
   summary: Schema.String,
   payload: Schema.String,
 })
+const toolIndexCountSchema = mutableStruct({ total: Schema.Number, indexed: Schema.Number })
+const toolRowForIndexSchema = mutableArray(
+  mutableStruct({ id: Schema.String, scope: Schema.String, payload: Schema.String }),
+)
+const compactCandidateSchema = mutableArray(
+  mutableStruct({
+    id: Schema.String,
+    scope: Schema.String,
+    time: Schema.String,
+    payload: Schema.String,
+  }),
+)
+const byteSumSchema = mutableStruct({ bytes: Schema.Number })
 export type RetainedToolOutput = {
   turnId: string
   sessionId?: string
@@ -99,6 +278,24 @@ export class Activity {
       }
   }
   private pendingMessages = new Map<string, Map<string, ChatMessage>>()
+  private readonly addStmt: Database.Statement
+  private readonly upsertToolIndexStmt: Database.Statement
+  private readonly toolIndexCountsStmt: Database.Statement
+  private readonly unindexedToolsStmt: Database.Statement
+  private readonly imagePayloadStmt: Database.Statement
+  private readonly eventStmt: Database.Statement
+  private readonly pruneStmt: Database.Statement
+  private readonly pruneDiagnosticsStmt: Database.Statement
+  private readonly pruneOldestNonArtifactStmt: Database.Statement
+  private readonly nonArtifactBytesStmt: Database.Statement
+  private readonly largeToolCandidatesStmt: Database.Statement
+  private readonly updatePayloadStmt: Database.Statement
+  private readonly removeArtifactsStmt: Database.Statement
+  private readonly finishProviderToolsStmt: Database.Statement
+  private readonly overviewSiblingsStmt: Database.Statement
+  private readonly overviewRecordedStmt: Database.Statement
+  private readonly toolPayloadsStmt: Database.Statement
+  private readonly listStmts = new Map<string, Database.Statement>()
   revision = 0
   constructor(private db: Database.Database) {
     this.remoteMcpEvents = new RemoteMcpEvents(db)
@@ -114,17 +311,44 @@ export class Activity {
         ON activity(scope,time DESC,id DESC) WHERE kind IN ('task-activity','tool','reasoning');
       CREATE INDEX IF NOT EXISTS activity_task_artifacts
         ON activity(scope,time DESC,id DESC) WHERE kind='tool' AND id GLOB 'artifact:*';
-      CREATE INDEX IF NOT EXISTS activity_tool_call
-        ON activity(scope,json_extract(payload,'$.turnId'),json_extract(payload,'$.toolId'))
-        WHERE kind='tool' AND json_valid(payload);
-      CREATE INDEX IF NOT EXISTS activity_tool_blocks
-        ON activity(scope,json_extract(payload,'$.turnId'))
-        WHERE kind='tool' AND CASE WHEN json_valid(payload)
-          THEN json_type(payload,'$.event.message.content')='array' ELSE 0 END;
-      CREATE INDEX IF NOT EXISTS activity_terminal_receipt
-        ON activity(scope,json_extract(payload,'$.turnId'),json_extract(payload,'$.presentation.input'))
-        WHERE kind='tool' AND CASE WHEN json_valid(payload)
-          THEN json_extract(payload,'$.terminalCommand')=1 ELSE 0 END;
+      DROP INDEX IF EXISTS activity_tool_call;
+      DROP INDEX IF EXISTS activity_tool_blocks;
+      DROP INDEX IF EXISTS activity_terminal_receipt;
+      CREATE TABLE IF NOT EXISTS activity_tool_index (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL,
+        turn_id TEXT,
+        tool_id TEXT,
+        has_blocks INTEGER NOT NULL DEFAULT 0,
+        terminal_input TEXT,
+        provider_tool INTEGER NOT NULL DEFAULT 0,
+        provider_session_id TEXT
+      );
+      CREATE INDEX IF NOT EXISTS activity_tool_index_call
+        ON activity_tool_index(scope, turn_id, tool_id);
+      CREATE INDEX IF NOT EXISTS activity_tool_index_blocks
+        ON activity_tool_index(scope, turn_id) WHERE has_blocks = 1;
+      CREATE INDEX IF NOT EXISTS activity_tool_index_terminal
+        ON activity_tool_index(scope, turn_id, terminal_input) WHERE terminal_input IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS activity_tool_index_provider_session
+        ON activity_tool_index(scope, provider_session_id)
+        WHERE provider_tool = 1 AND provider_session_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS activity_tool_index_provider_turn
+        ON activity_tool_index(scope, turn_id)
+        WHERE provider_tool = 1 AND turn_id IS NOT NULL;
+      CREATE TRIGGER IF NOT EXISTS activity_tool_index_delete AFTER DELETE ON activity
+      WHEN OLD.kind = 'tool' BEGIN
+        DELETE FROM activity_tool_index WHERE id = OLD.id;
+      END;
+      CREATE TRIGGER IF NOT EXISTS activity_tool_index_update AFTER UPDATE OF id, scope, kind ON activity
+      WHEN OLD.kind = 'tool' OR NEW.kind = 'tool' BEGIN
+        UPDATE activity_tool_index SET id = NEW.id, scope = NEW.scope WHERE id = OLD.id AND NEW.kind = 'tool';
+        DELETE FROM activity_tool_index WHERE id = OLD.id AND NEW.kind != 'tool';
+      END;
+      CREATE TRIGGER IF NOT EXISTS activity_tool_index_payload_update AFTER UPDATE OF payload ON activity
+      WHEN OLD.kind = 'tool' BEGIN
+        DELETE FROM activity_tool_index WHERE id = OLD.id;
+      END;
     `)
     // Remove previously recorded literal MCP values and API-key fields once per database.
     if (!db.prepare('SELECT value FROM documents WHERE id=?').get('activity-redaction-v4')) {
@@ -146,6 +370,151 @@ export class Activity {
         db.prepare('INSERT INTO documents VALUES (?, ?)').run('activity-redaction-v4', 'done')
       })()
     }
+    this.addStmt = db.prepare(
+      'INSERT INTO activity VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,summary=excluded.summary',
+    )
+    this.upsertToolIndexStmt = db.prepare(
+      `INSERT INTO activity_tool_index VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET
+        scope=excluded.scope,
+        turn_id=excluded.turn_id,
+        tool_id=excluded.tool_id,
+        has_blocks=excluded.has_blocks,
+        terminal_input=excluded.terminal_input,
+        provider_tool=excluded.provider_tool,
+        provider_session_id=excluded.provider_session_id`,
+    )
+    this.toolIndexCountsStmt = db.prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM activity WHERE scope = ? AND kind = 'tool') AS total,
+        (SELECT COUNT(*) FROM activity_tool_index WHERE scope = ?) AS indexed`,
+    )
+    this.unindexedToolsStmt = db.prepare(
+      `SELECT a.id, a.scope, a.payload
+      FROM activity AS a
+      LEFT JOIN activity_tool_index AS idx ON idx.id = a.id
+      WHERE a.scope = ? AND a.kind = 'tool' AND idx.id IS NULL`,
+    )
+    this.imagePayloadStmt = db.prepare('SELECT * FROM activity WHERE scope=? AND id=?')
+    this.eventStmt = db.prepare('SELECT * FROM activity WHERE id=? AND (? IS NULL OR scope=?)')
+    this.pruneStmt = db.prepare(
+      "DELETE FROM activity WHERE id IN (SELECT id FROM activity WHERE time < ? AND NOT (kind='tool' AND id GLOB 'artifact:*') ORDER BY time LIMIT ?)",
+    )
+    this.pruneDiagnosticsStmt = db.prepare(
+      "DELETE FROM activity WHERE id IN (SELECT id FROM activity WHERE time < ? AND kind IN ('command','agent-event','job-skipped') ORDER BY time LIMIT ?)",
+    )
+    this.pruneOldestNonArtifactStmt = db.prepare(
+      "DELETE FROM activity WHERE id IN (SELECT id FROM activity WHERE NOT (kind='tool' AND id GLOB 'artifact:*') ORDER BY time ASC, id ASC LIMIT ?)",
+    )
+    this.nonArtifactBytesStmt = db.prepare(
+      "SELECT COALESCE(SUM(octet_length(payload)), 0) AS bytes FROM activity WHERE NOT (kind='tool' AND id GLOB 'artifact:*')",
+    )
+    this.largeToolCandidatesStmt = db.prepare(
+      `SELECT id, scope, time, payload FROM activity
+      WHERE time < ? AND kind = 'tool' AND id NOT GLOB 'artifact:*'
+        AND octet_length(payload) > ?
+        AND (? IS NULL OR time > ? OR (time = ? AND id > ?))
+      ORDER BY time ASC, id ASC LIMIT ?`,
+    )
+    this.updatePayloadStmt = db.prepare('UPDATE activity SET payload=? WHERE id=?')
+    this.removeArtifactsStmt = db.prepare(
+      "DELETE FROM activity WHERE scope=? AND kind='tool' AND id GLOB ?",
+    )
+    this.finishProviderToolsStmt = db.prepare(`
+      SELECT activity.* FROM (
+        SELECT id FROM activity_tool_index
+        WHERE scope = ? AND provider_tool = 1 AND ? IS NOT NULL AND provider_session_id = ?
+        UNION
+        SELECT id FROM activity_tool_index
+        WHERE scope = ? AND provider_tool = 1 AND ? IS NOT NULL AND turn_id = ?
+      ) AS matched
+      JOIN activity ON activity.id = matched.id
+      ORDER BY activity.time, activity.id`)
+    this.overviewSiblingsStmt = db.prepare(`
+      WITH wanted AS MATERIALIZED (
+        SELECT json_extract(value,'$[0]') AS scope, json_extract(value,'$[1]') AS turn_id,
+               json_extract(value,'$[2]') AS tool_id FROM json_each(?)
+      )
+      SELECT activity.* FROM wanted
+      JOIN activity_tool_index AS idx
+        ON idx.scope = wanted.scope AND idx.turn_id = wanted.turn_id AND idx.tool_id = wanted.tool_id
+      JOIN activity ON activity.id = idx.id
+      UNION
+      SELECT activity.* FROM (SELECT DISTINCT scope, turn_id FROM wanted) calls
+      JOIN activity_tool_index AS idx
+        ON idx.scope = calls.scope AND idx.turn_id = calls.turn_id AND idx.has_blocks = 1
+      JOIN activity ON activity.id = idx.id
+      WHERE json_valid(activity.payload) AND EXISTS (
+        SELECT 1 FROM json_each(activity.payload,'$.event.message.content') AS block
+        WHERE CASE WHEN block.type='object' THEN
+          (calls.scope, calls.turn_id,
+            coalesce(json_extract(block.value,'$.tool_use_id'), json_extract(block.value,'$.id'))
+          ) IN (SELECT scope, turn_id, tool_id FROM wanted)
+        END
+      )`)
+    this.overviewRecordedStmt = db.prepare(`
+      WITH wanted AS MATERIALIZED (
+        SELECT json_extract(value,'$[0]') AS scope, json_extract(value,'$[1]') AS turn_id,
+               json_extract(value,'$[2]') AS command FROM json_each(?)
+      )
+      SELECT DISTINCT idx.scope, idx.turn_id AS turnId, idx.terminal_input AS command
+      FROM wanted
+      JOIN activity_tool_index AS idx
+        ON idx.scope = wanted.scope
+       AND idx.turn_id = wanted.turn_id
+       AND idx.terminal_input = wanted.command
+    `)
+    this.toolPayloadsStmt = db.prepare(
+      "SELECT payload FROM activity WHERE scope=? AND kind='tool' ORDER BY time,id",
+    )
+  }
+  private indexToolRow(id: string, scope: string, payload: unknown) {
+    const fields = extractToolIndexFields(payload)
+    this.upsertToolIndexStmt.run(
+      id,
+      scope,
+      fields.turnId,
+      fields.toolId,
+      fields.hasBlocks,
+      fields.terminalInput,
+      fields.providerTool,
+      fields.providerSessionId,
+    )
+  }
+  /** Lazily backfills `activity_tool_index` for legacy or raw-SQL-inserted rows in the queried scopes. */
+  private syncToolIndexScopes(scopes: Iterable<string>) {
+    if (this.db.readonly) return
+    const unique = new Set<string>()
+    for (const scope of scopes) if (scope) unique.add(scope)
+    for (const scope of unique) {
+      const counts = decode(toolIndexCountSchema, this.toolIndexCountsStmt.get(scope, scope))
+      if (counts.total <= counts.indexed) continue
+      const missing = decode(toolRowForIndexSchema, this.unindexedToolsStmt.all(scope))
+      if (!missing.length) continue
+      this.db.transaction(() => {
+        for (const row of missing) {
+          let parsed: unknown
+          try {
+            parsed = JSON.parse(row.payload)
+          } catch {
+            parsed = undefined
+          }
+          this.indexToolRow(row.id, row.scope, parsed)
+        }
+      })()
+    }
+  }
+  private cachedListStmt(sql: string) {
+    let stmt = this.listStmts.get(sql)
+    if (!stmt) {
+      stmt = this.db.prepare(sql)
+      if (this.listStmts.size >= 32) {
+        const oldest = this.listStmts.keys().next().value
+        if (oldest !== undefined) this.listStmts.delete(oldest)
+      }
+      this.listStmts.set(sql, stmt)
+    }
+    return stmt
   }
   add(
     kind: string,
@@ -154,27 +523,28 @@ export class Activity {
     payload: unknown = {},
     id: string = randomUUID(),
   ) {
-    this.db
-      .prepare(
-        'INSERT INTO activity VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,summary=excluded.summary',
-      )
-      .run(
-        id,
-        new Date().toISOString(),
-        kind,
-        scope,
-        String(redact(summary)),
-        JSON.stringify(redact(payload)),
-      )
-    if (['tool', 'reasoning', 'task-activity'].includes(kind)) this.changed(scope)
+    const redactedPayload = redact(payload)
+    const { value: boundedPayload, serialized } = serializeBoundedPayload(
+      redactedPayload,
+      id.startsWith('artifact:'),
+      kind === 'message' ? MAX_MESSAGE_ACTIVITY_PAYLOAD_BYTES : MAX_ACTIVITY_PAYLOAD_BYTES,
+    )
+    const now = new Date().toISOString()
+    const redactedSummary = String(redact(summary))
+    if (kind === 'tool') {
+      this.db.transaction(() => {
+        this.addStmt.run(id, now, kind, scope, redactedSummary, serialized)
+        this.indexToolRow(id, scope, boundedPayload)
+      })()
+    } else {
+      this.addStmt.run(id, now, kind, scope, redactedSummary, serialized)
+    }
+    if (kind === 'tool' || kind === 'reasoning' || kind === 'task-activity') this.changed(scope)
     else this.revision++
     for (const listener of this.recordListeners) listener(kind, scope)
   }
   imagePayload(scope: string, id: string) {
-    return decode(
-      Schema.UndefinedOr(record),
-      this.db.prepare('SELECT * FROM activity WHERE scope=? AND id=?').get(scope, id),
-    )?.payload
+    return decode(Schema.UndefinedOr(record), this.imagePayloadStmt.get(scope, id))?.payload
   }
   /** Conversation rows move with the transcript. Artifact tiles follow their own lifecycle. */
   archiveConversation(scope: string, archiveId: string, through?: string) {
@@ -236,19 +606,17 @@ export class Activity {
     retainedOutputs?: ReadonlyMap<string, RetainedToolOutput>,
   ) {
     if (!owner.sessionId && !owner.turnId) return
+    this.syncToolIndexScopes([scope])
     const rows = decode(
       mutableArray(record),
-      this.db
-        .prepare(
-          "SELECT * FROM activity WHERE scope=? AND kind='tool' AND json_valid(payload) AND json_extract(payload,'$.providerTool')=1 AND ((? IS NOT NULL AND json_extract(payload,'$.providerSessionId')=?) OR (? IS NOT NULL AND json_extract(payload,'$.turnId')=?)) ORDER BY time,id",
-        )
-        .all(
-          scope,
-          owner.sessionId ?? null,
-          owner.sessionId ?? null,
-          owner.turnId ?? null,
-          owner.turnId ?? null,
-        ),
+      this.finishProviderToolsStmt.all(
+        scope,
+        owner.sessionId ?? null,
+        owner.sessionId ?? null,
+        scope,
+        owner.turnId ?? null,
+        owner.turnId ?? null,
+      ),
     )
     for (const tool of recentTools(rows)) {
       if (!['started', 'running', 'in_progress', 'pending', 'inProgress'].includes(tool.status))
@@ -284,13 +652,26 @@ export class Activity {
   /** Audits status changes, and messages wherever the update wrote history. */
   workspace({ before, after, histories }: WorkspaceChange) {
     if (before.tasks === after.tasks) return
-    const previousTasks = new Map(before.tasks.map((task) => [task.id, task]))
-    const currentIds = new Set(after.tasks.map((task) => task.id))
-    for (const task of before.tasks) {
-      if (!currentIds.has(task.id)) this.flushMessages(task)
+    let sameTaskOrder = before.tasks.length === after.tasks.length
+    if (sameTaskOrder) {
+      for (let index = 0; index < after.tasks.length; index++) {
+        if (before.tasks[index]!.id !== after.tasks[index]!.id) {
+          sameTaskOrder = false
+          break
+        }
+      }
     }
-    for (const task of after.tasks) {
-      const previous = previousTasks.get(task.id)
+    let previousTasks: Map<string, TaskSummary> | undefined
+    if (!sameTaskOrder) {
+      previousTasks = new Map(before.tasks.map((task) => [task.id, task]))
+      const currentIds = new Set(after.tasks.map((task) => task.id))
+      for (const task of before.tasks) {
+        if (!currentIds.has(task.id)) this.flushMessages(task)
+      }
+    }
+    for (let index = 0; index < after.tasks.length; index++) {
+      const task = after.tasks[index]!
+      const previous = sameTaskOrder ? before.tasks[index] : previousTasks!.get(task.id)
       if (previous === task) continue
       this.remoteMcpEvents.turnFinished(previous, task)
       if (
@@ -339,11 +720,23 @@ export class Activity {
         }
         continue
       }
-      const previousMessages = new Map(
-        history.before?.messages.map((message) => [message.id, message]),
-      )
-      for (const message of history.after.messages) {
-        const old = previousMessages.get(message.id)
+      const beforeMessages = history.before?.messages
+      const afterMessages = history.after.messages
+      let sameMessageOrder = !!beforeMessages && beforeMessages.length === afterMessages.length
+      if (sameMessageOrder) {
+        for (let msgIndex = 0; msgIndex < afterMessages.length; msgIndex++) {
+          if (beforeMessages![msgIndex]!.id !== afterMessages[msgIndex]!.id) {
+            sameMessageOrder = false
+            break
+          }
+        }
+      }
+      const previousMessages = sameMessageOrder
+        ? undefined
+        : new Map(beforeMessages?.map((message) => [message.id, message]))
+      for (let msgIndex = 0; msgIndex < afterMessages.length; msgIndex++) {
+        const message = afterMessages[msgIndex]!
+        const old = sameMessageOrder ? beforeMessages![msgIndex] : previousMessages!.get(message.id)
         if (old === message) continue
         if (
           message.role === 'assistant' &&
@@ -386,30 +779,80 @@ export class Activity {
   /** Deletes up to `limit` log entries older than `before`, oldest first; returns how many.
    * Artifact tiles follow artifact retention. Small batches keep the database responsive. */
   pruneBefore(before: string, limit = 2000) {
-    const changes = this.db
-      .prepare(
-        "DELETE FROM activity WHERE id IN (SELECT id FROM activity WHERE time < ? AND NOT (kind='tool' AND id GLOB 'artifact:*') ORDER BY time LIMIT ?)",
-      )
-      .run(before, limit).changes
+    const changes = this.pruneStmt.run(before, limit).changes
     if (changes) this.changed()
     return changes
   }
   /** Diagnostics have a short lifetime even when useful activity history is kept forever.
    * Reuse the time index so existing large databases need no blocking index migration. */
   pruneDiagnosticsBefore(before: string, limit = 2000) {
-    const changes = this.db
-      .prepare(
-        "DELETE FROM activity WHERE id IN (SELECT id FROM activity WHERE time < ? AND kind IN ('command','agent-event','job-skipped') ORDER BY time LIMIT ?)",
-      )
-      .run(before, limit).changes
+    const changes = this.pruneDiagnosticsStmt.run(before, limit).changes
+    if (changes) this.changed()
+    return changes
+  }
+  /** Compacts oversized legacy tool payloads older than `before` in bounded batches,
+   * preserving tool metadata, image blobs, and head+tail output excerpts. */
+  compactLargeToolPayloadsBefore(
+    before: string,
+    limit = 100,
+    after?: { time: string; id: string },
+  ) {
+    const rows = decode(
+      compactCandidateSchema,
+      this.largeToolCandidatesStmt.all(
+        before,
+        MAX_ACTIVITY_PAYLOAD_BYTES,
+        after?.time ?? null,
+        after?.time ?? null,
+        after?.time ?? null,
+        after?.id ?? null,
+        limit,
+      ),
+    )
+    if (!rows.length) return { compacted: 0, scanned: 0, nextCursor: undefined }
+    let compacted = 0
+    this.db.transaction(() => {
+      for (const row of rows) {
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(row.payload)
+        } catch {
+          continue
+        }
+        const { value, serialized } = serializeBoundedPayload(parsed, false)
+        if (Buffer.byteLength(serialized) < Buffer.byteLength(row.payload)) {
+          this.updatePayloadStmt.run(serialized, row.id)
+          this.indexToolRow(row.id, row.scope, value)
+          compacted++
+        }
+      }
+    })()
+    if (compacted) this.changed()
+    const last = rows.at(-1)!
+    return {
+      compacted,
+      scanned: rows.length,
+      nextCursor: rows.length === limit ? { time: last.time, id: last.id } : undefined,
+    }
+  }
+  /** Bounds total non-artifact activity payload bytes so infinite retention cannot grow SQLite without limit. */
+  pruneToByteBudget(maxBytes: number, limit = 2000) {
+    if (maxBytes <= 0) return 0
+    const pageSize = Number(this.db.pragma('page_size', { simple: true }))
+    const pageCount = Number(this.db.pragma('page_count', { simple: true }))
+    if (pageSize * pageCount <= maxBytes) return 0
+    const { bytes } = decode(byteSumSchema, this.nonArtifactBytesStmt.get())
+    if (bytes <= maxBytes) return 0
+    const changes = this.pruneOldestNonArtifactStmt.run(limit).changes
     if (changes) this.changed()
     return changes
   }
   /** Artifact outputs follow the artifact's lifetime, rather than log retention. */
   removeArtifacts(scope: string, artifactId?: string) {
-    const changes = this.db
-      .prepare("DELETE FROM activity WHERE scope=? AND kind='tool' AND id GLOB ?")
-      .run(scope, artifactId ? `artifact:${artifactId}:*` : 'artifact:*').changes
+    const changes = this.removeArtifactsStmt.run(
+      scope,
+      artifactId ? `artifact:${artifactId}:*` : 'artifact:*',
+    ).changes
     if (changes) this.changed(scope)
   }
   list(
@@ -443,26 +886,37 @@ export class Activity {
     const page = `SELECT ${columns} FROM activity${filters.length ? ` WHERE ${filters.join(' AND ')}` : ''} ORDER BY time DESC,id DESC LIMIT ? OFFSET ?`
     // Thread outputs must survive newer tool calls in both polling and live sync.
     const includeArtifacts = kind === 'task-activity' && !!scope && !query && offset === 0
+    const sql = includeArtifacts
+      ? `SELECT * FROM (${page}) UNION SELECT * FROM activity WHERE scope=? AND kind='tool' AND id GLOB 'artifact:*' ORDER BY time DESC,id DESC`
+      : page
+    const rows = this.cachedListStmt(sql).all(
+      ...values,
+      pageLimit,
+      offset,
+      ...(includeArtifacts ? [scope] : []),
+    ) as Array<typeof record.Type>
+    let fastValid = true
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      if (
+        !row ||
+        typeof row.id !== 'string' ||
+        typeof row.time !== 'string' ||
+        typeof row.kind !== 'string' ||
+        typeof row.scope !== 'string' ||
+        typeof row.summary !== 'string' ||
+        typeof row.payload !== 'string'
+      ) {
+        fastValid = false
+        break
+      }
+    }
     return {
-      events: decode(
-        mutableArray(record),
-        this.db
-          .prepare(
-            includeArtifacts
-              ? `SELECT * FROM (${page}) UNION SELECT * FROM activity WHERE scope=? AND kind='tool' AND id GLOB 'artifact:*' ORDER BY time DESC,id DESC`
-              : page,
-          )
-          .all(...values, pageLimit, offset, ...(includeArtifacts ? [scope] : [])),
-      ),
+      events: fastValid ? rows : decode(mutableArray(record), rows),
     }
   }
   event(id: string, scope?: string) {
-    return decode(
-      Schema.UndefinedOr(record),
-      this.db
-        .prepare('SELECT * FROM activity WHERE id=? AND (? IS NULL OR scope=?)')
-        .get(id, scope ?? null, scope ?? null),
-    )
+    return decode(Schema.UndefinedOr(record), this.eventStmt.get(id, scope ?? null, scope ?? null))
   }
   /** Page by saved events so collapsed tool calls do not make the next page skip a record. */
   overview(
@@ -485,35 +939,13 @@ export class Activity {
           tool.turnId !== undefined && tool.toolId ? [[tool.scope, tool.turnId, tool.toolId]] : [],
         )
       : []
+    if (callKeys.length) {
+      this.syncToolIndexScopes(callKeys.map(([entryScope]) => entryScope))
+    }
     const siblings = callKeys.length
       ? decode(
           mutableArray(record),
-          this.db
-            .prepare(`
-            WITH wanted AS MATERIALIZED (
-              SELECT json_extract(value,'$[0]') AS scope, json_extract(value,'$[1]') AS turn_id,
-                     json_extract(value,'$[2]') AS tool_id FROM json_each(?)
-            )
-            SELECT activity.* FROM wanted
-            JOIN activity ON activity.scope=wanted.scope
-              AND json_extract(activity.payload,'$.turnId')=wanted.turn_id
-              AND json_extract(activity.payload,'$.toolId')=wanted.tool_id
-            WHERE activity.kind='tool' AND json_valid(activity.payload)
-            UNION
-            SELECT activity.* FROM (SELECT DISTINCT scope, turn_id FROM wanted) calls
-            CROSS JOIN activity INDEXED BY activity_tool_blocks
-              ON activity.scope=calls.scope AND json_extract(activity.payload,'$.turnId')=calls.turn_id
-            WHERE activity.kind='tool' AND CASE WHEN json_valid(activity.payload)
-              THEN json_type(activity.payload,'$.event.message.content')='array' ELSE 0 END
-              AND EXISTS (
-                SELECT 1 FROM json_each(activity.payload,'$.event.message.content') AS block
-                WHERE CASE WHEN block.type='object' THEN
-                  (calls.scope, calls.turn_id,
-                    coalesce(json_extract(block.value,'$.tool_use_id'), json_extract(block.value,'$.id'))
-                  ) IN (SELECT scope, turn_id, tool_id FROM wanted)
-                END
-              )`)
-            .all(JSON.stringify(callKeys)),
+          this.overviewSiblingsStmt.all(JSON.stringify(callKeys)),
         ).filter((event) => !pageIds.has(event.id))
       : []
     const pageTools = (
@@ -533,6 +965,11 @@ export class Activity {
         const key = terminalWrapperKey(tool)
         if (key) wrapperKeys.set(tool.id, key)
       }
+    if (wrapperKeys.size) {
+      this.syncToolIndexScopes(
+        [...wrapperKeys.values()].map((entry) => (JSON.parse(entry) as [string])[0]),
+      )
+    }
     const recorded = new Set(
       wrapperKeys.size
         ? decode(
@@ -543,21 +980,7 @@ export class Activity {
                 command: Schema.String,
               }),
             ),
-            this.db
-              .prepare(`
-                WITH wanted AS MATERIALIZED (
-                  SELECT json_extract(value,'$[0]') AS scope, json_extract(value,'$[1]') AS turn_id,
-                         json_extract(value,'$[2]') AS command FROM json_each(?)
-                )
-                SELECT DISTINCT activity.scope, json_extract(payload,'$.turnId') AS turnId,
-                       json_extract(payload,'$.presentation.input') AS command
-                FROM wanted JOIN activity ON activity.scope=wanted.scope
-                  AND json_extract(payload,'$.turnId')=wanted.turn_id
-                  AND json_extract(payload,'$.presentation.input')=wanted.command
-                WHERE kind='tool' AND CASE WHEN json_valid(payload)
-                  THEN json_extract(payload,'$.terminalCommand')=1 ELSE 0 END
-              `)
-              .all(JSON.stringify([...wrapperKeys.values()])),
+            this.overviewRecordedStmt.all(JSON.stringify([...wrapperKeys.values()])),
           ).map((row) => JSON.stringify([row.scope, row.turnId, row.command]))
         : [],
     )
@@ -603,9 +1026,7 @@ export class Activity {
     }
   }
   *toolPayloads(scope: string) {
-    for (const row of this.db
-      .prepare("SELECT payload FROM activity WHERE scope=? AND kind='tool' ORDER BY time,id")
-      .iterate(scope))
+    for (const row of this.toolPayloadsStmt.iterate(scope))
       yield decode(mutableStruct({ payload: Schema.String }), row).payload
   }
 }

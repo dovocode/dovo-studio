@@ -15,7 +15,8 @@ import {
   type Attachment,
 } from '@dovo/studio-core'
 import { Schema } from 'effect'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 export function useAttachments(
   task: Pick<Task, 'id' | 'draftAttachments'>,
   editing?: {
@@ -33,7 +34,31 @@ export function useAttachments(
   },
   flushDraft?: () => void,
 ) {
-  const { request, snapshot, connected, connection } = useWorkspace()
+  const [uploads, setUploads] = useState<(LocalAttachment & { scope?: string; owner: string })[]>(
+    [],
+  )
+  const [working, setWorking] = useApplicationState(false),
+    [error, setError] = useApplicationState(''),
+    [pending, setPending] = useApplicationState<number | null>(null)
+  const needsRevision = pending !== null || uploads.some((item) => item.revision !== undefined)
+  const {
+    request,
+    connected,
+    connection,
+    savedTaskAttachments,
+    snapshotRevision,
+    attachmentPreparationSupported,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
+    request: store.request,
+    connected: store.connected,
+    connection: store.connection,
+    savedTaskAttachments:
+      detached || editing
+        ? undefined
+        : store.snapshot?.workspace.tasks.find((t) => t.id === task.id)?.draftAttachments,
+    snapshotRevision: needsRevision ? store.snapshot?.revision : undefined,
+    attachmentPreparationSupported: store.snapshot?.attachmentPreparationSupported === true,
+  }))
   const scope = JSON.stringify([
     connection?.address,
     connection?.token,
@@ -61,9 +86,6 @@ export function useAttachments(
   const imageEditor = useImageEditor()
   const lock = useRef(false)
   const urls = useRef(new Set<string>())
-  const [uploads, setUploads] = useState<(LocalAttachment & { scope?: string; owner: string })[]>(
-    [],
-  )
   useEffect(
     () => () => {
       for (const url of urls.current) URL.revokeObjectURL(url)
@@ -71,9 +93,6 @@ export function useAttachments(
     },
     [],
   )
-  const [working, setWorking] = useApplicationState(false),
-    [error, setError] = useApplicationState(''),
-    [pending, setPending] = useApplicationState<number | null>(null)
   useEffect(() => {
     currentScope.current = scope
     return () => {
@@ -84,11 +103,14 @@ export function useAttachments(
     ? detached.files
     : editing
       ? editing.files
-      : ((snapshot?.workspace.tasks.find((t) => t.id === task.id) ?? task).draftAttachments ?? [])
+      : (savedTaskAttachments ?? task.draftAttachments ?? [])
   useEffect(() => {
-    if (!connected || (pending !== null && snapshot && snapshot.revision >= pending))
+    if (
+      !connected ||
+      (pending !== null && snapshotRevision !== undefined && snapshotRevision >= pending)
+    )
       setPending(null)
-  }, [snapshot, connected, pending])
+  }, [snapshotRevision, connected, pending])
   const files = detached
     ? detached.files
     : editing
@@ -96,7 +118,7 @@ export function useAttachments(
       : draftAttachments(
           savedFiles,
           uploads.filter((item) => item.owner === scope && item.scope === undefined),
-          snapshot?.revision,
+          snapshotRevision,
         )
   const previews = new Map(
     uploads
@@ -105,11 +127,11 @@ export function useAttachments(
   )
   const uploading = uploads.filter((item) => item.owner === scope && item.revision === undefined)
   useEffect(() => {
-    if (!snapshot) return
+    if (snapshotRevision === undefined) return
     const removed = uploads.filter(
       (item) =>
         item.revision !== undefined &&
-        snapshot.revision >= item.revision &&
+        snapshotRevision >= item.revision &&
         !savedFiles.some((file) => file.id === item.attachment.id),
     )
     if (!removed.length) return
@@ -123,7 +145,7 @@ export function useAttachments(
     setUploads((current) =>
       current.filter((item) => !removed.some((old) => old.attachment.id === item.attachment.id)),
     )
-  }, [snapshot, uploads, savedFiles])
+  }, [snapshotRevision, uploads, savedFiles])
   const upload = async (
     selected: File[],
     replaceId?: string,
@@ -379,7 +401,7 @@ export function useAttachments(
     }
   }
   const prepare = async (selected: Attachment[] = files) => {
-    if (!selected.length || snapshot?.attachmentPreparationSupported !== true) return
+    if (!selected.length || !attachmentPreparationSupported) return
     const ids = selected.map((file) => file.id)
     const result = await request(
       '/api/attachments/prepare',
@@ -524,6 +546,8 @@ export function useAttachments(
     files,
     previews,
     uploading,
-    busy: working || (pending !== null && (!snapshot || snapshot.revision < pending)),
+    busy:
+      working ||
+      (pending !== null && (snapshotRevision === undefined || snapshotRevision < pending)),
   }
 }

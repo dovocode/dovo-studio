@@ -1,7 +1,8 @@
 import { useState, useRef } from 'react'
 import { Pencil } from 'lucide-react'
 import { workspacePatchResultSchema, type Task } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Input } from '@dovo/studio-ui'
 /** Save on the child's owning computer. Keep the draft if the write fails. */
@@ -10,13 +11,17 @@ type Props = {
   runtimeId: string | null
   runtimeIdentity?: string
 }
+const selectChildThreadScope = (store: WorkspaceContextValue) => ({
+  activeRuntimeId: store.activeRuntimeId,
+  connection: store.connection,
+})
 export function ChildThreadName(props: Props) {
-  const store = useWorkspace()
+  const { activeRuntimeId, connection } = useSelectedWorkspace(selectChildThreadScope)
   return (
     <ChildThreadNameEditor
       key={JSON.stringify([
-        store.activeRuntimeId,
-        store.connection,
+        activeRuntimeId,
+        connection,
         props.runtimeId,
         props.runtimeIdentity,
         props.child.id,
@@ -35,18 +40,26 @@ function ChildThreadNameEditor({
   runtimeIdentity?: string
 }) {
   const uiText = useInterfaceText()
-  const store = useWorkspace()
+  const workspaceRef = useWorkspaceLiveRef()
+  const { local, sourceProfile, available } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => {
+      const isLocal = runtimeId === store.activeRuntimeId
+      const source = store.runtimes?.find((entry) => entry.profile.id === runtimeId)
+      const online = isLocal ? store.connected : !!source?.connected
+      const identity = isLocal ? store.snapshot?.runtimeId : source?.snapshot?.runtimeId
+      return {
+        local: isLocal,
+        sourceProfile: source?.profile,
+        available: online && (!runtimeIdentity || identity === runtimeIdentity),
+      }
+    },
+  )
   const pending = useRef(false)
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(child.title)
   const [before, setBefore] = useState(child.title)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const local = runtimeId === store.activeRuntimeId
-  const source = store.runtimes?.find((entry) => entry.profile.id === runtimeId)
-  const online = local ? store.connected : !!source?.connected
-  const identity = local ? store.snapshot?.runtimeId : source?.snapshot?.runtimeId
-  const available = online && (!runtimeIdentity || identity === runtimeIdentity)
   return editing ? (
     <form
       className="space-y-2"
@@ -61,11 +74,12 @@ function ChildThreadNameEditor({
           id: child.id,
           changes: { title: { before, after: title.trim() } },
         }
+        const liveStore = workspaceRef.current
         const save = local
-          ? store.request('/api/workspace', input, workspacePatchResultSchema, 'PATCH')
-          : source
-            ? store.readRuntime(
-                source.profile,
+          ? liveStore.request('/api/workspace', input, workspacePatchResultSchema, 'PATCH')
+          : sourceProfile
+            ? liveStore.readRuntime(
+                sourceProfile,
                 '/api/workspace',
                 input,
                 workspacePatchResultSchema,
@@ -83,9 +97,9 @@ function ChildThreadNameEditor({
                 result.reason ?? 'The thread name changed. Reopen Rename thread and try again.',
               )
             setEditing(false)
-            if (source) {
+            if (sourceProfile) {
               try {
-                await store.refreshRuntime(source.profile)
+                await workspaceRef.current.refreshRuntime(sourceProfile)
               } catch {
                 /* The name is saved; runtime refresh exposes its own connection error. */
               }

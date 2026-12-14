@@ -274,13 +274,19 @@ export class Sandboxes {
     )
   }
 
+  private cachedStatus?: { revision: number; value: ContainerSandboxStatus }
+
   status(): ContainerSandboxStatus {
-    return {
+    if (this.cachedStatus && this.cachedStatus.revision === this.revision)
+      return this.cachedStatus.value
+    const value: ContainerSandboxStatus = {
       available: !!this.cli,
       ...(this.cli ? { cli: this.cli.kind } : {}),
       ...(this.unavailable && !this.cli ? { message: this.unavailable } : {}),
       threads: [...this.threads.values()],
     }
+    this.cachedStatus = { revision: this.revision, value }
+    return value
   }
 
   /** Detect the container CLI. A failed detection runs again on the next request. */

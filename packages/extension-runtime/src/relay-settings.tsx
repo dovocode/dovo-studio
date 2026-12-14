@@ -10,20 +10,41 @@ import {
   runtimeConnectionModeDescription,
   type RuntimeConnectionMode,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { Button, Input, Textarea, ChoicePicker } from '@dovo/studio-ui'
+import { useSelectedWorkspace, useSelectedWorkspaceExact } from './workspace-selector'
+
+const selectActiveRuntimeId = (store: WorkspaceContextValue) => store.activeRuntimeId
+
+function selectRelaySettingsWorkspace(store: WorkspaceContextValue) {
+  return {
+    status: store.snapshot?.relaySettings,
+    relaySetupSupported: store.snapshot?.relaySetupSupported,
+    connected: store.connected,
+    request: store.request,
+    runtimeRegistry: store.runtimeRegistry,
+    activeRuntimeId: store.activeRuntimeId,
+    refreshRuntime: store.refreshRuntime,
+  }
+}
 
 export function RelaySettings() {
-  const { activeRuntimeId } = useWorkspace()
+  const activeRuntimeId = useSelectedWorkspaceExact(selectActiveRuntimeId)
   return <RelaySettingsContent key={activeRuntimeId} />
 }
 function RelaySettingsContent() {
   const uiText = useInterfaceText()
 
-  const { snapshot, connected, request, runtimeRegistry, activeRuntimeId, refreshRuntime } =
-    useWorkspace()
+  const {
+    status,
+    relaySetupSupported,
+    connected,
+    request,
+    runtimeRegistry,
+    activeRuntimeId,
+    refreshRuntime,
+  } = useSelectedWorkspace(selectRelaySettingsWorkspace)
   const profile = runtimeRegistry.profiles.find((item) => item.id === activeRuntimeId)
-  const status = snapshot?.relaySettings
   const [modeDraft, setModeDraft] = useState<RuntimeConnectionMode>()
   const [urls, setUrls] = useState('')
   const [username, setUsername] = useState('')
@@ -83,7 +104,7 @@ function RelaySettingsContent() {
       aria-label={`TURN relay for ${profile.name}`}
     >
       <h2 className="text-sm font-medium">TURN relay</h2>
-      {status?.connectionMode !== undefined && snapshot?.relaySetupSupported && (
+      {status?.connectionMode !== undefined && relaySetupSupported && (
         <div className="space-y-2">
           <p className="text-xs font-medium">Connection mode</p>
           <ChoicePicker
@@ -123,7 +144,7 @@ function RelaySettingsContent() {
       {!!status?.urls.length && (
         <p className="break-all text-xs text-muted-foreground">{status.urls.join('\n')}</p>
       )}
-      {!snapshot?.relaySetupSupported ? (
+      {!relaySetupSupported ? (
         <p className="text-xs text-muted-foreground">
           Use a separately paired device with an updated runtime to change relay settings.
         </p>

@@ -4,7 +4,8 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { Schema } from 'effect'
 import { usagePriceInput, type UsageRow, type UsageHistoryResult } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import { SettingsAction as Action } from './settings-controls'
 import { SettingsChoice as Choice } from './settings-controls'
 import { SettingsField as Field } from './settings-controls'
@@ -89,9 +90,24 @@ function PriceForm({
 
   const { styles } = useTheme()
 
-  const { overviews, readRuntime } = useRuntime()
-  const hosts = overviews.filter(
-    (entry) => (computer === 'all' || entry.profile.id === computer) && entry.connected,
+  const { hosts, readRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      hosts: runtime.overviews.filter(
+        (entry) => (computer === 'all' || entry.profile.id === computer) && entry.connected,
+      ),
+      readRuntime: runtime.readRuntime,
+    }),
+    (a, b) =>
+      a.readRuntime === b.readRuntime &&
+      sameArrayBy(
+        a.hosts,
+        b.hosts,
+        (left, right) =>
+          left.profile === right.profile &&
+          left.connected === right.connected &&
+          left.snapshot?.runtimeHost === right.snapshot?.runtimeHost,
+      ),
   )
   const saved = hosts.map((entry) => histories[entry.profile.id]?.overrides?.[model])
   const mixed = saved.some((price) => JSON.stringify(price) !== JSON.stringify(saved[0]))

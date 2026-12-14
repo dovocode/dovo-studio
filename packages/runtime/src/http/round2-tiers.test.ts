@@ -414,6 +414,7 @@ describe('Round 2 S/A/B/C runtime endpoints', () => {
       text: 'Fourth note blocked',
     })
     expect(g4.status).toBe(403)
+    expect(services.guestShares.listShares('conv-1')[0]?.pendingCount).toBe(3)
 
     const decided = await post<{ message: { status: string } }>('/api/guest-share/decide', {
       messageId: g1.json.message.id,
@@ -421,9 +422,24 @@ describe('Round 2 S/A/B/C runtime endpoints', () => {
     })
     expect(decided.status).toBe(200)
     expect(decided.json.message.status).toBe('sent')
+    expect(services.guestShares.listShares('conv-1')[0]?.pendingCount).toBe(2)
     expect(
       services.store.task('conv-1')?.messages.some((m) => m.text.includes('[Guest: Alex]')),
     ).toBe(true)
+
+    const doubleDecided = await post('/api/guest-share/decide', {
+      messageId: g1.json.message.id,
+      decision: 'dismissed',
+    })
+    expect(doubleDecided.status).toBe(409)
+
+    services.guestShares.revokeShare(createdShare.json.share.id)
+    const afterRevoke = await post('/api/guest-share/propose', {
+      token: createdShare.json.share.token,
+      guestName: 'Alex',
+      text: 'After revoke',
+    })
+    expect(afterRevoke.status).toBe(403)
 
     // Shared local speech model folder discovery
     const speechDir = mkdtempSync(join(tmpdir(), 'dovo-speech-'))
@@ -475,6 +491,34 @@ describe('Round 2 S/A/B/C runtime endpoints', () => {
     })
     expect(fbDecided.status).toBe(200)
     expect(fbDecided.json.card.status).toBe('sent')
+
+    const fbDouble = await post('/api/agent-feedback/decide', {
+      id: fb.json.card.id,
+      decision: 'declined',
+    })
+    expect(fbDouble.status).toBe(409)
+
+    // MCP action receipts: idempotent recordPending and atomic review/delete cleanup
+    const rec1 = services.mcpActionReceipts.recordPending({
+      actionId: 'mcp-act-1',
+      taskId: 'conv-1',
+      server: 'github',
+      tool: 'create_issue',
+    })
+    const rec1Dup = services.mcpActionReceipts.recordPending({
+      actionId: 'mcp-act-1',
+      taskId: 'conv-1',
+      server: 'github',
+      tool: 'create_issue',
+    })
+    expect(rec1Dup).toEqual(rec1)
+    services.mcpActionReceipts.markUnknown('mcp-act-1')
+    expect(services.mcpActionReceipts.unresolvedCount('conv-1')).toBe(1)
+    expect(services.mcpActionReceipts.setReviewed('conv-1', 'mcp-act-1', true)).toBe(true)
+    expect(services.mcpActionReceipts.unresolvedCount('conv-1')).toBe(0)
+    services.mcpActionReceipts.deleteByTask('conv-1')
+    expect(services.mcpActionReceipts.listForTask('conv-1')).toHaveLength(0)
+    expect(services.mcpActionReceipts.reviewed('conv-1')).toHaveLength(0)
 
     // ghq clone layout + JSM internal note visibility
     const ghq = await post<{ relativePath: string }>('/api/scm/ghq-clone-path', {

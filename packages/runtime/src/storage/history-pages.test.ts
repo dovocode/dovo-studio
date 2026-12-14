@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vite-plus/test'
-import type { Task } from '@dovo/protocol'
+import { changedFileFingerprint, type Task } from '@dovo/protocol'
 import { openDatabase } from './database.js'
 import { WorkspaceStore } from './workspace.js'
+import { deferConversationPageCheckpoints } from '../http/support/checkpoint-previews.js'
 
 function thread(): Task {
   return {
@@ -133,6 +134,104 @@ it('does not serve rolled-back streamed history from the retained cache', () => 
     ).toThrow('Abort transaction')
     expect(store.historyPage('thread')).toEqual(original)
     expect(store.historyPage('thread')).toEqual(new WorkspaceStore(db).historyPage('thread'))
+  } finally {
+    db.close()
+  }
+})
+
+it('defers large rewritten checkpoints, backfills turn metadata once, and patches streaming messages in place', () => {
+  const db = openDatabase(':memory:')
+  try {
+    const rewriteBefore =
+      Array.from({ length: 800 }, (_, i) => `old-line-${i}-${'a'.repeat(80)}`).join('\n') + '\n'
+    const rewriteAfter =
+      Array.from({ length: 800 }, (_, i) => `new-line-${i}-${'b'.repeat(80)}`).join('\n') + '\n'
+    const largeFile = {
+      path: 'rewrite.ts',
+      before: rewriteBefore,
+      after: rewriteAfter,
+      viewed: false,
+    }
+    const largeThread: Task = {
+      ...thread(),
+      id: 'large',
+      messages: Array.from({ length: 24 }, (_, index) => ({
+        id: `m${index}`,
+        role: index % 2 ? 'assistant' : 'user',
+        text: `Message ${index}`,
+        ...(index % 2 ? { turnId: `t${(index - 1) / 2}` } : {}),
+      })),
+      turns: Array.from({ length: 12 }, (_, index) => ({
+        id: `t${index}`,
+        assistantId: `m${index * 2 + 1}`,
+        agentId: 'codex',
+        provider: 'codex' as const,
+        model: 'gpt-5',
+        status: 'completed' as const,
+        startedAt: '2026-10-01T00:00:00Z',
+        finishedAt: '2026-10-01T00:01:00Z',
+        tokens: 100 + index,
+        checkpoint: {
+          before: 'before',
+          after: 'after',
+          omitted: [],
+          files: [largeFile],
+        },
+      })),
+    }
+
+    const writer = new WorkspaceStore(db)
+    writer.update((workspace) => ({ ...workspace, tasks: [largeThread] }))
+
+    // Simulate a pre-upgrade DB missing conversation_turn_metadata rows.
+    db.prepare('DELETE FROM conversation_turn_metadata').run()
+    expect(
+      (db.prepare('SELECT COUNT(*) AS c FROM conversation_turn_metadata').get() as { c: number }).c,
+    ).toBe(0)
+
+    const cold = new WorkspaceStore(db, undefined, {
+      historyBudget: { tasks: 1, bytes: 1024 },
+    })
+    const first = cold.recentHistory(
+      'large',
+      undefined,
+      50,
+      deferConversationPageCheckpoints,
+      true,
+    )!
+    expect(first.messages).toHaveLength(24)
+    expect(first.turns).toHaveLength(12)
+    const deferredFile = first.turns[0]!.checkpoint!.files[0]!
+    expect(deferredFile.before).toBe('')
+    expect(deferredFile.after).toBe('')
+    expect(deferredFile.preview).toEqual({
+      kind: 'deferred',
+      savedCheckpoint: {
+        fingerprint: changedFileFingerprint(largeFile),
+        additions: 800,
+        deletions: 800,
+        whitespaceOnly: false,
+      },
+    })
+    // Backfilled into conversation_turn_metadata so future cold reads never touch raw turn blobs.
+    expect(
+      (db.prepare('SELECT COUNT(*) AS c FROM conversation_turn_metadata').get() as { c: number }).c,
+    ).toBe(12)
+
+    // Authoritative raw turn in conversation_items remains intact for file preview lookups.
+    expect(cold.taskTurn('large', 't0')?.checkpoint?.files[0]?.after).toBe(rewriteAfter)
+
+    // Stream updates via updateTaskMessage on an evicted thread without reading raw turns or evicting cache.
+    const latestBefore = cold.historyPage('large', undefined, true, true)!
+    cold.updateTaskMessage('large', 'm23', (msg) => ({ ...msg, text: `${msg.text} chunk-1` }))
+    cold.updateTaskMessage('large', 'm23', (msg) => ({ ...msg, text: `${msg.text} chunk-2` }))
+    expect(cold.retainedHistories().tasks).toEqual([])
+    const latestAfter = cold.historyPage('large', undefined, true, true)!
+    expect(latestAfter.messages.at(-1)?.text).toBe('Message 23 chunk-1 chunk-2')
+    // In-place message patch keeps the deferred turns array intact by reference.
+    expect(latestAfter.turns).toBe(latestBefore.turns)
+    // Authoritative SQLite agrees with the patched cached page.
+    expect(latestAfter).toEqual(new WorkspaceStore(db).historyPage('large', undefined, true, true))
   } finally {
     db.close()
   }

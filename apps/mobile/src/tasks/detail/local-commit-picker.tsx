@@ -2,7 +2,8 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import { responses, type LocalCommit } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
 import { Sheet } from '../../ui/layout/sheet'
@@ -21,20 +22,22 @@ export function LocalCommitPicker({
 }) {
   const uiText = useInterfaceText()
 
-  const { read, connected, connection } = useRuntime()
+  const { read, connected, address, token } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      read: runtime.read,
+      connected: runtime.connected,
+      address: runtime.connection?.address,
+      token: runtime.connection?.token,
+    }),
+    sameRuntimeSlice,
+  )
   const { styles, colors, highContrast } = useTheme()
   const hairline = highContrast ? 1 : 0.5
   const [open, setOpen] = useState(false)
   const [cursor, setCursor] = useState<string>()
   const [retry, setRetry] = useState(0)
-  const owner = JSON.stringify([
-    connection?.address,
-    connection?.token,
-    taskId,
-    checkoutId,
-    cursor,
-    retry,
-  ])
+  const owner = JSON.stringify([address, token, taskId, checkoutId, cursor, retry])
   const [result, setResult] = useState<{
     key: string
     commits: LocalCommit[]

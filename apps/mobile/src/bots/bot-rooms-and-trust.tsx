@@ -8,7 +8,8 @@ import { Schema } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ScrollView, TextInput, View } from 'react-native'
 import { BOT_SECURITY_BOUNDARIES, type BotRoom } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useRuntimeLiveRef, useSelectedRuntime } from '../runtime/connection/selector'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { useTheme } from '../ui/theme'
@@ -17,24 +18,47 @@ import { MobileExternalSecretPicker } from '../resources/external-secret-picker'
 
 export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
   const uiText = useInterfaceText()
-  const { connection, snapshot, connected, call } = useRuntime()
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const {
+    connection,
+    connected,
+    call,
+    botRooms,
+    localConnectorsSupported,
+    connectorDeliveryReportSupported,
+    telegramConnectorSupported,
+    connectorReviewSupported,
+    botAccessRequests,
+    fallbackBotId,
+  } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    connection: runtime.connection,
+    connected: runtime.connected,
+    call: runtime.call,
+    botRooms: runtime.snapshot?.botRooms,
+    localConnectorsSupported: runtime.snapshot?.localConnectorsSupported === true,
+    connectorDeliveryReportSupported: runtime.snapshot?.connectorDeliveryReportSupported === true,
+    telegramConnectorSupported: runtime.snapshot?.telegramConnectorSupported === true,
+    connectorReviewSupported: !!runtime.snapshot?.connectorReviewSupported,
+    botAccessRequests: runtime.snapshot?.botAccessRequests,
+    fallbackBotId: botId
+      ? undefined
+      : (runtime.snapshot?.workspace.tasks.find((t) => t.bot && !t.archivedAt)?.id ?? ''),
+  }))
   const { colors, styles } = useTheme()
-  const rooms: readonly BotRoom[] = snapshot?.botRooms ?? []
-  const localConnectorsSupported = snapshot?.localConnectorsSupported === true
+  const rooms: readonly BotRoom[] = botRooms ?? []
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
 
   const [busy, setBusy] = useState(false)
   const activeRoom = rooms[0]
-  const resolvedBotId =
-    botId ?? (snapshot?.workspace.tasks ?? []).find((t) => t.bot && !t.archivedAt)?.id ?? ''
+  const resolvedBotId = botId ?? fallbackBotId ?? ''
 
   const manager = useLocalConnectors(
     call,
     connection,
     resolvedBotId,
     connected && localConnectorsSupported,
-    snapshot?.connectorDeliveryReportSupported === true,
+    connectorDeliveryReportSupported,
   )
   const {
     connectors,
@@ -51,13 +75,14 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
     if (!title.trim() || !connected) return
     setBusy(true)
     try {
-      const bots = (snapshot?.workspace.tasks ?? []).filter((t) => t.bot && !t.archivedAt)
+      const liveSnapshot = runtimeRef.current.snapshot
+      const bots = (liveSnapshot?.workspace.tasks ?? []).filter((t) => t.bot && !t.archivedAt)
       await call(
         '/api/bot-rooms/create',
         {
           title: title.trim(),
           members: bots.slice(0, 4).map((b) => ({
-            runtimeId: snapshot?.runtimeId ?? 'local',
+            runtimeId: liveSnapshot?.runtimeId ?? 'local',
             botId: b.id,
             displayName: b.title,
           })),
@@ -162,7 +187,7 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
             {`${uiText('Local connectors')} (${connectors.length})`}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {localConnectorKinds(snapshot?.telegramConnectorSupported === true).map((k) => (
+            {localConnectorKinds(telegramConnectorSupported).map((k) => (
               <Action
                 key={k}
                 label={k}
@@ -239,8 +264,8 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
             onPress={() => void manager.refresh()}
           />
           {!!manager.note && <Text style={styles.muted}>{manager.note}</Text>}
-          {snapshot?.connectorReviewSupported &&
-            snapshot.botAccessRequests
+          {connectorReviewSupported &&
+            botAccessRequests
               ?.filter((req) => req.botId === resolvedBotId && req.status === 'pending')
               .map((req) => (
                 <View key={req.id} style={{ gap: 6 }}>
@@ -275,7 +300,7 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
                   />
                 </View>
               ))}
-          {snapshot?.connectorReviewSupported &&
+          {connectorReviewSupported &&
             manager.senders.map((sender) => (
               <View key={sender.connector + ':' + sender.externalUserId} style={{ gap: 6 }}>
                 <Text>

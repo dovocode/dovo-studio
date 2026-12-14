@@ -71,6 +71,10 @@ let savedTop = 0
 let savedFollow = true
 let recovery: TerminalRendererKind | undefined
 const decoder = new TextDecoder()
+const encoder = new TextEncoder()
+const asciiChars = Array.from({ length: 128 }, (_, code) =>
+  code ? String.fromCharCode(code) : ' ',
+)
 const loadedFonts = new Set<string>()
 const colorCanvas = new OffscreenCanvas(1, 1)
 const colorContext = colorCanvas.getContext('2d')
@@ -254,21 +258,27 @@ function lineCells(row: number) {
   const history = terminal.getScrollbackLength()
   return row < history ? terminal.getScrollbackLine(row) : terminal.getLine(row - history)
 }
-function cellText(cell: GhosttyCell, row: number, column: number) {
+function cellText(
+  cell: GhosttyCell,
+  row: number,
+  column: number,
+  history = terminal.getScrollbackLength(),
+) {
   if (!cell.width) return ''
   if (cell.grapheme_len) {
-    const history = terminal.getScrollbackLength()
     return row < history
       ? terminal.getScrollbackGraphemeString(row, column)
       : terminal.getGraphemeString(row - history, column)
   }
-  return cell.codepoint ? String.fromCodePoint(cell.codepoint) : ' '
+  const cp = cell.codepoint
+  if (!cp) return ' '
+  if (cp < 128) return asciiChars[cp]!
+  return String.fromCodePoint(cp)
 }
-function wrapped(row: number) {
-  const local = row - terminal.getScrollbackLength()
+function wrapped(row: number, history = terminal.getScrollbackLength()) {
+  const local = row - history
   // The bundled ABI extends negative row indexes to history (-1 = oldest).
   const next = row + 1
-  const history = terminal.getScrollbackLength()
   return next < history
     ? terminal.isRowWrapped(-next - 1)
     : local + 1 < terminal.rows && terminal.isRowWrapped(local + 1)
@@ -288,44 +298,49 @@ function draw() {
     top = follow ? history : Math.min(top, history)
     const viewport = terminal.getViewport()
     const defaultColors = terminal.getColors()
-    const defaultFg = rgb(
-      defaultColors.foreground.r,
-      defaultColors.foreground.g,
-      defaultColors.foreground.b,
-    )
-    const defaultBg = rgb(
-      defaultColors.background.r,
-      defaultColors.background.g,
-      defaultColors.background.b,
-    )
+    const defFgR = defaultColors.foreground.r
+    const defFgG = defaultColors.foreground.g
+    const defFgB = defaultColors.foreground.b
+    const defBgR = defaultColors.background.r
+    const defBgG = defaultColors.background.g
+    const defBgB = defaultColors.background.b
+    const themeFg = options.theme.foreground
+    const themeBg = options.theme.background
+    const selBg = options.theme.selectionBackground
+    const selFg = options.theme.selectionForeground ?? themeFg
     const cells: TerminalRenderCell[][] = []
     const lines: TerminalViewportLine[] = []
     const range = orderedSelection()
-    for (let y = 0; y < terminal.rows; y++) {
+    const cols = terminal.cols
+    const rows = terminal.rows
+    for (let y = 0; y < rows; y++) {
       const absolute = top + y
-      const historyLine = absolute < history ? terminal.getScrollbackLine(absolute) : undefined
-      const offset = (absolute - history) * terminal.cols
+      const inHistory = absolute < history
+      const historyLine = inHistory ? terminal.getScrollbackLine(absolute) : undefined
+      const offset = (absolute - history) * cols
       const previous = lastFrame?.cells[y]
-      let row = previous?.length === terminal.cols ? previous : undefined
-      for (let x = 0; x < terminal.cols; x++) {
-        const cell = absolute < history ? historyLine?.[x] : viewport[offset + x]
-        const chars = cell ? cellText(cell, absolute, x) : ' '
+      let row = previous?.length === cols ? previous : undefined
+      const rowSelected =
+        range !== undefined && absolute >= range.start.y && absolute <= range.end.y
+      const selStart = rowSelected ? (absolute === range!.start.y ? range!.start.x : 0) : 0
+      const selEnd = rowSelected ? (absolute === range!.end.y ? range!.end.x : cols) : 0
+      for (let x = 0; x < cols; x++) {
+        const cell = inHistory ? historyLine?.[x] : viewport[offset + x]
+        const chars = cell ? cellText(cell, absolute, x, history) : ' '
         const span = cell?.width ?? 1
         const flags = (cell?.flags ?? 0) & ~16
-        let foreground = cell ? rgb(cell.fg_r, cell.fg_g, cell.fg_b) : defaultFg,
-          background = cell ? rgb(cell.bg_r, cell.bg_g, cell.bg_b) : defaultBg
-        if (foreground === defaultFg) foreground = options.theme.foreground
-        if (background === defaultBg) background = options.theme.background
+        let foreground =
+          !cell || (cell.fg_r === defFgR && cell.fg_g === defFgG && cell.fg_b === defFgB)
+            ? themeFg
+            : rgb(cell.fg_r, cell.fg_g, cell.fg_b)
+        let background =
+          !cell || (cell.bg_r === defBgR && cell.bg_g === defBgG && cell.bg_b === defBgB)
+            ? themeBg
+            : rgb(cell.bg_r, cell.bg_g, cell.bg_b)
         if (cell && cell.flags & 16) [foreground, background] = [background, foreground]
-        if (
-          range &&
-          absolute >= range.start.y &&
-          absolute <= range.end.y &&
-          (absolute !== range.start.y || x >= range.start.x) &&
-          (absolute !== range.end.y || x < range.end.x)
-        ) {
-          background = options.theme.selectionBackground
-          foreground = options.theme.selectionForeground ?? options.theme.foreground
+        if (rowSelected && x >= selStart && x < selEnd) {
+          background = selBg
+          foreground = selFg
         }
         const old = previous?.[x]
         if (
@@ -343,7 +358,7 @@ function draw() {
       }
       cells.push(row ?? [])
       const oldLine = lastViewport?.lines[y]
-      const isWrapped = wrapped(absolute)
+      const isWrapped = wrapped(absolute, history)
       if (row === previous && oldLine?.wrapped === isWrapped) lines.push(oldLine)
       else {
         let text = ''
@@ -425,8 +440,9 @@ function updateSelection() {
     return
   }
   let text = ''
+  const history = terminal.getScrollbackLength()
   for (let row = range.start.y; row <= range.end.y; row++) {
-    const cells = lineCells(row)
+    const cells = row < history ? terminal.getScrollbackLine(row) : terminal.getLine(row - history)
     let line = ''
     for (
       let x = row === range.start.y ? range.start.x : 0;
@@ -434,11 +450,12 @@ function updateSelection() {
       x++
     ) {
       const cell = cells?.[x]
-      if (cell) line += cellText(cell, row, x)
+      if (cell) line += cellText(cell, row, x, history)
     }
+    const isWrapped = wrapped(row, history)
     text +=
-      wrapped(row) || (row === range.end.y && range.end.x < terminal.cols) ? line : line.trimEnd()
-    if (row !== range.end.y && !wrapped(row)) text += '\n'
+      isWrapped || (row === range.end.y && range.end.x < terminal.cols) ? line : line.trimEnd()
+    if (row !== range.end.y && !isWrapped) text += '\n'
     if (text.length > 2 * 1024 * 1024) {
       post({ type: 'error', message: 'Select less terminal text (maximum 2 MiB).' })
       return
@@ -474,9 +491,14 @@ function input(text: string, paste = false) {
   if (paste) text = text.replace(/\r?\n/g, '\r')
   if (paste && terminal.hasBracketedPaste()) text = `\x1b[200~${text}\x1b[201~`
   for (const frame of terminalInputFrames(text, paste)) send(frame)
+  const scrolled = !follow
   follow = true
-  selection = undefined
-  updateSelection()
+  if (selection !== undefined) {
+    selection = undefined
+    updateSelection()
+  } else if (scrolled) {
+    scheduleRender()
+  }
 }
 function finishReplay() {
   replaying = false
@@ -531,7 +553,7 @@ function receive(data: ArrayBuffer | string, id: number) {
         finishReplay()
       } else if (frame.type === 'pong')
         heartbeat?.receive(
-          new TextEncoder().encode(JSON.stringify({ type: 'pong', nonce: frame.nonce })).buffer,
+          encoder.encode(JSON.stringify({ type: 'pong', nonce: frame.nonce })).buffer,
         )
       else {
         terminal.write(frame.data)

@@ -4,9 +4,10 @@ import {
   formatDateTime,
   responses,
   useStudioHost,
-  useWorkspace,
   type Task,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
 import { Button } from '@dovo/studio-ui'
@@ -14,13 +15,20 @@ import { Button } from '@dovo/studio-ui'
 export function QuotaResumeNotice({ task, command }: { task: Task; command?: boolean }) {
   const uiText = useInterfaceText()
   const { registerCommand } = useStudioHost()
-  const { connected, snapshot, activeRuntimeId, request } = useWorkspace()
+  const { connected, quotaResumeSupported, isAutomationOrigin, activeRuntimeId, request } =
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      connected: store.connected,
+      quotaResumeSupported: store.snapshot?.quotaResumeSupported === true,
+      isAutomationOrigin:
+        !!task.origin &&
+        !!store.snapshot?.workspace?.automations?.some((routine) => routine.id === task.origin),
+      activeRuntimeId: store.activeRuntimeId,
+      request: store.request,
+    }))
   const continuation = task.quotaContinuation
   const turn = task.turns?.at(-1)
   const offer =
-    snapshot?.quotaResumeSupported &&
-    !continuation?.resume &&
-    !snapshot.workspace?.automations?.some((routine) => routine.id === task.origin)
+    quotaResumeSupported && !continuation?.resume && !isAutomationOrigin
       ? quotaRetryTurn(task, turn, Date.now())
       : undefined
   const turnId = offer?.turnId ?? continuation?.turnId

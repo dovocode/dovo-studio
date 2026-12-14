@@ -53,6 +53,27 @@ export interface LiveSelectiveCompactionResult {
 export class DailyErgonomicsStore {
   private readonly terminalRawStreams = new Map<string, string>()
   private readonly terminalBlocks = new Map<string, TerminalCommandBlock[]>()
+  private activeWatchTargets?: Set<string>
+
+  private loadActiveWatchTargets(): Set<string> {
+    if (!this.activeWatchTargets) {
+      const rows = this.db
+        .prepare<[], { target_task_id: string }>(
+          `SELECT DISTINCT target_task_id FROM thread_completion_watches WHERE status = 'watching'`,
+        )
+        .all()
+      this.activeWatchTargets = new Set(rows.map((r) => r.target_task_id))
+    }
+    return this.activeWatchTargets
+  }
+
+  hasActiveCompletionWatches(): boolean {
+    return this.loadActiveWatchTargets().size > 0
+  }
+
+  hasActiveCompletionWatchFor(targetTaskId: string): boolean {
+    return this.loadActiveWatchTargets().has(targetTaskId)
+  }
 
   constructor(private readonly db: Database.Database) {
     this.db.exec(`
@@ -167,6 +188,7 @@ export class DailyErgonomicsStore {
         watch.status,
         watch.createdAt,
       )
+    this.activeWatchTargets?.add(watch.targetTaskId)
     return watch
   }
 
@@ -212,13 +234,18 @@ export class DailyErgonomicsStore {
         `UPDATE thread_completion_watches SET status = 'cancelled' WHERE id = ? AND status = 'watching'`,
       )
       .run(watchId)
+    if (info.changes > 0) this.activeWatchTargets = undefined
     return info.changes > 0
   }
 
   /** Atomically claim any active completion watches for `targetTaskId` once its run finishes. */
   claimCompletionWatchesForTarget(targetTaskId: string, summary: string): ThreadCompletionWatch[] {
+    if (!this.hasActiveCompletionWatchFor(targetTaskId)) return []
     const active = this.listCompletionWatches({ targetTaskId, onlyActive: true })
-    if (active.length === 0) return []
+    if (active.length === 0) {
+      this.activeWatchTargets?.delete(targetTaskId)
+      return []
+    }
     const now = new Date().toISOString()
     const stmt = this.db.prepare(
       `UPDATE thread_completion_watches
@@ -237,6 +264,7 @@ export class DailyErgonomicsStore {
         })
       }
     }
+    this.activeWatchTargets?.delete(targetTaskId)
     return claimed
   }
 

@@ -13,10 +13,16 @@ import {
   decode,
   DIAGNOSTIC_RETENTION_DAYS,
 } from '@dovo/protocol'
-import { clientTaskScope, useWorkspace, useSettingsDraft, useStudioHost } from '@dovo/studio-core'
+import {
+  clientTaskScope,
+  useSettingsDraft,
+  useStudioHost,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { LifecycleLink } from './lifecycle-link'
 import { WorkspacePowerToolsSettings } from './power-tools-settings'
+import { useSelectedWorkspace, useSelectedWorkspaceExact } from './workspace-selector'
 import {
   Input,
   Select,
@@ -32,9 +38,49 @@ import {
 
 type Preferences = typeof runtimePreferencesSchema.Type
 
+function selectPreferencesRequest(store: WorkspaceContextValue) {
+  return { requestEffect: store.requestEffect, connected: store.connected }
+}
+
+function selectRunningTaskCapabilities(store: WorkspaceContextValue) {
+  return {
+    webRulesSupported: store.snapshot?.allowWebRequests !== undefined,
+    promptSuggestionsSupported: store.snapshot?.promptSuggestionsEnabled !== undefined,
+    smartModelSelectionSupported: store.snapshot?.smartModelSelectionEnabled !== undefined,
+    autoProjectSelectionSupported: store.snapshot?.autoProjectSelectionEnabled !== undefined,
+    compactAgentToolsSupported: store.snapshot?.compactAgentToolsSupported === true,
+    mcpConnectionPoolingSupported: store.snapshot?.mcpConnectionPoolingSupported === true,
+    lazySubdirInstructionsSupported: store.snapshot?.lazySubdirInstructionsSupported === true,
+    otlpExportSupported: store.snapshot?.otlpExportSupported === true,
+  }
+}
+
+function selectPullRequestPreferencesWorkspace(store: WorkspaceContextValue) {
+  return {
+    runtimeRegistry: store.runtimeRegistry,
+    githubEventStreamsSupported: store.snapshot?.githubEventStreamsSupported === true,
+  }
+}
+
+const selectFreezeProfilesSupported = (store: WorkspaceContextValue) =>
+  store.snapshot?.freezeProfilesSupported === true
+
+function selectWorktreeCapabilities(store: WorkspaceContextValue) {
+  return {
+    worktreeCowSupported: store.snapshot?.worktreeCowSupported === true,
+    worktreeCowStatus: store.snapshot?.worktreeCowStatus,
+  }
+}
+
+const selectStudioPeerRegistrationEnabled = (store: WorkspaceContextValue) =>
+  store.snapshot?.studioPeerRegistrationEnabled
+
+const selectRemoteDesktopSupported = (store: WorkspaceContextValue) =>
+  store.snapshot?.remoteDesktopEnabled !== undefined
+
 /** Loads and saves the computer's own preferences; saves send only the changed fields. */
 function useRuntimePreferences(onSaved?: () => void) {
-  const { requestEffect, connected } = useWorkspace()
+  const { requestEffect, connected } = useSelectedWorkspace(selectPreferencesRequest)
   const [value, setValue] = useApplicationState<Preferences | null>(null)
   const [loading, setLoading] = useApplicationState(true)
   const [busy, setBusy] = useApplicationState(false)
@@ -134,8 +180,16 @@ export function RunningTaskPreferences({
   children?: ReactNode
   showSaveInfo?: boolean
 }) {
-  const { snapshot } = useWorkspace()
-  const webRulesSupported = snapshot?.allowWebRequests !== undefined
+  const {
+    webRulesSupported,
+    promptSuggestionsSupported,
+    smartModelSelectionSupported,
+    autoProjectSelectionSupported,
+    compactAgentToolsSupported,
+    mcpConnectionPoolingSupported,
+    lazySubdirInstructionsSupported,
+    otlpExportSupported,
+  } = useSelectedWorkspace(selectRunningTaskCapabilities)
   const { value, save, error, busy, connected, disabled } = useRuntimePreferences()
   return (
     <>
@@ -156,7 +210,7 @@ export function RunningTaskPreferences({
           <Toggle
             label="Tab completion"
             checked={value?.suggestNextPrompt ?? false}
-            disabled={disabled || snapshot?.promptSuggestionsEnabled === undefined}
+            disabled={disabled || !promptSuggestionsSupported}
             onChange={(suggestNextPrompt) => save({ suggestNextPrompt })}
           />
         </SettingRow>
@@ -169,7 +223,7 @@ export function RunningTaskPreferences({
           <Toggle
             label="Tune & Maestro modes (experimental)"
             checked={value?.enableSmartModelSelection ?? false}
-            disabled={disabled || snapshot?.smartModelSelectionEnabled === undefined}
+            disabled={disabled || !smartModelSelectionSupported}
             onChange={(enableSmartModelSelection) => save({ enableSmartModelSelection })}
           />
         </SettingRow>
@@ -182,7 +236,7 @@ export function RunningTaskPreferences({
           <Toggle
             label="Scope mode (experimental)"
             checked={value?.enableAutoProjectSelection ?? false}
-            disabled={disabled || snapshot?.autoProjectSelectionEnabled === undefined}
+            disabled={disabled || !autoProjectSelectionSupported}
             onChange={(enableAutoProjectSelection) => save({ enableAutoProjectSelection })}
           />
         </SettingRow>
@@ -232,7 +286,7 @@ export function RunningTaskPreferences({
             onChange={(enableLinkedProjectsTool) => save({ enableLinkedProjectsTool })}
           />
         </SettingRow>
-        {snapshot?.compactAgentToolsSupported && (
+        {compactAgentToolsSupported && (
           <SettingRow
             label="Compact MCP tool discovery"
             description="Advertise a lean core set of Dovo tools directly and keep specialized tools discoverable on demand via Code mode, cutting per-turn prompt overhead by over 65%."
@@ -245,7 +299,7 @@ export function RunningTaskPreferences({
             />
           </SettingRow>
         )}
-        {snapshot?.mcpConnectionPoolingSupported && (
+        {mcpConnectionPoolingSupported && (
           <SettingRow
             label="Pool remote MCP connections"
             description="Share one connection per stateless remote HTTP MCP server across open threads and worktrees to cut latency and rate limits."
@@ -258,7 +312,7 @@ export function RunningTaskPreferences({
             />
           </SettingRow>
         )}
-        {snapshot?.lazySubdirInstructionsSupported && (
+        {lazySubdirInstructionsSupported && (
           <SettingRow
             label="Lazy subdirectory instructions"
             description="Deliver nested AGENTS.md and CLAUDE.md files via tool results on first access to keep LLM prompt caches warm."
@@ -271,7 +325,7 @@ export function RunningTaskPreferences({
             />
           </SettingRow>
         )}
-        {snapshot?.otlpExportSupported && (
+        {otlpExportSupported && (
           <SettingRow
             label="Disable V8 JIT in Code Mode sandbox"
             description="Run Code Mode scripts without V8 JIT compilation for a smaller attack surface."
@@ -395,7 +449,9 @@ export function RunningTaskPreferences({
 export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?: boolean }) {
   const uiText = useInterfaceText()
 
-  const { runtimeRegistry, snapshot } = useWorkspace()
+  const { runtimeRegistry, githubEventStreamsSupported } = useSelectedWorkspace(
+    selectPullRequestPreferencesWorkspace,
+  )
   const retrievalHosts = runtimeRegistry.profiles.flatMap((profile) =>
     profile.connection.runtimeId ? [{ id: profile.connection.runtimeId, name: profile.name }] : [],
   )
@@ -521,7 +577,7 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
         <SettingRow
           label="GitHub Event Streams (experimental)"
           description={
-            snapshot?.githubEventStreamsSupported
+            githubEventStreamsSupported
               ? 'Refresh watched GitHub.com PRs when events arrive. Requires GitHub preview access. Periodic checks continue.'
               : 'Update this runtime to use GitHub Event Streams. PR watches use periodic checks.'
           }
@@ -529,7 +585,7 @@ export function PullRequestPreferences({ showSaveInfo = true }: { showSaveInfo?:
           <Toggle
             label="GitHub Event Streams (experimental)"
             checked={value?.enableGithubEventStreams ?? false}
-            disabled={disabled || !snapshot?.githubEventStreamsSupported}
+            disabled={disabled || !githubEventStreamsSupported}
             onChange={(enableGithubEventStreams) => save({ enableGithubEventStreams })}
           />
         </SettingRow>
@@ -634,12 +690,12 @@ export function ArtifactPreferences() {
 /** Settings → Computers → Activity: how long this computer keeps its history. */
 export function ActivityRetention() {
   const { value, save, error, busy, connected, disabled } = useRuntimePreferences()
-  const { snapshot } = useWorkspace()
+  const freezeProfilesSupported = useSelectedWorkspaceExact(selectFreezeProfilesSupported)
   return (
     <>
       <PreferencesStatus error={error} loaded={value !== null} busy={busy} connected={connected} />
       <SettingsGroup title="Retention">
-        {snapshot?.freezeProfilesSupported && (
+        {freezeProfilesSupported && (
           <SettingRow
             label="Capture repeated freezes"
             description="After two busy stalls, sample CPU work for two seconds. Keep up to three summaries in this runtime. At most once per ten minutes. No source paths or user code. Included only when you share diagnostics. Off by default."
@@ -690,8 +746,10 @@ export function WorktreePreferences({
   showSaveInfo = true,
 }: { onSaved?: () => void; showSaveInfo?: boolean } = {}) {
   const { value, save, error, busy, connected, disabled } = useRuntimePreferences(onSaved)
-  const { snapshot } = useWorkspace()
-  const mismatchedProjects = snapshot?.worktreeCowStatus?.mismatchedProjects ?? []
+  const { worktreeCowSupported, worktreeCowStatus } = useSelectedWorkspace(
+    selectWorktreeCapabilities,
+  )
+  const mismatchedProjects = worktreeCowStatus?.mismatchedProjects ?? []
   return (
     <>
       <PreferencesStatus
@@ -721,7 +779,7 @@ export function WorktreePreferences({
           disabled={disabled}
           onSave={(branchPrefix) => save({ branchPrefix })}
         />
-        {snapshot?.worktreeCowSupported && (
+        {worktreeCowSupported && (
           <SettingRow
             label="Pre-warm standby worktrees"
             description="Keep one detached standby worktree per active repository and warm Claude, Codex, and Antigravity (ACP) workers ready so new threads start in under 500ms. Disposed automatically on shutdown."
@@ -947,7 +1005,9 @@ function ChildAgentLimit({
 }
 
 export function StudioToolsPreferences() {
-  const { snapshot } = useWorkspace()
+  const studioPeerRegistrationEnabled = useSelectedWorkspaceExact(
+    selectStudioPeerRegistrationEnabled,
+  )
   const { value, save, error, busy, connected, disabled } = useRuntimePreferences()
   return (
     <>
@@ -956,16 +1016,14 @@ export function StudioToolsPreferences() {
         title="Studio Tools (experimental)"
         description="Choose which parts of this computer agents can use. Changes apply immediately to active tools; newly enabled tools appear on the next agent turn. All parts are disabled by default. UI interaction controls live desktop/web sessions on this computer only (localhost)."
       >
-        {snapshot?.studioPeerRegistrationEnabled !== undefined && (
+        {studioPeerRegistrationEnabled !== undefined && (
           <SettingRow
             label={studioPeerAccessSetting.label}
             description={studioPeerAccessSetting.description}
           >
             <Toggle
               label={studioPeerAccessSetting.label}
-              checked={
-                value?.enableStudioPeerRegistration ?? snapshot.studioPeerRegistrationEnabled
-              }
+              checked={value?.enableStudioPeerRegistration ?? studioPeerRegistrationEnabled}
               disabled={disabled}
               onChange={(enableStudioPeerRegistration) => save({ enableStudioPeerRegistration })}
             />
@@ -1041,9 +1099,9 @@ export function StudioToolsPreferences() {
 }
 
 export function RemoteDesktopPreferences() {
-  const { snapshot } = useWorkspace()
+  const remoteDesktopSupported = useSelectedWorkspaceExact(selectRemoteDesktopSupported)
   const host = useStudioHost()
-  if (snapshot?.remoteDesktopEnabled === undefined)
+  if (!remoteDesktopSupported)
     return (
       <div
         role="status"

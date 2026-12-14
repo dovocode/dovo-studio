@@ -1,10 +1,24 @@
 import { runtimeComputerName, runtimeResourceKey } from '@dovo/protocol'
 import { useMemo } from 'react'
 import type { Repository, RuntimeProfile } from '@dovo/protocol'
-import { useWorkspace } from './provider'
+import * as workspaceProvider from './provider'
+import type { WorkspaceContextValue } from './context'
 import { isActiveRuntime } from '../runtime/ownership'
 export const repositorySourceKey = runtimeResourceKey
-export function useRepositorySources() {
+
+function optionalExport<K extends keyof typeof workspaceProvider>(
+  key: K,
+): (typeof workspaceProvider)[K] | undefined {
+  return key in workspaceProvider ? workspaceProvider[key] : undefined
+}
+
+const rawSelector = optionalExport('useWorkspaceSelector')
+const workspaceSelector = typeof rawSelector === 'function' ? rawSelector : undefined
+
+const rawFieldsEqual = optionalExport('sameWorkspaceFields')
+const workspaceFieldsEqual = typeof rawFieldsEqual === 'function' ? rawFieldsEqual : Object.is
+
+function selectRepositorySources(store: WorkspaceContextValue) {
   const {
     workspace,
     activeRuntimeId,
@@ -14,7 +28,7 @@ export function useRepositorySources() {
     readRuntime,
     readRuntimeEffect,
     runtimeReadCache,
-  } = useWorkspace()
+  } = store
   const descriptors = JSON.stringify(
     runtimes.flatMap((entry) => {
       const active = isActiveRuntime(entry.profile, activeRuntimeId, connection)
@@ -33,6 +47,13 @@ export function useRepositorySources() {
         }))
     }),
   )
+  return { descriptors, readRuntime, readRuntimeEffect, runtimeReadCache }
+}
+
+export function useRepositorySources() {
+  const { descriptors, readRuntime, readRuntimeEffect, runtimeReadCache } = workspaceSelector
+    ? workspaceSelector(selectRepositorySources, workspaceFieldsEqual)
+    : selectRepositorySources(workspaceProvider.useWorkspace())
   return useMemo(() => {
     const sources: {
       profile: RuntimeProfile

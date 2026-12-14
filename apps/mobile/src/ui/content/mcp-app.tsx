@@ -19,13 +19,23 @@ import { Alert, View } from 'react-native'
 import { Action } from '../controls/action'
 import * as Crypto from 'expo-crypto'
 import WebView from 'react-native-webview'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from './text'
 import { useOpenAppLink } from './open-link'
 import { useTheme } from '../theme'
 import html from '../../../../../packages/studio-ui/mcp-apps/host.json'
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' ? Object.fromEntries(Object.entries(value)) : {}
+const selectMcpAppRuntime = (runtime: Runtime) => ({
+  call: runtime.call,
+  read: runtime.read,
+  connected: runtime.connected,
+  activeId: runtime.activeId,
+  connection: runtime.connection,
+})
+
 export const McpAppView = memo(function McpAppView({
   reference,
   visible,
@@ -40,7 +50,10 @@ export const McpAppView = memo(function McpAppView({
   const { colors, styles, mode } = useTheme()
 
   const openLink = useOpenAppLink(reference.taskId)
-  const { call, read, connected, activeId, connection } = useRuntime()
+  const { call, read, connected, activeId, connection } = useSelectedRuntime(
+    runtimeProvider,
+    selectMcpAppRuntime,
+  )
   const view = useRef<WebView>(null)
   const [app, setApp] = useState<McpApp>()
   const inline = !!app && isA2uiApp(app)

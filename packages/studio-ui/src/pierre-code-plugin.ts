@@ -37,22 +37,30 @@ export function createPierreCodePlugin(themes: [SourceTheme, SourceTheme]): Code
       ...result,
       tokens: result.tokens.map((line) =>
         line.map((token) => {
-          const htmlStyle = { ...token.htmlStyle }
+          const sourceStyle = token.htmlStyle
           const fontStyle =
-            htmlStyle['font-style'] ?? ((token.fontStyle ?? 0) & 1 ? 'italic' : 'normal')
+            sourceStyle?.['font-style'] ?? ((token.fontStyle ?? 0) & 1 ? 'italic' : 'normal')
           const fontWeight =
-            htmlStyle['font-weight'] ?? ((token.fontStyle ?? 0) & 2 ? '700' : '400')
+            sourceStyle?.['font-weight'] ?? ((token.fontStyle ?? 0) & 2 ? '700' : '400')
           // React expects camelCase inline styles. CSS below handles both color modes
           // instead of pinning an inline font style from the default (light) palette.
-          delete htmlStyle['font-style']
-          delete htmlStyle['font-weight']
+          const htmlStyle: Record<string, string> = {}
+          if (sourceStyle) {
+            for (const styleKey in sourceStyle) {
+              if (
+                styleKey !== 'font-style' &&
+                styleKey !== 'font-weight' &&
+                Object.hasOwn(sourceStyle, styleKey)
+              ) {
+                htmlStyle[styleKey] = sourceStyle[styleKey]!
+              }
+            }
+          }
+          htmlStyle['--shiki-light-font-style'] = fontStyle
+          htmlStyle['--shiki-light-font-weight'] = fontWeight
           return {
             ...token,
-            htmlStyle: {
-              ...htmlStyle,
-              '--shiki-light-font-style': fontStyle,
-              '--shiki-light-font-weight': fontWeight,
-            },
+            htmlStyle,
           }
         }),
       ),
@@ -105,11 +113,17 @@ export function createPierreCodePlugin(themes: [SourceTheme, SourceTheme]): Code
     supportsLanguage: () => true,
     highlight({ code, language }, callback) {
       if (engine) return highlight(code, language)
-      loading ??= import('@pierre/highlights').then((value) => {
-        engine = value
-        return value
-      })
-      void loading
+      const pending = (loading ??= import('@pierre/highlights').then(
+        (value) => {
+          engine = value
+          return value
+        },
+        (error: unknown) => {
+          if (loading === pending) loading = undefined
+          throw error
+        },
+      ))
+      void pending
         .then(() => callback?.(highlight(code, language)))
         .catch((error: unknown) => {
           console.error('Could not load Pierre code highlighting', error)

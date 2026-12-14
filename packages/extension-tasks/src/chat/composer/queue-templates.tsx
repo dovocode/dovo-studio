@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { queueTemplateSource, type Task } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { useQueueTemplates } from '@dovo/studio-core/queue-templates'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -24,19 +25,26 @@ export function QueueTemplates({
   children: (action?: { disabled: boolean; open: boolean; show: () => void }) => ReactNode
 }) {
   const text = useInterfaceText()
-  const { request, connected, snapshot, workspace } = useWorkspace()
+  const { request, connected, queueTemplatesSupported, hasRepository, taskQueue } =
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      request: store.request,
+      connected: store.connected,
+      queueTemplatesSupported: store.snapshot?.queueTemplatesSupported === true,
+      hasRepository: store.workspace.repositories.some(
+        (project) => project.id === task.repositoryId,
+      ),
+      taskQueue: store.workspace.tasks.find((item) => item.id === task.id)?.queue,
+    }))
   const templates = useQueueTemplates(task.id, task.repositoryId, request, request)
   const [name, setName] = useState('')
   const [deleting, setDeleting] = useState('')
   const available =
-    snapshot?.queueTemplatesSupported &&
+    queueTemplatesSupported &&
     !task.archived &&
     !task.archivedAt &&
     !task.machineHandoff &&
-    workspace.repositories.some((project) => project.id === task.repositoryId)
-  const source = templates.open
-    ? queueTemplateSource(workspace.tasks.find((item) => item.id === task.id)?.queue ?? [])
-    : undefined
+    hasRepository
+  const source = templates.open ? queueTemplateSource(taskQueue ?? []) : undefined
   const disabled = templates.busy || !connected
   const confirmDelete = deleting === templates.selected?.id
   return (

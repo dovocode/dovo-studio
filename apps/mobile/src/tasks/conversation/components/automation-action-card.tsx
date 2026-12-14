@@ -16,7 +16,9 @@ import {
   type Task,
   type ThreadAction,
 } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
 import {
   computerDraftKey,
   createDetailDrafts,
@@ -202,8 +204,15 @@ function SnapshotView({ snapshot }: { snapshot: Snapshot }) {
 
 /** Starts one existing automation after a person reviews its exact saved revision. One body per
  * pairing, thread and action: busy and error state never carry over to another scope. */
+const selectAutomationActionProfile = (runtime: Runtime) => runtime.profile
+const selectAutomationActionBodyRuntime = (runtime: Runtime) => ({
+  threadActionsSupported: runtime.snapshot?.threadActionsSupported === true,
+  profile: runtime.profile,
+  connected: runtime.connected,
+  callEffect: runtime.callEffect,
+})
 export function AutomationActionCard({ task, action }: { task: Task; action: ThreadAction }) {
-  const { profile } = useRuntime()
+  const profile = useSelectedRuntime(runtimeProvider, selectAutomationActionProfile)
   const key = computerDraftKey(profile, 'automation-action', task.id, action.id)
   return <AutomationActionBody key={key} draftKey={key} task={task} action={action} />
 }
@@ -219,7 +228,10 @@ function AutomationActionBody({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot: runtime, profile, connected, callEffect } = useRuntime()
+  const { threadActionsSupported, profile, connected, callEffect } = useSelectedRuntime(
+    runtimeProvider,
+    selectAutomationActionBodyRuntime,
+  )
   const { styles, colors } = useTheme()
   const navigateAfterSheet = useSheetNavigation()
   const { act, busy, error } = useAction()
@@ -241,7 +253,7 @@ function AutomationActionBody({
   const received = receipt?.key === key ? receipt.action : undefined
   const current = received && received.updatedAt >= action.updatedAt ? received : action
   const snapshot = current.automation ?? action.automation
-  if (!runtime?.threadActionsSupported || !snapshot || current.state === 'dismissed') return null
+  if (!threadActionsSupported || !snapshot || current.state === 'dismissed') return null
   const sent = current.automationSent
   const frozen = !!draft.attempt
   const paused = snapshot.workflow.enabled === false && !frozen

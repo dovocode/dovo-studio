@@ -5,7 +5,7 @@ import { deviceSyncKeySchema, randomUUID } from '@dovo/protocol'
 import { isPrivateBrowserProfile, type BrowserLink } from '@dovo/protocol'
 import { useBrowserBookmarks } from '@dovo/studio-core/browser-bookmarks'
 import { browserBookmarkStorage } from './browser-bookmark-storage'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Checkbox, Button, Input } from '@dovo/studio-ui'
 import {
   readSharedBrowserLibrary,
@@ -27,10 +27,28 @@ export function useBookmarkSync(
   current: () => BrowserTab[],
   update: (apply: (tabs: BrowserTab[]) => BrowserTab[]) => void,
 ) {
-  const { request, snapshot, connected, activeRuntimeId } = useWorkspace()
+  const {
+    request,
+    connected,
+    activeRuntimeId,
+    hasSnapshot,
+    snapshotRuntimeId,
+    browserBookmarkSyncSupported,
+    deviceSyncKeySupported,
+    runtimeHost,
+  } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connected: store.connected,
+    activeRuntimeId: store.activeRuntimeId,
+    hasSnapshot: !!store.snapshot,
+    snapshotRuntimeId: store.snapshot?.runtimeId,
+    browserBookmarkSyncSupported: store.snapshot?.browserBookmarkSyncSupported === true,
+    deviceSyncKeySupported: store.snapshot?.deviceSyncKeySupported === true,
+    runtimeHost: store.snapshot?.runtimeHost,
+  }))
   const runtimeId =
-    enabled && snapshot?.browserBookmarkSyncSupported && !isPrivateBrowserProfile(target.profileId)
-      ? snapshot.runtimeId
+    enabled && browserBookmarkSyncSupported && !isPrivateBrowserProfile(target.profileId)
+      ? snapshotRuntimeId
       : undefined
   const scope = JSON.stringify([
     enabled,
@@ -43,7 +61,7 @@ export function useBookmarkSync(
     scope,
     runtimeId,
     connected,
-    ready: !!snapshot,
+    ready: hasSnapshot,
     store: browserBookmarkStorage,
     check: (vault, schema) => request('/api/browser/transfer/check', { vault }, schema),
     exchange: (body, schema) => request('/api/browser/transfer', body, schema),
@@ -66,7 +84,7 @@ export function useBookmarkSync(
     scope,
     runtimeId: target.previewOf || target.pendingWindow ? undefined : runtimeId,
     connected,
-    ready: !!snapshot,
+    ready: hasSnapshot,
     store: browserBookmarkStorage,
     check: (vault, schema) => request('/api/browser/transfer/check', { vault }, schema),
     exchange: (body, schema) => request('/api/browser/transfer', body, schema),
@@ -125,9 +143,9 @@ export function useBookmarkSync(
               {groups
                 ? 'Sync names, colors and full URLs as you browse in grouped tabs. Ungrouping keeps pages open.'
                 : 'Sync web bookmarks, full URLs, folders and deletions.'}{' '}
-              Share this profile through {snapshot?.runtimeHost ?? 'the active computer'} every 15
-              seconds. Use a separate passphrase on both devices. Sync pauses when you leave this
-              profile. Automatic resume saves a device key for this profile. Stop sync to forget it.
+              Share this profile through {runtimeHost ?? 'the active computer'} every 15 seconds.
+              Use a separate passphrase on both devices. Sync pauses when you leave this profile.
+              Automatic resume saves a device key for this profile. Stop sync to forget it.
             </p>
             {forgotFailed && <Button onClick={stop}>Retry forgetting key</Button>}
             {!session ? (
@@ -135,7 +153,7 @@ export function useBookmarkSync(
                 groups={groups}
                 busy={busy}
                 connected={connected}
-                supportsAuto={snapshot?.deviceSyncKeySupported === true}
+                supportsAuto={deviceSyncKeySupported}
                 start={start}
                 setStatus={setStatus}
                 fetchKey={() =>

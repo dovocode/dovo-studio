@@ -14,7 +14,7 @@ import {
   turnForkResultSchema,
 } from '@dovo/protocol'
 import { loadMobileModelCatalog } from '../../../agents/use-model-catalog'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccessibilityInfo, ActionSheetIOS, Alert, Platform, Pressable, View } from 'react-native'
 import { Icon, type IconName } from '../../../ui/controls/icon'
 import { Text } from '../../../ui/content/text'
@@ -30,13 +30,32 @@ import {
   shellCommand,
   type CodeBlock,
 } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import {
+  sameRuntimeSlice,
+  useRuntimeLiveRef,
+  useSelectedRuntime,
+} from '../../../runtime/connection/selector'
+import * as conversationProvider from '../state/provider'
 import {
   useAppendConversationTemplate,
   useConversationPresentation,
   useConversationSelector,
   usePendingConversationMessage,
 } from '../state/provider'
+
+function useConversationLiveRef() {
+  const refHook =
+    'useConversationRef' in conversationProvider
+      ? conversationProvider.useConversationRef
+      : undefined
+  if (typeof refHook === 'function') return refHook()
+  const fallback = useConversationSelector((value) => value)
+  const ref = useRef(fallback)
+  ref.current = fallback
+  return ref
+}
 import { router } from 'expo-router'
 import { modelCatalogSchema, resolveTaskAgent } from '@dovo/protocol'
 import { taskHref } from '../../../shell/task-route'
@@ -45,6 +64,18 @@ import { SuggestRoutine } from './suggest-routine'
 import { requestMessageReveal } from '../message-reveal'
 
 type Feedback = '' | 'message' | 'code'
+
+const selectMessageActionsRuntime = (runtime: Runtime) => ({
+  call: runtime.call,
+  connected: runtime.connected,
+  activeId: runtime.activeId,
+  profile: runtime.profile,
+  readRuntime: runtime.readRuntime,
+  runtimeId: runtime.snapshot?.runtimeId,
+  messageForks: runtime.snapshot?.messageForkSupported === true,
+  retryUsesCurrentFiles: runtime.snapshot?.retryUsesCurrentFiles === true,
+  botContextResetSupported: runtime.snapshot?.botContextResetSupported === true,
+})
 
 /** Copy actions under a message: tap to copy it, touch and hold to share it. Replies with
  * code also offer "Copy code", which asks which block when there are several. */
@@ -74,43 +105,92 @@ export function MessageActions({
     [blocks],
   )
   const appendReply = useAppendConversationTemplate()
-  const task = useConversationSelector((value) => value.task)
-  const setBookmark = useConversationSelector((value) => value.history.setBookmark)
-  const openTerminal = useConversationSelector((value) => value.openTerminal)
-  const { call, connected, activeId, profile, readRuntime, snapshot } = useRuntime()
-  const bookmarked = task.messages.some((message) => message.id === messageId && message.bookmarked)
-  // Fork from a finished agent turn: a new task with the conversation up to here.
-  const turn = user ? undefined : task.turns?.find((item) => item.assistantId === messageId)
+  const conversationRef = useConversationLiveRef()
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const {
+    taskId,
+    isBot,
+    botRevision,
+    botContextResetHere,
+    taskRunning,
+    taskWorking,
+    hasQueue,
+    bookmarked,
+    turn,
+    latest,
+    savingForkSnapshot,
+    message,
+    setBookmark,
+    openTerminal,
+  } = useConversationSelector(
+    useCallback(
+      (value) => {
+        const task = value.task
+        const foundTurn = user
+          ? undefined
+          : task.turns?.find((item) => item.assistantId === messageId)
+        const foundMessage = messageId
+          ? task.messages.find((item) => item.id === messageId)
+          : undefined
+        return {
+          taskId: task.id,
+          isBot: !!task.bot,
+          botRevision: task.bot?.revision,
+          botContextResetHere:
+            !!foundTurn &&
+            !!task.bot?.contextResets?.some((reset) => reset.turnId === foundTurn.id),
+          taskRunning: task.status === 'running',
+          taskWorking: taskIsWorking(task),
+          hasQueue: !!task.queue?.length,
+          bookmarked: !!foundMessage?.bookmarked,
+          turn: foundTurn,
+          latest:
+            !!foundTurn && task.turns?.at(-1)?.id === foundTurn.id && task.status !== 'running',
+          savingForkSnapshot: !!foundTurn && turnForkSnapshotPending(task, foundTurn),
+          message: foundMessage,
+          setBookmark: value.history.setBookmark,
+          openTerminal: value.openTerminal,
+        }
+      },
+      [user, messageId],
+    ),
+    sameRuntimeSlice,
+  )
+  const {
+    call,
+    connected,
+    activeId,
+    profile,
+    readRuntime,
+    runtimeId,
+    messageForks,
+    retryUsesCurrentFiles,
+    botContextResetSupported,
+  } = useSelectedRuntime(runtimeProvider, selectMessageActionsRuntime, sameRuntimeSlice)
   const [forking, setForking] = useState(false)
   const snapshotTree = turn?.checkpoint?.after
-  const savingForkSnapshot = !!turn && turnForkSnapshotPending(task, turn)
   const turnForkLabel = savingForkSnapshot
     ? uiText('Saving the file snapshot…')
     : snapshotTree
       ? uiText('Fork with files from this turn')
       : uiText('Fork from this reply')
-  const project = snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)
-  const latest = !!turn && task.turns?.at(-1)?.id === turn.id && task.status !== 'running'
-  // Runtimes with message forks also offer settled user and assistant messages.
-  const messageForks = snapshot?.messageForkSupported === true
   const presentation = useConversationPresentation(messageId ?? '')
   const pending = usePendingConversationMessage(messageId ?? '')
-  const message = messageId ? task.messages.find((item) => item.id === messageId) : undefined
   const forkable =
     messageForks &&
-    !task.bot &&
+    !isBot &&
     !!message &&
     !pending &&
-    !messageForkBlocker(message, presentation?.status ?? 'completed', task.status === 'running')
+    !messageForkBlocker(message, presentation?.status ?? 'completed', taskRunning)
   // One ID per fork attempt, so a retry after a lost reply returns the same thread.
   const forkId = useRef<string | undefined>(undefined)
   const [retrying, setRetrying] = useState(false)
   const retry = (model?: string) => {
-    if (!turn || !snapshot?.retryUsesCurrentFiles) return
+    if (!turn || !retryUsesCurrentFiles) return
     setRetrying(true)
     void call(
       '/api/tasks/retry',
-      { id: task.id, turnId: turn.id, ...(model ? { model } : {}) },
+      { id: taskId, turnId: turn.id, ...(model ? { model } : {}) },
       responses.ok,
     )
       .catch((error: unknown) =>
@@ -123,6 +203,8 @@ export function MessageActions({
   }
   // Same model, or another model of the task's provider (its models load on demand).
   const chooseRetry = () => {
+    const task = conversationRef.current.task
+    const snapshot = runtimeRef.current.snapshot
     const agent = resolveTaskAgent(task, snapshot?.workspace.agents ?? [])
     if (!agent || !turn || !profile) return
     const same = `Try again${agent.model ? ` with ${modelDisplayName(agent.model)}` : ''}`
@@ -174,11 +256,14 @@ export function MessageActions({
   const openFork = (id: string, anchor: string | undefined) => {
     if (!activeId) return
     if (anchor && profile) requestMessageReveal(profile.connection, id, anchor)
-    router.navigate(taskHref(activeId, id, undefined, undefined, snapshot?.runtimeId), {
+    router.navigate(taskHref(activeId, id, undefined, undefined, runtimeId), {
       withAnchor: true,
     })
   }
   const fork = () => {
+    const task = conversationRef.current.task
+    const snapshot = runtimeRef.current.snapshot
+    const project = snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)
     if (!turn || savingForkSnapshot || forking || !activeId || task.bot) return
     const files = uiText(forkFileDescription(task.execution, project?.kind, snapshotTree))
     const preview = forkMessagePreview({ text, attachments: message?.attachments })
@@ -197,7 +282,7 @@ export function MessageActions({
           text: uiText('Fork'),
           onPress: () => {
             setForking(true)
-            void call('/api/tasks/fork', { id: task.id, turnId: turn.id }, turnForkResultSchema)
+            void call('/api/tasks/fork', { id: taskId, turnId: turn.id }, turnForkResultSchema)
               .then((result) => openFork(result.id, result.messageId))
               .catch((error: unknown) =>
                 Alert.alert(
@@ -213,6 +298,9 @@ export function MessageActions({
   }
   const forkMessage = () => {
     if (!message || forking || !activeId) return
+    const task = conversationRef.current.task
+    const snapshot = runtimeRef.current.snapshot
+    const project = snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)
     const blocker = threadForkBlocker(task)
     if (blocker) return Alert.alert(uiText('Could not fork'), blocker)
     const defaults = resolveTaskDefaults(snapshot?.defaults, project)
@@ -236,7 +324,7 @@ export function MessageActions({
             setForking(true)
             void call(
               '/api/tasks/fork-message',
-              { id: task.id, messageId: message.id, forkId: (forkId.current ??= randomUUID()) },
+              { id: taskId, messageId: message.id, forkId: (forkId.current ??= randomUUID()) },
               taskForkResultSchema,
             )
               .then((result) => {
@@ -260,7 +348,7 @@ export function MessageActions({
   const runCommand = (command: string) => {
     if (running) return
     setRunning(true)
-    void call('/api/terminals/run', { taskId: task.id, command }, responses.terminal)
+    void call('/api/terminals/run', { taskId, command }, responses.terminal)
       .then((terminal) => openTerminal(terminal.id))
       .catch((error: unknown) =>
         Alert.alert(
@@ -303,10 +391,10 @@ export function MessageActions({
   const copy = (value: string, kind: Exclude<Feedback, ''>) =>
     void copyText(
       value,
-      kind === 'message' && snapshot?.runtimeId && message?.attachments
+      kind === 'message' && runtimeId && message?.attachments
         ? {
-            runtimeId: snapshot.runtimeId,
-            taskId: task.id,
+            runtimeId,
+            taskId,
             ids: message.attachments.filter(isImageAttachment).map(({ id }) => id),
           }
         : undefined,
@@ -352,8 +440,8 @@ export function MessageActions({
     (!user && !!messageId && !!text) ||
     (!user && !!messageId) ||
     forkable ||
-    (!!turn && !task.bot && turn.status !== 'running') ||
-    (!!turn && !!task.bot && turn.status !== 'running') ||
+    (!!turn && !isBot && turn.status !== 'running') ||
+    (!!turn && isBot && turn.status !== 'running') ||
     commands.length > 0 ||
     blocks.length > 0
 
@@ -390,7 +478,7 @@ export function MessageActions({
             void call(
               '/api/tasks/message/bookmark',
               {
-                id: task.id,
+                id: taskId,
                 messageId,
                 bookmarked: false,
               },
@@ -434,7 +522,7 @@ export function MessageActions({
           <Icon name="refresh" size={14} color={colors.muted} />
         </Pressable>
       )}
-      {user && message && !pending && <SuggestRoutine taskId={task.id} message={message} />}
+      {user && message && !pending && <SuggestRoutine taskId={taskId} message={message} />}
       {hasOverflowActions && (
         <Pressable
           testID="More actions"
@@ -452,19 +540,16 @@ export function MessageActions({
           <Icon name="more" size={15} color={colors.muted} />
         </Pressable>
       )}
-      {!!turn &&
-        task.bot &&
-        turn.status !== 'running' &&
-        task.bot.contextResets?.some((reset) => reset.turnId === turn.id) && (
-          <Text>
-            <InterfaceText>{'Context reset here'}</InterfaceText>
-          </Text>
-        )}
+      {!!turn && isBot && turn.status !== 'running' && botContextResetHere && (
+        <Text>
+          <InterfaceText>{'Context reset here'}</InterfaceText>
+        </Text>
+      )}
       {quoting && !user && !!messageId && !!text && (
         <QuoteSelection
           text={text}
           messageId={messageId}
-          taskId={task.id}
+          taskId={taskId}
           onQuote={appendReply}
           onClose={() => setQuoting(false)}
         />
@@ -495,7 +580,7 @@ export function MessageActions({
                   void call(
                     '/api/tasks/message/bookmark',
                     {
-                      id: task.id,
+                      id: taskId,
                       messageId,
                       bookmarked: !bookmarked,
                     },
@@ -510,7 +595,7 @@ export function MessageActions({
                 }}
               />
             )}
-            {!!turn && !task.bot && turn.status !== 'running' && (
+            {!!turn && !isBot && turn.status !== 'running' && (
               <OverflowRow
                 testID={snapshotTree ? 'Fork with files from this turn' : 'Fork from this reply'}
                 label={turnForkLabel}
@@ -538,17 +623,13 @@ export function MessageActions({
                 }}
               />
             )}
-            {!!turn && task.bot && turn.status !== 'running' && (
+            {!!turn && isBot && turn.status !== 'running' && (
               <OverflowRow
                 testID="Reset context to here"
                 label={uiText('Reset context to here')}
                 icon="refresh"
                 disabled={
-                  !connected ||
-                  forking ||
-                  !snapshot?.botContextResetSupported ||
-                  taskIsWorking(task) ||
-                  !!task.queue?.length
+                  !connected || forking || !botContextResetSupported || taskWorking || hasQueue
                 }
                 onPress={() => {
                   setMoreOpen(false)
@@ -562,11 +643,11 @@ export function MessageActions({
                       {
                         text: uiText('Reset context'),
                         onPress: () => {
-                          if (!task.bot || forking) return
+                          if (!isBot || forking) return
                           setForking(true)
                           void call(
                             '/api/bots/reset-context',
-                            { id: task.id, turnId: turn.id, expectedRevision: task.bot.revision },
+                            { id: taskId, turnId: turn.id, expectedRevision: botRevision },
                             botResultSchema,
                           )
                             .catch((error: unknown) =>

@@ -8,12 +8,18 @@ import {
   type Artifact,
   type ArtifactReference,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, IconButton, MessageResponse, cn } from '@dovo/studio-ui'
 import { FloatingPreview, type PreviewPlacement } from '../detail/floating-preview'
 import { useArtifactPreviewTheme } from './preview-theme'
 import { ArtifactIcon } from './artifact-presentation'
 import { ArtifactSharedBadge } from './artifact-shared-badge'
+
+const selectInlineArtifact = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+})
 
 export function InlineArtifact({
   reference,
@@ -22,7 +28,7 @@ export function InlineArtifact({
   reference: ArtifactReference
   onOpen: () => void
 }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectInlineArtifact)
   const previewTheme = useArtifactPreviewTheme()
   const root = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)

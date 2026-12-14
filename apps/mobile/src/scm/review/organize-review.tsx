@@ -11,7 +11,8 @@ import {
   titleSettingsForHarness,
   type Agent,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { ModelSettings } from '../../agents/model-settings'
 import { harnessNames } from '../../tasks/creation/harness-choices'
 import { Action } from '../../ui/controls/action'
@@ -35,12 +36,24 @@ export function MobileOrganizeReview({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, connected } = useRuntime()
+  const {
+    connected,
+    agents: snapshotAgents,
+    installations: snapshotInstallations,
+  } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      connected: runtime.connected,
+      agents: runtime.snapshot?.workspace.agents,
+      installations: runtime.snapshot?.acpInstallations,
+    }),
+    sameRuntimeSlice,
+  )
   const { styles } = useTheme()
   const [open, setOpen] = useState(false)
   const [agent, setAgent] = useState<Agent | null>(null)
-  const agents = snapshot?.workspace.agents ?? []
-  const installations = snapshot?.acpInstallations ?? []
+  const agents = snapshotAgents ?? []
+  const installations = snapshotInstallations ?? []
   const blocked =
     disabled || !review.ready || !connected || review.organizing || !review.progress?.files.length
   return (

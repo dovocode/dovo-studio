@@ -19,7 +19,9 @@ import {
   useWorkspace,
   WorkspaceScope,
   type StudioViewProps,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   HeaderContent,
@@ -94,6 +96,10 @@ export function NewWorkspaceTerminal({ onOpen }: { onOpen: (target: TerminalTarg
   return <TerminalStarter computers={computers} onOpen={onOpen} />
 }
 
+const selectTerminalResourceActionsWorkspace = (store: WorkspaceContextValue) => ({
+  readRuntime: store.readRuntime,
+  refreshRuntime: store.refreshRuntime,
+})
 /** Terminal workflow metadata never changes the lifetime of its shell. */
 function TerminalResourceActions({
   owner,
@@ -106,7 +112,9 @@ function TerminalResourceActions({
   onError: (message: string) => void
   children?: (actions: WorkspaceResourceMenuProps) => ReactNode
 }) {
-  const store = useWorkspace()
+  const { readRuntime, refreshRuntime } = useSelectedWorkspace(
+    selectTerminalResourceActionsWorkspace,
+  )
   const pendingRef = useRef(false)
   const [pending, setPending] = useState(false)
   const change = async (updates: Omit<UpdateTerminal, 'id'>) => {
@@ -115,14 +123,14 @@ function TerminalResourceActions({
     setPending(true)
     onError('')
     try {
-      await store.readRuntime(
+      await readRuntime(
         owner.profile,
         '/api/terminals/update',
         { id: session.id, ...updates },
         responses.terminal,
         'POST',
       )
-      await store.refreshRuntime(owner.profile).catch(() => undefined)
+      await refreshRuntime(owner.profile).catch(() => undefined)
     } catch (cause: unknown) {
       onError(
         `Could not update ${session.title}: ${cause instanceof Error ? cause.message : String(cause)}`,

@@ -1,12 +1,22 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Effect } from 'effect'
-import { responses, useWorkspace } from '@dovo/studio-core'
+import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import type { ProjectContentSearch, ChangedFile } from '@dovo/protocol'
 import { Button, SearchField, FileTypeIcon, FileChangeCounts } from '@dovo/studio-ui'
 import { ProjectDirectoryTree } from './project-directory-tree'
 import { ArrowUp } from 'lucide-react'
 import { fileStats } from '../files/presentation'
+
+function selectProjectFileBrowserWorkspace(store: WorkspaceContextValue) {
+  return {
+    requestEffect: store.requestEffect,
+    connected: store.connected,
+    connection: store.connection,
+    activeRuntimeId: store.activeRuntimeId,
+  }
+}
 
 export function ProjectFileBrowser({
   taskId,
@@ -36,7 +46,9 @@ export function ProjectFileBrowser({
     parentFolderButton.current?.focus({ preventScroll: true })
   }, [folder])
 
-  const { requestEffect, connected, connection, activeRuntimeId } = useWorkspace()
+  const { requestEffect, connected, connection, activeRuntimeId } = useSelectedWorkspace(
+    selectProjectFileBrowserWorkspace,
+  )
   const changed = useMemo(
     () => new Map(changedFiles.map((file) => [file.path, file])),
     [changedFiles],

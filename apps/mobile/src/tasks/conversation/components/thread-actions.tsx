@@ -20,11 +20,9 @@ import {
   type RuntimeSnapshot,
   type Repository,
 } from '@dovo/protocol'
-import {
-  sameRuntimeFields,
-  useRuntime,
-  useRuntimeSelector,
-} from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { useRuntimeLiveRef, useSelectedRuntime } from '../../../runtime/connection/selector'
 import {
   computerDraftKey,
   createDetailDrafts,
@@ -49,8 +47,7 @@ export function mobileThreadActions(task: Task, messageId?: string) {
     return anchor === messageId && action.state !== 'dismissed'
   })
 }
-type RuntimeValue = ReturnType<typeof useRuntime>
-const selectThreadActionsGate = (runtime: RuntimeValue) => ({
+const selectThreadActionsGate = (runtime: Runtime) => ({
   supported: Boolean(runtime.snapshot?.threadActionsSupported),
   profile: runtime.profile,
 })
@@ -64,7 +61,7 @@ export function ThreadActionCards({
   messageId?: string
   onTerminal?: (id: string) => void
 }) {
-  const { supported, profile } = useRuntimeSelector(selectThreadActionsGate, sameRuntimeFields)
+  const { supported, profile } = useSelectedRuntime(runtimeProvider, selectThreadActionsGate)
   if (!supported) return null
   return (
     <>
@@ -131,16 +128,28 @@ function initialSelection(
 export function ThreadActionCard({ task, action }: { task: Task; action: ThreadAction }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, profile, connected, callEffect } = useRuntime()
+  const { threadActionsSupported, repository, profile, connected, callEffect } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      threadActionsSupported: runtime.snapshot?.threadActionsSupported === true,
+      repository: runtime.snapshot?.workspace.repositories.find(
+        (item) => item.id === task.repositoryId,
+      ),
+      profile: runtime.profile,
+      connected: runtime.connected,
+      callEffect: runtime.callEffect,
+    }),
+  )
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const { navigate } = useNavigation()
   const { styles, colors } = useTheme()
   const { act, busy, error } = useAction()
   const [editing, setEditing] = useState(false)
   const [receipt, setReceipt] = useState<ThreadAction>()
   const current = receipt && receipt.updatedAt >= action.updatedAt ? receipt : action
-  const repository = snapshot?.workspace.repositories.find((item) => item.id === task.repositoryId)
   const key = computerDraftKey(profile, 'thread-action', task.id, action.id)
-  if (!snapshot?.threadActionsSupported || current.state === 'dismissed') return null
+  if (!threadActionsSupported || current.state === 'dismissed') return null
+  const snapshot = editing ? runtimeRef.current.snapshot : undefined
   return (
     <View
       style={{ padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12, gap: 8 }}
@@ -191,7 +200,7 @@ export function ThreadActionCard({ task, action }: { task: Task; action: ThreadA
           />
         </>
       )}
-      {editing && current.state === 'prepared' && repository && (
+      {editing && current.state === 'prepared' && repository && snapshot && (
         <McpThreadEditor
           key={key}
           draftKey={key}

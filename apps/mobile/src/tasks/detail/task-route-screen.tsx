@@ -10,7 +10,9 @@ import { Redirect, router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { randomUUID } from 'expo-crypto'
 import { ActivityIndicator, Keyboard, ScrollView, View } from 'react-native'
-import { RuntimeScope, useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { RuntimeScope } from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { PairComputer } from '../../runtime/connection/pair-computer'
 import { StartupThread } from '../creation/startup-thread'
 import { requestMessageReveal } from '../conversation/message-reveal'
@@ -52,9 +54,16 @@ export function TaskRouteScreen() {
   const params = useLocalSearchParams<ThreadRouteParams>()
   // Keep creation mounted when committing clears the draft flag in the URL.
   const [startup] = useState(() => params.draft === 'true')
-  const { profiles, overviews, activeId, refreshRuntime, recovering } = useRuntime()
+  const { owner, activeId, refreshRuntime, recovering } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      owner: resolveThreadRuntime(params, runtime.profiles, runtime.overviews),
+      activeId: runtime.activeId,
+      refreshRuntime: runtime.refreshRuntime,
+      recovering: runtime.recovering,
+    }),
+  )
   const { focused } = useNavigation()
-  const owner = resolveThreadRuntime(params, profiles, overviews)
   // Remember the selected computer in the background. The route can use its cached
   // workspace and owner-bound requests before secure storage finishes.
   const switching = useRouteComputer(owner?.id ?? '')
@@ -95,20 +104,96 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
 
   const { colors, styles } = useTheme()
   const params = useLocalSearchParams<ThreadRouteParams>()
-  const { ready, activeId, profiles, overviews, snapshot, refresh, connected } = useRuntime()
+  const {
+    ready,
+    owner,
+    task,
+    hasSnapshot,
+    snapshotRuntimeId,
+    refresh,
+    connected,
+    parentRuntimeId,
+    parentRuntimeIdentity,
+    parentTaskId,
+    parentTitle,
+    parentOwnerId,
+    profilesForFallback,
+  } = useSelectedRuntime(runtimeProvider, (runtime) => {
+    const resolvedOwner = resolveThreadRuntime(params, runtime.profiles, runtime.overviews)
+    const snap = runtime.snapshot
+    const resolvedTask =
+      resolvedOwner &&
+      runtime.activeId === params.runtimeId &&
+      resolvedOwner.id === params.runtimeId
+        ? snap?.workspace.tasks.find((item) => item.id === params.taskId)
+        : undefined
+    const hasExplicitParent = !!(params.parentRuntimeId && params.parentTaskId)
+    const savedParent =
+      !hasExplicitParent && resolvedTask
+        ? taskParentReference(
+            resolvedTask,
+            params.runtimeId,
+            snap?.workspace.tasks ?? [],
+            snap?.runtimeId,
+            runtime.overviews.map((source) => ({
+              runtimeId: source.profile.id,
+              runtimeIdentity: source.snapshot?.runtimeId,
+              tasks: source.snapshot?.workspace.tasks ?? [],
+            })),
+          )
+        : undefined
+    const resolvedParentRuntime = savedParent?.runtimeIdentity
+      ? (runtime.profiles.find(
+          (profile) => profile.connection.runtimeId === savedParent.runtimeIdentity,
+        )?.id ??
+        runtime.overviews.find(
+          (source) => source.snapshot?.runtimeId === savedParent.runtimeIdentity,
+        )?.profile.id ??
+        (snap?.runtimeId === savedParent.runtimeIdentity
+          ? params.runtimeId
+          : savedParent.runtimeId))
+      : savedParent?.runtimeId
+    const pRuntimeId = hasExplicitParent
+      ? params.parentRuntimeId
+      : savedParent && resolvedParentRuntime
+        ? resolvedParentRuntime
+        : undefined
+    const pRuntimeIdentity = hasExplicitParent
+      ? params.parentRuntimeIdentity
+      : savedParent?.runtimeIdentity
+    const pTaskId = hasExplicitParent ? params.parentTaskId : savedParent?.threadId
+    const pTitle = hasExplicitParent ? params.parentTitle : savedParent?.title
+    const resolvedParentOwner =
+      !resolvedOwner && pRuntimeId && pTaskId
+        ? resolveThreadRuntime(
+            { runtimeId: pRuntimeId, runtimeIdentity: pRuntimeIdentity },
+            runtime.profiles,
+            runtime.overviews,
+          )
+        : undefined
+    return {
+      ready: runtime.ready,
+      owner: resolvedOwner,
+      task: resolvedTask,
+      hasSnapshot: !!snap,
+      snapshotRuntimeId: snap?.runtimeId,
+      refresh: runtime.refresh,
+      connected: runtime.connected,
+      parentRuntimeId: pRuntimeId,
+      parentRuntimeIdentity: pRuntimeIdentity,
+      parentTaskId: pTaskId,
+      parentTitle: pTitle,
+      parentOwnerId: resolvedParentOwner?.id,
+      profilesForFallback: !resolvedOwner && !params.runtimeIdentity ? runtime.profiles : undefined,
+    }
+  })
   const { focused } = useNavigation()
   const { busy, error, act } = useAction()
   const [pairing, setPairing] = useState(false)
-  const owner = resolveThreadRuntime(params, profiles, overviews)
   useEffect(() => {
     if (ready && focused && owner && owner.id !== params.runtimeId)
       router.setParams({ runtimeId: owner.id })
   }, [ready, focused, owner?.id, params.runtimeId])
-  // Never resolve a task ID against another computer's workspace, even during a switch.
-  const task =
-    owner && activeId === params.runtimeId && owner.id === params.runtimeId
-      ? snapshot?.workspace.tasks.find((task) => task.id === params.taskId)
-      : undefined
   if (startup)
     return (
       <StartupThread
@@ -120,44 +205,15 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
         onCommit={(runtimeId, taskId) => router.setParams({ runtimeId, taskId, draft: undefined })}
       />
     )
-  const savedParent = task
-    ? taskParentReference(
-        task,
-        params.runtimeId,
-        snapshot?.workspace.tasks ?? [],
-        snapshot?.runtimeId,
-        overviews.map((source) => ({
-          runtimeId: source.profile.id,
-          runtimeIdentity: source.snapshot?.runtimeId,
-          tasks: source.snapshot?.workspace.tasks ?? [],
-        })),
-      )
-    : undefined
-  const parentRuntime = savedParent?.runtimeIdentity
-    ? (profiles.find((profile) => profile.connection.runtimeId === savedParent.runtimeIdentity)
-        ?.id ??
-      overviews.find((source) => source.snapshot?.runtimeId === savedParent.runtimeIdentity)
-        ?.profile.id ??
-      (snapshot?.runtimeId === savedParent.runtimeIdentity
-        ? params.runtimeId
-        : savedParent.runtimeId))
-    : savedParent?.runtimeId
   const parent =
-    params.parentRuntimeId && params.parentTaskId
+    parentRuntimeId && parentTaskId
       ? {
-          runtimeId: params.parentRuntimeId,
-          runtimeIdentity: params.parentRuntimeIdentity,
-          taskId: params.parentTaskId,
-          title: params.parentTitle ?? uiText('Parent thread'),
+          runtimeId: parentRuntimeId,
+          runtimeIdentity: parentRuntimeIdentity,
+          taskId: parentTaskId,
+          title: parentTitle ?? uiText('Parent thread'),
         }
-      : savedParent && parentRuntime
-        ? {
-            runtimeId: parentRuntime,
-            runtimeIdentity: savedParent.runtimeIdentity,
-            taskId: savedParent.threadId,
-            title: savedParent.title,
-          }
-        : undefined
+      : undefined
   const parentButton = parent ? (
     <Action
       label={uiText('Back to parent · {value0}', { value0: parent.title })}
@@ -169,9 +225,8 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
       }
     />
   ) : null
-  const parentOwner = parent && resolveThreadRuntime(parent, profiles, overviews)
   const previewTarget =
-    !owner && parent && parentOwner && params.runtimeIdentity
+    !owner && parent && parentOwnerId && params.runtimeIdentity
       ? {
           parentTaskId: parent.taskId,
           runtimeIdentity: params.runtimeIdentity,
@@ -194,7 +249,7 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
               forkSource.taskId,
               undefined,
               undefined,
-              snapshot?.runtimeId ?? params.runtimeIdentity,
+              snapshotRuntimeId ?? params.runtimeIdentity,
             ),
           )
         }}
@@ -241,8 +296,8 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
           <ActivityIndicator color={colors.accent} />
         ) : !owner ? (
           <>
-            {previewTarget && parentOwner && (
-              <RuntimeScope runtimeId={parentOwner.id}>
+            {previewTarget && parentOwnerId && (
+              <RuntimeScope runtimeId={parentOwnerId}>
                 <LinkedThreadPreview key={JSON.stringify(previewTarget)} target={previewTarget} />
               </RuntimeScope>
             )}
@@ -274,7 +329,7 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
                     }
                   </InterfaceText>
                 </Text>
-                {profiles.map((profile) => (
+                {(profilesForFallback ?? []).map((profile) => (
                   <Action
                     key={profile.id}
                     label={uiText('Open on {value0}', { value0: profile.name })}
@@ -287,10 +342,10 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
         ) : (
           <>
             <Text style={styles.title}>
-              {snapshot ? uiText('Task unavailable') : uiText('Loading task…')}
+              {hasSnapshot ? uiText('Task unavailable') : uiText('Loading task…')}
             </Text>
             <Text style={styles.muted}>
-              {snapshot
+              {hasSnapshot
                 ? uiText('It may have been removed. Return to Threads or refresh this computer.')
                 : uiText(
                     'Waiting for this computer’s workspace. Cached tasks remain available offline.',
@@ -319,12 +374,14 @@ export function NewTaskScreen() {
   const { colors, styles } = useTheme()
 
   const [id] = useState(randomUUID)
-  const { ready, overviews, activeId } = useRuntime()
+  const { ready, ownerProfileId } = useSelectedRuntime(runtimeProvider, (runtime) => {
+    const found =
+      runtime.overviews.find((entry) => entry.snapshot && entry.profile.id === runtime.activeId) ??
+      runtime.overviews.find((entry) => entry.connected && entry.snapshot) ??
+      runtime.overviews.find((entry) => entry.snapshot)
+    return { ready: runtime.ready, ownerProfileId: found?.profile.id }
+  })
   const { navigate } = useNavigation()
-  const owner =
-    overviews.find((entry) => entry.snapshot && entry.profile.id === activeId) ??
-    overviews.find((entry) => entry.connected && entry.snapshot) ??
-    overviews.find((entry) => entry.snapshot)
   if (!ready)
     return (
       <>
@@ -332,7 +389,7 @@ export function NewTaskScreen() {
         <ActivityIndicator style={{ flex: 1 }} color={colors.accent} />
       </>
     )
-  if (!owner)
+  if (!ownerProfileId)
     return (
       <View style={styles.content}>
         <ScreenHeader title={uiText('New thread')} />
@@ -350,6 +407,6 @@ export function NewTaskScreen() {
         <Action label={uiText('Back')} secondary onPress={backToTasks} />
       </View>
     )
-  const href = taskHref(owner.profile.id, id)
+  const href = taskHref(ownerProfileId, id)
   return <Redirect href={{ ...href, params: { ...href.params, draft: 'true' } }} />
 }

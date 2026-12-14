@@ -54,6 +54,7 @@ export class ThreadWaitBarrierStore {
   private hooks?: ThreadBarrierRuntimeHooks
   private evaluating = false
   private rerunRequested = false
+  private hasWaitingBarriers?: boolean
 
   constructor(private readonly db: Database.Database) {
     this.db.exec(`
@@ -139,6 +140,7 @@ export class ThreadWaitBarrierStore {
         barrier.createdAt,
         barrier.updatedAt,
       )
+    this.hasWaitingBarriers = true
     void this.evaluateAll()
     return this.get(barrier.id) ?? barrier
   }
@@ -192,6 +194,7 @@ export class ThreadWaitBarrierStore {
          WHERE id = ? AND status = 'waiting'`,
       )
       .run(now, id)
+    if (info.changes > 0) this.hasWaitingBarriers = undefined
     const found = this.get(id)
     if (!found) throw new HttpError(404, 'Wait barrier not found.')
     if (info.changes === 0 && found.status !== 'cancelled') {
@@ -211,7 +214,7 @@ export class ThreadWaitBarrierStore {
 
   /** Re-evaluate all waiting barriers against current runtime state and fire any that are satisfied. */
   async evaluateAll(): Promise<void> {
-    if (!this.hooks) return
+    if (!this.hooks || this.hasWaitingBarriers === false) return
     if (this.evaluating) {
       this.rerunRequested = true
       return
@@ -223,6 +226,11 @@ export class ThreadWaitBarrierStore {
         const rows = this.db
           .prepare(`SELECT * FROM thread_wait_barriers WHERE status = 'waiting'`)
           .all() as BarrierRow[]
+        if (rows.length === 0) {
+          this.hasWaitingBarriers = false
+          continue
+        }
+        this.hasWaitingBarriers = true
         for (const row of rows) {
           const barrier = this.rowToBarrier(row)
           const now = new Date().toISOString()
@@ -236,6 +244,7 @@ export class ThreadWaitBarrierStore {
           }
           if (evaluated.ready) {
             await this.claimAndDispatch({ ...barrier, targets: evaluated.targets })
+            this.hasWaitingBarriers = undefined
           }
         }
       } while (this.rerunRequested)

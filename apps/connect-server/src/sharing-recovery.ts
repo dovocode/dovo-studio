@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { decode, sharingHash, sharingKeySchema, sharingRecoverySaveSchema } from '@dovo/protocol'
-import type { AccountStore } from './store.js'
+import { runTransaction, type AccountStore } from './store.js'
 import { bearerToken, json, readJson, RequestError } from './http.js'
 
 /** Provisioned once in Connect's private persistent volume, never exposed to clients or logs. */
@@ -59,17 +59,12 @@ export function sharingRecoveryApi(store: AccountStore, origin: string, secret?:
     if (req.method !== 'PUT') throw new RequestError(405, 'Method not allowed')
     const input = decode(sharingRecoverySaveSchema, await readJson(req))
     // No await inside this transaction: concurrent first-time devices converge on one key.
-    store.db.exec('BEGIN IMMEDIATE')
-    try {
+    const response = runTransaction(store.db, () => {
       const previous = read(),
         fingerprint = identity(user)
       if (input.reset && (previous || input.reset.keyHash !== fingerprint))
         throw new RequestError(409, 'Sharing recovery changed. Refresh before resetting.')
-      if (previous) {
-        store.db.exec('COMMIT')
-        json(res, 200, { keyHash: fingerprint, key: previous })
-        return true
-      }
+      if (previous) return { keyHash: fingerprint, key: previous }
       const keyHash = sharingHash(input.key)
       if (!input.reset && fingerprint && fingerprint !== keyHash)
         throw new RequestError(409, 'Restore the original sharing key or reset legacy sharing')
@@ -85,12 +80,9 @@ export function sharingRecoveryApi(store: AccountStore, origin: string, secret?:
         ON CONFLICT(user) DO UPDATE SET key_hash=excluded.key_hash`)
         .run(user, keyHash)
       if (input.reset) store.db.prepare('DELETE FROM sharing_key_sync WHERE user=?').run(user)
-      store.db.exec('COMMIT')
-      json(res, 200, { keyHash, key: input.key })
-    } catch (error) {
-      store.db.exec('ROLLBACK')
-      throw error
-    }
+      return { keyHash, key: input.key }
+    })
+    json(res, 200, response)
     return true
   }
 }

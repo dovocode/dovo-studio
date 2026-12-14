@@ -63,12 +63,11 @@ const isJournalEntry = Schema.is(journalEntrySchema)
 const MAX_JOURNAL_ENTRIES = 1_000
 const journalSuffix = '.journal'
 
-const applyEntry = (items: readonly Item[], entry: JournalEntry): readonly Item[] => {
+const applyEntryToMap = (items: Map<string, Item>, entry: JournalEntry): void => {
   switch (entry.type) {
     case 'visit': {
-      const index = items.findIndex((item) => item.url === entry.url)
-      const previous = index === -1 ? undefined : items[index]
-      if (previous?.visits.some((visit) => visit.visitId === entry.visitId)) return items
+      const previous = items.get(entry.url)
+      if (previous?.visits.some((visit) => visit.visitId === entry.visitId)) return
       const visit = {
         visitId: entry.visitId,
         visitTime: entry.time,
@@ -76,6 +75,7 @@ const applyEntry = (items: readonly Item[], entry: JournalEntry): readonly Item[
         transition: entry.transition,
         isLocal: true,
       }
+      const nextVisits = previous ? [...previous.visits, visit] : [visit]
       const item: Item = {
         id: previous?.id ?? entry.id,
         url: entry.url,
@@ -83,40 +83,51 @@ const applyEntry = (items: readonly Item[], entry: JournalEntry): readonly Item[
         lastVisitTime: entry.time,
         visitCount: (previous?.visitCount ?? 0) + 1,
         typedCount: (previous?.typedCount ?? 0) + (entry.transition === 'typed' ? 1 : 0),
-        visits: [...(previous?.visits ?? []), visit].slice(-1000),
+        visits: nextVisits.length > 1000 ? nextVisits.slice(-1000) : nextVisits,
       }
-      const next = index === -1 ? [...items] : items.toSpliced(index, 1)
-      next.push(item)
-      return next.length > 50_000 ? next.slice(-50_000) : next
+      items.delete(entry.url)
+      items.set(entry.url, item)
+      while (items.size > 50_000) {
+        const oldest = items.keys().next().value
+        if (oldest === undefined) break
+        items.delete(oldest)
+      }
+      return
     }
-    case 'title':
-      return items.map((item) =>
-        item.url === entry.url && item.title !== entry.title
-          ? { ...item, title: entry.title }
-          : item,
-      )
+    case 'title': {
+      const previous = items.get(entry.url)
+      if (previous && previous.title !== entry.title)
+        items.set(entry.url, { ...previous, title: entry.title })
+      return
+    }
     case 'remove':
-      return items.filter((item) => item.url !== entry.url)
+      items.delete(entry.url)
+      return
     case 'removeRange': {
-      const next: Item[] = []
-      for (const item of items) {
+      for (const [url, item] of items) {
         const visits = item.visits.filter(
           (visit) => visit.visitTime < entry.start || visit.visitTime >= entry.end,
         )
-        if (visits.length === item.visits.length) next.push(item)
-        else if (visits.length)
-          next.push({
+        if (visits.length === item.visits.length) continue
+        if (visits.length) {
+          let typedCount = 0
+          for (const visit of visits) if (visit.transition === 'typed') typedCount++
+          items.set(url, {
             ...item,
             visits,
             visitCount: visits.length,
-            typedCount: visits.filter((v) => v.transition === 'typed').length,
+            typedCount,
             lastVisitTime: visits.at(-1)!.visitTime,
           })
+        } else {
+          items.delete(url)
+        }
       }
-      return next
+      return
     }
     case 'clear':
-      return []
+      items.clear()
+      return
   }
 }
 
@@ -224,14 +235,16 @@ export function createBrowserHistory(
     renameSync(temporary, path)
   }
   const persistent = !isPrivateBrowserProfile(profileId)
-  let items: readonly Item[] = []
+  let itemsByUrl = new Map<string, Item>()
+  let sortedCache: Item[] | null = null
   let journalEntries = 0
   /** The journal's last record has no newline, from a crash or a failed append. */
   let incomplete = false
   /** Write the snapshot, then drop the journal it now contains. */
-  const compact = (next: readonly Item[]) => {
-    write(next)
-    items = next
+  const compact = (next: Map<string, Item>) => {
+    write([...next.values()])
+    itemsByUrl = next
+    sortedCache = null
     unlinkIfPresent(journal)
     journalEntries = 0
     incomplete = false
@@ -254,10 +267,11 @@ export function createBrowserHistory(
   let journalFound = false
   if (persistent) {
     try {
-      items =
+      const loaded =
         readBrowserProfileStore(path, Schema.decodeUnknownSync(storeSchema), salvage, write) ?? []
+      for (const item of loaded) itemsByUrl.set(item.url, item)
       const read = readJournal(journal)
-      for (const entry of read.entries) items = applyEntry(items, entry)
+      for (const entry of read.entries) applyEntryToMap(itemsByUrl, entry)
       journalEntries = read.entries.length
       incomplete = read.incomplete
       journalFound = read.exists
@@ -267,7 +281,7 @@ export function createBrowserHistory(
     // Compact any journal, including one that holds only a torn record.
     if (journalFound)
       try {
-        compact(items)
+        compact(itemsByUrl)
       } catch (error) {
         // The journal stays; the next compaction or launch tries again.
         console.error('Could not compact browser history.', error)
@@ -275,12 +289,12 @@ export function createBrowserHistory(
   }
   /** Journal a visit or title change. Memory changes only after the line is written. */
   const journalChange = (entry: JournalEntry) => {
-    const next = applyEntry(items, entry)
     if (persistent) append(entry)
-    items = next
+    applyEntryToMap(itemsByUrl, entry)
+    sortedCache = null
     if (persistent && journalEntries >= MAX_JOURNAL_ENTRIES)
       try {
-        compact(items)
+        compact(itemsByUrl)
       } catch (error) {
         console.error('Could not compact browser history.', error)
       }
@@ -290,15 +304,21 @@ export function createBrowserHistory(
    * snapshot is written, replay re-applies it after the older visits in the journal.
    */
   const remove = (entry: JournalEntry) => {
-    const next = applyEntry(items, entry)
-    if (persistent) {
-      if (journalEntries) {
-        append(entry)
-        items = next
-      }
-      compact(next)
+    if (!persistent) {
+      applyEntryToMap(itemsByUrl, entry)
+      sortedCache = null
+      return
     }
-    items = next
+    if (journalEntries) {
+      append(entry)
+      applyEntryToMap(itemsByUrl, entry)
+      sortedCache = null
+      compact(itemsByUrl)
+      return
+    }
+    const next = new Map(itemsByUrl)
+    applyEntryToMap(next, entry)
+    compact(next)
   }
   const add = (raw: string, title = '', transition = 'link') => {
     const url = historyURL(raw)
@@ -311,32 +331,69 @@ export function createBrowserHistory(
       visitId: randomUUID(),
       time: Date.now(),
     })
-    emit('history.onVisited', describe(items.at(-1)!))
+    emit('history.onVisited', describe(itemsByUrl.get(url)!))
   }
   const removeRange = (start: number, end: number) => {
-    const before = new Set(items.map((item) => item.url))
+    const before = new Set(itemsByUrl.keys())
     remove({ type: 'removeRange', start, end })
-    for (const item of items) before.delete(item.url)
+    for (const url of itemsByUrl.keys()) before.delete(url)
     emit('history.onVisitRemoved', { allHistory: false, urls: [...before] })
   }
   const tracked = new Map<Electron.WebContents, () => void>()
+  const lowerCache = new WeakMap<Item, { title: string; url: string }>()
+  const getLower = (item: Item) => {
+    let cached = lowerCache.get(item)
+    if (!cached) {
+      cached = { title: item.title.toLowerCase(), url: item.url.toLowerCase() }
+      lowerCache.set(item, cached)
+    }
+    return cached
+  }
+  const getSortedItems = (): readonly Item[] => {
+    if (sortedCache) return sortedCache
+    const list = [...itemsByUrl.values()]
+    let strictlyAscending = true
+    for (let i = 1; i < list.length; i++) {
+      if (list[i]!.lastVisitTime <= list[i - 1]!.lastVisitTime) {
+        strictlyAscending = false
+        break
+      }
+    }
+    if (strictlyAscending) list.reverse()
+    else list.sort((a, b) => b.lastVisitTime - a.lastVisitTime)
+    sortedCache = list
+    return list
+  }
   return {
     add,
     search(query: { text: string; startTime?: number; endTime?: number; maxResults?: number }) {
+      const maxResults = query.maxResults ?? 100
+      if (maxResults <= 0) return []
       const text = query.text.toLowerCase()
-      return items
-        .filter(
-          (item) =>
-            item.lastVisitTime >= (query.startTime ?? Date.now() - 86400_000) &&
-            item.lastVisitTime <= (query.endTime ?? Infinity) &&
-            `${item.title}\n${item.url}`.toLowerCase().includes(text),
-        )
-        .toSorted((a, b) => b.lastVisitTime - a.lastVisitTime)
-        .slice(0, query.maxResults ?? 100)
-        .map(describe)
+      const hasNewline = text.includes('\n')
+      const startTime = query.startTime ?? Date.now() - 86400_000
+      const endTime = query.endTime ?? Infinity
+      const items = getSortedItems()
+      const results: HistoryItem[] = []
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]!
+        if (item.lastVisitTime > endTime) continue
+        if (item.lastVisitTime < startTime) break
+        if (text) {
+          const lower = getLower(item)
+          if (hasNewline) {
+            if (!`${lower.title}\n${lower.url}`.includes(text)) continue
+          } else if (!lower.title.includes(text) && !lower.url.includes(text)) {
+            continue
+          }
+        }
+        results.push(describe(item))
+        if (results.length >= maxResults) break
+      }
+      return results
     },
     visits(raw: string) {
-      const item = items.find((item) => item.url === historyURL(raw))
+      const item = itemsByUrl.get(historyURL(raw))
       return item?.visits.map((visit) => ({ ...visit, id: item.id })) ?? []
     },
     remove(raw: string) {
@@ -363,7 +420,7 @@ export function createBrowserHistory(
         if (main) record(event, url)
       }
       const title = (_event: Electron.Event, value: string) => {
-        const item = items.find((item) => item.url === contents.getURL())
+        const item = itemsByUrl.get(contents.getURL())
         if (item && item.title !== value) {
           try {
             journalChange({ type: 'title', url: item.url, title: value })

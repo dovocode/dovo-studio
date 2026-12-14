@@ -60,7 +60,6 @@ import {
   PLAN_MODE_INSTRUCTION,
   planModeAgent,
   planModeIssue,
-  planModeRequested,
   mentionedResources,
   modelMentionContext,
   nativeTodos,
@@ -220,27 +219,51 @@ export class TaskTurnRunner {
     signal: AbortSignal,
     reuseCached: boolean,
   ) {
-    const now = Date.now()
-    const cached = reuseCached ? this.nestedWorktreeCache.get(cwd) : undefined
-    if (cached && now - cached.at < 5000) {
-      if (signal.aborted) return Promise.reject(signal.reason)
-      return cached.promise
-    }
-    const promise = linkedCheckouts.discoverNestedWorktrees(
-      task,
-      cwd,
-      AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    if (
+      !cwd ||
+      task.execution !== 'worktree' ||
+      task.delegation ||
+      task.importedCodexSession ||
+      task.importedPiSession ||
+      containerSandboxEnabled(task.containerSandbox)
     )
+      return Promise.resolve([])
+    const awaitWithSignal = <T>(promise: Promise<T>): Promise<T> => {
+      if (signal.aborted) return Promise.reject(signal.reason)
+      return new Promise<T>((resolve, reject) => {
+        const onAbort = () => reject(signal.reason)
+        signal.addEventListener('abort', onAbort, { once: true })
+        promise.then(
+          (value) => {
+            signal.removeEventListener('abort', onAbort)
+            resolve(value)
+          },
+          (error) => {
+            signal.removeEventListener('abort', onAbort)
+            reject(error)
+          },
+        )
+      })
+    }
+    const linkedKey = (task.linkedCheckouts ?? [])
+      .map((item) => item.repositoryId)
+      .sort()
+      .join(',')
+    const key = `${cwd}\0${task.repositoryId}\0${linkedKey}`
+    const now = Date.now()
+    const cached = reuseCached ? this.nestedWorktreeCache.get(key) : undefined
+    if (cached && now - cached.at < 5000) return awaitWithSignal(cached.promise)
+    const promise = linkedCheckouts.discoverNestedWorktrees(task, cwd, AbortSignal.timeout(10_000))
     const entry = { at: now, promise }
-    this.nestedWorktreeCache.set(cwd, entry)
+    this.nestedWorktreeCache.set(key, entry)
     if (this.nestedWorktreeCache.size > 32) {
       const oldest = this.nestedWorktreeCache.keys().next().value
       if (oldest) this.nestedWorktreeCache.delete(oldest)
     }
     void promise.catch(() => {
-      if (this.nestedWorktreeCache.get(cwd) === entry) this.nestedWorktreeCache.delete(cwd)
+      if (this.nestedWorktreeCache.get(key) === entry) this.nestedWorktreeCache.delete(key)
     })
-    return promise
+    return awaitWithSignal(promise)
   }
   private mcpApps?: McpApps
   setMcpApps(apps: McpApps) {
@@ -1276,31 +1299,19 @@ export class TaskTurnRunner {
           timer = undefined
           if (!buffer) return
           const text = buffer
-          this.store.updateTaskHistory(id, (t) => ({
-            ...t,
-            messages: t.messages.map((m) =>
-              m.id === assistantId ? { ...m, text: m.text + text } : m,
-            ),
-          }))
+          this.store.updateTaskMessage(id, assistantId, (m) => ({ ...m, text: m.text + text }))
           buffer = ''
         }
         markTextBoundary = () => {
           flush()
-          this.store.updateTaskHistory(id, (task) => ({
-            ...task,
-            messages: task.messages.map((message) => {
-              if (
-                message.id !== assistantId ||
-                !message.text.length ||
-                message.textBreaks?.at(-1) === message.text.length
-              )
-                return message
-              return {
-                ...message,
-                textBreaks: [...(message.textBreaks ?? []), message.text.length],
-              }
-            }),
-          }))
+          this.store.updateTaskMessage(id, assistantId, (message) => {
+            if (!message.text.length || message.textBreaks?.at(-1) === message.text.length)
+              return message
+            return {
+              ...message,
+              textBreaks: [...(message.textBreaks ?? []), message.text.length],
+            }
+          })
         }
         const finishSearchIndex = this.store.deferHistorySearch(id)
         yield* Effect.gen({ self: this }, function* () {

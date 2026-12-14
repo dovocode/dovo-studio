@@ -15,7 +15,8 @@ import {
   threadPhaseLabel,
   type NestedThread,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/context'
+import * as runtimeContext from '../../runtime/connection/context'
+import { useRuntimeLiveRef } from '../../runtime/connection/selector'
 import { openNestedThread } from './open-nested-thread'
 import type { OpenThreadInInspector } from '../../shell/task-route'
 import { Text } from '../../ui/content/text'
@@ -56,11 +57,18 @@ export const NestedThreads = memo(function NestedThreads({
     linkedThreads: undefined,
   }
   const { colors, styles } = useTheme()
-  const { profiles, overviews } = useRuntime()
+  const runtimeRef = useRuntimeLiveRef(runtimeContext)
   const [expanded, setExpanded] = useState(true)
   const [finishedExpanded, setFinishedExpanded] = useState(false)
   const navigate = (child: NestedThread) => {
-    const open = () => openNestedThread(child, thread, profiles, overviews, onOpenChild)
+    const open = () =>
+      openNestedThread(
+        child,
+        thread,
+        runtimeRef.current.profiles,
+        runtimeRef.current.overviews,
+        onOpenChild,
+      )
     if (beforeNavigate) beforeNavigate(open)
     else open()
   }

@@ -4,8 +4,26 @@ import { useAppPreferences } from '@dovo/studio-core'
 import { useState } from 'react'
 import { SharingPeoplePanel } from '@dovo/studio-ui/sharing-people'
 import { accountServerAddresses, responses, ACCOUNT_DIRECTORY_URL } from '@dovo/protocol'
-import { useAccount, useStudioHost, useRuntimeSources, useWorkspace } from '@dovo/studio-core'
+import {
+  useAccount,
+  useStudioHost,
+  useRuntimeSources,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
 import { Button, Checkbox, ChoicePicker } from '@dovo/studio-ui'
+import { useSelectedWorkspace } from './workspace-selector'
+
+function selectAccountPanelWorkspace(store: WorkspaceContextValue) {
+  return {
+    owner: store.snapshot?.owner,
+    internet: store.snapshot?.internet,
+    request: store.request,
+    connected: store.connected,
+    activeRuntimeId: store.activeRuntimeId,
+    runtimeRegistry: store.runtimeRegistry,
+    refreshRuntime: store.refreshRuntime,
+  }
+}
 export function AccountPanel({ onPair }: { onPair: (address: string) => void }) {
   const host = useStudioHost()
   if (!host.accountStorage || !host.openExternalLink) return null
@@ -35,15 +53,15 @@ function AccountPanelContent({
     services,
   )
   const sources = useRuntimeSources()
-  const { snapshot, request, connected, activeRuntimeId, runtimeRegistry, refreshRuntime } =
-    useWorkspace()
+  const { owner, internet, request, connected, activeRuntimeId, runtimeRegistry, refreshRuntime } =
+    useSelectedWorkspace(selectAccountPanelWorkspace)
   const [internetBusy, setInternetBusy] = useState(false)
   const [internetError, setInternetError] = useState('')
   const setInternet = async (enabled: boolean) => {
     setInternetBusy(true)
     setInternetError('')
     try {
-      if (enabled && client.origin !== ACCOUNT_DIRECTORY_URL && !snapshot?.internet?.origin)
+      if (enabled && client.origin !== ACCOUNT_DIRECTORY_URL && !internet?.origin)
         throw new Error('Update this computer before using a custom Connect URL')
       if (enabled)
         await client.enableInternet((accountToken) =>
@@ -85,21 +103,19 @@ function AccountPanelContent({
           </div>
         </Disclosure>
       )}
-      {snapshot?.owner && snapshot.internet && (
+      {owner && internet && (
         <div className="space-y-2 border-t pt-3">
           <label className="flex items-center gap-2 text-sm font-medium">
             <Checkbox
-              checked={snapshot.internet.enabled}
-              disabled={
-                busy || internetBusy || !connected || (!directory && !snapshot.internet.enabled)
-              }
+              checked={internet.enabled}
+              disabled={busy || internetBusy || !connected || (!directory && !internet.enabled)}
               onCheckedChange={(checked) => void setInternet(checked === true)}
             />
             Enable Dovo Connect
           </label>
           <p className="text-xs text-muted-foreground">
-            {snapshot.internet.enabled
-              ? snapshot.internet.connected
+            {internet.enabled
+              ? internet.connected
                 ? 'Available to devices signed in to your account. No pairing code needed.'
                 : 'Connecting to Dovo Connect…'
               : 'Sign in on both devices, then enable internet access here. No network setup needed.'}{' '}
@@ -107,9 +123,9 @@ function AccountPanelContent({
             internet connection is unavailable. Separately paired LAN / VPN connections take
             priority.
           </p>
-          {(internetError || snapshot.internet.error) && (
+          {(internetError || internet.error) && (
             <p role="alert" className="text-xs text-destructive">
-              {internetError || snapshot.internet.error}
+              {internetError || internet.error}
             </p>
           )}
         </div>

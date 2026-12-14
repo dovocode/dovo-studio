@@ -115,6 +115,7 @@ it('closes owned sockets on navigation and destroy without accumulating listener
   const { event, sender } = renderer()
   connect(event)
   sender.emit('did-start-navigation', {}, '', false, false)
+  sender.emit('did-start-navigation', {}, '#same-doc', true, true)
   expect(f.sockets[0]!.close).not.toHaveBeenCalled()
   sender.emit('did-start-navigation', {}, '', false, true)
   expect(f.sockets[0]!.close).toHaveBeenCalledOnce()

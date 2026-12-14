@@ -1,11 +1,22 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { threadMcpOAuthWarningsSchema, type ThreadMcpOAuthWarning } from '@dovo/protocol'
-import { clientScopeKey, useWorkspace } from '@dovo/studio-core'
+import { clientScopeKey, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { McpOAuthPanel } from '@dovo/studio-ui/mcp-oauth'
 
+const selectThreadMcpSignInWorkspace = (store: WorkspaceContextValue) => ({
+  threadMcpOAuthSupported: store.snapshot?.threadMcpOAuthSupported === true,
+  connected: store.connected,
+  connection: store.connection,
+  activeRuntimeId: store.activeRuntimeId,
+})
+const selectRequest = (store: WorkspaceContextValue) => store.request
+
 export function ThreadMcpSignIn({ taskId, status }: { taskId: string; status: string }) {
-  const { snapshot, connected, connection, activeRuntimeId } = useWorkspace()
-  if (!snapshot?.threadMcpOAuthSupported || !connection) return null
+  const { threadMcpOAuthSupported, connected, connection, activeRuntimeId } = useSelectedWorkspace(
+    selectThreadMcpSignInWorkspace,
+  )
+  if (!threadMcpOAuthSupported || !connection) return null
   return (
     <WarningList
       key={JSON.stringify([activeRuntimeId, clientScopeKey(connection), taskId])}
@@ -25,7 +36,7 @@ function WarningList({
   status: string
   connected: boolean
 }) {
-  const { request } = useWorkspace()
+  const request = useSelectedWorkspace(selectRequest)
   const [warnings, setWarnings] = useState<ThreadMcpOAuthWarning[]>([])
   const [revision, setRevision] = useState(0)
   const read = useEffectEvent(() =>

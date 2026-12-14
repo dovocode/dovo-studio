@@ -10,7 +10,7 @@ import { ProjectOrganizationSettings, TaskDefaultSettings } from '@dovo/studio-u
 import { CreateOrganizationDialog } from '@dovo/studio-ui/create-organization-dialog'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import {
   FolderGit2,
   MessageCircleDashed,
@@ -24,7 +24,8 @@ import {
   Archive,
   Pin,
 } from 'lucide-react'
-import { useAppPreferences, projectActivity, useWorkspace } from '@dovo/studio-core'
+import { useAppPreferences, projectActivity, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Dialog,
@@ -61,8 +62,6 @@ export function ProjectsMenu({
 }) {
   const uiText = useInterfaceText()
   const preferences = useAppPreferences()
-  const { workspace, activeRuntimeId, runtimes, connected, switchRuntime, snapshot } =
-    useWorkspace()
   const [adding, setAdding] = useApplicationState<{
     runtimeId: string | null
   } | null>(null)
@@ -76,6 +75,54 @@ export function ProjectsMenu({
   const [showArchived, setShowArchived] = useApplicationState(false)
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
+  const needsActivityTasks = menuOpen && preferences.projectOrder !== 'name'
+  const selectMenuSlice = useCallback(
+    (store: WorkspaceContextValue) => {
+      const { workspace, activeRuntimeId, runtimes, connected, switchRuntime, snapshot } = store
+      const activeComputer = runtimes.find((entry) => entry.profile.id === activeRuntimeId)
+      const sources = [
+        {
+          runtimeId: activeRuntimeId,
+          name: activeComputer ? runtimeComputerName(activeComputer) : 'This computer',
+          repositories: workspace.repositories,
+          tasks: needsActivityTasks ? workspace.tasks : EMPTY_TASKS,
+          defaults: snapshot?.defaults,
+          online: connected || !activeRuntimeId,
+        },
+        ...(allDevices
+          ? runtimes
+              .filter((entry) => entry.profile.id !== activeRuntimeId)
+              .map((entry) => ({
+                runtimeId: entry.profile.id,
+                name: runtimeComputerName(entry),
+                repositories: entry.snapshot?.workspace.repositories ?? EMPTY_REPOS,
+                tasks: needsActivityTasks
+                  ? (entry.snapshot?.workspace.tasks ?? EMPTY_TASKS)
+                  : EMPTY_TASKS,
+                defaults: entry.snapshot?.defaults,
+                online: entry.connected,
+              }))
+          : []),
+      ]
+      return {
+        activeRuntimeId,
+        connected,
+        switchRuntime,
+        organizationSettingsSupported: snapshot?.organizationSettingsSupported === true,
+        activeRepositories: workspace.repositories,
+        sources,
+      }
+    },
+    [allDevices, needsActivityTasks],
+  )
+  const {
+    activeRuntimeId,
+    connected,
+    switchRuntime,
+    organizationSettingsSupported,
+    activeRepositories,
+    sources,
+  } = useSelectedWorkspace(selectMenuSlice, sameProjectsMenuSlice)
   useEffect(() => {
     if (adding && adding.runtimeId !== activeRuntimeId) setAdding(null)
     if (managing && managing.runtimeId !== activeRuntimeId) setManaging(null)
@@ -83,99 +130,107 @@ export function ProjectsMenu({
   useEffect(() => {
     if (organizationRuntime && organizationRuntime !== activeRuntimeId) setOrganizationRuntime(null)
   }, [activeRuntimeId, organizationRuntime])
-  const activeComputer = runtimes.find((entry) => entry.profile.id === activeRuntimeId)
-  const sources = [
-    {
-      runtimeId: activeRuntimeId,
-      name: activeComputer ? runtimeComputerName(activeComputer) : 'This computer',
-      repositories: workspace.repositories,
-      tasks: workspace.tasks,
-      defaults: snapshot?.defaults,
-      online: connected || !activeRuntimeId,
-    },
-    ...(allDevices
-      ? runtimes
-          .filter((entry) => entry.profile.id !== activeRuntimeId)
-          .map((entry) => ({
-            runtimeId: entry.profile.id,
-            name: runtimeComputerName(entry),
-            repositories: entry.snapshot?.workspace.repositories ?? [],
-            tasks: entry.snapshot?.workspace.tasks ?? [],
-            defaults: entry.snapshot?.defaults,
-            online: entry.connected,
-          }))
-      : []),
-  ]
-  const projects = sources
-    .flatMap((source) =>
-      source.repositories.map((repository) => ({
-        ...repository,
-        source,
-        key: allDevices ? JSON.stringify([source.runtimeId, repository.id]) : repository.id,
-      })),
-    )
-    .sort((a, b) => a.name.localeCompare(b.name) || a.source.name.localeCompare(b.source.name))
-  const project = projects.find(
-    (entry) =>
-      entry.key === value ||
-      (allDevices && entry.gitIdentity && `git:${entry.gitIdentity}` === value) ||
-      (value === 'scratch' && entry.kind === 'scratch'),
+  const projects = useMemo(
+    () =>
+      sources
+        .flatMap((source) =>
+          source.repositories.map((repository) => ({
+            ...repository,
+            source,
+            key: allDevices ? JSON.stringify([source.runtimeId, repository.id]) : repository.id,
+          })),
+        )
+        .sort((a, b) => a.name.localeCompare(b.name) || a.source.name.localeCompare(b.source.name)),
+    [sources, allDevices],
   )
-  const projectGroups = allDevices
-    ? projectMachineGroups(
-        projects.map((repository) => ({
-          repository,
-          runtimeId: repository.source.runtimeId,
-          defaults: repository.source.defaults,
-        })),
-        preferences.projectGrouping,
-      )
-    : projects.map((repository) => {
-        const entries = [
-          {
+  const project = useMemo(
+    () =>
+      projects.find(
+        (entry) =>
+          entry.key === value ||
+          (allDevices && entry.gitIdentity && `git:${entry.gitIdentity}` === value) ||
+          (value === 'scratch' && entry.kind === 'scratch'),
+      ),
+    [projects, value, allDevices],
+  )
+  const projectGroups = useMemo(() => {
+    if (!menuOpen) return []
+    const groups = allDevices
+      ? projectMachineGroups(
+          projects.map((repository) => ({
             repository,
             runtimeId: repository.source.runtimeId,
             defaults: repository.source.defaults,
-          },
-        ]
-        return {
-          key: repository.key,
-          name: repository.kind === 'scratch' ? 'No Project' : repository.name,
-          organization: repository.kind === 'scratch' ? undefined : repository.organization,
-          entries,
-          ...projectOrganization(entries),
-        }
-      })
-  const projectName = project?.kind === 'scratch' ? 'No Project' : project?.name
-  projectGroups.sort((a, b) => {
-    const activity = (group: typeof a) =>
-      Math.max(
-        0,
-        ...group.entries.map((entry) =>
-          projectActivity(
-            entry.repository.source.tasks,
-            entry.repository.id,
-            preferences.projectOrder,
+          })),
+          preferences.projectGrouping,
+        )
+      : projects.map((repository) => {
+          const entries = [
+            {
+              repository,
+              runtimeId: repository.source.runtimeId,
+              defaults: repository.source.defaults,
+            },
+          ]
+          return {
+            key: repository.key,
+            name: repository.kind === 'scratch' ? 'No Project' : repository.name,
+            organization: repository.kind === 'scratch' ? undefined : repository.organization,
+            entries,
+            ...projectOrganization(entries),
+          }
+        })
+    if (preferences.projectOrder === 'name') {
+      groups.sort((a, b) => pinnedFirst(a, b) || a.name.localeCompare(b.name))
+    } else {
+      const activityByGroup = new Map(
+        groups.map((group) => [
+          group,
+          Math.max(
+            0,
+            ...group.entries.map((entry) =>
+              projectActivity(
+                entry.repository.source.tasks,
+                entry.repository.id,
+                preferences.projectOrder,
+              ),
+            ),
           ),
-        ),
+        ]),
       )
-    return (
-      pinnedFirst(a, b) ||
-      (preferences.projectOrder === 'name' ? 0 : activity(b) - activity(a)) ||
-      a.name.localeCompare(b.name)
-    )
-  })
-  const matchesQuery = (group: (typeof projectGroups)[number]) =>
-    group.entries.some(({ repository: repo }) =>
-      `${group.name} ${group.organization ?? ''} ${repo.name} ${repo.gitIdentity ?? ''} ${repo.source.name} ${repo.path}`
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-    )
-  const visibleGroups = projectGroups.filter(matchesQuery)
-  const archivedGroups = visibleGroups.filter((group) => group.archived)
+      groups.sort(
+        (a, b) =>
+          pinnedFirst(a, b) ||
+          (activityByGroup.get(b) ?? 0) - (activityByGroup.get(a) ?? 0) ||
+          a.name.localeCompare(b.name),
+      )
+    }
+    return groups
+  }, [menuOpen, allDevices, projects, preferences.projectGrouping, preferences.projectOrder])
+  const projectName = project?.kind === 'scratch' ? 'No Project' : project?.name
+  const trimmedQuery = query.trim().toLowerCase()
+  const visibleGroups = useMemo(
+    () =>
+      !menuOpen
+        ? []
+        : !trimmedQuery
+          ? projectGroups
+          : projectGroups.filter((group) =>
+              group.entries.some(({ repository: repo }) =>
+                `${group.name} ${group.organization ?? ''} ${repo.name} ${repo.gitIdentity ?? ''} ${repo.source.name} ${repo.path}`
+                  .toLowerCase()
+                  .includes(trimmedQuery),
+              ),
+            ),
+    [menuOpen, projectGroups, trimmedQuery],
+  )
+  const archivedGroups = useMemo(
+    () => visibleGroups.filter((group) => group.archived),
+    [visibleGroups],
+  )
   const managed =
     managing?.runtimeId === activeRuntimeId
-      ? workspace.repositories.find((r) => r.id === managing.id)
+      ? activeRepositories.find((r) => r.id === managing.id)
       : undefined
   const open = async (runtimeId: string | null, repositoryId?: string) => {
     if (busy) return
@@ -452,7 +507,7 @@ export function ProjectsMenu({
                   </DropdownMenu.Portal>
                 </DropdownMenu.Root>
               )}
-              {activeRuntimeId && snapshot?.organizationSettingsSupported && (
+              {activeRuntimeId && organizationSettingsSupported && (
                 <Button
                   variant="ghost"
                   className="h-9 w-full justify-start gap-2 px-2 text-xs font-normal"
@@ -502,8 +557,8 @@ export function ProjectsMenu({
                     `Project deleted, but the project list could not refresh: ${refreshError}`,
                   )
                 const next =
-                  workspace.repositories.find((entry) => entry.kind === 'scratch') ??
-                  workspace.repositories.find((entry) => entry.id !== managed.id)
+                  activeRepositories.find((entry) => entry.kind === 'scratch') ??
+                  activeRepositories.find((entry) => entry.id !== managed.id)
                 onChange(next?.id ?? '')
                 setManaging(null)
               }}
@@ -514,6 +569,50 @@ export function ProjectsMenu({
     </ProjectFolderDrop>
   )
 }
+
+const EMPTY_REPOS: WorkspaceContextValue['workspace']['repositories'] = []
+const EMPTY_TASKS: WorkspaceContextValue['workspace']['tasks'] = []
+type ProjectsMenuSlice = {
+  activeRuntimeId: string | null
+  connected: boolean
+  switchRuntime: WorkspaceContextValue['switchRuntime']
+  organizationSettingsSupported: boolean
+  activeRepositories: WorkspaceContextValue['workspace']['repositories']
+  sources: {
+    runtimeId: string | null
+    name: string
+    repositories: WorkspaceContextValue['workspace']['repositories']
+    tasks: WorkspaceContextValue['workspace']['tasks']
+    defaults: NonNullable<WorkspaceContextValue['snapshot']>['defaults'] | undefined
+    online: boolean
+  }[]
+}
+function sameProjectsMenuSlice(a: ProjectsMenuSlice, b: ProjectsMenuSlice) {
+  return (
+    a.activeRuntimeId === b.activeRuntimeId &&
+    a.connected === b.connected &&
+    a.switchRuntime === b.switchRuntime &&
+    a.organizationSettingsSupported === b.organizationSettingsSupported &&
+    a.activeRepositories === b.activeRepositories &&
+    a.sources.length === b.sources.length &&
+    a.sources.every((entry, index) => {
+      const other = b.sources[index]
+      return (
+        other !== undefined &&
+        entry.runtimeId === other.runtimeId &&
+        entry.name === other.name &&
+        entry.repositories === other.repositories &&
+        entry.tasks === other.tasks &&
+        entry.defaults === other.defaults &&
+        entry.online === other.online
+      )
+    })
+  )
+}
+const selectProjectSettingsRuntime = (store: WorkspaceContextValue) => ({
+  activeRuntimeId: store.activeRuntimeId,
+  connection: store.connection,
+})
 
 /** The same project controls are available from the project picker and a thread. */
 export function ProjectSettings({
@@ -527,7 +626,7 @@ export function ProjectSettings({
   allowDelete?: boolean
   onNavigate?: () => void
 }) {
-  const { activeRuntimeId, connection } = useWorkspace()
+  const { activeRuntimeId, connection } = useSelectedWorkspace(selectProjectSettingsRuntime)
   return (
     <>
       <ProjectIconSettings repository={repository} />

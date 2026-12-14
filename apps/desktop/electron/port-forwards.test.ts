@@ -203,6 +203,7 @@ it('cancels the request for a ticket when stopped while the runtime is still res
       code: 'EADDRINUSE',
     })
     expect(forwarder.list({ ...input, token: 'other' })).toEqual([])
+    expect(forwarder.list({ ...input, address: 'not a url' })).toEqual([])
     expect(forwarder.list(input)).toEqual([entry])
     const socket = createConnection(entry.localPort, '127.0.0.1')
     const closed = once(socket, 'close')

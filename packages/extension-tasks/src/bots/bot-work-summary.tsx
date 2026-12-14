@@ -1,17 +1,22 @@
 import { useState } from 'react'
 import { Archive, CalendarClock, Inbox, Users } from 'lucide-react'
 import { botResultSchema, botWorkSummary, taskIsWorking, type Task } from '@dovo/protocol'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@dovo/studio-ui'
 import { BotHomePanel } from './bot-home'
 
+const selectBotWorkScope = (store: WorkspaceContextValue) => ({
+  activeRuntimeId: store.activeRuntimeId,
+  connection: store.connection,
+})
 export function BotWorkSummary(props: {
   task: Task
   onRoutines: () => void
   onWorkers: () => void
 }) {
-  const { activeRuntimeId, connection } = useWorkspace()
+  const { activeRuntimeId, connection } = useSelectedWorkspace(selectBotWorkScope)
   return (
     <BotWorkControls
       key={JSON.stringify([activeRuntimeId, connection, props.task.id])}
@@ -30,32 +35,64 @@ function BotWorkControls({
 }) {
   const uiText = useInterfaceText()
   const host = useStudioHost()
-  const { workspace, snapshot, connected, request } = useWorkspace()
+  const {
+    connected,
+    request,
+    botItemsSupported,
+    botConversationArchiveSupported,
+    openItemsCount,
+    needsYouCount,
+    routinesCount,
+    workersCount,
+    offlineWorkers,
+    running,
+    review,
+    failed,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => {
+    const snap = store.snapshot
+    let openCount = 0
+    let needsYou = 0
+    for (const item of snap?.botItems ?? []) {
+      if (item.botId !== task.id || item.status === 'done' || item.status === 'canceled') continue
+      openCount++
+      if (item.status === 'needs-you') needsYou++
+    }
+    const work = botWorkSummary(
+      task,
+      store.workspace.tasks,
+      store.workspace.automations,
+      snap?.runs ?? [],
+      snap?.runtimeId,
+    )
+    return {
+      connected: store.connected,
+      request: store.request,
+      botItemsSupported: Boolean(snap?.botItemsSupported),
+      botConversationArchiveSupported: Boolean(snap?.botConversationArchiveSupported),
+      openItemsCount: openCount,
+      needsYouCount: needsYou,
+      routinesCount: work.routines,
+      workersCount: work.workers,
+      offlineWorkers: work.offlineWorkers,
+      running: work.running,
+      review: work.review,
+      failed: work.failed,
+    }
+  })
   const [homeOpen, setHomeOpen] = useState(false)
-  const openItems = (snapshot?.botItems ?? []).filter(
-    (item) => item.botId === task.id && item.status !== 'done' && item.status !== 'canceled',
-  )
-  const needsYouCount = openItems.filter((item) => item.status === 'needs-you').length
-  const work = botWorkSummary(
-    task,
-    workspace.tasks,
-    workspace.automations,
-    snapshot?.runs ?? [],
-    snapshot?.runtimeId,
-  )
   const lastMessageId = task.messages.at(-1)?.id
   const [revision, setRevision] = useState<{ revision: string; lastMessageId: string }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const routines = uiText('Routines · {value0}{value1}{value2}{value3}', {
-    value0: work.routines,
-    value1: work.running ? ` · ${work.running} ${uiText('working')}` : '',
-    value2: work.review ? ` · ${work.review} ${uiText('need review')}` : '',
-    value3: work.failed ? ` · ${work.failed} ${uiText('failed')}` : '',
+    value0: routinesCount,
+    value1: running ? ` · ${running} ${uiText('working')}` : '',
+    value2: review ? ` · ${review} ${uiText('need review')}` : '',
+    value3: failed ? ` · ${failed} ${uiText('failed')}` : '',
   })
   const workers = uiText('Workers · {value0} active{value1}', {
-    value0: work.workers,
-    value1: work.offlineWorkers ? ` · ${work.offlineWorkers} ${uiText('offline')}` : '',
+    value0: workersCount,
+    value1: offlineWorkers ? ` · ${offlineWorkers} ${uiText('offline')}` : '',
   })
   const archive = uiText('Archive and start new')
   return (
@@ -66,7 +103,7 @@ function BotWorkControls({
       {!connected && (
         <span className="shrink-0 text-muted-foreground">{uiText('Last saved state')}</span>
       )}
-      {snapshot?.botItemsSupported && (
+      {botItemsSupported && (
         <Button
           variant={needsYouCount > 0 ? 'default' : 'outline'}
           size="sm"
@@ -77,7 +114,7 @@ function BotWorkControls({
         >
           <Inbox aria-hidden="true" className="size-3.5" />
           <span className="rounded-full bg-muted/80 px-1.5 tabular-nums text-foreground">
-            {openItems.length}
+            {openItemsCount}
           </span>
         </Button>
       )}
@@ -91,10 +128,10 @@ function BotWorkControls({
       >
         <CalendarClock aria-hidden="true" className="size-3.5 text-muted-foreground" />
         <span
-          data-failed={!!work.failed || undefined}
+          data-failed={!!failed || undefined}
           className="rounded-full bg-muted px-1.5 tabular-nums data-[failed]:text-destructive"
         >
-          {work.routines}
+          {routinesCount}
         </span>
       </Button>
       <Button
@@ -106,7 +143,7 @@ function BotWorkControls({
         onClick={onWorkers}
       >
         <Users aria-hidden="true" className="size-3.5 text-muted-foreground" />
-        <span className="rounded-full bg-muted px-1.5 tabular-nums">{work.workers}</span>
+        <span className="rounded-full bg-muted px-1.5 tabular-nums">{workersCount}</span>
       </Button>
       <Button
         size="icon"
@@ -115,7 +152,7 @@ function BotWorkControls({
         title={archive}
         disabled={
           !connected ||
-          !snapshot?.botConversationArchiveSupported ||
+          !botConversationArchiveSupported ||
           !lastMessageId ||
           taskIsWorking(task) ||
           busy

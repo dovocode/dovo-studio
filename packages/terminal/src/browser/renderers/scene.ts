@@ -80,36 +80,53 @@ export function drawFrame(
   height: number,
 ): void {
   const dpr = options.devicePixelRatio
+  const defaultBg = options.background
+  const defaultBgOpaque = opaqueColor(defaultBg)
+  const cw = options.cellWidth
+  const ch = options.cellHeight
   ctx.setTransform(1, 0, 0, 1, 0, 0)
-  ctx.fillStyle = options.background
+  ctx.fillStyle = defaultBg
   ctx.fillRect(0, 0, width, height)
   // Rasterize background boundaries consistently in device pixels. Adjacent
   // fractional fillRects otherwise blend their partially covered edge pixels.
-  for (let y = 0; y < frame.rows; y++)
+  for (let y = 0; y < frame.rows; y++) {
+    const row = frame.cells[y]
+    if (!row) continue
+    const top = Math.round(y * ch * dpr)
+    const bottom = Math.round((y + 1) * ch * dpr)
+    const rectHeight = bottom - top
     for (let x = 0; x < frame.cols; x++) {
-      const cell = frame.cells[y]?.[x]
+      const cell = row[x]
       if (!cell || cell.width === 0) continue
-      const left = Math.round(x * options.cellWidth * dpr)
-      const right = Math.round((x + Math.max(1, cell.width)) * options.cellWidth * dpr)
-      const top = Math.round(y * options.cellHeight * dpr)
-      const bottom = Math.round((y + 1) * options.cellHeight * dpr)
-      ctx.fillStyle = cell.background
-      ctx.fillRect(left, top, right - left, bottom - top)
+      const bg = cell.background
+      if (defaultBgOpaque && bg === defaultBg) continue
+      const span = cell.width > 1 ? cell.width : 1
+      let end = x + span
+      if (opaqueColor(bg)) {
+        while (end < frame.cols) {
+          const next = row[end]
+          if (!next || next.width === 0 || next.background !== bg) break
+          end += next.width > 1 ? next.width : 1
+        }
+      }
+      const left = Math.round(x * cw * dpr)
+      const right = Math.round(end * cw * dpr)
+      ctx.fillStyle = bg
+      ctx.fillRect(left, top, right - left, rectHeight)
+      x = end - 1
     }
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  for (let y = 0; y < frame.rows; y++)
+  for (let y = 0; y < frame.rows; y++) {
+    const row = frame.cells[y]
+    if (!row) continue
+    const rowY = y * ch
     for (let x = 0; x < frame.cols; x++) {
-      const cell = frame.cells[y]?.[x]
-      if (!cell || cell.width === 0) continue
-      drawCell(
-        ctx,
-        cell,
-        x * options.cellWidth,
-        y * options.cellHeight,
-        options,
-        options.cellWidth * Math.max(1, cell.width),
-      )
+      const cell = row[x]
+      if (!cell || cell.width === 0 || blankCell(cell)) continue
+      drawCell(ctx, cell, x * cw, rowY, options, cw * (cell.width > 1 ? cell.width : 1))
     }
+  }
   drawCursor(ctx, frame, options)
 }
 
@@ -132,11 +149,16 @@ export type AtlasScene = {
 
 // Unknown CSS colors retain blending. These are the opaque forms emitted by the
 // worker and common themes; alpha-bearing CSS is deliberately conservative.
+const opaqueColors = new Map<string, boolean>()
 function opaqueColor(color: string): boolean {
-  return (
+  const cached = opaqueColors.get(color)
+  if (cached !== undefined) return cached
+  const result =
     /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color) ||
     /^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/i.test(color)
-  )
+  if (opaqueColors.size >= 1024) opaqueColors.clear()
+  opaqueColors.set(color, result)
+  return result
 }
 
 function blankCell(cell: TerminalRenderCell): boolean {
@@ -178,7 +200,12 @@ export class GlyphAtlas {
   readonly pages: AtlasPage[] = []
   private readonly cache = new Map<string, Tile>()
   private readonly packers: AtlasPacking[] = []
-  private metrics = ''
+  private fontFamily = ''
+  private fontSize = -1
+  private cellWidth = -1
+  private cellHeight = -1
+  private baseline = -1
+  private devicePixelRatio = -1
   private pageIndex = 0
   private vertices = new Float32Array(0)
   private backgroundColor = ''
@@ -263,17 +290,21 @@ export class GlyphAtlas {
     width: number,
     height: number,
   ): AtlasScene {
-    const metrics = JSON.stringify([
-      options.fontFamily,
-      options.fontSize,
-      options.cellWidth,
-      options.cellHeight,
-      options.baseline,
-      options.devicePixelRatio,
-    ])
-    if (metrics !== this.metrics) {
+    if (
+      options.fontFamily !== this.fontFamily ||
+      options.fontSize !== this.fontSize ||
+      options.cellWidth !== this.cellWidth ||
+      options.cellHeight !== this.cellHeight ||
+      options.baseline !== this.baseline ||
+      options.devicePixelRatio !== this.devicePixelRatio
+    ) {
       this.recycle()
-      this.metrics = metrics
+      this.fontFamily = options.fontFamily
+      this.fontSize = options.fontSize
+      this.cellWidth = options.cellWidth
+      this.cellHeight = options.cellHeight
+      this.baseline = options.baseline
+      this.devicePixelRatio = options.devicePixelRatio
     }
     try {
       return this.build(frame, options, width, height)
@@ -302,13 +333,10 @@ export class GlyphAtlas {
       cw = options.cellWidth,
       ch = options.cellHeight
     const pixelHeight = Math.max(1, Math.ceil(ch * dpr - 1e-6))
+    const invSize = 1 / this.size
+    const scaleX = (2 * dpr) / width
+    const scaleY = (2 * dpr) / height
     let vertexCount = 0
-    const tile = (
-      key: string,
-      w: number,
-      h: number,
-      draw: (context: OffscreenCanvasRenderingContext2D) => void,
-    ) => this.tile(key, w, h, dpr, draw)
     const quad = (t: Tile, x: number, y: number, w: number, h: number, opaque: boolean) => {
       // Keep consecutive runs in submission order, including overlapping wide
       // cells and the transparent cursor. Only adjacent compatible draws batch.
@@ -323,17 +351,17 @@ export class GlyphAtlas {
         grown.set(this.vertices)
         this.vertices = grown
       }
-      const x1 = ((x * dpr) / width) * 2 - 1,
-        y1 = 1 - ((y * dpr) / height) * 2,
-        x2 = (((x + w) * dpr) / width) * 2 - 1,
-        y2 = 1 - (((y + h) * dpr) / height) * 2
+      const x1 = x * scaleX - 1,
+        y1 = 1 - y * scaleY,
+        x2 = (x + w) * scaleX - 1,
+        y2 = 1 - (y + h) * scaleY
       // Solid tiles sample their pixel center even across long fractional runs;
       // interpolating all the way to their edge can sample the transparent gutter.
       const solid = t.width === 1 && t.height === 1
-      const u1 = (t.x + (solid ? 0.5 : 0)) / this.size,
-        v1 = (t.y + (solid ? 0.5 : 0)) / this.size,
-        u2 = (t.x + (solid ? 0.5 : t.width)) / this.size,
-        v2 = (t.y + (solid ? 0.5 : t.height)) / this.size
+      const u1 = (t.x + (solid ? 0.5 : 0)) * invSize,
+        v1 = (t.y + (solid ? 0.5 : 0)) * invSize,
+        u2 = (t.x + (solid ? 0.5 : t.width)) * invSize,
+        v2 = (t.y + (solid ? 0.5 : t.height)) * invSize
       // Expand directly into persistent storage. Software GPU drivers can make
       // tiny instanced strips more expensive than the extra vertex bandwidth.
       const vertices = this.vertices
@@ -377,59 +405,63 @@ export class GlyphAtlas {
       this.background = [(r * a) / 65025, (g * a) / 65025, (b * a) / 65025, 1]
       this.backgroundColor = options.background
     }
+    const defaultBg = options.background
+    const defaultBgOpaque = opaqueColor(defaultBg)
+    const cache = this.cache
+    const cols = frame.cols
     for (let y = 0; y < frame.rows; y++) {
+      const row = frame.cells[y]
+      if (!row) continue
+      const rowY = y * ch
       let previousEnd = 0
-      for (let x = 0; x < frame.cols; x++) {
-        const cell = frame.cells[y]?.[x]
+      for (let x = 0; x < cols; x++) {
+        const cell = row[x]
         if (!cell || cell.width === 0) continue
-        const span = Math.max(1, cell.width)
-        const opaque = opaqueColor(cell.background)
+        const span = cell.width > 1 ? cell.width : 1
+        const bg = cell.background
+        const opaque = bg === defaultBg ? defaultBgOpaque : opaqueColor(bg)
         if (blankCell(cell)) {
           // A default blank needs no geometry unless it overwrites an earlier
           // overlapping wide cell. Transparent backgrounds must still composite.
-          if (opaque && cell.background === options.background && previousEnd <= x) {
+          if (opaque && bg === defaultBg && previousEnd <= x) {
             previousEnd = x + span
             continue
           }
           let end = x + span
           if (opaque) {
-            while (end < frame.cols) {
-              const next = frame.cells[y]?.[end]
-              if (
-                !next ||
-                next.width === 0 ||
-                next.background !== cell.background ||
-                !blankCell(next)
-              )
-                break
-              end += Math.max(1, next.width)
+            while (end < cols) {
+              const next = row[end]
+              if (!next || next.width === 0 || next.background !== bg || !blankCell(next)) break
+              end += next.width > 1 ? next.width : 1
             }
           }
-          const t = tile(JSON.stringify(['background', cell.background]), 1, 1, (c) => {
-            c.fillStyle = cell.background
-            c.fillRect(0, 0, 1 / dpr, 1 / dpr)
-          })
-          quad(t, x * cw, y * ch, (end - x) * cw, ch, opaque)
+          const bgKey = `b\0${bg}`
+          const t =
+            cache.get(bgKey) ??
+            this.tile(bgKey, 1, 1, dpr, (c) => {
+              c.fillStyle = bg
+              c.fillRect(0, 0, 1 / dpr, 1 / dpr)
+            })
+          quad(t, x * cw, rowY, (end - x) * cw, ch, opaque)
           previousEnd = Math.max(previousEnd, end)
           x = end - 1
           continue
         }
-        const w = Math.max(1, Math.ceil(cw * span * dpr - 1e-6))
-        const t = tile(
-          JSON.stringify(['cell', cell.text, span, cell.foreground, cell.background, cell.flags]),
-          w,
-          pixelHeight,
-          (c) => {
+        const cellKey = `c\0${cell.text.length}:${cell.text}\0${span}\0${cell.foreground}\0${bg}\0${cell.flags}`
+        let t = cache.get(cellKey)
+        if (!t) {
+          const w = Math.max(1, Math.ceil(cw * span * dpr - 1e-6))
+          t = this.tile(cellKey, w, pixelHeight, dpr, (c) => {
             // Fill every tile pixel even for fractional glyph geometry.
             c.save()
             c.scale(1 / dpr, 1 / dpr)
-            c.fillStyle = cell.background
+            c.fillStyle = bg
             c.fillRect(0, 0, w, pixelHeight)
             c.restore()
             drawCell(c, cell, 0, 0, options, cw * span)
-          },
-        )
-        quad(t, x * cw, y * ch, cw * span, ch, opaque)
+          })
+        }
+        quad(t, x * cw, rowY, cw * span, ch, opaque)
         previousEnd = Math.max(previousEnd, x + span)
       }
     }
@@ -443,11 +475,12 @@ export class GlyphAtlas {
       const cell = frame.cells[frame.cursor.y]?.[frame.cursor.x]
       const span = frame.cursor.style === 'block' ? Math.max(1, cell?.width ?? 1) : 1
       const cursorWidth = Math.max(1, Math.ceil(cw * span * dpr - 1e-6))
-      const t = tile(
-        JSON.stringify(['cursor', frame.cursor.style, cell, options.cursor]),
-        cursorWidth,
-        pixelHeight,
-        (c) => {
+      const cursorKey = cell
+        ? `u\0${frame.cursor.style}\0${cell.text.length}:${cell.text}\0${cell.width}\0${cell.foreground}\0${cell.background}\0${cell.flags}\0${options.cursor}`
+        : `u\0${frame.cursor.style}\0\0${options.cursor}`
+      const t =
+        cache.get(cursorKey) ??
+        this.tile(cursorKey, cursorWidth, pixelHeight, dpr, (c) => {
           if (frame.cursor.style === 'block') {
             c.save()
             c.scale(1 / dpr, 1 / dpr)
@@ -457,8 +490,7 @@ export class GlyphAtlas {
           }
           c.translate(-frame.cursor.x * cw, -frame.cursor.y * ch)
           drawCursor(c, frame, options, frame.cursor.style === 'block')
-        },
-      )
+        })
       quad(
         t,
         frame.cursor.x * cw,

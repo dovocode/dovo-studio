@@ -9,7 +9,9 @@ import {
 import { View, Pressable } from 'react-native'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useNavigation } from '../../shell/navigation'
 import { taskHref, type OpenThreadInInspector } from '../../shell/task-route'
 import { AutomationSubjectRuns } from '../../jobs/automation-subject-runs'
@@ -25,11 +27,25 @@ export function TaskWorkflows({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, connected, profile } = useRuntime()
+  const hasWorkflows =
+    !!task.workflows?.length || !!task.subagents?.some((agent) => !!agent.workflow)
+  const {
+    tasks,
+    runtimeId: snapshotRuntimeId,
+    automationRunSubjectSupported,
+    connected,
+    profile,
+  } = useSelectedRuntime(runtimeProvider, (runtime: Runtime) => ({
+    tasks: hasWorkflows ? runtime.snapshot?.workspace.tasks : undefined,
+    runtimeId: runtime.snapshot?.runtimeId,
+    automationRunSubjectSupported: runtime.snapshot?.automationRunSubjectSupported === true,
+    connected: runtime.connected,
+    profile: runtime.profile,
+  }))
   const { colors, styles } = useTheme()
   const { navigate } = useNavigation()
-  const workflows = taskWorkflows(task, snapshot?.workspace.tasks ?? [])
-  if (!workflows.length && !snapshot?.automationRunSubjectSupported) return null
+  const workflows = hasWorkflows ? taskWorkflows(task, tasks ?? []) : []
+  if (!workflows.length && !automationRunSubjectSupported) return null
   return (
     <View accessibilityLabel={uiText('Workflows')} style={{ gap: 12, marginBottom: 16 }}>
       <AutomationSubjectRuns subject={{ kind: 'thread', threadId: task.id }} />
@@ -78,7 +94,7 @@ export function TaskWorkflows({
                         !member.runtimeId || member.runtimeId === 'local'
                           ? profile?.id
                           : member.runtimeId
-                      const identity = runtimeId === profile?.id ? snapshot?.runtimeId : undefined
+                      const identity = runtimeId === profile?.id ? snapshotRuntimeId : undefined
                       if (
                         runtimeId &&
                         onOpenChild?.(

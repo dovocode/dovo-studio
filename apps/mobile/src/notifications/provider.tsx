@@ -2,7 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ACCOUNT_DIRECTORY_URL, diagnosticMessage } from '@dovo/protocol'
 import { useMobileAccount } from '../runtime/connection/account-provider'
 import { runtimeComputerName } from '@dovo/protocol'
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Alert, AppState, Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import Constants from 'expo-constants'
@@ -12,7 +12,13 @@ import { router, useRootNavigationState } from 'expo-router'
 import { createRuntimeClient, pushStatusSchema, responses } from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
 import { notificationHref, notificationRemoteInput, notificationTarget } from './target'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import type { Runtime } from '../runtime/connection/provider'
+import {
+  sameRuntimeSlice,
+  useRuntimeLiveRef,
+  useSelectedRuntime,
+} from '../runtime/connection/selector'
 import { useApplicationState } from '../runtime/state/application-state'
 import { configureNotificationAnswers } from './answers'
 import { createNotificationResponseConsumer } from './response-consumer'
@@ -38,10 +44,21 @@ const Context = createContext({
   setServerEnabled: (_id: string, _enabled: boolean) => {},
 })
 export const usePushNotifications = () => useContext(Context)
+const selectPushRegistrationState = (runtime: Runtime) => ({
+  ready: runtime.ready,
+  hosts: JSON.stringify(
+    runtime.overviews.map((entry) => [entry.profile.id, entry.profile.connection, entry.connected]),
+  ),
+})
 export function PushNotificationProvider({ children }: { children: ReactNode }) {
   const uiText = useInterfaceText()
 
-  const runtime = useRuntime()
+  const latest = useRuntimeLiveRef(runtimeProvider)
+  const { ready: runtimeReady, hosts } = useSelectedRuntime(
+    runtimeProvider,
+    selectPushRegistrationState,
+    sameRuntimeSlice,
+  )
   const account = useMobileAccount()
   const accountRef = useRef(account)
   accountRef.current = account
@@ -57,9 +74,7 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
   )
   useEffect(() => {
     responseConsumer.current?.flush()
-  }, [runtime.ready, navigation?.key])
-  const latest = useRef(runtime)
-  latest.current = runtime
+  }, [runtimeReady, navigation?.key])
   const [enabled, updateEnabled, enabledRef] = useApplicationState(false)
   const [busy, setBusy] = useApplicationState(false),
     [error, setError] = useApplicationState('')
@@ -74,12 +89,9 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
     Record<string, { registered: boolean; error: string | null; checkedAt: string }>
   >({})
   const refreshRegistration = useRef<() => void>(() => {})
-  const hosts = JSON.stringify(
-    runtime.overviews.map((entry) => [entry.profile.id, entry.profile.connection, entry.connected]),
-  )
   useEffect(
     () => refreshRegistration.current(),
-    [hosts, runtime.ready, account.directory?.user.id, disabledServers],
+    [hosts, runtimeReady, account.directory?.user.id, disabledServers],
   )
   const toggle = useRef<(value: boolean) => Promise<void>>(async () => {})
   useEffect(() => {
@@ -482,25 +494,23 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
       refreshRegistration.current = () => {}
     }
   }, [supported])
-  return (
-    <Context.Provider
-      value={{
-        enabled,
-        supported,
-        busy,
-        error: [responseError, error].filter(Boolean).join('\n'),
-        permission,
-        registrations,
-        serverEnabled: (id) => !disabledServers.includes(id),
-        setServerEnabled: (id, value) => {
-          void setServer.current(id, value)
-        },
-        setEnabled: (value) => {
-          void toggle.current(value)
-        },
-      }}
-    >
-      {children}
-    </Context.Provider>
+  const value = useMemo(
+    () => ({
+      enabled,
+      supported,
+      busy,
+      error: [responseError, error].filter(Boolean).join('\n'),
+      permission,
+      registrations,
+      serverEnabled: (id: string) => !disabledServers.includes(id),
+      setServerEnabled: (id: string, nextValue: boolean) => {
+        void setServer.current(id, nextValue)
+      },
+      setEnabled: (nextValue: boolean) => {
+        void toggle.current(nextValue)
+      },
+    }),
+    [enabled, supported, busy, responseError, error, permission, registrations, disabledServers],
   )
+  return <Context.Provider value={value}>{children}</Context.Provider>
 }

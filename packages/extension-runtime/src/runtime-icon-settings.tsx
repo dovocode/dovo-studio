@@ -4,13 +4,18 @@ import {
   type RuntimeOverview,
   type RuntimeIcon as IconName,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { Button } from '@dovo/studio-ui'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
+import { useSelectedWorkspace } from './workspace-selector'
+
+function selectIconSettingsWorkspace(store: WorkspaceContextValue) {
+  return { readRuntime: store.readRuntime, refreshRuntime: store.refreshRuntime }
+}
 
 export function RuntimeIconSettings({ source }: { source: RuntimeOverview }) {
-  const { readRuntime, refreshRuntime } = useWorkspace()
+  const { readRuntime, refreshRuntime } = useSelectedWorkspace(selectIconSettingsWorkspace)
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
   const supported = source.snapshot?.runtimeIcon !== undefined

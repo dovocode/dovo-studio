@@ -8,7 +8,12 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { desktopDictationBridge } from '@dovo/protocol'
-import { composerRecoveryKey, useAppPreferences, useWorkspace } from '@dovo/studio-core'
+import {
+  composerRecoveryKey,
+  useAppPreferences,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import { dictationSession } from '@dovo/studio-core/dictation-session'
 import { useRuntimeDictationBridge } from '@dovo/studio-core/runtime-dictation'
 import { Button, IconButton } from '@dovo/studio-ui'
@@ -18,6 +23,12 @@ import { recordDictation, insertDictation } from './dictation-audio'
 import { composerSelection } from './composer-input'
 import { ConversationVisibilityContext } from '../conversation-visibility'
 
+const selectComposerDictationWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connection: store.connection,
+  runtimeId: store.snapshot?.runtimeId ?? store.connection?.runtimeId,
+  runtimeDictationSupported: store.snapshot?.runtimeDictationSupported === true,
+})
 export function ComposerDictation({
   controller,
   taskId,
@@ -38,12 +49,14 @@ export function ComposerDictation({
   hideTrigger?: boolean
 }) {
   const visible = useContext(ConversationVisibilityContext)
-  const { request, connection, snapshot, workspace } = useWorkspace()
+  const { request, connection, runtimeId, runtimeDictationSupported } = useSelectedWorkspace(
+    selectComposerDictationWorkspace,
+  )
+  const workspaceRef = useWorkspaceLiveRef()
   const preferences = useAppPreferences()
   const threadScope = composerRecoveryKey(connection, taskId)
   const scope = transientId ? JSON.stringify([threadScope, transientId]) : threadScope
   const runtimeBridge = useRuntimeDictationBridge(request, taskId, scope)
-  const runtimeId = snapshot?.runtimeId ?? connection?.runtimeId
   const remote = !!runtimeId && preferences.runtimeDictationIds.includes(runtimeId)
   const bridge = remote ? runtimeBridge : desktopDictationBridge(preferences.dictationProvider)
   const enabled = remote || preferences.dictationEnabled
@@ -75,7 +88,7 @@ export function ComposerDictation({
   }, [inline, scope, transientId])
   if (!bridge || !enabled) return null
   const start = () => {
-    if (disabled || state || (remote && !snapshot?.runtimeDictationSupported)) return
+    if (disabled || state || (remote && !runtimeDictationSupported)) return
     const draft = controller.text
     const selection = composerSelection(input.current, draft.length)
     void dictationSession.start({
@@ -84,7 +97,8 @@ export function ComposerDictation({
       runtimeId,
       remote,
       transient: transientId ? true : undefined,
-      title: workspace.tasks.find((task) => task.id === taskId)?.title ?? 'Thread',
+      title:
+        workspaceRef.current.workspace.tasks.find((task) => task.id === taskId)?.title ?? 'Thread',
       bridge,
       language: preferences.dictationLanguage,
       capture: recordDictation,
@@ -176,7 +190,7 @@ export function ComposerDictation({
           disabled={
             disabled ||
             (!!state && !(own && state.phase === 'recording')) ||
-            (remote && !snapshot?.runtimeDictationSupported)
+            (remote && !runtimeDictationSupported)
           }
           onClick={() =>
             own && state?.phase === 'recording' ? void dictationSession.finish() : start()

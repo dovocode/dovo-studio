@@ -49,11 +49,12 @@ export class ForgeWorkCache {
   private insertRow: Database.Statement<[string, string, string, number]>
   private pruneRows: Database.Statement<[]>
   private deleteRow: Database.Statement<[string]>
+  private deleteSourceRows: Database.Statement<[string]>
 
   constructor(private readonly db: Database.Database) {
-    db.exec(
-      'CREATE TABLE IF NOT EXISTS forge_work_cache (key TEXT PRIMARY KEY, source TEXT NOT NULL, value TEXT NOT NULL, updated INTEGER NOT NULL)',
-    )
+    db.exec(`CREATE TABLE IF NOT EXISTS forge_work_cache (key TEXT PRIMARY KEY, source TEXT NOT NULL, value TEXT NOT NULL, updated INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS forge_work_cache_source ON forge_work_cache(source);
+      CREATE INDEX IF NOT EXISTS forge_work_cache_updated ON forge_work_cache(updated DESC);`)
     this.selectRow = db.prepare('SELECT value,updated FROM forge_work_cache WHERE key=?')
     this.insertRow = db.prepare(
       'INSERT OR REPLACE INTO forge_work_cache(key,source,value,updated) VALUES(?,?,?,?)',
@@ -62,6 +63,7 @@ export class ForgeWorkCache {
       'DELETE FROM forge_work_cache WHERE key IN (SELECT key FROM forge_work_cache ORDER BY updated DESC LIMIT -1 OFFSET 500)',
     )
     this.deleteRow = db.prepare('DELETE FROM forge_work_cache WHERE key=?')
+    this.deleteSourceRows = db.prepare('DELETE FROM forge_work_cache WHERE source=?')
   }
 
   private rememberMemory(
@@ -101,7 +103,7 @@ export class ForgeWorkCache {
   invalidateEffect(source: string): Effect.Effect<void, RuntimeFailure> {
     return runtimeOperation(() => {
       this.versions.set(source, (this.versions.get(source) ?? 0) + 1)
-      this.db.prepare('DELETE FROM forge_work_cache WHERE source=?').run(source)
+      this.deleteSourceRows.run(source)
       for (const [key, value] of this.failures)
         if (value.source === source) this.failures.delete(key)
       for (const [key, value] of this.loads) if (value.source === source) this.loads.delete(key)
@@ -198,6 +200,7 @@ export class ForgeWorkCache {
       })()
         .catch((error: unknown) => {
           if (version === (this.versions.get(source) ?? 0)) {
+            this.failures.delete(key)
             this.failures.set(key, { source, failure: runtimeFailure(error), at: Date.now() })
             if (this.failures.size > 500) {
               const oldest = this.failures.keys().next().value

@@ -50,8 +50,13 @@ export function websiteLinkProfile(
     : undefined
 }
 export function websiteCustomization(profileId: string, url: string) {
+  let origin: string
+  try {
+    origin = new URL(url).origin
+  } catch {
+    return browserWebsiteCustomizationScript([])
+  }
   const result = decodeResult(preferences, readLocalSettingsSection('app'))
-  const origin = new URL(url).origin
   return browserWebsiteCustomizationScript(
     result.success
       ? (result.data.browserProfiles

@@ -1632,7 +1632,12 @@ export function Composer({
         </div>
       )}
       {attachments.editor}
-      <QueueEditContext.Provider value={{ editingId: editing?.message.id, begin: beginEdit }}>
+      <QueueEditContext.Provider
+        value={useMemo(
+          () => ({ editingId: editing?.message.id, begin: beginEdit }),
+          [editing?.message.id, beginEdit],
+        )}
+      >
         {queuedMessages}
       </QueueEditContext.Provider>
       {editing && (

@@ -14,7 +14,9 @@ import {
   responses,
   type MemoryEntry,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import type { Runtime } from '../runtime/connection/context'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import {
   computerDraftKey,
   createDetailDrafts,
@@ -43,8 +45,20 @@ const drafts = createDetailDrafts({
     storage: detailDraftStorage,
   },
 })
+const selectBotMemoryProfile = (runtime: Runtime) => runtime.profile
+const selectBotMemoryEditor = (runtime: Runtime) => ({
+  profile: runtime.profile,
+  connected: runtime.connected && runtime.snapshot?.botsSupported === true,
+  callEffect: runtime.callEffect,
+})
+const selectBotMemoryNote = (runtime: Runtime) => ({
+  profile: runtime.profile,
+  connected: runtime.connected && runtime.snapshot?.botsSupported === true,
+  botMemoryVersionsSupported: runtime.snapshot?.botMemoryVersionsSupported === true,
+  callEffect: runtime.callEffect,
+})
 export function BotMemory(props: { taskId: string; onClose: () => void }) {
-  const { profile } = useRuntime()
+  const profile = useSelectedRuntime(runtimeProvider, selectBotMemoryProfile)
   return (
     <BotMemoryEditor
       key={detailDraftKey(profile?.connection ?? null, 'bot-memory', props.taskId)}
@@ -55,8 +69,10 @@ export function BotMemory(props: { taskId: string; onClose: () => void }) {
 function BotMemoryEditor({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const uiText = useInterfaceText()
 
-  const { profile, connected: online, snapshot, callEffect } = useRuntime()
-  const connected = online && snapshot?.botsSupported === true
+  const { profile, connected, callEffect } = useSelectedRuntime(
+    runtimeProvider,
+    selectBotMemoryEditor,
+  )
   const { styles } = useTheme()
   const [entries, setEntries] = useState<MemoryEntry[]>([])
   const [total, setTotal] = useState(0)
@@ -274,8 +290,10 @@ function MemoryNote({
 }) {
   const uiText = useInterfaceText()
 
-  const { profile, connected: online, snapshot, callEffect } = useRuntime()
-  const connected = online && snapshot?.botsSupported === true
+  const { profile, connected, botMemoryVersionsSupported, callEffect } = useSelectedRuntime(
+    runtimeProvider,
+    selectBotMemoryNote,
+  )
   const { styles } = useTheme()
   const { draft, setField, clear, persistence } = useDetailDraft(
     drafts,
@@ -334,7 +352,7 @@ function MemoryNote({
           {error}
         </Text>
       )}
-      {snapshot?.botMemoryVersionsSupported && (
+      {botMemoryVersionsSupported && (
         <Field
           label={uiText('Expires at (UTC, optional)')}
           placeholder="2026-12-01T12:00:00Z"
@@ -344,7 +362,7 @@ function MemoryNote({
           onChangeText={(value) => setField('expiresAt', value)}
         />
       )}
-      {note && snapshot?.botMemoryVersionsSupported && (
+      {note && botMemoryVersionsSupported && (
         <Action
           secondary
           label={uiText('Read previous versions')}
@@ -382,7 +400,7 @@ function MemoryNote({
                   ...scope,
                   content: draft.content,
                   expectedRevision: draft.expectedRevision,
-                  ...(snapshot?.botMemoryVersionsSupported
+                  ...(botMemoryVersionsSupported
                     ? { expiresAt: draft.expiresAt.trim() || null }
                     : {}),
                 },

@@ -74,6 +74,7 @@ export class GithubEventStreams {
       listener.retryAt = Date.now() + 30_000
       listener.controller.abort()
     }, 45_000)
+    idle.unref()
     signal.addEventListener('abort', () => clearTimeout(idle), { once: true })
     const request = async (
       endpoint: string,

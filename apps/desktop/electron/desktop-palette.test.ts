@@ -14,9 +14,12 @@ const f = vi.hoisted(() => ({
   open: vi.fn<(url: string) => void>(),
   launch: vi.fn<(app: string) => void>(),
   read: vi.fn<() => void>(),
+  discover: vi.fn<() => Promise<Array<{ id: string; name: string }>>>(async () => [
+    { id: '/app', name: 'Test App' },
+  ]),
 }))
 vi.mock('./palette-apps.js', () => ({
-  discoverApplications: async () => [{ id: '/app', name: 'Test App' }],
+  discoverApplications: () => f.discover(),
   launchApplication: f.launch,
   clipboardSource: async () => f.source,
 }))
@@ -372,4 +375,47 @@ it('learns normalized query prefixes across restarts only after opt-in', async (
   palette.dispose()
   palette = start()
   expect((await read()).predictions?.[0]?.queries).toEqual({ c: 2, ch: 2, chr: 1 })
+})
+
+it('serves warm cached apps immediately while refreshing stale scans in the background without overlapping', async () => {
+  const initial = await read()
+  expect(initial.apps).toEqual([{ id: '/app', name: 'Test App' }])
+  f.discover.mockClear()
+
+  let finishRefresh!: (apps: Array<{ id: string; name: string }>) => void
+  f.discover.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishRefresh = resolve
+      }),
+  )
+
+  // Advance past the 5-minute TTL and issue two concurrent read requests.
+  vi.setSystemTime(Date.now() + 301_000)
+  const [first, second] = await Promise.all([read(), read()])
+  // Both resolve immediately with cached apps without blocking on discoverApplications.
+  expect(first.apps).toEqual([{ id: '/app', name: 'Test App' }])
+  expect(second.apps).toEqual([{ id: '/app', name: 'Test App' }])
+  expect(f.discover).toHaveBeenCalledTimes(1)
+
+  // Completing the background scan updates subsequent reads.
+  finishRefresh([
+    { id: '/app', name: 'Test App' },
+    { id: '/app2', name: 'Fresh App' },
+  ])
+  await Promise.resolve()
+  await Promise.resolve()
+  expect((await read()).apps).toEqual([
+    { id: '/app', name: 'Test App' },
+    { id: '/app2', name: 'Fresh App' },
+  ])
+  f.discover.mockImplementation(async () => [{ id: '/app', name: 'Test App' }])
+})
+
+it('skips oversized clipboard payloads without dropping subsequent normal copies', async () => {
+  const { settings } = await read()
+  await palette.request({ action: 'save', settings: { ...settings, capture: true } })
+  await copy('x'.repeat(20_000))
+  await copy('normal copy after huge paste')
+  expect((await read()).history.map((c) => c.text)).toEqual(['normal copy after huge paste'])
 })

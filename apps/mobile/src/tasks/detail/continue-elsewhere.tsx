@@ -25,7 +25,8 @@ import {
 import { HarnessModelPicker } from '../../agents/harness-model-picker'
 import { permissionPolicyUIIssue } from '../../agents/permission-policy-controls'
 import { useHarnessAvailability } from '../../agents/use-harness-availability'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { Choice } from '../../ui/controls/choice'
@@ -82,14 +83,28 @@ export function ContinueElsewhere({
   const uiText = useInterfaceText()
 
   const { styles, colors } = useTheme()
-  const { snapshot, connected, call } = useRuntime()
+  const {
+    connected,
+    call,
+    defaults,
+    scopedRepo,
+    workspaceAgents,
+    acpInstallations,
+    permissionPolicySupported,
+  } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    connected: runtime.connected,
+    call: runtime.call,
+    defaults: runtime.snapshot?.defaults,
+    scopedRepo: runtime.snapshot?.workspace.repositories.find(
+      (repo) => repo.id === task.repositoryId,
+    ),
+    workspaceAgents: runtime.snapshot?.workspace.agents,
+    acpInstallations: runtime.snapshot?.acpInstallations,
+    permissionPolicySupported: runtime.snapshot?.permissionPolicySupported === true,
+  }))
   const [step, setStep] = useState<'choose' | 'harness'>('choose')
   const machineUnavailable = machineMoveBlocker(task, repository)
-  const agents = resolveScopedAgents(
-    snapshot?.defaults,
-    snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId),
-    snapshot?.workspace.agents ?? [],
-  )
+  const agents = resolveScopedAgents(defaults, scopedRepo, workspaceAgents ?? [])
   const [agent, setAgent] = useState<Agent>(
     () =>
       resolveTaskAgent(task, agents) ?? {
@@ -110,15 +125,15 @@ export function ContinueElsewhere({
   const choices = taskHarnessChoices(
     view,
     agents,
-    snapshot?.acpInstallations ?? [],
-    snapshot?.defaults?.modelPreferences,
+    acpInstallations ?? [],
+    defaults?.modelPreferences,
     availability.available,
     true,
   ).filter((choice) => !choice.id.startsWith('agent:'))
   const running = task.status === 'running'
   const queued = !!task.queue?.length
   const harness = decode(taskHarnessSchema, agent)
-  const policyIssue = permissionPolicyUIIssue(agent, snapshot?.permissionPolicySupported === true)
+  const policyIssue = permissionPolicyUIIssue(agent, permissionPolicySupported)
   const blocked =
     !connected ||
     busy ||
@@ -127,7 +142,7 @@ export function ContinueElsewhere({
     !!policyIssue ||
     !supportsAccess(agent.provider, agent.permission) ||
     !choices.some((choice) => choice.id === selection)
-  const name = acpHarnessName(agent, snapshot?.acpInstallations) ?? harnessNames[agent.provider]
+  const name = acpHarnessName(agent, acpInstallations) ?? harnessNames[agent.provider]
   const submit = async () => {
     if (blocked) return
     const key = JSON.stringify([harness, stop])

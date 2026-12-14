@@ -42,6 +42,15 @@ export type TaskEntry = {
 export const taskCollectionKey = (runtimeId: string | null, entityId: string) =>
   JSON.stringify([runtimeId, entityId])
 
+const cachedEntryKeys = new WeakMap<Task, { runtimeId: string | null; key: string }>()
+function entryCollectionKey(runtimeId: string | null, task: Task): string {
+  const cached = cachedEntryKeys.get(task)
+  if (cached && cached.runtimeId === runtimeId) return cached.key
+  const key = taskCollectionKey(runtimeId, task.id)
+  cachedEntryKeys.set(task, { runtimeId, key })
+  return key
+}
+
 const taskRuntimeName = runtimeComputerName
 
 // Keep unsent local edits authoritative while retaining every other computer's cached work.
@@ -104,7 +113,8 @@ export function taskSources({
 }
 
 export function collectTasks(sources: readonly TaskSource[]): TaskEntry[] {
-  return sources.flatMap((source) => {
+  const result: TaskEntry[] = []
+  for (const source of sources) {
     const input = taskFamilyInputIds(
       source.workspace.tasks,
       [
@@ -113,46 +123,64 @@ export function collectTasks(sources: readonly TaskSource[]): TaskEntry[] {
         ...(source.snapshot?.secureInputs ?? []),
       ].map((request) => request.taskId),
     )
-    return source.workspace.tasks
-      .filter((task) => !task.example)
-      .map((task) => {
-        const repository = source.workspace.repositories.find(
-          (repo) => repo.id === task.repositoryId,
-        )
-        return {
-          key: taskCollectionKey(source.runtimeId, task.id),
-          task,
-          source,
-          needsInput: input.has(task.id),
-          projectKey: taskCollectionKey(source.runtimeId, task.repositoryId),
-          projectName:
-            task.replica?.projectName ??
-            (repository?.kind === 'scratch' ? 'No Project' : (repository?.name ?? 'No Project')),
-        }
+    const repoMap = new Map<string, Workspace['repositories'][number]>()
+    for (const repo of source.workspace.repositories) repoMap.set(repo.id, repo)
+    const projectKeyCache = new Map<string, string>()
+    for (const task of source.workspace.tasks) {
+      if (task.example) continue
+      const repository = repoMap.get(task.repositoryId)
+      let projectKey = projectKeyCache.get(task.repositoryId)
+      if (projectKey === undefined) {
+        projectKey = taskCollectionKey(source.runtimeId, task.repositoryId)
+        projectKeyCache.set(task.repositoryId, projectKey)
+      }
+      result.push({
+        key: entryCollectionKey(source.runtimeId, task),
+        task,
+        source,
+        needsInput: input.has(task.id),
+        projectKey,
+        projectName:
+          task.replica?.projectName ??
+          (repository?.kind === 'scratch' ? 'No Project' : (repository?.name ?? 'No Project')),
       })
-  })
+    }
+  }
+  return result
 }
 
 /**
  * Never-started side chat drafts stay in their parent's side chats, search and attention until
  * someone needs to act on them.
  */
-export function hiddenSideDraft(entry: Pick<TaskEntry, 'task' | 'needsInput' | 'source'>) {
-  return (
-    !entry.needsInput &&
-    unusedSideDraft(entry.task) &&
-    entry.source.workspace.tasks.some((task) => task.id === entry.task.sideThread?.parentTaskId)
-  )
+export function hiddenSideDraft(
+  entry: Pick<TaskEntry, 'task' | 'needsInput' | 'source'>,
+  taskIds?: ReadonlySet<string>,
+) {
+  const parentId = entry.task.sideThread?.parentTaskId
+  if (!parentId || entry.needsInput || !unusedSideDraft(entry.task)) return false
+  return taskIds
+    ? taskIds.has(parentId)
+    : entry.source.workspace.tasks.some((task) => task.id === parentId)
 }
 
 /** Delegated threads remain navigable, but belong to their parent in list views. */
 export function mainTaskEntries(entries: readonly TaskEntry[]): TaskEntry[] {
+  const taskIdsByWorkspace = new WeakMap<Workspace, Set<string>>()
+  const idsFor = (workspace: Workspace) => {
+    let ids = taskIdsByWorkspace.get(workspace)
+    if (!ids) {
+      ids = new Set(workspace.tasks.map((task) => task.id))
+      taskIdsByWorkspace.set(workspace, ids)
+    }
+    return ids
+  }
   return entries.filter(
     (entry) =>
       !entry.task.delegation &&
       !entry.task.botJob &&
       !entry.task.botMention &&
-      !hiddenSideDraft(entry),
+      !hiddenSideDraft(entry, idsFor(entry.source.workspace)),
   )
 }
 

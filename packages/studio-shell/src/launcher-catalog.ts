@@ -4,7 +4,8 @@ import {
   readSharedBrowserTabs,
 } from '@dovo/studio-core/shared-browser-tabs'
 import { useEffect, useRef, useState } from 'react'
-import { useStudioHost, useWorkspace, type StudioCommand } from '@dovo/studio-core'
+import { useStudioHost, type StudioCommand } from '@dovo/studio-core'
+import { useWorkspaceLiveRef } from './workspace-selector'
 import {
   automationDryRunDefaults,
   type Automation,
@@ -312,9 +313,9 @@ export function catalogRows(
 }
 
 export function useLauncherCatalog(studio: LauncherStudio | undefined, commands: StudioCommand[]) {
-  const { runtimes, switchRuntime, activeRuntimeId, snapshot, workspace } = useWorkspace()
   const { navigate, openThread, openBrowserLink } = useStudioHost()
   const [query, setQuery] = useState<LauncherQuery>()
+  const workspaceRef = useWorkspaceLiveRef()
   const active = useRef(new Map<string, () => void>())
   useEffect(() => studio?.onQuery(setQuery), [studio])
   useEffect(() => studio?.onRun((id) => active.current.get(id)?.()), [studio])
@@ -337,6 +338,7 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
       active.current.clear()
       return
     }
+    const { runtimes, switchRuntime, activeRuntimeId, snapshot, workspace } = workspaceRef.current
     const rows = catalogRows(
       query,
       runtimes.map((entry) =>
@@ -396,8 +398,6 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
     }
     deliver(query, rows)
   }
-  const sources = useRef(runtimes)
-  sources.current = runtimes
   useEffect(() => {
     if (!query || query.mode !== 'messages') {
       latest.current()
@@ -408,7 +408,7 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
     const controller = new AbortController()
     const { signal } = controller
     const entries: Action[] = []
-    const available = sources.current.filter((r) => r.connected && !r.unauthorized)
+    const available = workspaceRef.current.runtimes.filter((r) => r.connected && !r.unauthorized)
     async function read({ profile, snapshot }: RuntimeOverview) {
       try {
         const result = await createRuntimeClient(profile.connection).request(

@@ -14,9 +14,10 @@ import {
   worktreeChoicesSchema,
   type WorktreeChoices,
   updateTask,
-  useWorkspace,
   type Task,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import {
   Button,
   Checkbox,
@@ -56,7 +57,14 @@ export function ComposerWorkspace({
 }) {
   const uiText = useInterfaceText()
 
-  const { workspace, setWorkspace, request, connected, snapshot } = useWorkspace()
+  const { repository, setWorkspace, request, connected, autoProjectSelectionEnabled } =
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      repository: store.workspace.repositories.find((repo) => repo.id === task.repositoryId),
+      setWorkspace: store.setWorkspace,
+      request: store.request,
+      connected: store.connected,
+      autoProjectSelectionEnabled: store.snapshot?.autoProjectSelectionEnabled === true,
+    }))
   const editable = canChangeTaskCheckout(task)
   const machineControl = editable && (
     <ComposerProject
@@ -69,7 +77,6 @@ export function ComposerWorkspace({
   )
   const choosingBase =
     editable && task.execution === 'worktree' && !task.pullRequest && !task.existingWorktreePath
-  const repository = workspace.repositories.find((repo) => repo.id === task.repositoryId)
   const [branches, setBranches] = useApplicationState<Schema.Schema.Type<
     typeof branchesSchema
   > | null>(null)
@@ -106,7 +113,7 @@ export function ComposerWorkspace({
       setBusy(false)
     }
   }
-  if (task.autoProject && editable && snapshot?.autoProjectSelectionEnabled === true)
+  if (task.autoProject && editable && autoProjectSelectionEnabled)
     return (
       <ComposerWorkspaceBar>
         {children}

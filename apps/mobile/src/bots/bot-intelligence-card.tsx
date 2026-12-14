@@ -8,7 +8,8 @@ import type {
   BotTierConfig,
   BotTrustPromotionCandidate,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { useTheme } from '../ui/theme'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
@@ -39,7 +40,15 @@ type SimulationResponse = {
 }
 
 export function BotIntelligenceCard({ botId }: { botId: string }) {
-  const { connected, snapshot, callEffect } = useRuntime()
+  const { connected, callEffect, smartBotsSupported, agents } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      connected: runtime.connected,
+      callEffect: runtime.callEffect,
+      smartBotsSupported: !!runtime.snapshot?.smartBotsSupported,
+      agents: runtime.snapshot?.workspace.agents,
+    }),
+  )
   const { colors } = useTheme()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -48,7 +57,7 @@ export function BotIntelligenceCard({ botId }: { botId: string }) {
   const [simulation, setSimulation] = useState<SimulationResponse | null>(null)
 
   const loadOverview = useCallback(async () => {
-    if (!connected || !snapshot?.smartBotsSupported) return
+    if (!connected || !smartBotsSupported) return
     try {
       const res = (await runClientEffect(
         callEffect('/api/bot-intel/overview', { botId }, Schema.Unknown),
@@ -57,13 +66,13 @@ export function BotIntelligenceCard({ botId }: { botId: string }) {
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err))
     }
-  }, [connected, snapshot?.smartBotsSupported, callEffect, botId])
+  }, [connected, smartBotsSupported, callEffect, botId])
 
   useEffect(() => {
     if (open) void loadOverview()
   }, [open, loadOverview])
 
-  if (!snapshot?.smartBotsSupported) return null
+  if (!smartBotsSupported) return null
 
   const toggleLabel = open
     ? 'Bot intelligence & guardrails · Hide'
@@ -75,10 +84,9 @@ export function BotIntelligenceCard({ botId }: { botId: string }) {
   const archiveQuietLabel = 'Archive quiet runs'
   const promoteLabel = 'Promote'
 
-  const agents = snapshot.workspace.agents
   const agentItems = [
     { id: '__default__', name: defaultAgentLabel },
-    ...agents.map((a) => ({ id: a.id, name: `${a.name} · ${a.model}` })),
+    ...(agents ?? []).map((a) => ({ id: a.id, name: `${a.name} · ${a.model}` })),
   ]
 
   const runAction = async (fn: () => Promise<string>) => {

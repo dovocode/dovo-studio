@@ -1,5 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useLayoutEffect, useRef, useState, type ComponentRef } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentRef } from 'react'
 import { AppState, TextInput, View } from 'react-native'
 import { taskInputVisible, type RuntimeConnection } from '@dovo/protocol'
 import {
@@ -9,24 +9,60 @@ import {
   type PendingSecureInput,
   type SecureInputReply,
 } from '@dovo/protocol/secure-input'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 
+type SecureInputsSlice = {
+  profile: Runtime['profile']
+  connected: boolean
+  inputs: readonly PendingSecureInput[]
+}
+
+const EMPTY_SECURE_INPUTS: readonly PendingSecureInput[] = []
+
+function sameSecureInputsSlice(a: SecureInputsSlice, b: SecureInputsSlice) {
+  return (
+    a.profile === b.profile &&
+    a.connected === b.connected &&
+    a.inputs.length === b.inputs.length &&
+    a.inputs.every((item, index) => item === b.inputs[index])
+  )
+}
+
 export function TaskSecureInputs({ taskId }: { taskId: string }) {
-  const { snapshot, profile, connected } = useRuntime()
+  const { profile, connected, inputs } = useSelectedRuntime(
+    runtimeProvider,
+    useCallback(
+      (runtime: Runtime): SecureInputsSlice => {
+        const list = runtime.snapshot?.secureInputs
+        const visible = list?.length
+          ? list.filter((input) =>
+              taskInputVisible(runtime.snapshot?.workspace.tasks ?? [], taskId, input),
+            )
+          : EMPTY_SECURE_INPUTS
+        return {
+          profile: runtime.profile,
+          connected: runtime.connected,
+          inputs: visible.length ? visible : EMPTY_SECURE_INPUTS,
+        }
+      },
+      [taskId],
+    ),
+    sameSecureInputsSlice,
+  )
   if (!profile) return null
-  return (snapshot?.secureInputs ?? [])
-    .filter((input) => taskInputVisible(snapshot?.workspace.tasks ?? [], taskId, input))
-    .map((input) => (
-      <SecureInputCard
-        key={`${input.id}:${input.publicKey}:${profile.connection.address}`}
-        input={input}
-        connection={profile.connection}
-        connected={connected}
-      />
-    ))
+  return inputs.map((input) => (
+    <SecureInputCard
+      key={`${input.id}:${input.publicKey}:${profile.connection.address}`}
+      input={input}
+      connection={profile.connection}
+      connected={connected}
+    />
+  ))
 }
 
 export function SecureInputCard({

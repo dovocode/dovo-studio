@@ -77,6 +77,51 @@ import { ConversationVisibilityContext } from '../chat/conversation-visibility'
 const conversationPreferenceKeys = ['collapseComposerOnScroll', 'minimalComposer'] as const
 const EMPTY_THREAD_PENDING: readonly PendingMessage[] = []
 
+function LinkParentSubthreadsModal({
+  task,
+  connected,
+  busy,
+  error,
+  onOpenChange,
+  onConfirm,
+}: {
+  task: Task
+  connected: boolean
+  busy: boolean
+  error: string
+  onOpenChange: (open: boolean) => void
+  onConfirm: (input: { parentTaskId: string; label?: string }) => void
+}) {
+  const { workspaceTasks } = useSelectedWorkspace((store) => ({
+    workspaceTasks: store.workspace?.tasks,
+  }))
+  const candidates = useMemo(
+    () =>
+      (workspaceTasks ?? [])
+        .filter((t) => !t.archived && !t.archivedAt && !t.replica && t.id !== task.id)
+        .map((t) => ({
+          taskId: t.id,
+          title: t.title || t.id,
+          status: t.status,
+        })),
+    [workspaceTasks, task.id],
+  )
+  return (
+    <LinkSubthreadsDialog
+      open
+      onOpenChange={onOpenChange}
+      childTitles={[task.title || task.id]}
+      candidates={candidates}
+      busy={busy}
+      error={error}
+      onConfirm={(input) => {
+        if (!connected) return
+        onConfirm(input)
+      }}
+    />
+  )
+}
+
 export function TaskConversation({
   task,
   historyLoaded,
@@ -201,35 +246,64 @@ export function TaskConversation({
   const followLatest = useCallback(() => setFollowRequest((revision) => revision + 1), [])
   const [pending, setPending] = useApplicationState<(PendingMessage & { scope: string })[]>([])
   const selectConversationWorkspace = useCallback(
-    (store: WorkspaceContextValue) => ({
-      pendingMessages: store.pendingMessages,
-      connection: store.connection,
-      project: store.workspace.repositories.find(
-        (repository) => repository.id === task.repositoryId,
-      ),
-      hasBlockingInput:
-        (store.snapshot?.questions ?? []).some((item) => item.taskId === task.id) ||
-        (store.snapshot?.secureInputs ?? []).some((item) => item.taskId === task.id) ||
-        (store.snapshot?.approvals ?? []).some((item) => item.taskId === task.id),
-      detailLoaded:
-        !store.snapshot?.detailTaskIds || store.snapshot.detailTaskIds.includes(task.id),
-      request: store.request,
-      connected: store.connected,
-      activeRuntimeId: store.activeRuntimeId,
-      actionApprovalsSupported: store.snapshot?.actionApprovalsSupported === true,
-      selectiveCompactionSupported: store.snapshot?.selectiveCompactionSupported === true,
-      activeViewerPresenceSupported: store.snapshot?.activeViewerPresenceSupported === true,
-      threadLaunchNotifySupported: store.snapshot?.threadLaunchNotifySupported === true,
-      threadMediaIndexSupported: store.snapshot?.threadMediaIndexSupported === true,
-      worktreeCherryPickSupported: store.snapshot?.worktreeCherryPickSupported === true,
-      sharedWorktreeThreadSupported: store.snapshot?.sharedWorktreeThreadSupported === true,
-      threadBarriersSupported: store.snapshot?.threadBarriersSupported === true,
-      threadParentLinkingSupported: store.snapshot?.threadParentLinkingSupported === true,
-      smartBotsSupported: store.snapshot?.smartBotsSupported === true,
-      workspaceTasks: store.workspace?.tasks,
-      snapshotActiveSessionGrants: store.snapshot?.activeSessionGrants,
-    }),
-    [task.id, task.repositoryId],
+    (store: WorkspaceContextValue) => {
+      const tasks = store.workspace?.tasks ?? []
+      const worktreeCherryPickSupported = store.snapshot?.worktreeCherryPickSupported === true
+      const sibling =
+        worktreeCherryPickSupported && task.repositoryId
+          ? tasks.find(
+              (candidate) =>
+                candidate.id !== task.id &&
+                !candidate.archived &&
+                candidate.repositoryId === task.repositoryId &&
+                ((task.raceId && candidate.raceId === task.raceId) ||
+                  candidate.checkoutBranch !== task.checkoutBranch),
+            )
+          : undefined
+      const groupedParentId = task.groupedParent?.threadId
+      const botJobBotId = task.botJob?.botId
+      return {
+        pendingMessages: store.pendingMessages,
+        connection: store.connection,
+        project: store.workspace.repositories.find(
+          (repository) => repository.id === task.repositoryId,
+        ),
+        hasBlockingInput:
+          (store.snapshot?.questions ?? []).some((item) => item.taskId === task.id) ||
+          (store.snapshot?.secureInputs ?? []).some((item) => item.taskId === task.id) ||
+          (store.snapshot?.approvals ?? []).some((item) => item.taskId === task.id),
+        detailLoaded:
+          !store.snapshot?.detailTaskIds || store.snapshot.detailTaskIds.includes(task.id),
+        request: store.request,
+        connected: store.connected,
+        activeRuntimeId: store.activeRuntimeId,
+        actionApprovalsSupported: store.snapshot?.actionApprovalsSupported === true,
+        selectiveCompactionSupported: store.snapshot?.selectiveCompactionSupported === true,
+        activeViewerPresenceSupported: store.snapshot?.activeViewerPresenceSupported === true,
+        threadLaunchNotifySupported: store.snapshot?.threadLaunchNotifySupported === true,
+        threadMediaIndexSupported: store.snapshot?.threadMediaIndexSupported === true,
+        worktreeCherryPickSupported,
+        sharedWorktreeThreadSupported: store.snapshot?.sharedWorktreeThreadSupported === true,
+        threadBarriersSupported: store.snapshot?.threadBarriersSupported === true,
+        threadParentLinkingSupported: store.snapshot?.threadParentLinkingSupported === true,
+        smartBotsSupported: store.snapshot?.smartBotsSupported === true,
+        siblingCompareTaskId: sibling?.id,
+        siblingCompareTaskLabel: sibling ? (sibling.checkoutBranch ?? sibling.title) : undefined,
+        groupedParentTitle: groupedParentId
+          ? tasks.find((t) => t.id === groupedParentId)?.title
+          : undefined,
+        botJobBotTitle: botJobBotId ? tasks.find((t) => t.id === botJobBotId)?.title : undefined,
+        snapshotActiveSessionGrants: store.snapshot?.activeSessionGrants,
+      }
+    },
+    [
+      task.id,
+      task.repositoryId,
+      task.raceId,
+      task.checkoutBranch,
+      task.groupedParent?.threadId,
+      task.botJob?.botId,
+    ],
   )
   const {
     pendingMessages: savedMessages,
@@ -250,10 +324,12 @@ export function TaskConversation({
     threadBarriersSupported,
     threadParentLinkingSupported,
     smartBotsSupported,
-    workspaceTasks: rawWorkspaceTasks,
+    siblingCompareTaskId,
+    siblingCompareTaskLabel,
+    groupedParentTitle,
+    botJobBotTitle,
     snapshotActiveSessionGrants,
   } = useSelectedWorkspace(selectConversationWorkspace)
-  const workspaceTasks = rawWorkspaceTasks ?? []
   const activeSessionGrants = useMemo(
     () => (snapshotActiveSessionGrants ?? []).filter((g) => g.taskId === task.id),
     [snapshotActiveSessionGrants, task.id],
@@ -376,18 +452,6 @@ export function TaskConversation({
     }
   }, [connected, threadLaunchNotifySupported, temporary, task.id, visible, request])
 
-  const siblingCompareTask = useMemo(() => {
-    if (!task.repositoryId) return undefined
-    return workspaceTasks.find(
-      (candidate) =>
-        candidate.id !== task.id &&
-        !candidate.archived &&
-        candidate.repositoryId === task.repositoryId &&
-        ((task.raceId && candidate.raceId === task.raceId) ||
-          candidate.checkoutBranch !== task.checkoutBranch),
-    )
-  }, [workspaceTasks, task.id, task.repositoryId, task.raceId, task.checkoutBranch])
-
   const latestTurn = turns?.at(-1)
   const reasoningWarning = useMemo(() => {
     if (!latestTurn || dismissedReasoningWarnTurn === latestTurn.id) return null
@@ -429,12 +493,12 @@ export function TaskConversation({
   )
 
   const openCompare = useCallback(() => {
-    if (!connected || !siblingCompareTask || !worktreeCherryPickSupported) return
+    if (!connected || !siblingCompareTaskId || !worktreeCherryPickSupported) return
     setCompareOpen(true)
     setCompareBusy(true)
     void request(
       '/api/tasks/compare-worktrees',
-      { leftTaskId: task.id, rightTaskId: siblingCompareTask.id },
+      { leftTaskId: task.id, rightTaskId: siblingCompareTaskId },
       Schema.Unknown,
     )
       .then((res) => {
@@ -442,7 +506,7 @@ export function TaskConversation({
       })
       .catch(() => undefined)
       .finally(() => setCompareBusy(false))
-  }, [connected, siblingCompareTask, worktreeCherryPickSupported, task.id, request])
+  }, [connected, siblingCompareTaskId, worktreeCherryPickSupported, task.id, request])
   const savedPending = useMemo(() => savedMessages?.(task) ?? [], [savedMessages, task])
   const visiblePending = useMemo(
     () =>
@@ -801,7 +865,7 @@ export function TaskConversation({
                     if (next) loadMediaPage()
                   }}
                   onOpenWorktreeCompare={
-                    siblingCompareTask && worktreeCherryPickSupported ? openCompare : undefined
+                    siblingCompareTaskId && worktreeCherryPickSupported ? openCompare : undefined
                   }
                   onSpawnSharedWorktree={() => {
                     if (!connected) return
@@ -895,8 +959,7 @@ export function TaskConversation({
                       <span>
                         Subthread of{' '}
                         <strong className="font-medium text-foreground">
-                          {workspaceTasks.find((t) => t.id === task.groupedParent?.threadId)
-                            ?.title ?? task.groupedParent.threadId.slice(0, 8)}
+                          {groupedParentTitle ?? task.groupedParent.threadId.slice(0, 8)}
                         </strong>
                         {task.groupedParent.label ? ` · ${task.groupedParent.label}` : ''}
                       </span>
@@ -923,8 +986,7 @@ export function TaskConversation({
                       <span>
                         Started by Bot{' '}
                         <strong className="font-medium text-foreground">
-                          {workspaceTasks.find((t) => t.id === task.botJob?.botId)?.title ??
-                            task.botJob.botId.slice(0, 8)}
+                          {botJobBotTitle ?? task.botJob.botId.slice(0, 8)}
                         </strong>
                       </span>
                       <Button
@@ -962,23 +1024,13 @@ export function TaskConversation({
                     </div>
                   )}
                   {linkParentDialogOpen && (
-                    <LinkSubthreadsDialog
-                      open={linkParentDialogOpen}
-                      onOpenChange={setLinkParentDialogOpen}
-                      childTitles={[task.title || task.id]}
-                      candidates={workspaceTasks
-                        .filter(
-                          (t) => !t.archived && !t.archivedAt && !t.replica && t.id !== task.id,
-                        )
-                        .map((t) => ({
-                          taskId: t.id,
-                          title: t.title || t.id,
-                          status: t.status,
-                        }))}
+                    <LinkParentSubthreadsModal
+                      task={task}
+                      connected={connected}
                       busy={linkParentBusy}
                       error={linkParentError}
+                      onOpenChange={setLinkParentDialogOpen}
                       onConfirm={(input) => {
-                        if (!connected) return
                         setLinkParentBusy(true)
                         setLinkParentError('')
                         void request(
@@ -1025,10 +1077,10 @@ export function TaskConversation({
                     onLoadMore={() => loadMediaPage(mediaCursor)}
                     onClose={() => setMediaOpen(false)}
                   />
-                  {compareOpen && siblingCompareTask && (
+                  {compareOpen && siblingCompareTaskId && (
                     <WorktreeCompareAndCherryPickPanel
                       leftLabel={task.checkoutBranch ?? task.title}
-                      rightLabel={siblingCompareTask.checkoutBranch ?? siblingCompareTask.title}
+                      rightLabel={siblingCompareTaskLabel ?? siblingCompareTaskId}
                       files={compareFiles}
                       busy={compareBusy}
                       onTakeFile={(side, path) => {
@@ -1038,7 +1090,7 @@ export function TaskConversation({
                           '/api/tasks/cherry-pick-files',
                           {
                             targetTaskId: task.id,
-                            sourceTaskId: siblingCompareTask.id,
+                            sourceTaskId: siblingCompareTaskId,
                             paths: [path],
                             createCheckpoint: true,
                           },

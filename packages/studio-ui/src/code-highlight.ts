@@ -18,11 +18,17 @@ let loading: Promise<HighlightsModule> | undefined
 
 function loadEngine(): Promise<HighlightsModule> {
   if (engine) return Promise.resolve(engine)
-  loading ??= import('@pierre/highlights').then((value) => {
-    engine = value
-    return value
-  })
-  return loading
+  const pending = (loading ??= import('@pierre/highlights').then(
+    (value) => {
+      engine = value
+      return value
+    },
+    (error: unknown) => {
+      if (loading === pending) loading = undefined
+      throw error
+    },
+  ))
+  return pending
 }
 
 const SPECIAL_FILENAMES: Record<string, string> = {

@@ -1,7 +1,6 @@
 import {
   aggregateRuntimeTasks,
   taskBackgroundTerminalCount,
-  taskDisplayProject,
   projectDisplayName,
   buildThreadTree,
   type NestedThread,
@@ -37,51 +36,83 @@ const noAgents: readonly Agent[] = []
 const noInstallations: RuntimeSnapshot['acpInstallations'] = []
 const noSubagents: readonly SubagentListItem[] = []
 
+function sameInstallations(
+  a: RuntimeSnapshot['acpInstallations'] | undefined,
+  b: RuntimeSnapshot['acpInstallations'] | undefined,
+): boolean {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]!
+    const right = b[i]!
+    if (left === right) continue
+    if (
+      left.id !== right.id ||
+      left.registryId !== right.registryId ||
+      left.name !== right.name ||
+      left.version !== right.version ||
+      left.distribution !== right.distribution ||
+      left.installedAt !== right.installedAt ||
+      left.needsRepair !== right.needsRepair
+    )
+      return false
+  }
+  return true
+}
+
 /** Retain unchanged row facts, dropping removed rows on every projection. */
 export function taskListProjection(
   overviews: readonly RuntimeOverview[],
   now: number,
   previous: ReadonlyMap<string, TaskListRowData> = new Map(),
 ) {
-  const sources = new Map(overviews.map((overview) => [overview.profile.id, overview]))
-  const children = new Map(
-    overviews.map((overview) => [
-      overview.profile.id,
-      indexTaskSubagents(overview.snapshot?.workspace.tasks ?? []),
-    ]),
-  )
-  const priorInstallations = new Map(
-    [...previous.values()].map((data) => [data.row.runtimeId, data.owner.acpInstallations]),
-  )
-  const installations = new Map(
-    overviews.map((source) => {
-      const next = source.snapshot?.acpInstallations ?? noInstallations
-      const prior = priorInstallations.get(source.profile.id)
-      return [
-        source.profile.id,
-        prior && JSON.stringify(prior) === JSON.stringify(next) ? prior : next,
-      ] as const
-    }),
-  )
-  const terminalCounts = new Map(
-    overviews.map((source) => {
-      const counts = new Map<string, number>()
-      for (const terminal of source.snapshot?.terminals ?? [])
+  const sources = new Map<string, RuntimeOverview>()
+  const repoMaps = new Map<string, Map<string, Repository>>()
+  const children = new Map<string, ReturnType<typeof indexTaskSubagents>>()
+  const terminalCounts = new Map<string, Map<string, number>>()
+  const priorInstallations = new Map<string, RuntimeSnapshot['acpInstallations']>()
+  for (const data of previous.values()) {
+    if (!priorInstallations.has(data.row.runtimeId)) {
+      priorInstallations.set(data.row.runtimeId, data.owner.acpInstallations)
+      if (priorInstallations.size >= overviews.length) break
+    }
+  }
+  const installations = new Map<string, RuntimeSnapshot['acpInstallations']>()
+  for (const overview of overviews) {
+    const id = overview.profile.id
+    sources.set(id, overview)
+    const snapshot = overview.snapshot
+    children.set(id, indexTaskSubagents(snapshot?.workspace.tasks ?? []))
+    const repoMap = new Map<string, Repository>()
+    if (snapshot) {
+      for (const repo of snapshot.workspace.repositories) repoMap.set(repo.id, repo)
+    }
+    repoMaps.set(id, repoMap)
+    const nextInst = snapshot?.acpInstallations ?? noInstallations
+    const priorInst = priorInstallations.get(id)
+    installations.set(
+      id,
+      priorInst && sameInstallations(priorInst, nextInst) ? priorInst : nextInst,
+    )
+    const counts = new Map<string, number>()
+    if (snapshot?.terminals) {
+      for (const terminal of snapshot.terminals)
         if (!terminal.exited) counts.set(terminal.taskId, (counts.get(terminal.taskId) ?? 0) + 1)
-      return [source.profile.id, counts] as const
-    }),
-  )
+    }
+    terminalCounts.set(id, counts)
+  }
   const rows = new Map<string, TaskListRowData>()
   for (const next of aggregateRuntimeTasks(overviews, now, true)) {
     const source = sources.get(next.runtimeId)
     if (!source) throw new Error('Task owner is missing from the list projection')
-    const repository = source.snapshot?.workspace.repositories.find(
-      (repository) => repository.id === next.task.repositoryId,
-    )
-    const displayProject = taskDisplayProject(
-      next.task,
-      source.snapshot?.workspace.repositories ?? [],
-    )
+    const repoMap = repoMaps.get(next.runtimeId)
+    const repository = repoMap?.get(next.task.repositoryId)
+    const linkedFirstId =
+      repository?.kind === 'scratch'
+        ? (next.task.pendingLinkedCheckouts ?? next.task.linkedCheckouts)?.[0]?.repositoryId
+        : undefined
+    const linkedRepo = linkedFirstId ? repoMap?.get(linkedFirstId) : undefined
+    const displayProject = linkedRepo && linkedRepo.kind !== 'scratch' ? linkedRepo : repository
     next.projectName = next.task.bot
       ? next.task.bot.role
       : (next.task.replica?.projectName ?? projectDisplayName(displayProject))

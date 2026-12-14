@@ -1,8 +1,42 @@
 import { useState } from 'react'
-import { WorkspaceScope, useRuntimeSources, type WorkspaceContextValue } from '@dovo/studio-core'
+import { WorkspaceScope, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from './workspace-selector'
-import { remoteDesktopResponseSchema } from '@dovo/protocol'
+import {
+  remoteDesktopResponseSchema,
+  runtimeComputerName,
+  sameRuntimeConnection,
+  type RuntimeProfile,
+} from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
+
+type SharingSource = { scope: string; profile: RuntimeProfile; name: string }
+
+const selectSharingSources = (store: WorkspaceContextValue): SharingSource[] => {
+  const result: SharingSource[] = []
+  for (const entry of store.runtimes ?? []) {
+    const isActive =
+      entry.profile.id === store.activeRuntimeId &&
+      sameRuntimeConnection(entry.profile.connection, store.connection)
+    const connected = isActive ? store.connected : entry.connected
+    const session = (isActive ? store.snapshot : entry.snapshot)?.remoteDesktopSession
+    if (!connected || !session) continue
+    result.push({
+      scope: JSON.stringify([entry.profile.id, entry.profile.connection]),
+      profile: entry.profile,
+      name: runtimeComputerName(entry),
+    })
+  }
+  return result
+}
+
+const sameSharingSources = (a: SharingSource[], b: SharingSource[]) =>
+  a.length === b.length &&
+  a.every(
+    (entry, index) =>
+      entry.scope === b[index]!.scope &&
+      entry.profile === b[index]!.profile &&
+      entry.name === b[index]!.name,
+  )
 
 const selectSharingStatus = (store: WorkspaceContextValue) => ({
   session: store.snapshot?.remoteDesktopSession,
@@ -10,9 +44,7 @@ const selectSharingStatus = (store: WorkspaceContextValue) => ({
 })
 
 export function RemoteDesktopSharing() {
-  const sources = useRuntimeSources().filter(
-    (source) => source.connected && source.snapshot?.remoteDesktopSession,
-  )
+  const sources = useSelectedWorkspace(selectSharingSources, sameSharingSources)
   if (!sources.length) return null
   return (
     <aside

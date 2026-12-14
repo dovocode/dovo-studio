@@ -17,7 +17,7 @@ import {
 import { startLiveRefresh } from './live-refresh'
 import { taskPullLinks } from './task-pull-links'
 import { useThreadChildren } from './use-thread-children'
-import { useSideThreadAttention } from '../chat/thread/side-threads-panel'
+import * as sideThreadsPanel from '../chat/thread/side-threads-panel'
 import { PanelRightOpen, PanelRightClose, Wrench } from 'lucide-react'
 import {
   Button,
@@ -30,6 +30,18 @@ import {
 } from '@dovo/studio-ui'
 import type { TaskSurface } from './task-header'
 import { RightPaneTabIcon } from './tool-icons'
+
+const sideAttentionTargetHook =
+  'useSideThreadAttentionTarget' in sideThreadsPanel &&
+  typeof sideThreadsPanel.useSideThreadAttentionTarget === 'function'
+    ? sideThreadsPanel.useSideThreadAttentionTarget
+    : undefined
+
+function useSideThreadAttentionKind(taskId: string) {
+  if (sideAttentionTargetHook) return sideAttentionTargetHook(taskId).kind
+  const attention = sideThreadsPanel.useSideThreadAttention()
+  return sideThreadAttentionTarget(attention, taskId, attention.peers)?.kind
+}
 
 /** Icon-only navigation needs tooltips. The picker menu shows text labels, so it skips them. */
 function OptionalTooltip({
@@ -55,6 +67,16 @@ function OptionalTooltip({
 const artifactPresenceCache = new Map<string, { present: boolean; checkedAt: number }>()
 const ARTIFACT_CACHE_TTL_MS = 30_000
 const ARTIFACT_CACHE_LIMIT = 128
+
+function readArtifactPresence(key: string): boolean | undefined {
+  const cached = artifactPresenceCache.get(key)
+  if (!cached) return undefined
+  if (Date.now() - cached.checkedAt > ARTIFACT_CACHE_TTL_MS) {
+    artifactPresenceCache.delete(key)
+    return undefined
+  }
+  return cached.present
+}
 
 function rememberArtifactPresence(key: string, present: boolean) {
   artifactPresenceCache.delete(key)
@@ -130,16 +152,15 @@ export function TaskTools({
   const childThreads = useThreadChildren(task.id)
   const linkedPullCount = taskPullLinks(task).length
   const sideChatCount = (task.sideChats?.length ?? 0) + childThreads.length
-  const attention = useSideThreadAttention()
-  const sideAttention = sideThreadAttentionTarget(attention, task.id, attention.peers)?.kind
+  const sideAttention = useSideThreadAttentionKind(task.id)
   const artifactKey = JSON.stringify([activeRuntimeId, task.id])
   const knownArtifactCount = task.artifactCount
-  const cachedPresence = artifactPresenceCache.get(artifactKey)
+  const cachedPresence = readArtifactPresence(artifactKey)
   const [artifacts, setArtifacts] = useState<{ key: string; present: boolean } | undefined>(() =>
     knownArtifactCount !== undefined
       ? { key: artifactKey, present: knownArtifactCount > 0 }
-      : cachedPresence
-        ? { key: artifactKey, present: cachedPresence.present }
+      : cachedPresence !== undefined
+        ? { key: artifactKey, present: cachedPresence }
         : undefined,
   )
   useEffect(() => {
@@ -155,12 +176,12 @@ export function TaskTools({
       return
     }
     if (!connected) return
-    const cached = artifactPresenceCache.get(artifactKey)
-    if (cached) {
+    const cached = readArtifactPresence(artifactKey)
+    if (cached !== undefined) {
       setArtifacts((prev) =>
-        prev?.key === artifactKey && prev.present === cached.present
+        prev?.key === artifactKey && prev.present === cached
           ? prev
-          : { key: artifactKey, present: cached.present },
+          : { key: artifactKey, present: cached },
       )
     }
     let active = true

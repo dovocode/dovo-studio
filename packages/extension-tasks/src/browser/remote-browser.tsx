@@ -16,13 +16,14 @@ import {
   type Ref,
 } from 'react'
 import {
-  useWorkspace,
   useResolvedTheme,
   remoteBrowserHtml,
   remoteBrowserTicketSchema,
   responses,
   readAppPreferences,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   browserSessionKey,
   previousBrowserSession,
@@ -38,6 +39,14 @@ export type RemoteBrowserControls = {
   certificate: () => void
   performance: () => void
 }
+function selectRemoteBrowserWorkspace(store: WorkspaceContextValue) {
+  return {
+    activeRuntimeId: store.activeRuntimeId,
+    connection: store.connection,
+    request: store.request,
+  }
+}
+
 export function RemoteBrowser({
   taskId,
   active = true,
@@ -73,7 +82,9 @@ export function RemoteBrowser({
   onPerformance?: (details: string) => void
   onShortcut?: (key: 't' | 'w' | 'd', shift: boolean) => void
 }) {
-  const { activeRuntimeId, connection, request } = useWorkspace()
+  const { activeRuntimeId, connection, request } = useSelectedWorkspace(
+    selectRemoteBrowserWorkspace,
+  )
   const sessionKey = browserSessionKey(
     connection?.runtimeId ??
       (connection ? JSON.stringify([activeRuntimeId, connection.address]) : undefined),

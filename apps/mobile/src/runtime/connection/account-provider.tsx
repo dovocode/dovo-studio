@@ -1,9 +1,12 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { MobileAccountContext } from './account-context'
 export { useMobileAccount } from './account-context'
 import { Linking } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
-import { useRuntime } from './provider'
+import * as runtimeProvider from './provider'
+import type { Runtime } from './context'
+import { sameRuntimeSlice, useRuntimeLiveRef, useSelectedRuntime } from './selector'
+import { accountConnectionKey } from './account-recovery'
 import { useAccount } from '@dovo/studio-core'
 import type { AccountStorage } from '@dovo/protocol'
 import { ACCOUNT_DIRECTORY_URL, connectServiceOrigin, configureSharingRandom } from '@dovo/protocol'
@@ -47,19 +50,11 @@ const storage: AccountStorage = {
 }
 const open = (url: string) => Linking.openURL(url)
 
-export function MobileAccountProvider({ children }: { children: ReactNode }) {
-  const preferences = useMobilePreferences()
-  const foreground = useAppActive()
-  const account = useAccount(storage, open, preferences, foreground)
-  const runtime = useRuntime()
-  const { syncAccountSession, registryLoaded, overviews } = runtime
-  const recovery = useAccountRecovery(
-    account,
-    runtime,
-    preferences.ready,
-    preferences.computerRefresh,
-  )
-  const connections = overviews
+const selectAccountRuntime = (runtime: Runtime) => ({
+  syncAccountSession: runtime.syncAccountSession,
+  registryLoaded: runtime.registryLoaded,
+  recovering: runtime.recovering,
+  connections: runtime.overviews
     .map((source) =>
       [
         source.profile.connection.accountSession,
@@ -67,7 +62,35 @@ export function MobileAccountProvider({ children }: { children: ReactNode }) {
         runtime.mutationStatus(source.profile).pending,
       ].join(':'),
     )
-    .join(',')
+    .join(','),
+  recoveryConnections: runtime.overviews
+    .map((entry) =>
+      [
+        entry.profile.id,
+        accountConnectionKey(entry.profile.connection),
+        entry.connected,
+        !!entry.error,
+      ].join(':'),
+    )
+    .join(','),
+})
+
+export function MobileAccountProvider({ children }: { children: ReactNode }) {
+  const preferences = useMobilePreferences()
+  const foreground = useAppActive()
+  const account = useAccount(storage, open, preferences, foreground)
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const { syncAccountSession, registryLoaded, recovering, connections, recoveryConnections } =
+    useSelectedRuntime(runtimeProvider, selectAccountRuntime, sameRuntimeSlice)
+  const recovery = useAccountRecovery(
+    account,
+    runtimeRef,
+    registryLoaded,
+    recovering,
+    recoveryConnections,
+    preferences.ready,
+    preferences.computerRefresh,
+  )
   const session = account.client.sessionId()
   useEffect(() => {
     if (preferences.ready && account.loaded && registryLoaded)
@@ -75,11 +98,11 @@ export function MobileAccountProvider({ children }: { children: ReactNode }) {
         /* The runtime provider exposes persistence failures. */
       })
   }, [account.loaded, session, registryLoaded, syncAccountSession, connections, preferences.ready])
+  const contextValue = useMemo(
+    () => ({ ...account, recovery: recovery.states, retryRecovery: recovery.retry }),
+    [account, recovery.states, recovery.retry],
+  )
   return (
-    <MobileAccountContext.Provider
-      value={{ ...account, recovery: recovery.states, retryRecovery: recovery.retry }}
-    >
-      {children}
-    </MobileAccountContext.Provider>
+    <MobileAccountContext.Provider value={contextValue}>{children}</MobileAccountContext.Provider>
   )
 }

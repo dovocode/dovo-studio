@@ -12,16 +12,11 @@ import {
   type ThreadActionSend,
   type ThreadActionResult,
 } from '@dovo/protocol'
-import {
-  createTask,
-  defaultTaskHarness,
-  resolveTaskAgent,
-  useStudioHost,
-  useWorkspace,
-} from '@dovo/studio-core'
+import { createTask, defaultTaskHarness, resolveTaskAgent, useStudioHost } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { botScope } from '../../bots/bot-scope'
 import { taskActionClient } from '../../list/task-row-actions'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import { ThreadActionEditor, type ThreadActionSelection } from './thread-action-editor'
 import { ResponseActionCard } from './response-action-card'
 import { AutomationActionCard } from './automation-action-card'
@@ -48,7 +43,26 @@ export function ThreadActionCard({
 }
 
 function NewThreadActionCard({ task, action }: { task: Task; action: ThreadAction }) {
-  const store = useWorkspace()
+  const workspaceRef = useWorkspaceLiveRef()
+  const {
+    activeRuntimeId,
+    connected,
+    connection,
+    snapshotRuntimeId,
+    threadActionsSupported,
+    defaults,
+    repositories,
+    workspaceAgents,
+  } = useSelectedWorkspace((s) => ({
+    activeRuntimeId: s.activeRuntimeId,
+    connected: s.connected,
+    connection: s.connection,
+    snapshotRuntimeId: s.snapshot?.runtimeId,
+    threadActionsSupported: s.snapshot?.threadActionsSupported,
+    defaults: s.snapshot?.defaults,
+    repositories: s.workspace.repositories,
+    workspaceAgents: s.workspace.agents,
+  }))
   const host = useStudioHost()
   const [editing, setEditing] = useState(false)
   const [result, setResult] = useState<ThreadAction>()
@@ -56,18 +70,14 @@ function NewThreadActionCard({ task, action }: { task: Task; action: ThreadActio
   const [error, setError] = useState('')
   const lock = useRef(false)
   const current = result && result.state !== 'prepared' ? result : action
-  if (current.state === 'dismissed' || store.snapshot?.threadActionsSupported !== true) return null
+  if (current.state === 'dismissed' || threadActionsSupported !== true) return null
   const scope = JSON.stringify([
-    botScope(store.snapshot.runtimeId ?? store.activeRuntimeId, store.connection),
+    botScope(snapshotRuntimeId ?? activeRuntimeId, connection),
     task.id,
     action.id,
   ])
-  const repository = store.workspace.repositories.find((item) => item.id === task.repositoryId)
-  const agents = resolveScopedAgents(
-    store.snapshot.defaults,
-    task.bot ? undefined : repository,
-    store.workspace.agents,
-  )
+  const repository = repositories.find((item) => item.id === task.repositoryId)
+  const agents = resolveScopedAgents(defaults, task.bot ? undefined : repository, workspaceAgents)
   const source = resolveTaskAgent(task, agents) ?? defaultTaskHarness('codex')
   const suggested = action.suggestion?.agentId
     ? agents.find((agent) => agent.id === action.suggestion?.agentId)
@@ -85,12 +95,13 @@ function NewThreadActionCard({ task, action }: { task: Task; action: ThreadActio
       ...(action.suggestion?.reasoning ? { reasoning: action.suggestion.reasoning } : {}),
     }),
   }
-  const client = taskActionClient(store, {
-    runtimeId: store.activeRuntimeId,
-    online: store.connected,
-    name: 'Source computer',
-  })
-  const refresh = async () => {
+  const getClient = () =>
+    taskActionClient(workspaceRef.current, {
+      runtimeId: activeRuntimeId,
+      online: connected,
+      name: 'Source computer',
+    })
+  const refresh = async (client: ReturnType<typeof taskActionClient>) => {
     try {
       await client.refresh()
     } catch (cause) {
@@ -100,11 +111,10 @@ function NewThreadActionCard({ task, action }: { task: Task; action: ThreadActio
     }
   }
   const send = async (selection: ThreadActionSelection) => {
+    const client = getClient()
     let input = attempts.get(scope)
     if (!input) {
-      const destination = store.workspace.repositories.find(
-        (item) => item.id === selection.repositoryId,
-      )
+      const destination = repositories.find((item) => item.id === selection.repositoryId)
       if (!destination) throw Error('Choose an available project on this computer.')
       input = decode(threadActionSendSchema, {
         sourceTaskId: task.id,
@@ -134,7 +144,7 @@ function NewThreadActionCard({ task, action }: { task: Task; action: ThreadActio
     }
     setResult(response.action)
     attempts.delete(scope)
-    await refresh()
+    await refresh(client)
   }
   return (
     <section
@@ -169,7 +179,7 @@ function NewThreadActionCard({ task, action }: { task: Task; action: ThreadActio
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
-              disabled={!store.connected || busy || !store.workspace.repositories.length}
+              disabled={!connected || busy || !repositories.length}
               onClick={() => setEditing(true)}
             >
               Review and Send
@@ -177,12 +187,13 @@ function NewThreadActionCard({ task, action }: { task: Task; action: ThreadActio
             <Button
               size="sm"
               variant="ghost"
-              disabled={!store.connected || busy}
+              disabled={!connected || busy}
               onClick={() => {
                 if (lock.current) return
                 lock.current = true
                 setBusy(true)
                 setError('')
+                const client = getClient()
                 void client
                   .request(
                     '/api/thread-actions/dismiss',
@@ -191,7 +202,7 @@ function NewThreadActionCard({ task, action }: { task: Task; action: ThreadActio
                   )
                   .then(async (response) => {
                     setResult(response.action)
-                    await refresh()
+                    await refresh(client)
                   })
                   .catch((cause: unknown) =>
                     setError(cause instanceof Error ? cause.message : String(cause)),

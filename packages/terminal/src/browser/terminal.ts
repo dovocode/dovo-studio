@@ -15,6 +15,7 @@ export class BrowserTerminal {
   private scrollbar = document.createElement('input')
   private element = document.createElement('div')
   private observer: ResizeObserver | undefined
+  private bitmapContext: CanvasRenderingContext2D | null = null
   private densityQuery: MediaQueryList | undefined
   private ratio = window.devicePixelRatio || 1
   private viewport: TerminalViewport | undefined
@@ -110,6 +111,7 @@ export class BrowserTerminal {
       replacement.className = this.canvas.className
       this.canvas.replaceWith(replacement)
       this.canvas = replacement
+      this.bitmapContext = null
       const canvas =
         event.renderer !== 'canvas2d' &&
         typeof replacement.transferControlToOffscreen === 'function'
@@ -122,7 +124,10 @@ export class BrowserTerminal {
       // drawing text still happen in the worker; the main thread only presents a bitmap.
       if (this.canvas.width !== event.bitmap.width) this.canvas.width = event.bitmap.width
       if (this.canvas.height !== event.bitmap.height) this.canvas.height = event.bitmap.height
-      const context = this.canvas.getContext('2d', { alpha: false, willReadFrequently: true })
+      const context = (this.bitmapContext ??= this.canvas.getContext('2d', {
+        alpha: false,
+        willReadFrequently: true,
+      }))
       if (context) context.drawImage(event.bitmap, 0, 0)
       event.bitmap.close()
     } else if (event.type === 'viewport') {
@@ -141,6 +146,7 @@ export class BrowserTerminal {
     }
   }
   open(container: HTMLElement) {
+    this.observer?.disconnect()
     container.append(this.element)
     this.observer = new ResizeObserver(() => this.fit())
     this.observer.observe(this.element)
@@ -186,7 +192,7 @@ export class BrowserTerminal {
   }
   async connect(url: string, signal: AbortSignal, opened: () => void, port?: MessagePort) {
     await this.ready
-    if (signal.aborted) {
+    if (signal.aborted || this.disposed) {
       port?.close()
       return
     }

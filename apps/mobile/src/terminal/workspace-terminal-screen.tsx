@@ -10,7 +10,9 @@ import {
   terminalStatus,
   terminalFamilyLinks,
 } from '@dovo/protocol'
-import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { RuntimeScope } from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { useNavigation } from '../shell/navigation'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { Action } from '../ui/controls/action'
@@ -31,12 +33,31 @@ export function WorkspaceTerminalScreen({
 }) {
   const uiText = useInterfaceText()
 
-  const runtime = useRuntime()
+  const { ready, owner, readRuntime, refreshRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      ready: runtime.ready,
+      owner: runtime.overviews.find((entry) => entry.profile.id === runtimeId),
+      readRuntime: runtime.readRuntime,
+      refreshRuntime: runtime.refreshRuntime,
+    }),
+    (a, b) =>
+      a.ready === b.ready &&
+      a.readRuntime === b.readRuntime &&
+      a.refreshRuntime === b.refreshRuntime &&
+      a.owner?.profile === b.owner?.profile &&
+      a.owner?.connected === b.owner?.connected &&
+      a.owner?.error === b.owner?.error &&
+      a.owner?.unauthorized === b.owner?.unauthorized &&
+      a.owner?.snapshot?.runtimeId === b.owner?.snapshot?.runtimeId &&
+      a.owner?.snapshot?.terminals === b.owner?.snapshot?.terminals &&
+      a.owner?.snapshot?.workspace.repositories === b.owner?.snapshot?.workspace.repositories &&
+      a.owner?.snapshot?.terminalTurnsSupported === b.owner?.snapshot?.terminalTurnsSupported,
+  )
   const { focused } = useNavigation()
   const { colors, styles } = useTheme()
-  const owner = runtime.overviews.find((entry) => entry.profile.id === runtimeId)
   const loading =
-    !runtime.ready ||
+    !ready ||
     (!!owner &&
       (runtimeReachability(owner) === 'connecting' || (owner.connected && !owner.snapshot)))
   const terminal = owner?.snapshot?.terminals.find(
@@ -79,11 +100,15 @@ export function WorkspaceTerminalScreen({
           onPress: () => {
             if (!owner?.connected || closing) return
             setClosing(true)
-            void runtime
-              .readRuntime(owner.profile, '/api/terminals/close', { id: terminalId }, responses.ok)
+            void readRuntime(
+              owner.profile,
+              '/api/terminals/close',
+              { id: terminalId },
+              responses.ok,
+            )
               .then(() => {
                 back()
-                return runtime.refreshRuntime(owner.profile)
+                return refreshRuntime(owner.profile)
               })
               .catch((cause: unknown) =>
                 Alert.alert(uiText('Could not close terminal'), String(cause)),
@@ -100,7 +125,7 @@ export function WorkspaceTerminalScreen({
         subtitle={
           owner
             ? [runtimeComputerName(owner), status?.label].filter(Boolean).join(' · ')
-            : runtime.ready
+            : ready
               ? uiText('Unpaired computer')
               : uiText('Loading computer…')
         }
@@ -273,7 +298,7 @@ function RetainedTerminalSession({
 }) {
   const uiText = useInterfaceText()
 
-  const { connected } = useRuntime()
+  const connected = useSelectedRuntime(runtimeProvider, (runtime) => runtime.connected)
   const { styles, colors } = useTheme()
   const [started, setStarted] = useState(false)
   useEffect(() => {

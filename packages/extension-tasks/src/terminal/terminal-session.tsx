@@ -14,10 +14,11 @@ import { terminalFontSources } from '@dovo/studio-ui/terminal-fonts'
 import {
   responses,
   statusColors,
-  useWorkspace,
   useStudioTheme,
   useResolvedTheme,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { terminalSelection } from './terminal-selection'
 import { ContextMenu } from '@dovo/studio-ui'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
@@ -45,18 +46,36 @@ export function TerminalSession({
 }) {
   const uiText = useInterfaceText()
 
-  const { connection, request, connected, snapshot, activeRuntimeId } = useWorkspace(),
-    container = useRef<HTMLDivElement>(null),
-    [error, setError] = useApplicationState('')
+  const {
+    connection,
+    request,
+    connected,
+    activeRuntimeId,
+    terminalTurnsSupported,
+    turn,
+    revision,
+    seenTurn,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => {
+    const session = store.snapshot?.terminals?.find((item) => item.id === id)
+    return {
+      connection: store.connection,
+      request: store.request,
+      connected: store.connected,
+      activeRuntimeId: store.activeRuntimeId,
+      terminalTurnsSupported: store.snapshot?.terminalTurnsSupported === true,
+      turn: session?.turn ?? 0,
+      revision: session?.seenRevision ?? 0,
+      seenTurn: session?.seenTurn ?? 0,
+    }
+  })
+  const container = useRef<HTMLDivElement>(null)
+  const [error, setError] = useApplicationState('')
   const [selectionError, setSelectionError] = useApplicationState('')
   const [hasSelection, setHasSelection] = useApplicationState(false)
   const [writable, setWritable] = useApplicationState(false)
   const [actionError, setActionError] = useApplicationState('')
-  const session = snapshot?.terminals.find((item) => item.id === id)
-  const turn = session?.turn ?? 0
-  const revision = session?.seenRevision ?? 0
-  const unread = turn > (session?.seenTurn ?? 0)
-  const supportsView = !!snapshot?.terminalTurnsSupported && turn > 0
+  const unread = turn > seenTurn
+  const supportsView = terminalTurnsSupported && turn > 0
   const scope = JSON.stringify([activeRuntimeId, connection?.address, connection?.token, id, turn])
   const setSeen = useCallback(
     async (seen = true) => {

@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { runClientEffect } from '@dovo/client-runtime'
 import { botMemoryStatusSchema } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { useAction } from '../ui/controls/use-action'
@@ -19,13 +20,16 @@ export function BotMemoryLearning({
 }) {
   const uiText = useInterfaceText()
 
-  const { connected, snapshot, callEffect } = useRuntime()
+  const { connected, callEffect, supported } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    connected: runtime.connected,
+    callEffect: runtime.callEffect,
+    supported: runtime.snapshot?.botMemoryReviewSupported === true,
+  }))
   const { styles } = useTheme()
   const [status, setStatus] = useState<Status>()
   const [confirmClear, setConfirmClear] = useState(false)
   const { act, busy, error } = useAction()
   const mounted = useRef(true)
-  const supported = snapshot?.botMemoryReviewSupported === true
   useEffect(() => {
     mounted.current = true
     if (connected && supported)

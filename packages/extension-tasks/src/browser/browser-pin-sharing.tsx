@@ -1,16 +1,18 @@
 import { useState } from 'react'
 import { ChevronDown, Pin } from 'lucide-react'
 import { deviceSyncKeySchema } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import type { PinControls } from '@dovo/studio-core/browser-pin-sync'
 import { Button, Input } from '@dovo/studio-ui'
 
 export function BrowserPinSharing({ pins, computer }: { pins: PinControls; computer: string }) {
-  const { snapshot, request } = useWorkspace()
+  const { request, supportsAuto } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    supportsAuto: store.snapshot?.deviceSyncKeySupported === true,
+  }))
   const [manual, setManual] = useState(false)
   const [autoBusy, setAutoBusy] = useState(false)
   if (!pins.visible) return null
-  const supportsAuto = snapshot?.deviceSyncKeySupported === true
   return (
     <details className="studio-browser-disclosure space-y-2 px-3 py-2 text-xs">
       <summary className="flex cursor-pointer items-center gap-2 font-medium text-ink-primary">

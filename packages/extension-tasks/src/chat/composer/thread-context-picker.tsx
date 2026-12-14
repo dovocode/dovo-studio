@@ -1,7 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { MessageSquarePlus } from 'lucide-react'
-import { conversationPageSchema, createRuntimeClient, threadContextSnapshot } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import {
+  conversationPageSchema,
+  createRuntimeClient,
+  threadContextSnapshot,
+  type Task,
+} from '@dovo/protocol'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import {
   SearchField,
   Button,
@@ -10,6 +16,49 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@dovo/studio-ui'
+
+const selectPickerConnection = (store: WorkspaceContextValue) => ({
+  connection: store.connection,
+  connected: store.connected,
+})
+
+const selectPickerTasks = (store: WorkspaceContextValue) => store.workspace.tasks
+
+function ThreadContextTaskList({
+  taskId,
+  query,
+  disabled,
+  onSelect,
+}: {
+  taskId: string
+  query: string
+  disabled: boolean
+  onSelect: (task: Task) => void
+}) {
+  const tasks = useSelectedWorkspace(selectPickerTasks)
+  const lowered = query.toLowerCase()
+  return (
+    <div className="max-h-72 overflow-y-auto">
+      {tasks
+        .filter(
+          (task) =>
+            task.id !== taskId && !task.example && task.title.toLowerCase().includes(lowered),
+        )
+        .map((task) => (
+          <Button
+            key={task.id}
+            type="button"
+            variant="ghost"
+            className="w-full justify-start"
+            disabled={disabled}
+            onClick={() => onSelect(task)}
+          >
+            {task.title || 'Untitled thread'}
+          </Button>
+        ))}
+    </div>
+  )
+}
 
 export function ThreadContextPicker({
   taskId,
@@ -24,7 +73,7 @@ export function ThreadContextPicker({
   upload: (files: File[], signal: AbortSignal) => Promise<void>
   showLabel?: boolean
 }) {
-  const { workspace, connection, connected } = useWorkspace()
+  const { connection, connected } = useSelectedWorkspace(selectPickerConnection)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
@@ -36,7 +85,7 @@ export function ThreadContextPicker({
     },
     [connection, taskId, disabled],
   )
-  const attach = async (source: (typeof workspace.tasks)[number]) => {
+  const attach = async (source: Task) => {
     if (!connection || !connected || operation.current) return
     const controller = new AbortController()
     operation.current = controller
@@ -113,27 +162,14 @@ export function ThreadContextPicker({
               {error}
             </p>
           )}
-          <div className="max-h-72 overflow-y-auto">
-            {workspace.tasks
-              .filter(
-                (task) =>
-                  task.id !== taskId &&
-                  !task.example &&
-                  task.title.toLowerCase().includes(query.toLowerCase()),
-              )
-              .map((task) => (
-                <Button
-                  key={task.id}
-                  type="button"
-                  variant="ghost"
-                  className="w-full justify-start"
-                  disabled={busy || disabled || attachmentBusy || !connected}
-                  onClick={() => void attach(task)}
-                >
-                  {task.title || 'Untitled thread'}
-                </Button>
-              ))}
-          </div>
+          {open && (
+            <ThreadContextTaskList
+              taskId={taskId}
+              query={query}
+              disabled={busy || disabled || attachmentBusy || !connected}
+              onSelect={(task) => void attach(task)}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </>

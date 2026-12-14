@@ -31,3 +31,23 @@ it('removes its watchdog and heartbeat when a connection is replaced', async () 
   expect(send).toHaveBeenCalledOnce()
   expect(expired).not.toHaveBeenCalled()
 })
+it('ignores non-pong binary frames without parsing them as JSON', () => {
+  vi.useFakeTimers()
+  const parseSpy = vi.spyOn(JSON, 'parse')
+  const heartbeat = startSocketHeartbeat(
+    () => {},
+    () => {},
+  )
+  const ptyBytes = new Uint8Array(4096).fill(65).buffer
+  const oversizedJsonLike = new Uint8Array(512).fill(0x7b).buffer
+  heartbeat.receive(ptyBytes)
+  heartbeat.receive(oversizedJsonLike)
+  expect(parseSpy).not.toHaveBeenCalled()
+  heartbeat.receive(pong('1'))
+  expect(parseSpy).toHaveBeenCalledOnce()
+  parseSpy.mockClear()
+  heartbeat.receive(pong('1'))
+  expect(parseSpy).not.toHaveBeenCalled()
+  parseSpy.mockRestore()
+  heartbeat.stop()
+})

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { useWorkspace, WorkspaceRuntimeScope, type RepositorySource } from '@dovo/studio-core'
+import {
+  WorkspaceRuntimeScope,
+  type RepositorySource,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { usePullOverviewPrefetch } from '../detail/use-pull-detail'
+import { useSelectedWorkspace } from '../../workspace-selector'
 
 /** A short rest separates intent from a pointer that only passes over a row. */
 export const PULL_INTENT_DELAY_MS = 150
@@ -21,16 +26,22 @@ const targetKey = (target: PullIntentTarget) =>
  * already sent is not cancelled, but finishes once into the shared bounded cache, with no further
  * reads or polling. Clicks never wait for the prefetch. */
 export function usePullIntentPrefetch(eligible: (target: PullIntentTarget) => boolean) {
-  const { runtimes } = useWorkspace()
   const [target, setTarget, targetRef] = useApplicationState<PullIntentTarget | null>(null)
+  const targetRuntimeId = target?.source.runtimeId ?? null
+  const hasRuntime = useSelectedWorkspace(
+    useCallback(
+      (store: WorkspaceContextValue) =>
+        targetRuntimeId !== null &&
+        store.runtimes.some((runtime) => runtime.profile.id === targetRuntimeId),
+      [targetRuntimeId],
+    ),
+    Object.is,
+  )
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const pending = useRef<string | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   // A removed or opened row fires no leave event. A removed computer has no scope to read in.
-  const active =
-    target !== null &&
-    eligible(target) &&
-    runtimes.some((runtime) => runtime.profile.id === target.source.runtimeId)
+  const active = target !== null && eligible(target) && hasRuntime
   useEffect(() => {
     if (target !== null && !active) setTarget(null)
   }, [target, active])

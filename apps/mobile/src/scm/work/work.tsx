@@ -30,7 +30,13 @@ import {
   type JiraSource,
   type ForgeWorkOptions,
 } from '@dovo/protocol'
-import { RuntimeScope, useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { RuntimeScope } from '../../runtime/connection/provider'
+import {
+  sameArrayBy,
+  sameWorkOverview,
+  useSelectedRuntime,
+} from '../../runtime/connection/selector'
 import { projectSourceKey } from '../../runtime/state/collection-sources'
 import {
   jiraSourceKey,
@@ -88,7 +94,14 @@ export function WorkScreen({
 
   const { colors, styles } = useTheme()
 
-  const { overviews, activeId } = useRuntime()
+  const { overviews, activeId } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      overviews: runtime.overviews,
+      activeId: runtime.activeId,
+    }),
+    (a, b) => a.activeId === b.activeId && sameArrayBy(a.overviews, b.overviews, sameWorkOverview),
+  )
   const linearSources = overviews.filter((entry) => entry.snapshot?.linearIssuesSupported)
   const [showLinear, setShowLinear] = useApplicationState(false)
   const { focused, workTarget } = useNavigation()

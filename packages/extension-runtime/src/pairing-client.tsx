@@ -24,11 +24,12 @@ import { ComputerUpdates } from './computer-updates'
 import { Effect } from 'effect'
 import { runtimeRequestEffect } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
-import type { RuntimeProfile } from '@dovo/studio-core'
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import type { RuntimeProfile, WorkspaceContextValue } from '@dovo/studio-core'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import { Plus, Circle, ChevronDown, ArrowRight } from 'lucide-react'
-import { responses, runtimeRequest, useWorkspace, startPolling } from '@dovo/studio-core'
+import { responses, runtimeRequest, startPolling } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import {
   Button,
   Dialog,
@@ -59,6 +60,71 @@ function ConnectionRoutes({ connection }: { connection: RuntimeConnection }) {
   )
 }
 
+type PairingClientSelection = {
+  connect: WorkspaceContextValue['connect']
+  cancelPairing: WorkspaceContextValue['cancelPairing']
+  runtimeRegistry: WorkspaceContextValue['runtimeRegistry']
+  runtimes: WorkspaceContextValue['runtimes']
+  refreshRuntime: WorkspaceContextValue['refreshRuntime']
+  readRuntime: WorkspaceContextValue['readRuntime']
+  forgetRuntime: WorkspaceContextValue['forgetRuntime']
+  retrySync: WorkspaceContextValue['retrySync']
+  discardAndReload: WorkspaceContextValue['discardAndReload']
+  pendingSync: WorkspaceContextValue['pendingSync']
+  mutationStatus: WorkspaceContextValue['mutationStatus']
+  discardMutations: WorkspaceContextValue['discardMutations']
+  pendingCounts: number[]
+  connectionMapKey: string
+}
+
+function samePairingClientSelection(
+  left: PairingClientSelection,
+  right: PairingClientSelection,
+): boolean {
+  if (
+    left.connect !== right.connect ||
+    left.cancelPairing !== right.cancelPairing ||
+    left.runtimeRegistry !== right.runtimeRegistry ||
+    left.refreshRuntime !== right.refreshRuntime ||
+    left.readRuntime !== right.readRuntime ||
+    left.forgetRuntime !== right.forgetRuntime ||
+    left.retrySync !== right.retrySync ||
+    left.discardAndReload !== right.discardAndReload ||
+    left.pendingSync !== right.pendingSync ||
+    left.mutationStatus !== right.mutationStatus ||
+    left.discardMutations !== right.discardMutations ||
+    left.connectionMapKey !== right.connectionMapKey
+  )
+    return false
+  if (
+    left.pendingCounts.length !== right.pendingCounts.length ||
+    left.runtimes.length !== right.runtimes.length
+  )
+    return false
+  for (let i = 0; i < left.pendingCounts.length; i++) {
+    if (left.pendingCounts[i] !== right.pendingCounts[i]) return false
+  }
+  if (left.runtimes === right.runtimes) return true
+  for (let i = 0; i < left.runtimes.length; i++) {
+    const a = left.runtimes[i]!
+    const b = right.runtimes[i]!
+    if (
+      a.profile !== b.profile ||
+      a.connected !== b.connected ||
+      a.unauthorized !== b.unauthorized ||
+      a.lastSeen !== b.lastSeen ||
+      a.error !== b.error ||
+      Boolean(a.snapshot) !== Boolean(b.snapshot) ||
+      a.snapshot?.runtimeIcon !== b.snapshot?.runtimeIcon ||
+      a.snapshot?.owner !== b.snapshot?.owner ||
+      a.snapshot?.runtimeId !== b.snapshot?.runtimeId ||
+      a.snapshot?.runtimeHost !== b.snapshot?.runtimeHost
+    )
+      return false
+  }
+  return true
+}
+
 export function PairingClient({
   onManage,
   discovered,
@@ -69,6 +135,26 @@ export function PairingClient({
   const uiText = useInterfaceText()
   useSyncExternalStore(subscribeRuntimeRoutes, runtimeRouteVersion, runtimeRouteVersion)
 
+  const [showMap, setShowMap] = useApplicationState(false)
+  const selectPairingClient = useCallback(
+    (store: WorkspaceContextValue): PairingClientSelection => ({
+      connect: store.connect,
+      cancelPairing: store.cancelPairing,
+      runtimeRegistry: store.runtimeRegistry,
+      runtimes: store.runtimes,
+      refreshRuntime: store.refreshRuntime,
+      readRuntime: store.readRuntime,
+      forgetRuntime: store.forgetRuntime,
+      retrySync: store.retrySync,
+      discardAndReload: store.discardAndReload,
+      pendingSync: store.pendingSync,
+      mutationStatus: store.mutationStatus,
+      discardMutations: store.discardMutations,
+      pendingCounts: store.runtimes.map((entry) => store.mutationStatus(entry.profile).pending),
+      connectionMapKey: showMap ? JSON.stringify(runtimeConnectionMap(store.runtimes)) : '',
+    }),
+    [showMap],
+  )
   const {
     connect,
     cancelPairing,
@@ -82,9 +168,8 @@ export function PairingClient({
     pendingSync,
     mutationStatus,
     discardMutations,
-  } = useWorkspace()
+  } = useSelectedWorkspace(selectPairingClient, samePairingClientSelection)
   const [recoveryCursor, setRecoveryCursor] = useApplicationState<string | undefined>(undefined)
-  const [showMap, setShowMap] = useApplicationState(false)
   const [recoveryOwner, setRecoveryOwner] = useApplicationState<RuntimeProfile | null>(null)
   const [recoveryWarnings, setRecoveryWarnings] = useApplicationState<string[]>([])
   const [recoveries, setRecoveries] = useApplicationState<WorkspaceRecovery[] | null>(null)

@@ -31,8 +31,8 @@ export function registerRuntimeSync(
       if (!listening.has(sender)) {
         listening.add(sender)
         sender.once('destroyed', clear)
-        sender.on('did-start-navigation', (_event, _url, _inPlace, mainFrame) => {
-          if (mainFrame) clear()
+        sender.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+          if (mainFrame && !inPlace) clear()
         })
       }
     }
@@ -64,6 +64,9 @@ export function registerRuntimeSync(
   powerMonitor.on('resume', onResume)
   return {
     dispose: () => {
+      ipcMain.removeHandler?.('runtime:sync-watch')
+      ipcMain.removeHandler?.('runtime:sync-unwatch')
+      ipcMain.removeHandler?.('runtime:sync-refresh')
       powerMonitor.off('resume', onResume)
       connections.dispose()
       owners.clear()

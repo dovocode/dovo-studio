@@ -23,7 +23,8 @@ import {
   PanelsTopLeft,
 } from 'lucide-react'
 import { Schema } from 'effect'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   IconButton,
@@ -317,15 +318,32 @@ export function BrowserSiteControls({
   )
 }
 
+function selectCookieImportWorkspace(store: WorkspaceContextValue) {
+  return {
+    browserCookieImportSupported: store.snapshot?.browserCookieImportSupported === true,
+    connected: store.connected,
+    request: store.request,
+  }
+}
+
 function BrowserCookieImportSection({ origin }: { origin?: string }) {
-  const { snapshot, connected, request } = useWorkspace()
+  const { browserCookieImportSupported, connected, request } = useSelectedWorkspace(
+    selectCookieImportWorkspace,
+  )
   const [profiles, setProfiles] = useState<
     Array<{ id: string; browser: string; profileName: string; cookieDbPath: string }>
   >([])
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  if (!snapshot?.browserCookieImportSupported) return null
-  const hostDomain = origin ? new URL(origin).hostname : undefined
+  if (!browserCookieImportSupported) return null
+  let hostDomain: string | undefined
+  if (origin) {
+    try {
+      hostDomain = new URL(origin).hostname
+    } catch {
+      hostDomain = undefined
+    }
+  }
   return (
     <section aria-label="Import browser cookies" className="space-y-2 border-t pt-2 text-xs">
       <div className="flex items-center justify-between gap-2">

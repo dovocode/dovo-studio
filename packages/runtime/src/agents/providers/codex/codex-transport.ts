@@ -10,6 +10,19 @@ import {
 } from 'vscode-jsonrpc/node'
 import { Schema } from 'effect'
 
+const codexJsonRpcLineSchema = Schema.StructWithRest(
+  Schema.Struct(
+    mutableStruct({
+      jsonrpc: Schema.optional(Schema.String),
+    }).fields,
+  ),
+  [Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))],
+)
+
+const codexResolvedRequestSchema = mutableStruct({
+  requestId: Schema.Union([Schema.String, Schema.Number.pipe(Schema.check(Schema.isFinite()))]),
+})
+
 // Codex uses newline-delimited JSON-RPC rather than LSP Content-Length framing.
 export class JsonLineReader extends AbstractMessageReader {
   constructor(private readonly input: Readable) {
@@ -18,27 +31,9 @@ export class JsonLineReader extends AbstractMessageReader {
   listen(callback: DataCallback) {
     const receive = (line: string) => {
       try {
-        const value = decode(
-          Schema.StructWithRest(
-            Schema.Struct(
-              mutableStruct({
-                jsonrpc: Schema.optional(Schema.String),
-              }).fields,
-            ),
-            [Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))],
-          ),
-          JSON.parse(line),
-        )
+        const value = decode(codexJsonRpcLineSchema, JSON.parse(line))
         if (value.method === 'serverRequest/resolved') {
-          const resolved = decode(
-            mutableStruct({
-              requestId: Schema.Union([
-                Schema.String,
-                Schema.Number.pipe(Schema.check(Schema.isFinite())),
-              ]),
-            }),
-            value.params,
-          )
+          const resolved = decode(codexResolvedRequestSchema, value.params)
           // App-server clears requests with this notification, rather than $/cancelRequest.
           const cancellation: NotificationMessage = {
             jsonrpc: '2.0',
@@ -108,10 +103,15 @@ export class JsonLineWriter extends AbstractMessageWriter {
         resolve()
         return
       }
-      this.output.write(JSON.stringify(message) + '\n', (error) => {
-        if (error) this.fireError(error)
+      try {
+        this.output.write(JSON.stringify(message) + '\n', (error) => {
+          if (error) this.fireError(error)
+          resolve()
+        })
+      } catch (error) {
+        this.fireError(error)
         resolve()
-      })
+      }
     })
   }
   end() {

@@ -2,7 +2,17 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { Alert, ScrollView, View } from 'react-native'
 import type { AccountClient, Artifact, OpenShare } from '@dovo/protocol'
 import { useArtifactFeed } from '@dovo/studio-core'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+function selectArtifactFeedRuntime(runtime: Runtime) {
+  return {
+    call: runtime.call,
+    connected: runtime.connected,
+    activeId: runtime.activeId,
+  }
+}
 import { Action } from '../controls/action'
 import { Field } from '../controls/field'
 import { Choice } from '../controls/choice'
@@ -26,7 +36,10 @@ export function ArtifactFeedSetup({
 }) {
   const uiText = useInterfaceText()
 
-  const { call, connected, activeId } = useRuntime(),
+  const { call, connected, activeId } = useSelectedRuntime(
+      runtimeProvider,
+      selectArtifactFeedRuntime,
+    ),
     { styles } = useTheme()
   const feed = useArtifactFeed({
     artifact,

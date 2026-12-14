@@ -31,7 +31,13 @@ import {
   ArrowUp,
   ArrowDown,
 } from 'lucide-react'
-import { applyQueueOrderOverlay, responses, useWorkspace, type Task } from '@dovo/studio-core'
+import {
+  applyQueueOrderOverlay,
+  responses,
+  type Task,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import {
   Dialog,
   DialogContent,
@@ -60,8 +66,22 @@ export function MessageQueue({
   pending?: readonly PendingMessage[] | null
   onSteer?: () => void
 }) {
-  const { request, connected, workspace, snapshot } = useWorkspace(),
-    [error, setError] = useApplicationState(''),
+  const {
+    request,
+    connected,
+    taskQueue,
+    queueSendNowSupported,
+    promptQueueStagingSupported,
+    queueRestorePlanSupported,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
+    request: store.request,
+    connected: store.connected,
+    taskQueue: store.workspace.tasks.find((item) => item.id === task.id)?.queue,
+    queueSendNowSupported: store.snapshot?.queueSendNowSupported === true,
+    promptQueueStagingSupported: store.snapshot?.promptQueueStagingSupported === true,
+    queueRestorePlanSupported: store.snapshot?.queueRestorePlanSupported === true,
+  }))
+  const [error, setError] = useApplicationState(''),
     [busy, setBusy] = useApplicationState(false)
   const [selectedId, setSelectedId] = useApplicationState<string | null>(null)
   const selected = task.queue?.find((message) => message.id === selectedId)
@@ -88,7 +108,7 @@ export function MessageQueue({
   const pendingHighlight = useRef<string | null>(null)
   const editor = useQueueEdit()
   const queue = task.queue ?? []
-  const authoritativeQueue = workspace.tasks.find((item) => item.id === task.id)?.queue ?? []
+  const authoritativeQueue = taskQueue ?? []
   const pausedHead = authoritativeQueue[0]?.paused ? authoritativeQueue[0] : undefined
   const [dragging, setDragging] = useApplicationState<{ taskId: string; messageId: string } | null>(
     null,
@@ -197,7 +217,7 @@ export function MessageQueue({
       action === 'send-now' ? queue.find((item) => item.id === messageId) : undefined
     if (
       action === 'send-now' &&
-      (!immediate || !snapshot?.queueSendNowSupported || !canSendQueuedImmediately(task, immediate))
+      (!immediate || !queueSendNowSupported || !canSendQueuedImmediately(task, immediate))
     )
       return
     actionLock.current = true
@@ -233,11 +253,11 @@ export function MessageQueue({
           messageId,
           duplicateMessageId,
           beforeMessageId: edit?.beforeMessageId,
-          ...(action === 'move' && snapshot?.promptQueueStagingSupported === true
+          ...(action === 'move' && promptQueueStagingSupported
             ? { expectedMessageIds: authoritativeQueue.map((message) => message.id) }
             : {}),
           // The runtime refuses the restore if another client changed either Plan value.
-          ...(action === 'restore' && snapshot?.queueRestorePlanSupported === true
+          ...(action === 'restore' && queueRestorePlanSupported
             ? {
                 expectedPlan: !!queue.find((message) => message.id === messageId)?.plan,
                 expectedDraftPlan: task.draftPlan === true,
@@ -402,16 +422,15 @@ export function MessageQueue({
             const editDisabled = restoreDisabled || !editor
             const sendDisabled =
               restoreDisabled ||
-              (!snapshot?.queueSendNowSupported && task.status !== 'running') ||
+              (!queueSendNowSupported && task.status !== 'running') ||
               !canSendQueuedImmediately(task, message)
-            const sendNow = () =>
-              void act(snapshot?.queueSendNowSupported ? 'send-now' : 'steer', message.id)
+            const sendNow = () => void act(queueSendNowSupported ? 'send-now' : 'steer', message.id)
             const editMessage = () => editor?.begin(message)
             const restoreMessage = () => void act('restore', message.id)
             const removeMessage = () => void act('remove', message.id)
             const reorderIndex = confirmed.findIndex((item) => item.id === message.id)
             const immediateLabel = `Send queued message ${index + 1} immediately`
-            const sendWhenIdle = snapshot?.queueSendNowSupported && task.status !== 'running'
+            const sendWhenIdle = queueSendNowSupported && task.status !== 'running'
             const steerHint = message.plan
               ? 'Plan-mode messages run as their own read-only turn'
               : message.turnSettings
@@ -692,9 +711,7 @@ export function MessageQueue({
                       </MenuItem>
                       <MenuItem
                         aria-label={
-                          snapshot?.queueSendNowSupported
-                            ? immediateLabel
-                            : `Steer with message ${index + 1}`
+                          queueSendNowSupported ? immediateLabel : `Steer with message ${index + 1}`
                         }
                         disabled={sendDisabled}
                         onSelect={sendNow}
@@ -705,7 +722,7 @@ export function MessageQueue({
                         }
                       >
                         {sendWhenIdle ? <Send /> : <CornerUpRight />}
-                        {snapshot?.queueSendNowSupported ? 'Send immediately' : 'Steer now'}
+                        {queueSendNowSupported ? 'Send immediately' : 'Steer now'}
                       </MenuItem>
                       <MenuSeparator />
                       <MenuItem

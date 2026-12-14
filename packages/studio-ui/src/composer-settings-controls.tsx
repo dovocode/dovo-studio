@@ -17,7 +17,7 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { decode, selectableAccessModes, supportsAccess, taskHarnessSchema } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspaceExact } from './workspace-selector'
 import {
   approvalPolicySchema,
   sandboxModeSchema,
@@ -71,8 +71,9 @@ export function ComposerSettingsControls({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot } = useWorkspace()
-  const policySupported = snapshot?.permissionPolicySupported === true
+  const policySupported = useSelectedWorkspaceExact(
+    (store) => store.snapshot?.permissionPolicySupported === true,
+  )
   const capabilities = permissionPolicyCapabilities(value.provider)
   const policy = effectivePermissionPolicy(value)
   const policyIssue = permissionPolicyIssue(value)

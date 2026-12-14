@@ -3,10 +3,56 @@ import { useRaceComparison } from '@dovo/studio-core/race-comparison'
 import { View, Pressable, ScrollView } from 'react-native'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+import type { Task } from '@dovo/protocol'
+
+function sameRaceTasks(
+  left: readonly Task[] | undefined,
+  right: readonly Task[] | undefined,
+  raceId: string,
+): boolean {
+  if (left === right) return true
+  if (!left || !right) return false
+  let li = 0
+  let ri = 0
+  const isMember = (task: Task) => task.raceId === raceId && !task.archived && !task.archivedAt
+  while (true) {
+    while (li < left.length && !isMember(left[li]!)) li++
+    while (ri < right.length && !isMember(right[ri]!)) ri++
+    if (li >= left.length || ri >= right.length) return li >= left.length && ri >= right.length
+    const a = left[li]!
+    const b = right[ri]!
+    if (
+      a !== b &&
+      (a.id !== b.id ||
+        a.status !== b.status ||
+        a.updatedAt !== b.updatedAt ||
+        a.turns?.at(-1)?.id !== b.turns?.at(-1)?.id)
+    )
+      return false
+    li++
+    ri++
+  }
+}
 
 export function RaceComparison({ raceId }: { raceId: string }) {
-  const { connected, snapshot, connection } = useRuntime()
+  const { connected, snapshot, connection } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      connected: runtime.connected,
+      snapshot: runtime.snapshot,
+      connection: runtime.connection,
+    }),
+    (left, right) =>
+      left.connected === right.connected &&
+      left.connection === right.connection &&
+      (left.snapshot === right.snapshot ||
+        (Boolean(left.snapshot) === Boolean(right.snapshot) &&
+          left.snapshot?.modelRaceComparisonSupported ===
+            right.snapshot?.modelRaceComparisonSupported &&
+          sameRaceTasks(left.snapshot?.workspace.tasks, right.snapshot?.workspace.tasks, raceId))),
+  )
   const uiText = useInterfaceText()
   const { styles } = useTheme()
   const comparison = useRaceComparison(connected ? connection : null, snapshot, raceId)

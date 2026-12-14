@@ -58,8 +58,8 @@ export function registerTerminalPorts(rendererPath: string) {
       const clear = () => {
         for (const stop of close.values()) stop()
       }
-      const navigation = (_event: unknown, _url: string, _inPlace: boolean, mainFrame: boolean) => {
-        if (mainFrame) clear()
+      const navigation = (_event: unknown, _url: string, inPlace: boolean, mainFrame: boolean) => {
+        if (mainFrame && !inPlace) clear()
       }
       const cleanup = () => {
         sessions.delete(sender)

@@ -45,6 +45,15 @@ function safeEqual(a: string, b: string): boolean {
  * Zero mandatory cloud relay — supports Slack Socket Mode, local-direct Google OAuth,
  * GitHub/Linear polling, MCP events, and signed LAN/Tailscale/NetBird webhooks. */
 export class ExternalTrustAndConnectorStore {
+  private _revision = 0
+  private accessRequestsCache?: BotAccessRequest[]
+  get revision() {
+    return this._revision
+  }
+  private invalidateAccessRequests() {
+    this.accessRequestsCache = undefined
+    this._revision++
+  }
   constructor(private readonly db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS bot_external_trust (
       bot_id TEXT PRIMARY KEY,
@@ -111,18 +120,18 @@ export class ExternalTrustAndConnectorStore {
   }
 
   listAccessRequests(botId?: string): BotAccessRequest[] {
-    const rows = botId
-      ? this.db
-          .prepare<[string], { payload: string }>(
-            'SELECT payload FROM bot_access_requests WHERE bot_id = ? ORDER BY created_at DESC',
-          )
-          .all(botId)
-      : this.db
-          .prepare<[], { payload: string }>(
-            'SELECT payload FROM bot_access_requests ORDER BY created_at DESC',
-          )
-          .all()
-    return rows.map((r) => decode(botAccessRequestSchema, JSON.parse(r.payload)))
+    if (!this.accessRequestsCache) {
+      const rows = this.db
+        .prepare<[], { payload: string }>(
+          'SELECT payload FROM bot_access_requests ORDER BY created_at DESC',
+        )
+        .all()
+      this.accessRequestsCache = rows.map((r) =>
+        decode(botAccessRequestSchema, JSON.parse(r.payload)),
+      )
+    }
+    if (!botId) return this.accessRequestsCache
+    return this.accessRequestsCache.filter((request) => request.botId === botId)
   }
 
   evaluateIncomingSender(input: {
@@ -186,6 +195,7 @@ export class ExternalTrustAndConnectorStore {
           JSON.stringify(accessRequest),
           now,
         )
+      this.invalidateAccessRequests()
     }
 
     return { allowed: false, accessRequest, reason: decision.reason }
@@ -226,6 +236,7 @@ export class ExternalTrustAndConnectorStore {
       this.db
         .prepare('UPDATE bot_access_requests SET status = ?, payload = ? WHERE id = ?')
         .run(nextStatus, JSON.stringify(updated), requestId)
+      this.invalidateAccessRequests()
 
       if (decision === 'allow-sender') {
         const policy = this.getPolicy(current.botId)
@@ -411,5 +422,6 @@ export class ExternalTrustAndConnectorStore {
     this.db.prepare('DELETE FROM bot_signed_webhooks WHERE bot_id = ?').run(botId)
     this.db.prepare('DELETE FROM bot_webhook_deliveries WHERE bot_id = ?').run(botId)
     this.db.prepare('DELETE FROM bot_webhook_nonces WHERE bot_id = ?').run(botId)
+    this.invalidateAccessRequests()
   }
 }

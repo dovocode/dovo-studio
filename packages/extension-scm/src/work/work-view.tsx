@@ -33,7 +33,6 @@ import {
   User,
 } from 'lucide-react'
 import {
-  useWorkspace,
   useStudioHost,
   WorkspaceRuntimeScope,
   decodeWorkTarget,
@@ -42,8 +41,11 @@ import {
   forgeLabels,
   formatDateTime,
   matchesWorkItem,
+  type RuntimeOverview,
   type StudioViewProps,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, ChoicePicker, useCompactLayout } from '@dovo/studio-ui'
 import { JiraSourcesDialog } from '../connections/jira-binding'
 import {
@@ -82,6 +84,45 @@ export function JiraView({ entityId }: StudioViewProps) {
 export function PipelinesView({ entityId }: StudioViewProps) {
   return <WorkView mode="pipelines" entityId={entityId} />
 }
+const selectWorkRequest = (store: WorkspaceContextValue) => store.request
+
+type WorkViewRuntimeSlice = {
+  activeRuntimeId: string | null
+  profilesKey: string
+  savedScope: string
+  linearSources: RuntimeOverview[]
+}
+
+const selectWorkViewRuntime = (store: WorkspaceContextValue): WorkViewRuntimeSlice => {
+  const runtimes = store.runtimes ?? []
+  return {
+    activeRuntimeId: store.activeRuntimeId,
+    profilesKey: JSON.stringify(runtimes.map(({ profile }) => [profile.id, profile.connection])),
+    savedScope: savedFilterScope(
+      runtimes.map(({ profile }) => JSON.stringify([profile.id, profile.connection])),
+    ),
+    linearSources: runtimes.filter((entry) => entry.snapshot?.linearIssuesSupported),
+  }
+}
+
+const sameLinearOverview = (a: RuntimeOverview, b: RuntimeOverview) =>
+  a === b ||
+  (a.profile === b.profile &&
+    a.connected === b.connected &&
+    a.snapshot?.runtimeId === b.snapshot?.runtimeId &&
+    a.snapshot?.linearIssuesSupported === b.snapshot?.linearIssuesSupported &&
+    a.snapshot?.linearIssueActionsSupported === b.snapshot?.linearIssueActionsSupported &&
+    a.snapshot?.linearConnections === b.snapshot?.linearConnections &&
+    a.snapshot?.linearKeySource === b.snapshot?.linearKeySource &&
+    a.snapshot?.workspace.repositories === b.snapshot?.workspace.repositories)
+
+const sameWorkViewRuntime = (a: WorkViewRuntimeSlice, b: WorkViewRuntimeSlice) =>
+  a.activeRuntimeId === b.activeRuntimeId &&
+  a.profilesKey === b.profilesKey &&
+  a.savedScope === b.savedScope &&
+  a.linearSources.length === b.linearSources.length &&
+  a.linearSources.every((entry, index) => sameLinearOverview(entry, b.linearSources[index]!))
+
 function WorkView({
   mode,
   sourceKind = 'issues',
@@ -93,8 +134,10 @@ function WorkView({
 }) {
   const uiText = useInterfaceText()
 
-  const { activeRuntimeId, runtimes } = useWorkspace()
-  const linearSources = runtimes.filter((entry) => entry.snapshot?.linearIssuesSupported)
+  const { activeRuntimeId, profilesKey, savedScope, linearSources } = useSelectedWorkspace(
+    selectWorkViewRuntime,
+    sameWorkViewRuntime,
+  )
   const [showLinear, setShowLinear] = useApplicationState(false)
   const host = useStudioHost()
   const { transition, style: detailStyle } = useDetailTransition()
@@ -102,11 +145,7 @@ function WorkView({
 
   const isJira = mode === 'issues' && sourceKind === 'jira'
   const compact = useCompactLayout()
-  const preferenceKey = JSON.stringify([
-    mode,
-    sourceKind,
-    runtimes.map(({ profile }) => [profile.id, profile.connection]),
-  ])
+  const preferenceKey = JSON.stringify([mode, sourceKind, profilesKey])
   const [preferences, setPreferences] = useApplicationState<WorkPreferences>(
     () =>
       retained.get(preferenceKey) ?? {
@@ -483,9 +522,7 @@ function WorkView({
     mode === 'issues' ? (
       <SavedFilterViews
         kind={isJira ? 'jira' : 'issues'}
-        scope={savedFilterScope(
-          runtimes.map(({ profile }) => JSON.stringify([profile.id, profile.connection])),
-        )}
+        scope={savedScope}
         sources={sources.map((source) => ({ key: source.key, identity: source.scope }))}
         requestedId={entityId}
         value={{
@@ -1276,6 +1313,6 @@ function WorkView({
 }
 
 function ScopedWorkContent(props: Omit<Parameters<typeof WorkContent>[0], 'request'>) {
-  const { request } = useWorkspace()
+  const request = useSelectedWorkspace(selectWorkRequest)
   return <WorkContent {...props} request={request} />
 }

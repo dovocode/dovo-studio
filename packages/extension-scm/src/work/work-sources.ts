@@ -1,12 +1,13 @@
 import { runtimeComputerName } from '@dovo/protocol'
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import {
   useRepositorySources,
-  useWorkspace,
+  type WorkspaceContextValue,
   type RepositorySource,
   type JiraSource,
   type RuntimeProfile,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 export type WorkSource = Omit<RepositorySource, 'repository'> & {
   name: string
   repository?: RepositorySource['repository']
@@ -30,42 +31,51 @@ import { useSourceReaders } from '../connections/source-readers'
  * Deduplicated lists keep their original computer, including while it is offline. */
 export function useIssueSources(includeJira: boolean, deduplicate = true): WorkSource[] {
   const allRepositories = useRepositorySources()
-  const {
-    workspace,
-    activeRuntimeId,
-    connected,
-    runtimes,
-    readRuntime,
-    readRuntimeEffect,
-    runtimeReadCache,
-  } = useWorkspace()
-  const descriptors = JSON.stringify(
-    includeJira
-      ? runtimes.flatMap((entry) => {
-          const active = entry.profile.id === activeRuntimeId
-          const saved = active ? workspace : entry.snapshot?.workspace
-          const sources = saved?.jiraSources ?? []
-          const runtimeName = runtimeComputerName(entry)
-          return sources.map((jira) => ({
-            profile: entry.profile,
-            serverId: entry.snapshot?.runtimeId,
-            jira,
-            projectLinks: Object.fromEntries(
-              (saved?.jiraIssueLinks ?? [])
-                .filter((link) => link.sourceId === jira.id)
-                .flatMap((link) => {
-                  const repository = saved?.repositories.find(
-                    (item) => item.id === link.repositoryId,
-                  )
-                  return repository ? [[link.issueId, repository.name]] : []
-                }),
-            ),
-            runtimeName,
-            connected: active ? connected : entry.connected,
-          }))
-        })
-      : [],
-  )
+  const { descriptors, activeRuntimeId, readRuntime, readRuntimeEffect, runtimeReadCache } =
+    useSelectedWorkspace(
+      useCallback(
+        (store: WorkspaceContextValue) => {
+          const {
+            workspace,
+            activeRuntimeId,
+            connected,
+            runtimes,
+            readRuntime,
+            readRuntimeEffect,
+            runtimeReadCache,
+          } = store
+          const descriptors = JSON.stringify(
+            includeJira
+              ? runtimes.flatMap((entry) => {
+                  const active = entry.profile.id === activeRuntimeId
+                  const saved = active ? workspace : entry.snapshot?.workspace
+                  const sources = saved?.jiraSources ?? []
+                  const runtimeName = runtimeComputerName(entry)
+                  return sources.map((jira) => ({
+                    profile: entry.profile,
+                    serverId: entry.snapshot?.runtimeId,
+                    jira,
+                    projectLinks: Object.fromEntries(
+                      (saved?.jiraIssueLinks ?? [])
+                        .filter((link) => link.sourceId === jira.id)
+                        .flatMap((link) => {
+                          const repository = saved?.repositories.find(
+                            (item) => item.id === link.repositoryId,
+                          )
+                          return repository ? [[link.issueId, repository.name]] : []
+                        }),
+                    ),
+                    runtimeName,
+                    connected: active ? connected : entry.connected,
+                  }))
+                })
+              : [],
+          )
+          return { descriptors, activeRuntimeId, readRuntime, readRuntimeEffect, runtimeReadCache }
+        },
+        [includeJira],
+      ),
+    )
   const sources = useMemo((): WorkSource[] => {
     const jira: {
       profile: RuntimeProfile

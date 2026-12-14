@@ -70,6 +70,7 @@ function historyBytes(task: Pick<Task, 'messages' | 'turns'>) {
 export class TaskHistories {
   private readonly entries = new Map<string, Entry>()
   private bytes = 0
+  private readItemsStmt?: Database.Statement
   constructor(
     private readonly db: Database.Database,
     private readonly budget: HistoryBudget = { tasks: 32, bytes: 64 * 1024 * 1024 },
@@ -159,11 +160,13 @@ export class TaskHistories {
   }
   /** Reads one complete history. Counts that differ from the committed summary fail closed. */
   private read(summary: TaskSummary): Task {
-    const rows = this.db.prepare(
-      'SELECT value FROM conversation_items WHERE task_id = ? AND kind = ? ORDER BY ordinal',
-    )
-    const messages = decode(rowsSchema, rows.pluck().all(summary.id, 'message'))
-    const turns = decode(rowsSchema, rows.pluck().all(summary.id, 'turn'))
+    const rows = (this.readItemsStmt ??= this.db
+      .prepare(
+        'SELECT value FROM conversation_items WHERE task_id = ? AND kind = ? ORDER BY ordinal',
+      )
+      .pluck())
+    const messages = decode(rowsSchema, rows.all(summary.id, 'message'))
+    const turns = decode(rowsSchema, rows.all(summary.id, 'turn'))
     if (
       messages.length !== summary.history.messages ||
       turns.length !== (summary.history.turns ?? 0)

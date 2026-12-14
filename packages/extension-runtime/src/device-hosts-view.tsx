@@ -2,7 +2,8 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useConfirmation } from '@dovo/studio-core'
 import { useEffect, useRef } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useSettingsDraft, useWorkspace } from '@dovo/studio-core'
+import { useSettingsDraft, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import {
   randomUUID,
   deviceHostSettingsResultSchema,
@@ -32,10 +33,40 @@ export default function DeviceHostsView({ entityId }: { entityId?: string }) {
   )
 }
 
+function selectDeviceHostWorkspace(store: WorkspaceContextValue) {
+  return {
+    request: store.request,
+    connected: store.connected,
+    connection: store.connection,
+    runtimes: store.runtimes,
+  }
+}
+
+function sameDeviceHostWorkspace(
+  left: ReturnType<typeof selectDeviceHostWorkspace>,
+  right: ReturnType<typeof selectDeviceHostWorkspace>,
+): boolean {
+  if (
+    left.request !== right.request ||
+    left.connected !== right.connected ||
+    left.connection !== right.connection
+  )
+    return false
+  if (left.runtimes === right.runtimes) return true
+  if (left.runtimes.length !== right.runtimes.length) return false
+  for (let i = 0; i < left.runtimes.length; i++) {
+    if (left.runtimes[i]!.profile !== right.runtimes[i]!.profile) return false
+  }
+  return true
+}
+
 function DeviceHostSettings() {
   const uiText = useInterfaceText()
 
-  const { request, connected, runtimes, connection } = useWorkspace()
+  const { request, connected, runtimes, connection } = useSelectedWorkspace(
+    selectDeviceHostWorkspace,
+    sameDeviceHostWorkspace,
+  )
   const [settings, setSettings] = useApplicationState<
     typeof deviceHostSettingsResultSchema.Type | null
   >(null)

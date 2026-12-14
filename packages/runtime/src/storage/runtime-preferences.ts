@@ -3,6 +3,7 @@ import type { ManagedPolicy } from '../policy/managed-policy.js'
 import type Database from 'better-sqlite3'
 import { decode, mutableStruct, runtimePreferencesSchema } from '@dovo/protocol'
 import { Schema } from 'effect'
+import { statSync } from 'node:fs'
 import { dirname, join, resolve, isAbsolute } from 'node:path'
 import { homedir } from 'node:os'
 import { HttpError } from '../errors.js'
@@ -41,6 +42,20 @@ type SaveOutcome = {
 export class RuntimePreferences {
   private readonly detectedType = detectRuntimeType()
   private readonly settingsPath: string | null
+  private _revision = 0
+  private cached?: { stamp: string; value: RuntimeSettings }
+  get revision() {
+    return this._revision
+  }
+  private fileStamp(): string {
+    if (!this.settingsPath) return 'memory'
+    try {
+      const info = statSync(this.settingsPath, { bigint: true })
+      return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
+    } catch {
+      return 'missing'
+    }
+  }
   constructor(
     private db: Database.Database,
     private onWatchSettingsChange?: () => void,
@@ -158,7 +173,11 @@ export class RuntimePreferences {
     return settings
   }
   get() {
-    return this.decode(this.read())
+    const stamp = this.fileStamp()
+    if (this.cached && this.cached.stamp === stamp) return this.cached.value
+    const value = this.decode(this.read())
+    this.cached = { stamp: this.fileStamp(), value }
+    return value
   }
   private decode(value: unknown) {
     const effective = this.policy?.preferences(value) ?? value
@@ -214,6 +233,8 @@ export class RuntimePreferences {
         .immediate()
     }
     if (!result.outcome) throw new Error('Preferences save produced no outcome')
+    this.cached = undefined
+    this._revision++
     const { previous, settings } = result.outcome
     if (
       previous.enableGithubEventStreams !== settings.enableGithubEventStreams ||

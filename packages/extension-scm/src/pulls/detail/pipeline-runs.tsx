@@ -8,10 +8,10 @@ import {
   forgePipelinePageSchema,
   startPolling,
   forgeWorkOptionsSchema,
-  useWorkspace,
   type ForgePipeline,
   formatDateTime,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { mutableStruct, pipelineSignal } from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
 import { PipelineState } from '../../work/pipeline-state'
@@ -36,9 +36,13 @@ export function usePullPipelineRuns({
   sha: string
   active?: boolean
 }) {
-  const { connected, request, workspace, readCache } = useWorkspace()
+  const { connected, request, readCache, repository } = useSelectedWorkspace((store) => ({
+    connected: store.connected,
+    request: store.request,
+    readCache: store.readCache,
+    repository: store.workspace.repositories.find((repo) => repo.id === repositoryId),
+  }))
   const readRequest = useVerifiedRead({ repositoryId })
-  const repository = workspace.repositories.find((repo) => repo.id === repositoryId)
   const ownerKey = usePullStateKey(repositoryId, 0)
   const cacheKey = JSON.stringify([
     'pull-pipelines',

@@ -3,7 +3,9 @@ import { queueTemplateSource, type Task } from '@dovo/protocol'
 import { useQueueTemplates } from '@dovo/studio-core/queue-templates'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { View } from 'react-native'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
 import type { MenuAction } from '../../ui/controls/action-menu'
 import { Choice } from '../../ui/controls/choice'
@@ -21,21 +23,28 @@ export function QueueTemplates({
 }) {
   const uiText = useInterfaceText()
   const { styles } = useTheme()
-  const { snapshot, connected, read, call } = useRuntime()
+  const { queueTemplatesSupported, hasRepository, taskQueue, connected, read, call } =
+    useSelectedRuntime(runtimeProvider, (runtime: Runtime) => ({
+      queueTemplatesSupported: runtime.snapshot?.queueTemplatesSupported === true,
+      hasRepository:
+        runtime.snapshot?.workspace.repositories.some(
+          (project) => project.id === task.repositoryId,
+        ) === true,
+      taskQueue: runtime.snapshot?.workspace.tasks.find((item) => item.id === task.id)?.queue,
+      connected: runtime.connected,
+      read: runtime.read,
+      call: runtime.call,
+    }))
   const templates = useQueueTemplates(task.id, task.repositoryId, read, call)
   const [name, setName] = useState('')
   const [deleting, setDeleting] = useState('')
   const available =
-    snapshot?.queueTemplatesSupported &&
+    queueTemplatesSupported &&
     !task.archived &&
     !task.archivedAt &&
     !task.machineHandoff &&
-    snapshot.workspace.repositories.some((project) => project.id === task.repositoryId)
-  const source = templates.open
-    ? queueTemplateSource(
-        snapshot?.workspace.tasks.find((item) => item.id === task.id)?.queue ?? [],
-      )
-    : undefined
+    hasRepository
+  const source = templates.open ? queueTemplateSource(taskQueue ?? []) : undefined
   const disabled = templates.busy || !connected
   const confirmDelete = deleting === templates.selected?.id
   return (

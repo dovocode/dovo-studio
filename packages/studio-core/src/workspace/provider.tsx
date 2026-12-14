@@ -252,6 +252,7 @@ export function WorkspaceProvider({
         token: string
         snapshot: RuntimeSnapshot
         tag: string | undefined
+        pullsRef: unknown
         pulls: string
         writtenAt: number
       }
@@ -593,8 +594,11 @@ export function WorkspaceProvider({
             }
             const entrySnapshot = entry.snapshot
             const tag = getRuntimeSnapshotTag(entrySnapshot)
-            const pulls = JSON.stringify(entry.pulls)
             const previous = cacheWrites.current.get(id)
+            const pulls =
+              previous && previous.pullsRef === entry.pulls
+                ? previous.pulls
+                : JSON.stringify(entry.pulls)
             const now = Date.now()
             if (
               tag &&
@@ -647,6 +651,7 @@ export function WorkspaceProvider({
                 token: entry.profile.connection.token,
                 snapshot: entrySnapshot,
                 tag,
+                pullsRef: entry.pulls,
                 pulls,
                 writtenAt: now,
               })
@@ -2531,5 +2536,10 @@ export function WorkspaceProvider({
 }
 
 export { useWorkspace, type WorkspaceContextValue } from './context'
-export { WorkspaceValueProvider, useWorkspaceSelector, sameWorkspaceFields } from './selector'
+export {
+  WorkspaceValueProvider,
+  useWorkspaceSelector,
+  useWorkspaceRef,
+  sameWorkspaceFields,
+} from './selector'
 export { WorkspaceScope } from './scope'

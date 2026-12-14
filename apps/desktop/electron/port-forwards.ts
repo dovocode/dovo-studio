@@ -44,12 +44,20 @@ export class LoopbackPortForwarder {
   list(
     pairing?: Pick<StartPortForwardInput, 'runtimeId' | 'address' | 'token'>,
   ): PortForwardEntry[] {
+    let origin: string | undefined
+    if (pairing) {
+      try {
+        origin = new URL(pairing.address).origin
+      } catch {
+        return []
+      }
+    }
     return [...this.forwards.values()]
       .filter(
         (active) =>
           !pairing ||
           (active.entry.runtimeId === pairing.runtimeId &&
-            active.address === new URL(pairing.address).origin &&
+            active.address === origin &&
             active.token === pairing.token),
       )
       .map((item) => ({ ...item.entry }))
@@ -165,6 +173,7 @@ export class LoopbackPortForwarder {
         server.off('error', reject)
         const addr = server.address() as AddressInfo | null
         if (!addr) {
+          server.close()
           reject(new Error('Could not bind local loopback port.'))
           return
         }

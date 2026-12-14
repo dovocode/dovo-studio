@@ -38,7 +38,10 @@ const versionSchema = mutableStruct({
   deleted: Schema.Literal(false),
   value: threadRecordSchema,
 })
-const rowSchema = Schema.UndefinedOr(mutableStruct({ value: Schema.String }))
+const HOST_NAME = hostname().slice(0, 200)
+const valueRowSchema = mutableStruct({ value: Schema.String })
+const valueRowsSchema = mutableArray(valueRowSchema)
+const rowSchema = Schema.UndefinedOr(valueRowSchema)
 const rowsSchema = mutableArray(mutableStruct({ sequence: Schema.Int, value: Schema.String }))
 const snapshotSchema = mutableStruct({
   protocol: Schema.Literal(1),
@@ -57,6 +60,53 @@ export class ThreadReplicationJournal {
   private summaries?: { revision: number; tasks: Task[] }
   private disabled = false
   private initializationFailed = false
+  private cachedStmts?: {
+    getRegister: Database.Statement<[string]>
+    getVersion: Database.Statement<[string]>
+    insertVersion: Database.Statement<[string, string]>
+    upsertRegister: Database.Statement<[string, string]>
+    upsertSearch: Database.Statement<[string, string]>
+    deleteSearch: Database.Statement<[string]>
+    latestClock: Database.Statement<[]>
+    maxVersionSequence: Database.Statement<[]>
+    metadataRevision: Database.Statement<[]>
+    allMetadataRegisters: Database.Statement<[]>
+    threadMetadataRegisters: Database.Statement<[string, string]>
+  }
+  private stmtConversationMessages?: Database.Statement<[string]>
+  private stmts() {
+    return (this.cachedStmts ??= {
+      getRegister: this.db.prepare('SELECT value FROM thread_registers WHERE key=?'),
+      getVersion: this.db.prepare('SELECT value FROM thread_versions WHERE identity=?'),
+      insertVersion: this.db.prepare(
+        'INSERT OR IGNORE INTO thread_versions(identity,value) VALUES (?,?)',
+      ),
+      upsertRegister: this.db.prepare(
+        'INSERT INTO thread_registers VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      ),
+      upsertSearch: this.db.prepare(
+        'INSERT INTO thread_search VALUES (?,?) ON CONFLICT(key) DO UPDATE SET search_text=excluded.search_text',
+      ),
+      deleteSearch: this.db.prepare('DELETE FROM thread_search WHERE key=?'),
+      latestClock: this.db
+        .prepare("SELECT MAX(json_extract(value,'$.updatedAt')) FROM thread_versions")
+        .pluck(),
+      maxVersionSequence: this.db
+        .prepare('SELECT COALESCE(MAX(sequence),0) FROM thread_versions')
+        .pluck(),
+      metadataRevision: this.db
+        .prepare(
+          "SELECT COALESCE(MAX(sequence),0) FROM thread_versions WHERE json_extract(value,'$.value.kind')!='message'",
+        )
+        .pluck(),
+      allMetadataRegisters: this.db.prepare(
+        "SELECT value FROM thread_registers WHERE json_extract(value,'$.value.kind')!='message'",
+      ),
+      threadMetadataRegisters: this.db.prepare(
+        "SELECT value FROM thread_registers WHERE json_extract(value,'$.value.ownerRuntimeId')=? AND json_extract(value,'$.value.threadId')=? AND json_extract(value,'$.value.kind')!='message'",
+      ),
+    })
+  }
   disable() {
     this.disabled = true
   }
@@ -107,10 +157,14 @@ export class ThreadReplicationJournal {
     return JSON.stringify([version.key, version.updatedAt, version.changeId])
   }
   private rows(query: string, ...params: string[]): ThreadVersion[] {
-    return decode(
-      mutableArray(mutableStruct({ value: Schema.String })),
-      this.db.prepare(query).all(...params),
-    ).map((row) => decode(versionSchema, JSON.parse(row.value)))
+    return decode(valueRowsSchema, this.db.prepare(query).all(...params)).map((row) =>
+      decode(versionSchema, JSON.parse(row.value)),
+    )
+  }
+  private decodeVersionRows(rawRows: unknown[]): ThreadVersion[] {
+    return decode(valueRowsSchema, rawRows).map((row) =>
+      decode(versionSchema, JSON.parse(row.value)),
+    )
   }
   current(): ThreadVersion[] {
     return this.rows('SELECT value FROM thread_registers ORDER BY key')
@@ -123,44 +177,32 @@ export class ThreadReplicationJournal {
     )
   }
   private get(key: string) {
-    const row = decode(
-      rowSchema,
-      this.db.prepare('SELECT value FROM thread_registers WHERE key=?').get(key),
-    )
+    const row = decode(rowSchema, this.stmts().getRegister.get(key))
     return row ? decode(versionSchema, JSON.parse(row.value)) : undefined
   }
   private indexMessage(version: ThreadVersion) {
     if (version.deleted || version.value.kind !== 'message') return
     if (version.value.message)
-      this.db
-        .prepare(
-          'INSERT INTO thread_search VALUES (?,?) ON CONFLICT(key) DO UPDATE SET search_text=excluded.search_text',
-        )
-        .run(version.key, taskSearchText(version.value.message.text))
-    else this.db.prepare('DELETE FROM thread_search WHERE key=?').run(version.key)
+      this.stmts().upsertSearch.run(version.key, taskSearchText(version.value.message.text))
+    else this.stmts().deleteSearch.run(version.key)
   }
-  private merge(version: ThreadVersion) {
+  private merge(version: ThreadVersion, knownPrevious?: { value: ThreadVersion | undefined }) {
     validateThreadVersion(version)
     const encoded = JSON.stringify(version)
-    const existing = decode(
-      rowSchema,
-      this.db
-        .prepare('SELECT value FROM thread_versions WHERE identity=?')
-        .get(this.identity(version)),
+    const id = this.identity(version)
+    const stmts = this.stmts()
+    const existing = decode(rowSchema, stmts.getVersion.get(id))
+    if (
+      existing &&
+      existing.value !== encoded &&
+      !isDeepStrictEqual(JSON.parse(existing.value), JSON.parse(encoded))
     )
-    if (existing && !isDeepStrictEqual(JSON.parse(existing.value), JSON.parse(encoded)))
       throw new Error('A replicated thread revision was reused')
-    this.db
-      .prepare('INSERT OR IGNORE INTO thread_versions(identity,value) VALUES (?,?)')
-      .run(this.identity(version), encoded)
-    const previous = this.get(version.key)
+    stmts.insertVersion.run(id, encoded)
+    const previous = knownPrevious ? knownPrevious.value : this.get(version.key)
     if (!previous || compareVersions(version, previous) > 0) {
       this.indexMessage(version)
-      this.db
-        .prepare(
-          'INSERT INTO thread_registers VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-        )
-        .run(version.key, encoded)
+      stmts.upsertRegister.run(version.key, encoded)
     }
   }
   record(value: ThreadRecord) {
@@ -173,21 +215,21 @@ export class ThreadReplicationJournal {
       JSON.stringify(previous.value) === JSON.stringify(normalized)
     )
       return
-    const latest = this.db
-      .prepare("SELECT MAX(json_extract(value,'$.updatedAt')) FROM thread_versions")
-      .pluck()
-      .get()
+    const latest = this.stmts().latestClock.get()
     const updatedAt = nextRevision(
       previous ? [previous] : [],
       Math.max(Date.now(), typeof latest === 'number' ? latest + 1 : 0),
     )
-    this.merge({
-      key,
-      updatedAt,
-      changeId: `${this.replicaId}:${updatedAt}`,
-      deleted: false,
-      value: normalized,
-    })
+    this.merge(
+      {
+        key,
+        updatedAt,
+        changeId: `${this.replicaId}:${updatedAt}`,
+        deleted: false,
+        value: normalized,
+      },
+      { value: previous },
+    )
   }
   private descriptorRevision(threadId: string) {
     const entry = this.get(JSON.stringify([this.runtimeId, threadId, 'thread']))
@@ -195,35 +237,70 @@ export class ThreadReplicationJournal {
       ? entry.value.historyRevision
       : 0
   }
+  private descriptorParent(task: TaskSummary | Task) {
+    return task.delegation
+      ? { runtimeId: this.runtimeId, threadId: task.delegation.parentTaskId }
+      : task.spawnParent
+        ? {
+            runtimeId: task.spawnParent.runtimeId,
+            threadId: task.spawnParent.threadId,
+          }
+        : undefined
+  }
+  private descriptorProjectName(task: TaskSummary | Task, workspace: WorkspaceSummary) {
+    return (
+      workspace.repositories.find((repo) => repo.id === task.repositoryId)?.name ?? 'General'
+    ).slice(0, 400)
+  }
+  private sameDescriptorInputs(
+    previous: TaskSummary | Task,
+    before: WorkspaceSummary,
+    task: TaskSummary | Task,
+    after: WorkspaceSummary,
+  ) {
+    if (
+      previous.createdAt !== task.createdAt ||
+      previous.status !== task.status ||
+      (previous.archived ?? false) !== (task.archived ?? false) ||
+      (previous.archivedAt || undefined) !== (task.archivedAt || undefined) ||
+      (previous.historyRevision ?? 0) !== (task.historyRevision ?? 0)
+    )
+      return false
+    if (
+      (previous.repositoryId !== task.repositoryId || before.repositories !== after.repositories) &&
+      this.descriptorProjectName(previous, before) !== this.descriptorProjectName(task, after)
+    )
+      return false
+    const prevParent = this.descriptorParent(previous)
+    const nextParent = this.descriptorParent(task)
+    return (
+      prevParent?.runtimeId === nextParent?.runtimeId &&
+      prevParent?.threadId === nextParent?.threadId
+    )
+  }
   private descriptor(
     task: TaskSummary | Task,
     workspace: WorkspaceSummary,
     removed: boolean,
+    existingRevision?: number,
   ): ThreadRecord {
+    const parent = this.descriptorParent(task)
     return {
       ownerRuntimeId: this.runtimeId,
       threadId: task.id,
       kind: 'thread',
-      ownerName: hostname().slice(0, 200),
-      projectName: (
-        workspace.repositories.find((repo) => repo.id === task.repositoryId)?.name ?? 'General'
-      ).slice(0, 400),
+      ownerName: HOST_NAME,
+      projectName: this.descriptorProjectName(task, workspace),
       createdAt: task.createdAt,
       status: task.status,
       archived: task.archived ?? false,
       ...(task.archivedAt ? { archivedAt: task.archivedAt } : {}),
-      historyRevision: Math.max(task.historyRevision ?? 0, this.descriptorRevision(task.id)),
+      historyRevision: Math.max(
+        task.historyRevision ?? 0,
+        existingRevision ?? this.descriptorRevision(task.id),
+      ),
       removed,
-      ...(task.delegation
-        ? { parent: { runtimeId: this.runtimeId, threadId: task.delegation.parentTaskId } }
-        : task.spawnParent
-          ? {
-              parent: {
-                runtimeId: task.spawnParent.runtimeId,
-                threadId: task.spawnParent.threadId,
-              },
-            }
-          : {}),
+      ...(parent ? { parent } : {}),
     }
   }
   private metadata(task: TaskSummary | Task, previous?: TaskSummary | Task) {
@@ -334,12 +411,17 @@ export class ThreadReplicationJournal {
         continue
       }
       if (previous === task && change.before.repositories === change.after.repositories) continue
-      if (
-        !previous ||
-        JSON.stringify(this.descriptor(previous, change.before, false)) !==
-          JSON.stringify(this.descriptor(task, change.after, false))
-      ) {
+      if (!previous) {
         this.record(this.descriptor(task, change.after, false))
+      } else if (!this.sameDescriptorInputs(previous, change.before, task, change.after)) {
+        const existingRevision = this.descriptorRevision(task.id)
+        const nextDescriptor = this.descriptor(task, change.after, false, existingRevision)
+        if (
+          JSON.stringify(this.descriptor(previous, change.before, false, existingRevision)) !==
+          JSON.stringify(nextDescriptor)
+        ) {
+          this.record(nextDescriptor)
+        }
       }
       this.metadata(task, previous)
       const history = change.histories.get(task.id)
@@ -347,14 +429,12 @@ export class ThreadReplicationJournal {
       else if (previous?.status === 'running' && task.status !== 'running') {
         // A completion may update metadata only. History is already committed in this same
         // transaction; read it once at finalization, never on a token or ordinary title edit.
-        const messages = decode(
-          mutableArray(mutableStruct({ value: Schema.String })),
-          this.db
-            .prepare(
-              "SELECT value FROM conversation_items WHERE task_id=? AND kind='message' ORDER BY ordinal",
-            )
-            .all(task.id),
-        ).map((row) => decode(messageSchema, JSON.parse(row.value)))
+        const stmt = (this.stmtConversationMessages ??= this.db.prepare(
+          "SELECT value FROM conversation_items WHERE task_id=? AND kind='message' ORDER BY ordinal",
+        ))
+        const messages = decode(valueRowsSchema, stmt.all(task.id)).map((row) =>
+          decode(messageSchema, JSON.parse(row.value)),
+        )
         this.history({ ...task, messages })
       }
     }
@@ -419,20 +499,12 @@ export class ThreadReplicationJournal {
     }))
   }
   version() {
-    const value = this.db
-      .prepare('SELECT COALESCE(MAX(sequence),0) FROM thread_versions')
-      .pluck()
-      .get()
+    const value = this.stmts().maxVersionSequence.get()
     if (typeof value !== 'number') throw new Error('Invalid thread journal revision')
     return value
   }
   has(version: ThreadVersion) {
-    const row = decode(
-      rowSchema,
-      this.db
-        .prepare('SELECT value FROM thread_versions WHERE identity=?')
-        .get(this.identity(version)),
-    )
+    const row = decode(rowSchema, this.stmts().getVersion.get(this.identity(version)))
     if (!row) return false
     const previous = decode(versionSchema, JSON.parse(row.value))
     return isDeepStrictEqual(previous, version) || !!recoverThreadParentVersion(previous, version)
@@ -486,7 +558,7 @@ export class ThreadReplicationJournal {
           const previous = this.get(change.version.key)
           if (!previous || compareVersions(change.version, previous) > 0)
             changed.set(change.version.key, change.version)
-          this.merge(change.version)
+          this.merge(change.version, { value: previous })
         }
         this.db
           .prepare(
@@ -564,11 +636,7 @@ export class ThreadReplicationJournal {
     }
   }
   page(owner: string, id: string, before?: string) {
-    const metadata = this.rows(
-      "SELECT value FROM thread_registers WHERE json_extract(value,'$.value.ownerRuntimeId')=? AND json_extract(value,'$.value.threadId')=? AND json_extract(value,'$.value.kind')!='message'",
-      owner,
-      id,
-    )
+    const metadata = this.decodeVersionRows(this.stmts().threadMetadataRegisters.all(owner, id))
     const cursor =
       before === undefined ? undefined : this.get(JSON.stringify([owner, id, 'message', before]))
     if (
@@ -588,21 +656,16 @@ export class ThreadReplicationJournal {
         AND json_extract(value,'$.value.message') IS NOT NULL
         ${before === undefined ? '' : "AND (json_extract(value,'$.value.position'),json_extract(value,'$.value.messageId')) < (?,?)"}
       ORDER BY json_extract(value,'$.value.position') DESC,json_extract(value,'$.value.messageId') DESC LIMIT 41`
-    const messages = decode(
-      mutableArray(mutableStruct({ value: Schema.String })),
+    const messages = this.decodeVersionRows(
       this.db
         .prepare(query)
         .all(...(before === undefined ? [owner, id] : [owner, id, position, before])),
-    ).map((row) => decode(versionSchema, JSON.parse(row.value)))
+    )
     return replicatedThread([...metadata, ...messages], owner, id)
   }
   summary(owner: string, id: string) {
     return replicatedThread(
-      this.rows(
-        "SELECT value FROM thread_registers WHERE json_extract(value,'$.value.ownerRuntimeId')=? AND json_extract(value,'$.value.threadId')=? AND json_extract(value,'$.value.kind')!='message'",
-        owner,
-        id,
-      ),
+      this.decodeVersionRows(this.stmts().threadMetadataRegisters.all(owner, id)),
       owner,
       id,
       undefined,
@@ -612,18 +675,11 @@ export class ThreadReplicationJournal {
   private replicaSummaries() {
     // Message streaming does not change summaries. The partial index keeps this lookup bounded
     // while SQLite owns the revision, including transaction rollback and imported records.
-    const revision = this.db
-      .prepare(
-        "SELECT COALESCE(MAX(sequence),0) FROM thread_versions WHERE json_extract(value,'$.value.kind')!='message'",
-      )
-      .pluck()
-      .get()
+    const revision = this.stmts().metadataRevision.get()
     if (typeof revision !== 'number') throw new Error('Invalid thread metadata revision')
     // Do not retain projections of uncommitted data. Rolled-back sequence numbers can be reused.
     if (!this.db.inTransaction && this.summaries?.revision === revision) return this.summaries.tasks
-    const metadata = this.rows(
-      "SELECT value FROM thread_registers WHERE json_extract(value,'$.value.kind')!='message'",
-    )
+    const metadata = this.decodeVersionRows(this.stmts().allMetadataRegisters.all())
     const previous = new Map(this.summaries?.tasks.map((task) => [task.id, task]))
     let tasks = replicatedThreadList(metadata, this.runtimeId, []).map((task) => {
       const before = previous.get(task.id)
@@ -691,7 +747,7 @@ export class ThreadReplicationJournal {
         )
       let matched = false
       for (const row of rows) {
-        const { value } = decode(mutableStruct({ value: Schema.String }), row)
+        const { value } = decode(valueRowSchema, row)
         const version = decode(versionSchema, JSON.parse(value))
         if (version.value.kind !== 'message' || !version.value.message) continue
         const hit = taskSearchHit(task.id, version.value.message, needle)

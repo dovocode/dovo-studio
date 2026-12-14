@@ -200,6 +200,8 @@ export function attachPeerSignaling(
         const room = rooms.get(hello.room)
         if (hello.type === 'host' && room?.host === client) {
           rooms.delete(hello.room)
+          for (const pending of room.pendingRelays.values()) pending()
+          room.pendingRelays.clear()
           for (const joined of room.clients.values()) joined.close(1012, 'Computer disconnected')
         } else if (hello.type === 'client' && room?.clients.get(hello.session) === client) {
           room.clients.delete(hello.session)
@@ -281,78 +283,83 @@ export function attachPeerSignaling(
             if (input.type === 'host') finishAdmission?.()
             joining = true
             void (async () => {
-              if (existing) await existing.admitted
-              if (client.readyState !== WebSocket.OPEN) return
-              if (!availableRoom()) {
-                client.close(1008, 'Signaling access revoked')
-                return
-              }
-              clearTimeout(deadline)
-              const provider = input.type === 'client' ? input.relay : undefined
-              if (
-                input.type === 'client' &&
-                input.customRelaySupported &&
-                provider &&
-                provider !== 'cloudflare' &&
-                existing?.customRelay
-              ) {
-                customRelay = await new Promise<typeof internetBoxSchema.Type | undefined>(
-                  (resolve) => {
-                    const timeout = setTimeout(() => {
-                      existing.pendingRelays.delete(input.session)
-                      resolve(undefined)
-                    }, 5000)
-                    timeout.unref()
-                    existing.pendingRelays.set(input.session, (box) => {
-                      clearTimeout(timeout)
-                      resolve(box)
-                    })
-                    existing.host.send(
-                      JSON.stringify({ type: 'relay-request', session: input.session }),
-                    )
-                  },
-                )
-              }
-              if (!availableRoom()) {
-                client.close(1008, 'Signaling access revoked')
-                return
-              }
-              const issue =
-                !customRelay &&
-                provider !== 'custom' &&
-                provider &&
-                existing?.relayApproved &&
-                existing.relayAllowed
-                  ? relayIssuers[provider]
-                  : undefined
-              if (issue) {
-                try {
-                  relay = await issue(input.room, ip, existing?.relayIdentity)
-                } catch {
-                  /* Direct ICE remains available during provider outages or quota limits. */
+              try {
+                if (existing) await existing.admitted
+                if (client.readyState !== WebSocket.OPEN) return
+                if (!availableRoom()) {
+                  client.close(1008, 'Signaling access revoked')
+                  return
                 }
+                clearTimeout(deadline)
+                const provider = input.type === 'client' ? input.relay : undefined
+                if (
+                  input.type === 'client' &&
+                  input.customRelaySupported &&
+                  provider &&
+                  provider !== 'cloudflare' &&
+                  existing?.customRelay
+                ) {
+                  customRelay = await new Promise<typeof internetBoxSchema.Type | undefined>(
+                    (resolve) => {
+                      const timeout = setTimeout(() => {
+                        existing.pendingRelays.delete(input.session)
+                        resolve(undefined)
+                      }, 5000)
+                      timeout.unref()
+                      existing.pendingRelays.set(input.session, (box) => {
+                        clearTimeout(timeout)
+                        resolve(box)
+                      })
+                      existing.host.send(
+                        JSON.stringify({ type: 'relay-request', session: input.session }),
+                      )
+                    },
+                  )
+                }
+                if (!availableRoom()) {
+                  client.close(1008, 'Signaling access revoked')
+                  return
+                }
+                const issue =
+                  !customRelay &&
+                  provider !== 'custom' &&
+                  provider &&
+                  existing?.relayApproved &&
+                  existing.relayAllowed
+                    ? relayIssuers[provider]
+                    : undefined
+                if (issue) {
+                  try {
+                    relay = await issue(input.room, ip, existing?.relayIdentity)
+                  } catch {
+                    /* Direct ICE remains available during provider outages or quota limits. */
+                  }
+                }
+                joining = false
+                if (client.readyState !== WebSocket.OPEN) return
+                if (!availableRoom()) {
+                  client.close(1008, 'Signaling access revoked')
+                  return
+                }
+                client.send(
+                  JSON.stringify({
+                    type: 'ready',
+                    ...(input.type === 'client' && input.trickle && existing?.trickle
+                      ? { trickle: true }
+                      : {}),
+                    ...(customRelay
+                      ? { customRelay }
+                      : relay
+                        ? { relay }
+                        : provider
+                          ? { relayUnavailable: provider }
+                          : {}),
+                  }),
+                )
+              } catch {
+                if (client.readyState === WebSocket.OPEN)
+                  client.close(1008, 'Invalid or unavailable signaling session')
               }
-              joining = false
-              if (client.readyState !== WebSocket.OPEN) return
-              if (!availableRoom()) {
-                client.close(1008, 'Signaling access revoked')
-                return
-              }
-              client.send(
-                JSON.stringify({
-                  type: 'ready',
-                  ...(input.type === 'client' && input.trickle && existing?.trickle
-                    ? { trickle: true }
-                    : {}),
-                  ...(customRelay
-                    ? { customRelay }
-                    : relay
-                      ? { relay }
-                      : provider
-                        ? { relayUnavailable: provider }
-                        : {}),
-                }),
-              )
             })()
             return
           }

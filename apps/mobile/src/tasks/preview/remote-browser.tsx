@@ -27,7 +27,9 @@ import { type TextInput, Alert, AppState, Platform, View } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { Schema, Effect } from 'effect'
 import { remoteBrowserHtml } from '@dovo/protocol/browser-viewer'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../../ui/theme'
 import { deviceHostMessage } from '../../screens/device-host-form'
 import { usePreviewActive } from './use-preview-active'
@@ -60,8 +62,17 @@ type RemoteBrowserProps = {
   onClosed?: () => void
   onControls?: (controls: RemoteBrowserControls | null) => void
 }
+const selectRemoteBrowserConnection = (runtime: Runtime) => runtime.connection
+const selectRemoteBrowserContent = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  connection: runtime.connection,
+  profile: runtime.profile,
+  profiles: runtime.profiles,
+  readEffect: runtime.readEffect,
+  localBrowserPreviewSupported: runtime.snapshot?.localBrowserPreviewSupported === true,
+})
 export function RemoteBrowser(props: RemoteBrowserProps) {
-  const { connection } = useRuntime()
+  const connection = useSelectedRuntime(runtimeProvider, selectRemoteBrowserConnection)
   const identity = JSON.stringify([
     connection?.address,
     connection?.token,
@@ -124,7 +135,8 @@ function RemoteBrowserContent({
   const [preset, setPreset] = useApplicationState('fill')
   const [landscape, setLandscape] = useApplicationState(false)
 
-  const { connected, connection, profile, profiles, readEffect, snapshot } = useRuntime()
+  const { connected, connection, profile, profiles, readEffect, localBrowserPreviewSupported } =
+    useSelectedRuntime(runtimeProvider, selectRemoteBrowserContent)
   const sessionKey = browserSessionKey(
     connection?.runtimeId ??
       (connection ? JSON.stringify([profile?.id, connection.address]) : undefined),
@@ -136,7 +148,7 @@ function RemoteBrowserContent({
   const canOpenLocal =
     localhost &&
     Platform.OS !== 'web' &&
-    !!snapshot?.localBrowserPreviewSupported &&
+    localBrowserPreviewSupported &&
     online &&
     (browserState?.url ?? initialUrl ?? '').startsWith('http://')
   const localTicket = useCallback(async () => {

@@ -137,6 +137,7 @@ export function binaryStreamUrl(url: string) {
 }
 
 const base64Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const utf8Encoder = new TextEncoder()
 
 /** Base64 for native `write()`; bounded by the 16 KiB server frames. */
 export function bytesToBase64(bytes: Uint8Array) {
@@ -322,7 +323,7 @@ export function openTerminalStream(options: TerminalStreamOptions): TerminalStre
     }
     protocol = 'binary-v1'
     if (frame.type === 'pong') {
-      const pong = new TextEncoder().encode(JSON.stringify({ type: 'pong', nonce: frame.nonce }))
+      const pong = utf8Encoder.encode(JSON.stringify({ type: 'pong', nonce: frame.nonce }))
       heartbeat?.receive(pong.buffer.slice(pong.byteOffset, pong.byteOffset + pong.byteLength))
     } else if (frame.type === 'replayStart') startReplay()
     else if (frame.type === 'replayEnd') endReplay()

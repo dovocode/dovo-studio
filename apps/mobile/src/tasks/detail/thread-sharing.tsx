@@ -1,7 +1,9 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMemo } from 'react'
 import { ThreadSuggestions } from '../../ui/content/thread-suggestions'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useMobileAccount } from '../../runtime/connection/account-provider'
 import { useTaskConversation } from '../conversation/state/provider'
 import { sharedContentSchema, sharingStatusSchema } from '@dovo/studio-core'
@@ -9,11 +11,21 @@ import type { SharingWriterConfig } from '@dovo/protocol'
 import { Sheet } from '../../ui/layout/sheet'
 import { SharingPanel } from '../../ui/content/sharing-panel'
 
+const selectThreadSharingRuntime = (runtime: Runtime) => ({
+  call: runtime.call,
+  activeId: runtime.activeId,
+  connected: runtime.connected,
+})
+const selectActiveRuntimeId = (runtime: Runtime) => runtime.activeId
+
 export function ThreadSharing({ onClose }: { onClose: () => void }) {
   const uiText = useInterfaceText()
 
   const { task } = useTaskConversation()
-  const { call, activeId, connected } = useRuntime(),
+  const { call, activeId, connected } = useSelectedRuntime(
+      runtimeProvider,
+      selectThreadSharingRuntime,
+    ),
     account = useMobileAccount()
   const runtime = useMemo(
     () =>
@@ -46,7 +58,7 @@ export function ThreadSharing({ onClose }: { onClose: () => void }) {
 
 export function InlineThreadSuggestions() {
   const { task, actions, visible } = useTaskConversation()
-  const { activeId } = useRuntime()
+  const activeId = useSelectedRuntime(runtimeProvider, selectActiveRuntimeId)
   const account = useMobileAccount()
   if (task.example || !account.directory || account.deletionPending) return null
   return (

@@ -4,6 +4,7 @@ import {
   deleteByRowids,
   hash,
   maintenanceLimit,
+  runTransaction,
   secret,
   type AccountStore,
   type MaintenanceResult,
@@ -67,27 +68,31 @@ export class InternetStore {
       /* Invalid public key. */
     }
     if (!valid) throw new RequestError(403, 'Invalid computer proof')
-    const previous = this.accounts.db
-      .prepare('SELECT identity,public_key FROM internet_hosts WHERE user=? AND id=?')
-      .get(user, input.id)
-    if (
-      previous &&
-      (previous.identity !== input.identity || previous.public_key !== input.publicKey)
-    )
-      throw new RequestError(409, 'Unlink the previous installation before replacing its keys')
-    const count = this.accounts.db
-      .prepare('SELECT count(*) AS n FROM internet_hosts WHERE user=?')
-      .get(user)
-    if (!previous && Number(count?.n) >= 100) throw new RequestError(429, 'Computer limit reached')
-    // Re-enabling invalidates earlier grants and encrypted device credentials.
-    this.accounts.db
-      .prepare('DELETE FROM internet_requests WHERE user=? AND host=?')
-      .run(user, input.id)
-    const grant = secret()
-    this.accounts.db
-      .prepare('INSERT OR REPLACE INTO internet_hosts VALUES(?,?,?,?,?,?,?,0)')
-      .run(user, input.id, input.name, input.identity, input.publicKey, hash(token), hash(grant))
-    return { grant }
+    const tokenHash = hash(token)
+    return runTransaction(this.accounts.db, () => {
+      const previous = this.accounts.db
+        .prepare('SELECT identity,public_key FROM internet_hosts WHERE user=? AND id=?')
+        .get(user, input.id)
+      if (
+        previous &&
+        (previous.identity !== input.identity || previous.public_key !== input.publicKey)
+      )
+        throw new RequestError(409, 'Unlink the previous installation before replacing its keys')
+      const count = this.accounts.db
+        .prepare('SELECT count(*) AS n FROM internet_hosts WHERE user=?')
+        .get(user)
+      if (!previous && Number(count?.n) >= 100)
+        throw new RequestError(429, 'Computer limit reached')
+      // Re-enabling invalidates earlier grants and encrypted device credentials.
+      this.accounts.db
+        .prepare('DELETE FROM internet_requests WHERE user=? AND host=?')
+        .run(user, input.id)
+      const grant = secret()
+      this.accounts.db
+        .prepare('INSERT OR REPLACE INTO internet_hosts VALUES(?,?,?,?,?,?,?,0)')
+        .run(user, input.id, input.name, input.identity, input.publicKey, tokenHash, hash(grant))
+      return { grant }
+    })
   }
   host(grant: string) {
     const row = this.accounts.db
@@ -116,9 +121,13 @@ export class InternetStore {
     if (typeof row?.grant_hash === 'string') return { id: row.grant_hash, name: String(row.name) }
   }
   remove(user: string, id: string) {
-    this.accounts.db.prepare('DELETE FROM internet_blocks WHERE user=? AND host=?').run(user, id)
-    this.accounts.db.prepare('DELETE FROM internet_requests WHERE user=? AND host=?').run(user, id)
-    this.accounts.db.prepare('DELETE FROM internet_hosts WHERE user=? AND id=?').run(user, id)
+    runTransaction(this.accounts.db, () => {
+      this.accounts.db.prepare('DELETE FROM internet_blocks WHERE user=? AND host=?').run(user, id)
+      this.accounts.db
+        .prepare('DELETE FROM internet_requests WHERE user=? AND host=?')
+        .run(user, id)
+      this.accounts.db.prepare('DELETE FROM internet_hosts WHERE user=? AND id=?').run(user, id)
+    })
   }
   directory(user: string) {
     return this.accounts.db
@@ -137,45 +146,51 @@ export class InternetStore {
       }))
   }
   request(token: string, host: string, publicKey: string) {
-    const user = this.accounts.sessionUser(token)
-    if (!user) throw new RequestError(401, 'Sign in again')
-    if (!this.directory(user).some((item) => item.id === host && item.internet.online))
-      throw new RequestError(503, 'This computer is offline or Dovo Connect is disabled')
-    if (
+    const tokenHash = hash(token)
+    return runTransaction(this.accounts.db, () => {
+      const user = this.accounts.sessionUser(token)
+      if (!user) throw new RequestError(401, 'Sign in again')
+      const now = this.accounts.now()
+      const hostRow = this.accounts.db
+        .prepare(
+          'SELECT h.seen FROM internet_hosts h JOIN sessions s ON h.session=s.token WHERE h.user=? AND h.id=? AND s.expires>?',
+        )
+        .get(user, host, now)
+      if (!hostRow || Number(hostRow.seen) <= now - 15000)
+        throw new RequestError(503, 'This computer is offline or Dovo Connect is disabled')
+      if (
+        this.accounts.db
+          .prepare('SELECT session FROM internet_blocks WHERE user=? AND host=? AND session=?')
+          .get(user, host, tokenHash)
+      )
+        throw new RequestError(
+          403,
+          'This account session was revoked on the computer. Sign in again to request access.',
+        )
       this.accounts.db
-        .prepare('SELECT session FROM internet_blocks WHERE user=? AND host=? AND session=?')
-        .get(user, host, hash(token))
-    )
-      throw new RequestError(
-        403,
-        'This account session was revoked on the computer. Sign in again to request access.',
-      )
-    const now = this.accounts.now()
-    this.accounts.db
-      .prepare(
-        `DELETE FROM internet_requests WHERE user=? AND host=? AND NOT EXISTS (
-        SELECT 1 FROM sessions s WHERE s.token=internet_requests.session AND s.expires>?)`,
-      )
-      .run(user, host, now)
-    const count = this.accounts.db
-      .prepare('SELECT count(*) AS n FROM internet_requests WHERE user=? AND host=?')
-      .get(user, host)
-    if (
-      Number(count?.n) >= 100 &&
-      !this.accounts.db
-        .prepare('SELECT id FROM internet_requests WHERE user=? AND host=? AND session=?')
-        .get(user, host, hash(token))
-    )
-      throw new RequestError(429, 'Device limit reached')
-    const previous = this.accounts.db
-      .prepare('SELECT id,public_key FROM internet_requests WHERE user=? AND host=? AND session=?')
-      .get(user, host, hash(token))
-    if (previous?.public_key === publicKey) return { id: String(previous.id) }
-    const id = secret()
-    this.accounts.db
-      .prepare('INSERT OR REPLACE INTO internet_requests VALUES(?,?,?,?,?,NULL,?)')
-      .run(id, user, host, hash(token), publicKey, this.accounts.now())
-    return { id }
+        .prepare(
+          `DELETE FROM internet_requests WHERE user=? AND host=? AND NOT EXISTS (
+          SELECT 1 FROM sessions s WHERE s.token=internet_requests.session AND s.expires>?)`,
+        )
+        .run(user, host, now)
+      const previous = this.accounts.db
+        .prepare(
+          'SELECT id,public_key FROM internet_requests WHERE user=? AND host=? AND session=?',
+        )
+        .get(user, host, tokenHash)
+      if (!previous) {
+        const count = this.accounts.db
+          .prepare('SELECT count(*) AS n FROM internet_requests WHERE user=? AND host=?')
+          .get(user, host)
+        if (Number(count?.n) >= 100) throw new RequestError(429, 'Device limit reached')
+      }
+      if (previous?.public_key === publicKey) return { id: String(previous.id) }
+      const id = secret()
+      this.accounts.db
+        .prepare('INSERT OR REPLACE INTO internet_requests VALUES(?,?,?,?,?,NULL,?)')
+        .run(id, user, host, tokenHash, publicKey, now)
+      return { id }
+    })
   }
   inbox(grant: string) {
     const host = this.host(grant)
@@ -211,20 +226,22 @@ export class InternetStore {
     }
   }
   block(grant: string, session: string) {
-    const host = this.host(grant)
-    if (!host) throw new RequestError(401, 'Internet access has been revoked')
-    if (
-      !this.accounts.db
-        .prepare('SELECT token FROM sessions WHERE user=? AND token=?')
-        .get(host.user, session)
-    )
-      return
-    this.accounts.db
-      .prepare('INSERT OR IGNORE INTO internet_blocks VALUES(?,?,?)')
-      .run(host.user, host.id, session)
-    this.accounts.db
-      .prepare('DELETE FROM internet_requests WHERE user=? AND host=? AND session=?')
-      .run(host.user, host.id, session)
+    runTransaction(this.accounts.db, () => {
+      const host = this.host(grant)
+      if (!host) throw new RequestError(401, 'Internet access has been revoked')
+      if (
+        !this.accounts.db
+          .prepare('SELECT token FROM sessions WHERE user=? AND token=?')
+          .get(host.user, session)
+      )
+        return
+      this.accounts.db
+        .prepare('INSERT OR IGNORE INTO internet_blocks VALUES(?,?,?)')
+        .run(host.user, host.id, session)
+      this.accounts.db
+        .prepare('DELETE FROM internet_requests WHERE user=? AND host=? AND session=?')
+        .run(host.user, host.id, session)
+    })
   }
   answer(grant: string, id: string, box: unknown) {
     const host = this.host(grant)

@@ -85,3 +85,12 @@ it('shares an in-flight legacy read but revalidates it on the next open', async 
   await cache.read('pr', request)
   expect(request).toHaveBeenCalledTimes(2)
 })
+
+it('handles undefined reply values without throwing when sizing cache bytes', async () => {
+  const cache = new ConditionalReadCache<undefined>()
+  const request = vi.fn<() => Promise<ConditionalReadReply<undefined>>>(async () => ({
+    value: undefined,
+    version: 'v1',
+  }))
+  await expect(cache.read('empty', request)).resolves.toBeUndefined()
+})

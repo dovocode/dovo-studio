@@ -30,7 +30,8 @@ import {
   resourceSuggestions,
   type ResourceSettings,
 } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import { useRuntimeLiveRef, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 import { BotAvatar } from '../../../bots/bot-avatar'
@@ -87,28 +88,63 @@ export function FileMentions({
 
   const { colors } = useTheme()
 
-  const { call, readEffect, connected, activeId, connection, snapshot, overviews } = useRuntime()
+  const mention = composerMention(text, caret)
+  const trigger = mention?.trigger
+  const query = mention?.query
+  const threadOnly = trigger === '@' && query?.toLowerCase().startsWith('thread:') === true
+  const modelQuery = trigger === '@' && !threadOnly ? query : undefined
+  const {
+    call,
+    readEffect,
+    connected,
+    activeId,
+    connection,
+    runtimeId,
+    antigravitySkillMentionsSupported,
+    nativeSkillMentionsSupported,
+    modelMentionsSupported,
+    progressiveModelMentionsSupported,
+    nativeGoalSupported,
+    mentionOverviews,
+    modelScopeSnapshot,
+  } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    call: runtime.call,
+    readEffect: runtime.readEffect,
+    connected: runtime.connected,
+    activeId: runtime.activeId,
+    connection: runtime.connection,
+    runtimeId: runtime.snapshot?.runtimeId ?? runtime.connection?.runtimeId ?? runtime.activeId,
+    antigravitySkillMentionsSupported: runtime.snapshot?.antigravitySkillMentionsSupported === true,
+    nativeSkillMentionsSupported: runtime.snapshot?.nativeSkillMentionsSupported === true,
+    modelMentionsSupported: runtime.snapshot?.modelMentionsSupported === true,
+    progressiveModelMentionsSupported: runtime.snapshot?.progressiveModelMentionsSupported === true,
+    nativeGoalSupported:
+      trigger === '/' &&
+      runtime.snapshot?.workspace.tasks.find((task) => task.id === taskId)?.nativeGoalSupported ===
+        true,
+    mentionOverviews: trigger === '@' ? runtime.overviews : undefined,
+    modelScopeSnapshot:
+      runtime.connected &&
+      runtime.snapshot?.modelMentionsSupported === true &&
+      modelQuery &&
+      modelQuery.trim().length >= 2
+        ? runtime.snapshot
+        : undefined,
+  }))
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const [lookup, setLookup] = useState<{
     key: string
     call: typeof call
     files: string[]
     truncated?: boolean
   }>()
-  const mention = composerMention(text, caret)
-  const trigger = mention?.trigger
-  const query = mention?.query
   const lookUpSkills =
-    (antigravity
-      ? snapshot?.antigravitySkillMentionsSupported
-      : snapshot?.nativeSkillMentionsSupported) === true &&
+    (antigravity ? antigravitySkillMentionsSupported : nativeSkillMentionsSupported) &&
     connected &&
     (antigravity || provider === 'opencode') &&
     (trigger === '$' || trigger === '/')
   const skillSource = antigravity ? 'antigravity' : 'opencode'
   const nativeSkills = useNativeSkills(lookUpSkills && skillSource, taskId, connection, readEffect)
-  const threadOnly = trigger === '@' && query?.toLowerCase().startsWith('thread:') === true
-  const modelQuery = trigger === '@' && !threadOnly ? query : undefined
-  const runtimeId = snapshot?.runtimeId ?? connection?.runtimeId ?? activeId
   const key = JSON.stringify([
     taskId,
     activeId,
@@ -143,9 +179,8 @@ export function FileMentions({
       clearTimeout(timer)
     }
   }, [trigger, query, taskId, connected, call, key])
-  const modelsSupported = snapshot?.modelMentionsSupported === true
   const activeModelQuery =
-    connected && modelsSupported && modelQuery && modelQuery.trim().length >= 2
+    connected && modelMentionsSupported && modelQuery && modelQuery.trim().length >= 2
       ? modelQuery
       : undefined
   const modelScopeKey = useMemo(
@@ -154,23 +189,33 @@ export function FileMentions({
         ? modelMentionScopeKey({
             activeRuntimeId: activeId,
             connection,
-            snapshot,
+            snapshot: modelScopeSnapshot ?? runtimeRef.current.snapshot,
             taskId,
             repositoryId,
             agents,
           })
         : '',
-    [activeId, activeModelQuery, agents, connection, repositoryId, snapshot, taskId],
+    [
+      activeId,
+      activeModelQuery,
+      agents,
+      connection,
+      modelScopeSnapshot,
+      repositoryId,
+      runtimeRef,
+      taskId,
+    ],
   )
   const modelMentions = useModelMentions({
     enabled: !!activeModelQuery,
-    progressive: snapshot?.progressiveModelMentionsSupported === true,
+    progressive: progressiveModelMentionsSupported,
     scopeKey: modelScopeKey,
     taskId,
     query: activeModelQuery,
     request: call,
   })
   if (!mention) return null
+  const overviews = mentionOverviews ?? runtimeRef.current.overviews
   const suggestedResources = threadOnly
     ? []
     : resourceSuggestions(resources, mention.trigger, mention.query, undefined, nativeSkills)
@@ -211,12 +256,7 @@ export function FileMentions({
       ? [{ kind: 'command' as const, value: 'sidechat', detail: 'Start an agent side chat' }]
       : []),
     ...(mention.trigger === '/'
-      ? commandSuggestions(
-          mention.query,
-          provider,
-          snapshot?.workspace.tasks.find((task) => task.id === taskId)?.nativeGoalSupported ===
-            true,
-        )
+      ? commandSuggestions(mention.query, provider, nativeGoalSupported)
           .filter((item) => item.id === 'goal' || onCommand)
           .map((command) => ({
             kind: 'command' as const,

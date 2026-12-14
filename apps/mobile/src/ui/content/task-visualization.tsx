@@ -2,11 +2,19 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, ScrollView, View, useWindowDimensions } from 'react-native'
 import { responses } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../theme'
 import { ArtifactWebView } from './artifact-web-view'
 import { Text } from './text'
 import { Action } from '../controls/action'
+
+const selectVisualizationRuntime = (runtime: Runtime) => ({
+  read: runtime.read,
+  connected: runtime.connected,
+  connection: runtime.connection,
+})
 
 export function TaskVisualization({
   taskId,
@@ -19,7 +27,11 @@ export function TaskVisualization({
 }) {
   const uiText = useInterfaceText()
 
-  const { read, connected, connection } = useRuntime()
+  const { read, connected, connection } = useSelectedRuntime(
+    runtimeProvider,
+    selectVisualizationRuntime,
+    sameRuntimeSlice,
+  )
   const { styles, colors } = useTheme()
   const { height } = useWindowDimensions()
   const [loaded, setLoaded] = useState<{ key: string; contents: string }>()

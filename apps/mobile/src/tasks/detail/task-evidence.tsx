@@ -6,7 +6,17 @@ import { Sheet } from '../../ui/layout/sheet'
 import { Pressable, View } from 'react-native'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+function selectTaskEvidenceRuntime(runtime: Runtime) {
+  return {
+    connection: runtime.connection,
+    connected: runtime.connected,
+    taskEvidenceSupported: runtime.snapshot?.taskEvidenceSupported === true,
+  }
+}
 
 export function TaskEvidence({
   taskId,
@@ -17,10 +27,13 @@ export function TaskEvidence({
   version: string
   ref?: Ref<HeaderAction>
 }) {
-  const { connection, connected, snapshot } = useRuntime()
+  const { connection, connected, taskEvidenceSupported } = useSelectedRuntime(
+    runtimeProvider,
+    selectTaskEvidenceRuntime,
+  )
   const uiText = useInterfaceText()
   const { styles } = useTheme()
-  const enabled = connected && !!snapshot?.taskEvidenceSupported
+  const enabled = connected && taskEvidenceSupported
   const history = useTaskEvidence(connection, taskId, version, enabled, false)
   const { data, error, expanded, setExpanded, unresolved } = history
   const label =

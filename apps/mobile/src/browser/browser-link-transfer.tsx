@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import {
@@ -23,6 +24,8 @@ export function MobileBrowserTransfer({
   page,
   exchange,
   onOpen,
+  supportsAuto = false,
+  fetchKey,
 }: {
   runtimeId: string
   computer: string
@@ -32,10 +35,14 @@ export function MobileBrowserTransfer({
     schema: typeof browserTransferResult,
   ) => Promise<BrowserTransfer>
   onOpen: (link: Link) => void
+  supportsAuto?: boolean
+  fetchKey?: () => Promise<string>
 }) {
+  const uiText = useInterfaceText()
   const { styles } = useTheme()
   const [expanded, setExpanded] = useState(false)
   const [pass, setPass] = useState('')
+  const [manual, setManual] = useState(false)
   const [session, setSession] = useState<Session>()
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
@@ -66,8 +73,8 @@ export function MobileBrowserTransfer({
       if (active.current) setBusy(false)
     }
   }
-  async function check() {
-    const key = await browserTransferVault(pass, runtimeId)
+  async function check(overridePassphrase?: string) {
+    const key = await browserTransferVault(overridePassphrase ?? pass, runtimeId)
     if (!active.current) throw new Error('Transfer closed.')
     const copy = await exchange({ action: 'read', vault: key.vault }, browserTransferResult)
     return {
@@ -92,24 +99,40 @@ export function MobileBrowserTransfer({
     <View style={{ gap: 8 }}>
       <Text style={styles.text}>{browserCopy.encryptedTransferTitle(computer)}</Text>
       {!session ? (
-        <>
-          <Text style={styles.muted}>{browserCopy.encryptedTransferHint}</Text>
-          <Field
-            label={browserCopy.transferPassphrase}
-            secureTextEntry
-            autoCorrect={false}
-            autoComplete="off"
-            maxLength={512}
-            value={pass}
-            onChangeText={setPass}
-            editable={!busy}
-          />
-          <Action
-            label={browserCopy.checkTransfer}
-            disabled={busy || pass.trim().length < 12}
-            onPress={() => void run(check)}
-          />
-        </>
+        supportsAuto && fetchKey && !manual ? (
+          <>
+            <Action
+              label={busy ? uiText('Connecting…') : browserCopy.checkTransfer}
+              disabled={busy}
+              onPress={() =>
+                void run(async () => check('dovo-auto-transfer:' + (await fetchKey())))
+              }
+            />
+            <Action secondary label={uiText('Manual')} onPress={() => setManual(true)} />
+          </>
+        ) : (
+          <>
+            <Text style={styles.muted}>{browserCopy.encryptedTransferHint}</Text>
+            <Field
+              label={browserCopy.transferPassphrase}
+              secureTextEntry
+              autoCorrect={false}
+              autoComplete="off"
+              maxLength={512}
+              value={pass}
+              onChangeText={setPass}
+              editable={!busy}
+            />
+            <Action
+              label={browserCopy.checkTransfer}
+              disabled={busy || pass.trim().length < 12}
+              onPress={() => void run(() => check())}
+            />
+            {supportsAuto && fetchKey && (
+              <Action secondary label={uiText('Automatic')} onPress={() => setManual(false)} />
+            )}
+          </>
+        )
       ) : session.copy ? (
         <>
           <Text style={styles.muted}>{browserCopy.transferSummary(session.links.length)}</Text>

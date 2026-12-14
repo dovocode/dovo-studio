@@ -12,6 +12,7 @@ import {
 } from '../agents/tasks/warm-cache-compaction.js'
 import { TerminalAccountFailoverCoordinator } from '../terminal/account-failover.js'
 import { OutputSecretScrubber } from '../agents/execution/secret-scrubber.js'
+import { LocalOtlpExporter } from '../diagnostics/otlp-exporter.js'
 import { savePendingHarness } from '../agents/tasks/pending-harness.js'
 
 describe('Tiers 1-3 runtime integration', () => {
@@ -415,15 +416,30 @@ describe('Tiers 1-3 runtime integration', () => {
     expect(consumed?.toAccountId).toBe('acc-2')
     expect(consumed?.deferredUntilIdle).toBe(false)
 
-    // Output secret scrubbing
+    // Output secret scrubbing (including dynamic env mutations and re-scrubbing)
     const scrubber = new OutputSecretScrubber()
     scrubber.registerSecret('ghp_VerySecretToken123456')
+    const env: NodeJS.ProcessEnv = { MY_API_KEY: 'env-secret-value-777' }
     const cleaned = scrubber.scrub(
       'Leaked ghp_VerySecretToken123456 and env-secret-value-777',
       true,
-      { MY_API_KEY: 'env-secret-value-777' },
+      env,
     )
     expect(cleaned).not.toContain('ghp_VerySecretToken123456')
     expect(cleaned).not.toContain('env-secret-value-777')
+    env.ROTATED_API_KEY = 'rotated-secret-value-999'
+    const cleanedAfterRotate = scrubber.scrub('Leaked rotated-secret-value-999', true, env)
+    expect(cleanedAfterRotate).not.toContain('rotated-secret-value-999')
+  })
+
+  it('retains buffered OTLP spans when fetch throws a network error', async () => {
+    const exporter = new LocalOtlpExporter({
+      enabled: true,
+      endpointUrl: 'http://127.0.0.1:1',
+    })
+    exporter.recordSpan({ name: 'tool.run', durationMs: 42 })
+    expect(exporter.peekSpans()).toHaveLength(1)
+    await expect(exporter.flush()).rejects.toThrow(/fetch failed/i)
+    expect(exporter.peekSpans()).toHaveLength(1)
   })
 })

@@ -73,6 +73,7 @@ export class ArtifactStore {
   }
   private create(owner: string, input: ArtifactPublicationInput, body: string, bytes: number) {
     this.db.exec('BEGIN IMMEDIATE')
+    let inTransaction = true
     try {
       const previous = this.db
         .prepare(
@@ -86,8 +87,10 @@ export class ArtifactStore {
             'This saved version was already published with different content',
           )
         if (typeof previous.metadata !== 'string') throw new Error('Invalid stored publication')
+        const existing = decode(artifactPublicationSchema, JSON.parse(previous.metadata))
         this.db.exec('COMMIT')
-        return decode(artifactPublicationSchema, JSON.parse(previous.metadata))
+        inTransaction = false
+        return existing
       }
       const own = this.db
         .prepare(
@@ -126,9 +129,16 @@ export class ArtifactStore {
           bytes,
         )
       this.db.exec('COMMIT')
+      inTransaction = false
       return metadata
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      if (inTransaction) {
+        try {
+          this.db.exec('ROLLBACK')
+        } catch {
+          // Transaction was already aborted by SQLite.
+        }
+      }
       throw error
     }
   }

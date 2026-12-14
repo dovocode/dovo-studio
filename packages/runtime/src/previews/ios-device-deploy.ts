@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -233,7 +233,8 @@ export class IosDeviceDeploy {
       signal.throwIfAborted()
       throw new HttpError(409, 'Could not verify the requested commit on Dovo Studio main.')
     }
-    const directory = await mkdtemp(join(tmpdir(), 'dovo-ios-deploy-'))
+    // Resolve macOS /tmp and /var symlinks to /private/* so Xcode / ExpoWidgets PROJECT_ROOT matches.
+    const directory = await realpath(await mkdtemp(join(tmpdir(), 'dovo-ios-deploy-')))
     const checkout = join(directory, 'source')
     const app = join(
       checkout,

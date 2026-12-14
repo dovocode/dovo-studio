@@ -7,7 +7,8 @@ import {
   type ArtifactMetadata,
   type RuntimeProfile,
 } from '@dovo/protocol'
-import { useWorkspace, useStudioHost } from '@dovo/studio-core'
+import { useStudioHost } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Dialog,
@@ -44,9 +45,7 @@ export function ArtifactLibraryActions({
 }) {
   const uiText = useInterfaceText()
 
-  const { runtimes, readRuntime, switchRuntime } = useWorkspace()
   const host = useStudioHost()
-  const runtime = runtimes.find((entry) => entry.profile.id === profile.id)
   const [action, setAction] = useState<'add' | 'delete'>()
   const [query, setQuery] = useState('')
   const [target, setTarget] = useState('')
@@ -54,13 +53,30 @@ export function ArtifactLibraryActions({
   const [error, setError] = useState('')
   const [added, setAdded] = useState('')
   const menuButton = useRef<HTMLButtonElement>(null)
-  const tasks = (runtime?.snapshot?.workspace.tasks ?? []).filter(
+  const {
+    readRuntime,
+    switchRuntime,
+    runtimeConnected,
+    runtimeTasks,
+    runtimeAgents,
+    runtimeRepositories,
+  } = useSelectedWorkspace((store) => {
+    const entry = store.runtimes.find((item) => item.profile.id === profile.id)
+    return {
+      readRuntime: store.readRuntime,
+      switchRuntime: store.switchRuntime,
+      runtimeConnected: entry?.connected === true,
+      runtimeTasks: action === 'add' ? entry?.snapshot?.workspace.tasks : undefined,
+      runtimeAgents: action === 'add' ? entry?.snapshot?.workspace.agents : undefined,
+      runtimeRepositories: action === 'add' ? entry?.snapshot?.workspace.repositories : undefined,
+    }
+  })
+  const tasks = (runtimeTasks ?? []).filter(
     (task) =>
       task.id !== artifact.taskId &&
       !task.archived &&
       !task.archivedAt &&
-      resolveTaskAgent(task, runtime?.snapshot?.workspace.agents ?? [])?.permission !==
-        'read-only' &&
+      resolveTaskAgent(task, runtimeAgents ?? [])?.permission !== 'read-only' &&
       task.title.toLowerCase().includes(query.trim().toLowerCase()),
   )
   const add = () => {
@@ -141,7 +157,7 @@ export function ArtifactLibraryActions({
                 </DropdownMenu.Item>
               )}
               <DropdownMenu.Item
-                disabled={!runtime?.connected}
+                disabled={!runtimeConnected}
                 onSelect={add}
                 className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] outline-none focus:bg-control-hover data-[disabled]:opacity-40"
               >
@@ -149,7 +165,7 @@ export function ArtifactLibraryActions({
               </DropdownMenu.Item>
               <DropdownMenu.Separator className="my-1 h-px bg-border-hairline" />
               <DropdownMenu.Item
-                disabled={!runtime?.connected}
+                disabled={!runtimeConnected}
                 onSelect={remove}
                 className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] text-status-error outline-none focus:bg-status-error/10 data-[disabled]:opacity-40"
               >
@@ -230,9 +246,8 @@ export function ArtifactLibraryActions({
                   {tasks.map((task) => (
                     <SelectItem key={task.id} value={task.id}>
                       {task.title} ·{' '}
-                      {runtime?.snapshot?.workspace.repositories.find(
-                        (repo) => repo.id === task.repositoryId,
-                      )?.name ?? 'No project'}
+                      {runtimeRepositories?.find((repo) => repo.id === task.repositoryId)?.name ??
+                        'No project'}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -264,7 +279,7 @@ export function ArtifactLibraryActions({
               variant={action === 'delete' ? 'destructive' : 'default'}
               disabled={
                 busy ||
-                !runtime?.connected ||
+                !runtimeConnected ||
                 (action === 'add' && !tasks.some((task) => task.id === target))
               }
               onClick={() => void run()}

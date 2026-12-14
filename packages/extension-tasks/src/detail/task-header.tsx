@@ -1,12 +1,13 @@
 import { threadInputLabel, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotCall } from '../bots/bot-call'
 import { useThreadChildren } from './use-thread-children'
-import { sideThreadAttentionTarget } from '@dovo/protocol'
-import { SideThreadAttentionBadge, useSideThreadAttention } from '../chat/thread/side-threads-panel'
+import * as sideThreadsPanel from '../chat/thread/side-threads-panel'
+import { SideThreadAttentionBadge } from '../chat/thread/side-threads-panel'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   runtimeComputerName,
+  sideThreadAttentionTarget,
   taskDisplayProject,
   projectDisplayName,
   taskParentReference,
@@ -17,7 +18,6 @@ import {
 } from '@dovo/protocol'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import {
-  useWorkspace,
   useStudioHost,
   encodeWorkTarget,
   issueLabel,
@@ -26,7 +26,9 @@ import {
   resolveScopedAgents,
   type Task,
   type StudioThreadReference,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../workspace-selector'
 import {
   Bot,
   Globe,
@@ -68,6 +70,18 @@ import { TaskBranchMenu } from './task-branch-menu'
 import { TaskPullStatus } from './task-pull-status'
 import { taskPullLinks } from './task-pull-links'
 import { useThreadInfoContext } from './thread-info-context'
+const sideAttentionTargetHook =
+  'useSideThreadAttentionTarget' in sideThreadsPanel &&
+  typeof sideThreadsPanel.useSideThreadAttentionTarget === 'function'
+    ? sideThreadsPanel.useSideThreadAttentionTarget
+    : undefined
+
+function useSideThreadAttentionKind(taskId: string) {
+  if (sideAttentionTargetHook) return sideAttentionTargetHook(taskId).kind
+  const attention = sideThreadsPanel.useSideThreadAttention()
+  return sideThreadAttentionTarget(attention, taskId, attention.peers)?.kind
+}
+
 export type TaskSurface =
   | 'bot-settings'
   | 'bot-mcp'
@@ -149,24 +163,101 @@ export function TaskHeader({
   sidebarVisible: boolean
   hasDiff: boolean
 }) {
-  const { workspace, snapshot, connected, connection, runtimes, activeRuntimeId } = useWorkspace()
+  const {
+    connected,
+    connection,
+    activeRuntimeId,
+    runtimeIcon,
+    executionHost,
+    repositories,
+    agents,
+    defaults,
+    acpInstallations,
+    artifactsEnabled,
+    runningSubagents,
+    terminals,
+    parentKey,
+    inputSummaryApprovals,
+    inputSummaryQuestions,
+    inputSummaryOtherInputs,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => {
+    const snap = store.snapshot
+    const resolvedParent = !parentThread
+      ? taskParentReference(
+          task,
+          store.activeRuntimeId,
+          store.workspace.tasks,
+          snap?.runtimeId,
+          store.runtimes.map((source) => ({
+            runtimeId: source.profile.id,
+            runtimeIdentity: source.snapshot?.runtimeId,
+            tasks: source.snapshot?.workspace.tasks ?? [],
+          })),
+        )
+      : undefined
+    const inputSummary =
+      store.connected && !task.archived && !task.archivedAt
+        ? taskThreadInputSummary(snap, task.id)
+        : undefined
+    return {
+      connected: store.connected,
+      connection: store.connection,
+      activeRuntimeId: store.activeRuntimeId,
+      runtimeId: snap?.runtimeId,
+      runtimeIcon: snap?.runtimeIcon,
+      executionHost: runtimeComputerName({
+        profile: store.runtimes.find((entry) => entry.profile.id === store.activeRuntimeId)
+          ?.profile,
+        snapshot: snap,
+      }),
+      repositories: store.workspace.repositories,
+      agents: store.workspace.agents,
+      defaults: snap?.defaults,
+      acpInstallations: snap?.acpInstallations,
+      artifactsEnabled: snap?.artifactsEnabled === true,
+      threadBehaviorSupported: snap?.threadBehaviorSupported === true,
+      worktreeDeletionOverrideSupported: snap?.worktreeDeletionOverrideSupported === true,
+      threadHandoffsSupported: snap?.threadHandoffsSupported === true,
+      linkedCheckoutTemplatesSupported: snap?.linkedCheckoutTemplatesSupported === true,
+      runningSubagents: countRunningSubagents(task.id, store.workspace.tasks),
+      terminals:
+        snap?.terminals.filter((session) => session.taskId === task.id && !session.exited).length ??
+        0,
+      parentKey: resolvedParent
+        ? JSON.stringify([
+            resolvedParent.runtimeId,
+            resolvedParent.runtimeIdentity,
+            resolvedParent.threadId,
+            resolvedParent.title,
+          ])
+        : '',
+      inputSummaryApprovals: inputSummary?.approvals ?? 0,
+      inputSummaryQuestions: inputSummary?.questions ?? 0,
+      inputSummaryOtherInputs: inputSummary?.otherInputs ?? 0,
+    }
+  })
+  const workspaceRef = useWorkspaceLiveRef()
   const childThreads = useThreadChildren(task.id)
-  const runningSubagents = countRunningSubagents(task.id, workspace.tasks)
   const host = useStudioHost()
   const threadInfo = useThreadInfoContext()
-  const parent =
+  const parent: StudioThreadReference | undefined =
     parentThread ??
-    taskParentReference(
-      task,
-      activeRuntimeId,
-      workspace.tasks,
-      snapshot?.runtimeId,
-      runtimes.map((source) => ({
-        runtimeId: source.profile.id,
-        runtimeIdentity: source.snapshot?.runtimeId,
-        tasks: source.snapshot?.workspace.tasks ?? [],
-      })),
-    )
+    (parentKey
+      ? (() => {
+          const [pRuntimeId, pRuntimeIdentity, pThreadId, pTitle] = JSON.parse(parentKey) as [
+            string | null,
+            string | undefined,
+            string,
+            string,
+          ]
+          return {
+            runtimeId: pRuntimeId,
+            runtimeIdentity: pRuntimeIdentity,
+            threadId: pThreadId,
+            title: pTitle,
+          }
+        })()
+      : undefined)
   const parentTitle = Array.from(parent?.title ?? '')
   const parentTitleMiddle = Math.ceil(parentTitle.length / 2)
   const parentCrumb = parent && (
@@ -206,8 +297,8 @@ export function TaskHeader({
       Forked from {forkSource.title}
     </button>
   )
-  const repo = workspace.repositories.find((r) => r.id === task.repositoryId)
-  const displayProject = taskDisplayProject(task, workspace.repositories)
+  const repo = repositories.find((r) => r.id === task.repositoryId)
+  const displayProject = taskDisplayProject(task, repositories)
   const projectName = projectDisplayName(displayProject, 'Project')
   const [menuError, setMenuError] = useApplicationState('')
   const [now, setNow] = useApplicationState(Date.now)
@@ -216,18 +307,14 @@ export function TaskHeader({
     return () => clearInterval(timer)
   }, [task.status])
   const linkedPulls = taskPullLinks(task)
-  const executionHost = runtimeComputerName({
-    profile: runtimes.find((entry) => entry.profile.id === activeRuntimeId)?.profile,
-    snapshot,
-  })
   const agent = resolveTaskAgent(
     task,
-    resolveScopedAgents(snapshot?.defaults, task.bot ? undefined : repo, workspace.agents),
+    resolveScopedAgents(defaults, task.bot ? undefined : repo, agents),
   )
   const provider = task.harnessHandoff?.provider ?? task.turns?.at(-1)?.provider ?? agent?.provider
   const harness =
     (agent && agent.provider === provider
-      ? acpHarnessName(agent, snapshot?.acpInstallations ?? [])
+      ? acpHarnessName(agent, acpInstallations ?? [])
       : undefined) ??
     (provider && providerDisplayName(provider))
   const primaryPull = linkedPulls[0]
@@ -235,11 +322,12 @@ export function TaskHeader({
   const failedChecks = pullStatus?.state === 'open' && pullStatus.checks === 'failed'
   const owner = retainTaskOwner(undefined, {
     runtimeId: activeRuntimeId,
+    connection: connection ?? undefined,
     address: connection?.address,
     name: executionHost ?? 'Selected computer',
     online: connected,
-    workspace,
-    snapshot,
+    workspace: workspaceRef.current.workspace,
+    snapshot: workspaceRef.current.snapshot,
   })
   const uiText = useInterfaceText()
   const harnessContext = provider && harness && (
@@ -253,7 +341,7 @@ export function TaskHeader({
   )
   const machineContext = (
     <ThreadHeaderIcon label={executionHost ?? uiText('Selected computer')}>
-      <RuntimeIcon icon={snapshot?.runtimeIcon} className="size-3.5 shrink-0" />
+      <RuntimeIcon icon={runtimeIcon} className="size-3.5 shrink-0" />
     </ThreadHeaderIcon>
   )
   const pullContext = primaryPull && (
@@ -290,16 +378,22 @@ export function TaskHeader({
     </Button>
   )
   const inputLabel =
-    connected && !task.archived && !task.archivedAt
-      ? threadInputLabel(taskThreadInputSummary(snapshot, task.id), uiText)
+    connected &&
+    !task.archived &&
+    !task.archivedAt &&
+    (inputSummaryApprovals || inputSummaryQuestions || inputSummaryOtherInputs)
+      ? threadInputLabel(
+          {
+            approvals: inputSummaryApprovals,
+            questions: inputSummaryQuestions,
+            otherInputs: inputSummaryOtherInputs,
+          },
+          uiText,
+        )
       : ''
   const presentation = taskPresentation(task, !!inputLabel, now)
   const status = inputLabel || presentation.label
-  const terminals =
-    snapshot?.terminals.filter((session) => session.taskId === task.id && !session.exited).length ??
-    0
-  const attention = useSideThreadAttention()
-  const sideAttention = sideThreadAttentionTarget(attention, task.id, attention.peers)?.kind
+  const sideAttention = useSideThreadAttentionKind(task.id)
   const surfaces = [
     ['chat', 'Chat', MessageSquare, 0],
     ['files', 'Files', Files, 0],
@@ -319,7 +413,7 @@ export function TaskHeader({
             task.linkedCheckouts?.length ?? 0,
           ] as const,
         ]),
-    ...(snapshot?.artifactsEnabled ? [['artifacts', 'Artifacts', Shapes, 0] as const] : []),
+    ...(artifactsEnabled ? [['artifacts', 'Artifacts', Shapes, 0] as const] : []),
     ...(hasDiff ? [['changes', 'Diff', FileCode2, task.files.length] as const] : []),
     ...(linkedPulls.length
       ? [['linked-pulls', 'Linked PRs', GitPullRequest, linkedPulls.length] as const]

@@ -24,7 +24,7 @@ it('indexes tool pages and lookups by saved call identity without indexing unrel
         .all('task'),
       db
         .prepare(
-          "EXPLAIN QUERY PLAN SELECT * FROM activity WHERE scope=? AND kind='tool' AND json_valid(payload) AND json_extract(payload,'$.turnId')=? AND json_extract(payload,'$.toolId')=?",
+          'EXPLAIN QUERY PLAN SELECT * FROM activity_tool_index WHERE scope=? AND turn_id=? AND tool_id=?',
         )
         .all('task', 'turn', 'call'),
     ]
@@ -32,8 +32,14 @@ it('indexes tool pages and lookups by saved call identity without indexing unrel
       expect.objectContaining({ detail: expect.stringContaining('activity_tool_scope_time') }),
     )
     expect(plans[1]).toContainEqual(
-      expect.objectContaining({ detail: expect.stringContaining('activity_tool_call') }),
+      expect.objectContaining({ detail: expect.stringContaining('activity_tool_index_call') }),
     )
+    const legacyExpressionIndexes = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('activity_tool_call','activity_tool_blocks','activity_terminal_receipt')",
+      )
+      .all()
+    expect(legacyExpressionIndexes).toEqual([])
   } finally {
     db.close()
   }
@@ -748,11 +754,120 @@ it('uses partial indexes for task-activity and artifact lookups', () => {
         `EXPLAIN QUERY PLAN SELECT * FROM (SELECT * FROM activity WHERE scope=? AND kind IN ('task-activity','tool','reasoning') ORDER BY time DESC,id DESC LIMIT 100 OFFSET ?) UNION SELECT * FROM activity WHERE scope=? AND kind='tool' AND id GLOB 'artifact:*' ORDER BY time DESC,id DESC`,
       )
       .all('task-1', 0, 'task-1')
-      .map((row) => String((row as { detail?: unknown }).detail ?? ''))
+      .map((row) => {
+        const detail = (row as { detail?: unknown }).detail
+        return typeof detail === 'string' ? detail : ''
+      })
       .join('\n')
     expect(plan).toContain('activity_task_events')
     expect(plan).toContain('activity_task_artifacts')
   } finally {
     db.close()
+  }
+})
+
+it('caps oversized tool payloads while preserving head/tail excerpts, image data, artifacts, and compacting legacy rows', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { toolImages } = await import('@dovo/protocol')
+  const dir = await mkdtemp(join(tmpdir(), 'dovo-activity-cap-'))
+  const dbPath = join(dir, 'runtime.sqlite')
+  const db = openDatabase(dbPath)
+  try {
+    // New persistent databases enable incremental auto_vacuum automatically.
+    expect(db.pragma('auto_vacuum', { simple: true })).toBe(2)
+
+    const log = new Activity(db)
+    const hugeOutput = `START-MARKER\n${'x'.repeat(400_000)}\nEND-SUCCESS-MARKER`
+    log.add(
+      'tool',
+      'task',
+      'Huge tool',
+      {
+        turnId: 'turn-1',
+        toolId: 'call-1',
+        status: 'completed',
+        presentation: {
+          kind: 'command',
+          title: 'pnpm test',
+          input: 'pnpm test',
+          output: hugeOutput,
+        },
+      },
+      'huge-tool',
+    )
+    const stored = log.event('huge-tool', 'task')!
+    expect(Buffer.byteLength(stored.payload)).toBeLessThanOrEqual(64 * 1024)
+    expect(stored.payload).toContain('START-MARKER')
+    expect(stored.payload).toContain('END-SUCCESS-MARKER')
+    expect(stored.payload).toContain('[truncated')
+
+    // Image data URLs and base64 image blocks stay intact while sibling large text is capped.
+    const pngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8b0AAAAASUVORK5CYII=' +
+      'A'.repeat(80_000)
+    log.add(
+      'tool',
+      'task',
+      'Screenshot',
+      {
+        turnId: 'turn-1',
+        toolId: 'img-1',
+        status: 'completed',
+        image: `data:image/png;base64,${pngBase64}`,
+        extraLog: 'y'.repeat(100_000),
+      },
+      'img-tool',
+    )
+    const imgPayload = log.imagePayload('task', 'img-tool')!
+    expect(toolImages(imgPayload)).toHaveLength(1)
+    expect(imgPayload).toContain(pngBase64)
+    expect(imgPayload).toContain('[truncated')
+
+    // Artifact rows preserve full payloads.
+    log.add('tool', 'task', 'Artifact', { body: 'z'.repeat(90_000) }, 'artifact:a1:1')
+    expect(Buffer.byteLength(log.event('artifact:a1:1', 'task')!.payload)).toBeGreaterThan(90_000)
+
+    // Legacy oversized raw-SQL tool rows compact cleanly while keeping sidecar index searchable.
+    db.prepare('INSERT INTO activity VALUES(?,?,?,?,?,?)').run(
+      'legacy-huge',
+      '2025-01-01T00:00:00.000Z',
+      'tool',
+      'task',
+      'Legacy huge',
+      JSON.stringify({
+        turnId: 'turn-old',
+        toolId: 'legacy-call',
+        status: 'completed',
+        presentation: { kind: 'command', title: 'legacy', input: 'legacy', output: hugeOutput },
+      }),
+    )
+    const compact = log.compactLargeToolPayloadsBefore('2026-01-01T00:00:00.000Z', 100)
+    expect(compact.compacted).toBe(1)
+    expect(Buffer.byteLength(log.event('legacy-huge', 'task')!.payload)).toBeLessThanOrEqual(
+      64 * 1024,
+    )
+    expect(
+      db.prepare('SELECT turn_id, tool_id FROM activity_tool_index WHERE id=?').get('legacy-huge'),
+    ).toEqual({ turn_id: 'turn-old', tool_id: 'legacy-call' })
+
+    // Byte-budget pruning deletes oldest non-artifact rows while preserving artifact rows.
+    for (let i = 0; i < 20; i++) {
+      db.prepare('INSERT INTO activity VALUES(?,?,?,?,?,?)').run(
+        `bulk-${String(i).padStart(2, '0')}`,
+        `2025-02-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
+        'tool',
+        'task',
+        `Bulk ${i}`,
+        JSON.stringify({ padding: 'p'.repeat(20_000) }),
+      )
+    }
+    const pruned = log.pruneToByteBudget(150_000, 10)
+    expect(pruned).toBe(10)
+    expect(log.event('artifact:a1:1', 'task')).toBeDefined()
+  } finally {
+    db.close()
+    await rm(dir, { recursive: true, force: true })
   }
 })

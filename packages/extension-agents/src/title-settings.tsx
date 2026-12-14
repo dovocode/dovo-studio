@@ -17,13 +17,13 @@ import { useCallback, useEffect, useRef } from 'react'
 import {
   titleGenerationSettingsSchema,
   modelCatalogSchema,
-  useWorkspace,
   useSettingsDraft,
   providers,
   providerSchema,
   type TitleGenerationSettings as Settings,
   type AgentDiscovery,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import {
   SecretReferenceFields,
   SettingsSaveBar,
@@ -37,8 +37,26 @@ import {
 } from '@dovo/studio-ui'
 export function TitleSettings({ selection = false }: { selection?: boolean }) {
   const settingsPath = selection ? '/api/agents/selection-settings' : '/api/agents/title-settings'
-  const { workspace, request, connected, snapshot } = useWorkspace()
-  const installations = snapshot?.acpInstallations ?? []
+  const {
+    agents,
+    request,
+    connected,
+    acpInstallations,
+    defaults,
+    smartModelSelectionEnabled,
+    autoProjectSelectionEnabled,
+    textGeneratorsSupported,
+  } = useSelectedWorkspace((store) => ({
+    agents: store.workspace.agents,
+    request: store.request,
+    connected: store.connected,
+    acpInstallations: store.snapshot?.acpInstallations,
+    defaults: store.snapshot?.defaults,
+    smartModelSelectionEnabled: store.snapshot?.smartModelSelectionEnabled === true,
+    autoProjectSelectionEnabled: store.snapshot?.autoProjectSelectionEnabled === true,
+    textGeneratorsSupported: !!store.snapshot?.textGeneratorsSupported,
+  }))
+  const installations = acpInstallations ?? []
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
   const [baseline, setBaseline] = useApplicationState<Settings | null>(null)
   const [error, setError] = useApplicationState('')
@@ -76,7 +94,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
     [request],
   )
   const harness = settings
-    ? resolveTitleHarness(settings, workspace.agents, configuredTaskHarness(snapshot?.defaults))
+    ? resolveTitleHarness(settings, agents, configuredTaskHarness(defaults))
     : undefined
   const unsupported = providerSchema.literals
     .filter((provider) => !supportsUtilities(provider))
@@ -104,12 +122,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
     setSettings(next)
     setSaved(false)
   }
-  if (
-    selection &&
-    snapshot?.smartModelSelectionEnabled !== true &&
-    snapshot?.autoProjectSelectionEnabled !== true
-  )
-    return null
+  if (selection && !smartModelSelectionEnabled && !autoProjectSelectionEnabled) return null
   return (
     <section className="studio-agent-editor overflow-clip rounded-[var(--radius-card)] border border-border-hairline bg-surface-raised">
       <header className="border-b border-border/50 px-5 py-3.5">
@@ -167,7 +180,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
             }}
           >
             <fieldset disabled={busy || !connected} className="min-w-0 divide-y divide-border/50">
-              {snapshot?.textGeneratorsSupported && !(selection && settings.inheritTitleModel) && (
+              {textGeneratorsSupported && !(selection && settings.inheritTitleModel) && (
                 <section aria-label="Utility text target" className="divide-y divide-border/50">
                   <div className="bg-muted/20 px-5 py-2">
                     <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -339,7 +352,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                             : `${installation.name} · ACP agent`}
                         </option>
                       ))}
-                      {workspace.agents
+                      {agents
                         .filter((a) => supportsUtilities(a.provider))
                         .map((a) => {
                           const label =
@@ -414,7 +427,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                 ) : harness ? (
                   <ModelSettings
                     layout="settings"
-                    preferences={snapshot?.defaults?.modelPreferences}
+                    preferences={defaults?.modelPreferences}
                     modes={false}
                     agent={{
                       ...harness,

@@ -1,31 +1,53 @@
 import { acpHarnessName } from '@dovo/protocol'
 import { useHarnessHandoff } from '@dovo/studio-core/harness-handoff'
-import { providers, responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { providers, responses, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { Button } from '@dovo/studio-ui'
 
+const selectInlineHarnessHandoffWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  flush: store.flush,
+  runtimeId: store.snapshot?.runtimeId,
+  threadHandoffsSupported: store.snapshot?.threadHandoffsSupported === true,
+  pendingBotHarnessSupported: store.snapshot?.pendingBotHarnessSupported === true,
+  acpInstallations: store.snapshot?.acpInstallations,
+  connected: store.connected,
+  activeRuntimeId: store.activeRuntimeId,
+  connection: store.connection,
+})
 export function useInlineHarnessHandoff(task: Task, enabled = true) {
-  const { request, flush, snapshot, connected, activeRuntimeId, connection } = useWorkspace()
+  const {
+    request,
+    flush,
+    runtimeId,
+    threadHandoffsSupported,
+    pendingBotHarnessSupported,
+    acpInstallations: rawAcpInstallations,
+    connected,
+    activeRuntimeId,
+    connection,
+  } = useSelectedWorkspace(selectInlineHarnessHandoffWorkspace)
   const handoff = useHarnessHandoff({
     task,
     scope: JSON.stringify([
       activeRuntimeId,
-      snapshot?.runtimeId ?? connection?.runtimeId ?? connection?.address ?? '',
+      runtimeId ?? connection?.runtimeId ?? connection?.address ?? '',
     ]),
-    supported: enabled && snapshot?.threadHandoffsSupported === true,
+    supported: enabled && threadHandoffsSupported,
     connected,
     request: async (input) => {
       await flush()
       return request('/api/tasks/continue-harness', input, responses.ok)
     },
     defer:
-      task.bot && snapshot?.pendingBotHarnessSupported
+      task.bot && pendingBotHarnessSupported
         ? async (input) => {
             await flush()
             return request('/api/tasks/pending-harness', input, responses.ok)
           }
         : undefined,
   })
-  const acpInstallations = snapshot?.acpInstallations ?? []
+  const acpInstallations = rawAcpInstallations ?? []
   return {
     ...handoff,
     notice: (

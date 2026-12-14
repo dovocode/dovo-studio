@@ -17,6 +17,18 @@ import { HttpError } from '../errors.js'
 export class BotSuggestionStore {
   private _revision = 0
   private allCache?: BotSuggestion[]
+  private byIdCache?: Map<string, BotSuggestion>
+  private readonly getConfigStmt: Database.Statement<[string], { payload: string }>
+  private readonly upsertConfigStmt: Database.Statement
+  private readonly listAllStmt: Database.Statement<[], { payload: string }>
+  private readonly getByIdStmt: Database.Statement<[string], { payload: string }>
+  private readonly upsertSuggestionStmt: Database.Statement
+  private readonly latestByFingerprintStmt: Database.Statement<
+    [string, string],
+    { payload: string }
+  >
+  private readonly deleteSuggestionsByBotStmt: Database.Statement<[string]>
+  private readonly deleteConfigsByBotStmt: Database.Statement<[string]>
 
   get revision(): number {
     return this._revision
@@ -24,6 +36,7 @@ export class BotSuggestionStore {
 
   private invalidate(): void {
     this.allCache = undefined
+    this.byIdCache = undefined
     this._revision++
   }
 
@@ -44,14 +57,40 @@ export class BotSuggestionStore {
       payload TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`)
+    this.getConfigStmt = db.prepare<[string], { payload: string }>(
+      'SELECT payload FROM bot_look_around_configs WHERE bot_id = ?',
+    )
+    this.upsertConfigStmt = db.prepare(
+      `INSERT INTO bot_look_around_configs (bot_id, payload, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(bot_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
+    )
+    this.listAllStmt = db.prepare<[], { payload: string }>(
+      'SELECT payload FROM bot_suggestions ORDER BY updated_at DESC',
+    )
+    this.getByIdStmt = db.prepare<[string], { payload: string }>(
+      'SELECT payload FROM bot_suggestions WHERE id = ?',
+    )
+    this.upsertSuggestionStmt = db.prepare(
+      `INSERT INTO bot_suggestions (id, bot_id, fingerprint, status, payload, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         status = excluded.status,
+         payload = excluded.payload,
+         updated_at = excluded.updated_at`,
+    )
+    this.latestByFingerprintStmt = db.prepare<[string, string], { payload: string }>(
+      'SELECT payload FROM bot_suggestions WHERE bot_id = ? AND fingerprint = ? ORDER BY updated_at DESC LIMIT 1',
+    )
+    this.deleteSuggestionsByBotStmt = db.prepare<[string]>(
+      'DELETE FROM bot_suggestions WHERE bot_id = ?',
+    )
+    this.deleteConfigsByBotStmt = db.prepare<[string]>(
+      'DELETE FROM bot_look_around_configs WHERE bot_id = ?',
+    )
   }
 
   getConfig(botId: string): BotLookAroundConfig {
-    const row = this.db
-      .prepare<[string], { payload: string }>(
-        'SELECT payload FROM bot_look_around_configs WHERE bot_id = ?',
-      )
-      .get(botId)
+    const row = this.getConfigStmt.get(botId)
     if (!row) return defaultBotLookAroundConfig()
     return decode(botLookAroundConfigSchema, JSON.parse(row.payload))
   }
@@ -59,45 +98,39 @@ export class BotSuggestionStore {
   setConfig(botId: string, config: BotLookAroundConfig): BotLookAroundConfig {
     const validated = decode(botLookAroundConfigSchema, config)
     const now = new Date().toISOString()
-    this.db
-      .prepare(
-        `INSERT INTO bot_look_around_configs (bot_id, payload, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(bot_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
-      )
-      .run(botId, JSON.stringify(validated), now)
+    this.upsertConfigStmt.run(botId, JSON.stringify(validated), now)
     return validated
   }
 
   list(botId?: string): BotSuggestion[] {
     if (!this.allCache) {
-      const rows = this.db
-        .prepare<[], { payload: string }>(
-          'SELECT payload FROM bot_suggestions ORDER BY updated_at DESC',
-        )
-        .all()
-      this.allCache = rows.map((row) => decode(botSuggestionSchema, JSON.parse(row.payload)))
+      const rows = this.listAllStmt.all()
+      const suggestions = rows.map((row) => decode(botSuggestionSchema, JSON.parse(row.payload)))
+      this.allCache = suggestions
+      this.byIdCache = new Map(suggestions.map((item) => [item.id, item]))
     }
     return botId ? this.allCache.filter((item) => item.botId === botId) : this.allCache
   }
 
   get(id: string): BotSuggestion | undefined {
-    const row = this.db
-      .prepare<[string], { payload: string }>('SELECT payload FROM bot_suggestions WHERE id = ?')
-      .get(id)
+    if (this.byIdCache) return this.byIdCache.get(id)
+    const row = this.getByIdStmt.get(id)
     return row ? decode(botSuggestionSchema, JSON.parse(row.payload)) : undefined
   }
 
+  private persistRow(s: BotSuggestion): void {
+    this.upsertSuggestionStmt.run(
+      s.id,
+      s.botId,
+      s.fingerprint,
+      s.status,
+      JSON.stringify(s),
+      s.updatedAt,
+    )
+  }
+
   private persist(s: BotSuggestion): void {
-    this.db
-      .prepare(
-        `INSERT INTO bot_suggestions (id, bot_id, fingerprint, status, payload, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           status = excluded.status,
-           payload = excluded.payload,
-           updated_at = excluded.updated_at`,
-      )
-      .run(s.id, s.botId, s.fingerprint, s.status, JSON.stringify(s), s.updatedAt)
+    this.persistRow(s)
     this.invalidate()
   }
 
@@ -107,11 +140,7 @@ export class BotSuggestionStore {
     nowMs = Date.now(),
   ): { suggestion?: BotSuggestion; deduplicated: boolean; suppressedUntil?: string } {
     const fingerprint = computeBotSuggestionFingerprint(botId, input.title, input.link)
-    const latestRow = this.db
-      .prepare<[string, string], { payload: string }>(
-        'SELECT payload FROM bot_suggestions WHERE bot_id = ? AND fingerprint = ? ORDER BY updated_at DESC LIMIT 1',
-      )
-      .get(botId, fingerprint)
+    const latestRow = this.latestByFingerprintStmt.get(botId, fingerprint)
     const latest = latestRow
       ? decode(botSuggestionSchema, JSON.parse(latestRow.payload))
       : undefined
@@ -199,8 +228,6 @@ export class BotSuggestionStore {
         : {}),
       updatedAt: now,
     }
-    this.persist(updated)
-
     const config = this.getConfig(current.botId)
     const existingRules = [...(config.proactiveRules ?? [])]
     const learnedText =
@@ -218,7 +245,7 @@ export class BotSuggestionStore {
     }
     const nextIgnored = feedback === 'useful' ? 0 : (config.consecutiveIgnoredCount ?? 0) + 1
     const autoPaused = nextIgnored >= 5 && config.enabled
-    const nextConfig = this.setConfig(current.botId, {
+    const validatedConfig = decode(botLookAroundConfigSchema, {
       ...config,
       enabled: autoPaused ? false : config.enabled,
       proactiveRules: existingRules.slice(-50),
@@ -232,7 +259,12 @@ export class BotSuggestionStore {
           ? { autoPausedReason: undefined }
           : {}),
     })
-    return { suggestion: updated, config: nextConfig }
+    this.db.transaction(() => {
+      this.persistRow(updated)
+      this.upsertConfigStmt.run(current.botId, JSON.stringify(validatedConfig), now)
+    })()
+    this.invalidate()
+    return { suggestion: updated, config: validatedConfig }
   }
 
   /** Replace a Bot's editable plain-language proactive rules list. */
@@ -248,8 +280,10 @@ export class BotSuggestionStore {
   }
 
   deleteByBot(botId: string): void {
-    this.db.prepare('DELETE FROM bot_suggestions WHERE bot_id = ?').run(botId)
-    this.db.prepare('DELETE FROM bot_look_around_configs WHERE bot_id = ?').run(botId)
+    this.db.transaction(() => {
+      this.deleteSuggestionsByBotStmt.run(botId)
+      this.deleteConfigsByBotStmt.run(botId)
+    })()
     this.invalidate()
   }
 }

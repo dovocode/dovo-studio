@@ -28,14 +28,20 @@ import { HttpError } from '../errors.js'
 const rowSchema = mutableStruct({
   ...memoryEntrySchema.fields,
   expiresAt: Schema.NullOr(Schema.String),
+  evidence: Schema.optional(Schema.NullOr(Schema.String)),
   repositoryId: Schema.String,
 })
 const countSchema = mutableStruct({ total: Schema.Number })
 const columns =
-  'scope, repository_id AS repositoryId, key, content, revision, created_at AS createdAt, updated_at AS updatedAt, (SELECT expires_at FROM memory_retention WHERE scope=memories.scope AND repository_id=memories.repository_id AND key=memories.key) AS expiresAt'
+  "scope, repository_id AS repositoryId, key, content, revision, created_at AS createdAt, updated_at AS updatedAt, (SELECT expires_at FROM memory_retention WHERE scope=memories.scope AND repository_id=memories.repository_id AND key=memories.key) AS expiresAt, CASE WHEN scope='bot' THEN (SELECT value FROM bot_memory_evidence WHERE bot_id=memories.repository_id AND key=memories.key) END AS evidence"
 
 /** Local, explicitly saved notes. Project identity comes from the registered project, never a worktree path. */
 export class Memory {
+  private readonly listAllStmt: Database.Statement
+  private readonly listActiveStmt: Database.Statement
+  private readonly countAllStmt: Database.Statement
+  private readonly countActiveStmt: Database.Statement
+  private readonly readStmt: Database.Statement
   constructor(
     private db: Database.Database,
     private store: WorkspaceStore,
@@ -56,6 +62,22 @@ export class Memory {
       CREATE TABLE IF NOT EXISTS memory_versions (
       scope TEXT NOT NULL, repository_id TEXT NOT NULL, key TEXT NOT NULL, revision TEXT NOT NULL,
       saved_at TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(scope, repository_id, key, revision));`)
+    const baseWhere =
+      'scope=? AND repository_id=? AND (instr(lower(key),lower(?))>0 OR instr(lower(content),lower(?))>0)'
+    const activeWhere =
+      baseWhere +
+      ' AND NOT EXISTS (SELECT 1 FROM memory_retention r WHERE r.scope=memories.scope AND r.repository_id=memories.repository_id AND r.key=memories.key AND r.expires_at<=?)'
+    this.listAllStmt = db.prepare(
+      `SELECT ${columns} FROM memories WHERE ${baseWhere} ORDER BY key LIMIT ? OFFSET ?`,
+    )
+    this.listActiveStmt = db.prepare(
+      `SELECT ${columns} FROM memories WHERE ${activeWhere} ORDER BY key LIMIT ? OFFSET ?`,
+    )
+    this.countAllStmt = db.prepare(`SELECT count(*) AS total FROM memories WHERE ${baseWhere}`)
+    this.countActiveStmt = db.prepare(`SELECT count(*) AS total FROM memories WHERE ${activeWhere}`)
+    this.readStmt = db.prepare(
+      `SELECT ${columns} FROM memories WHERE scope=? AND repository_id=? AND key=?`,
+    )
   }
   settings(): MemorySettings {
     return this.preferences.get().memory
@@ -136,14 +158,7 @@ export class Memory {
     return this.preferences.save({ memory: next }).memory
   }
   private decodeRow(raw: unknown) {
-    const { repositoryId, ...row } = decode(rowSchema, raw)
-    const evidence =
-      row.scope === 'bot'
-        ? this.db
-            .prepare('SELECT value FROM bot_memory_evidence WHERE bot_id=? AND key=?')
-            .pluck()
-            .get(repositoryId, row.key)
-        : undefined
+    const { repositoryId, evidence, ...row } = decode(rowSchema, raw)
     return decode(memoryEntrySchema, {
       ...row,
       expiresAt: row.expiresAt ?? undefined,
@@ -159,29 +174,21 @@ export class Memory {
   list(input: MemoryListRequest, activeOnly = false) {
     const repositoryId = this.repository(input)
     const query = input.query?.trim() ?? ''
-    const where =
-      'scope=? AND repository_id=? AND (instr(lower(key),lower(?))>0 OR instr(lower(content),lower(?))>0)' +
-      (activeOnly
-        ? ' AND NOT EXISTS (SELECT 1 FROM memory_retention r WHERE r.scope=memories.scope AND r.repository_id=memories.repository_id AND r.key=memories.key AND r.expires_at<=?)'
-        : '')
-    const params = [input.scope, repositoryId, query, query]
-    if (activeOnly) params.push(new Date().toISOString())
+    const params = activeOnly
+      ? [input.scope, repositoryId, query, query, new Date().toISOString()]
+      : [input.scope, repositoryId, query, query]
+    const listStmt = activeOnly ? this.listActiveStmt : this.listAllStmt
+    const countStmt = activeOnly ? this.countActiveStmt : this.countAllStmt
     return {
-      entries: this.db
-        .prepare(`SELECT ${columns} FROM memories WHERE ${where} ORDER BY key LIMIT ? OFFSET ?`)
+      entries: listStmt
         .all(...params, memoryPageSize, input.offset ?? 0)
         .map((row) => this.decodeRow(row)),
-      total: decode(
-        countSchema,
-        this.db.prepare(`SELECT count(*) AS total FROM memories WHERE ${where}`).get(...params),
-      ).total,
+      total: decode(countSchema, countStmt.get(...params)).total,
     }
   }
   read(input: MemoryScopeRequest & { key: string }) {
     const repositoryId = this.repository(input)
-    const row = this.db
-      .prepare(`SELECT ${columns} FROM memories WHERE scope=? AND repository_id=? AND key=?`)
-      .get(input.scope, repositoryId, input.key.trim())
+    const row = this.readStmt.get(input.scope, repositoryId, input.key.trim())
     if (!row) throw new HttpError(404, 'Memory not found')
     return this.decodeRow(row)
   }

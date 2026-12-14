@@ -7,7 +7,8 @@ import {
   runtimeComputerName,
   type RuntimeOverview,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import { copyText } from '../ui/content/clipboard'
 import { Text } from '../ui/content/text'
 import { SettingsAction as Action, SettingsField as Field } from './settings-controls'
@@ -16,7 +17,21 @@ import { useSettingsTheme } from './settings-theme'
 
 export function UsageStorage({ computer }: { computer: string }) {
   const uiText = useInterfaceText()
-  const { overviews } = useRuntime()
+  const hosts = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) =>
+      runtime.overviews.filter((entry) => computer === 'all' || entry.profile.id === computer),
+    (a, b) =>
+      sameArrayBy(
+        a,
+        b,
+        (left, right) =>
+          left.profile === right.profile &&
+          left.connected === right.connected &&
+          left.snapshot?.runtimeHost === right.snapshot?.runtimeHost &&
+          left.snapshot?.usageRetentionSupported === right.snapshot?.usageRetentionSupported,
+      ),
+  )
   return (
     <SettingsGroup
       title={uiText('Stored usage history')}
@@ -24,17 +39,19 @@ export function UsageStorage({ computer }: { computer: string }) {
         'Keep all records by default. Retention deletes old usage records only. It leaves threads and provider transcripts intact. Export first to keep a copy. Clear the days field and save to turn cleanup off.',
       )}
     >
-      {overviews
-        .filter((entry) => computer === 'all' || entry.profile.id === computer)
-        .map((entry) => (
-          <StorageRow key={entry.profile.id} entry={entry} />
-        ))}
+      {hosts.map((entry) => (
+        <StorageRow key={entry.profile.id} entry={entry} />
+      ))}
     </SettingsGroup>
   )
 }
 function StorageRow({ entry }: { entry: RuntimeOverview }) {
   const uiText = useInterfaceText()
-  const { readRuntime } = useRuntime()
+  const readRuntime = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => runtime.readRuntime,
+    Object.is,
+  )
   const { styles } = useSettingsTheme()
   const [value, setValue] = useState<typeof usageStorageSchema.Type>()
   const [days, setDays] = useState('')

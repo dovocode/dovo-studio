@@ -10,10 +10,11 @@ import {
   composerRecoveryKey,
   createComposerRecovery,
   updateTask,
-  useWorkspace,
   type Task,
   type Workspace,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { taskDraftIdentity } from '@dovo/protocol'
 import { createComposerDraft } from './composer-draft'
 import { appendHandoff } from '../../detail/side-threads'
@@ -31,13 +32,24 @@ export function saveDraft(setWorkspace: Dispatch<SetStateAction<Workspace>>, tas
     )
 }
 
+const selectComposerDraftWorkspace = (store: WorkspaceContextValue) => ({
+  setWorkspace: store.setWorkspace,
+  connection: store.connection,
+  activeRuntimeId: store.activeRuntimeId,
+  flush: store.flush,
+})
 /** The parent keys by runtime ID, address, credential and task; rebind stays in that scope. */
 export function useComposerDraft(
   task: Task,
   temporary = false,
   editController?: ReturnType<typeof createComposerDraft>,
 ) {
-  const { setWorkspace, connection, activeRuntimeId, flush: sync } = useWorkspace()
+  const {
+    setWorkspace,
+    connection,
+    activeRuntimeId,
+    flush: sync,
+  } = useSelectedWorkspace(selectComposerDraftWorkspace)
   const startupKey = composerRecoveryKey(connection, task.id, activeRuntimeId)
   const key = temporary ? startupKey : composerRecoveryKey(connection, task.id)
   const [error, setError] = useState('')

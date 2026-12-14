@@ -1,8 +1,12 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { createContext, useContext } from 'react'
 import type { ChatImageSource } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { IconButton } from '../../ui/controls/icon-button'
+
+const selectConnected = (runtime: Runtime) => runtime.connected
 
 export const ChatImageEditContext = createContext<{
   edit: (source: ChatImageSource, label: string) => Promise<void>
@@ -24,7 +28,7 @@ export function EditChatImage({
   const uiText = useInterfaceText()
 
   const context = useContext(ChatImageEditContext)
-  const { connected } = useRuntime()
+  const connected = useSelectedRuntime(runtimeProvider, selectConnected)
   if (!context) return null
   return (
     <IconButton

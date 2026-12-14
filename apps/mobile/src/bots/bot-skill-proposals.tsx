@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { runClientEffect } from '@dovo/client-runtime'
 import { botResultSchema, type Task } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { useAction } from '../ui/controls/use-action'
@@ -16,7 +17,10 @@ export function BotSkillProposals({
 }) {
   const uiText = useInterfaceText()
 
-  const { callEffect, connected } = useRuntime()
+  const { callEffect, connected } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    callEffect: runtime.callEffect,
+    connected: runtime.connected,
+  }))
   const [selected, setSelected] = useState('')
   const [ack, setAck] = useState<{ before: string; result: typeof botResultSchema.Type }>()
   const { act, busy, error } = useAction()

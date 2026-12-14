@@ -12,7 +12,8 @@ import {
   taskContainerSandbox,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { useAppActive } from '../../runtime/state/app-active'
 import { nativeEffect } from '../../runtime/state/native-effect'
@@ -52,12 +53,21 @@ export function CommitSection({ task }: { task: Task }) {
 
   const openLink = useOpenAppLink(task.id)
   const { styles } = useTheme()
-  const { connected, profile, snapshot, readEffect, callEffect } = useRuntime()
+  const { connected, profile, defaults, repo, readEffect, callEffect } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      connected: runtime.connected,
+      profile: runtime.profile,
+      defaults: runtime.snapshot?.defaults,
+      repo: runtime.snapshot?.workspace.repositories.find((item) => item.id === task.repositoryId),
+      readEffect: runtime.readEffect,
+      callEffect: runtime.callEffect,
+    }),
+  )
   const foreground = useAppActive()
   const { act, busy, error } = useAction()
   const [suggestion, setSuggestion] = useApplicationState('')
   const [status, setStatus] = useApplicationState('')
-  const repo = snapshot?.workspace.repositories.find((item) => item.id === task.repositoryId)
   const ready =
     connected &&
     !!repo &&
@@ -250,7 +260,7 @@ export function CommitSection({ task }: { task: Task }) {
           onPress={() => act(refresh)}
         />
       </View>
-      {containerSandboxEnabled(taskContainerSandbox(task, snapshot?.defaults, repo)) && (
+      {containerSandboxEnabled(taskContainerSandbox(task, defaults, repo)) && (
         <Text style={styles.muted}>
           {uiText(
             'Git hooks do not run for commits in a sandboxed thread. The agent can change files that hooks run.',

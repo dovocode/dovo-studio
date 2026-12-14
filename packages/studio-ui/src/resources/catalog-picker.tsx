@@ -15,7 +15,6 @@ import {
   managedSkillSchema,
   registryCatalogSchema,
   skillCatalogSchema,
-  useWorkspace,
   useAppPreferences,
   updateAppPreferences,
   type McpServer,
@@ -23,6 +22,7 @@ import {
   type RegistryEntry,
   type SkillCatalogEntry,
 } from '@dovo/studio-core'
+import { useSelectedWorkspaceExact } from '../workspace-selector'
 import { ArrowLeft } from 'lucide-react'
 import {
   Button,
@@ -56,7 +56,7 @@ export function CatalogPicker({
 }) {
   const uiText = useInterfaceText()
 
-  const { request } = useWorkspace()
+  const request = useSelectedWorkspaceExact((store) => store.request)
   const [query, setQuery] = useApplicationState('')
   const { mcpRegistrySource: source } = useAppPreferences()
   const setSource = (mcpRegistrySource: typeof source) =>

@@ -1,10 +1,13 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { router } from 'expo-router'
+import { useCallback } from 'react'
 import { View } from 'react-native'
 import { WorkbenchScene } from '../../../shell/workbench'
 import { useTaskPanes } from '../../../shell/task-panes'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
 import { Action } from '../../../ui/controls/action'
 import { Text } from '../../../ui/content/text'
 import { ScreenHeader } from '../../../ui/layout/screen-header'
@@ -14,7 +17,13 @@ export default function Screen() {
 
   const { expanded } = useTaskPanes()
   const { styles } = useTheme()
-  const { overviews } = useRuntime()
+  const hasConnectedRuntime = useSelectedRuntime(
+    runtimeProvider,
+    useCallback(
+      (runtime: Runtime) => expanded && runtime.overviews.some((entry) => entry.connected),
+      [expanded],
+    ),
+  )
   if (!expanded) return <WorkbenchScene tab="tasks" />
   return (
     <View
@@ -32,7 +41,7 @@ export default function Screen() {
       </Text>
       <Action
         label={uiText('New thread')}
-        disabled={!overviews.some((entry) => entry.connected)}
+        disabled={!hasConnectedRuntime}
         onPress={() => router.push('/new', { withAnchor: true })}
       />
     </View>

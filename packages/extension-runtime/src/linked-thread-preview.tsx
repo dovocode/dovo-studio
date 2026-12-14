@@ -1,11 +1,23 @@
 import { linkedThreadPageSchema, type LinkedThreadRead } from '@dovo/protocol'
-import { clientScopeKey, useWorkspace } from '@dovo/studio-core'
+import { clientScopeKey, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useLinkedThread } from '@dovo/studio-core/linked-thread'
 import { Button } from '@dovo/studio-ui'
+import { useSelectedWorkspace } from './workspace-selector'
+
+function selectLinkedThreadWorkspace(store: WorkspaceContextValue) {
+  return {
+    connected: store.connected,
+    request: store.request,
+    connection: store.connection,
+    supported: store.snapshot?.linkedThreadReadSupported === true,
+  }
+}
 
 export function LinkedThreadPreview({ target }: { target: LinkedThreadRead }) {
-  const { connected, request, snapshot, connection } = useWorkspace()
-  if (!snapshot?.linkedThreadReadSupported) return null
+  const { connected, request, connection, supported } = useSelectedWorkspace(
+    selectLinkedThreadWorkspace,
+  )
+  if (!supported) return null
   return (
     <Transcript
       key={clientScopeKey(connection)}

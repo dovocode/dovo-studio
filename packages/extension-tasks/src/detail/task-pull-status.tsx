@@ -7,8 +7,14 @@ import {
   pullStackLabel,
   taskPullStatusFor,
 } from '@dovo/protocol'
-import { responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { responses, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { PullRequestIcon, pullRequestIconTone, Button, cn } from '@dovo/studio-ui'
+
+const selectPullStatus = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+})
 
 /** The task's pull request at a glance, with a one-click fix request when checks fail. */
 export function TaskPullStatus({
@@ -24,7 +30,7 @@ export function TaskPullStatus({
   url?: string
   onPullLink?: (url: string) => boolean
 }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectPullStatus)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const status = url ? taskPullStatusFor(task, url) : task.pullStatus

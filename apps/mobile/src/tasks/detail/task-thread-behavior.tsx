@@ -4,7 +4,13 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { Effect } from 'effect'
 import { workspacePatchResultSchema, type Task } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+function selectConnectedCallEffect(runtime: Runtime) {
+  return { connected: runtime.connected, callEffect: runtime.callEffect }
+}
 import { useAction } from '../../ui/controls/use-action'
 import { Sheet } from '../../ui/layout/sheet'
 import { Choice } from '../../ui/controls/choice'
@@ -16,7 +22,7 @@ import { useTheme } from '../../ui/theme'
 export function TaskThreadBehavior({ task, onClose }: { task: Task; onClose: () => void }) {
   const uiText = useInterfaceText()
 
-  const { connected, callEffect } = useRuntime()
+  const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectConnectedCallEffect)
   const { styles } = useTheme()
   const { act, busy, error } = useAction()
   const [settle, setSettle] = useState(task.settleBehavior)

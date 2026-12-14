@@ -5,17 +5,48 @@ import {
   formatSpendUsd,
   runtimeComputerName,
   unattendedSpendLimitInput,
-  type RuntimeOverview,
+  type RuntimeProfile,
 } from '@dovo/protocol'
 import { Button, Input } from '@dovo/studio-ui'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 
 const saved = Schema.Struct({ unattendedSpendLimitUsd: Schema.NullOr(Schema.Number) })
 
+type SpendLimitHost = {
+  profile: RuntimeProfile
+  connected: boolean
+  hasSnapshot: boolean
+  name: string
+  reported: number | null
+  supported: boolean
+}
+
 /** Settings → Usage & limits → Limits: the computer-wide limit on unattended spend. */
 export function UsageSpendLimit({ computer }: { computer: string }) {
-  const { runtimes } = useWorkspace()
-  const hosts = runtimes.filter((entry) => computer === 'all' || entry.profile.id === computer)
+  const hosts = useSelectedWorkspace(
+    (store) =>
+      store.runtimes
+        .filter((entry) => computer === 'all' || entry.profile.id === computer)
+        .map((entry): SpendLimitHost => ({
+          profile: entry.profile,
+          connected: entry.connected,
+          hasSnapshot: !!entry.snapshot,
+          name: runtimeComputerName(entry),
+          reported: entry.snapshot?.unattendedSpendLimitUsd ?? null,
+          supported: !!entry.snapshot?.unattendedSpendLimitSupported,
+        })),
+    (a, b) =>
+      a.length === b.length &&
+      a.every(
+        (item, index) =>
+          item.profile === b[index]!.profile &&
+          item.connected === b[index]!.connected &&
+          item.hasSnapshot === b[index]!.hasSnapshot &&
+          item.name === b[index]!.name &&
+          item.reported === b[index]!.reported &&
+          item.supported === b[index]!.supported,
+      ),
+  )
   if (!hosts.length) return null
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4 text-xs">
@@ -38,10 +69,13 @@ export function UsageSpendLimit({ computer }: { computer: string }) {
   )
 }
 
-function SpendLimitRow({ entry }: { entry: RuntimeOverview }) {
+function SpendLimitRow({ entry }: { entry: SpendLimitHost }) {
   const uiText = useInterfaceText()
-  const { readRuntime, refreshRuntime } = useWorkspace()
-  const reported = entry.snapshot?.unattendedSpendLimitUsd ?? null
+  const { readRuntime, refreshRuntime } = useSelectedWorkspace((store) => ({
+    readRuntime: store.readRuntime,
+    refreshRuntime: store.refreshRuntime,
+  }))
+  const reported = entry.reported
   // A saved value shows at once; a newer snapshot from any client replaces it.
   const [local, setLocal] = useState<{ value: number | null; reported: number | null }>()
   const current = local && local.reported === reported ? local.value : reported
@@ -51,8 +85,8 @@ function SpendLimitRow({ entry }: { entry: RuntimeOverview }) {
   const text = edited ?? current?.toString() ?? ''
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const name = runtimeComputerName(entry)
-  if (entry.snapshot && !entry.snapshot.unattendedSpendLimitSupported)
+  const name = entry.name
+  if (entry.hasSnapshot && !entry.supported)
     return (
       <p className="text-muted-foreground">
         {uiText('{value0}: update Dovo on this computer to set a spend limit.', { value0: name })}
@@ -88,7 +122,7 @@ function SpendLimitRow({ entry }: { entry: RuntimeOverview }) {
     if (value === undefined) setMessage(uiText('Enter an amount in USD above 0 and up to 10,000.'))
     else void save(value)
   }
-  const disabled = busy || !entry.connected || !entry.snapshot
+  const disabled = busy || !entry.connected || !entry.hasSnapshot
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">

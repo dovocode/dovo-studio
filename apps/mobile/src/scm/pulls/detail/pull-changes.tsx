@@ -2,7 +2,8 @@ import { pullDetailSchema } from '@dovo/protocol'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { pullCommentsByFile } from '@dovo/protocol'
 import { type ComponentRef, useEffect, useMemo, useState } from 'react'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../../runtime/connection/selector'
 import {
   createDetailDrafts,
   integrationDraftKey,
@@ -104,20 +105,28 @@ export function PullChanges({
     active,
   )
   const fileState = useMemo(() => createReviewFileLookup(review.progress), [review.progress?.files])
-  const { connection, snapshot, call } = useRuntime()
-  const { draft, setField } = useDetailDraft(
-    changeDrafts,
-    integrationDraftKey(
-      connection,
-      snapshot,
-      repositoryId,
-      undefined,
-      'pull-changes',
-      detail.pull.repositoryUrl,
-      detail.pull.number,
-    ),
-    () => ({ selected: initialPath ?? detail.files[0]?.path ?? '', related: true, expanded: [] }),
+  const { call, pullFileLoadingSupported, draftKey } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      call: runtime.call,
+      pullFileLoadingSupported: runtime.snapshot?.pullFileLoadingSupported === true,
+      draftKey: integrationDraftKey(
+        runtime.connection,
+        runtime.snapshot,
+        repositoryId,
+        undefined,
+        'pull-changes',
+        detail.pull.repositoryUrl,
+        detail.pull.number,
+      ),
+    }),
+    sameRuntimeSlice,
   )
+  const { draft, setField } = useDetailDraft(changeDrafts, draftKey, () => ({
+    selected: initialPath ?? detail.files[0]?.path ?? '',
+    related: true,
+    expanded: [],
+  }))
   const { selected, related } = draft
   const expanded = new Set(draft.expanded)
   const setRelated = (value: boolean) => setField('related', value)
@@ -319,7 +328,7 @@ export function PullChanges({
               : uiText('No text patch available. Open this PR on its server.')}
           </Text>
           {file.patchOmitted &&
-            (snapshot?.pullFileLoadingSupported ? (
+            (pullFileLoadingSupported ? (
               <Action
                 label={loadingFile ? uiText('Loading patch…') : uiText('Load this patch')}
                 disabled={loadingFile || !!detail.stale}

@@ -1,5 +1,5 @@
 import { DiscoveryCache } from '@dovo/client-runtime'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import {
   harnessAvailabilitySchema,
   harnessAvailabilityCandidates,
@@ -8,7 +8,8 @@ import {
   type HarnessAvailability,
 } from '@dovo/protocol'
 import { useApplicationState } from '../runtime/state/application-state'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
 import { useAppActive } from '../runtime/state/app-active'
 
 const cache = new DiscoveryCache<HarnessAvailability>(30_000, {
@@ -24,19 +25,55 @@ export function useHarnessAvailability(
   sandboxed = false,
   access?: { taskId?: string },
 ) {
-  const { profile, connected, readRuntime, snapshot } = useRuntime()
+  const keyCache = useRef<{
+    inputs: readonly unknown[]
+    key: string
+  } | null>(null)
+  const { profile, connected, readRuntime, key } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => {
+      const snap = runtime.snapshot
+      const inputs = [
+        repositoryId,
+        !!access,
+        access?.taskId,
+        agents,
+        runtime.profile?.id,
+        runtime.profile?.connection?.runtimeId,
+        runtime.profile?.connection?.address,
+        runtime.profile?.connection?.token,
+        snap?.runtimeId,
+        snap?.runtimeInstanceId,
+        snap?.acpInstallations,
+        snap?.catalogGenerations,
+      ]
+      const cached = keyCache.current
+      let nextKey = cached?.key
+      if (!cached || inputs.some((value, index) => value !== cached.inputs[index])) {
+        nextKey = JSON.stringify([
+          repositoryId,
+          !!access,
+          access?.taskId,
+          harnessAvailabilityCandidates(agents, snap?.acpInstallations ?? [])
+            .map(({ id, agent }) => [
+              id,
+              modelCatalogCacheScope(runtime.profile?.id, runtime.profile?.connection, snap, agent)
+                .key,
+            ])
+            .sort(([left], [right]) => left.localeCompare(right)),
+        ])
+        keyCache.current = { inputs, key: nextKey }
+      }
+      return {
+        profile: runtime.profile,
+        connected: runtime.connected,
+        readRuntime: runtime.readRuntime,
+        key: nextKey!,
+      }
+    },
+    sameRuntimeSlice,
+  )
   const foreground = useAppActive()
-  const key = JSON.stringify([
-    repositoryId,
-    !!access,
-    access?.taskId,
-    harnessAvailabilityCandidates(agents, snapshot?.acpInstallations ?? [])
-      .map(({ id, agent }) => [
-        id,
-        modelCatalogCacheScope(profile?.id, profile?.connection, snapshot, agent).key,
-      ])
-      .sort(([left], [right]) => left.localeCompare(right)),
-  ])
   const choices = useSyncExternalStore(
     cache.subscribe,
     () => cache.peek(key),

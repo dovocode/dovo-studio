@@ -24,13 +24,15 @@ import {
   RefreshCw,
   Workflow,
 } from 'lucide-react'
+import * as studioCore from '@dovo/studio-core'
 import {
   clientScopeKey,
   formatDateTime,
   isActiveRuntime,
-  useWorkspace,
   type RuntimeConnection,
+  type RuntimeOverview,
   type StudioViewProps,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import {
   Button,
@@ -79,20 +81,100 @@ type Creation = {
   id: string
   name: string
 }
+const useJobsWorkspaceSelector: <T>(
+  select: (store: WorkspaceContextValue) => T,
+  equals: (a: T, b: T) => boolean,
+) => T =
+  typeof studioCore.useWorkspaceSelector === 'function'
+    ? (select, equals) => studioCore.useWorkspaceSelector(select, equals)
+    : (select) => select(studioCore.useWorkspace())
+
+function botSummaryKey(entry: RuntimeOverview) {
+  const tasks = entry.snapshot?.workspace.tasks
+  if (!tasks?.length) return ''
+  let key = ''
+  for (const task of tasks) {
+    if (task.bot) key += `${task.id}\0${task.title}\n`
+  }
+  return key
+}
+
+function selectJobsWorkspace(store: WorkspaceContextValue) {
+  const entries = liveAutomationRuntimes(store.runtimes, {
+    activeRuntimeId: store.activeRuntimeId,
+    connection: store.connection,
+    connected: store.connected,
+    snapshot: store.snapshot,
+    workspace: store.workspace,
+  })
+  return {
+    runtimes: store.runtimes,
+    entries,
+    botKeys: entries.map(botSummaryKey),
+    activeRuntimeId: store.activeRuntimeId,
+    connection: store.connection,
+    connected: store.connected,
+    switchRuntime: store.switchRuntime,
+    setWorkspace: store.setWorkspace,
+    refreshRuntimes: store.refreshRuntimes,
+  }
+}
+
+function sameJobsWorkspace(
+  a: ReturnType<typeof selectJobsWorkspace>,
+  b: ReturnType<typeof selectJobsWorkspace>,
+) {
+  return (
+    a.activeRuntimeId === b.activeRuntimeId &&
+    a.connection === b.connection &&
+    a.connected === b.connected &&
+    a.switchRuntime === b.switchRuntime &&
+    a.setWorkspace === b.setWorkspace &&
+    a.refreshRuntimes === b.refreshRuntimes &&
+    a.entries.length === b.entries.length &&
+    a.entries.every((entry, index) => {
+      const other = b.entries[index]
+      if (!other) return false
+      if (
+        entry.profile !== other.profile ||
+        entry.connected !== other.connected ||
+        entry.error !== other.error ||
+        a.botKeys[index] !== b.botKeys[index]
+      )
+        return false
+      const snapA = entry.snapshot
+      const snapB = other.snapshot
+      if (snapA === snapB) return true
+      if (!snapA || !snapB) return false
+      return (
+        snapA.runtimeId === snapB.runtimeId &&
+        snapA.runtimeHost === snapB.runtimeHost &&
+        snapA.automationConcurrencySupported === snapB.automationConcurrencySupported &&
+        snapA.automationReviewPromptSupported === snapB.automationReviewPromptSupported &&
+        snapA.workspace.automations === snapB.workspace.automations &&
+        snapA.workspace.repositories === snapB.workspace.repositories &&
+        snapA.runs === snapB.runs &&
+        snapA.approvals === snapB.approvals &&
+        snapA.questions === snapB.questions &&
+        snapA.secureInputs === snapB.secureInputs
+      )
+    })
+  )
+}
+
 export default function JobsView({ entityId, automationTarget, navigationKey }: StudioViewProps) {
   const uiText = useInterfaceText()
 
   const {
     runtimes,
+    entries,
     activeRuntimeId,
-    workspace,
-    snapshot,
     connection,
     connected,
     switchRuntime,
     setWorkspace,
     refreshRuntimes,
-  } = useWorkspace()
+  } = useJobsWorkspaceSelector(selectJobsWorkspace, sameJobsWorkspace)
   const [selected, setSelected] = useApplicationState<Selection | null>(remembered.selected)
   const [sidebarVisible] = useLeftSidebar()
   const [search, setSearch] = useApplicationState(remembered.search)
@@ -129,13 +211,6 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
     },
     [],
   )
-  const entries = liveAutomationRuntimes(runtimes, {
-    activeRuntimeId,
-    connection,
-    connected,
-    snapshot,
-    workspace,
-  })
   const destinationSnapshot = entries.find((entry) => entry.profile.id === owner)?.snapshot
   const projects =
     destinationSnapshot?.workspace.repositories.filter((repo) => !repo.kind && !repo.archived) ?? []

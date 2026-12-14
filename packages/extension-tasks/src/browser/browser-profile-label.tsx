@@ -1,15 +1,23 @@
-import { useAppPreferences, useRemoteBrowserProfiles, useWorkspace } from '@dovo/studio-core'
+import {
+  useAppPreferences,
+  useRemoteBrowserProfiles,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import type { BrowserTab } from './shared-browser-tabs'
 import { isPrivateBrowserProfile } from '@dovo/protocol'
 
 /** Resolve each tab against its own computer, including tabs on inactive runtimes. */
 export function useBrowserProfileDetails(tab: BrowserTab) {
-  const { runtimes } = useWorkspace()
+  const ownerProfile = useSelectedWorkspace((store: WorkspaceContextValue) =>
+    tab.kind === 'remote'
+      ? store.runtimes?.find((runtime) => runtime.profile.id === tab.runtimeId)?.profile
+      : undefined,
+  )
   const preferences = useAppPreferences()
-  const owner = runtimes.find((runtime) => runtime.profile.id === tab.runtimeId)
-  const remote = useRemoteBrowserProfiles(owner?.profile, tab.kind === 'remote' && !!owner)
+  const remote = useRemoteBrowserProfiles(ownerProfile, tab.kind === 'remote' && !!ownerProfile)
   const profiles =
-    tab.kind === 'web' ? preferences.browserProfiles : owner ? remote.profiles : undefined
+    tab.kind === 'web' ? preferences.browserProfiles : ownerProfile ? remote.profiles : undefined
   const profile = profiles?.find((profile) => profile.id === tab.profileId)
   return {
     emoji: isPrivateBrowserProfile(tab.profileId) ? '🔒' : profile?.emoji,
@@ -18,7 +26,7 @@ export function useBrowserProfileDetails(tab: BrowserTab) {
       : (profile?.name ??
         (tab.profileId === 'default'
           ? 'Default'
-          : remote.loading && tab.kind === 'remote' && owner
+          : remote.loading && tab.kind === 'remote' && ownerProfile
             ? 'Loading profile…'
             : 'Unavailable profile')),
   }

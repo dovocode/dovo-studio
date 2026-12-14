@@ -191,3 +191,27 @@ it('cancels while the model is loading and rejects a late start', async () => {
   await expect(starting).rejects.toThrow('Cancelled')
   await stopping
 })
+
+it('ignores subframe and in-place navigations during dictation and cancels on full main-frame navigation', async () => {
+  let signal: AbortSignal | undefined
+  let finish: (() => void) | undefined
+  f.install.mockImplementation((value) => {
+    signal = value
+    return new Promise((resolve) => {
+      finish = resolve
+    })
+  })
+  const owner = event()
+  const running = call('install', owner, 'nav-check')
+  const navListener = owner.sender.on.mock.calls.find(
+    ([name]) => name === 'did-start-navigation',
+  )?.[1] as ((...args: unknown[]) => void) | undefined
+  expect(navListener).toBeTypeOf('function')
+  navListener?.({}, 'https://iframe.example', false, false)
+  navListener?.({}, 'file:///dovo/index.html#thread=2', true, true)
+  expect(signal?.aborted).toBe(false)
+  navListener?.({}, 'file:///dovo/index.html', false, true)
+  expect(signal?.aborted).toBe(true)
+  finish?.()
+  await running
+})

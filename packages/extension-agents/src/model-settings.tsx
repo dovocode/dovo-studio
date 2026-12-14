@@ -10,13 +10,9 @@ import {
 import { useApplicationState } from '@dovo/studio-core/state'
 import { responses, runtimeDefaultsSchema } from '@dovo/protocol'
 import { useCallback, useEffect } from 'react'
-import {
-  modelCatalogSchema,
-  type Agent,
-  type AgentDiscovery,
-  useWorkspace,
-} from '@dovo/studio-core'
+import { modelCatalogSchema, type Agent, type AgentDiscovery } from '@dovo/studio-core'
 import { ModelSettings as Fields } from '@dovo/studio-ui'
+import { useSelectedWorkspace } from './workspace-selector'
 
 type PreferenceScope = 'server' | 'global'
 const preferenceScopes: readonly { id: PreferenceScope; name: string }[] = [
@@ -33,7 +29,12 @@ export function ModelSettings({
   onChange: (agent: Agent) => void
   defaultScope?: PreferenceScope
 }) {
-  const { request, connected, snapshot, refreshRuntimes } = useWorkspace()
+  const { request, connected, defaults, refreshRuntimes } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connected: store.connected,
+    defaults: store.snapshot?.defaults,
+    refreshRuntimes: store.refreshRuntimes,
+  }))
   const load = useCallback(
     (input: AgentDiscovery) => request('/api/agents/models', input, modelCatalogSchema),
     [request],
@@ -46,9 +47,9 @@ export function ModelSettings({
   const [resetting, setResetting] = useApplicationState(false)
   const { globalModelPreferences, globalModelPreferencesUpdatedAt } = useAppPreferences()
   const globalPreferences =
-    (snapshot?.defaults?.globalModelPreferencesUpdatedAt ?? 0) > globalModelPreferencesUpdatedAt
-      ? (snapshot?.defaults?.globalModelPreferences ?? {})
-      : (globalModelPreferences ?? snapshot?.defaults?.globalModelPreferences ?? {})
+    (defaults?.globalModelPreferencesUpdatedAt ?? 0) > globalModelPreferencesUpdatedAt
+      ? (defaults?.globalModelPreferences ?? {})
+      : (globalModelPreferences ?? defaults?.globalModelPreferences ?? {})
   return (
     <div className="grid">
       <Fields
@@ -57,7 +58,7 @@ export function ModelSettings({
         onChange={onChange}
         connected={connected}
         loadModels={load}
-        preferences={scope === 'global' ? globalPreferences : snapshot?.defaults?.modelPreferences}
+        preferences={scope === 'global' ? globalPreferences : defaults?.modelPreferences}
         onPreference={async (key, change) => {
           if (scope === 'global') {
             const nextPreferences = {
@@ -70,7 +71,7 @@ export function ModelSettings({
             const nextUpdatedAt = Math.max(
               Date.now(),
               globalModelPreferencesUpdatedAt + 1,
-              (snapshot?.defaults?.globalModelPreferencesUpdatedAt ?? 0) + 1,
+              (defaults?.globalModelPreferencesUpdatedAt ?? 0) + 1,
             )
             updateAppPreferences({
               globalModelPreferences: nextPreferences,
@@ -86,7 +87,7 @@ export function ModelSettings({
                 },
                 responses.ok,
               )
-              if (snapshot?.defaults?.modelPreferenceOverrides?.[key])
+              if (defaults?.modelPreferenceOverrides?.[key])
                 await request(
                   '/api/agents/models/preference',
                   { key, inherit: true },
@@ -125,7 +126,7 @@ export function ModelSettings({
                 </SelectContent>
               </Select>
             </div>
-            {scope === 'server' && snapshot?.defaults?.globalModelPreferences && (
+            {scope === 'server' && defaults?.globalModelPreferences && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-3">
                 <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
                   Replace this computer’s favorites and hidden models with the shared list.

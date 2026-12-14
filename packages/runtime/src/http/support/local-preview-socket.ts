@@ -1,6 +1,6 @@
 import { createPeerPipe } from '@dovo/protocol'
 import { createConnection, type LookupFunction } from 'node:net'
-import type { WebSocket } from 'ws'
+import { WebSocket } from 'ws'
 
 const lookupLoopback: LookupFunction = (_hostname, options, callback) => {
   if (options.all) {
@@ -20,13 +20,18 @@ export function attachLocalPreviewSocket(client: WebSocket, origin: string) {
   const host = url.hostname === '0.0.0.0' ? '127.0.0.1' : url.hostname.replace(/^\[|\]$/g, '')
   const upstream = createConnection({
     host,
-    port: Number(url.port || 80),
+    port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)),
     allowHalfOpen: true,
     autoSelectFamily: true,
     lookup: lookupLoopback,
   })
-  const timeout = setTimeout(() => pipe.stop(), 30 * 60_000)
-  const connectTimeout = setTimeout(() => pipe.stop(), 10_000)
+  const stop = () => {
+    clearTimeout(timeout)
+    clearTimeout(connectTimeout)
+    pipe.stop()
+  }
+  const timeout = setTimeout(stop, 30 * 60_000)
+  const connectTimeout = setTimeout(stop, 10_000)
   timeout.unref()
   connectTimeout.unref()
   const pipe = createPeerPipe({
@@ -59,12 +64,23 @@ export function attachLocalPreviewSocket(client: WebSocket, origin: string) {
         upstream.destroy()
       },
     },
-    send: (data) => client.send(data),
-    close: () => client.close(),
+    send: (data) => {
+      if (client.readyState === WebSocket.OPEN) client.send(data)
+    },
+    close: () => {
+      clearTimeout(timeout)
+      clearTimeout(connectTimeout)
+      if (client.readyState === WebSocket.OPEN || client.readyState === WebSocket.CONNECTING)
+        client.close()
+    },
   })
   upstream.once('connect', () => {
     clearTimeout(connectTimeout)
     pipe.ready()
+  })
+  upstream.once('close', () => {
+    clearTimeout(timeout)
+    clearTimeout(connectTimeout)
   })
   client.on('message', (message, binary) => {
     const bytes = Buffer.isBuffer(message)
@@ -74,10 +90,6 @@ export function attachLocalPreviewSocket(client: WebSocket, origin: string) {
         : Buffer.from(message)
     pipe.receive(binary ? bytes : bytes.toString())
   })
-  client.once('close', () => {
-    clearTimeout(timeout)
-    clearTimeout(connectTimeout)
-    pipe.stop()
-  })
-  client.on('error', () => pipe.stop())
+  client.once('close', stop)
+  client.on('error', stop)
 }

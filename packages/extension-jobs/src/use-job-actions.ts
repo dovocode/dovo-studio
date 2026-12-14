@@ -1,6 +1,7 @@
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useRef } from 'react'
-import { responses, useWorkspace } from '@dovo/studio-core'
+import { responses } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import type { JobRun } from '@dovo/protocol'
 import {
   acknowledgeAutomationStart,
@@ -8,7 +9,11 @@ import {
   pendingAutomationStart,
 } from './automation-starts'
 export function useJobActions() {
-  const { request, flush, connection } = useWorkspace()
+  const { request, flush, connection } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    flush: store.flush,
+    connection: store.connection,
+  }))
   const [error, setError] = useApplicationState('')
   const [busy, setBusy] = useApplicationState(false)
   const [webhook, setWebhook] = useApplicationState<{

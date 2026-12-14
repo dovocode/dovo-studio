@@ -3,17 +3,15 @@ import { SearchField } from '@dovo/studio-ui'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { Effect, Schema } from 'effect'
 import { useEffect, useState } from 'react'
-import {
-  activitySchema,
-  useWorkspace,
-  startPolling,
-  formatDateTime,
-  useAppPreferences,
-} from '@dovo/studio-core'
+import { activitySchema, startPolling, formatDateTime, useAppPreferences } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { Button } from '@dovo/studio-ui'
 export function ActivityLog() {
   const { showToolDetails } = useAppPreferences()
-  const { requestEffect: request, connected } = useWorkspace(),
+  const { request, connected } = useSelectedWorkspace((store) => ({
+      request: store.requestEffect,
+      connected: store.connected,
+    })),
     [query, setQuery] = useApplicationState(''),
     [offset, setOffset] = useApplicationState(0),
     [data, setData] = useApplicationState<Schema.Schema.Type<typeof activitySchema>>({

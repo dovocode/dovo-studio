@@ -16,7 +16,8 @@ import { TaskTemplatesDialog } from '../dialogs/task-templates-dialog'
 import { SavedPromptsDialog } from '../dialogs/saved-prompts-dialog'
 import { ProjectInstructionsDialog } from '../dialogs/project-instructions-dialog'
 import { randomUUID, canChangeTaskCheckout, type ProjectAction } from '@dovo/protocol'
-import { responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { responses, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Dialog,
@@ -41,7 +42,13 @@ export function TaskProjectActions({
   task: Task
   onTerminal: (terminalId: string) => void
 }) {
-  const { workspace, request, connected } = useWorkspace()
+  const { repository, request, connected } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      repository: store.workspace.repositories.find((item) => item.id === task.repositoryId),
+      request: store.request,
+      connected: store.connected,
+    }),
+  )
   const [editing, setEditing] = useState(false)
   const [prompts, setPrompts] = useState(false)
   const [templates, setTemplates] = useState(false)
@@ -50,7 +57,6 @@ export function TaskProjectActions({
   const [error, setError] = useState('')
   const runActionsLabel = useId()
   const projectSetupLabel = useId()
-  const repository = workspace.repositories.find((item) => item.id === task.repositoryId)
   if (!repository) return null
   const actions = repository.actions ?? []
   const firstAction = actions[0]
@@ -215,10 +221,16 @@ function ApprovalRulesDialog({
 }) {
   const uiText = useInterfaceText()
 
-  const { workspace, setWorkspace, snapshot, connected } = useWorkspace()
-  const repository = workspace.repositories.find((item) => item.id === repositoryId)
+  const { repository, setWorkspace, allowWebRequests, connected } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      repository: store.workspace.repositories.find((item) => item.id === repositoryId),
+      setWorkspace: store.setWorkspace,
+      allowWebRequests: store.snapshot?.allowWebRequests,
+      connected: store.connected,
+    }),
+  )
   const rules = repository?.approvedCommands ?? []
-  const webRulesSupported = snapshot?.allowWebRequests !== undefined
+  const webRulesSupported = allowWebRequests !== undefined
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-xl">
@@ -230,14 +242,14 @@ function ApprovalRulesDialog({
           <p className="flex-1 text-xs">
             {!webRulesSupported
               ? 'Update Dovo on this computer to use web approval rules.'
-              : snapshot?.allowWebRequests
+              : allowWebRequests
                 ? 'Web requests are always allowed on this computer. Change that in Running threads settings before changing the project rule.'
                 : `Web browsing and search ${repository?.approvedWebRequests ? 'are always allowed.' : 'ask for approval.'}`}
           </p>
           <Button
             size="sm"
             variant="outline"
-            disabled={!connected || !webRulesSupported || snapshot?.allowWebRequests}
+            disabled={!connected || !webRulesSupported || allowWebRequests}
             onClick={() =>
               setWorkspace((current) => ({
                 ...current,
@@ -307,7 +319,7 @@ function ProjectActionsDialog({
 }) {
   const uiText = useInterfaceText()
 
-  const { setWorkspace } = useWorkspace()
+  const setWorkspace = useSelectedWorkspace((store: WorkspaceContextValue) => store.setWorkspace)
   const [rows, setRows] = useState<ProjectAction[]>(() =>
     actions.length ? actions : [{ id: randomUUID(), name: 'Run tests', command: '' }],
   )

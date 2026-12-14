@@ -1888,3 +1888,249 @@ it('streams format 8 keyed collection deltas, minimal message appends, and 0-RTT
   ).toBe('perf/format-8')
   second.socket.close()
 })
+
+it('pushes live deltas promptly for thread groups, session grants, access requests, and preferences', async () => {
+  const { runtime, address } = await setup()
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  const ticketRes = await fetch(
+    `${address}/api/sync/ticket?format=4&subscriptions=live&incremental=1&files=1&collections=1&autoResume=1&task=task`,
+    { method: 'POST', headers, body: '{}' },
+  )
+  const { ticket } = (await ticketRes.json()) as { ticket: string }
+  const socket = new WebSocket(`${address.replace(/^http/, 'ws')}/ws/sync?ticket=${ticket}`)
+  cleanup.push(() => socket.close())
+  const frames: Array<Record<string, unknown>> = []
+  socket.on('message', (raw) => {
+    const text = (
+      Buffer.isBuffer(raw) ? raw : Array.isArray(raw) ? Buffer.concat(raw) : Buffer.from(raw)
+    ).toString('utf8')
+    frames.push(JSON.parse(text) as Record<string, unknown>)
+  })
+  const waitForDelta = async (afterCount: number) => {
+    const deadline = Date.now() + 2500
+    while (Date.now() < deadline) {
+      const deltas = frames.filter((f) => f.type === 'delta')
+      if (deltas.length > afterCount) return deltas[deltas.length - 1]!
+      await new Promise((resolve) => setTimeout(resolve, 15))
+    }
+    throw new Error(`Timed out waiting for delta > ${afterCount}`)
+  }
+  const waitForBaseline = async () => {
+    const deadline = Date.now() + 2500
+    while (Date.now() < deadline) {
+      const base = frames.find((f) => f.type === 'snapshot')
+      if (base) return base.snapshot as ReturnType<typeof applySnapshotDelta>
+      await new Promise((resolve) => setTimeout(resolve, 15))
+    }
+    throw new Error('Timed out waiting for baseline')
+  }
+  let current = await waitForBaseline()
+
+  // 1. Thread group mutation triggers sync immediately (not waiting 15s)
+  runtime.services.threadGroups.create({ name: 'Release Ops', pinned: true, members: [] })
+  const d1 = await waitForDelta(0)
+  current = applySnapshotDelta(current, d1.delta as Parameters<typeof applySnapshotDelta>[1])
+  expect(current.threadGroups?.some((g) => g.name === 'Release Ops')).toBe(true)
+
+  // 2. Session grant mutation triggers sync immediately
+  const granted = runtime.services.sessionGrants.grantForSession({
+    taskId: 'task',
+    toolPattern: 'read_file',
+    actionKind: 'ordinary',
+  })
+  expect(granted.granted).toBe(true)
+  const d2 = await waitForDelta(1)
+  current = applySnapshotDelta(current, d2.delta as Parameters<typeof applySnapshotDelta>[1])
+  expect(current.activeSessionGrants?.some((g) => g.toolPattern === 'read_file')).toBe(true)
+
+  // 3. Preferences mutation triggers sync immediately
+  runtime.services.preferences.save({ suggestNextPrompt: !current.promptSuggestionsEnabled })
+  const d3 = await waitForDelta(2)
+  current = applySnapshotDelta(current, d3.delta as Parameters<typeof applySnapshotDelta>[1])
+  expect(current.promptSuggestionsEnabled).toBe(
+    runtime.services.preferences.get().suggestNextPrompt,
+  )
+
+  // 4. Session lifecycle handoff triggers sync immediately (not waiting 15s)
+  runtime.services.sessionLifecycle.handoffToTerminal({
+    taskId: 'task',
+    threadIdle: true,
+    queueEmptyOrPaused: true,
+    providerSupportsResume: true,
+    terminalId: 'term-1',
+    providerSessionId: 'sess-1',
+    transcriptWatermark: 10,
+  })
+  const d4 = await waitForDelta(3)
+  current = applySnapshotDelta(current, d4.delta as Parameters<typeof applySnapshotDelta>[1])
+  expect(current.threadExecutionOwners?.task?.kind).toBe('interactive-pty')
+
+  runtime.services.sessionLifecycle.returnFromTerminal({
+    taskId: 'task',
+    ptyProcessExited: true,
+    watermarkCommitted: true,
+  })
+  const d5 = await waitForDelta(4)
+  current = applySnapshotDelta(current, d5.delta as Parameters<typeof applySnapshotDelta>[1])
+  expect(current.threadExecutionOwners?.task).toBeUndefined()
+
+  // 5. Completion watch cache stays accurate across register / claim / cancel
+  expect(runtime.services.dailyErgonomics.hasActiveCompletionWatches()).toBe(false)
+  const watch = runtime.services.dailyErgonomics.registerCompletionWatch({
+    callerTaskId: 'task',
+    targetTaskId: 'other-task',
+  })
+  expect(runtime.services.dailyErgonomics.hasActiveCompletionWatches()).toBe(true)
+  expect(runtime.services.dailyErgonomics.hasActiveCompletionWatchFor('other-task')).toBe(true)
+  expect(runtime.services.dailyErgonomics.cancelCompletionWatch(watch.id)).toBe(true)
+  expect(runtime.services.dailyErgonomics.hasActiveCompletionWatches()).toBe(false)
+
+  socket.close()
+})
+
+it('deduplicates concurrent full runtimeSnapshot builds across views with distinct taskIds', async () => {
+  const { runtime, open } = await setup()
+  runtime.services.store.update((workspace) => ({
+    ...workspace,
+    tasks: [
+      ...workspace.tasks,
+      {
+        id: 'task-b',
+        title: 'Task B',
+        agentId: '',
+        repositoryId: '',
+        status: 'draft',
+        createdAt: '2026-10-01',
+        messages: [{ id: 'mb', role: 'assistant', text: 'Body B' }],
+        files: [],
+        draft: '',
+        example: false,
+      },
+      {
+        id: 'task-c',
+        title: 'Task C',
+        agentId: '',
+        repositoryId: '',
+        status: 'draft',
+        createdAt: '2026-10-01',
+        messages: [{ id: 'mc', role: 'assistant', text: 'Body C' }],
+        files: [],
+        draft: '',
+        example: false,
+      },
+    ],
+  }))
+  const tokenB = 'runtime-sync-view-b-token-with-at-least-32-characters'
+  const tokenC = 'runtime-sync-view-c-token-with-at-least-32-characters'
+  runtime.services.devices.add('Device B', tokenB)
+  runtime.services.devices.add('Device C', tokenC)
+
+  const a = await open(token, 4, ['task'], true, true)
+  const b = await open(tokenB, 4, ['task-b'], true, true)
+  const c = await open(tokenC, 4, ['task-c'], true, true)
+  for (const client of [a, b, c]) client.socket.send(JSON.stringify({ type: 'resume' }))
+  await Promise.all([a.wait('heartbeat'), b.wait('heartbeat'), c.wait('heartbeat')])
+  a.frames.length = 0
+  b.frames.length = 0
+  c.frames.length = 0
+
+  let releaseFirst!: () => void
+  const firstHold = new Promise<void>((resolve) => {
+    releaseFirst = resolve
+  })
+  const origAvailable = runtime.services.scratch.available.bind(runtime.services.scratch)
+  let availableCalls = 0
+  const availableSpy = vi
+    .spyOn(runtime.services.scratch, 'available')
+    .mockImplementation(async () => {
+      availableCalls++
+      if (availableCalls === 1) await firstHold
+      return origAvailable()
+    })
+  const devicesSpy = vi.spyOn(runtime.services.devices, 'list')
+  cleanup.push(() => {
+    releaseFirst()
+    availableSpy.mockRestore()
+    devicesSpy.mockRestore()
+  })
+
+  runtime.services.store.updateTask('task', (t) => ({ ...t, title: 'Stampede Check' }))
+  await expect.poll(() => availableCalls).toBeGreaterThanOrEqual(1)
+  // Give the tick loop time to dispatch all 3 views for the same revision while the base build is in flight.
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  releaseFirst()
+
+  await Promise.all([a.wait('delta'), b.wait('delta'), c.wait('delta')])
+  // Only one full runtimeSnapshot() base build should execute; the other 2 views reproject from it.
+  expect(devicesSpy).toHaveBeenCalledTimes(1)
+})
+
+it('delivers heartbeats independently while a client is backed up or a slow refresh is in flight', async () => {
+  const { runtime, open } = await setup()
+  const buffers = new Map<WebSocket, number>()
+  const serverSockets = new Set<WebSocket>()
+  const bufferedSpy = vi
+    .spyOn(WebSocket.prototype, 'bufferedAmount', 'get')
+    .mockImplementation(function (this: WebSocket) {
+      serverSockets.add(this)
+      return buffers.get(this) ?? 0
+    })
+  const realNow = Date.now.bind(Date)
+  let offsetMs = 0
+  const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offsetMs)
+  cleanup.push(() => {
+    bufferedSpy.mockRestore()
+    nowSpy.mockRestore()
+  })
+
+  const client = await open(token, 5, ['task'], true, true)
+  client.socket.send(JSON.stringify({ type: 'resume' }))
+  const baseline = await client.wait('snapshot')
+  await client.wait('heartbeat')
+  const serverSocket = [...serverSockets][0]!
+  client.frames.length = 0
+
+  // Back up the socket past the 64 KB writable() gate (well below 16 MB bufferLimit).
+  buffers.set(serverSocket, 128 * 1024)
+  runtime.services.store.updateTask('task', (t) => ({ ...t, title: 'Blocked Delta' }))
+  offsetMs += 16_000
+  const hb = await client.wait('heartbeat')
+  expect(hb.epoch).toBe(baseline.epoch)
+  expect(hb.sequence).toBe(baseline.sequence)
+  expect(client.frames.filter((f) => f.type === 'delta')).toHaveLength(0)
+
+  // Now drain the socket and stall refresh() in flight; heartbeats must still arrive on schedule.
+  buffers.set(serverSocket, 0)
+  await client.wait('delta')
+  const latestSeq = client.frames.filter((f) => f.type === 'delta').at(-1)!.sequence
+  client.frames.length = 0
+
+  let releaseRefresh!: () => void
+  const refreshHold = new Promise<void>((resolve) => {
+    releaseRefresh = resolve
+  })
+  const origAvailable = runtime.services.scratch.available.bind(runtime.services.scratch)
+  let holdNext = true
+  const availableSpy = vi
+    .spyOn(runtime.services.scratch, 'available')
+    .mockImplementation(async () => {
+      if (holdNext) {
+        holdNext = false
+        await refreshHold
+      }
+      return origAvailable()
+    })
+  cleanup.push(() => {
+    releaseRefresh()
+    availableSpy.mockRestore()
+  })
+
+  runtime.services.store.updateTask('task', (t) => ({ ...t, title: 'Slow Refresh' }))
+  await expect.poll(() => !holdNext).toBe(true)
+  offsetMs += 16_000
+  const stalledHb = await client.wait('heartbeat')
+  expect(stalledHb.epoch).toBe(baseline.epoch)
+  expect(stalledHb.sequence).toBe(latestSeq)
+  releaseRefresh()
+  await client.wait('delta')
+})

@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { responses, type RuntimeProfile, type TerminalInfo } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import type { Runtime } from '../runtime/connection/context'
+import { useRuntimeLiveRef, useSelectedRuntime } from '../runtime/connection/selector'
 import { Sheet } from '../ui/layout/sheet'
 import { Field } from '../ui/controls/field'
 import { Action } from '../ui/controls/action'
@@ -16,22 +18,23 @@ type TerminalRenameProps = {
   onClose: () => void
 }
 
+const selectConnection = (runtime: Runtime) => runtime.connection
+const selectConnected = (runtime: Runtime) => runtime.connected
+
 export function TerminalRename(props: TerminalRenameProps) {
-  const runtime = useRuntime()
+  const connection = useSelectedRuntime(runtimeProvider, selectConnection)
   return (
     <RenameEditor
-      key={JSON.stringify([
-        props.owner?.profile.connection ?? runtime.connection,
-        props.session.id,
-      ])}
+      key={JSON.stringify([props.owner?.profile.connection ?? connection, props.session.id])}
       {...props}
     />
   )
 }
 
 function RenameEditor({ session, owner, onClose }: TerminalRenameProps) {
-  const runtime = useRuntime()
-  const connected = owner?.connected ?? runtime.connected
+  const runtimeConnected = useSelectedRuntime(runtimeProvider, selectConnected)
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const connected = owner?.connected ?? runtimeConnected
   const uiText = useInterfaceText()
   const { styles } = useTheme()
   const [title, setTitle] = useState(session.customTitle ?? session.title)
@@ -51,14 +54,15 @@ function RenameEditor({ session, owner, onClose }: TerminalRenameProps) {
     setPending(true)
     setError('')
     try {
+      const runtime = runtimeRef.current
       const input = { id: session.id, title: next }
       if (owner)
         await runtime.readRuntime(owner.profile, '/api/terminals/update', input, responses.terminal)
       else await runtime.call('/api/terminals/update', input, responses.terminal)
       if (!mounted.current) return
       try {
-        if (owner) await runtime.refreshRuntime(owner.profile)
-        else await runtime.refresh()
+        if (owner) await runtimeRef.current.refreshRuntime(owner.profile)
+        else await runtimeRef.current.refresh()
       } catch (cause) {
         throw new Error(
           `Terminal renamed, but its status could not refresh: ${cause instanceof Error ? cause.message : String(cause)}`,

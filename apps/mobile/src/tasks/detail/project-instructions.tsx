@@ -4,7 +4,9 @@ import { View } from 'react-native'
 import { Schema } from 'effect'
 import { mutableStruct } from '@dovo/protocol'
 import { useApplicationState } from '../../runtime/state/application-state'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
 import { Choice } from '../../ui/controls/choice'
 import { Field } from '../../ui/controls/field'
@@ -15,6 +17,10 @@ import { useTheme } from '../../ui/theme'
 const readSchema = mutableStruct({ text: Schema.String, version: Schema.String })
 const previewSchema = mutableStruct({ diff: Schema.String, changed: Schema.Boolean })
 const saveSchema = mutableStruct({ version: Schema.String })
+function selectConnectedCall(runtime: Runtime) {
+  return { call: runtime.call, connected: runtime.connected }
+}
+
 export function ProjectInstructions({
   repositoryId,
   onClose,
@@ -26,7 +32,7 @@ export function ProjectInstructions({
 
   const { styles } = useTheme()
 
-  const { call, connected } = useRuntime()
+  const { call, connected } = useSelectedRuntime(runtimeProvider, selectConnectedCall)
   const [name, setName] = useApplicationState<'AGENTS.md' | 'CLAUDE.md'>('AGENTS.md')
   const [text, setText] = useApplicationState('')
   const [version, setVersion] = useApplicationState('')

@@ -3,7 +3,17 @@ import { useEffect, useState } from 'react'
 import { Effect } from 'effect'
 import { Pressable, ScrollView, View } from 'react-native'
 import { responses, type ProjectContentSearch } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+function selectFileBrowserRuntime(runtime: Runtime) {
+  return {
+    readEffect: runtime.readEffect,
+    connected: runtime.connected,
+    connection: runtime.connection,
+  }
+}
 import { Action } from '../../ui/controls/action'
 import { Choice } from '../../ui/controls/choice'
 import { SearchField } from '../../ui/controls/field'
@@ -33,7 +43,10 @@ export function ProjectFileBrowser({
 }) {
   const uiText = useInterfaceText()
 
-  const { readEffect, connected, connection } = useRuntime()
+  const { readEffect, connected, connection } = useSelectedRuntime(
+    runtimeProvider,
+    selectFileBrowserRuntime,
+  )
   const { styles, colors } = useTheme()
   const [mode, setMode] = useState('files')
   const [query, setQuery] = useState('')

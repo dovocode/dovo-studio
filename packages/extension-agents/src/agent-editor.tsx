@@ -23,10 +23,10 @@ import {
   providers,
   selectableAccessModes,
   supportsAccess,
-  useWorkspace,
   useSettingsDraft,
   type Agent,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
   AgentAvatar,
@@ -81,7 +81,13 @@ export function AgentEditor({
 }) {
   const uiText = useInterfaceText()
 
-  const { connected, snapshot, request } = useWorkspace()
+  const { connected, request, permissionPolicySupported, secretReferencesSupported } =
+    useSelectedWorkspace((store) => ({
+      connected: store.connected,
+      request: store.request,
+      permissionPolicySupported: store.snapshot?.permissionPolicySupported === true,
+      secretReferencesSupported: !!store.snapshot?.secretReferencesSupported,
+    }))
   const pending = useRef(false)
   const form = useRef<HTMLFormElement>(null)
   const cloudHelpId = useId()
@@ -188,7 +194,7 @@ export function AgentEditor({
           if (
             pending.current ||
             !connected ||
-            permissionPolicyUIIssue(agent, snapshot?.permissionPolicySupported === true)
+            permissionPolicyUIIssue(agent, permissionPolicySupported)
           )
             return
           pending.current = true
@@ -453,7 +459,7 @@ export function AgentEditor({
                       <PermissionPolicyFields
                         value={agent}
                         layout="settings"
-                        supported={snapshot?.permissionPolicySupported === true}
+                        supported={permissionPolicySupported}
                         disabled={busy || !connected}
                         onChange={(policy) => setAgent({ ...agent, ...policy })}
                       />
@@ -599,7 +605,7 @@ export function AgentEditor({
                             the computer’s own environment.
                           </p>
                         </FormField>
-                        {snapshot?.secretReferencesSupported && (
+                        {secretReferencesSupported && (
                           <SecretEnvironmentEditor
                             value={agent.envSecrets}
                             onChange={(envSecrets) => setAgent({ ...agent, envSecrets })}
@@ -649,10 +655,7 @@ export function AgentEditor({
                   saving={busy}
                   disabled={
                     !connected ||
-                    !!permissionPolicyUIIssue(
-                      agent,
-                      snapshot?.permissionPolicySupported === true,
-                    ) ||
+                    !!permissionPolicyUIIssue(agent, permissionPolicySupported) ||
                     !supportsAccess(agent.provider, agent.permission)
                   }
                   description={`${profileLabel} · ${computerName}. Applies to new turns.`}
@@ -686,10 +689,7 @@ export function AgentEditor({
                       busy ||
                       !connected ||
                       (step === 2 &&
-                        (!!permissionPolicyUIIssue(
-                          agent,
-                          snapshot?.permissionPolicySupported === true,
-                        ) ||
+                        (!!permissionPolicyUIIssue(agent, permissionPolicySupported) ||
                           !supportsAccess(agent.provider, agent.permission)))
                     }
                   >

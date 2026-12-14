@@ -11,6 +11,7 @@ import type { RemoteDesktop } from '../../computer-use/remote-desktop.js'
 import { errorMessage, HttpError } from '../../errors.js'
 
 const MAX_IN_FLIGHT = 2
+const IN_FLIGHT_STALE_MS = 10_000
 const ACTIVE_INTERVAL_MS = 65
 const IDLE_BACKOFF_MS = [140, 280, 500, 750]
 const LOCKED_INTERVAL_MS = 1500
@@ -33,6 +34,8 @@ export function attachRemoteDesktopSocket(
   let forceSendNext = true
   let timer: ReturnType<typeof setTimeout> | undefined
   let capturing = false
+  let wakePending = false
+  let resumedAt = performance.now()
   let transportMs: number | undefined
   let lastEncodeMs = 0
   let lastMaxDimension = 1600
@@ -82,7 +85,8 @@ export function attachRemoteDesktopSocket(
     if (closed) return
     unchangedStreak = 0
     needsDetail = false
-    if (!capturing) schedule(0)
+    if (capturing) wakePending = true
+    else schedule(0)
   }
 
   const emitStatsIfDue = () => {
@@ -123,11 +127,16 @@ export function attachRemoteDesktopSocket(
       schedule(HIDDEN_KEEPALIVE_MS)
       return
     }
+    const now = performance.now()
+    for (const [seq, entry] of inFlight) {
+      if (now - Math.max(entry.sentAt, resumedAt) > IN_FLIGHT_STALE_MS) inFlight.delete(seq)
+    }
     if (inFlight.size >= MAX_IN_FLIGHT || client.bufferedAmount > 256 * 1024) {
       schedule(25)
       return
     }
     capturing = true
+    wakePending = false
     try {
       const sendDetail = needsDetail && unchangedStreak >= 2 && quality === 'auto'
       const result = await remoteDesktop.streamFrame(sessionId, deviceId, authorize, {
@@ -188,6 +197,10 @@ export function attachRemoteDesktopSocket(
       else schedule(750)
     } finally {
       capturing = false
+      if (wakePending && !closed && visible) {
+        wakePending = false
+        schedule(0)
+      }
     }
   }
 
@@ -239,6 +252,7 @@ export function attachRemoteDesktopSocket(
     if (message.type === 'visibility') {
       visible = message.visible
       if (visible) {
+        resumedAt = performance.now()
         forceSendNext = true
         wake()
       }

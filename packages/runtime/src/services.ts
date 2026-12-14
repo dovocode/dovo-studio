@@ -1251,8 +1251,10 @@ export function createServices(
   // Auto-deliver opt-in cross-thread completion watches & evaluate Thread Wait Barriers.
   store.onCommitted(() => {
     void threadBarriers.evaluateAll()
+    if (!dailyErgonomics.hasActiveCompletionWatches()) return
     for (const task of store.get().tasks) {
       if (task.status === 'running' || task.status === 'draft') continue
+      if (!dailyErgonomics.hasActiveCompletionWatchFor(task.id)) continue
       const summary =
         store.latestAssistantText(task.id) || `Thread "${task.title}" finished (${task.status}).`
       const claimed = dailyErgonomics.claimCompletionWatchesForTarget(task.id, summary)

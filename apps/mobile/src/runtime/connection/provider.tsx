@@ -83,8 +83,6 @@ import { nativeEffect, mobileWorkflow } from '../state/native-effect'
 import { useApplicationState } from '../state/application-state'
 import { nextAppForeground, subscribeAppResume } from '../state/app-active'
 import {
-  createContext,
-  use,
   useCallback,
   useContext,
   useEffect,
@@ -95,7 +93,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import { RegistryContext, useAtomValue } from '@effect/atom-react'
+import { RegistryContext } from '@effect/atom-react'
 import { Atom } from 'effect/reactivity'
 import { AppState } from 'react-native'
 import {
@@ -113,7 +111,6 @@ import {
   startPolling,
   runClientEffect,
   clientTaskScope,
-  sameShallowFields,
 } from '@dovo/client-runtime'
 import { retainOverviewSnapshot, shouldPublishOverview } from './overview-state'
 import {
@@ -125,10 +122,17 @@ import {
 } from './storage-errors'
 import { registryKey, restoreRegistry } from '../state/restore-registry'
 import { saveRecoveredAccountConnection } from './account-recovery'
-import { RuntimeContext as Context, useRuntime } from './context'
+import {
+  RuntimeContext as Context,
+  RuntimeStateContext,
+  sameRuntimeFields,
+  useRuntime,
+  useRuntimeRef,
+  useRuntimeSelector,
+} from './context'
 import type { Runtime } from './context'
 export { RuntimeContext } from './context'
-export { useRuntime }
+export { sameRuntimeFields, useRuntime, useRuntimeRef, useRuntimeSelector }
 export type { Runtime } from './context'
 const empty: RuntimeRegistry = {
   version: 1,
@@ -162,8 +166,6 @@ export type RuntimeReadEffect = <T extends Schema.Codec<unknown, unknown>>(
   method?: string,
   options?: { defer?: boolean },
 ) => Effect.Effect<T['Type'], Error>
-const RuntimeStateContext = createContext<Atom.Writable<Runtime> | null>(null)
-const emptyRuntimeAtom = Atom.make<unknown>(undefined)
 /** Broad readers keep the context value; selectors subscribe only to the slice they render. */
 export function RuntimeValueProvider({ value, children }: { value: Runtime; children: ReactNode }) {
   // A rebuilt atom node reads the latest committed value, never a retained first snapshot.
@@ -436,6 +438,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         connection: RuntimeConnection
         snapshot: RuntimeSnapshot
         tag: string | undefined
+        pullsRef: unknown
         pulls: string
         writtenAt: number
       }
@@ -499,7 +502,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           mark.tag !== tag ||
           mark.snapshot !== entry.snapshot ||
           !sameRuntimeConnection(mark.connection, profile.connection) ||
-          mark.pulls !== JSON.stringify(entry.pulls) ||
+          (mark.pullsRef !== entry.pulls && mark.pulls !== JSON.stringify(entry.pulls)) ||
           Date.now() - mark.writtenAt > 60000
         )
           cacheDirty.current.add(profile.id)
@@ -525,14 +528,20 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           lastSeen: entry.lastSeen,
           pulls: entry.pulls,
         })
-        if (caches.current.get(id)?.cache === cache)
+        if (caches.current.get(id)?.cache === cache) {
+          const previousMark = cacheMarks.current.get(id)
           cacheMarks.current.set(id, {
             connection: entry.profile.connection,
             snapshot: entry.snapshot,
             tag: getRuntimeSnapshotTag(entry.snapshot),
-            pulls: JSON.stringify(entry.pulls),
+            pullsRef: entry.pulls,
+            pulls:
+              previousMark && previousMark.pullsRef === entry.pulls
+                ? previousMark.pulls
+                : JSON.stringify(entry.pulls),
             writtenAt: Date.now(),
           })
+        }
 
         if (cached) {
           yield* mutations.taskCreationsCachedEffect(
@@ -2361,30 +2370,6 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   )
   return <RuntimeValueProvider value={value}>{children}</RuntimeValueProvider>
 }
-/**
- * Re-render only when the selected value changes. Keep `select` and `equals` stable, for
- * example at module scope or with useCallback, so the derived subscription is reused.
- */
-export function useRuntimeSelector<A>(
-  select: (runtime: Runtime) => A,
-  equals: (previous: A, next: A) => boolean = Object.is,
-): A {
-  const atom = useContext(RuntimeStateContext)
-  const selected = useMemo(
-    () => (atom ? Atom.withEquality(Atom.map(atom, select), equals) : emptyRuntimeAtom),
-    [atom, select, equals],
-  )
-  const atomValue = useAtomValue(selected)
-  if (atom) return atomValue as A
-  // Support direct RuntimeContext.Provider trees (such as isolated tests and catalogs) without
-  // subscribing RuntimeValueProvider trees to broad RuntimeContext updates.
-  const fallback = use(Context)
-  if (!fallback) throw new Error('RuntimeProvider required')
-  return select(fallback)
-}
-/** Compare selected records field by field, for action and identity slices. */
-export const sameRuntimeFields = sameShallowFields
-
 /** Host-scoped controls never borrow the globally active computer's workspace or credentials. */
 export function RuntimeScope({ runtimeId, children }: { runtimeId: string; children: ReactNode }) {
   const selectScope = useCallback(

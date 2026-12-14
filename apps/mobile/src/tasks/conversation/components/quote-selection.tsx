@@ -2,7 +2,9 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useId, useRef, useState } from 'react'
 import { responseSelectionReply } from '@dovo/protocol'
 import { Platform, TextInput } from 'react-native'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
 import { Action } from '../../../ui/controls/action'
 import { Field } from '../../../ui/controls/field'
 import { Sheet, type SheetHandle } from '../../../ui/layout/sheet'
@@ -19,6 +21,8 @@ const references: NativeReferenceMessageProps['references'] = []
 const links: NativeReferenceMessageProps['links'] = []
 const onLink = () => {}
 
+const selectConnected = (runtime: Runtime) => runtime.connected
+
 export function QuoteSelection({
   text,
   messageId,
@@ -34,7 +38,7 @@ export function QuoteSelection({
 }) {
   const uiText = useInterfaceText()
   const { styles, colors } = useTheme()
-  const { connected } = useRuntime()
+  const connected = useSelectedRuntime(runtimeProvider, selectConnected)
   const quoteId = useId()
   const sheet = useRef<SheetHandle>(null)
   const [selection, setSelection] = useState({ start: 0, end: 0 })

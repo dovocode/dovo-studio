@@ -21,9 +21,9 @@ import {
   createUsageSummary,
   usageChartDays,
   usageChartHours,
-  useWorkspace,
   type UsageRow,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, ChoicePicker } from '@dovo/studio-ui'
 import { SettingsSelect } from './settings-select'
 import { SettingsGroup, SettingsPage, Segmented } from './layout'
@@ -41,7 +41,10 @@ const modelScorecardSchema = mutableStruct({
 })
 
 function LocalModelScorecard() {
-  const { connected, request } = useWorkspace()
+  const { connected, request } = useSelectedWorkspace((store) => ({
+    connected: store.connected,
+    request: store.request,
+  }))
   const [rows, setRows] = useState<Schema.Schema.Type<typeof modelScorecardSchema>['scorecard']>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -217,10 +220,25 @@ const Rows = memo(function Rows({ rows }: { rows: UsageRow[] }) {
 /** Settings → Usage: agent time, turns and tokens across every connected computer. */
 export default function UsageSettings() {
   const uiText = useInterfaceText()
-  const { runtimes } = useWorkspace()
+  const runtimeOptions = useSelectedWorkspace(
+    (store) =>
+      store.runtimes.map((entry) => ({
+        id: entry.profile.id,
+        name: runtimeComputerName(entry),
+        connected: entry.connected,
+      })),
+    (a, b) =>
+      a.length === b.length &&
+      a.every(
+        (item, index) =>
+          item.id === b[index]!.id &&
+          item.name === b[index]!.name &&
+          item.connected === b[index]!.connected,
+      ),
+  )
   const [computer, setComputer] = useState('all')
   const [view, setView] = useState<'costs' | 'tokens' | 'limits'>('costs')
-  const selectedComputer = runtimes.length === 1 ? 'all' : computer
+  const selectedComputer = runtimeOptions.length === 1 ? 'all' : computer
   const { hosts, histories, hubs, notices, busy, refresh } = useUsageData(
     selectedComputer,
     view === 'limits' ? 'limits' : 'history',
@@ -314,7 +332,7 @@ export default function UsageSettings() {
           onChange={setView}
         />
         <div className="flex w-full items-center gap-2 sm:w-auto">
-          {runtimes.length > 1 && (
+          {runtimeOptions.length > 1 && (
             <ChoicePicker
               aria-label="Computer"
               value={computer}
@@ -322,9 +340,9 @@ export default function UsageSettings() {
               className="sm:w-48"
             >
               <option value="all">All computers</option>
-              {runtimes.map((entry) => (
-                <option key={entry.profile.id} value={entry.profile.id}>
-                  {runtimeComputerName(entry)}
+              {runtimeOptions.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.name}
                   {entry.connected ? '' : ' · Offline'}
                 </option>
               ))}

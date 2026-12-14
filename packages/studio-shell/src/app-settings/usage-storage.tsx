@@ -3,13 +3,39 @@ import {
   usageStorageSchema,
   usageExportSchema,
   runtimeComputerName,
-  type RuntimeOverview,
+  type RuntimeProfile,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
 import { Button, Input } from '@dovo/studio-ui'
+import { useSelectedWorkspace, useSelectedWorkspaceExact } from '../workspace-selector'
+
+type StorageHost = {
+  profile: RuntimeProfile
+  connected: boolean
+  name: string
+  supported: boolean
+}
 
 export function UsageStorage({ computer }: { computer: string }) {
-  const { runtimes } = useWorkspace()
+  const hosts = useSelectedWorkspace(
+    (store) =>
+      store.runtimes
+        .filter((entry) => computer === 'all' || computer === entry.profile.id)
+        .map((entry): StorageHost => ({
+          profile: entry.profile,
+          connected: entry.connected,
+          name: runtimeComputerName(entry),
+          supported: !!entry.snapshot?.usageRetentionSupported,
+        })),
+    (a, b) =>
+      a.length === b.length &&
+      a.every(
+        (item, index) =>
+          item.profile === b[index]!.profile &&
+          item.connected === b[index]!.connected &&
+          item.name === b[index]!.name &&
+          item.supported === b[index]!.supported,
+      ),
+  )
   return (
     <section className="space-y-3 rounded-lg border p-4 text-xs">
       <h2 className="text-sm font-medium">Stored usage history</h2>
@@ -18,23 +44,21 @@ export function UsageStorage({ computer }: { computer: string }) {
         than the 90-day chart. Retention cleanup deletes old usage records only. It does not delete
         threads or provider transcripts.
       </p>
-      {runtimes
-        .filter((entry) => computer === 'all' || computer === entry.profile.id)
-        .map((entry) => (
-          <StorageRow key={entry.profile.id} entry={entry} />
-        ))}
+      {hosts.map((entry) => (
+        <StorageRow key={entry.profile.id} entry={entry} />
+      ))}
     </section>
   )
 }
-function StorageRow({ entry }: { entry: RuntimeOverview }) {
-  const { readRuntime } = useWorkspace()
+function StorageRow({ entry }: { entry: StorageHost }) {
+  const readRuntime = useSelectedWorkspaceExact((store) => store.readRuntime)
   const [value, setValue] = useState<typeof usageStorageSchema.Type>()
   const [days, setDays] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [cursor, setCursor] = useState<(typeof usageExportSchema.Type)['next']>()
   const [page, setPage] = useState(1)
-  const supported = !!entry.snapshot?.usageRetentionSupported
+  const supported = entry.supported
   useEffect(() => {
     if (!entry.connected || !supported) return
     let alive = true
@@ -67,7 +91,7 @@ function StorageRow({ entry }: { entry: RuntimeOverview }) {
   const disabled = busy || !entry.connected || !supported
   return (
     <div className="space-y-2 border-t pt-3">
-      <p className="font-medium">{runtimeComputerName(entry)}</p>
+      <p className="font-medium">{entry.name}</p>
       {!supported ? (
         <p>Update this computer to manage stored usage history.</p>
       ) : (

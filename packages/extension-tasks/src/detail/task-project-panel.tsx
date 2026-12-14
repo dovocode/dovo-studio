@@ -39,13 +39,13 @@ import {
   providers,
   useAppPreferences,
   updateAppPreferences,
-  useWorkspace,
   useStudioHost,
   useRuntimeReleaseCheck,
   runtimeUpdate,
   responses,
   type Task,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   AgentAvatar,
   Button,
@@ -156,10 +156,45 @@ export function TaskProjectPanel({
 }) {
   const uiText = useInterfaceText()
 
-  const { workspace, snapshot, connected, connection, request, runtimes, activeRuntimeId } =
-    useWorkspace()
+  const {
+    repositories,
+    agents,
+    defaults,
+    acpInstallations,
+    runtimeHost,
+    releaseVersion,
+    releaseDistribution,
+    desktopApp,
+    chatTerminalHandoffSupported,
+    threadExecutionOwner,
+    connected,
+    connection,
+    request,
+    activeRuntimeId,
+    activeRuntimeProfile,
+  } = useSelectedWorkspace((store) => ({
+    repositories: store.workspace.repositories,
+    agents: store.workspace.agents,
+    defaults: store.snapshot?.defaults,
+    acpInstallations: store.snapshot?.acpInstallations,
+    runtimeHost: store.snapshot?.runtimeHost,
+    releaseVersion: store.snapshot?.releaseVersion,
+    releaseDistribution: store.snapshot?.releaseDistribution,
+    desktopApp: store.snapshot?.desktopApp,
+    chatTerminalHandoffSupported: store.snapshot?.chatTerminalHandoffSupported === true,
+    threadExecutionOwner: store.snapshot?.threadExecutionOwners?.[task.id],
+    connected: store.connected,
+    connection: store.connection,
+    request: store.request,
+    activeRuntimeId: store.activeRuntimeId,
+    activeRuntimeProfile: store.runtimes.find((entry) => entry.profile.id === store.activeRuntimeId)
+      ?.profile,
+  }))
   const updates = useRuntimeReleaseCheck()
-  const serverUpdate = runtimeUpdate(snapshot, updates.releases)
+  const serverUpdate = runtimeUpdate(
+    { releaseVersion, releaseDistribution, desktopApp },
+    updates.releases,
+  )
   const host = useStudioHost()
   const [commitBusy, setCommitBusy] = useApplicationState(false)
   const [commitStatus, setCommitStatus] = useApplicationState('')
@@ -226,12 +261,8 @@ export function TaskProjectPanel({
   const displayedPulls: { number: number; url: string; title: string }[] = [...linkedPulls]
   if (task.pullStatus && !displayedPulls.some((pull) => pull.url === task.pullStatus?.url))
     displayedPulls.unshift({ ...task.pullStatus, title: task.title })
-  const repo = workspace.repositories.find((r) => r.id === task.repositoryId)
-  const scopedAgents = resolveScopedAgents(
-    snapshot?.defaults,
-    task.bot ? undefined : repo,
-    workspace.agents,
-  )
+  const repo = repositories.find((r) => r.id === task.repositoryId)
+  const scopedAgents = resolveScopedAgents(defaults, task.bot ? undefined : repo, agents)
   const agent = resolveTaskAgent(task, scopedAgents)
   const displayHarness = task.pendingHarness?.harness ?? agent
   const customAgent =
@@ -239,9 +270,9 @@ export function TaskProjectPanel({
   const savedModelName = useModelLabel(connection?.address, displayHarness)
   const modelName = displayHarness ? modelDisplayName(displayHarness.model, savedModelName) : ''
   const harnessName = displayHarness
-    ? (acpHarnessName(displayHarness, snapshot?.acpInstallations ?? []) ??
+    ? (acpHarnessName(displayHarness, acpInstallations ?? []) ??
       providers[displayHarness.provider]?.short ??
-      harnessDisplayName(displayHarness, snapshot?.acpInstallations ?? []))
+      harnessDisplayName(displayHarness, acpInstallations ?? []))
     : ''
   const automaticSelection = task.modelSelection === 'auto' || task.modelSelection === 'smart'
   const reasoning = automaticSelection
@@ -362,8 +393,8 @@ export function TaskProjectPanel({
     else setGitOpen(true)
   }
   const executionHost = runtimeComputerName({
-    profile: runtimes.find((entry) => entry.profile.id === activeRuntimeId)?.profile,
-    snapshot: { runtimeHost: task.turns?.at(-1)?.runtimeHost ?? snapshot?.runtimeHost },
+    profile: activeRuntimeProfile,
+    snapshot: { runtimeHost: task.turns?.at(-1)?.runtimeHost ?? runtimeHost },
   })
   const stats = useMemo(
     () =>
@@ -569,11 +600,7 @@ export function TaskProjectPanel({
           {show('project') && (
             <div
               className="flex min-w-0 items-center gap-2.5"
-              title={[
-                executionHost ?? 'Selected computer',
-                snapshot?.releaseVersion,
-                !connected && 'Offline',
-              ]
+              title={[executionHost ?? 'Selected computer', releaseVersion, !connected && 'Offline']
                 .filter(Boolean)
                 .join(' · ')}
             >
@@ -727,11 +754,11 @@ export function TaskProjectPanel({
     usage: (
       <>
         <ThreadInfoUsage task={task} detailed={details} />
-        {snapshot?.chatTerminalHandoffSupported && details && (
+        {chatTerminalHandoffSupported && details && (
           <div className="studio-project-section border-t border-border/60 pt-2">
             <ChatTerminalHandoffBanner
-              owner={snapshot.threadExecutionOwners?.[task.id] ?? { kind: 'structured-chat' }}
-              computerName={snapshot.runtimeHost || 'This computer'}
+              owner={threadExecutionOwner ?? { kind: 'structured-chat' }}
+              computerName={runtimeHost || 'This computer'}
               disabled={!connected}
               onHandoffToTerminal={() => {
                 void request(
@@ -834,9 +861,7 @@ export function TaskProjectPanel({
                   </IconButton>
                 </div>
                 {linkedProjects.map((link) => {
-                  const project = workspace.repositories.find(
-                    (item) => item.id === link.repositoryId,
-                  )
+                  const project = repositories.find((item) => item.id === link.repositoryId)
                   return (
                     <Button
                       key={link.id}
@@ -955,7 +980,7 @@ export function TaskProjectPanel({
     <section aria-label="Thread info" className="studio-project-panel flex min-h-0 flex-col">
       <BackgroundRefreshIssue label="Git status" error={gitError} retry={retryGit} />
       <div id={contentId} className="studio-thread-info-content" data-expanded={details}>
-        {details && snapshot?.releaseDistribution !== 'desktop' && serverUpdate.available && (
+        {details && releaseDistribution !== 'desktop' && serverUpdate.available && (
           <Button
             size="sm"
             variant="outline"

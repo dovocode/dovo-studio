@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -63,25 +64,31 @@ export function SettingsTargetProvider({ children }: { children: ReactNode }) {
     },
     [notifyDrafts],
   )
-  const confirmNavigation = (proceed: () => void) => {
-    const values = [...drafts.current.values()]
-    if (values.some((draft) => draft.saving)) return
-    if (!values.some((draft) => draft.dirty)) proceed()
-    else
-      Alert.alert(uiText('Unsaved settings'), uiText('Discard unsaved settings changes?'), [
-        { text: uiText('Keep editing'), style: 'cancel' },
-        { text: uiText('Discard'), style: 'destructive', onPress: proceed },
-      ])
-  }
-  const setTarget = (next: SettingsTarget) => {
-    if (next.environmentId === target.environmentId && next.projectId === target.projectId) return
-    confirmNavigation(() => updateTarget(next))
-  }
-  return (
-    <Context.Provider value={{ target, setTarget, registerDraft, draftFlags, confirmNavigation }}>
-      {children}
-    </Context.Provider>
+  const confirmNavigation = useCallback(
+    (proceed: () => void) => {
+      const values = [...drafts.current.values()]
+      if (values.some((draft) => draft.saving)) return
+      if (!values.some((draft) => draft.dirty)) proceed()
+      else
+        Alert.alert(uiText('Unsaved settings'), uiText('Discard unsaved settings changes?'), [
+          { text: uiText('Keep editing'), style: 'cancel' },
+          { text: uiText('Discard'), style: 'destructive', onPress: proceed },
+        ])
+    },
+    [uiText],
   )
+  const setTarget = useCallback(
+    (next: SettingsTarget) => {
+      if (next.environmentId === target.environmentId && next.projectId === target.projectId) return
+      confirmNavigation(() => updateTarget(next))
+    },
+    [target.environmentId, target.projectId, confirmNavigation, updateTarget],
+  )
+  const value = useMemo(
+    () => ({ target, setTarget, registerDraft, draftFlags, confirmNavigation }),
+    [target, setTarget, registerDraft, draftFlags, confirmNavigation],
+  )
+  return <Context.Provider value={value}>{children}</Context.Provider>
 }
 export function useSettingsDraftState() {
   return useContext(Context)?.draftFlags ?? 0

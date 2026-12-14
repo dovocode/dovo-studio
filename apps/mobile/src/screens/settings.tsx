@@ -11,7 +11,8 @@ import { SettingsGroup, SettingsRow } from './settings-group'
 import { SettingsSearchField as SearchField } from './settings-controls'
 import { Text } from '../ui/content/text'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { backToCollection } from '../shell/source-route'
 import { SettingsAction as Action } from './settings-controls'
@@ -53,8 +54,25 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
 
   const { colors, styles } = useTheme()
 
-  const { profiles, overviews, snapshot } = useRuntime()
-  const policy = snapshot?.managedPolicy
+  const { profileCount, online, archived, policy, studioExtensionsSupported } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      profileCount: runtime.profiles.length,
+      online: runtime.overviews.filter((entry) => entry.connected).length,
+      archived: runtime.overviews.reduce(
+        (count, entry) =>
+          count +
+          (entry.snapshot?.workspace.tasks.filter((task) => task.archivedAt && !task.example)
+            .length ?? 0),
+        0,
+      ),
+      policy: runtime.snapshot?.managedPolicy,
+      studioExtensionsSupported: runtime.overviews.some(
+        (entry) => entry.snapshot?.studioExtensionsSupported,
+      ),
+    }),
+    sameRuntimeSlice,
+  )
   const [query, setQuery] = useApplicationState('')
   const [crash, setCrash] = useApplicationState<CrashRecord | null>(null)
   useEffect(() => {
@@ -67,14 +85,6 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
       active = false
     }
   }, [categorySlug, setCrash])
-  const online = overviews.filter((entry) => entry.connected).length
-  const archived = overviews.reduce(
-    (count, entry) =>
-      count +
-      (entry.snapshot?.workspace.tasks.filter((task) => task.archivedAt && !task.example).length ??
-        0),
-    0,
-  )
   const groups = [
     {
       title: uiText('App'),
@@ -251,7 +261,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
           group: 'Knowledge',
           keywords: 'notes memory project system-wide general threads scopes enable disable',
         },
-        ...(overviews.some((entry) => entry.snapshot?.studioExtensionsSupported)
+        ...(studioExtensionsSupported
           ? [
               {
                 title: uiText('Studio extensions'),
@@ -310,18 +320,18 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
     {
       title: uiText('Computers'),
       path: '/settings/computer-settings',
-      footer: profiles.length
+      footer: profileCount
         ? undefined
         : uiText('Pair a computer to configure agents and project defaults.'),
       items: [
         {
-          title: profiles.length ? uiText('Manage computers') : uiText('Connect a computer'),
+          title: profileCount ? uiText('Manage computers') : uiText('Connect a computer'),
           testID: 'Devices & runtime',
-          subtitle: profiles.length
+          subtitle: profileCount
             ? uiText('Connections, runtime settings, updates and tools')
             : uiText('Pair your runtime to get started'),
           icon: 'device',
-          tint: overviews.some((entry) => entry.connected) ? colors.accent : colors.muted,
+          tint: online > 0 ? colors.accent : colors.muted,
           path: '/settings/devices',
           group: 'Connections',
           local: true,
@@ -526,7 +536,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
                   icon={item.icon}
                   testID={'testID' in item ? item.testID : undefined}
                   tint={'tint' in item ? item.tint : undefined}
-                  disabled={!profiles.length && !('local' in item && item.local)}
+                  disabled={!profileCount && !('local' in item && item.local)}
                   mark={{
                     icon: settingsLocation(item.path, 'local' in item && item.local).icon,
                     label: uiText('Settings scope for {value0}', { value0: item.title }),
@@ -557,7 +567,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
                         title={uiText(label)}
                         subtitle={item.title}
                         icon="settings"
-                        disabled={!profiles.length && !('local' in item && item.local)}
+                        disabled={!profileCount && !('local' in item && item.local)}
                         onPress={() =>
                           router.push({ pathname: item.path, params: { setting: label } })
                         }

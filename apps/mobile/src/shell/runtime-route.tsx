@@ -4,7 +4,9 @@ import { LinkOriginProvider } from '../ui/content/link-origin'
 import { jiraDestination } from '../scm/source-key'
 import { Fragment, type ReactNode } from 'react'
 import { ActivityIndicator, View } from 'react-native'
-import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { RuntimeScope } from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { Action } from '../ui/controls/action'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { Text } from '../ui/content/text'
@@ -24,8 +26,10 @@ type RuntimeRouteProps = {
   onBack?: () => void
 }
 export function RuntimeRoute(props: RuntimeRouteProps) {
-  const { overviews } = useRuntime()
-  return overviews.some((entry) => entry.profile.id === props.runtimeId) ? (
+  const hasOwner = useSelectedRuntime(runtimeProvider, (runtime) =>
+    runtime.overviews.some((entry) => entry.profile.id === props.runtimeId),
+  )
+  return hasOwner ? (
     <RuntimeScope runtimeId={props.runtimeId}>
       <RuntimeRouteContent {...props} />
     </RuntimeScope>
@@ -46,17 +50,40 @@ function RuntimeRouteContent({
 
   const { colors, styles } = useTheme()
 
-  const { ready, activeId, profiles, snapshot, refresh, refreshRuntime, connected } = useRuntime()
+  const {
+    ready,
+    activeId,
+    owner,
+    hasSnapshot,
+    project,
+    jiraSource,
+    refresh,
+    refreshRuntime,
+    connected,
+  } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    ready: runtime.ready,
+    activeId: runtime.activeId,
+    owner: runtime.profiles.find((profile) => profile.id === runtimeId),
+    hasSnapshot: !!runtime.snapshot,
+    project:
+      repositoryId === undefined
+        ? undefined
+        : runtime.snapshot?.workspace.repositories.find(
+            (repository) => repository.id === repositoryId,
+          ),
+    jiraSource:
+      jiraSourceId === undefined
+        ? undefined
+        : runtime.snapshot?.workspace.jiraSources?.find((source) => source.id === jiraSourceId),
+    refresh: runtime.refresh,
+    refreshRuntime: runtime.refreshRuntime,
+    connected: runtime.connected,
+  }))
   const { focused, navigate } = useNavigation()
   const { busy, error, act } = useAction()
-  const owner = profiles.find((profile) => profile.id === runtimeId)
-  const project = snapshot?.workspace.repositories.find(
-    (repository) => repository.id === repositoryId,
-  )
-  const jiraSource = snapshot?.workspace.jiraSources?.find((source) => source.id === jiraSourceId)
   const projectExists =
     (repositoryId === undefined || !!project) && (jiraSourceId === undefined || !!jiraSource)
-  if (ready && owner && activeId === runtimeId && snapshot && projectExists)
+  if (ready && owner && activeId === runtimeId && hasSnapshot && projectExists)
     return (
       <Fragment
         key={JSON.stringify([
@@ -116,14 +143,14 @@ function RuntimeRouteContent({
         ) : (
           <>
             <Text style={styles.title}>
-              {snapshot
+              {hasSnapshot
                 ? jiraSourceId
                   ? uiText('Jira source unavailable')
                   : uiText('Project unavailable')
                 : uiText('Loading workspace…')}
             </Text>
             <Text style={styles.muted}>
-              {snapshot
+              {hasSnapshot
                 ? uiText(
                     'This source may have been removed. Return to the list or refresh this computer.',
                   )

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test'
-import { readFile, writeFile, symlink, chmod, rm, mkdtemp } from 'node:fs/promises'
+import { readFile, writeFile, symlink, chmod, rm, mkdtemp, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fixture } from '../../testing/fixture'
@@ -658,3 +658,56 @@ it.skipIf(process.platform === 'win32')(
     }
   },
 )
+
+it('coalesces concurrent preview scans, caches unchanged files by workingRevision, and invalidates on disk edits', async () => {
+  const f = await fixture()
+  const git = new GitService()
+  try {
+    await mkdir(join(f.directory, 'src', 'a'), { recursive: true })
+    await mkdir(join(f.directory, 'src', 'b'), { recursive: true })
+    await Promise.all(
+      Array.from({ length: 220 }, (_, i) =>
+        writeFile(
+          join(f.directory, 'src', i % 2 ? 'b' : 'a', `f-${String(i).padStart(3, '0')}.ts`),
+          `export const v = ${i}\n`,
+        ),
+      ),
+    )
+    const commandSpy = vi.spyOn(git, 'command')
+    const previewSpy = vi.spyOn(git, 'workingFilePreview')
+    try {
+      // Three concurrent preview scans coalesce onto one git status + one workingFilePreview pass.
+      const [r1, r2, r3] = await Promise.all([
+        git.changes(f.directory, true),
+        git.changes(f.directory, true),
+        git.changes(f.directory, true),
+      ])
+      expect(r1).toHaveLength(220)
+      expect(r2).toHaveLength(220)
+      expect(r3).toHaveLength(220)
+      expect(commandSpy.mock.calls.filter(([, args]) => args[0] === 'status')).toHaveLength(1)
+      expect(previewSpy.mock.calls.length).toBe(200)
+      expect(r1.filter((file) => !file.preview)).toHaveLength(200)
+      expect(r1.filter((file) => file.preview?.kind === 'deferred')).toHaveLength(20)
+
+      // Repeat scan hits per-file workingRevision cache with zero preview reads.
+      previewSpy.mockClear()
+      const repeat = await git.changes(f.directory, true)
+      expect(repeat).toEqual(r1)
+      expect(previewSpy).not.toHaveBeenCalled()
+
+      // Editing one file invalidates only that file's cache entry.
+      await writeFile(join(f.directory, 'src', 'a', 'f-000.ts'), 'export const v = 999999\n')
+      const updated = await git.changes(f.directory, true)
+      expect(previewSpy).toHaveBeenCalledTimes(1)
+      expect(updated.find((file) => file.path === 'src/a/f-000.ts')?.after).toBe(
+        'export const v = 999999\n',
+      )
+    } finally {
+      commandSpy.mockRestore()
+      previewSpy.mockRestore()
+    }
+  } finally {
+    await f.cleanup()
+  }
+})

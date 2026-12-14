@@ -141,9 +141,48 @@ function parseStatusCheckRollupArgs(args: readonly string[], defaultHost: string
     return undefined
   return { host, owner, name, number: Number(args[2]) }
 }
+const MAX_WORKING_STAT_FILES = 2000
+const WORKING_STAT_CONCURRENCY = 12
+const INLINE_PREVIEW_CONCURRENCY = 8
+const MAX_CHANGED_FILE_CACHE = 2048
+
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    for (;;) {
+      const index = next++
+      if (index >= items.length) return
+      results[index] = await fn(items[index]!, index)
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
 export class GitService {
   retrieval?: RetrievalHook
-  private pendingChangeMetadata = new Map<string, Promise<ChangedFile[]>>()
+  private pendingChanges = new Map<string, Promise<ChangedFile[]>>()
+  private changedFileCache = new Map<string, ChangedFile>()
+  private getCachedChange(key: string) {
+    const cached = this.changedFileCache.get(key)
+    if (!cached) return undefined
+    this.changedFileCache.delete(key)
+    this.changedFileCache.set(key, cached)
+    return cached
+  }
+  private rememberCachedChange(key: string, file: ChangedFile) {
+    this.changedFileCache.delete(key)
+    this.changedFileCache.set(key, file)
+    if (this.changedFileCache.size > MAX_CHANGED_FILE_CACHE) {
+      const oldest = this.changedFileCache.keys().next().value
+      if (oldest !== undefined) this.changedFileCache.delete(oldest)
+    }
+  }
   private pendingBranchSnapshots = new Map<
     string,
     Promise<{ before: string; after: string; base: string }>
@@ -1996,13 +2035,13 @@ export class GitService {
     }
   }
   changes(path: string, loadPreviews = true, inlineFileLimit?: number): Promise<ChangedFile[]> {
-    if (loadPreviews) return this.scanChanges(path, true, inlineFileLimit)
-    const pending = this.pendingChangeMetadata.get(path)
+    const key = `${path}\0${loadPreviews ? 1 : 0}\0${inlineFileLimit ?? 'inf'}`
+    const pending = this.pendingChanges.get(key)
     if (pending) return pending
-    const scan = this.scanChanges(path, false).finally(() =>
-      this.pendingChangeMetadata.delete(path),
-    )
-    this.pendingChangeMetadata.set(path, scan)
+    const scan = this.scanChanges(path, loadPreviews, inlineFileLimit).finally(() => {
+      if (this.pendingChanges.get(key) === scan) this.pendingChanges.delete(key)
+    })
+    this.pendingChanges.set(key, scan)
     return scan
   }
   private async scanChanges(
@@ -2039,18 +2078,22 @@ export class GitService {
         hasHead = false
       else throw head.error
     }
-    const names = [...changed.keys()]
+    const allEntries = [...changed.entries()]
+    if (!allEntries.length) return []
+    const statCount = Math.min(allEntries.length, MAX_WORKING_STAT_FILES)
+    const statEntries = allEntries.slice(0, statCount)
+    const names = statEntries.map(([name]) => name)
     const old = hasHead
       ? await this.treeFiles(root, 'HEAD', names)
       : new Map<string, NonNullable<FilePreviewMetadata['before']>>()
-    const files: ChangedFile[] = []
-    let remaining = 1024 * 1024
-    // One batch process serves every embedded old side; it starts only for the first read.
-    return this.withBlobs(root, async (blobs) => {
-      for (const [name, gitStatus] of changed) {
+    const parentRealpaths = new Map<string, Promise<string>>()
+    const scanned = await mapConcurrent(
+      statEntries,
+      WORKING_STAT_CONCURRENCY,
+      async ([name, gitStatus], index) => {
         const before = old.get(name)
         let unreadable = false
-        const working = await this.workingFile(root, name).catch(() => {
+        const working = await this.workingFile(root, name, parentRealpaths).catch(() => {
           unreadable = true
           return undefined
         })
@@ -2058,77 +2101,164 @@ export class GitService {
         const sides = { before, after }
         const workingRevision = this.workingChangeRevision(before, working?.revision, unreadable)
         const entries = [before, after].filter((side) => side !== undefined)
-        let kind: FilePreviewMetadata['kind'] = entries.some((side) => side.mode === '160000')
+        const kind: FilePreviewMetadata['kind'] = entries.some((side) => side.mode === '160000')
           ? 'submodule'
           : entries.some((side) => side.mode === '120000')
             ? 'symlink'
             : entries.some((side) => side.size > 64 * 1024)
               ? 'large'
               : 'deferred'
-        if (
-          loadPreviews &&
-          names.length <= inlineFileLimit &&
-          files.length < 200 &&
+        const totalSize = entries.reduce((sum, side) => sum + side.size, 0)
+        const canInline =
           !unreadable &&
-          entries.length &&
+          entries.length > 0 &&
           entries.every(
             (side) => side.mode !== '160000' && side.mode !== '120000' && side.size <= 64 * 1024,
-          ) &&
-          entries.reduce((sum, side) => sum + side.size, 0) <= remaining
-        ) {
-          try {
-            // Eligible sides are at most 64 KiB, so each blob is read whole and then bounded.
-            const preview = await this.workingFilePreview(
-              root,
-              name,
-              sides,
-              false,
-              false,
-              async (hash, limit) => {
-                if (hash !== before?.hash) return this.blobPrefix(root, hash, limit)
-                try {
-                  return (await blobs.bytes(hash, before.size)).subarray(0, limit)
-                } catch {
-                  // A failed batch must not hide the other files; read this blob on its own.
-                  return this.blobPrefix(root, hash, limit)
-                }
-              },
-            )
-            if (
-              [preview.before, preview.after].every(
-                (side) => !side || (side.kind === 'text' && !side.truncated),
-              )
-            ) {
-              const text = preview.after?.text ?? ''
-              files.push({
-                path: name,
-                before: preview.before?.text ?? '',
-                after: text,
-                diskContents: text,
-                viewed: false,
-                gitStatus,
-                workingRevision,
-              })
-              remaining -= entries.reduce((sum, side) => sum + side.size, 0)
+          )
+        return {
+          index,
+          name,
+          gitStatus,
+          before,
+          sides,
+          workingRevision,
+          kind,
+          totalSize,
+          canInline,
+        }
+      },
+    )
+    const deferredEntry = (item: (typeof scanned)[number]): ChangedFile => ({
+      path: item.name,
+      before: '',
+      after: '',
+      viewed: false,
+      gitStatus: item.gitStatus,
+      workingRevision: item.workingRevision,
+      preview: { kind: item.kind, ...item.sides },
+    })
+    const results: ChangedFile[] = new Array<ChangedFile>(allEntries.length)
+    for (let i = statCount; i < allEntries.length; i++) {
+      const [name, gitStatus] = allEntries[i]!
+      results[i] = {
+        path: name,
+        before: '',
+        after: '',
+        viewed: false,
+        gitStatus,
+        preview: { kind: 'deferred' },
+      }
+    }
+    const inlineAllowed =
+      loadPreviews &&
+      allEntries.length <= inlineFileLimit &&
+      allEntries.length <= MAX_WORKING_STAT_FILES
+    const inlineCandidates = inlineAllowed
+      ? scanned.filter((item) => item.index < 200 && item.canInline)
+      : []
+    if (inlineCandidates.length) {
+      let remaining = 1024 * 1024
+      // One batch process serves every embedded old side; it starts only for the first cache-miss read.
+      await this.withBlobs(root, async (blobs) => {
+        let cursor = 0
+        while (cursor < inlineCandidates.length) {
+          const batch: typeof inlineCandidates = []
+          let batchBudget = remaining
+          while (cursor < inlineCandidates.length && batch.length < INLINE_PREVIEW_CONCURRENCY) {
+            const item = inlineCandidates[cursor]!
+            if (item.totalSize > batchBudget) {
+              // Flush the in-flight batch first in case binary/unreadable files refund budget.
+              if (batch.length > 0) break
+              cursor++
               continue
             }
-            kind = /\.(png|jpe?g|webp|gif|avif|tiff?|heic|ico)$/i.test(name) ? 'image' : 'binary'
-          } catch {
-            // Keep an unreadable or concurrently removed path visible; opening it reports the error.
+            const cacheKey = `${root}\0${item.name}\0${item.workingRevision}\0inline`
+            const cached = this.getCachedChange(cacheKey)
+            if (cached) {
+              results[item.index] = { ...cached, gitStatus: item.gitStatus }
+              if (!cached.preview) {
+                remaining -= item.totalSize
+                batchBudget -= item.totalSize
+              }
+              cursor++
+              continue
+            }
+            batchBudget -= item.totalSize
+            batch.push(item)
+            cursor++
+          }
+          if (!batch.length) continue
+          const loaded = await Promise.all(
+            batch.map(async (item): Promise<ChangedFile> => {
+              let kind: FilePreviewMetadata['kind'] = item.kind
+              try {
+                // Eligible sides are at most 64 KiB, so each blob is read whole and then bounded.
+                const preview = await this.workingFilePreview(
+                  root,
+                  item.name,
+                  item.sides,
+                  false,
+                  false,
+                  async (hash, limit) => {
+                    if (hash !== item.before?.hash) return this.blobPrefix(root, hash, limit)
+                    try {
+                      return (await blobs.bytes(hash, item.before.size)).subarray(0, limit)
+                    } catch {
+                      // A failed batch must not hide the other files; read this blob on its own.
+                      return this.blobPrefix(root, hash, limit)
+                    }
+                  },
+                  false,
+                  parentRealpaths,
+                )
+                if (
+                  [preview.before, preview.after].every(
+                    (side) => !side || (side.kind === 'text' && !side.truncated),
+                  )
+                ) {
+                  const text = preview.after?.text ?? ''
+                  return {
+                    path: item.name,
+                    before: preview.before?.text ?? '',
+                    after: text,
+                    diskContents: text,
+                    viewed: false,
+                    gitStatus: item.gitStatus,
+                    workingRevision: item.workingRevision,
+                  }
+                }
+                kind = /\.(png|jpe?g|webp|gif|avif|tiff?|heic|ico)$/i.test(item.name)
+                  ? 'image'
+                  : 'binary'
+              } catch {
+                // Keep an unreadable or concurrently removed path visible; opening it reports the error.
+              }
+              return {
+                path: item.name,
+                before: '',
+                after: '',
+                viewed: false,
+                gitStatus: item.gitStatus,
+                workingRevision: item.workingRevision,
+                preview: { kind, ...item.sides },
+              }
+            }),
+          )
+          for (let i = 0; i < batch.length; i++) {
+            const item = batch[i]!
+            const file = loaded[i]!
+            const cacheKey = `${root}\0${item.name}\0${item.workingRevision}\0inline`
+            this.rememberCachedChange(cacheKey, file)
+            results[item.index] = { ...file, gitStatus: item.gitStatus }
+            if (!file.preview) remaining -= item.totalSize
           }
         }
-        files.push({
-          path: name,
-          before: '',
-          after: '',
-          viewed: false,
-          gitStatus,
-          workingRevision,
-          preview: { kind, ...sides },
-        })
-      }
-      return files
-    })
+      })
+    }
+    for (const item of scanned) {
+      if (!results[item.index]) results[item.index] = deferredEntry(item)
+    }
+    return results
   }
   private workingChangeRevision(
     before: FilePreviewMetadata['before'],
@@ -2169,7 +2299,11 @@ export class GitService {
       preview: undefined,
     }
   }
-  private async workingFile(root: string, name: string) {
+  private async workingFile(
+    root: string,
+    name: string,
+    parentRealpaths?: Map<string, Promise<string>>,
+  ) {
     // Validate the parent without following the leaf: symlink targets are previewed as text.
     const parent = dirname(name)
     if (
@@ -2180,10 +2314,17 @@ export class GitService {
       ['.', '..'].includes(name)
     )
       throw new HttpError(400, 'Invalid file path')
+    const resolveParent = () => {
+      if (!parentRealpaths) return safeFile(root, parent)
+      let cached = parentRealpaths.get(parent)
+      if (!cached) {
+        cached = safeFile(root, parent)
+        parentRealpaths.set(parent, cached)
+      }
+      return cached
+    }
     const file =
-      parent === '.'
-        ? join(root, basename(name))
-        : join(await safeFile(root, parent), basename(name))
+      parent === '.' ? join(root, basename(name)) : join(await resolveParent(), basename(name))
     const info = await lstat(file).catch((error: unknown) => {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined
       throw error
@@ -2219,9 +2360,10 @@ export class GitService {
     readBlob: (hash: string, limit: number) => Promise<Buffer> = (hash, limit) =>
       this.blobPrefix(root, hash, limit),
     patchOnly = false,
+    parentRealpaths?: Map<string, Promise<string>>,
   ) {
     // Validate the requested working path before passing it to any Git command.
-    const after = metadata ? undefined : await this.workingFile(root, name)
+    const after = metadata ? undefined : await this.workingFile(root, name, parentRealpaths)
     const sides = metadata ?? {
       before: (
         await this.treeFiles(root, 'HEAD', [name]).catch(async (error) => {
@@ -2241,10 +2383,17 @@ export class GitService {
         if (hash !== 'working') return readBlob(hash, limit)
         // Revalidate before reading and never follow the final symlink as a regular file.
         const parent = dirname(name)
+        const resolveParent = () => {
+          if (!parentRealpaths) return safeFile(root, parent)
+          let cached = parentRealpaths.get(parent)
+          if (!cached) {
+            cached = safeFile(root, parent)
+            parentRealpaths.set(parent, cached)
+          }
+          return cached
+        }
         const file =
-          parent === '.'
-            ? join(root, basename(name))
-            : join(await safeFile(root, parent), basename(name))
+          parent === '.' ? join(root, basename(name)) : join(await resolveParent(), basename(name))
         const info = await lstat(file)
         if (info.size !== sides.after?.size)
           throw new HttpError(409, 'The file changed while loading its diff. Reload and try again.')
@@ -2936,12 +3085,15 @@ export class GitService {
         child.kill('SIGKILL')
         reject(new HttpError(504, 'File preview timed out.'))
       }, 30000)
+      timer.unref()
       child.stdout.on('data', (chunk: Buffer) => {
+        if (stopped) return
         const prefix = chunk.subarray(0, limit - size)
         chunks.push(prefix)
         size += prefix.length
         if (size >= limit) {
           stopped = true
+          child.stdout.destroy()
           child.kill('SIGKILL')
         }
       })

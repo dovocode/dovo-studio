@@ -4,7 +4,14 @@ import { Pressable, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { pendingReviewComments, responses, reviewCommentsPrompt, type Task } from '@dovo/protocol'
 import { useApplicationState } from '../../../runtime/state/application-state'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
+
+const selectReviewCommentsRuntime = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  callEffect: runtime.callEffect,
+})
 import { useAction } from '../../../ui/controls/use-action'
 import { Action } from '../../../ui/controls/action'
 import { Sheet } from '../../../ui/layout/sheet'
@@ -18,7 +25,7 @@ export function ReviewComments({ task }: { task: Task }) {
 
   const { colors, styles } = useTheme()
 
-  const { connected, callEffect } = useRuntime()
+  const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectReviewCommentsRuntime)
   const { act, busy, error } = useAction()
   const [open, setOpen] = useApplicationState(false)
   const pending = pendingReviewComments(task)

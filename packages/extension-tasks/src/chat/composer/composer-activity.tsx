@@ -1,7 +1,8 @@
 import { NativeGoal } from './native-goal'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, Pause, CircleAlert } from 'lucide-react'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { nativeTodoSummary, responses, type PendingMessage, type Task } from '@dovo/protocol'
 import { MessageQueue } from '../thread/message-queue'
 import { NativeTodos } from '../thread/native-todos'
@@ -20,22 +21,28 @@ function QueuedActivity({
   const [selected, setSelected] = useState('queue')
   const [collapsed, setCollapsed] = useState(false)
   const previousInputs = useRef(new Set<string>())
-  const { snapshot, request, connected } = useWorkspace()
+  const { inputIdsKey, request, connected } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => {
+      const snap = store.snapshot
+      const ids: string[] = []
+      if (snap?.secureInputs?.length)
+        for (const item of snap.secureInputs) if (item.taskId === task.id) ids.push(item.id)
+      if (snap?.questions?.length)
+        for (const item of snap.questions) if (item.taskId === task.id) ids.push(item.id)
+      if (snap?.approvals?.length)
+        for (const item of snap.approvals) if (item.taskId === task.id) ids.push(item.id)
+      return {
+        inputIdsKey: ids.length ? ids.join('\0') : '',
+        request: store.request,
+        connected: store.connected,
+      }
+    },
+  )
   useEffect(() => {
-    const inputs = [
-      ...(snapshot?.secureInputs ?? [])
-        .filter((item) => item.taskId === task.id)
-        .map((item) => item.id),
-      ...(snapshot?.questions ?? [])
-        .filter((item) => item.taskId === task.id)
-        .map((item) => item.id),
-      ...(snapshot?.approvals ?? [])
-        .filter((item) => item.taskId === task.id)
-        .map((item) => item.id),
-    ]
+    const inputs = inputIdsKey ? inputIdsKey.split('\0') : []
     if (inputs.some((id) => !previousInputs.current.has(id))) setCollapsed(true)
     previousInputs.current = new Set(inputs)
-  }, [task.id, snapshot?.questions, snapshot?.approvals, snapshot?.secureInputs])
+  }, [task.id, inputIdsKey])
   const id = useId()
   const summary = nativeTodoSummary(task)
   const pausedCount = task.queuePaused

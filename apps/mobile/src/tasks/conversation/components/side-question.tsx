@@ -5,7 +5,15 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { Alert, View } from 'react-native'
 import { Effect, Schema } from 'effect'
 import { mutableStruct, type Task } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
+
+const selectSideQuestionRuntime = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  call: runtime.call,
+  callEffect: runtime.callEffect,
+})
 import { useAction } from '../../../ui/controls/use-action'
 import { Action } from '../../../ui/controls/action'
 import { Choice } from '../../../ui/controls/choice'
@@ -63,7 +71,10 @@ function ReadOnlySideQuestion({
 
   const { styles } = useTheme()
 
-  const { connected, call, callEffect } = useRuntime()
+  const { connected, call, callEffect } = useSelectedRuntime(
+    runtimeProvider,
+    selectSideQuestionRuntime,
+  )
   const { actions } = useTaskConversation()
   const { act, busy, error } = useAction()
   const [pending, setPending] = useState<Record<string, boolean>>({})

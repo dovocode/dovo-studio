@@ -6,7 +6,7 @@ import {
   type Automation,
 } from '@dovo/protocol'
 import { Button, ChoicePicker, FormField, Input } from '@dovo/studio-ui'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 export function RoutineOptions({
   flow,
   disabled,
@@ -24,7 +24,19 @@ export function RoutineOptions({
 }) {
   const [fields, setFields] = useState(() => routineOptionFields(flow))
   const [error, setError] = useState('')
-  const { snapshot } = useWorkspace()
+  const {
+    automationConcurrencySupported,
+    automationStartupRetrySupported,
+    offlineNodeTriageSupported,
+    automationFailureForkSupported,
+    automationPrecheckSupported,
+  } = useSelectedWorkspace((store) => ({
+    automationConcurrencySupported: !!store.snapshot?.automationConcurrencySupported,
+    automationStartupRetrySupported: !!store.snapshot?.automationStartupRetrySupported,
+    offlineNodeTriageSupported: !!store.snapshot?.offlineNodeTriageSupported,
+    automationFailureForkSupported: !!store.snapshot?.automationFailureForkSupported,
+    automationPrecheckSupported: !!store.snapshot?.automationPrecheckSupported,
+  }))
   return (
     <details className="border-b px-4 py-3 text-xs">
       <summary>Monitoring and limits</summary>
@@ -34,13 +46,13 @@ export function RoutineOptions({
         Manual tests always run. Quiet hours defer successful Bot reports. Failures and approvals
         stay visible. Usage limits depend on provider reports and can overrun.
       </p>
-      {snapshot?.automationConcurrencySupported && (
+      {automationConcurrencySupported && (
         <p className="my-2 text-muted-foreground">
           Set a concurrent run limit to queue additional runs. Use the same pool name on automations
           that share a resource. Leave both fields blank to use the default scheduling behavior.
         </p>
       )}
-      {!snapshot?.automationStartupRetrySupported && (
+      {!automationStartupRetrySupported && (
         <p className="my-2 text-muted-foreground">
           Update this runtime to configure provider startup retry.
         </p>
@@ -50,23 +62,21 @@ export function RoutineOptions({
           .filter(
             (key) =>
               key !== 'isolateNodeRegression' ||
-              (snapshot?.offlineNodeTriageSupported && fields.prepareFailureDraft === 'yes'),
+              (offlineNodeTriageSupported && fields.prepareFailureDraft === 'yes'),
           )
           .filter((key) => key !== 'jsonPointer' || jsonMonitoringSupported)
-          .filter(
-            (key) => key !== 'prepareFailureDraft' || snapshot?.automationFailureForkSupported,
-          )
+          .filter((key) => key !== 'prepareFailureDraft' || automationFailureForkSupported)
           .filter((key) => key !== 'matter' || findingGroupsSupported)
           .filter(
             (key) =>
               !['concurrencyLimit', 'concurrencyPool'].includes(key) ||
-              snapshot?.automationConcurrencySupported,
+              automationConcurrencySupported,
           )
           .filter((key) => !['mcpServer', 'mcpUri'].includes(key) || mcpMonitoringSupported)
           .filter(
             (key) =>
               !['precheckCommand', 'precheckInvert', 'sessionReuse'].includes(key) ||
-              snapshot?.automationPrecheckSupported,
+              automationPrecheckSupported,
           )
           .map((key) => (
             <FormField key={key} label={routineOptionLabels[key]}>
@@ -77,8 +87,7 @@ export function RoutineOptions({
                   aria-label={routineOptionLabels[key]}
                   value={fields[key]}
                   disabled={
-                    disabled ||
-                    (key === 'startupRetry' && !snapshot?.automationStartupRetrySupported)
+                    disabled || (key === 'startupRetry' && !automationStartupRetrySupported)
                   }
                   onValueChange={(value) => setFields((f) => ({ ...f, [key]: value }))}
                 >

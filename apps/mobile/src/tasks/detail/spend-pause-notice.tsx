@@ -1,16 +1,22 @@
 import { View } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { formatSpendUsd, responses, type Task } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { useAction } from '../../ui/controls/use-action'
 import { useTheme } from '../../ui/theme'
 
+const selectSpendPauseRuntime = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  callEffect: runtime.callEffect,
+})
 /** New unattended work in this thread waits at the computer's spend limit. */
 export function SpendPauseNotice({ task }: { task: Task }) {
   const uiText = useInterfaceText()
-  const { connected, callEffect } = useRuntime()
+  const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectSpendPauseRuntime)
   const { colors, styles } = useTheme()
   const action = useAction()
   const pause = task.spendPause

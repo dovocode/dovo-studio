@@ -29,25 +29,57 @@ export function useModelLabel(address: string | undefined, harness: ModelLabelHa
 }
 const cachedCatalogs = browserModelCatalogCache()
 const cachedSchema = Schema.NullOr(modelCatalogSchema)
-const selectHarnessCatalogWorkspace = (store: WorkspaceContextValue) => ({
-  request: store.request,
-  connected: store.connected,
-  connection: store.connection,
-  snapshot: store.snapshot,
-  activeRuntimeId: store.activeRuntimeId,
-})
 export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
-  const { request, connected, connection, snapshot, activeRuntimeId } = useSelectedWorkspace(
-    selectHarnessCatalogWorkspace,
+  const input = modelDiscoveryInput(harness)
+  const discoveryKey = JSON.stringify(input)
+  const generationId =
+    harness.provider === 'acp' && harness.acpInstallationId
+      ? `acp:${harness.acpInstallationId}`
+      : harness.provider
+  const scopeCache = useRef<{
+    inputs: readonly (string | boolean | undefined)[]
+    scope: ReturnType<typeof modelCatalogCacheScope>
+  } | null>(null)
+  const { request, connected, address, scope } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => {
+      const snap = store.snapshot
+      const installation =
+        harness.provider === 'acp'
+          ? snap?.acpInstallations.find((item) => item.id === harness.acpInstallationId)
+          : undefined
+      const inputs = [
+        store.activeRuntimeId ?? undefined,
+        store.connection?.runtimeId,
+        store.connection?.address,
+        store.connection?.token,
+        snap?.runtimeId,
+        snap?.runtimeInstanceId,
+        snap?.catalogGenerations?.[generationId],
+        installation?.version,
+        installation?.installedAt,
+        installation ? !!installation.needsRepair : undefined,
+        discoveryKey,
+      ]
+      const cached = scopeCache.current
+      let nextScope = cached?.scope
+      if (!cached || inputs.some((value, index) => value !== cached.inputs[index])) {
+        nextScope = modelCatalogCacheScope(store.activeRuntimeId, store.connection, snap, harness)
+        scopeCache.current = { inputs, scope: nextScope }
+      }
+      return {
+        request: store.request,
+        connected: store.connected,
+        address: store.connection?.address,
+        scope: nextScope!,
+      }
+    },
   )
   const visible = useCatalogVisible()
-  const savedModelName = useModelLabel(connection?.address, harness)
+  const savedModelName = useModelLabel(address, harness)
   const [state, setState] = useApplicationState({ key: '', loading: false, error: '' })
   const [refreshVersion, setRefreshVersion] = useApplicationState(0)
   const requestedRefresh = useRef(0)
-  const input = modelDiscoveryInput(harness)
   const model = harness.model
-  const scope = modelCatalogCacheScope(activeRuntimeId, connection, snapshot, harness)
   const key = scope.key
   const catalog = useSyncExternalStore(
     cachedCatalogs.subscribe,
@@ -58,7 +90,7 @@ export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
     let stopped = false
     void cachedCatalogs.ensure(scope).then(() => {
       const restored = cachedCatalogs.peek(scope)
-      if (!stopped && restored) modelLabels.save(connection?.address, harness, restored)
+      if (!stopped && restored) modelLabels.save(address, harness, restored)
     })
     return () => {
       stopped = true
@@ -80,7 +112,7 @@ export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
         () => request('/api/agents/models/cached', input, cachedSchema),
       )
       .then((value) => {
-        if (!stopped) modelLabels.save(connection?.address, harness, value)
+        if (!stopped) modelLabels.save(address, harness, value)
       })
       .catch((error) => {
         if (!stopped) setState({ key, error: String(error), loading: false })

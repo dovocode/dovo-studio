@@ -109,6 +109,28 @@ function linearReadKey() {
 }
 
 export class LinearSettings {
+  private _revision = 0
+  private cachedKey: string | undefined
+  private keyLoaded = false
+  private cachedRows?: {
+    connections: unknown[]
+    bindings: Array<{ repositoryId: string; connectionId: string; team: string; revision: string }>
+  }
+  private cachedResult?: {
+    revision: number
+    repoKey: string
+    value: ReturnType<typeof decode<typeof linearConnectionsSchema>>
+  }
+  get revision() {
+    return this._revision
+  }
+  private invalidate() {
+    this._revision++
+    this.cachedRows = undefined
+    this.cachedResult = undefined
+    this.keyLoaded = false
+    this.cachedKey = undefined
+  }
   constructor(private readonly db: Database.Database) {
     db.exec(`
       CREATE TABLE IF NOT EXISTS linear_connections (
@@ -120,17 +142,43 @@ export class LinearSettings {
     `)
   }
   connections(repositories: ReadonlySet<string>) {
-    return decode(linearConnectionsSchema, {
-      connections: this.db
-        .prepare('SELECT id, name, revision FROM linear_connections ORDER BY name,id')
-        .all(),
-      bindings: this.db
-        .prepare<[], { repositoryId: string }>(
-          'SELECT repository_id AS repositoryId, connection_id AS connectionId, team, revision FROM linear_bindings ORDER BY repository_id',
-        )
-        .all()
-        .filter((binding) => repositories.has(binding.repositoryId)),
+    if (!this.cachedRows) {
+      this.cachedRows = {
+        connections: this.db
+          .prepare('SELECT id, name, revision FROM linear_connections ORDER BY name,id')
+          .all(),
+        bindings: this.db
+          .prepare<
+            [],
+            { repositoryId: string; connectionId: string; team: string; revision: string }
+          >(
+            'SELECT repository_id AS repositoryId, connection_id AS connectionId, team, revision FROM linear_bindings ORDER BY repository_id',
+          )
+          .all(),
+      }
+    }
+    const repoKey =
+      this.cachedRows.bindings.length === 0
+        ? ''
+        : this.cachedRows.bindings
+            .filter((binding) => repositories.has(binding.repositoryId))
+            .map((binding) => `${binding.repositoryId}:${binding.revision}`)
+            .join('\0')
+    if (
+      this.cachedResult &&
+      this.cachedResult.revision === this._revision &&
+      this.cachedResult.repoKey === repoKey
+    ) {
+      return this.cachedResult.value
+    }
+    const value = decode(linearConnectionsSchema, {
+      connections: this.cachedRows.connections,
+      bindings: this.cachedRows.bindings.filter((binding) =>
+        repositories.has(binding.repositoryId),
+      ),
     })
+    this.cachedResult = { revision: this._revision, repoKey, value }
+    return value
   }
   private connection(id: string) {
     return this.db
@@ -234,6 +282,7 @@ export class LinearSettings {
         break
       }
     }
+    this.invalidate()
     return this.connections(projects())
   }
   private issueSource(
@@ -320,11 +369,15 @@ export class LinearSettings {
     })
   }
   private savedKey() {
-    const key = this.db
-      .prepare("SELECT value FROM documents WHERE id = 'linear-api-key'")
-      .pluck()
-      .get()
-    return typeof key === 'string' ? key : undefined
+    if (!this.keyLoaded) {
+      const key = this.db
+        .prepare("SELECT value FROM documents WHERE id = 'linear-api-key'")
+        .pluck()
+        .get()
+      this.cachedKey = typeof key === 'string' ? key : undefined
+      this.keyLoaded = true
+    }
+    return this.cachedKey
   }
   key() {
     return this.savedKey() ?? linearReadKey()
@@ -346,9 +399,11 @@ export class LinearSettings {
     this.db
       .prepare("INSERT OR REPLACE INTO documents (id, value) VALUES ('linear-api-key', ?)")
       .run(key)
+    this.invalidate()
   }
   remove() {
     this.db.prepare("DELETE FROM documents WHERE id = 'linear-api-key'").run()
+    this.invalidate()
   }
 }
 

@@ -2939,11 +2939,17 @@ export function route(
             409,
             'Conversation changed. Wait for the latest snapshot, then reload history.',
           )
-        const defer =
-          input.checkpoints === 'metadata' ? deferConversationPageCheckpoints : undefined
+        const checkpointMetadata = input.checkpoints === 'metadata'
+        const defer = checkpointMetadata ? deferConversationPageCheckpoints : undefined
         const rawPage = input.recent
-          ? s.store.recentHistory(input.id, input.before, input.recent.targetMessages, defer)
-          : s.store.historyPage(input.id, input.before)
+          ? s.store.recentHistory(
+              input.id,
+              input.before,
+              input.recent.targetMessages,
+              defer,
+              checkpointMetadata,
+            )
+          : s.store.historyPage(input.id, input.before, true, checkpointMetadata)
         if (!rawPage)
           throw new HttpError(409, 'Reload this conversation before loading older messages')
         return !input.recent && defer ? defer(rawPage) : rawPage

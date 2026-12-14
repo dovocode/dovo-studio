@@ -8,7 +8,8 @@ import {
   type UsageHub,
   type RuntimeProfile,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import {
   SettingsAction as Action,
   SettingsChoice as Choice,
@@ -19,11 +20,23 @@ import { useSettingsTheme } from './settings-theme'
 export function UsageHubs({ computer, onSaved }: { computer: string; onSaved: () => void }) {
   const uiText = useInterfaceText()
 
-  const { overviews } = useRuntime()
+  const hosts = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) =>
+      runtime.overviews.filter((entry) => computer === 'all' || computer === entry.profile.id),
+    (a, b) =>
+      sameArrayBy(
+        a,
+        b,
+        (left, right) =>
+          left.profile === right.profile &&
+          left.connected === right.connected &&
+          left.snapshot?.runtimeHost === right.snapshot?.runtimeHost,
+      ),
+  )
   const { styles } = useSettingsTheme()
   const [selected, setSelected] = useState(''),
     [open, setOpen] = useState(false)
-  const hosts = overviews.filter((entry) => computer === 'all' || computer === entry.profile.id)
   const host = hosts.find((entry) => entry.profile.id === selected) ?? hosts[0]
   return (
     <View style={{ gap: 12 }}>
@@ -71,7 +84,11 @@ export function UsageHubs({ computer, onSaved }: { computer: string; onSaved: ()
 function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () => void }) {
   const uiText = useInterfaceText()
 
-  const { readRuntime } = useRuntime()
+  const readRuntime = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => runtime.readRuntime,
+    Object.is,
+  )
   const { styles } = useSettingsTheme()
   const [hubs, setHubs] = useState<UsageHub[]>([])
   const [draft, setDraft] = useState({

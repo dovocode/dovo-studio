@@ -12,8 +12,9 @@ import {
   type Agent,
   type AgentDiscovery,
 } from '@dovo/protocol'
-import { providers, useFileReview, useWorkspace } from '@dovo/studio-core'
+import { providers, useFileReview } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button } from '../components/ui/button'
 import { ChoicePicker } from '../choice-picker'
 import { ReviewGuideCard } from './review-guide'
@@ -30,7 +31,15 @@ export function OrganizeReview({
   onOrganized: () => void
   onOpenFile: (path: string) => void
 }) {
-  const { workspace, request, connected, snapshot } = useWorkspace()
+  const { agents, request, connected, installations, modelPreferences } = useSelectedWorkspace(
+    (store) => ({
+      agents: store.workspace.agents,
+      request: store.request,
+      connected: store.connected,
+      installations: store.snapshot?.acpInstallations,
+      modelPreferences: store.snapshot?.defaults?.modelPreferences,
+    }),
+  )
   const [agent, setAgent] = useApplicationState<Agent | null>(null)
   const loadModels = useCallback(
     (input: AgentDiscovery) => request('/api/agents/models', input, modelCatalogSchema),
@@ -72,7 +81,7 @@ export function OrganizeReview({
                   setAgent(null)
                   return
                 }
-                const installation = snapshot?.acpInstallations?.find(
+                const installation = installations?.find(
                   (item) => acpHarnessChoiceId(item.id) === value,
                 )
                 if (installation) {
@@ -83,7 +92,7 @@ export function OrganizeReview({
                   })
                   return
                 }
-                const saved = workspace.agents.find((item) => `saved:${item.id}` === value)
+                const saved = agents.find((item) => `saved:${item.id}` === value)
                 if (saved) setAgent({ ...saved, id: `saved:${saved.id}`, permission: 'read-only' })
                 else {
                   const provider = providerSchema.literals.find((item) => item === value)
@@ -97,7 +106,7 @@ export function OrganizeReview({
               }}
             >
               <option value="titles">Title harness & model (default)</option>
-              {snapshot?.acpInstallations?.map((item) => (
+              {installations?.map((item) => (
                 <option key={item.id} value={acpHarnessChoiceId(item.id)}>
                   {acpInstallationLabel(item)}
                 </option>
@@ -109,7 +118,7 @@ export function OrganizeReview({
                     {providers[provider].short}
                   </option>
                 ))}
-              {workspace.agents
+              {agents
                 .filter((agent) => supportsUtilities(agent.provider))
                 .map((agent) => (
                   <option key={agent.id} value={`saved:${agent.id}`}>
@@ -124,7 +133,7 @@ export function OrganizeReview({
                 loadModels={loadModels}
                 connected={connected}
                 modes={false}
-                preferences={snapshot?.defaults?.modelPreferences}
+                preferences={modelPreferences}
               />
             ) : (
               <p className="text-muted-foreground">

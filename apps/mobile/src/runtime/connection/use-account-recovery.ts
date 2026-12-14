@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import * as Network from 'expo-network'
 import * as Crypto from 'expo-crypto'
@@ -17,28 +17,21 @@ import {
 /** Saved account computers recover without opening the account's management panel. */
 export function useAccountRecovery(
   account: ReturnType<typeof useAccount>,
-  runtime: Runtime,
+  runtimeRef: { readonly current: Runtime },
+  registryLoaded: boolean,
+  recovering: boolean,
+  connections: string,
   ready: boolean,
   refresh: MobilePreferences['computerRefresh'] = 'normal',
 ) {
-  const latest = useRef({ account, runtime })
-  latest.current = { account, runtime }
+  const latest = useRef({ account, runtimeRef })
+  latest.current = { account, runtimeRef }
   const [states, setStates] = useState<Record<string, AccountRecoveryState>>({})
   const session = account.client.sessionId()
-  const enabled = ready && account.loaded && runtime.registryLoaded && !runtime.recovering
+  const enabled = ready && account.loaded && registryLoaded && !recovering
   const wake = useRef<(() => void) | null>(null)
   const automaticWake = useRef<(() => void) | null>(null)
   const stopping = useRef(Promise.resolve())
-  const connections = runtime.overviews
-    .map((entry) =>
-      [
-        entry.profile.id,
-        accountConnectionKey(entry.profile.connection),
-        entry.connected,
-        !!entry.error,
-      ].join(':'),
-    )
-    .join(',')
 
   useEffect(() => {
     setStates({})
@@ -72,9 +65,9 @@ export function useAccountRecovery(
               const directory = await client.refreshDirectory(signal)
               signal.throwIfAborted()
               if (!current()) return
-              await latest.current.runtime.syncAccountSession(session)
+              await latest.current.runtimeRef.current.syncAccountSession(session)
               const eligible = new Set<string>()
-              for (const entry of latest.current.runtime.overviews) {
+              for (const entry of latest.current.runtimeRef.current.overviews) {
                 signal.throwIfAborted()
                 if (!current()) return
                 const server = accountRecoveryTarget(entry, directory, session)
@@ -99,7 +92,7 @@ export function useAccountRecovery(
                   )
                   signal.throwIfAborted()
                   if (!current()) return
-                  await latest.current.runtime.recoverAccountConnection(
+                  await latest.current.runtimeRef.current.recoverAccountConnection(
                     entry.profile,
                     incoming,
                     signal,
@@ -140,7 +133,7 @@ export function useAccountRecovery(
               if (current())
                 setStates(
                   Object.fromEntries(
-                    latest.current.runtime.overviews
+                    latest.current.runtimeRef.current.overviews
                       .filter(
                         (entry) =>
                           !entry.connected &&
@@ -198,5 +191,6 @@ export function useAccountRecovery(
   useEffect(() => {
     if (refresh === 'normal' && account.loaded && !account.busy) automaticWake.current?.()
   }, [account.loaded, account.busy, refresh])
-  return { states, retry: () => wake.current?.() }
+  const retry = useCallback(() => wake.current?.(), [])
+  return { states, retry }
 }

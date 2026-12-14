@@ -4,7 +4,9 @@ import { ActivityIndicator, Image, ScrollView, View, Pressable } from 'react-nat
 import { clientTaskScope } from '@dovo/client-runtime'
 import { Effect } from 'effect'
 import { taskImageReadSchema, type ToolImageReference } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../theme'
 import { Text } from './text'
 import { Action } from '../controls/action'
@@ -17,6 +19,11 @@ type Source =
   | { taskId: string; path: string }
   | { taskId: string; reference: ToolImageReference }
   | { uri: string }
+const selectServerImageRuntime = (runtime: Runtime) => ({
+  readEffect: runtime.readEffect,
+  connected: runtime.connected,
+  connection: runtime.connection,
+})
 export function ServerImage({
   source,
   label: labelOverride,
@@ -34,7 +41,11 @@ export function ServerImage({
   const label = labelOverride ?? uiText('Image')
 
   const original = useAction()
-  const { readEffect, connected, connection } = useRuntime(),
+  const { readEffect, connected, connection } = useSelectedRuntime(
+      runtimeProvider,
+      selectServerImageRuntime,
+      sameRuntimeSlice,
+    ),
     { styles, colors } = useTheme()
   const identity = JSON.stringify([connection?.address, connection?.token, source]),
     [revision, setRevision] = useState(0)

@@ -15,7 +15,9 @@ import {
   type Task,
   type ThreadAction,
 } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
 import {
   computerDraftKey,
   createDetailDrafts,
@@ -55,8 +57,14 @@ const drafts = createDetailDrafts<Draft>({
   },
 })
 type Props = { task: Task; action: ThreadAction; onTerminal?: (id: string) => void }
+const selectResponseActionProfile = (runtime: Runtime) => runtime.profile
+const selectResponseActionBodyRuntime = (runtime: Runtime) => ({
+  responseActionsSupported: runtime.snapshot?.responseActionsSupported === true,
+  connected: runtime.connected,
+  callEffect: runtime.callEffect,
+})
 export function ResponseActionCard(props: Props) {
-  const { profile } = useRuntime()
+  const profile = useSelectedRuntime(runtimeProvider, selectResponseActionProfile)
   const key = computerDraftKey(profile, 'response-action', props.task.id, props.action.id)
   return <ResponseActionBody key={key} {...props} draftKey={key} />
 }
@@ -68,7 +76,10 @@ function ResponseActionBody({
 }: Props & { draftKey: SavedDraftKey }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, connected, callEffect } = useRuntime()
+  const { responseActionsSupported, connected, callEffect } = useSelectedRuntime(
+    runtimeProvider,
+    selectResponseActionBodyRuntime,
+  )
   const { styles, colors } = useTheme()
   const { act, busy, error } = useAction()
   const navigate = useSheetNavigation()
@@ -80,7 +91,7 @@ function ResponseActionBody({
   }))
   const current = receipt && receipt.updatedAt >= action.updatedAt ? receipt : action
   const response = current.response
-  if (!snapshot?.responseActionsSupported || !response || current.state === 'dismissed') return null
+  if (!responseActionsSupported || !response || current.state === 'dismissed') return null
   const operation = response.kind === 'form' ? current.responseReview?.resolved : response
   const prompt = operation?.kind === 'prompt'
   const frozen = !!draft.attempt

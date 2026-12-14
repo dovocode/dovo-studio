@@ -56,11 +56,12 @@ export const workflowStateLabel: Record<WorkflowState, string> = {
 
 /** Resolve current child facts. Workflow records never copy child outcomes or conversations. */
 export function taskWorkflows(task: TaskMetadata, tasks: readonly TaskMetadata[]) {
-  const owners = new Map(tasks.map((item) => [item.id, item]))
   const workflows = [
     ...(task.workflows ?? []),
     ...(task.subagents ?? []).flatMap((agent) => (agent.workflow ? [agent.workflow] : [])),
   ]
+  if (!workflows.length) return []
+  const owners = new Map(tasks.map((item) => [item.id, item]))
   return workflows.map((workflow) => {
     const members = new Map(
       workflow.members.map((member) => {

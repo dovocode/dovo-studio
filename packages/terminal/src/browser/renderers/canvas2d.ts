@@ -48,7 +48,14 @@ export class Canvas2DPainter {
   private backgrounds: string[] = []
   private flags = new Int32Array(0)
   private cursor: TerminalRenderFrame['cursor'] | undefined
-  private optionsKey = ''
+  private fontFamily = ''
+  private fontSize = -1
+  private cellWidth = -1
+  private cellHeight = -1
+  private baseline = -1
+  private devicePixelRatio = -1
+  private backgroundColor = ''
+  private cursorColor = ''
   private fonts = ['', '', '', '']
   private opaqueBackground = false
   private readonly glyphs = new Map<string, GlyphBounds>()
@@ -76,18 +83,24 @@ export class Canvas2DPainter {
     height: number,
   ): void {
     const ctx = this.ctx
-    const key = JSON.stringify([
-      options.fontFamily,
-      options.fontSize,
-      options.cellWidth,
-      options.cellHeight,
-      options.baseline,
-      options.devicePixelRatio,
-      options.background,
-      options.cursor,
-    ])
-    if (key !== this.optionsKey) {
-      this.optionsKey = key
+    if (
+      options.fontFamily !== this.fontFamily ||
+      options.fontSize !== this.fontSize ||
+      options.cellWidth !== this.cellWidth ||
+      options.cellHeight !== this.cellHeight ||
+      options.baseline !== this.baseline ||
+      options.devicePixelRatio !== this.devicePixelRatio ||
+      options.background !== this.backgroundColor ||
+      options.cursor !== this.cursorColor
+    ) {
+      this.fontFamily = options.fontFamily
+      this.fontSize = options.fontSize
+      this.cellWidth = options.cellWidth
+      this.cellHeight = options.cellHeight
+      this.baseline = options.baseline
+      this.devicePixelRatio = options.devicePixelRatio
+      this.backgroundColor = options.background
+      this.cursorColor = options.cursor
       this.valid = false
       this.glyphs.clear()
       const font = `${options.fontSize}px ${options.fontFamily}`

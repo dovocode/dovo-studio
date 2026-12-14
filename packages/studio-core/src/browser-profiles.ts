@@ -6,7 +6,8 @@ import {
   type RuntimeProfile,
   resolveRuntimeTarget,
 } from '@dovo/protocol'
-import { useWorkspace } from './workspace/context'
+import { useWorkspace, type WorkspaceContextValue } from './workspace/context'
+import { sameWorkspaceFields, useWorkspaceSelector } from './workspace/selector'
 type State = {
   profiles?: BrowserProfile[]
   error: string
@@ -38,14 +39,27 @@ export function cachedRemoteBrowserProfiles(profile: RuntimeProfile) {
 
 /** Profile names sync between settings and open tabs; website data stays on the runtime. */
 export function useRemoteBrowserProfiles(profile?: RuntimeProfile, active = true) {
-  const { connection, request, readRuntime, connected, runtimes } = useWorkspace()
-  const owner = profile?.connection ?? connection
-  const scope = owner ? profileScope(owner) : ''
-  const available = profile
-    ? runtimes.some(
-        (runtime) => resolveRuntimeTarget([runtime.profile], profile) && runtime.connected,
-      )
-    : connected
+  const select = useCallback(
+    (store: WorkspaceContextValue) => {
+      const owner = profile?.connection ?? store.connection
+      return {
+        scope: owner ? profileScope(owner) : '',
+        available: profile
+          ? (store.runtimes?.some(
+              (runtime) => resolveRuntimeTarget([runtime.profile], profile) && runtime.connected,
+            ) ?? false)
+          : store.connected,
+        request: store.request,
+        readRuntime: store.readRuntime,
+      }
+    },
+    [profile],
+  )
+  const { scope, available, request, readRuntime } = useWorkspaceSelector(
+    select,
+    sameWorkspaceFields,
+    useWorkspace,
+  )
   const enabled = active && available
   const entry = catalog(scope)
   const subscribe = useCallback(

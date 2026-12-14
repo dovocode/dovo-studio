@@ -620,3 +620,50 @@ it('rebases launch paths when the desktop profile and its installations move tog
     await rm(temp, { recursive: true, force: true })
   }
 })
+
+it('installs npm ACP packages when host PATH exceeds 4096 characters without persisting host PATH', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'dovo-acp-long-path-'))
+  const db = openDatabase(':memory:')
+  const previousPath = process.env.PATH
+  const longHostPath = Array.from(
+    { length: 120 },
+    (_, i) => `/opt/tool-bin-${i}/very-long-segment`,
+  ).join(process.platform === 'win32' ? ';' : ':')
+  process.env.PATH = `${longHostPath}${process.platform === 'win32' ? ';' : ':'}${previousPath ?? ''}`
+  try {
+    const entry = {
+      id: 'long-path-agent',
+      name: 'Long Path Agent',
+      version: '1.0.0',
+      description: 'NPM agent under long host PATH',
+      distribution: { npx: { package: 'long-path-agent@1.0.0' } },
+    }
+    const installer = new AcpInstallations(db, join(temp, 'installed'), {
+      fetch: async () => Response.json({ version: '1.0.0', agents: [entry] }),
+      runCommand: async (_command, args) => {
+        const prefix = args[args.indexOf('--prefix') + 1]!
+        const packageRoot = join(prefix, 'node_modules', 'long-path-agent')
+        await mkdir(packageRoot, { recursive: true })
+        await writeFile(join(packageRoot, 'package.json'), JSON.stringify({ bin: 'cli.js' }))
+        await writeFile(join(packageRoot, 'cli.js'), '#!/usr/bin/env node\n')
+        await chmod(join(packageRoot, 'cli.js'), 0o700)
+        return { stdout: '', stderr: '' }
+      },
+    })
+    await installer.install(entry.id)
+    const persisted = db
+      .prepare("SELECT value FROM documents WHERE id = 'acp-installations'")
+      .pluck()
+      .get() as string
+    const [stored] = JSON.parse(persisted) as Array<{ env: { PATH?: string } }>
+    expect(stored?.env.PATH).toContain('node_modules')
+    expect(stored?.env.PATH).not.toContain('/opt/tool-bin-0/very-long-segment')
+    const launch = installer.launch(entry.id)
+    expect(launch.env.PATH).toContain('/opt/tool-bin-0/very-long-segment')
+    await installer.dispose()
+  } finally {
+    process.env.PATH = previousPath
+    db.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})

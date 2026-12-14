@@ -25,7 +25,9 @@ import { ScrollView, View } from 'react-native'
 import { GestureDetector, Pressable } from 'react-native-gesture-handler'
 import { QueueDragTarget, useQueueDrag } from './queue-drag'
 import { Text } from '../../ui/content/text'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useAction } from '../../ui/controls/use-action'
 import { QueueMenu } from './queue-menu'
 import { Icon } from '../../ui/controls/icon'
@@ -34,6 +36,13 @@ import { useTheme } from '../../ui/theme'
 import { useTaskConversation } from '../conversation/state/provider'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Sheet } from '../../ui/layout/sheet'
+const selectMessageQueueRuntime = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  callEffect: runtime.callEffect,
+  queueSendNowSupported: runtime.snapshot?.queueSendNowSupported === true,
+  promptQueueStagingSupported: runtime.snapshot?.promptQueueStagingSupported === true,
+})
+
 export function MessageQueue({
   task,
   embedded = false,
@@ -50,7 +59,8 @@ export function MessageQueue({
   const { colors, styles } = useTheme()
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const { connected, callEffect, snapshot } = useRuntime(),
+  const { connected, callEffect, queueSendNowSupported, promptQueueStagingSupported } =
+      useSelectedRuntime(runtimeProvider, selectMessageQueueRuntime),
     { run, busy: requestBusy, error } = useAction()
   const admitted = useRef(false)
   const pendingOrderRef = useRef<string | null>(null)
@@ -95,7 +105,7 @@ export function MessageQueue({
       action === 'send-now' ? queue.find((item) => item.id === messageId) : undefined
     if (
       action === 'send-now' &&
-      (!immediate || !snapshot?.queueSendNowSupported || !canSendQueuedImmediately(task, immediate))
+      (!immediate || !queueSendNowSupported || !canSendQueuedImmediately(task, immediate))
     )
       return
     const changesOrder = action === 'move' || action === 'duplicate'
@@ -137,7 +147,7 @@ export function MessageQueue({
           messageId,
           duplicateMessageId,
           beforeMessageId,
-          ...(action === 'move' && snapshot?.promptQueueStagingSupported === true
+          ...(action === 'move' && promptQueueStagingSupported
             ? { expectedMessageIds: task.queue?.map((message) => message.id) ?? [] }
             : {}),
         },
@@ -355,14 +365,13 @@ export function MessageQueue({
               const sendDisabled =
                 removeDisabled ||
                 !!actions.editing ||
-                (!snapshot?.queueSendNowSupported && task.status !== 'running') ||
+                (!queueSendNowSupported && task.status !== 'running') ||
                 !canSendQueuedImmediately(task, message)
               const immediateLabel = uiText('Send queued message {value0} immediately', {
                 value0: index + 1,
               })
-              const sendNow = () =>
-                change(snapshot?.queueSendNowSupported ? 'send-now' : 'steer', message.id)
-              const sendWhenIdle = snapshot?.queueSendNowSupported && task.status !== 'running'
+              const sendNow = () => change(queueSendNowSupported ? 'send-now' : 'steer', message.id)
+              const sendWhenIdle = queueSendNowSupported && task.status !== 'running'
               const blockedBy =
                 firstPaused >= 0 && firstPaused < index ? firstPaused + 1 : undefined
               const state = [
@@ -645,10 +654,10 @@ export function MessageQueue({
                         onPress: () => change('duplicate', message.id),
                       },
                       {
-                        title: snapshot?.queueSendNowSupported
+                        title: queueSendNowSupported
                           ? uiText('Send immediately')
                           : uiText('Steer now'),
-                        label: snapshot?.queueSendNowSupported
+                        label: queueSendNowSupported
                           ? immediateLabel
                           : uiText('Steer with message {value0}', { value0: index + 1 }),
                         icon: sendWhenIdle ? 'send' : 'steer',

@@ -1,4 +1,5 @@
 import { WebApps } from './browser-web-apps'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { useBrowserPinSync } from '@dovo/studio-core/browser-pin-sync'
 import { BrowserPinSharing } from './browser-pin-sharing'
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
@@ -418,7 +419,7 @@ function PreviewPane({
   paneScope?: string
   onSendToThread?: (text: string) => void
 }) {
-  const { connection } = useWorkspace()
+  const connectionAddress = useSelectedWorkspace((store) => store.connection?.address, Object.is)
   const { browserWindowId, threadWindow } = useStudioHost()
   // Pop-out threads must not overwrite the main browser workspace.
   const [storageWindowId] = useApplicationState(() =>
@@ -426,7 +427,7 @@ function PreviewPane({
   )
   const scope = shared
     ? sharedBrowserScope(storageWindowId)
-    : `${connection?.address ?? ''}:${taskId}${paneScope ? `:${paneScope}` : ''}`
+    : `${connectionAddress ?? ''}:${taskId}${paneScope ? `:${paneScope}` : ''}`
   return (
     <BrowserContent
       key={`${scope}:${mode}`}

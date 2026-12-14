@@ -25,8 +25,11 @@ import {
   projectFolderSlug,
   repositorySchema,
   type GithubOwners,
+  type RuntimeOverview,
 } from '@dovo/protocol'
+import * as runtimeProvider from '../runtime/connection/provider'
 import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
+import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import { Action } from '../ui/controls/action'
 import { Choice } from '../ui/controls/choice'
 import { Field } from '../ui/controls/field'
@@ -39,12 +42,31 @@ import { ScreenHeader } from '../ui/layout/screen-header'
 import { DeleteProjectAction } from '../scm/connections/project-deletion'
 import { CreateOrganization } from '../scm/connections/create-organization'
 import { MobileWorkspaceMigrationWizard } from '../scm/connections/workspace-migration-wizard'
+function sameProjectsOverview(a: RuntimeOverview, b: RuntimeOverview): boolean {
+  if (a === b) return true
+  return (
+    a.profile === b.profile &&
+    a.connected === b.connected &&
+    Boolean(a.snapshot) === Boolean(b.snapshot) &&
+    a.snapshot?.runtimeHost === b.snapshot?.runtimeHost &&
+    a.snapshot?.organizationSettingsSupported === b.snapshot?.organizationSettingsSupported &&
+    a.snapshot?.workspace.repositories === b.snapshot?.workspace.repositories
+  )
+}
+const selectProjectsOverviews = (runtime: ReturnType<typeof useRuntime>) => runtime.overviews
+const sameProjectsOverviews = (a: readonly RuntimeOverview[], b: readonly RuntimeOverview[]) =>
+  sameArrayBy(a, b, sameProjectsOverview)
+
 export default function RepositoriesScreen() {
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
 
-  const { overviews } = useRuntime()
+  const overviews = useSelectedRuntime(
+    runtimeProvider,
+    selectProjectsOverviews,
+    sameProjectsOverviews,
+  )
   const { navigate } = useNavigation()
   const [adding, setAdding] = useApplicationState(false)
   const [organizationRuntime, setOrganizationRuntime] = useApplicationState<string | null>(null)

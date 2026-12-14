@@ -9,7 +9,8 @@ import {
   taskPullLinks,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { Text } from '../../ui/content/text'
 import { PullRequestIcon } from '../../ui/content/pull-request-icon'
@@ -30,13 +31,17 @@ export function TaskLinkedPullSheet({
   const uiText = useInterfaceText()
 
   const origin = useLinkOrigin(task.id)
-  const { snapshot } = useRuntime()
+  const snapshotRepositories = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => runtime.snapshot?.workspace.repositories,
+    Object.is,
+  )
   const { colors, styles } = useTheme()
   const [error, setError] = useState('')
   const links = taskPullLinks(task)
   const sheet = useRef<SheetHandle>(null)
   const destination = (url: string) => {
-    const repositories = snapshot?.workspace.repositories.filter((repo) => !repo.kind) ?? []
+    const repositories = snapshotRepositories?.filter((repo) => !repo.kind) ?? []
     const target = forgePullTarget(
       url,
       repositories.map((repo) => ({ identity: pullRepositoryIdentity(repo) })),

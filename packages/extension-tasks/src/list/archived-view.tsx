@@ -2,7 +2,8 @@ import { runtimePreferencesSchema } from '@dovo/protocol'
 import { useEffect, useMemo, useRef } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { readAppPreferences, responses, useRuntimeSources, useWorkspace } from '@dovo/studio-core'
+import { readAppPreferences, responses, useRuntimeSources } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Checkbox,
@@ -25,7 +26,10 @@ type BusyState =
 export default function ArchivedTasksView() {
   const uiText = useInterfaceText()
   const sources = useRuntimeSources()
-  const { readRuntime, refreshRuntime } = useWorkspace()
+  const { readRuntime, refreshRuntime } = useSelectedWorkspace((store) => ({
+    readRuntime: store.readRuntime,
+    refreshRuntime: store.refreshRuntime,
+  }))
   const [query, setQuery] = useApplicationState('')
   const [busy, setBusy] = useApplicationState<BusyState>(null)
   const [error, setError] = useApplicationState('')

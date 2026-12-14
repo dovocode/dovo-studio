@@ -1467,9 +1467,11 @@ export function DesktopPaletteView({
         },
       )
     }
-    if (page === 'search' || page === 'apps')
+    if (page === 'search' || page === 'apps') {
+      const hiddenSet = new Set(settings.hidden)
+      const appKeyMap = new Map(settings.appKeys.map((k) => [k.id, k.shortcut]))
       for (const app of state.apps) {
-        if (page === 'search' && settings.hidden.includes(app.id)) continue
+        if (page === 'search' && hiddenSet.has(app.id)) continue
         const rawBundle = app.id.toLowerCase().endsWith('.app')
           ? app.id.split(/[/\\]/).pop()?.slice(0, -4)
           : undefined
@@ -1484,10 +1486,11 @@ export function DesktopPaletteView({
           kind: 'App',
           aliases: app.aliases,
           icon: app.icon,
-          key: settings.appKeys.find((k) => k.id === app.id)?.shortcut,
+          key: appKeyMap.get(app.id),
           select: () => void request({ action: 'run', id: app.id }),
         })
       }
+    }
   }
   if (page === 'search' && bridge.studio) {
     const studio = bridge.studio
@@ -1558,6 +1561,7 @@ export function DesktopPaletteView({
     row.select()
   }
   const pins = settings?.pinned ?? []
+  const pinSet = new Set(pins)
   type MatchedRow = Row & {
     score: number
     titleHighlights: LauncherMatchResult['titleHighlights']
@@ -1584,7 +1588,7 @@ export function DesktopPaletteView({
   const aliasMap = new Map(settings?.aliases?.map((entry) => [entry.id, entry.alias]) ?? [])
   const matches: MatchedRow[] = rows.flatMap((row) => {
     if (!matchesScope(row)) return []
-    const pinned = pins.includes(row.id)
+    const pinned = pinSet.has(row.id)
     const prediction = predictionMap.get(row.id)
     const learnedScore = prediction?.score ?? 0
     const learnedQueryScore = q ? prediction?.queries?.[q] : undefined

@@ -46,6 +46,8 @@ export function createAuthServer(
   if (options.serviceKey.length < 32)
     throw new Error('Configure a private 32+ character auth service key')
   const origin = new URL(options.origin).origin
+  const digest = (value: string) => createHash('sha256').update(value).digest()
+  const expectedServiceAuth = digest(`Bearer ${options.serviceKey}`)
   const readinessTimeoutMs =
     typeof options.readinessTimeoutMs === 'number' && options.readinessTimeoutMs > 0
       ? options.readinessTimeoutMs
@@ -114,9 +116,7 @@ export function createAuthServer(
         return
       }
       if (url.pathname.startsWith('/internal/identities/')) {
-        const supplied = req.headers.authorization?.replace(/^Bearer /, '') ?? ''
-        const digest = (value: string) => createHash('sha256').update(value).digest()
-        if (!timingSafeEqual(digest(supplied), digest(options.serviceKey))) {
+        if (!timingSafeEqual(digest(req.headers.authorization ?? ''), expectedServiceAuth)) {
           res.writeHead(401)
           res.end()
           return
@@ -126,7 +126,14 @@ export function createAuthServer(
           res.end()
           return
         }
-        const id = decodeURIComponent(url.pathname.slice('/internal/identities/'.length))
+        let id: string
+        try {
+          id = decodeURIComponent(url.pathname.slice('/internal/identities/'.length))
+        } catch {
+          res.writeHead(400)
+          res.end()
+          return
+        }
         if (!id || id.length > 200) {
           res.writeHead(400)
           res.end()
@@ -164,15 +171,19 @@ export function createAuthServer(
             sendPage('Request blocked', authStatusViews.blocked, true, 403)
             return
           }
-          let body = ''
+          const chunks: Buffer[] = []
+          let bytes = 0
           for await (const chunk of req) {
-            body += String(chunk)
-            if (Buffer.byteLength(body) > 4096) {
+            const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+            bytes += buffer.length
+            if (bytes > 4096) {
               sendPage('Request too large', authStatusViews.tooLarge, true, 413)
+              req.resume()
               return
             }
+            chunks.push(buffer)
           }
-          const form = new URLSearchParams(body)
+          const form = new URLSearchParams(Buffer.concat(chunks).toString('utf8'))
           if (url.pathname === '/account/profile') {
             const name = form.get('name')?.trim() ?? ''
             if (!name || name.length > 100) {
@@ -310,5 +321,7 @@ export function createAuthServer(
     closing = true
     return closeServer(callback)
   }
+  server.requestTimeout = 30_000
+  server.headersTimeout = 10_000
   return server
 }

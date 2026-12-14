@@ -8,7 +8,8 @@ import {
   unattendedSpendLimitInput,
   type RuntimeOverview,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import { SettingsAction as Action, SettingsField as Field } from './settings-controls'
 import { SettingsGroup } from './settings-group'
 import { Text } from '../ui/content/text'
@@ -19,8 +20,24 @@ const saved = Schema.Struct({ unattendedSpendLimitUsd: Schema.NullOr(Schema.Numb
 /** Settings → Usage & limits → Limits: the computer-wide limit on unattended spend. */
 export function UsageSpendLimit({ computer }: { computer: string }) {
   const uiText = useInterfaceText()
-  const { overviews } = useRuntime()
-  const hosts = overviews.filter((entry) => computer === 'all' || entry.profile.id === computer)
+  const hosts = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) =>
+      runtime.overviews.filter((entry) => computer === 'all' || entry.profile.id === computer),
+    (a, b) =>
+      sameArrayBy(
+        a,
+        b,
+        (left, right) =>
+          left.profile === right.profile &&
+          left.connected === right.connected &&
+          Boolean(left.snapshot) === Boolean(right.snapshot) &&
+          left.snapshot?.runtimeHost === right.snapshot?.runtimeHost &&
+          left.snapshot?.unattendedSpendLimitSupported ===
+            right.snapshot?.unattendedSpendLimitSupported &&
+          left.snapshot?.unattendedSpendLimitUsd === right.snapshot?.unattendedSpendLimitUsd,
+      ),
+  )
   if (!hosts.length) return null
   return (
     <SettingsGroup
@@ -38,7 +55,10 @@ export function UsageSpendLimit({ computer }: { computer: string }) {
 
 function SpendLimitRow({ entry }: { entry: RuntimeOverview }) {
   const uiText = useInterfaceText()
-  const { readRuntime, refreshRuntime } = useRuntime()
+  const { readRuntime, refreshRuntime } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    readRuntime: runtime.readRuntime,
+    refreshRuntime: runtime.refreshRuntime,
+  }))
   const { styles } = useTheme()
   const reported = entry.snapshot?.unattendedSpendLimitUsd ?? null
   // A saved value shows at once; a newer snapshot from any client replaces it.

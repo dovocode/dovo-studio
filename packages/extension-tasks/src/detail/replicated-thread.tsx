@@ -8,7 +8,8 @@ import {
   type RefObject,
 } from 'react'
 import { mergeThreadReplicaPage, threadReplicaPageSchema, type Task } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Conversation,
@@ -107,8 +108,12 @@ function ReplicaMessages({ messages, anchor }: { messages: Message[]; anchor: Pr
   ))
 }
 
+function selectReplicatedThreadWorkspace(store: WorkspaceContextValue) {
+  return { request: store.request, connected: store.connected }
+}
+
 export function ReplicatedThread({ task }: { task: Task }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectReplicatedThreadWorkspace)
   const [view, setView] = useState(task)
   const [paging, setPaging] = useState(false)
   const pagingRef = useRef(false)

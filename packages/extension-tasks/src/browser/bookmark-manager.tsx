@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, FolderCog } from 'lucide-react'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { BrowserLinkTransfer } from './browser-link-transfer'
 import { Button, Input } from '@dovo/studio-ui'
 import { isPrivateBrowserProfile, browserWebLink as bookmarkLink } from '@dovo/protocol'
@@ -52,7 +53,10 @@ export function BookmarkManager({
   onOpenLinks: (links: RestorableBrowserLink[]) => number
 }) {
   const { browser } = useStudioHost()
-  const { snapshot } = useWorkspace()
+  const { runtimeId, browserTransferSupported } = useSelectedWorkspace((store) => ({
+    runtimeId: store.snapshot?.runtimeId,
+    browserTransferSupported: store.snapshot?.browserTransferSupported === true,
+  }))
   const name = useBrowserProfileName(target)
   const input = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<BookmarkManagerPreview>()
@@ -354,10 +358,10 @@ export function BookmarkManager({
             onCancel={() => setPreview(undefined)}
           />
         )}
-        {snapshot?.browserTransferSupported && snapshot.runtimeId && (
+        {browserTransferSupported && runtimeId && (
           <BrowserLinkTransfer
-            runtimeId={snapshot.runtimeId}
-            key={snapshot.runtimeId}
+            runtimeId={runtimeId}
+            key={runtimeId}
             bookmarks={saved}
             tabs={pages}
             review={(links) => {

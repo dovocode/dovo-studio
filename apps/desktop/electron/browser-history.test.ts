@@ -434,3 +434,31 @@ it('clears recent visits in live and inactive profiles and retains earlier visit
     clock.mockRestore()
   }
 })
+
+it('returns empty results for non-positive maxResults and invalidates search cache on mutations', () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  try {
+    const history = createBrowserHistory('private:cache-check', () => {})
+    history.add('https://first.test/', 'Alpha')
+    clock.mockReturnValue(2000)
+    history.add('https://second.test/', 'Beta')
+    expect(history.search({ text: '', startTime: 0, maxResults: 0 })).toEqual([])
+    expect(history.search({ text: '', startTime: 0, maxResults: -3 })).toEqual([])
+    expect(history.search({ text: '', startTime: 0, maxResults: 2 }).map((i) => i.url)).toEqual([
+      'https://second.test/',
+      'https://first.test/',
+    ])
+    clock.mockReturnValue(3000)
+    history.add('https://first.test/', 'Alpha Updated')
+    expect(history.search({ text: 'updated', startTime: 0, maxResults: 2 })).toMatchObject([
+      { url: 'https://first.test/', title: 'Alpha Updated' },
+    ])
+    history.remove('https://first.test/')
+    expect(history.search({ text: '', startTime: 0, maxResults: 5 }).map((i) => i.url)).toEqual([
+      'https://second.test/',
+    ])
+    history.dispose()
+  } finally {
+    clock.mockRestore()
+  }
+})

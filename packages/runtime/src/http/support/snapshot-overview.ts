@@ -2,11 +2,8 @@ import {
   checkpointFileCount,
   undoBackupTurn,
   taskMetadata,
-  decode,
-  mutableStruct,
   scopedTaskSummary,
 } from '@dovo/protocol'
-import { Schema } from 'effect'
 import { deferTaskCheckpointPreviews } from './checkpoint-previews.js'
 import type Database from 'better-sqlite3'
 import { conversationPage, taskBudgetUsage } from '@dovo/protocol'
@@ -79,7 +76,7 @@ export function scopedWorkspace(
 
 interface SnapshotHistories {
   publicTask(id: string): Task
-  publicPagedTask?(summary: TaskSummary): Task
+  publicPagedTask?(summary: TaskSummary, checkpointMetadata?: boolean): Task
   publicCompleteTasks(reuse?: (summary: TaskSummary) => Task | undefined): Iterable<{
     summary: TaskSummary
     task: Task
@@ -162,11 +159,11 @@ export function snapshotWorkspace(
         let entry = pagedSummaryCache.get(summary)
         const cachedTask = checkpointMetadata ? entry?.deferred?.deref() : entry?.raw?.deref()
         if (cachedTask) return cachedTask
-        const baseTask = entry?.raw?.deref() ?? histories.publicPagedTask(summary)
-        const finalTask = checkpointMetadata ? deferTaskCheckpointPreviews(baseTask) : baseTask
+        const loaded = histories.publicPagedTask(summary, checkpointMetadata)
+        const finalTask = checkpointMetadata ? deferTaskCheckpointPreviews(loaded) : loaded
         if (!entry) pagedSummaryCache.set(summary, (entry = {}))
-        entry.raw = new WeakRef(baseTask)
         if (checkpointMetadata) entry.deferred = new WeakRef(finalTask)
+        else entry.raw = new WeakRef(finalTask)
         return finalTask
       }
       const task = histories.publicTask(summary.id)
@@ -197,31 +194,70 @@ export function snapshotWorkspace(
   return result
 }
 
-const olderTurnSchema = mutableStruct({
-  id: Schema.String,
-  ordinal: Schema.optional(Schema.Number),
-  started: Schema.String,
-  finished: Schema.NullOr(Schema.String),
-  tokens: Schema.NullOr(Schema.Number),
-  changed: Schema.Number,
-  backup: Schema.Number,
-  pending: Schema.Number,
-})
-const turnStatsCountSchema = mutableStruct({ count: Schema.Number })
-const hasTurnStatsTable = new WeakMap<Database.Database, boolean>()
-function turnStatsTableReady(db: Database.Database): boolean {
-  let ready = hasTurnStatsTable.get(db)
-  if (ready === undefined) {
-    ready = !!db
+type OlderTurnRow = {
+  id: string
+  ordinal?: number
+  started: string
+  finished: string | null
+  tokens: number | null
+  changed: number
+  backup: number
+  pending: number
+}
+type TurnStatsStatements = {
+  hasStats: boolean
+  countStmt?: Database.Statement<[string], { count: number }>
+  readStatsStmt?: Database.Statement<[string, string], OlderTurnRow>
+  readRawTurnsStmt?: Database.Statement<[string], OlderTurnRow>
+  writeStatStmt?: Database.Statement
+  deleteStatsStmt?: Database.Statement<[string]>
+}
+const turnStatsCache = new WeakMap<Database.Database, TurnStatsStatements>()
+function getTurnStatsStatements(db: Database.Database): TurnStatsStatements {
+  let entry = turnStatsCache.get(db)
+  if (!entry) {
+    const hasStats = !!db
       .prepare(
         "SELECT name FROM sqlite_master WHERE name = 'conversation_turn_stats' AND type = 'table'",
       )
       .get()
-    hasTurnStatsTable.set(db, ready)
+    entry = { hasStats }
+    if (hasStats) {
+      entry.countStmt = db.prepare<[string], { count: number }>(
+        'SELECT COUNT(*) AS count FROM conversation_turn_stats WHERE task_id = ?',
+      )
+      entry.readStatsStmt = db.prepare<[string, string], OlderTurnRow>(
+        `SELECT item_id AS id, started_at AS started, finished_at AS finished, tokens,
+          changed, pending, backup
+        FROM conversation_turn_stats
+        WHERE task_id = ? AND item_id NOT IN (SELECT value FROM json_each(?))
+        ORDER BY ordinal`,
+      )
+    }
+    turnStatsCache.set(db, entry)
   }
-  return ready
+  return entry
 }
-const storedPages = new WeakMap<TaskSummary, Task>()
+function readRawTurnsStmt(db: Database.Database, stmts: TurnStatsStatements) {
+  return (stmts.readRawTurnsStmt ??= db.prepare<[string], OlderTurnRow>(
+    `SELECT item_id AS id, ordinal,
+      json_extract(item.value, '$.startedAt') AS started,
+      json_extract(item.value, '$.finishedAt') AS finished,
+      json_extract(item.value, '$.tokens') AS tokens,
+      (COALESCE(json_array_length(item.value, '$.checkpoint.files'), 0)
+        + COALESCE(json_array_length(item.value, '$.checkpoint.omitted'), 0)
+        + COALESCE((SELECT SUM(COALESCE(json_array_length(link.value, '$.files'), 0)
+            + COALESCE(json_array_length(link.value, '$.omitted'), 0))
+          FROM json_each(item.value, '$.checkpoint.linked') AS link), 0) > 0) AS changed,
+      COALESCE(json_extract(item.value, '$.checkpoint.restorePending'), 0) AS pending,
+      (COALESCE(json_extract(item.value, '$.checkpoint.undoBackupReviewed'), 0) = 0 AND
+        (json_extract(item.value, '$.checkpoint.undone.backup') IS NOT NULL OR
+         EXISTS (SELECT 1 FROM json_each(item.value, '$.checkpoint.linked') AS link
+           WHERE json_extract(link.value, '$.undone.backup') IS NOT NULL))) AS backup
+      FROM conversation_items AS item WHERE task_id = ? AND kind = 'turn' ORDER BY ordinal`,
+  ))
+}
+const storedPages = new WeakMap<TaskSummary, { raw?: Task; deferred?: Task }>()
 const olderBudgets = new WeakMap<object, Map<string, Task['historyTotals']>>()
 
 /** Read only small turn facts for aggregate totals; file bodies and older messages stay in SQLite.
@@ -237,56 +273,24 @@ function olderHistoryTotals(db: Database.Database, summary: TaskSummary, page: C
     !summary.history.latestTurn || visible.includes(summary.history.latestTurn.id)
   let cached = earlier && latestVisible ? olderBudgets.get(earlier) : undefined
   if (cached?.has(key)) return cached.get(key)
-  const hasStats = turnStatsTableReady(db)
-  const statsCount = hasStats
-    ? decode(
-        turnStatsCountSchema,
-        db
-          .prepare('SELECT COUNT(*) AS count FROM conversation_turn_stats WHERE task_id = ?')
-          .get(summary.id),
-      ).count
-    : -1
-  let turnRows: Array<Schema.Schema.Type<typeof olderTurnSchema>>
-  if (hasStats && statsCount === totalTurns) {
-    turnRows = db
-      .prepare(
-        `SELECT item_id AS id, started_at AS started, finished_at AS finished, tokens,
-          changed, pending, backup
-        FROM conversation_turn_stats
-        WHERE task_id = ? AND item_id NOT IN (SELECT value FROM json_each(?))
-        ORDER BY ordinal`,
-      )
-      .all(summary.id, JSON.stringify(visible))
-      .map((value) => decode(olderTurnSchema, value))
+  const stmts = getTurnStatsStatements(db)
+  const statsCount = stmts.countStmt ? (stmts.countStmt.get(summary.id)?.count ?? -1) : -1
+  let turnRows: OlderTurnRow[]
+  if (stmts.hasStats && stmts.readStatsStmt && statsCount === totalTurns) {
+    turnRows = stmts.readStatsStmt.all(summary.id, JSON.stringify(visible))
   } else {
-    const allTurns = db
-      .prepare(
-        `SELECT item_id AS id, ordinal,
-        json_extract(item.value, '$.startedAt') AS started,
-        json_extract(item.value, '$.finishedAt') AS finished,
-        json_extract(item.value, '$.tokens') AS tokens,
-        (COALESCE(json_array_length(item.value, '$.checkpoint.files'), 0)
-          + COALESCE(json_array_length(item.value, '$.checkpoint.omitted'), 0)
-          + COALESCE((SELECT SUM(COALESCE(json_array_length(link.value, '$.files'), 0)
-              + COALESCE(json_array_length(link.value, '$.omitted'), 0))
-            FROM json_each(item.value, '$.checkpoint.linked') AS link), 0) > 0) AS changed,
-        COALESCE(json_extract(item.value, '$.checkpoint.restorePending'), 0) AS pending,
-        (COALESCE(json_extract(item.value, '$.checkpoint.undoBackupReviewed'), 0) = 0 AND
-          (json_extract(item.value, '$.checkpoint.undone.backup') IS NOT NULL OR
-           EXISTS (SELECT 1 FROM json_each(item.value, '$.checkpoint.linked') AS link
-             WHERE json_extract(link.value, '$.undone.backup') IS NOT NULL))) AS backup
-        FROM conversation_items AS item WHERE task_id = ? AND kind = 'turn' ORDER BY ordinal`,
-      )
-      .all(summary.id)
-      .map((value) => decode(olderTurnSchema, value))
-    if (hasStats && !db.readonly) {
-      const write = db.prepare(`INSERT INTO conversation_turn_stats
+    const allTurns = readRawTurnsStmt(db, stmts).all(summary.id)
+    if (stmts.hasStats && !db.readonly) {
+      const write = (stmts.writeStatStmt ??= db.prepare(`INSERT INTO conversation_turn_stats
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(task_id, item_id) DO UPDATE SET
           ordinal = excluded.ordinal, started_at = excluded.started_at, finished_at = excluded.finished_at,
-          tokens = excluded.tokens, changed = excluded.changed, pending = excluded.pending, backup = excluded.backup`)
+          tokens = excluded.tokens, changed = excluded.changed, pending = excluded.pending, backup = excluded.backup`))
+      const del = (stmts.deleteStatsStmt ??= db.prepare<[string]>(
+        'DELETE FROM conversation_turn_stats WHERE task_id = ?',
+      ))
       db.transaction(() => {
-        db.prepare('DELETE FROM conversation_turn_stats WHERE task_id = ?').run(summary.id)
+        del.run(summary.id)
         for (const turn of allTurns)
           write.run(
             summary.id,
@@ -341,8 +345,10 @@ export function pagedSummaryTask(
   db: Database.Database,
   summary: TaskSummary,
   readPage: () => ConversationPage,
+  checkpointMetadata = false,
 ): Task {
-  const cached = storedPages.get(summary)
+  let entry = storedPages.get(summary)
+  const cached = checkpointMetadata ? entry?.deferred : entry?.raw
   if (cached) return cached
   const page = readPage()
   const task = {
@@ -352,6 +358,8 @@ export function pagedSummaryTask(
     historyBefore: page.before,
     historyTotals: olderHistoryTotals(db, summary, page),
   }
-  storedPages.set(summary, task)
+  if (!entry) storedPages.set(summary, (entry = {}))
+  if (checkpointMetadata) entry.deferred = task
+  else entry.raw = task
   return task
 }

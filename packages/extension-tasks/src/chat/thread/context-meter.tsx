@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import { contextMeter } from '@dovo/protocol'
-import { useAppPreferences, useWorkspace, type Task } from '@dovo/studio-core'
+import { useAppPreferences, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { cn } from '@dovo/studio-ui'
 import { ContextBreakdownBar } from '../../detail/context-breakdown-bar'
 
+const selectContextCategoriesSupported = (store: WorkspaceContextValue) =>
+  Boolean(store.snapshot?.contextCategoriesSupported)
 /** A small ring showing how full the agent's context window is, with an expandable category breakdown. */
 export function ContextMeter({ task }: { task: Task }) {
   const { showContextUsage } = useAppPreferences()
-  const { snapshot } = useWorkspace()
+  const contextCategoriesSupported = useSelectedWorkspace(selectContextCategoriesSupported)
   const [expanded, setExpanded] = useState(false)
   const meter = contextMeter(task)
   if (!showContextUsage || !meter) return null
@@ -19,7 +22,7 @@ export function ContextMeter({ task }: { task: Task }) {
       : meter.level === 'warn'
         ? 'text-status-warning'
         : 'text-muted-foreground'
-  const canBreakdown = Boolean(snapshot?.contextCategoriesSupported && meter.percent !== undefined)
+  const canBreakdown = Boolean(contextCategoriesSupported && meter.percent !== undefined)
   const usedTokens = task.contextUsage?.used ?? 0
   const contextLimit = task.contextUsage?.limit
   return (

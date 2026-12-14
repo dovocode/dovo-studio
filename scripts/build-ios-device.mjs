@@ -1,12 +1,15 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = fileURLToPath(new URL('../', import.meta.url))
+// Resolve macOS /tmp and /var symlinks so ExpoWidgets / React Native build phases see canonical paths.
+const root = realpathSync(fileURLToPath(new URL('../', import.meta.url)))
 if (process.platform !== 'darwin') throw new Error('Local iPhone builds require macOS and Xcode.')
 const env = {
   ...process.env,
+  // Pin Node for Xcode script phases when invoked from a GUI Terminal without shell version-manager init.
+  NODE_BINARY: process.env.NODE_BINARY || process.execPath,
   DOVO_SOURCE_COMMIT: execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: root,
     encoding: 'utf8',

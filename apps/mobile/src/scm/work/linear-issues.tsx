@@ -10,7 +10,9 @@ import {
 import { useLinearIssues, useLinearIssueActions } from '@dovo/studio-core'
 import { randomUUID } from 'expo-crypto'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
 import { Choice } from '../../ui/controls/choice'
 import { Field, SearchField } from '../../ui/controls/field'
@@ -76,6 +78,8 @@ function LinearSources({ source }: { source: RuntimeOverview }) {
   )
 }
 
+const selectReadRuntime = (runtime: Runtime) => runtime.readRuntime
+
 function LinearList({
   source,
   selection,
@@ -85,7 +89,7 @@ function LinearList({
 }) {
   const uiText = useInterfaceText()
   const { styles, colors } = useTheme()
-  const { readRuntime } = useRuntime()
+  const readRuntime = useSelectedRuntime(runtimeProvider, selectReadRuntime)
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<string>()
   const [notice, setNotice] = useState('')
@@ -248,7 +252,7 @@ function LinearIssueEditor({
 }) {
   const uiText = useInterfaceText()
   const { styles } = useTheme()
-  const { readRuntime } = useRuntime()
+  const readRuntime = useSelectedRuntime(runtimeProvider, selectReadRuntime)
   const actions = useLinearIssueActions(
     readRuntime,
     source.profile,

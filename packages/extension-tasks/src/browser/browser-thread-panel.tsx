@@ -9,8 +9,9 @@ import {
   resolveTaskDefaults,
   useCachedTask,
   useStudioHost,
-  useWorkspace,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../workspace-selector'
 import {
   Button,
   IconButton,
@@ -36,12 +37,17 @@ export function BrowserThreadPanel({
   runtimeId,
   ...props
 }: BrowserThreadPanelProps & { runtimeId?: string | null }) {
-  const store = useWorkspace()
+  const { owner, activeRuntimeId, switchRuntime } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      owner: store.runtimeRegistry.profiles.find((profile) => profile.id === runtimeId),
+      activeRuntimeId: store.activeRuntimeId,
+      switchRuntime: store.switchRuntime,
+    }),
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const owner = store.runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
   const label = props.terminal ? 'Side thread' : 'Thread for this tab'
-  if (owner && store.activeRuntimeId === owner.id)
+  if (owner && activeRuntimeId === owner.id)
     return <OwnedBrowserThreadPanel key={owner.id} {...props} runtimeId={owner.id} />
   return (
     <aside
@@ -67,8 +73,7 @@ export function BrowserThreadPanel({
           onClick={() => {
             setBusy(true)
             setError('')
-            void store
-              .switchRuntime(owner.id)
+            void switchRuntime(owner.id)
               .catch((cause) => setError(String(cause)))
               .finally(() => setBusy(false))
           }}
@@ -93,6 +98,66 @@ type BrowserThreadPanelProps = {
   onProposal?: (website: BrowserWebsiteCustomization) => void
 }
 
+const selectOwnedPanel = (store: WorkspaceContextValue) => ({
+  repositories: store.workspace.repositories,
+  connected: store.connected,
+  connection: store.connection,
+})
+
+function BrowserThreadChoices({
+  runtimeId,
+  query,
+  onSelect,
+}: {
+  runtimeId: string
+  query: string
+  onSelect: (thread: NonNullable<BrowserTab['thread']>) => void
+}) {
+  const { workspace, snapshot, runtimes, activeRuntimeId, connected, connection } =
+    useSelectedWorkspace((store: WorkspaceContextValue) => ({
+      workspace: store.workspace,
+      snapshot: store.snapshot,
+      runtimes: store.runtimes,
+      activeRuntimeId: store.activeRuntimeId,
+      connected: store.connected,
+      connection: store.connection,
+    }))
+  const entries = useMemo(
+    () =>
+      collectTasks(
+        taskSources({ workspace, snapshot, runtimes, activeRuntimeId, connected, connection }),
+      ).filter((entry) => entry.source.runtimeId === runtimeId),
+    [workspace, snapshot, runtimes, activeRuntimeId, connected, connection, runtimeId],
+  )
+  const lowered = query.toLowerCase()
+  return (
+    <>
+      {entries
+        .filter(
+          (entry) =>
+            !entry.task.archived &&
+            `${entry.task.title} ${entry.projectName} ${entry.source.name}`
+              .toLowerCase()
+              .includes(lowered),
+        )
+        .map((entry) => (
+          <button
+            key={entry.key}
+            type="button"
+            className="block w-full rounded p-2 text-left text-sm hover:bg-accent disabled:opacity-50"
+            disabled={!entry.source.online}
+            onClick={() => onSelect({ id: entry.task.id, runtimeId: entry.source.runtimeId })}
+          >
+            <span className="block truncate">{entry.task.title || 'Untitled thread'}</span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {entry.projectName} · {entry.source.name}
+            </span>
+          </button>
+        ))}
+    </>
+  )
+}
+
 function OwnedBrowserThreadPanel({
   runtimeId,
   thread,
@@ -105,7 +170,8 @@ function OwnedBrowserThreadPanel({
   websiteOrigin,
   onProposal,
 }: BrowserThreadPanelProps & { runtimeId: string }) {
-  const store = useWorkspace()
+  const { repositories, connected, connection } = useSelectedWorkspace(selectOwnedPanel)
+  const workspaceRef = useWorkspaceLiveRef()
   const matchingThread = thread?.runtimeId === runtimeId ? thread : undefined
   const [choosing, setChoosing] = useState(!matchingThread)
   const [query, setQuery] = useState('')
@@ -114,25 +180,14 @@ function OwnedBrowserThreadPanel({
   const projectId =
     pickedProject ??
     terminal?.repositoryId ??
-    store.workspace.repositories.find((repo) => repo.kind === 'scratch')?.id ??
+    repositories.find((repo) => repo.kind === 'scratch')?.id ??
     ''
   const [busy, setBusy] = useState(false)
-  const entries = useMemo(
-    () => collectTasks(taskSources(store)).filter((entry) => entry.source.runtimeId === runtimeId),
-    [
-      store.workspace,
-      store.snapshot,
-      store.runtimes,
-      store.activeRuntimeId,
-      store.connected,
-      store.connection,
-      runtimeId,
-    ],
-  )
   useEffect(() => {
-    if (choosing && store.connection) return watchRuntimeSettled(store.connection)
-  }, [choosing, store.connection])
+    if (choosing && connection) return watchRuntimeSettled(connection)
+  }, [choosing, connection])
   const create = async () => {
+    const store = workspaceRef.current
     const repository = store.workspace.repositories.find((repo) => repo.id === projectId)
     if (!repository || busy) return
     setBusy(true)
@@ -226,7 +281,7 @@ function OwnedBrowserThreadPanel({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={EMPTY_THREAD_PROJECT}>Choose project…</SelectItem>
-                {store.workspace.repositories.map((repo) => (
+                {repositories.map((repo) => (
                   <SelectItem key={repo.id} value={repo.id}>
                     {repo.kind === 'scratch' ? 'No Project' : repo.name}
                   </SelectItem>
@@ -236,7 +291,7 @@ function OwnedBrowserThreadPanel({
           </div>
           <Button
             size="sm"
-            disabled={!projectId || !store.connected || busy}
+            disabled={!projectId || !connected || busy}
             onClick={() => void create()}
           >
             {terminal ? 'Create side thread' : 'Create thread for tab'}
@@ -247,31 +302,14 @@ function OwnedBrowserThreadPanel({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-          {entries
-            .filter(
-              (entry) =>
-                !entry.task.archived &&
-                `${entry.task.title} ${entry.projectName} ${entry.source.name}`
-                  .toLowerCase()
-                  .includes(query.toLowerCase()),
-            )
-            .map((entry) => (
-              <button
-                key={entry.key}
-                type="button"
-                className="block w-full rounded p-2 text-left text-sm hover:bg-accent disabled:opacity-50"
-                disabled={!entry.source.online}
-                onClick={() => {
-                  onThread({ id: entry.task.id, runtimeId: entry.source.runtimeId })
-                  setChoosing(false)
-                }}
-              >
-                <span className="block truncate">{entry.task.title || 'Untitled thread'}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {entry.projectName} · {entry.source.name}
-                </span>
-              </button>
-            ))}
+          <BrowserThreadChoices
+            runtimeId={runtimeId}
+            query={query}
+            onSelect={(selected) => {
+              onThread(selected)
+              setChoosing(false)
+            }}
+          />
         </div>
       ) : (
         content
@@ -295,14 +333,18 @@ function ThreadConversation({
   websiteOrigin?: string
   onProposal?: (website: BrowserWebsiteCustomization) => void
 }) {
-  const store = useWorkspace()
-  const host = useStudioHost()
-  const { task, loaded, error, retry, retrying, retryError, unauthorized } = useCachedTask(
-    store.workspace.tasks.find((task) => task.id === id),
+  const { rawTask, connection, activeRuntimeId } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      rawTask: store.workspace.tasks.find((task) => task.id === id),
+      connection: store.connection,
+      activeRuntimeId: store.activeRuntimeId,
+    }),
   )
+  const host = useStudioHost()
+  const { task, loaded, error, retry, retrying, retryError, unauthorized } = useCachedTask(rawTask)
   useEffect(() => {
-    if (store.connection) return watchRuntimeTask(store.connection, id)
-  }, [store.connection, id])
+    if (connection) return watchRuntimeTask(connection, id)
+  }, [connection, id])
   if (!task)
     return (
       <p role="status" className="p-3 text-sm">
@@ -311,7 +353,7 @@ function ThreadConversation({
     )
   const proposal = websiteOrigin && websiteCustomizationProposal(task.messages, websiteOrigin)
   const open = () =>
-    host.openThread?.({ threadId: task.id, runtimeId: store.activeRuntimeId, title: task.title })
+    host.openThread?.({ threadId: task.id, runtimeId: activeRuntimeId, title: task.title })
   return (
     <>
       <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">

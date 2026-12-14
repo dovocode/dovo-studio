@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -64,13 +65,16 @@ function useBrowserStore() {
         setStorageError(`Browser data could not be saved: ${String(cause)}`),
       )
   }, [state, loaded, writable])
-  const resetStorage = async () => {
+  const resetStorage = useCallback(async () => {
     await saves.current
     await AsyncStorage.removeItem(BROWSER_STORAGE_KEY)
     setStorageError('')
     setWritable(true)
-  }
-  return { state, current, loaded, writable, storageError, change, resetStorage }
+  }, [])
+  return useMemo(
+    () => ({ state, current, loaded, writable, storageError, change, resetStorage }),
+    [state, loaded, writable, storageError, change, resetStorage],
+  )
 }
 const Context = createContext<ReturnType<typeof useBrowserStore> | null>(null)
 /** Browser and Unified operate on the same tabs and ordered persistence queue. */

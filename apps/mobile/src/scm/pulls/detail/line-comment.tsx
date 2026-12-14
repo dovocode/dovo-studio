@@ -8,6 +8,7 @@ import {
   computerIntegrationDraftKey,
   createDetailDrafts,
   useDetailDraft,
+  type SavedDraftKey,
 } from '../../../runtime/state/detail-drafts'
 import { detailDraftStorage } from '../../../runtime/state/detail-draft-storage'
 import { DraftStorageNotice } from '../../../ui/content/draft-storage-notice'
@@ -29,7 +30,12 @@ import {
   type LineCommentCheck,
   type LineCommentRecovery,
 } from './line-comment-recovery'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import {
+  sameRuntimeSlice,
+  useRuntimeLiveRef,
+  useSelectedRuntime,
+} from '../../../runtime/connection/selector'
 import { Sheet, type SheetHandle } from '../../../ui/layout/sheet'
 import { Field } from '../../../ui/controls/field'
 import { Choice } from '../../../ui/controls/choice'
@@ -73,24 +79,37 @@ export function LineComment({
   const detail = useRef(initialDetail).current
   const { styles } = useTheme()
 
-  const { connected, callEffect, readEffect, profile, snapshot } = useRuntime()
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const { connected, callEffect, readEffect, hasSnapshot, receipts } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      connected: runtime.connected,
+      callEffect: runtime.callEffect,
+      readEffect: runtime.readEffect,
+      hasSnapshot: !!runtime.snapshot,
+      receipts: runtime.snapshot?.pullCommentReceiptsSupported === true,
+    }),
+    sameRuntimeSlice,
+  )
+  const draftKeyRef = useRef<SavedDraftKey | null>(null)
+  if (draftKeyRef.current === null) {
+    draftKeyRef.current = computerIntegrationDraftKey(
+      runtimeRef.current.profile,
+      runtimeRef.current.snapshot,
+      repositoryId,
+      undefined,
+      'pull-line',
+      detail.destination ?? detail.pull.destination,
+      detail.pull.repositoryUrl,
+      detail.pull.number,
+      detail.pull.headSha,
+      detail.pull.baseSha,
+      path,
+    )
+  }
   const { draft, setField, clear, persistence, settle } = useDetailDraft(
     lineDrafts,
-    useRef(
-      computerIntegrationDraftKey(
-        profile,
-        snapshot,
-        repositoryId,
-        undefined,
-        'pull-line',
-        detail.destination ?? detail.pull.destination,
-        detail.pull.repositoryUrl,
-        detail.pull.number,
-        detail.pull.headSha,
-        detail.pull.baseSha,
-        path,
-      ),
-    ).current,
+    draftKeyRef.current,
     () => ({
       line: '',
       end: '',
@@ -99,7 +118,6 @@ export function LineComment({
     }),
   )
   const { line, end, side, body, submissionId } = draft
-  const receipts = snapshot?.pullCommentReceiptsSupported === true
   const { connectionId, headSha } = detail.pull
   const expectedDestination = detail.destination ?? detail.pull.destination
   const revisionChanged =
@@ -426,7 +444,7 @@ export function LineComment({
           {error}
         </Text>
       )}
-      {!receipts && !!snapshot && (
+      {!receipts && hasSnapshot && (
         <Text style={styles.muted}>
           {uiText(
             'This computer cannot confirm a comment after a lost connection. If posting fails, check the pull request before you post again.',

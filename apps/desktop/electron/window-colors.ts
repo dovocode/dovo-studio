@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** Native window chrome the renderer cannot paint: the Windows and Linux title bar overlay
@@ -27,10 +28,14 @@ export function readWindowColors(directory: string): WindowColors | undefined {
   }
 }
 export function writeWindowColors(directory: string, colors: WindowColors) {
+  const target = join(directory, file)
+  const temporary = `${target}.${randomUUID()}.tmp`
   try {
     mkdirSync(directory, { recursive: true })
-    writeFileSync(join(directory, file), JSON.stringify(colors), { mode: 0o600 })
+    writeFileSync(temporary, JSON.stringify(colors), { mode: 0o600 })
+    renameSync(temporary, target)
   } catch {
+    rmSync(temporary, { force: true })
     // Cosmetic; the next report tries again.
   }
 }

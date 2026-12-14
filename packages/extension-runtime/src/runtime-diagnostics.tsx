@@ -8,14 +8,32 @@ import {
   type RuntimeDiagnostics,
   type RuntimeMemoryDiagnostics,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
+import { useSelectedWorkspace } from './workspace-selector'
+
+function selectDiagnosticsWorkspace(store: WorkspaceContextValue) {
+  return {
+    request: store.request,
+    connected: store.connected,
+    connection: store.connection,
+    policy: store.snapshot?.managedPolicy,
+    databaseSpaceRecoverySupported: store.snapshot?.databaseSpaceRecoverySupported === true,
+    runtimeTimingsSupported: store.snapshot?.runtimeTimingsSupported === true,
+  }
+}
 
 export function RuntimeDiagnosticsPanel() {
   const uiText = useInterfaceText()
 
-  const { request, connected, snapshot, connection } = useWorkspace()
-  const policy = snapshot?.managedPolicy
+  const {
+    request,
+    connected,
+    connection,
+    policy,
+    databaseSpaceRecoverySupported,
+    runtimeTimingsSupported,
+  } = useSelectedWorkspace(selectDiagnosticsWorkspace)
   const [status, setStatus] = useState<RuntimeDiagnostics | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -82,9 +100,7 @@ export function RuntimeDiagnosticsPanel() {
   }
   return (
     <article className="space-y-3 rounded-md border p-4 text-xs">
-      {snapshot?.databaseSpaceRecoverySupported && (
-        <DatabaseSpace key={JSON.stringify(connection)} />
-      )}
+      {databaseSpaceRecoverySupported && <DatabaseSpace key={JSON.stringify(connection)} />}
       {policy && (
         <section
           aria-label="Managed runtime policy"
@@ -205,10 +221,7 @@ export function RuntimeDiagnosticsPanel() {
             tick: {status.schedulers.jobs.lastSuccess ?? 'None'}
           </p>
           {status.memory && (
-            <RuntimeMemory
-              memory={status.memory}
-              timings={snapshot?.runtimeTimingsSupported === true}
-            />
+            <RuntimeMemory memory={status.memory} timings={runtimeTimingsSupported} />
           )}
           {status.internet && (
             <Disclosure className="space-y-2" title={<>Internet connection diagnostics</>}>

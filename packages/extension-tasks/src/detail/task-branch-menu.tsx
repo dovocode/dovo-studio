@@ -7,7 +7,8 @@ import { useEffect } from 'react'
 import { ArrowRightLeft, Check, Copy, GitBranch, ChevronDown } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { canChangeTaskCheckout, type RepositoryOpenTarget } from '@dovo/protocol'
-import { responses, useWorkspace, useStudioHost, type Task } from '@dovo/studio-core'
+import { responses, useStudioHost, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   Dialog,
@@ -37,7 +38,13 @@ export function TaskBranchMenu({
 }) {
   const uiText = useInterfaceText()
 
-  const { request, connected, workspace } = useWorkspace()
+  const { request, connected, repository } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      request: store.request,
+      connected: store.connected,
+      repository: store.workspace.repositories.find((entry) => entry.id === task.repositoryId),
+    }),
+  )
   const host = useStudioHost()
   const [creating, setCreating] = useApplicationState(false)
   const newThread = (mode: 'reuse' | 'fork') => {
@@ -86,7 +93,6 @@ export function TaskBranchMenu({
     const timer = setTimeout(() => setNotice(''), 2500)
     return () => clearTimeout(timer)
   }, [notice])
-  const repository = workspace.repositories.find((entry) => entry.id === task.repositoryId)
   const branch =
     verifiedBranch !== undefined
       ? verifiedBranch || undefined

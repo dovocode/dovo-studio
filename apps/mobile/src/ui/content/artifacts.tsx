@@ -30,7 +30,9 @@ import {
   type ArtifactReference,
   type ArtifactLink,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from './text'
 import { Markdown } from './markdown'
 import { Action } from '../controls/action'
@@ -43,6 +45,15 @@ import { ArtifactExportOptions } from './artifact-export-options'
 import { ArtifactFormatIcon } from './artifact-presentation'
 import { ArtifactSharing } from './artifact-sharing'
 
+const selectArtifactCardRuntime = (runtime: Runtime) => ({
+  activeId: runtime.activeId,
+  artifactsEnabled: runtime.snapshot?.artifactsEnabled === true,
+})
+const selectArtifactViewerRuntime = (runtime: Runtime) => ({
+  read: runtime.read,
+  connected: runtime.connected,
+})
+
 export const ArtifactCard = memo(function ArtifactCard({
   reference,
 }: {
@@ -52,9 +63,12 @@ export const ArtifactCard = memo(function ArtifactCard({
 
   const { colors, styles } = useTheme()
 
-  const { activeId, snapshot } = useRuntime()
+  const { activeId, artifactsEnabled } = useSelectedRuntime(
+    runtimeProvider,
+    selectArtifactCardRuntime,
+  )
   const [open, setOpen] = useState(false)
-  if (!snapshot?.artifactsEnabled) return null
+  if (!artifactsEnabled) return null
   return (
     <>
       <Pressable
@@ -178,7 +192,7 @@ export function ArtifactBrowser({
   const { colors, styles } = useTheme()
 
   const openLink = useOpenAppLink(taskId)
-  const { read, connected } = useRuntime()
+  const { read, connected } = useSelectedRuntime(runtimeProvider, selectArtifactViewerRuntime)
   const [items, setItems] = useState<ArtifactMetadata[]>()
   const [links, setLinks] = useState<ArtifactLink[]>([])
   const [id, setId] = useState(initialId)

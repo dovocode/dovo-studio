@@ -61,3 +61,16 @@ it('preserves Unicode line separators inside large thread replies across UTF-8 c
   ])
   expect(close).toHaveBeenCalledTimes(1)
 })
+
+it('reports synchronous pipe write errors through onError without rejecting', async () => {
+  const output = new PassThrough()
+  const writer = new JsonLineWriter(output)
+  const errors: Error[] = []
+  writer.onError(([error]) => errors.push(error))
+  vi.spyOn(output, 'write').mockImplementation(() => {
+    throw new Error('EPIPE sync')
+  })
+  await expect(writer.write({ jsonrpc: '2.0' })).resolves.toBeUndefined()
+  expect(errors.map((error) => error.message)).toEqual(['EPIPE sync'])
+  output.destroy()
+})

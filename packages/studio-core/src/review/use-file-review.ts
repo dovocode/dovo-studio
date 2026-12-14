@@ -7,10 +7,26 @@ import {
   type ReviewContext,
   type ReviewSessionState,
 } from '@dovo/protocol'
-import { useWorkspace } from '../workspace/context'
+import { useWorkspace, type WorkspaceContextValue } from '../workspace/context'
+import { sameWorkspaceFields, useWorkspaceSelector } from '../workspace/selector'
+
+function selectFileReviewWorkspace(store: WorkspaceContextValue) {
+  return {
+    request: store.request,
+    connected: store.connected,
+    activeRuntimeId: store.activeRuntimeId,
+    address: store.connection?.address,
+    token: store.connection?.token,
+  }
+}
+
 export function useFileReview(context: ReviewContext, version: string, enabled = true) {
-  const { request, connected, activeRuntimeId, connection } = useWorkspace()
-  const key = JSON.stringify([activeRuntimeId, connection?.address, connection?.token, context])
+  const { request, connected, activeRuntimeId, address, token } = useWorkspaceSelector(
+    selectFileReviewWorkspace,
+    sameWorkspaceFields,
+    useWorkspace,
+  )
+  const key = JSON.stringify([activeRuntimeId, address, token, context])
   const [value, setValue] = useState<{ key: string; state: ReviewSessionState } | null>(null)
   const session = useRef<{ key: string; session: ReturnType<typeof createReviewSession> } | null>(
     null,

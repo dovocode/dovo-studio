@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
+import { memo, useMemo } from 'react'
 import { Alert, Pressable, ScrollView, View, type DimensionValue } from 'react-native'
 import { compareBotActivity, hasUnreadTaskActivity } from '@dovo/protocol'
 import { Text } from '../ui/content/text'
@@ -9,7 +10,7 @@ import { BotAvatar } from './bot-avatar'
 import { Icon } from '../ui/controls/icon'
 import { useTaskLifecycle } from '../tasks/detail/use-task-lifecycle'
 
-export function BotStrip({
+export const BotStrip = memo(function BotStrip({
   entries,
   onOpen,
   onCreate,
@@ -35,24 +36,26 @@ export function BotStrip({
         : botLayout === 'grid-4'
           ? '25%'
           : '100%'
+  const sortedEntries = useMemo(
+    () =>
+      [...entries].sort(
+        (a, b) => compareBotActivity(a.row.task, b.row.task) || a.row.key.localeCompare(b.row.key),
+      ),
+    [entries],
+  )
   if (botsInThreads === false || (!entries.length && !onCreate)) return null
   const tiles = (
     <>
-      {[...entries]
-        .sort(
-          (a, b) =>
-            compareBotActivity(a.row.task, b.row.task) || a.row.key.localeCompare(b.row.key),
-        )
-        .map((entry) => (
-          <BotTile
-            key={entry.row.key}
-            entry={entry}
-            onOpen={onOpen}
-            width={width}
-            rows={rows}
-            capsule={horizontal}
-          />
-        ))}
+      {sortedEntries.map((entry) => (
+        <BotTile
+          key={entry.row.key}
+          entry={entry}
+          onOpen={onOpen}
+          width={width}
+          rows={rows}
+          capsule={horizontal}
+        />
+      ))}
       {onCreate && (
         <Pressable
           accessibilityRole="button"
@@ -183,9 +186,9 @@ export function BotStrip({
       )}
     </View>
   )
-}
+})
 
-function BotTile({
+const BotTile = memo(function BotTile({
   entry: { row },
   onOpen,
   width,
@@ -238,11 +241,14 @@ function BotTile({
         style={({ pressed }) =>
           capsule
             ? {
-                width: 68,
+                width: attention ? 74 : 68,
                 flexDirection: 'column',
                 alignItems: 'center',
                 gap: 6,
                 paddingVertical: 4,
+                paddingHorizontal: attention ? 4 : 0,
+                borderRadius: 14,
+                backgroundColor: attention ? colors.surface : 'transparent',
                 opacity: pressed ? 0.75 : 1,
               }
             : {
@@ -396,4 +402,4 @@ function BotTile({
       {!!lifecycle.error && <Text accessibilityRole="alert">{lifecycle.error}</Text>}
     </View>
   )
-}
+})

@@ -9,7 +9,8 @@ import {
   type BotWakeup,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { Field } from '../ui/controls/field'
@@ -20,7 +21,15 @@ import { useTheme } from '../ui/theme'
 export function BotWakeupsSection({ task }: { task: Task }) {
   const uiText = useInterfaceText()
   const { colors, styles, highContrast } = useTheme()
-  const { connected, snapshot, callEffect } = useRuntime()
+  const { connected, callEffect, supported, hostResources } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      connected: runtime.connected,
+      callEffect: runtime.callEffect,
+      supported: runtime.snapshot?.botWakeupsSupported === true,
+      hostResources: runtime.snapshot?.hostResources,
+    }),
+  )
   const { act, busy, error } = useAction()
   const [adding, setAdding] = useState(false)
   const [presetId, setPresetId] = useState<string>('15m')
@@ -29,7 +38,6 @@ export function BotWakeupsSection({ task }: { task: Task }) {
   const [customCron, setCustomCron] = useState('')
   const [notice, setNotice] = useState('')
 
-  const supported = snapshot?.botWakeupsSupported === true
   const wakeups = task.bot?.wakeups ?? []
   const paused = task.bot?.state === 'paused'
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -51,10 +59,10 @@ export function BotWakeupsSection({ task }: { task: Task }) {
           .filter((skill) => skill.enabled)
           .map((skill) => ({ name: skill.name, description: skill.description })),
         connectors: [],
-        host: snapshot?.hostResources
+        host: hostResources
           ? {
-              pressure: snapshot.hostResources.pressure,
-              reasons: snapshot.hostResources.reasons,
+              pressure: hostResources.pressure,
+              reasons: hostResources.reasons,
             }
           : undefined,
       })

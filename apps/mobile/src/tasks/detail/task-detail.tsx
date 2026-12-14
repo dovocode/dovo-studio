@@ -97,6 +97,7 @@ import {
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -106,38 +107,54 @@ import {
   type ReactNode,
 } from 'react'
 import { Text } from '../../ui/content/text'
-import {
-  RuntimeScope,
-  sameRuntimeFields,
-  useRuntimeSelector,
-  type Runtime,
-} from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { RuntimeScope, sameRuntimeFields, type Runtime } from '../../runtime/connection/provider'
+import { useRuntimeLiveRef, useSelectedRuntime } from '../../runtime/connection/selector'
 
-const selectTaskDetailRuntime = (runtime: Runtime) => ({
-  profile: runtime.profile,
-  overviews: runtime.overviews,
-  connection: runtime.connection,
-  snapshot: runtime.snapshot,
-  connected: runtime.connected,
-  refresh: runtime.refresh,
-  readCache: runtime.readCache,
-})
-const selectInspectorThreadRuntime = (runtime: Runtime) => ({
-  profiles: runtime.profiles,
-  overviews: runtime.overviews,
-  refreshRuntime: runtime.refreshRuntime,
-  recovering: runtime.recovering,
-})
-const selectTaskDetailContentRuntime = (runtime: Runtime) => ({
-  snapshot: runtime.snapshot,
-  connected: runtime.connected,
-  profile: runtime.profile,
-  callEffect: runtime.callEffect,
-  activeId: runtime.activeId,
-  connection: runtime.connection,
-  profiles: runtime.profiles,
-  overviews: runtime.overviews,
-})
+type HeaderHarness = ReturnType<typeof threadHeaderHarness>
+type ThreadInputSummaryValue = ReturnType<typeof taskThreadInputSummary>
+
+function sameHeaderHarness(a: HeaderHarness, b: HeaderHarness) {
+  return (
+    a === b ||
+    (!!a &&
+      !!b &&
+      a.provider === b.provider &&
+      a.iconProvider === b.iconProvider &&
+      a.name === b.name)
+  )
+}
+
+function sameThreadInputSummary(a: ThreadInputSummaryValue, b: ThreadInputSummaryValue) {
+  if (a === b) return true
+  if (!a || !b) return false
+  return sameRuntimeFields(a, b)
+}
+
+function sameTaskDetailRuntime<T extends { harness: HeaderHarness }>(a: T, b: T) {
+  if (!sameHeaderHarness(a.harness, b.harness)) return false
+  const keys = Object.keys(a) as (keyof T)[]
+  if (keys.length !== Object.keys(b).length) return false
+  for (const key of keys) {
+    if (key === 'harness') continue
+    if (!Object.is(a[key], b[key])) return false
+  }
+  return true
+}
+
+function sameTaskDetailContentRuntime<
+  T extends { harness: HeaderHarness; inputSummary: ThreadInputSummaryValue },
+>(a: T, b: T) {
+  if (!sameHeaderHarness(a.harness, b.harness)) return false
+  if (!sameThreadInputSummary(a.inputSummary, b.inputSummary)) return false
+  const keys = Object.keys(a) as (keyof T)[]
+  if (keys.length !== Object.keys(b).length) return false
+  for (const key of keys) {
+    if (key === 'harness' || key === 'inputSummary') continue
+    if (!Object.is(a[key], b[key])) return false
+  }
+  return true
+}
 import { Action } from '../../ui/controls/action'
 import { Icon } from '../../ui/controls/icon'
 import { Sheet } from '../../ui/layout/sheet'
@@ -367,8 +384,43 @@ export function TaskDetail({
 
   const { width } = useWindowDimensions()
 
-  const { profile, overviews, connection, snapshot, connected, refresh, readCache } =
-    useRuntimeSelector(selectTaskDetailRuntime, sameRuntimeFields)
+  const {
+    profile,
+    unauthorized,
+    connection,
+    liveDetail,
+    runtimeHost: snapshotRuntimeHost,
+    runtimeIcon,
+    repositories,
+    harness,
+    connected,
+    refresh,
+    readCache,
+  } = useSelectedRuntime(
+    runtimeProvider,
+    useCallback(
+      (runtime: Runtime) => {
+        const s = runtime.snapshot
+        return {
+          profile: runtime.profile,
+          unauthorized:
+            runtime.overviews.find((entry) => entry.profile.id === runtime.profile?.id)
+              ?.unauthorized ?? false,
+          connection: runtime.connection,
+          liveDetail: !s?.detailTaskIds || s.detailTaskIds.includes(task.id),
+          runtimeHost: s?.runtimeHost,
+          runtimeIcon: s?.runtimeIcon,
+          repositories: s?.workspace.repositories,
+          harness: threadHeaderHarness(task, s),
+          connected: runtime.connected,
+          refresh: runtime.refresh,
+          readCache: runtime.readCache,
+        }
+      },
+      [task],
+    ),
+    sameTaskDetailRuntime,
+  )
   const panes = useTaskPanes()
   const detailWidth = inspector?.width ?? (panes.detailWidth || width)
   const compactToolbar = Platform.OS === 'ios' && detailWidth < compactThreadToolbarWidth
@@ -380,8 +432,6 @@ export function TaskDetail({
     task.id,
     connected,
   ])
-  const unauthorized =
-    overviews.find((entry) => entry.profile.id === profile?.id)?.unauthorized ?? false
   const { focused } = useNavigation()
   const [locallyCreated] = useState(() => !!startup?.temporary)
   useEffect(() => {
@@ -390,7 +440,6 @@ export function TaskDetail({
   }, [profile?.connection, task.id, focused, startup?.temporary])
   // A locally created thread already has its complete empty transcript. Keep its mounted
   // conversation while the runtime starts publishing detailed snapshots.
-  const liveDetail = !snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(task.id)
   const loaded = locallyCreated || liveDetail
   const [cacheError, setCacheError] = useState<{
     cache: typeof readCache
@@ -478,13 +527,12 @@ export function TaskDetail({
   }, [active, focused, historyLoaded, startup?.temporary])
   const historyError =
     cacheError?.cache === readCache && cacheError.id === task.id ? cacheError.error : ''
-  const displayProject = taskDisplayProject(task, snapshot?.workspace.repositories ?? [])
+  const displayProject = taskDisplayProject(task, repositories ?? [])
   const runtimeHost = runtimeComputerName({
     profile,
-    snapshot: { runtimeHost: snapshot?.runtimeHost ?? task.turns?.at(-1)?.runtimeHost },
+    snapshot: { runtimeHost: snapshotRuntimeHost ?? task.turns?.at(-1)?.runtimeHost },
   })
   const subtitle = task.bot?.role ?? projectDisplayName(displayProject, '')
-  const harness = threadHeaderHarness(task, snapshot)
   const hasProject = !task.bot && !!displayProject && displayProject.kind !== 'scratch'
   const pendingFileEdit =
     !historyLoaded && threadDrafts.read(computerDraftKey(profile, 'thread', task.id))?.file
@@ -492,9 +540,7 @@ export function TaskDetail({
     !!pendingFileEdit ||
     threadHasChanges(
       task,
-      !!snapshot?.workspace.repositories.some(
-        (repo) => repo.id === task.repositoryId && !repo.kind,
-      ),
+      !!repositories?.some((repo) => repo.id === task.repositoryId && !repo.kind),
     )
   if (!historyLoaded)
     return (
@@ -539,7 +585,7 @@ export function TaskDetail({
               subtitle={subtitle}
               harness={harness}
               computer={runtimeHost}
-              computerIcon={snapshot?.runtimeIcon}
+              computerIcon={runtimeIcon}
               status={connected ? 'Loading conversation…' : 'Offline'}
               menu
               width={threadHeaderTitleWidth(
@@ -596,15 +642,25 @@ function InspectedThread({
   const { styles } = useTheme()
   const { focused } = useNavigation()
   const keyboardVisible = useSoftwareKeyboard()
-  const { profiles, overviews, refreshRuntime, recovering } = useRuntimeSelector(
-    selectInspectorThreadRuntime,
-    sameRuntimeFields,
+  const { owner, sourceConnected, task, refreshRuntime, recovering } = useSelectedRuntime(
+    runtimeProvider,
+    useCallback(
+      (runtime: Runtime) => {
+        const resolvedOwner = resolveThreadRuntime(target, runtime.profiles, runtime.overviews)
+        const source = runtime.overviews.find((item) => item.profile.id === resolvedOwner?.id)
+        return {
+          owner: resolvedOwner,
+          sourceConnected: source?.connected ?? false,
+          task: source?.snapshot?.workspace.tasks.find((item) => item.id === target.taskId),
+          refreshRuntime: runtime.refreshRuntime,
+          recovering: runtime.recovering,
+        }
+      },
+      [target],
+    ),
   )
   const [approvalId, setApprovalId] = useState(target.approvalId)
   const [questionId, setQuestionId] = useState(target.questionId)
-  const owner = resolveThreadRuntime(target, profiles, overviews)
-  const source = overviews.find((item) => item.profile.id === owner?.id)
-  const task = source?.snapshot?.workspace.tasks.find((item) => item.id === target.taskId)
   useEffect(() => {
     if (!owner || !focused) return
     const stop = watchRuntimeTask(owner.connection, target.taskId)
@@ -620,7 +676,7 @@ function InspectedThread({
           leading={<Action secondary label={uiText('Back')} onPress={onClose} />}
         />
         <Text style={[styles.muted, { padding: 16 }]}>
-          {uiText(!owner || !source?.connected ? 'Offline' : 'Loading conversation…')}
+          {uiText(!owner || !sourceConnected ? 'Offline' : 'Loading conversation…')}
         </Text>
         <Action
           secondary
@@ -711,11 +767,96 @@ function TaskDetailContent({
   const { focused, navigate } = useNavigation()
   const { width, fontScale } = useWindowDimensions()
   const panes = useTaskPanes()
-  const { snapshot, connected, profile, callEffect, activeId, connection, profiles, overviews } =
-    useRuntimeSelector(selectTaskDetailContentRuntime, sameRuntimeFields)
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const [nativeThread, setNativeThread] = useState<{
+    parentKey: string
+    taskId: string
+    agent: Subagent
+  }>()
+  const {
+    connected,
+    profile,
+    callEffect,
+    activeId,
+    connection,
+    profiles,
+    runtimeId: snapshotRuntimeId,
+    runtimeHost: snapshotRuntimeHost,
+    runtimeIcon,
+    repositories,
+    harness,
+    inputSummary,
+    hasActiveRun,
+    groupedParentTitle,
+    nativeAgentFromSnapshot,
+    threadHandoffsSupported,
+    artifactsEnabled,
+    modelRaceComparisonSupported,
+    checkpointReviewSupported,
+    checkpointAppSupported,
+    engineeringTeamSupported,
+    checkpointPythonSupported,
+    checkpointDiagnosisSupported,
+    checkpointAuditSupported,
+    taskEvidenceSupported,
+    threadParentLinkingSupported,
+  } = useSelectedRuntime(
+    runtimeProvider,
+    useCallback(
+      (runtime: Runtime) => {
+        const s = runtime.snapshot
+        const groupedParentId = task.groupedParent?.threadId
+        const activeNative =
+          nativeThread?.parentKey === JSON.stringify([runtime.activeId, task.id])
+            ? nativeThread
+            : undefined
+        return {
+          connected: runtime.connected,
+          profile: runtime.profile,
+          callEffect: runtime.callEffect,
+          activeId: runtime.activeId,
+          connection: runtime.connection,
+          profiles: runtime.profiles,
+          runtimeId: s?.runtimeId,
+          runtimeHost: s?.runtimeHost,
+          runtimeIcon: s?.runtimeIcon,
+          repositories: s?.workspace.repositories,
+          harness: threadHeaderHarness(task, s),
+          inputSummary: runtime.connected ? taskThreadInputSummary(s, task.id) : undefined,
+          hasActiveRun: !!s?.runs.some((run) => run.taskIds.includes(task.id)),
+          groupedParentTitle: groupedParentId
+            ? s?.workspace.tasks.find((candidate) => candidate.id === groupedParentId)?.title
+            : undefined,
+          nativeAgentFromSnapshot: activeNative
+            ? s?.workspace.tasks
+                .find((item) => item.id === activeNative.taskId)
+                ?.subagents?.find(
+                  (agent) =>
+                    agent.id === activeNative.agent.id &&
+                    agent.provider === activeNative.agent.provider &&
+                    agent.sessionId === activeNative.agent.sessionId,
+                )
+            : undefined,
+          threadHandoffsSupported: s?.threadHandoffsSupported === true,
+          artifactsEnabled: s?.artifactsEnabled === true,
+          modelRaceComparisonSupported: s?.modelRaceComparisonSupported === true,
+          checkpointReviewSupported: s?.checkpointReviewSupported === true,
+          checkpointAppSupported: s?.checkpointAppSupported,
+          engineeringTeamSupported: s?.engineeringTeamSupported,
+          checkpointPythonSupported: s?.checkpointPythonSupported,
+          checkpointDiagnosisSupported: s?.checkpointDiagnosisSupported,
+          checkpointAuditSupported: s?.checkpointAuditSupported,
+          taskEvidenceSupported: s?.taskEvidenceSupported === true,
+          threadParentLinkingSupported: s?.threadParentLinkingSupported === true,
+        }
+      },
+      [task, nativeThread],
+    ),
+    sameTaskDetailContentRuntime,
+  )
   const copyStudioId = useCopyThreadStudioId(
     task,
-    snapshot?.runtimeId ?? profile?.connection.runtimeId,
+    snapshotRuntimeId ?? profile?.connection.runtimeId,
   )
   const worktreeThread = useAction()
   const [transferring, setTransferring] = useState(false)
@@ -785,38 +926,37 @@ function TaskDetailContent({
   const actionsReady = !(task.execution === 'worktree' && canChangeTaskCheckout(task))
   const projectActions: HeaderAction[] =
     !task.bot && actionsReady
-      ? (
-          snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)?.actions ??
-          []
-        ).map((action): HeaderAction => ({
-          label: uiText('Run {value0}', { value0: action.name }),
-          group: 'Project',
-          icon: 'terminal',
-          overflow: true,
-          disabled: !connected || projectAction.busy,
-          onPress: () =>
-            Alert.alert(uiText('Run {value0}?', { value0: action.name }), action.command, [
-              { text: uiText('Cancel'), style: 'cancel' },
-              {
-                text: uiText('Run'),
-                onPress: () =>
-                  projectAction.act(() =>
-                    callEffect(
-                      '/api/terminals/run',
-                      { taskId: task.id, command: action.command },
-                      responses.terminal,
-                    ).pipe(
-                      Effect.tap((terminal) =>
-                        Effect.sync(() => {
-                          setTerminalId(terminal.id)
-                          setPane('terminal')
-                        }),
+      ? (repositories?.find((repo) => repo.id === task.repositoryId)?.actions ?? []).map(
+          (action): HeaderAction => ({
+            label: uiText('Run {value0}', { value0: action.name }),
+            group: 'Project',
+            icon: 'terminal',
+            overflow: true,
+            disabled: !connected || projectAction.busy,
+            onPress: () =>
+              Alert.alert(uiText('Run {value0}?', { value0: action.name }), action.command, [
+                { text: uiText('Cancel'), style: 'cancel' },
+                {
+                  text: uiText('Run'),
+                  onPress: () =>
+                    projectAction.act(() =>
+                      callEffect(
+                        '/api/terminals/run',
+                        { taskId: task.id, command: action.command },
+                        responses.terminal,
+                      ).pipe(
+                        Effect.tap((terminal) =>
+                          Effect.sync(() => {
+                            setTerminalId(terminal.id)
+                            setPane('terminal')
+                          }),
+                        ),
                       ),
                     ),
-                  ),
-              },
-            ]),
-        }))
+                },
+              ]),
+          }),
+        )
       : []
   const copyConversation = useAction()
   const copyOperation = useRef<AbortController | null>(null)
@@ -934,12 +1074,12 @@ function TaskDetailContent({
     if (handoff.error) Alert.alert(uiText('Could not move the task'), handoff.error)
   }, [handoff.error])
   const inWorktree = task.execution === 'worktree'
-  const repository = snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)
-  const displayProject = taskDisplayProject(task, snapshot?.workspace.repositories ?? [])
+  const repository = repositories?.find((repo) => repo.id === task.repositoryId)
+  const displayProject = taskDisplayProject(task, repositories ?? [])
   const hasProject = !task.bot && !!displayProject && displayProject.kind !== 'scratch'
   const moveActions: HeaderAction[] =
     !task.bot &&
-    !snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)?.kind &&
+    !repository?.kind &&
     !canChangeTaskCheckout(task) &&
     !task.pullRequest &&
     !task.workItem
@@ -983,7 +1123,7 @@ function TaskDetailContent({
         ]
       : []
   const continueActions: HeaderAction[] =
-    !task.bot && snapshot?.threadHandoffsSupported && task.status !== 'draft'
+    !task.bot && threadHandoffsSupported && task.status !== 'draft'
       ? [
           {
             label: uiText('Continue elsewhere'),
@@ -1028,16 +1168,13 @@ function TaskDetailContent({
           },
         ]
       : []
-  const inputLabel = connected
-    ? threadInputLabel(taskThreadInputSummary(snapshot, task.id), uiText)
-    : ''
+  const inputLabel = connected ? threadInputLabel(inputSummary, uiText) : ''
   const latestTurn = task.turns?.at(-1)
   const runtimeHost = runtimeComputerName({
     profile,
-    snapshot: { runtimeHost: snapshot?.runtimeHost ?? latestTurn?.runtimeHost },
+    snapshot: { runtimeHost: snapshotRuntimeHost ?? latestTurn?.runtimeHost },
   })
   const subtitle = task.bot?.role ?? projectDisplayName(displayProject, '')
-  const harness = threadHeaderHarness(task, snapshot)
   const status =
     (!task.archived && !task.archivedAt && inputLabel) ||
     taskRowStatus(task, false, connected, Date.now())
@@ -1047,11 +1184,6 @@ function TaskDetailContent({
   const [reviewLine, setReviewLine] = useApplicationState<number | undefined>(undefined)
   const [reviewTab, setReviewTab] = useApplicationState<'diff' | 'findings'>('diff')
   const [terminalId, setTerminalId] = useApplicationState('')
-  const [nativeThread, setNativeThread] = useState<{
-    parentKey: string
-    taskId: string
-    agent: Subagent
-  }>()
   const openedNativeRoute = useRef('')
   useEffect(() => {
     const route = JSON.stringify([activeId, task.id, nativeAgentKey])
@@ -1068,17 +1200,7 @@ function TaskDetailContent({
   }, [activeId, task.id, task.subagents, nativeAgentKey])
   const native =
     nativeThread?.parentKey === JSON.stringify([activeId, task.id]) ? nativeThread : undefined
-  const nativeAgent =
-    native &&
-    (snapshot?.workspace.tasks
-      .find((item) => item.id === native.taskId)
-      ?.subagents?.find(
-        (agent) =>
-          agent.id === native.agent.id &&
-          agent.provider === native.agent.provider &&
-          agent.sessionId === native.agent.sessionId,
-      ) ??
-      native.agent)
+  const nativeAgent = native && (nativeAgentFromSnapshot ?? native.agent)
   const car = useCarMode()
   const [pane, setPane] = useApplicationState<
     'chat' | 'diff' | 'files' | 'terminal' | 'browser' | 'devices' | 'agents'
@@ -1098,7 +1220,7 @@ function TaskDetailContent({
   const [childThread, setChildThread] = useState<InspectedThreadTarget>()
   const fullChild = !!childThread && !inspectorWidth
   const openChild: OpenThreadInInspector = ({ params }) => {
-    const owner = resolveThreadRuntime(params, profiles, overviews)
+    const owner = resolveThreadRuntime(params, profiles, runtimeRef.current.overviews)
     if (!inspectorWidth || !owner || (owner.id === activeId && params.taskId === task.id))
       return false
     Keyboard.dismiss()
@@ -1205,7 +1327,7 @@ function TaskDetailContent({
               subtitle={subtitle}
               harness={harness}
               computer={runtimeHost}
-              computerIcon={snapshot?.runtimeIcon}
+              computerIcon={runtimeIcon}
               status={status}
               menu={!startup?.temporary}
               width={threadHeaderTitleWidth(
@@ -1353,7 +1475,7 @@ function TaskDetailContent({
                           },
                         ]
                       : []),
-                    ...(snapshot?.artifactsEnabled
+                    ...(artifactsEnabled
                       ? [
                           {
                             label: uiText('Artifacts'),
@@ -1790,35 +1912,33 @@ function TaskDetailContent({
                     focused &&
                     !task.replica &&
                     task.raceId &&
-                    snapshot?.modelRaceComparisonSupported && (
-                      <RaceComparison raceId={task.raceId} />
-                    )}
+                    modelRaceComparisonSupported && <RaceComparison raceId={task.raceId} />}
                   {chatVisible &&
                     focused &&
                     !task.replica &&
                     !task.bot &&
                     !task.linkedCheckouts?.length &&
-                    snapshot?.checkpointReviewSupported &&
+                    checkpointReviewSupported &&
                     connection &&
                     task.turns?.some((t) => t.checkpoint?.after) && (
                       <Suspense fallback={null}>
                         <CheckpointReview
                           ref={setCheckpointReview}
-                          appSupported={snapshot.checkpointAppSupported}
-                          teamSupported={snapshot.engineeringTeamSupported}
-                          pythonSupported={snapshot.checkpointPythonSupported}
-                          diagnosisSupported={snapshot.checkpointDiagnosisSupported}
-                          auditSupported={snapshot.checkpointAuditSupported}
-                          computers={overviews}
+                          appSupported={checkpointAppSupported}
+                          teamSupported={engineeringTeamSupported}
+                          pythonSupported={checkpointPythonSupported}
+                          diagnosisSupported={checkpointDiagnosisSupported}
+                          auditSupported={checkpointAuditSupported}
+                          computers={runtimeRef.current.overviews}
                           key={JSON.stringify([activeId, task.id])}
                           taskId={task.id}
                           connection={connection}
-                          artifacts={!!snapshot.artifactsEnabled}
+                          artifacts={artifactsEnabled}
                           onSelect={(id) => navigate('tasks', id, activeId ?? undefined)}
                         />
                       </Suspense>
                     )}
-                  {chatVisible && focused && !task.replica && snapshot?.taskEvidenceSupported && (
+                  {chatVisible && focused && !task.replica && taskEvidenceSupported && (
                     <TaskEvidence
                       ref={setEvidenceAction}
                       key={task.id}
@@ -1826,14 +1946,10 @@ function TaskDetailContent({
                       version={JSON.stringify([task.status, latestTurn?.id, task.proofSummary])}
                     />
                   )}
-                  {task.groupedParent && snapshot?.threadParentLinkingSupported && (
+                  {task.groupedParent && threadParentLinkingSupported && (
                     <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
                       <MobileSubthreadLinkBanner
-                        parentTitle={
-                          snapshot.workspace.tasks.find(
-                            (candidate) => candidate.id === task.groupedParent?.threadId,
-                          )?.title ?? task.groupedParent.threadId
-                        }
+                        parentTitle={groupedParentTitle ?? task.groupedParent.threadId}
                         label={task.groupedParent.label}
                         disabled={!connected}
                         borderColor={colors.border}
@@ -1874,7 +1990,7 @@ function TaskDetailContent({
                   {task.restartRecovery &&
                     task.status !== 'running' &&
                     !task.archived &&
-                    !snapshot?.runs.some((run) => run.taskIds.includes(task.id)) && (
+                    !hasActiveRun && (
                       <View style={{ paddingHorizontal: 16, gap: 8 }}>
                         <Action
                           label={
@@ -2129,7 +2245,7 @@ function TaskDetailContent({
           onClose={() => setContinuing(null)}
         />
       )}
-      {artifactsOpen && snapshot?.artifactsEnabled && (
+      {artifactsOpen && artifactsEnabled && (
         <ArtifactBrowser
           key={`${activeId}:${task.id}`}
           taskId={task.id}

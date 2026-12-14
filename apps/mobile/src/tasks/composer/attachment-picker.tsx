@@ -23,7 +23,9 @@ import {
   type Attachment,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/provider'
+import { useRuntimeLiveRef, useSelectedRuntime } from '../../runtime/connection/selector'
 import { useAction } from '../../ui/controls/use-action'
 import { copiedMessageImages } from '../../ui/content/copied-message-images'
 
@@ -34,6 +36,19 @@ export type AttachmentAsset = {
   mimeType?: string | null
   prepared?: boolean
 }
+
+const selectAttachmentPickerRuntime = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  callEffect: runtime.callEffect,
+  profile: runtime.profile,
+  attachmentPreparationSupported: runtime.snapshot?.attachmentPreparationSupported === true,
+  requestAttachmentEffect: runtime.requestAttachmentEffect,
+  reviewAttachments: runtime.reviewAttachments,
+  readRuntimeEffect: runtime.readRuntimeEffect,
+  localAttachmentDraft: runtime.localAttachmentDraft,
+  refreshRuntimeEffect: runtime.refreshRuntimeEffect,
+  finishAttachmentEffect: runtime.finishAttachmentEffect,
+})
 
 // This controller belongs to the conversation, not a button that moves when the keyboard closes.
 export function useAttachmentPicker(
@@ -51,20 +66,19 @@ export function useAttachmentPicker(
   },
 ) {
   const uiText = useInterfaceText()
-
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const {
     connected,
     callEffect,
-    snapshot,
     profile,
-    overviews,
+    attachmentPreparationSupported,
     requestAttachmentEffect,
     reviewAttachments,
     readRuntimeEffect,
     localAttachmentDraft,
     refreshRuntimeEffect,
     finishAttachmentEffect,
-  } = useRuntime()
+  } = useSelectedRuntime(runtimeProvider, selectAttachmentPickerRuntime)
   const { busy, error, act, run } = useAction()
   const imageEditor = useImageEditor()
   const uploading = useRef(false)
@@ -177,7 +191,8 @@ export function useAttachmentPicker(
         !signal?.aborted
       if (!owns()) throw new Error('Attachment cancelled because the conversation changed.')
       const saved =
-        snapshot?.workspace.tasks.find((task) => task.id === taskId)?.draftAttachments ?? []
+        runtimeRef.current.snapshot?.workspace.tasks.find((task) => task.id === taskId)
+          ?.draftAttachments ?? []
       const count = detached
         ? (detached.count ?? detached.files.length)
         : editing
@@ -537,7 +552,7 @@ export function useAttachmentPicker(
   const pasteCopiedImages = (marker: string) => {
     const copied = copiedMessageImages(marker)
     if (!copied || !profile || !connected || busy || uploading.current) return
-    const source = overviews.find(
+    const source = runtimeRef.current.overviews.find(
       ({ snapshot, profile }) =>
         (snapshot?.runtimeId ?? profile.connection.runtimeId) === copied.runtimeId,
     )?.profile
@@ -607,7 +622,7 @@ export function useAttachmentPicker(
         throw new Error('Retry or remove failed attachments before sending.')
       // Recoverable mobile uploads retain their bytes until acknowledged. Renew the
       // temporary edit/answer references without replaying or changing their ownership.
-      if (files.length && connected && snapshot?.attachmentPreparationSupported === true) {
+      if (files.length && connected && attachmentPreparationSupported) {
         const result = await runClientEffect(
           readRuntimeEffect(
             profile!,

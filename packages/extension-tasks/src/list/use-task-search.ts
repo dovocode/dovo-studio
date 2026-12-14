@@ -1,7 +1,8 @@
 import { Effect } from 'effect'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { taskSearchSchema, type TaskSearchResult } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { mergeMessageResults, messageResults } from './task-search'
 import { taskCollectionKey, type TaskEntry } from './task-collection'
 
@@ -12,10 +13,17 @@ type SearchFlight = {
   pending: Set<string | null>
 }
 
+const selectTaskSearchWorkspace = (store: WorkspaceContextValue) => ({
+  runtimeRegistry: store.runtimeRegistry,
+  readRuntimeEffect: store.readRuntimeEffect,
+  requestEffect: store.requestEffect,
+  connection: store.connection,
+  activeRuntimeId: store.activeRuntimeId,
+})
 /** Query each owning runtime instead of downloading every conversation for a search. */
 export function useTaskSearch(entries: readonly TaskEntry[], query: string) {
   const { runtimeRegistry, readRuntimeEffect, requestEffect, connection, activeRuntimeId } =
-    useWorkspace()
+    useSelectedWorkspace(selectTaskSearchWorkspace)
   const needle = query.trim()
   const [remote, setRemote] = useState<{
     scope: string

@@ -172,7 +172,10 @@ export function fetchRuntimeReleases(
 }
 
 export function runtimeUpdate(
-  snapshot: RuntimeSnapshot | null | undefined,
+  snapshot:
+    | Pick<RuntimeSnapshot, 'releaseVersion' | 'releaseDistribution' | 'desktopApp'>
+    | null
+    | undefined,
   releases: RuntimeReleases | undefined,
 ) {
   const installed = snapshot?.releaseVersion

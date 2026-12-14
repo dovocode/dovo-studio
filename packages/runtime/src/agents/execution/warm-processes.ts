@@ -104,7 +104,14 @@ export class IdleProviders<T> {
     return this.held.get(key)?.value
   }
   set(key: string, value: T) {
-    this.held.set(key, { value, idleAt: Date.now(), expiresAt: Date.now() + idleLifetime })
+    const previous = this.held.get(key)
+    const now = Date.now()
+    this.held.set(key, { value, idleAt: now, expiresAt: now + idleLifetime })
+    if (previous && previous.value !== value && !this.working(previous.value)) {
+      void this.close(previous.value).catch((error) =>
+        console.error('Could not close replaced idle agent provider:', error),
+      )
+    }
     pools.add(this)
     timer ??= setInterval(() => {
       void pruneIdleProviders(releaseIdleProvider()).catch((error) =>

@@ -1,11 +1,16 @@
 import { useState } from 'react'
 import { type Task, randomUUID, responses } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 
+const selectNativeGoalWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+})
 export function NativeGoal({ task }: { task: Task }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectNativeGoalWorkspace)
   const uiText = useInterfaceText()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

@@ -192,10 +192,10 @@ function patchFields<T>(
   delta: { values: object; removed: readonly string[] },
   assert: (input: unknown) => asserts input is T,
 ): T {
-  const removed = new Set(delta.removed)
-  const fields = Object.fromEntries(
-    Object.entries({ ...previous, ...delta.values }).filter(([key]) => !removed.has(key)),
-  )
+  const fields: Record<string, unknown> = { ...previous, ...delta.values }
+  for (let index = 0; index < delta.removed.length; index++) {
+    delete fields[delta.removed[index]!]
+  }
   // Validate without decoding/copying unchanged arrays, preserving render identities.
   assert(fields)
   return fields
@@ -406,53 +406,189 @@ export const syncTicketSchema = mutableStruct({
   identityProbe: Schema.optional(Schema.Literal(true)),
   progress: Schema.optional(Schema.Literal(true)),
 })
-function taskMetadata(
-  { messages: _messages, updatedAt, turns, ...metadata }: Task,
-  compact: boolean,
-  incremental: boolean,
-  fileUpdates = false,
-) {
-  const { files, ...rest } = metadata
-  return {
-    ...rest,
-    ...(!fileUpdates ? { files } : {}),
-    ...(!compact ? { updatedAt } : {}),
-    ...(!incremental ? { turns } : {}),
-  }
-}
-function equalArrayItems(a: readonly unknown[], b: readonly unknown[]) {
-  if (a.length !== b.length) return false
-  for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false
+function equalIdOrder(a: readonly { id: string }[] | undefined, b: readonly { id: string }[]) {
+  if (!a || a.length !== b.length) return false
+  for (let index = 0; index < a.length; index++) if (a[index]!.id !== b[index]!.id) return false
   return true
 }
-const equal = (a: unknown, b: unknown) =>
-  a === b ||
-  (Array.isArray(a) && Array.isArray(b) && equalArrayItems(a, b)) ||
-  JSON.stringify(a) === JSON.stringify(b)
+function equalPathOrder(a: readonly { path: string }[], b: readonly { path: string }[]) {
+  if (a.length !== b.length) return false
+  for (let index = 0; index < a.length; index++) if (a[index]!.path !== b[index]!.path) return false
+  return true
+}
+function equalValue(a: unknown, b: unknown, depth: number): boolean {
+  if (a === b) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+  if (depth > 8) return JSON.stringify(a) === JSON.stringify(b)
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let index = 0; index < a.length; index++) {
+      const av = a[index]
+      const bv = b[index]
+      if (av === bv) continue
+      if (av === undefined || bv === undefined) return JSON.stringify(a) === JSON.stringify(b)
+      if (!equalValue(av, bv, depth + 1)) return false
+    }
+    return true
+  }
+  if (Array.isArray(b)) return false
+  if (
+    Object.getPrototypeOf(a) !== Object.prototype ||
+    Object.getPrototypeOf(b) !== Object.prototype
+  )
+    return JSON.stringify(a) === JSON.stringify(b)
+  const aRec = a as Record<string, unknown>
+  const bRec = b as Record<string, unknown>
+  let countA = 0
+  for (const key in aRec) {
+    if (!Object.hasOwn(aRec, key)) continue
+    const val = aRec[key]
+    if (val === undefined) continue
+    countA++
+    const other = bRec[key]
+    if (val === other) continue
+    if (!Object.hasOwn(bRec, key) || !equalValue(val, other, depth + 1)) return false
+  }
+  let countB = 0
+  for (const key in bRec) {
+    if (!Object.hasOwn(bRec, key)) continue
+    if (bRec[key] !== undefined) countB++
+  }
+  return countA === countB
+}
+const equal = (a: unknown, b: unknown) => equalValue(a, b, 0)
 // Streaming replaces a task, but usually shares its files, turns and other large fields.
 // Compare those references before serializing any changed field. Undefined and missing
 // properties are equivalent on the wire, just as they are with JSON.stringify.
 function equalFields(a: object, b: object) {
-  const entries: [string, unknown][] = Object.entries(a).filter(([, value]) => value !== undefined)
-  return (
-    entries.length === Object.values(b).filter((value) => value !== undefined).length &&
-    entries.every(([key, value]) => Object.hasOwn(b, key) && equal(value, Reflect.get(b, key)))
-  )
+  if (a === b) return true
+  const aRec = a as Record<string, unknown>
+  const bRec = b as Record<string, unknown>
+  let countA = 0
+  for (const key in aRec) {
+    if (!Object.hasOwn(aRec, key)) continue
+    const value = aRec[key]
+    if (value === undefined) continue
+    countA++
+    if (!Object.hasOwn(bRec, key) || !equalValue(value, bRec[key], 0)) return false
+  }
+  let countB = 0
+  for (const key in bRec) {
+    if (!Object.hasOwn(bRec, key)) continue
+    if (bRec[key] !== undefined) countB++
+  }
+  return countA === countB
+}
+function equalFieldsExcept(a: object, b: object, skipKey: string) {
+  if (a === b) return true
+  const aRec = a as Record<string, unknown>
+  const bRec = b as Record<string, unknown>
+  let countA = 0
+  for (const key in aRec) {
+    if (key === skipKey || !Object.hasOwn(aRec, key)) continue
+    const value = aRec[key]
+    if (value === undefined) continue
+    countA++
+    if (!Object.hasOwn(bRec, key) || !equalValue(value, bRec[key], 0)) return false
+  }
+  let countB = 0
+  for (const key in bRec) {
+    if (key === skipKey || !Object.hasOwn(bRec, key)) continue
+    if (bRec[key] !== undefined) countB++
+  }
+  return countA === countB
+}
+function equalTaskMetadata(
+  a: Task,
+  b: Task,
+  compact: boolean,
+  incremental: boolean,
+  fileUpdates: boolean,
+) {
+  const aRec = a as Record<string, unknown>
+  const bRec = b as Record<string, unknown>
+  let countA = 0
+  for (const key in aRec) {
+    if (
+      key === 'messages' ||
+      (fileUpdates && key === 'files') ||
+      (compact && key === 'updatedAt') ||
+      (incremental && key === 'turns') ||
+      !Object.hasOwn(aRec, key)
+    )
+      continue
+    const value = aRec[key]
+    if (value === undefined) continue
+    countA++
+    if (!Object.hasOwn(bRec, key) || !equalValue(value, bRec[key], 0)) return false
+  }
+  let countB = 0
+  for (const key in bRec) {
+    if (
+      key === 'messages' ||
+      (fileUpdates && key === 'files') ||
+      (compact && key === 'updatedAt') ||
+      (incremental && key === 'turns') ||
+      !Object.hasOwn(bRec, key)
+    )
+      continue
+    if (bRec[key] !== undefined) countB++
+  }
+  return countA === countB
+}
+function equalWorkspaceMetadata(a: Workspace, b: Workspace) {
+  if (a === b) return true
+  const aRec = a as Record<string, unknown>
+  const bRec = b as Record<string, unknown>
+  let countA = 0
+  for (const key in aRec) {
+    if (
+      key === 'tasks' ||
+      key === 'agents' ||
+      key === 'repositories' ||
+      key === 'automations' ||
+      !Object.hasOwn(aRec, key)
+    )
+      continue
+    const value = aRec[key]
+    if (value === undefined) continue
+    countA++
+    if (!Object.hasOwn(bRec, key) || !equalValue(value, bRec[key], 0)) return false
+  }
+  let countB = 0
+  for (const key in bRec) {
+    if (
+      key === 'tasks' ||
+      key === 'agents' ||
+      key === 'repositories' ||
+      key === 'automations' ||
+      !Object.hasOwn(bRec, key)
+    )
+      continue
+    if (bRec[key] !== undefined) countB++
+  }
+  return countA === countB
+}
+function changedFields(previous: object, next: object, skipKeys?: ReadonlySet<string>) {
+  const values: Record<string, unknown> = {}
+  const removed: string[] = []
+  const prevRec = previous as Record<string, unknown>
+  const nextRec = next as Record<string, unknown>
+  for (const key in nextRec) {
+    if (!Object.hasOwn(nextRec, key) || skipKeys?.has(key)) continue
+    const value = nextRec[key]
+    if (value !== undefined && value !== prevRec[key] && !equalValue(value, prevRec[key], 0))
+      values[key] = value
+  }
+  for (const key in prevRec) {
+    if (!Object.hasOwn(prevRec, key) || skipKeys?.has(key)) continue
+    if (prevRec[key] !== undefined && nextRec[key] === undefined) removed.push(key)
+  }
+  return { values, removed }
 }
 const stateMetadata = ({ revision: _revision, ...metadata }: Omit<RuntimeSnapshot, 'workspace'>) =>
   metadata
-function changedFields(previous: object, next: object) {
-  return {
-    values: Object.fromEntries(
-      Object.entries(next).filter(
-        ([key, value]) => value !== undefined && !equal(value, Reflect.get(previous, key)),
-      ),
-    ),
-    removed: Object.keys(previous).filter(
-      (key) => Reflect.get(previous, key) !== undefined && Reflect.get(next, key) === undefined,
-    ),
-  }
-}
+const stateSkipKeys = new Set(['workspace', 'revision'])
 function turnDelta(
   previous: Task['turns'],
   next: NonNullable<Task['turns']>,
@@ -470,19 +606,18 @@ function turnDelta(
         : { fields: turn }),
     })
   }
-  const orderChanged = !equal(
-    previous?.map((turn) => turn.id),
-    next.map((turn) => turn.id),
-  )
+  const orderChanged = !equalIdOrder(previous, next)
   if (!orderChanged && !changes.length) return undefined
   return { ...(orderChanged ? { order: next.map((turn) => turn.id) } : {}), changes }
 }
 function fileDelta(previous: Task['files'], next: Task['files']) {
   if (previous === next) return undefined
-  const old = new Map(previous.map((file) => [file.path, file]))
+  const orderChanged = !equalPathOrder(previous, next)
+  const old = orderChanged ? new Map(previous.map((file) => [file.path, file])) : undefined
   const changes: Schema.Schema.Type<typeof filesDeltaSchema>['changes'] = []
-  for (const file of next) {
-    const before = old.get(file.path)
+  for (let index = 0; index < next.length; index++) {
+    const file = next[index]!
+    const before = orderChanged ? old!.get(file.path) : previous[index]
     if (before && (before === file || equalFields(before, file))) continue
     const { path: _path, ...fields } = file
     const { path: _oldPath, ...oldFields } = before ?? { path: file.path }
@@ -493,10 +628,6 @@ function fileDelta(previous: Task['files'], next: Task['files']) {
         : { fields: file }),
     })
   }
-  const orderChanged = !equal(
-    previous.map((file) => file.path),
-    next.map((file) => file.path),
-  )
   if (!orderChanged && !changes.length) return undefined
   return { ...(orderChanged ? { order: next.map((file) => file.path) } : {}), changes }
 }
@@ -522,6 +653,15 @@ function hasUniqueIds<T extends { id: string }>(items: readonly T[]) {
   }
   return true
 }
+function hasUniquePaths<T extends { path: string }>(items: readonly T[]) {
+  if (items.length <= 1) return true
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (seen.has(item.path)) return false
+    seen.add(item.path)
+  }
+  return true
+}
 function diffKeyedCollection<T extends { id: string }, FD, D>(
   previous: readonly T[] | undefined,
   next: readonly T[] | undefined,
@@ -529,10 +669,12 @@ function diffKeyedCollection<T extends { id: string }, FD, D>(
 ): { kind: 'unchanged' } | { kind: 'full' } | { kind: 'delta'; delta: D } {
   if (previous === next) return { kind: 'unchanged' }
   if (!previous || !next || !hasUniqueIds(previous) || !hasUniqueIds(next)) return { kind: 'full' }
-  const old = new Map(previous.map((item) => [item.id, item]))
+  const orderChanged = !equalIdOrder(previous, next)
+  const old = orderChanged ? new Map(previous.map((item) => [item.id, item])) : undefined
   const changes: Array<{ id: string; fields?: T; fieldDelta?: FD }> = []
-  for (const item of next) {
-    const before = old.get(item.id)
+  for (let index = 0; index < next.length; index++) {
+    const item = next[index]!
+    const before = orderChanged ? old!.get(item.id) : previous[index]
     if (before && (before === item || equalFields(before, item))) continue
     changes.push({
       id: item.id,
@@ -541,10 +683,6 @@ function diffKeyedCollection<T extends { id: string }, FD, D>(
         : { fields: item }),
     })
   }
-  const orderChanged = !equal(
-    previous.map((item) => item.id),
-    next.map((item) => item.id),
-  )
   if (!orderChanged && !changes.length) return { kind: 'unchanged' }
   return {
     kind: 'delta',
@@ -596,24 +734,26 @@ export function snapshotDelta(
   fileUpdates = false,
   collectionUpdates = false,
 ): SnapshotDelta {
-  const { workspace, ...state } = next
-  const { tasks, agents, repositories, automations, ...metadata } = workspace
-  const old = new Map(previous.workspace.tasks.map((task) => [task.id, task]))
+  const { workspace } = next
+  const { tasks, agents, repositories, automations } = workspace
+  const taskOrderChanged = !equalIdOrder(previous.workspace.tasks, tasks)
+  const old = taskOrderChanged
+    ? new Map(previous.workspace.tasks.map((task) => [task.id, task]))
+    : undefined
   const changes: NonNullable<SnapshotDelta['workspace']['tasks']>['changes'] = []
-  for (const task of tasks) {
-    const before = old.get(task.id)
+  for (let index = 0; index < tasks.length; index++) {
+    const task = tasks[index]!
+    const before = taskOrderChanged ? old!.get(task.id) : previous.workspace.tasks[index]
     if (before === task) continue
-    const { messages, ...fields } = task
-    const { messages: oldMessages, ...oldFields } = before ?? { messages: [] }
+    const { messages } = task
+    const oldMessages = before?.messages ?? []
     // Old snapshots with duplicate paths retain their atomic representation. A path-based
     // patch must never merge two entries or silently drop their order.
     const patchFiles = !!(
       fileUpdates &&
       fieldUpdates &&
       before &&
-      (before.files === task.files ||
-        (new Set(before.files.map((file) => file.path)).size === before.files.length &&
-          new Set(task.files.map((file) => file.path)).size === task.files.length))
+      (before.files === task.files || (hasUniquePaths(before.files) && hasUniquePaths(task.files)))
     )
     const files = patchFiles && before ? fileDelta(before.files, task.files) : undefined
     const turns =
@@ -625,61 +765,67 @@ export function snapshotDelta(
       !!turns ||
       !!files ||
       (incremental && before.turns !== undefined && task.turns === undefined) ||
-      !equalFields(
-        taskMetadata(task, compact, incremental && fieldUpdates, patchFiles),
-        taskMetadata(before, compact, incremental && fieldUpdates, patchFiles),
-      )
+      !equalTaskMetadata(task, before, compact, incremental && fieldUpdates, patchFiles)
     const updatedAtChanged =
       compact && before && !fieldsChanged && task.updatedAt !== before.updatedAt
     const messageChanges: Schema.Schema.Type<typeof messagesSchema>['changes'] = []
     let messageOrderChanged = false
     if (messages !== oldMessages) {
-      const oldById = new Map(oldMessages.map((message) => [message.id, message]))
-      for (const message of messages) {
-        const last = oldById.get(message.id)
+      messageOrderChanged = !equalIdOrder(oldMessages, messages)
+      const oldById = messageOrderChanged
+        ? new Map(oldMessages.map((message) => [message.id, message]))
+        : undefined
+      for (let msgIndex = 0; msgIndex < messages.length; msgIndex++) {
+        const message = messages[msgIndex]!
+        const last = messageOrderChanged ? oldById!.get(message.id) : oldMessages[msgIndex]
         if (last === message) continue
-        const { text, ...messageFields } = message
-        const { text: oldText, ...oldMessageFields } = last ?? { text: undefined }
-        const sameFields = !!last && equalFields(messageFields, oldMessageFields)
-        if (last && text === oldText && sameFields) continue
+        const sameFields = !!last && equalFieldsExcept(message, last, 'text')
+        if (last && message.text === last.text && sameFields) continue
         const textPatch =
-          last && text.startsWith(last.text)
-            ? { length: last.text.length, append: text.slice(last.text.length) }
-            : text
-        messageChanges.push(
-          collectionUpdates && sameFields
-            ? { id: message.id, text: textPatch }
-            : { fields: messageFields, text: textPatch },
-        )
+          last && message.text.startsWith(last.text)
+            ? { length: last.text.length, append: message.text.slice(last.text.length) }
+            : message.text
+        if (collectionUpdates && sameFields) {
+          messageChanges.push({ id: message.id, text: textPatch })
+        } else {
+          const { text: _text, ...messageFields } = message
+          messageChanges.push({ fields: messageFields, text: textPatch })
+        }
       }
-      messageOrderChanged = !equal(
-        oldMessages.map((message) => message.id),
-        messages.map((message) => message.id),
-      )
     }
     const messagesChanged = messageChanges.length > 0 || messageOrderChanged
     const fieldDelta =
       fieldsChanged && fieldUpdates && before
-        ? decode(taskFieldDeltaSchema, {
-            values: Object.fromEntries(
-              Object.entries(fields).filter(
-                ([key, value]) =>
-                  key !== 'id' &&
-                  !(key === 'turns' && turns) &&
-                  !(key === 'files' && patchFiles) &&
-                  value !== undefined &&
-                  !equal(value, Reflect.get(oldFields, key)),
-              ),
-            ),
-            removed: Object.keys(oldFields).filter(
-              (key) =>
-                key !== 'id' &&
-                Reflect.get(oldFields, key) !== undefined &&
-                Reflect.get(fields, key) === undefined,
-            ),
-          })
+        ? (() => {
+            const values: Record<string, unknown> = {}
+            const removed: string[] = []
+            const fieldsRec = task as Record<string, unknown>
+            const oldRec = before as Record<string, unknown>
+            for (const key in fieldsRec) {
+              if (
+                key === 'id' ||
+                key === 'messages' ||
+                (key === 'turns' && turns) ||
+                (key === 'files' && patchFiles) ||
+                !Object.hasOwn(fieldsRec, key)
+              )
+                continue
+              const value = fieldsRec[key]
+              if (value !== undefined && !equalValue(value, oldRec[key], 0)) values[key] = value
+            }
+            for (const key in oldRec) {
+              if (key === 'id' || key === 'messages' || !Object.hasOwn(oldRec, key)) continue
+              if (oldRec[key] !== undefined && fieldsRec[key] === undefined) removed.push(key)
+            }
+            return decode(taskFieldDeltaSchema, { values, removed })
+          })()
         : undefined
-    if (fieldsChanged || messagesChanged || updatedAtChanged)
+    if (fieldsChanged || messagesChanged || updatedAtChanged) {
+      let fieldsPayload: Omit<Task, 'messages'> | undefined
+      if (!fieldDelta && fieldsChanged) {
+        const { messages: _messages, ...rest } = task
+        fieldsPayload = rest
+      }
       changes.push({
         id: task.id,
         ...(updatedAtChanged ? { updatedAt: task.updatedAt ?? null } : {}),
@@ -687,8 +833,8 @@ export function snapshotDelta(
           ? Object.keys(fieldDelta.values).length || fieldDelta.removed.length
             ? { fieldDelta }
             : {}
-          : fieldsChanged
-            ? { fields }
+          : fieldsPayload
+            ? { fields: fieldsPayload }
             : {}),
         ...(turns ? { turns } : {}),
         ...(files ? { files } : {}),
@@ -703,19 +849,9 @@ export function snapshotDelta(
             }
           : {}),
       })
+    }
   }
-  const { workspace: previousWorkspace, ...oldState } = previous
-  const {
-    tasks: _tasks,
-    agents: _agents,
-    repositories: _repositories,
-    automations: _automations,
-    ...oldMetadata
-  } = previousWorkspace
-  const taskOrderChanged = !equal(
-    previous.workspace.tasks.map((task) => task.id),
-    tasks.map((task) => task.id),
-  )
+  const { workspace: previousWorkspace } = previous
   const agentsDiff = collectionUpdates
     ? diffKeyedCollection(previous.workspace.agents, agents, agentsKeyed)
     : equal(previous.workspace.agents, agents)
@@ -731,14 +867,12 @@ export function snapshotDelta(
     : equal(previous.workspace.automations, automations)
       ? ({ kind: 'unchanged' } as const)
       : ({ kind: 'full' } as const)
-  const nextStateMeta = stateMetadata(state)
-  const prevStateMeta = stateMetadata(oldState)
   const stateCollections: Record<string, unknown> = {}
   const patchedStateKeys = new Set<string>()
   if (incremental && collectionUpdates) {
     for (const key of stateCollectionKeys) {
-      const prevItems = Reflect.get(prevStateMeta, key) as readonly { id: string }[] | undefined
-      const nextItems = Reflect.get(nextStateMeta, key) as readonly { id: string }[] | undefined
+      const prevItems = Reflect.get(previous, key) as readonly { id: string }[] | undefined
+      const nextItems = Reflect.get(next, key) as readonly { id: string }[] | undefined
       const spec = stateCollectionSpecs[key] as unknown as KeyedDeltaSpec<
         { id: string },
         unknown,
@@ -753,14 +887,27 @@ export function snapshotDelta(
   }
   const hasStateCollections = patchedStateKeys.size > 0
   let stateDelta: Schema.Schema.Type<typeof stateFieldDeltaSchema> | undefined
+  let fullState: Omit<RuntimeSnapshot, 'workspace'> | undefined
   if (incremental) {
-    const rawDelta = changedFields(prevStateMeta, nextStateMeta)
+    const rawDelta = changedFields(previous, next, stateSkipKeys)
     if (hasStateCollections) {
       for (const key of patchedStateKeys) delete rawDelta.values[key]
       rawDelta.removed = rawDelta.removed.filter((key) => !patchedStateKeys.has(key))
     }
     if (Object.keys(rawDelta.values).length || rawDelta.removed.length)
       stateDelta = decode(stateFieldDeltaSchema, rawDelta)
+  } else {
+    const { workspace: _nextWs, ...state } = next
+    const { workspace: _prevWs, ...oldState } = previous
+    if (!compact || !equalFields(stateMetadata(state), stateMetadata(oldState))) fullState = state
+  }
+  const includeWorkspaceMetadata = !compact || !equalWorkspaceMetadata(workspace, previousWorkspace)
+  let metadataPayload:
+    | Omit<Workspace, 'tasks' | 'agents' | 'repositories' | 'automations'>
+    | undefined
+  if (includeWorkspaceMetadata) {
+    const { tasks: _t, agents: _a, repositories: _r, automations: _au, ...metadata } = workspace
+    metadataPayload = metadata
   }
   return {
     ...(incremental
@@ -774,14 +921,14 @@ export function snapshotDelta(
               }
             : {}),
         }
-      : !compact || !equalFields(nextStateMeta, prevStateMeta)
-        ? { state }
+      : fullState
+        ? { state: fullState }
         : {}),
-    ...((compact || incremental) && state.revision !== oldState.revision
-      ? { revision: state.revision }
+    ...((compact || incremental) && next.revision !== previous.revision
+      ? { revision: next.revision }
       : {}),
     workspace: {
-      ...(!compact || !equalFields(metadata, oldMetadata) ? { metadata } : {}),
+      ...(metadataPayload ? { metadata: metadataPayload } : {}),
       ...(agentsDiff.kind === 'delta'
         ? { agentsDelta: agentsDiff.delta }
         : agentsDiff.kind === 'full'
@@ -855,11 +1002,26 @@ export function applySnapshotDelta(
     throw new Error('Sync repositories baseline is ambiguous')
   if (delta.workspace.automations && delta.workspace.automationsDelta)
     throw new Error('Sync automations baseline is ambiguous')
-  const tasks = new Map(
-    delta.workspace.tasks ? previous.workspace.tasks.map((task) => [task.id, task]) : [],
-  )
-  for (const change of delta.workspace.tasks?.changes ?? []) {
-    const before = tasks.get(change.id)
+  const taskDelta = delta.workspace.tasks
+  const prevTasks = previous.workspace.tasks
+  const useFastTasks = !!taskDelta && !taskDelta.order && taskDelta.changes.length <= 4
+  let nextTasksList: Task[] | undefined = useFastTasks ? prevTasks.slice() : undefined
+  const tasks =
+    taskDelta && !useFastTasks ? new Map(prevTasks.map((task) => [task.id, task])) : undefined
+  for (const change of taskDelta?.changes ?? []) {
+    let fastTaskIndex = -1
+    let before: Task | undefined
+    if (useFastTasks) {
+      for (let idx = 0; idx < nextTasksList!.length; idx++) {
+        if (nextTasksList![idx]!.id === change.id) {
+          fastTaskIndex = idx
+          before = nextTasksList![idx]
+          break
+        }
+      }
+    } else {
+      before = tasks!.get(change.id)
+    }
     if (change.fieldDelta && (!before || change.fields))
       throw new Error('Sync field baseline is missing or ambiguous')
     const fields =
@@ -937,33 +1099,64 @@ export function applySnapshotDelta(
     }
     let ordered = before?.messages ?? []
     if (change.messages) {
-      const messages = new Map(ordered.map((message) => [message.id, message]))
-      for (const message of change.messages.changes) {
+      if (!change.messages.order && change.messages.changes.length === 1) {
+        const message = change.messages.changes[0]!
         const id = 'fields' in message ? message.fields.id : message.id
-        const old = messages.get(id)
+        let msgIdx = -1
+        for (let idx = ordered.length - 1; idx >= 0; idx--) {
+          if (ordered[idx]!.id === id) {
+            msgIdx = idx
+            break
+          }
+        }
+        const old = msgIdx >= 0 ? ordered[msgIdx] : undefined
         if (!('fields' in message) && !old) throw new Error('Sync message baseline is missing')
         if (typeof message.text !== 'string' && (!old || old.text.length !== message.text.length))
           throw new Error('Sync text baseline does not match')
         const text =
           typeof message.text === 'string' ? message.text : (old?.text ?? '') + message.text.append
-        messages.set(id, 'fields' in message ? { ...message.fields, text } : { ...old!, text })
+        if (msgIdx >= 0) {
+          const nextOrdered = ordered.slice()
+          nextOrdered[msgIdx] =
+            'fields' in message ? { ...message.fields, text } : { ...old!, text }
+          ordered = nextOrdered
+        }
+      } else {
+        const messages = new Map(ordered.map((message) => [message.id, message]))
+        for (const message of change.messages.changes) {
+          const id = 'fields' in message ? message.fields.id : message.id
+          const old = messages.get(id)
+          if (!('fields' in message) && !old) throw new Error('Sync message baseline is missing')
+          if (typeof message.text !== 'string' && (!old || old.text.length !== message.text.length))
+            throw new Error('Sync text baseline does not match')
+          const text =
+            typeof message.text === 'string'
+              ? message.text
+              : (old?.text ?? '') + message.text.append
+          messages.set(id, 'fields' in message ? { ...message.fields, text } : { ...old!, text })
+        }
+        const getMessage = (id: string) => {
+          const message = messages.get(id)
+          if (!message) throw new Error('Sync message baseline is missing')
+          return message
+        }
+        ordered = change.messages.order
+          ? change.messages.order.map(getMessage)
+          : ordered.map((message) => getMessage(message.id))
       }
-      const getMessage = (id: string) => {
-        const message = messages.get(id)
-        if (!message) throw new Error('Sync message baseline is missing')
-        return message
-      }
-      ordered = change.messages.order
-        ? change.messages.order.map(getMessage)
-        : ordered.map((message) => getMessage(message.id))
     }
-    tasks.set(change.id, {
+    const updatedTask: Task = {
       ...fields,
       ...(turns ? { turns } : {}),
       ...(files ? { files } : {}),
       ...(change.updatedAt !== undefined ? { updatedAt: change.updatedAt ?? undefined } : {}),
       messages: ordered,
-    })
+    }
+    if (useFastTasks) {
+      if (fastTaskIndex >= 0) nextTasksList![fastTaskIndex] = updatedTask
+    } else {
+      tasks!.set(change.id, updatedTask)
+    }
   }
   const workspace: Workspace = {
     ...(delta.workspace.metadata ?? previous.workspace),
@@ -992,14 +1185,16 @@ export function applySnapshotDelta(
         )
       : (delta.workspace.automations ?? previous.workspace.automations),
     tasks:
-      delta.workspace.tasks?.order?.map((id) => {
-        const task = tasks.get(id)
+      taskDelta?.order?.map((id) => {
+        const task = tasks!.get(id)
         if (!task) throw new Error('Sync task baseline is missing')
         return task
       }) ??
-      (delta.workspace.tasks
-        ? previous.workspace.tasks.map((task) => tasks.get(task.id)!)
-        : previous.workspace.tasks),
+      (useFastTasks
+        ? nextTasksList!
+        : taskDelta
+          ? prevTasks.map((task) => tasks!.get(task.id)!)
+          : prevTasks),
   }
   return {
     ...state,
@@ -1013,25 +1208,30 @@ export function activityDelta(
   previous: ActivityEvent[],
   next: ActivityEvent[],
 ): Schema.Schema.Type<typeof activityDeltaSchema> {
-  const old = new Map(previous.map((event) => [event.id, event]))
+  const orderChanged = !equalIdOrder(previous, next)
+  const old = orderChanged ? new Map(previous.map((event) => [event.id, event])) : undefined
   const changes: Schema.Schema.Type<typeof activityDeltaSchema>['changes'] = []
-  for (const event of next) {
-    const before = old.get(event.id)
+  for (let index = 0; index < next.length; index++) {
+    const event = next[index]!
+    const before = orderChanged ? old!.get(event.id) : previous[index]
+    if (before === event) continue
+    if (before && event.payload === before.payload && equalFieldsExcept(event, before, 'payload'))
+      continue
     const { payload, ...fields } = event
-    const { payload: oldPayload, ...oldFields } = before ?? { payload: '' }
-    if (before && payload === oldPayload && equal(fields, oldFields)) continue
+    const oldPayload = before?.payload ?? ''
     let update: (typeof changes)[number]['payload'] = payload
     if (before && payload !== oldPayload) {
-      let offset = 0,
-        suffix = 0
-      while (
-        offset < Math.min(payload.length, oldPayload.length) &&
-        payload[offset] === oldPayload[offset]
-      )
+      const minLen = Math.min(payload.length, oldPayload.length)
+      let offset = 0
+      let suffix = 0
+      while (offset < minLen && payload.charCodeAt(offset) === oldPayload.charCodeAt(offset))
         offset++
+      const maxSuffix = minLen - offset
+      const payloadEnd = payload.length - 1
+      const oldEnd = oldPayload.length - 1
       while (
-        suffix < Math.min(payload.length, oldPayload.length) - offset &&
-        payload[payload.length - 1 - suffix] === oldPayload[oldPayload.length - 1 - suffix]
+        suffix < maxSuffix &&
+        payload.charCodeAt(payloadEnd - suffix) === oldPayload.charCodeAt(oldEnd - suffix)
       )
         suffix++
       const insert = payload.slice(offset, payload.length - suffix)
@@ -1046,12 +1246,7 @@ export function activityDelta(
     changes.push({ fields, payload: update })
   }
   return {
-    ...(!equal(
-      previous.map((event) => event.id),
-      next.map((event) => event.id),
-    )
-      ? { order: next.map((event) => event.id) }
-      : {}),
+    ...(orderChanged ? { order: next.map((event) => event.id) } : {}),
     changes,
   }
 }

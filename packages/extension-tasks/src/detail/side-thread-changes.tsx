@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { checkpointFiles, sideThreadChangesResultSchema, type Task } from '@dovo/protocol'
 import type { Schema } from 'effect'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   ChoicePicker,
@@ -16,8 +17,19 @@ import { SavedFilePreview } from '../files/saved-file-preview'
 
 type Changes = Schema.Schema.Type<typeof sideThreadChangesResultSchema>
 
+const selectSideThreadScope = (store: WorkspaceContextValue) => ({
+  activeRuntimeId: store.activeRuntimeId,
+  connection: store.connection,
+})
+const selectSideThreadChanges = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+  activeRuntimeId: store.activeRuntimeId,
+  connection: store.connection,
+})
+
 export function ReviewSideThreadChangesButton({ task }: { task: Task }) {
-  const { activeRuntimeId, connection } = useWorkspace()
+  const { activeRuntimeId, connection } = useSelectedWorkspace(selectSideThreadScope)
   const scope = JSON.stringify([activeRuntimeId, connection?.address, connection?.token, task.id])
   const [openScope, setOpenScope] = useState('')
   useEffect(() => setOpenScope(''), [scope])
@@ -36,7 +48,8 @@ export function ReviewSideThreadChangesButton({ task }: { task: Task }) {
 
 /** A pinned, read-only comparison against the side chat's creation snapshot. */
 export function SideThreadChanges({ taskId, onClose }: { taskId: string; onClose: () => void }) {
-  const { request, connected, activeRuntimeId, connection } = useWorkspace()
+  const { request, connected, activeRuntimeId, connection } =
+    useSelectedWorkspace(selectSideThreadChanges)
   const scope = JSON.stringify([activeRuntimeId, connection?.address, connection?.token, taskId])
   const [attempt, setAttempt] = useState(0)
   const [selected, setSelected] = useState('')

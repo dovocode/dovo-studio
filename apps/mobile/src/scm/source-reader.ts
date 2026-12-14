@@ -8,7 +8,9 @@ import {
   type ForgeSourceIdentity,
   type RuntimeProfile,
 } from '@dovo/protocol'
-import { useRuntime, type Runtime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import type { Runtime } from '../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
 import { integrationDraftKey } from '../runtime/state/detail-drafts'
 import { mobileReaders } from './verified-reader'
 
@@ -98,8 +100,21 @@ export function useSourceReader(
   jiraSourceId?: string,
   connectionId?: string,
 ) {
-  const { readEffect: read, connection, snapshot, readCache } = useRuntime()
-  const key = integrationDraftKey(connection, snapshot, repositoryId, jiraSourceId, connectionId)
+  const { read, key, readCache } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      read: runtime.readEffect,
+      key: integrationDraftKey(
+        runtime.connection,
+        runtime.snapshot,
+        repositoryId,
+        jiraSourceId,
+        connectionId,
+      ),
+      readCache: runtime.readCache,
+    }),
+    sameRuntimeSlice,
+  )
   const [state, setState] = useState(() => ({
     key,
     identity: mobileReaders.identity(key),
@@ -150,7 +165,14 @@ export function useSourceIdentities<T extends ReaderSource>(
   enabled: boolean,
   options?: { revision?: number; cacheKey?: (source: T) => string },
 ) {
-  const { readRuntimeEffect, cacheForRuntime } = useRuntime()
+  const { readRuntimeEffect, cacheForRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      readRuntimeEffect: runtime.readRuntimeEffect,
+      cacheForRuntime: runtime.cacheForRuntime,
+    }),
+    sameRuntimeSlice,
+  )
   const [, revise] = useState(0)
   const sourceRef = useRef(sources)
   sourceRef.current = sources

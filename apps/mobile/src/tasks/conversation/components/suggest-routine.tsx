@@ -10,9 +10,11 @@ import {
   type RoutineSuggestionFields,
 } from '@dovo/protocol'
 import { router } from 'expo-router'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, View } from 'react-native'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { automationHref } from '../../../shell/source-route'
 import { Text } from '../../../ui/content/text'
 import { Action } from '../../../ui/controls/action'
@@ -21,10 +23,32 @@ import { useAction } from '../../../ui/controls/use-action'
 import { Sheet } from '../../../ui/layout/sheet'
 import { useTheme } from '../../../ui/theme'
 
-export function SuggestRoutine({ taskId, message }: { taskId: string; message: ChatMessage }) {
+export const SuggestRoutine = memo(function SuggestRoutine({
+  taskId,
+  message,
+}: {
+  taskId: string
+  message: ChatMessage
+}) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
-  const { call, connected, profile, snapshot } = useRuntime()
+  const words = routineSuggestionWords(message)
+  const { call, connected, profile, bot, routineSuggestionsSupported } = useSelectedRuntime(
+    runtimeProvider,
+    useCallback(
+      (runtime: Runtime) => ({
+        call: runtime.call,
+        connected: runtime.connected,
+        profile: runtime.profile,
+        routineSuggestionsSupported: runtime.snapshot?.routineSuggestionsSupported === true,
+        bot: words
+          ? runtime.snapshot?.workspace.tasks.find((task) => task.id === taskId)?.bot
+          : undefined,
+      }),
+      [taskId, words],
+    ),
+    sameRuntimeSlice,
+  )
   const [draft, setDraft] = useState<RoutineSuggestionFields>()
   const { act, busy, error } = useAction()
   const id = useRef<string | undefined>(undefined)
@@ -43,9 +67,7 @@ export function SuggestRoutine({ taskId, message }: { taskId: string; message: C
       active.current = ''
     }
   }, [scope])
-  const bot = snapshot?.workspace.tasks.find((task) => task.id === taskId)?.bot
-  const words = routineSuggestionWords(message)
-  if (!words || !bot || !profile || !snapshot?.routineSuggestionsSupported) return null
+  if (!words || !bot || !profile || !routineSuggestionsSupported) return null
   const enabled = bot.state !== 'paused'
   const next = draft && routineSuggestionNextRun(draft)
   const edit = (key: keyof RoutineSuggestionFields) => (value: string) =>
@@ -145,4 +167,4 @@ export function SuggestRoutine({ taskId, message }: { taskId: string; message: C
       )}
     </>
   )
-}
+})

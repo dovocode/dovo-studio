@@ -129,11 +129,11 @@ export function noticeHref(
 
 /** Reconcile live requests, rather than leaving an answered approval in the banner queue. */
 export function reconcileInputNotices(
-  pending: readonly InAppInputNotice[],
+  pending: InAppInputNotice[],
   states: ReadonlyMap<string, TaskState>,
   events: ReturnType<typeof taskNotificationEvents>,
   hidden: (notice: InAppInputNotice) => boolean = (notice) => noticeVisible(notice),
-) {
+): InAppInputNotice[] {
   const notices = new Map(pending.map((notice) => [notice.key, notice]))
   for (const event of events)
     if (event.kind === 'input' && event.target.viewId === 'tasks')
@@ -144,7 +144,7 @@ export function reconcileInputNotices(
         inputId: event.inputId,
         confirmed: true,
       })
-  return [...notices.values()]
+  const next = [...notices.values()]
     .flatMap((notice) => {
       if (hidden(notice)) return []
       const state = states.get(JSON.stringify([notice.target.runtimeId, notice.target.entityId]))
@@ -154,6 +154,9 @@ export function reconcileInputNotices(
       return [waiting && !notice.confirmed ? { ...notice, confirmed: true } : notice]
     })
     .slice(-50)
+  if (next.length === pending.length && next.every((notice, index) => notice === pending[index]))
+    return pending
+  return next
 }
 
 /**

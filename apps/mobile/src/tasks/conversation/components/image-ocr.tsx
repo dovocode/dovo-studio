@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, TextInput, View } from 'react-native'
 import { runClientEffect } from '@dovo/client-runtime'
 import { attachmentReadSchema, attachmentOcrResultSchema, type Attachment } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
+
+const selectImageOcrRuntime = (runtime: Runtime) => ({
+  callEffect: runtime.callEffect,
+  connected: runtime.connected,
+  profile: runtime.profile,
+})
 import { useTheme } from '../../../ui/theme'
 import { Text } from '../../../ui/content/text'
 import { Action } from '../../../ui/controls/action'
@@ -24,7 +32,10 @@ export function ImageOcr({
   attachText?: (text: string, name: string) => Promise<void>
   compact?: boolean
 }) {
-  const { callEffect, connected, profile } = useRuntime()
+  const { callEffect, connected, profile } = useSelectedRuntime(
+    runtimeProvider,
+    selectImageOcrRuntime,
+  )
   const { styles, colors } = useTheme()
   const uiText = useInterfaceText()
   const [open, setOpen] = useState(false)

@@ -16,10 +16,11 @@ import {
   commandFields,
   commandSettingsResponse,
   cuaCheckResponse,
-  useWorkspace,
   useSettingsDraft,
   type CommandSettings as Settings,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import {
   Button,
   FormField,
@@ -30,8 +31,12 @@ import {
   SettingsGroup,
   SettingsSaveBar,
 } from '@dovo/studio-ui'
+function selectCommandSettingsWorkspace(store: WorkspaceContextValue) {
+  return { request: store.request, connected: store.connected }
+}
+
 export function CommandSettings({ computerUse = false }: { computerUse?: boolean }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectCommandSettingsWorkspace)
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
   const [baseline, setBaseline] = useApplicationState<Settings | null>(null)
   const [defaultShell, setDefaultShell] = useApplicationState('')

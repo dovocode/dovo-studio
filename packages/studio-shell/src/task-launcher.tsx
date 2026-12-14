@@ -10,11 +10,18 @@ import {
   projectOrganizationSections,
 } from '@dovo/protocol'
 import { TaskLauncherControls } from './task-launcher-controls'
-import { useEffect, useRef, useState } from 'react'
-import { useAppPreferences, useWorkspace, useStudioHost, WorkspaceScope } from '@dovo/studio-core'
+import { memo, useEffect, useRef, useState } from 'react'
+import {
+  useAppPreferences,
+  useStudioHost,
+  WorkspaceScope,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from './workspace-selector'
 import {
   randomUUID,
   snapshotSchema,
+  type Repository,
   type RuntimeSnapshot,
   type TaskLauncherBridge,
 } from '@dovo/protocol'
@@ -43,17 +50,10 @@ import {
   type LauncherAttempt,
 } from '@dovo/protocol'
 
-export function TaskLauncher({
-  bridge,
-  commands = [],
-}: {
-  bridge: TaskLauncherBridge
-  commands?: StudioCommand[]
-}) {
-  useLauncherCatalog(bridge.studio, commands)
-  const { runtimeRegistry, runtimes } = useWorkspace()
-  const supported = JSON.stringify(
-    runtimes.flatMap(({ profile, snapshot }) =>
+const selectLauncherSyncTargets = (store: WorkspaceContextValue) => ({
+  runtimeRegistry: store.runtimeRegistry,
+  supported: JSON.stringify(
+    store.runtimes.flatMap(({ profile, snapshot }) =>
       snapshot?.encryptedClipboardSupported && snapshot.runtimeId
         ? [
             {
@@ -64,7 +64,18 @@ export function TaskLauncher({
           ]
         : [],
     ),
-  )
+  ),
+})
+
+export const TaskLauncher = memo(function TaskLauncher({
+  bridge,
+  commands = [],
+}: {
+  bridge: TaskLauncherBridge
+  commands?: StudioCommand[]
+}) {
+  useLauncherCatalog(bridge.studio, commands)
+  const { runtimeRegistry, supported } = useSelectedWorkspace(selectLauncherSyncTargets)
   useEffect(() => {
     void bridge.syncTargets(JSON.parse(supported)).catch(() => {})
   }, [bridge, supported])
@@ -116,9 +127,62 @@ export function TaskLauncher({
       .catch((error: unknown) => console.error('Could not configure quick thread:', error))
   }, [bridge, taskLauncherShortcut])
   return null
-}
+})
 
 const promptLimit = 120000
+
+type LauncherRuntimeSummary = {
+  id: string
+  connected: boolean
+  repositories: readonly Repository[] | undefined
+  defaults: RuntimeSnapshot['defaults']
+  runtimeHost: string | undefined
+}
+
+type TaskLauncherFormSlice = {
+  runtimeRegistry: WorkspaceContextValue['runtimeRegistry']
+  activeRuntimeId: string | null
+  readRuntime: WorkspaceContextValue['readRuntime']
+  runtimeSummaries: LauncherRuntimeSummary[]
+}
+
+function selectTaskLauncherForm(store: WorkspaceContextValue): TaskLauncherFormSlice {
+  return {
+    runtimeRegistry: store.runtimeRegistry,
+    activeRuntimeId: store.activeRuntimeId,
+    readRuntime: store.readRuntime,
+    runtimeSummaries: store.runtimes.map((entry) => ({
+      id: entry.profile.id,
+      connected: entry.connected,
+      repositories: entry.snapshot?.workspace.repositories,
+      defaults: entry.snapshot?.defaults,
+      runtimeHost: entry.snapshot?.runtimeHost,
+    })),
+  }
+}
+
+function sameTaskLauncherForm(a: TaskLauncherFormSlice, b: TaskLauncherFormSlice): boolean {
+  if (
+    a.runtimeRegistry !== b.runtimeRegistry ||
+    a.activeRuntimeId !== b.activeRuntimeId ||
+    a.readRuntime !== b.readRuntime ||
+    a.runtimeSummaries.length !== b.runtimeSummaries.length
+  )
+    return false
+  for (let i = 0; i < a.runtimeSummaries.length; i++) {
+    const left = a.runtimeSummaries[i]!
+    const right = b.runtimeSummaries[i]!
+    if (
+      left.id !== right.id ||
+      left.connected !== right.connected ||
+      left.repositories !== right.repositories ||
+      left.defaults !== right.defaults ||
+      left.runtimeHost !== right.runtimeHost
+    )
+      return false
+  }
+  return true
+}
 
 export function TaskLauncherForm({
   bridge,
@@ -131,7 +195,11 @@ export function TaskLauncherForm({
   prefill?: { prompt: string; runtimeId?: string; delegate?: boolean }
   back?: () => void
 }) {
-  const { runtimeRegistry, activeRuntimeId, readRuntime, runtimes } = useWorkspace()
+  const workspaceRef = useWorkspaceLiveRef()
+  const { runtimeRegistry, activeRuntimeId, readRuntime, runtimeSummaries } = useSelectedWorkspace(
+    selectTaskLauncherForm,
+    sameTaskLauncherForm,
+  )
   const [open, setOpen] = useState(true)
   const input = useRef<HTMLTextAreaElement>(null)
   const [runtimeId, setRuntimeId] = useState(activeRuntimeId ?? '')
@@ -188,7 +256,9 @@ export function TaskLauncherForm({
       setSnapshot(null)
       return
     }
-    const cached = runtimes.find((entry) => entry.profile.id === runtimeId)?.snapshot ?? null
+    const cached =
+      workspaceRef.current.runtimes.find((entry) => entry.profile.id === runtimeId)?.snapshot ??
+      null
     setLoading(true)
     if (cached) {
       setSnapshot(cached)
@@ -320,14 +390,15 @@ export function TaskLauncherForm({
   )
   const projectGroups = taskProjectGroups(
     runtimeRegistry.profiles.flatMap((profile) => {
-      const overview = runtimes.find((entry) => entry.profile.id === profile.id)
+      const overview = runtimeSummaries.find((entry) => entry.id === profile.id)
       const current = profile.id === runtimeId && loadedRuntimeId === runtimeId && snapshot
-      const available = current || overview?.snapshot
-      return (available?.workspace.repositories ?? []).map((repository) => ({
+      const repositories = current ? current.workspace.repositories : (overview?.repositories ?? [])
+      const defaults = current ? current.defaults : overview?.defaults
+      return repositories.map((repository) => ({
         repository,
         runtimeId: profile.id,
         profile,
-        defaults: available?.defaults,
+        defaults,
         online: overview?.connected ?? !!current,
       }))
     }),
@@ -609,8 +680,12 @@ export function TaskLauncherForm({
                       >
                         {runtimeComputerName({
                           profile,
-                          snapshot: runtimes.find((entry) => entry.profile.id === profile.id)
-                            ?.snapshot,
+                          snapshot: (() => {
+                            const host = runtimeSummaries.find(
+                              (entry) => entry.id === profile.id,
+                            )?.runtimeHost
+                            return host ? { runtimeHost: host } : null
+                          })(),
                         })}
                       </SelectItem>
                     ))}

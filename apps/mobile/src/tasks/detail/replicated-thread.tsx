@@ -9,7 +9,9 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native'
 import { mergeThreadReplicaPage, threadReplicaPageSchema, type Task } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { ScreenHeader } from '../../ui/layout/screen-header'
@@ -39,10 +41,15 @@ const messageKey = (message: Message) => message.id
 const preserveReadingPosition = { minIndexForVisible: 0 }
 const listContentStyle = { paddingHorizontal: 16, paddingVertical: 8 }
 
+const selectReplicatedRuntime = (runtime: Runtime) => ({
+  read: runtime.read,
+  connected: runtime.connected,
+})
+
 export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => void }) {
   const uiText = useInterfaceText()
 
-  const { read, connected } = useRuntime()
+  const { read, connected } = useSelectedRuntime(runtimeProvider, selectReplicatedRuntime)
   const { styles } = useTheme()
   const [view, setView] = useState(task)
   const [paging, setPaging] = useState(false)

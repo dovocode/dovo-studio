@@ -16,12 +16,20 @@ import { router } from 'expo-router'
 import { issueHref, jiraIssueHref, pipelineHref } from '../../shell/source-route'
 import { useSheetNavigation } from '../../ui/layout/sheet'
 import { useTaskWaiting } from '@dovo/studio-core'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useRuntimeLiveRef, useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
 import { openAppLink } from '../../ui/content/open-link'
 import { useTheme } from '../../ui/theme'
 
+const selectTaskWaitingRuntime = (runtime: Runtime) => ({
+  call: runtime.call,
+  connected: runtime.connected,
+  connection: runtime.connection,
+  activeId: runtime.activeId,
+})
 export function TaskWaitingPanel({
   taskId,
   onPull,
@@ -33,7 +41,11 @@ export function TaskWaitingPanel({
 
   const active = usePreviewActive()
   const origin = useLinkOrigin(taskId)
-  const { call, connected, connection, activeId, snapshot, profiles, overviews } = useRuntime()
+  const { call, connected, connection, activeId } = useSelectedRuntime(
+    runtimeProvider,
+    selectTaskWaitingRuntime,
+  )
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const { styles, colors } = useTheme()
   const [linkError, setLinkError] = useState('')
   const navigateAfterSheet = useSheetNavigation()
@@ -42,6 +54,7 @@ export function TaskWaitingPanel({
     dependency?: { kind: 'pull' | 'pipeline' | 'thread'; repositoryId: string; target: string },
   ) => {
     setLinkError('')
+    const snapshot = runtimeRef.current.snapshot
     const pull = forgePullTarget(
       url,
       (snapshot?.workspace.repositories ?? []).map((repo) => ({
@@ -178,6 +191,7 @@ export function TaskWaitingPanel({
               }
               const runtimeId =
                 !item.runtimeId || item.runtimeId === 'local' ? activeId : item.runtimeId
+              const { profiles, overviews, snapshot } = runtimeRef.current
               const owner =
                 resolveThreadRuntime(
                   { runtimeId, runtimeIdentity: item.runtimeIdentity },

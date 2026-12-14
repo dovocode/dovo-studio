@@ -8,7 +8,8 @@ import {
   type DictationStatus,
 } from '@dovo/protocol'
 import { randomUUID } from 'expo-crypto'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import {
   useMobilePreferences,
   updateMobilePreferences,
@@ -19,20 +20,25 @@ import { SettingsGroup, SettingsSwitchRow } from './settings-group'
 import { SettingsAction } from './settings-controls'
 
 export function RuntimeSpeechSettings() {
-  const { snapshot, profile } = useRuntime()
-  const runtimeId = snapshot?.runtimeId ?? profile?.connection.runtimeId
-  if (!runtimeId || !snapshot?.runtimeDictationSupported) return null
-  return (
-    <ComputerSpeech
-      key={JSON.stringify([runtimeId, profile?.connection.address, profile?.connection.token])}
-      runtimeId={runtimeId}
-    />
+  const { runtimeId, supported, address, token } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      runtimeId: runtime.snapshot?.runtimeId ?? runtime.profile?.connection.runtimeId,
+      supported: runtime.snapshot?.runtimeDictationSupported === true,
+      address: runtime.profile?.connection.address,
+      token: runtime.profile?.connection.token,
+    }),
   )
+  if (!runtimeId || !supported) return null
+  return <ComputerSpeech key={JSON.stringify([runtimeId, address, token])} runtimeId={runtimeId} />
 }
 function ComputerSpeech({ runtimeId }: { runtimeId: string }) {
   const uiText = useInterfaceText()
 
-  const { call, connected } = useRuntime()
+  const { call, connected } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    call: runtime.call,
+    connected: runtime.connected,
+  }))
   const preferences = useMobilePreferences()
   const { styles } = useSettingsTheme()
   const [status, setStatus] = useState<DictationStatus>()

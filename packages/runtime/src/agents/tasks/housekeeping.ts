@@ -415,14 +415,16 @@ export class Housekeeping {
     }
     return removed
   }
-  /** Trims activity history past the retention window in batches, yielding between them so
-   * requests keep flowing. Returns how many entries were removed. */
-  async pruneActivity(now = Date.now()) {
+  /** Trims activity history past the retention window, compacts oversized legacy tool payloads,
+   * enforces a bounded activity byte budget, and incrementally reclaims freed SQLite pages.
+   * Yields between batches so requests keep flowing. Returns how many entries were removed. */
+  async pruneActivity(now = Date.now(), options?: { maxActivityBytes?: number }) {
     const { activityRetentionDays } = this.s.preferences.get()
     const before = activityRetentionDays
       ? new Date(now - activityRetentionDays * day).toISOString()
       : undefined
     const diagnosticBefore = new Date(now - DIAGNOSTIC_RETENTION_DAYS * day).toISOString()
+    const maxActivityBytes = options?.maxActivityBytes ?? 256 * 1024 * 1024
     let removed = 0
     for (let batch = 0; batch < 500; batch++) {
       const diagnostics = this.s.activity.pruneDiagnosticsBefore(diagnosticBefore)
@@ -430,6 +432,29 @@ export class Housekeeping {
       removed += diagnostics + history
       if (diagnostics < 2000 && history < 2000) break
       await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    let compacted = 0
+    let cursor: { time: string; id: string } | undefined
+    for (let batch = 0; batch < 20; batch++) {
+      const step = this.s.activity.compactLargeToolPayloadsBefore(diagnosticBefore, 100, cursor)
+      compacted += step.compacted
+      cursor = step.nextCursor
+      if (!cursor) break
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    for (let batch = 0; batch < 200; batch++) {
+      const overBudget = this.s.activity.pruneToByteBudget(maxActivityBytes, 2000)
+      removed += overBudget
+      if (overBudget < 2000) break
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    if ((removed > 0 || compacted > 0) && this.s.db && !this.s.db.readonly) {
+      try {
+        this.s.db.pragma('incremental_vacuum(512)')
+        this.s.db.pragma('wal_checkpoint(PASSIVE)')
+      } catch {
+        // Best-effort incremental reclamation; explicit space recovery remains available.
+      }
     }
     return removed
   }

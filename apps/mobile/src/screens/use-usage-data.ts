@@ -3,14 +3,77 @@ import { useEffect, useLayoutEffect, useEffectEvent, useRef, useState } from 're
 import {
   mergeUsageNotices,
   refreshUsageEntry,
+  type RuntimeOverview,
+  type Task,
   type UsageHub,
   type UsageHistoryResult,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
+
+function sameUsageTasks(
+  left: readonly Task[] | undefined,
+  right: readonly Task[] | undefined,
+): boolean {
+  if (left === right) return true
+  if (!left || !right || left.length !== right.length) return false
+  for (let i = 0; i < left.length; i++) {
+    const a = left[i]!
+    const b = right[i]!
+    if (
+      a !== b &&
+      (a.id !== b.id || a.title !== b.title || a.example !== b.example || a.turns !== b.turns)
+    )
+      return false
+  }
+  return true
+}
+
+function sameUsageHosts(
+  left: readonly RuntimeOverview[],
+  right: readonly RuntimeOverview[],
+  kind: 'history' | 'limits',
+): boolean {
+  if (left === right) return true
+  if (left.length !== right.length) return false
+  for (let i = 0; i < left.length; i++) {
+    const a = left[i]!
+    const b = right[i]!
+    if (a === b) continue
+    if (a.profile !== b.profile || a.connected !== b.connected) return false
+    if (
+      Boolean(a.snapshot) !== Boolean(b.snapshot) ||
+      a.snapshot?.runtimeHost !== b.snapshot?.runtimeHost
+    )
+      return false
+    if (kind === 'limits') {
+      if (a.snapshot?.workspace.planLimits !== b.snapshot?.workspace.planLimits) return false
+    } else if (!sameUsageTasks(a.snapshot?.workspace.tasks, b.snapshot?.workspace.tasks)) {
+      return false
+    }
+  }
+  return true
+}
+
 /** Synchronize only when hosts change or the usage page's five-minute timer fires. */
 export function useUsageData(selected: string, kind: 'history' | 'limits') {
   const active = useAppActive()
-  const { overviews: runtimes, readRuntime, refreshRuntime, cacheForRuntime } = useRuntime()
+  const { hosts, readRuntime, refreshRuntime, cacheForRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      hosts: runtime.overviews.filter(
+        (entry) => selected === 'all' || entry.profile.id === selected,
+      ),
+      readRuntime: runtime.readRuntime,
+      refreshRuntime: runtime.refreshRuntime,
+      cacheForRuntime: runtime.cacheForRuntime,
+    }),
+    (a, b) =>
+      a.readRuntime === b.readRuntime &&
+      a.refreshRuntime === b.refreshRuntime &&
+      a.cacheForRuntime === b.cacheForRuntime &&
+      sameUsageHosts(a.hosts, b.hosts, kind),
+  )
   const [saved, setSaved] = useState<
     Record<string, { connection: string; history: UsageHistoryResult }>
   >({})
@@ -22,7 +85,6 @@ export function useUsageData(selected: string, kind: 'history' | 'limits') {
   const pending = useRef(new Set<string>())
   const requested = useRef(new Set<string>())
   const mounted = useRef(true)
-  const hosts = runtimes.filter((entry) => selected === 'all' || entry.profile.id === selected)
   const scope = JSON.stringify([
     kind,
     hosts.map((entry) => [entry.profile.id, entry.profile.connection, entry.connected]),

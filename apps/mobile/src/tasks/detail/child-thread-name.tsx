@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { workspacePatchResultSchema, type Task } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRuntime, useRuntimeSelector } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../../ui/theme'
 import { Field } from '../../ui/controls/field'
 import { Action } from '../../ui/controls/action'
@@ -13,10 +15,10 @@ type Props = {
   runtimeId: string | null
   runtimeIdentity?: string
 }
-const selectProfile = (runtime: ReturnType<typeof useRuntime>) => runtime.profile
+const selectProfile = (runtime: Runtime) => runtime.profile
 
 export function ChildThreadName(props: Props) {
-  const profile = useRuntimeSelector(selectProfile)
+  const profile = useSelectedRuntime(runtimeProvider, selectProfile)
   return (
     <ChildThreadNameEditor
       key={JSON.stringify([
@@ -41,20 +43,31 @@ function ChildThreadNameEditor({
 }) {
   const uiText = useInterfaceText()
   const { styles } = useTheme()
-  const { profile, profiles, overviews, connected, snapshot, call, readRuntime } = useRuntime()
+  const { local, owner, available, call, readRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime: Runtime) => {
+      const isLocal = runtimeId === runtime.profile?.id
+      const overview = isLocal
+        ? undefined
+        : runtime.overviews?.find((item) => item.profile.id === runtimeId)
+      const ownerProfile = isLocal
+        ? runtime.profile
+        : runtime.profiles?.find((item) => item.id === runtimeId)
+      const online = isLocal ? runtime.connected : !!overview?.connected
+      const identity = isLocal ? runtime.snapshot?.runtimeId : overview?.snapshot?.runtimeId
+      return {
+        local: isLocal,
+        owner: ownerProfile,
+        available: online && (!runtimeIdentity || identity === runtimeIdentity),
+        call: runtime.call,
+        readRuntime: runtime.readRuntime,
+      }
+    },
+  )
   const action = useAction()
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(child.title)
   const [before, setBefore] = useState(child.title)
-  const local = runtimeId === profile?.id
-  const owner = local ? profile : profiles?.find((item) => item.id === runtimeId)
-  const online = local
-    ? connected
-    : !!overviews?.find((item) => item.profile.id === runtimeId)?.connected
-  const identity = local
-    ? snapshot?.runtimeId
-    : overviews?.find((item) => item.profile.id === runtimeId)?.snapshot?.runtimeId
-  const available = online && (!runtimeIdentity || identity === runtimeIdentity)
   return editing ? (
     <View style={{ gap: 8 }}>
       <Field

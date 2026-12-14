@@ -38,7 +38,9 @@ import {
   type ForgeWorkOptions,
   type ForgePipelineSection,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useNavigation } from '../../shell/navigation'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
@@ -86,10 +88,12 @@ const cachedPipelineSchema = mutableStruct({
 
 /** The route owns item identity; the collection remains mounted underneath. */
 export function WorkItemScreen(props: WorkItemProps) {
-  const { connection, snapshot } = useRuntime()
-  const repository = props.jiraSourceId
-    ? snapshot?.workspace.jiraSources?.find((item) => item.id === props.jiraSourceId)
-    : snapshot?.workspace.repositories.find((item) => item.id === props.repositoryId)
+  const { connection, repository } = useSelectedRuntime(runtimeProvider, (runtime: Runtime) => ({
+    connection: runtime.connection,
+    repository: props.jiraSourceId
+      ? runtime.snapshot?.workspace.jiraSources?.find((item) => item.id === props.jiraSourceId)
+      : runtime.snapshot?.workspace.repositories.find((item) => item.id === props.repositoryId),
+  }))
   return (
     <WorkItemContent
       key={JSON.stringify([
@@ -117,12 +121,36 @@ function WorkItemContent({
 
   const { colors, styles } = useTheme()
 
-  const { read, connected, snapshot, profile, readCache, readEffect: mutationEffect } = useRuntime()
+  const {
+    read,
+    connected,
+    readCache,
+    mutationEffect,
+    repository,
+    jiraSource,
+    linkedProjectId,
+    computerName,
+    githubPipelineComparisonSupported,
+  } = useSelectedRuntime(runtimeProvider, (runtime: Runtime) => ({
+    read: runtime.read,
+    connected: runtime.connected,
+    readCache: runtime.readCache,
+    mutationEffect: runtime.readEffect,
+    repository: runtime.snapshot?.workspace.repositories.find((item) => item.id === repositoryId),
+    jiraSource: runtime.snapshot?.workspace.jiraSources?.find(
+      (source) => source.id === jiraSourceId,
+    ),
+    linkedProjectId: jiraSourceId
+      ? runtime.snapshot?.workspace.jiraIssueLinks?.find(
+          (link) => link.sourceId === jiraSourceId && link.issueId === selected,
+        )?.repositoryId
+      : repositoryId,
+    computerName: runtimeComputerName({ profile: runtime.profile, snapshot: runtime.snapshot }),
+    githubPipelineComparisonSupported: runtime.snapshot?.githubPipelineComparisonSupported === true,
+  }))
   const { readEffect, acceptCurrentAccount } = useSourceReader(repositoryId, jiraSourceId)
   const origin = useLinkOrigin(undefined, repositoryId, jiraSourceId)
   const { focused } = useNavigation()
-  const repository = snapshot?.workspace.repositories.find((item) => item.id === repositoryId)
-  const jiraSource = snapshot?.workspace.jiraSources?.find((source) => source.id === jiraSourceId)
   const sourceInput = jiraSourceId
     ? {
         jiraSourceId,
@@ -131,11 +159,6 @@ function WorkItemContent({
         repositoryId,
       }
   const cacheSource = jiraSourceId ? jiraSource : repository
-  const linkedProjectId = jiraSourceId
-    ? snapshot?.workspace.jiraIssueLinks?.find(
-        (link) => link.sourceId === jiraSourceId && link.issueId === selected,
-      )?.repositoryId
-    : repositoryId
   const optionsKey = workCacheKey(cacheSource, mode, 'options')
   const detailKey = workCacheKey(cacheSource, mode, 'detail', {
     id: selected,
@@ -764,10 +787,7 @@ function WorkItemContent({
               ? uiText('Issue {value0}', { value0: issueLabel(selected) })
               : uiText('Run #{value0}', { value0: pipeline?.run.number ?? selected })
           }
-          subtitle={[
-            jiraSource?.name || jiraSource?.project || repository?.name,
-            runtimeComputerName({ profile, snapshot }),
-          ]
+          subtitle={[jiraSource?.name || jiraSource?.project || repository?.name, computerName]
             .filter(Boolean)
             .join(' · ')}
           leading={
@@ -1116,7 +1136,7 @@ function WorkItemContent({
         {pipeline && (
           <>
             <PipelineRunInfo key={pipeline.run.id} run={pipeline.run} />
-            {snapshot?.githubPipelineComparisonSupported &&
+            {githubPipelineComparisonSupported &&
               options?.provider === 'github' &&
               pipelineSignal(pipeline.run.status).tone === 'danger' && (
                 <PipelineComparison

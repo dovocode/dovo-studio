@@ -25,6 +25,8 @@ import {
   pullReviewCheckLabels,
   pullReviewerStatusLabels,
   randomUUID,
+  runtimeComputerName,
+  sameRuntimeConnection,
   type Agent,
   type AgentDiscovery,
   type PullDetail,
@@ -32,12 +34,9 @@ import {
   type PullCodeReview,
   type PullReviewStack,
 } from '@dovo/protocol'
-import {
-  useWorkspace,
-  useRuntimeSources,
-  WorkspaceRuntimeScope,
-  providers,
-} from '@dovo/studio-core'
+import * as studioCore from '@dovo/studio-core'
+import { WorkspaceRuntimeScope, providers, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import {
   pullReviewDraftScope,
   usePullReviewSource,
@@ -54,6 +53,59 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@dovo/studio-ui'
+
+const selectLocalCodeReview = (store: WorkspaceContextValue) => ({
+  agents: store.workspace.agents,
+  request: store.request,
+  online: store.connected,
+  activeRuntimeId: store.activeRuntimeId,
+  acpInstallations: store.snapshot?.acpInstallations,
+  modelPreferences: store.snapshot?.defaults?.modelPreferences,
+  connection: store.connection,
+})
+
+const selectRemoteCodeReview = (store: WorkspaceContextValue) => ({
+  repositories: store.workspace.repositories,
+  request: store.request,
+  connected: store.connected,
+  activeRuntimeId: store.activeRuntimeId,
+  connection: store.connection,
+})
+
+type ReviewComputer = { id: string; name: string; connected: boolean }
+
+type ReviewComputerSlice = {
+  activeRuntimeId: string | null
+  computers: ReviewComputer[] | null
+}
+
+const selectReviewComputers = (store: WorkspaceContextValue): ReviewComputerSlice => ({
+  activeRuntimeId: store.activeRuntimeId,
+  computers: Array.isArray(store.runtimes)
+    ? store.runtimes.map((entry) => {
+        const isActive =
+          entry.profile.id === store.activeRuntimeId &&
+          sameRuntimeConnection(entry.profile.connection, store.connection)
+        return {
+          id: entry.profile.id,
+          name: runtimeComputerName(entry),
+          connected: isActive ? store.connected : entry.connected,
+        }
+      })
+    : null,
+})
+
+const sameReviewComputers = (a: ReviewComputerSlice, b: ReviewComputerSlice) => {
+  if (a.activeRuntimeId !== b.activeRuntimeId) return false
+  if (a.computers === b.computers) return true
+  if (!a.computers || !b.computers || a.computers.length !== b.computers.length) return false
+  return a.computers.every(
+    (entry, index) =>
+      entry.id === b.computers![index]!.id &&
+      entry.name === b.computers![index]!.name &&
+      entry.connected === b.computers![index]!.connected,
+  )
+}
 
 function LocalPullCodeReviewPanel({
   repositoryId,
@@ -86,13 +138,14 @@ function LocalPullCodeReviewPanel({
 }) {
   const uiText = useInterfaceText()
   const {
-    workspace,
+    agents,
     request,
-    connected: online,
+    online,
     activeRuntimeId,
-    snapshot,
+    acpInstallations,
+    modelPreferences,
     connection,
-  } = useWorkspace()
+  } = useSelectedWorkspace(selectLocalCodeReview)
   const connected = online && sourceReady
   const transport = useCallback(
     (path: string, input: unknown) => request(path, input, pullCodeReviewReportSchema),
@@ -145,18 +198,18 @@ function LocalPullCodeReviewPanel({
   useEffect(() => {
     if (agent || !review.report?.selection) return
     const selection = review.report.selection
-    const saved = resolveTitleHarness(selection, workspace.agents)
+    const saved = resolveTitleHarness(selection, agents)
     if (saved) setAgent({ ...saved, model: selection.model, reasoning: selection.reasoning })
-  }, [review.report?.selection, agent, workspace.agents])
+  }, [review.report?.selection, agent, agents])
   useEffect(() => {
     if (additional !== undefined || !review.report) return
     setAdditional(
       (review.report.reviewers ?? []).flatMap((selection) => {
-        const saved = resolveTitleHarness(selection, workspace.agents)
+        const saved = resolveTitleHarness(selection, agents)
         return saved ? [{ ...saved, model: selection.model, reasoning: selection.reasoning }] : []
       }),
     )
-  }, [additional, review.report, workspace.agents])
+  }, [additional, review.report, agents])
   const current = review.review
   const completed = current?.status === 'completed'
   const showReviewerFields =
@@ -212,7 +265,7 @@ function LocalPullCodeReviewPanel({
   const canRun = !blocked && ready
   const hasReport = !!latest
   const savedReviewer =
-    review.report?.selection && resolveTitleHarness(review.report.selection, workspace.agents)
+    review.report?.selection && resolveTitleHarness(review.report.selection, agents)
   useEffect(() => {
     if (!rowReviewRun) return
     if (!connected || detail.refreshError || review.error || hasReport || running) {
@@ -364,7 +417,7 @@ function LocalPullCodeReviewPanel({
                         : (reviewer?.provider ?? '')
                   }
                   onValueChange={(value) => {
-                    const installation = snapshot?.acpInstallations?.find(
+                    const installation = acpInstallations?.find(
                       (item) => acpHarnessChoiceId(item.id) === value,
                     )
                     if (installation) {
@@ -375,7 +428,7 @@ function LocalPullCodeReviewPanel({
                       })
                       return
                     }
-                    const saved = workspace.agents.find((item) => `saved:${item.id}` === value)
+                    const saved = agents.find((item) => `saved:${item.id}` === value)
                     if (saved) setReviewer(index, { ...saved, id: `saved:${saved.id}` })
                     else {
                       const provider = providerSchema.literals.find((item) => item === value)
@@ -405,7 +458,7 @@ function LocalPullCodeReviewPanel({
                           : ''}
                       </option>
                     ))}
-                  {(snapshot?.acpInstallations ?? []).map((installation) => (
+                  {(acpInstallations ?? []).map((installation) => (
                     <option
                       key={acpHarnessChoiceId(installation.id)}
                       value={acpHarnessChoiceId(installation.id)}
@@ -413,7 +466,7 @@ function LocalPullCodeReviewPanel({
                       {acpInstallationLabel(installation)}
                     </option>
                   ))}
-                  {workspace.agents
+                  {agents
                     .filter((item) => supportsPullReview(item.provider, review.depth))
                     .map((item) => (
                       <option key={item.id} value={`saved:${item.id}`}>
@@ -428,7 +481,7 @@ function LocalPullCodeReviewPanel({
                     loadModels={loadModels}
                     connected={connected}
                     modes={false}
-                    preferences={snapshot?.defaults?.modelPreferences}
+                    preferences={modelPreferences}
                   />
                 )}
               </div>
@@ -1394,10 +1447,12 @@ function LocalPullCodeReviewPanel({
 
 type PanelProps = Parameters<typeof LocalPullCodeReviewPanel>[0]
 
-export function PullCodeReviewPanel(props: PanelProps) {
+function PullCodeReviewBody({
+  activeRuntimeId,
+  computers,
+  ...props
+}: PanelProps & { activeRuntimeId: string | null; computers: ReviewComputer[] }) {
   const uiText = useInterfaceText()
-  const { activeRuntimeId } = useWorkspace()
-  const computers = useRuntimeSources()
   const [chosen, setChosen] = useState('')
   const runtimeId = chosen || activeRuntimeId || ''
   return (
@@ -1415,7 +1470,7 @@ export function PullCodeReviewPanel(props: PanelProps) {
             }}
           >
             {computers.map((computer) => (
-              <option key={computer.profile.id} value={computer.profile.id}>
+              <option key={computer.id} value={computer.id}>
                 {computer.name}
                 {computer.connected ? '' : ` · ${uiText('Offline')}`}
               </option>
@@ -1438,12 +1493,36 @@ export function PullCodeReviewPanel(props: PanelProps) {
   )
 }
 
+function LegacyPullCodeReviewPanel({
+  activeRuntimeId,
+  ...props
+}: PanelProps & { activeRuntimeId: string | null }) {
+  const computers = studioCore.useRuntimeSources().map((computer) => ({
+    id: computer.profile.id,
+    name: computer.name,
+    connected: computer.connected,
+  }))
+  return <PullCodeReviewBody {...props} activeRuntimeId={activeRuntimeId} computers={computers} />
+}
+
+export function PullCodeReviewPanel(props: PanelProps) {
+  const { activeRuntimeId, computers } = useSelectedWorkspace(
+    selectReviewComputers,
+    sameReviewComputers,
+  )
+  if (!computers) {
+    return <LegacyPullCodeReviewPanel {...props} activeRuntimeId={activeRuntimeId} />
+  }
+  return <PullCodeReviewBody {...props} activeRuntimeId={activeRuntimeId} computers={computers} />
+}
+
 function RemotePullCodeReviewPanel(props: PanelProps) {
   const uiText = useInterfaceText()
-  const { workspace, request, connected, activeRuntimeId, connection } = useWorkspace()
+  const { repositories, request, connected, activeRuntimeId, connection } =
+    useSelectedWorkspace(selectRemoteCodeReview)
   const source = usePullReviewSource({
     detail: props.detail,
-    repositories: workspace.repositories,
+    repositories,
     request,
     connected,
     scope: JSON.stringify([activeRuntimeId, connection]),

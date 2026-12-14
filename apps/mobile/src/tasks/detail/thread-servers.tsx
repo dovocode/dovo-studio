@@ -4,11 +4,21 @@ import { View } from 'react-native'
 import { Effect } from 'effect'
 import { startPolling, runClientEffect } from '@dovo/client-runtime'
 import { threadServersSchema, responses, type ThreadServer } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useAppActive } from '../../runtime/state/app-active'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
+
+const selectMobileThreadServers = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  profile: runtime.profile,
+  readEffect: runtime.readEffect,
+  callEffect: runtime.callEffect,
+  threadServersSupported: runtime.snapshot?.threadServersSupported,
+})
 
 export function ThreadServers({
   taskId,
@@ -19,7 +29,10 @@ export function ThreadServers({
 }) {
   const uiText = useInterfaceText()
 
-  const { connected, profile, readEffect, callEffect, snapshot } = useRuntime()
+  const { connected, profile, readEffect, callEffect, threadServersSupported } = useSelectedRuntime(
+    runtimeProvider,
+    selectMobileThreadServers,
+  )
   const foreground = useAppActive()
   const { styles } = useTheme()
   const scope = JSON.stringify([
@@ -43,7 +56,7 @@ export function ThreadServers({
     setListing({ scope, servers: [] })
     setError('')
     setBusy(false)
-    if (!connected || !foreground || !snapshot?.threadServersSupported) return
+    if (!connected || !foreground || !threadServersSupported) return
     const polling = startPolling(
       readEffect('/api/terminals/servers', { taskId }, threadServersSchema).pipe(
         Effect.tap((result) =>
@@ -75,7 +88,7 @@ export function ThreadServers({
     profile?.connection.token,
     connected,
     foreground,
-    snapshot?.threadServersSupported,
+    threadServersSupported,
     readEffect,
     retry,
     scope,

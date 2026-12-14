@@ -1,6 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useQuestionRecovery } from '../composer/question-recovery'
-import { useContext, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { InlineThreadInputContext } from './inline-thread-input'
 import { Effect, Schema } from 'effect'
 import { mutableStruct, questionRecoveryDraft } from '@dovo/protocol'
@@ -22,7 +22,8 @@ import { taskHref } from '../../shell/task-route'
 import { Action } from '../../ui/controls/action'
 import { View } from 'react-native'
 import { responses } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useRuntimeLiveRef, useSelectedRuntime } from '../../runtime/connection/selector'
 import { MobileVerifiedElicitationBadge } from '../round3-4-mobile-ui'
 import { MobileOpenFormCard } from '../competitive-mobile-ui'
 import { Text } from '../../ui/content/text'
@@ -40,30 +41,87 @@ export function TaskQuestions({
 
   const { styles, colors } = useTheme()
 
-  const { snapshot, profile, connected, callEffect } = useRuntime()
   const inline = useContext(InlineThreadInputContext)
   const questionId = inline ? inline.questionId : routeQuestionId
+  const {
+    connected,
+    profile,
+    callEffect,
+    pending,
+    pendingIdsKey,
+    isSecureInputQuestion,
+    isRemoteInputQuestion,
+    headerLabel,
+    childTitle,
+    verifiedElicitationRequesterSupported,
+    requesterSuppliedName,
+  } = useSelectedRuntime(runtimeProvider, (runtime) => {
+    const snap = runtime.snapshot
+    const tasks = snap?.workspace.tasks ?? []
+    const visibleQuestions = snap?.questions.length
+      ? snap.questions.filter((q) => taskInputVisible(tasks, taskId, q))
+      : []
+    const foundPending = questionId
+      ? visibleQuestions.find((q) => q.id === questionId)
+      : (visibleQuestions.find((q) => q.prompt.blocking !== false) ?? visibleQuestions[0])
+    const foundTask =
+      foundPending || questionId ? tasks.find((item) => item.id === taskId) : undefined
+    const project = foundPending
+      ? snap?.workspace.repositories.find((repo) => repo.id === foundTask?.repositoryId)?.name
+      : undefined
+    return {
+      connected: runtime.connected,
+      profile: runtime.profile,
+      callEffect: runtime.callEffect,
+      pending: foundPending,
+      pendingIdsKey: visibleQuestions.length ? visibleQuestions.map((q) => q.id).join('\0') : '',
+      isSecureInputQuestion:
+        !!questionId && !!snap?.secureInputs?.some((input) => input.id === questionId),
+      isRemoteInputQuestion:
+        !!questionId &&
+        !foundPending &&
+        !!foundTask &&
+        taskRemoteHumanInputs(foundTask).some(
+          (input) => remoteNotificationInputId(input) === questionId,
+        ),
+      headerLabel: foundPending
+        ? [
+            foundTask?.title,
+            runtimeComputerName({ profile: runtime.profile, snapshot: snap }),
+            project,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : '',
+      childTitle:
+        foundPending && foundPending.taskId !== taskId
+          ? (tasks.find((child) => child.id === foundPending.taskId)?.title ?? foundPending.taskId)
+          : '',
+      verifiedElicitationRequesterSupported:
+        !!foundPending && !!snap?.verifiedElicitationRequesterSupported,
+      requesterSuppliedName: foundPending
+        ? (tasks.find((item) => item.id === foundPending.taskId)?.title ?? 'Agent')
+        : '',
+    }
+  })
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const visible = useConversationSelector((conversation) => conversation.visible)
-  const questions =
-    snapshot?.questions.filter((q) => taskInputVisible(snapshot.workspace.tasks, taskId, q)) ?? []
-  const pending = questionId
-    ? questions.find((q) => q.id === questionId)
-    : (questions.find((q) => q.prompt.blocking !== false) ?? questions[0])
-  const task = snapshot?.workspace.tasks.find((task) => task.id === taskId)
-  const project = snapshot?.workspace.repositories.find(
-    (repo) => repo.id === task?.repositoryId,
-  )?.name
-  const recovery = <RecoveredAnswers taskId={taskId} pendingIds={questions.map((q) => q.id)} />
-  if (questionId && snapshot?.secureInputs?.some((input) => input.id === questionId))
-    return recovery
-  // A delegated child's request belongs to another computer; its review card opens the owner.
-  if (
-    questionId &&
-    !pending &&
-    task &&
-    taskRemoteHumanInputs(task).some((input) => remoteNotificationInputId(input) === questionId)
+  const pendingIds = useMemo(
+    () => (pendingIdsKey ? pendingIdsKey.split('\0') : []),
+    [pendingIdsKey],
   )
-    return recovery
+  const extraQuestions = useMemo(() => {
+    if (pendingIds.length <= 1) return []
+    const all = runtimeRef.current.snapshot?.questions ?? []
+    return pendingIds
+      .slice(1)
+      .map((id) => all.find((q) => q.id === id))
+      .filter((q): q is PendingQuestion => q !== undefined)
+  }, [pendingIds, runtimeRef])
+  const recovery = <RecoveredAnswers taskId={taskId} pendingIds={pendingIds} />
+  if (isSecureInputQuestion) return recovery
+  // A delegated child's request belongs to another computer; its review card opens the owner.
+  if (isRemoteInputQuestion) return recovery
   if (questionId && !pending)
     return (
       <View style={{ padding: 16, gap: 8 }}>
@@ -88,18 +146,12 @@ export function TaskQuestions({
         paddingBottom: 8,
       }}
     >
-      <Text style={styles.muted}>
-        {[task?.title, runtimeComputerName({ profile, snapshot }), project]
-          .filter(Boolean)
-          .join(' · ')}
-      </Text>
+      <Text style={styles.muted}>{headerLabel}</Text>
       {pending.taskId !== taskId && (
         <Text style={styles.muted}>
           <InterfaceText
             values={{
-              value0:
-                snapshot?.workspace.tasks.find((child) => child.id === pending.taskId)?.title ??
-                pending.taskId,
+              value0: childTitle,
             }}
           >
             {'For child thread · {value0}'}
@@ -107,13 +159,12 @@ export function TaskQuestions({
         </Text>
       )}
       {recovery}
-      {snapshot?.verifiedElicitationRequesterSupported && (
+      {verifiedElicitationRequesterSupported && (
         <MobileVerifiedElicitationBadge
           supported
           fallbackInput={{
             isBuiltin: true,
-            requesterSuppliedName:
-              snapshot.workspace.tasks.find((item) => item.id === pending.taskId)?.title ?? 'Agent',
+            requesterSuppliedName,
           }}
           colors={{
             text: colors.text,
@@ -134,7 +185,7 @@ export function TaskQuestions({
         pending={pending}
         notificationAccessible={visible}
       />
-      {questions.slice(1).map((extra) => (
+      {extraQuestions.map((extra) => (
         <MobileOpenFormCard
           key={extra.id}
           prompt={extra.prompt.title || extra.prompt.questions[0]?.question || uiText('Needs you')}
@@ -176,12 +227,26 @@ function QuestionCard({
   const {
     connected,
     profile,
-    snapshot,
+    notificationTaskId,
+    notificationRuntimeIdentity,
+    attachmentPreparationSupported,
     callEffect,
     readEffect,
     finishAttachmentEffect,
     reviewAttachments,
-  } = useRuntime()
+  } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    connected: runtime.connected,
+    profile: runtime.profile,
+    notificationTaskId: runtime.snapshot
+      ? taskInputOwner(runtime.snapshot.workspace.tasks, pending.taskId)
+      : undefined,
+    notificationRuntimeIdentity: runtime.snapshot?.runtimeId,
+    attachmentPreparationSupported: runtime.snapshot?.attachmentPreparationSupported === true,
+    callEffect: runtime.callEffect,
+    readEffect: runtime.readEffect,
+    finishAttachmentEffect: runtime.finishAttachmentEffect,
+    reviewAttachments: runtime.reviewAttachments,
+  }))
   const { scope, store } = useQuestionRecovery()
   const saved = store
     .entries(scope)
@@ -223,10 +288,8 @@ function QuestionCard({
       connected={connected}
       runtimeId={profile?.id}
       notificationAccessible={notificationAccessible}
-      notificationTaskId={
-        snapshot ? taskInputOwner(snapshot.workspace.tasks, pending.taskId) : undefined
-      }
-      notificationRuntimeIdentity={snapshot?.runtimeId}
+      notificationTaskId={notificationTaskId}
+      notificationRuntimeIdentity={notificationRuntimeIdentity}
       attachmentIdsByQuestion={ids}
       attachmentsBusy={Object.values(uploading).some(Boolean)}
       renderAttachments={(q, disabled) =>
@@ -263,12 +326,7 @@ function QuestionCard({
       onAnswer={(answers, outcomes, references) =>
         runClientEffect(
           mobileWorkflow(function* () {
-            if (
-              answers &&
-              !outcomes &&
-              count &&
-              snapshot?.attachmentPreparationSupported === true
-            ) {
+            if (answers && !outcomes && count && attachmentPreparationSupported) {
               const result = yield* readEffect(
                 '/api/attachments/prepare',
                 { taskId: pending.taskId, ids: Object.values(ids).flat() },
@@ -319,10 +377,7 @@ function RecoveredAnswers({ taskId, pendingIds }: { taskId: string; pendingIds: 
   const uiText = useInterfaceText()
 
   const { scope, store } = useQuestionRecovery()
-  const { styles, colors } = useTheme()
-  const { profile, connected, snapshot, callEffect, legacyDraftRuntimeId } = useRuntime()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const { styles } = useTheme()
   const saved = store
     .entries(scope)
     .filter(
@@ -331,17 +386,42 @@ function RecoveredAnswers({ taskId, pendingIds }: { taskId: string; pendingIds: 
         (Object.values(entry.drafts).some((draft) => draft.text || draft.selected.length) ||
           Object.values(entry.files).some((files) => files.length)),
     )
+  const hasSaved = saved.length > 0
+  const { profile, connected, callEffect, legacyDraftRuntimeId, parentTitle, childEntriesKey } =
+    useSelectedRuntime(runtimeProvider, (runtime) => {
+      const snap = runtime.snapshot
+      const tasks = snap?.workspace.tasks ?? []
+      return {
+        profile: runtime.profile,
+        connected: runtime.connected,
+        callEffect: runtime.callEffect,
+        legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
+        parentTitle: hasSaved ? tasks.find((task) => task.id === taskId)?.title : undefined,
+        childEntriesKey:
+          hasSaved && snap
+            ? saved
+                .filter(
+                  (entry) =>
+                    entry.request.taskId !== taskId &&
+                    taskInputVisible(tasks, taskId, entry.request),
+                )
+                .map((entry) => entry.request.id)
+                .join('\0')
+            : '',
+      }
+    })
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const entries = saved.filter((entry) => entry.request.taskId === taskId)
   // An answer typed on the parent's card for a child's question belongs to the child. The parent
   // links to it, and reuse stays in the child so its draft and files go to the original thread.
-  const childEntries = snapshot
-    ? saved.filter(
-        (entry) =>
-          entry.request.taskId !== taskId &&
-          taskInputVisible(snapshot.workspace.tasks, taskId, entry.request),
-      )
-    : []
-  const parentTitle = snapshot?.workspace.tasks.find((task) => task.id === taskId)?.title
+  const childIds = useMemo(
+    () => (childEntriesKey ? new Set(childEntriesKey.split('\0')) : undefined),
+    [childEntriesKey],
+  )
+  const childEntries = childIds ? saved.filter((entry) => childIds.has(entry.request.id)) : []
+  const snapshot = runtimeRef.current.snapshot
   return (
     <View style={{ gap: 8 }}>
       {!!error && (

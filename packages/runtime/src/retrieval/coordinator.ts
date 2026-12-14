@@ -128,6 +128,14 @@ export class SharedRetrieval implements RetrievalHook {
     refreshFailures: 0,
     invalidationFailures: 0,
   }
+  private readonly selectPullCacheStmt: Database.Statement
+  private readonly upsertPullCacheStmt: Database.Statement
+  private readonly prunePullCacheStmt: Database.Statement
+  private readonly deletePullCacheScopeStmt: Database.Statement
+  private readonly selectRetrievalStmt: Database.Statement
+  private readonly upsertRetrievalStmt: Database.Statement
+  private readonly pruneRetrievalStmt: Database.Statement
+  private readonly deleteRetrievalScopeStmt: Database.Statement
   constructor(
     private db: Database.Database,
     private local: () => {
@@ -140,13 +148,27 @@ export class SharedRetrieval implements RetrievalHook {
     private send: RetrievalTransport = transport,
     private now: () => number = Date.now,
   ) {
-    db.exec(
-      'CREATE TABLE IF NOT EXISTS shared_retrieval (key TEXT PRIMARY KEY, scope TEXT NOT NULL, value TEXT NOT NULL, fetched INTEGER NOT NULL)',
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS shared_retrieval (key TEXT PRIMARY KEY, scope TEXT NOT NULL, value TEXT NOT NULL, fetched INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS shared_retrieval_scope ON shared_retrieval(scope);
+      CREATE INDEX IF NOT EXISTS shared_retrieval_fetched ON shared_retrieval(fetched DESC);
+      CREATE TABLE IF NOT EXISTS pull_owners (scope TEXT PRIMARY KEY, host TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS peer_pull_cache (key TEXT PRIMARY KEY, scope TEXT NOT NULL, value TEXT NOT NULL, fetched INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS peer_pull_cache_scope ON peer_pull_cache(scope);
+      CREATE INDEX IF NOT EXISTS peer_pull_cache_fetched ON peer_pull_cache(fetched DESC);
+    `)
+    this.selectPullCacheStmt = db.prepare('SELECT value,fetched FROM peer_pull_cache WHERE key=?')
+    this.upsertPullCacheStmt = db.prepare('INSERT OR REPLACE INTO peer_pull_cache VALUES(?,?,?,?)')
+    this.prunePullCacheStmt = db.prepare(
+      'DELETE FROM peer_pull_cache WHERE key IN (SELECT key FROM peer_pull_cache ORDER BY fetched DESC LIMIT -1 OFFSET 128)',
     )
-    db.exec('CREATE TABLE IF NOT EXISTS pull_owners (scope TEXT PRIMARY KEY, host TEXT NOT NULL)')
-    db.exec(
-      'CREATE TABLE IF NOT EXISTS peer_pull_cache (key TEXT PRIMARY KEY, scope TEXT NOT NULL, value TEXT NOT NULL, fetched INTEGER NOT NULL)',
+    this.deletePullCacheScopeStmt = db.prepare('DELETE FROM peer_pull_cache WHERE scope=?')
+    this.selectRetrievalStmt = db.prepare('SELECT value,fetched FROM shared_retrieval WHERE key=?')
+    this.upsertRetrievalStmt = db.prepare('INSERT OR REPLACE INTO shared_retrieval VALUES(?,?,?,?)')
+    this.pruneRetrievalStmt = db.prepare(
+      'DELETE FROM shared_retrieval WHERE key IN (SELECT key FROM shared_retrieval ORDER BY fetched DESC LIMIT -1 OFFSET 128)',
     )
+    this.deleteRetrievalScopeStmt = db.prepare('DELETE FROM shared_retrieval WHERE scope=?')
   }
   active() {
     return this.local().enabled !== false && this.peers().length > 0
@@ -275,10 +297,7 @@ export class SharedRetrieval implements RetrievalHook {
       .update(JSON.stringify([scope, operation]))
       .digest('hex')
     if (!fresh) {
-      const row = decode(
-        Schema.UndefinedOr(rowSchema),
-        this.db.prepare('SELECT value,fetched FROM peer_pull_cache WHERE key=?').get(key),
-      )
+      const row = decode(Schema.UndefinedOr(rowSchema), this.selectPullCacheStmt.get(key))
       if (row && this.now() >= row.fetched && this.now() - row.fetched < 15000)
         return decode(schema, JSON.parse(row.value))
     }
@@ -302,14 +321,8 @@ export class SharedRetrieval implements RetrievalHook {
             : loaded
         const encoded = JSON.stringify(value)
         if (generation === this.pullGeneration && Buffer.byteLength(encoded) <= 1024 * 1024) {
-          this.db
-            .prepare('INSERT OR REPLACE INTO peer_pull_cache VALUES(?,?,?,?)')
-            .run(key, account, encoded, this.now())
-          this.db
-            .prepare(
-              'DELETE FROM peer_pull_cache WHERE key IN (SELECT key FROM peer_pull_cache ORDER BY fetched DESC LIMIT -1 OFFSET 128)',
-            )
-            .run()
+          this.upsertPullCacheStmt.run(key, account, encoded, this.now())
+          this.prunePullCacheStmt.run()
         }
         return value
       })
@@ -323,9 +336,9 @@ export class SharedRetrieval implements RetrievalHook {
   forgetPull(scope: PullPeerScope) {
     this.pullGeneration++
     this.pullLoads.clear()
-    this.db
-      .prepare('DELETE FROM peer_pull_cache WHERE scope=?')
-      .run(JSON.stringify([scope.provider, scope.instance, scope.readerIdentity]))
+    this.deletePullCacheScopeStmt.run(
+      JSON.stringify([scope.provider, scope.instance, scope.readerIdentity]),
+    )
     // Raw provider read keys use a different reader fingerprint. Expire them conservatively.
     this.generation++
     this.loads.clear()
@@ -415,9 +428,7 @@ export class SharedRetrieval implements RetrievalHook {
   private cached(request: RetrievalRequest) {
     const row = decode(
       Schema.UndefinedOr(rowSchema),
-      this.db
-        .prepare('SELECT value,fetched FROM shared_retrieval WHERE key=?')
-        .get(this.key(request)),
+      this.selectRetrievalStmt.get(this.key(request)),
     )
     return row &&
       this.now() >= row.fetched &&
@@ -428,14 +439,8 @@ export class SharedRetrieval implements RetrievalHook {
   private store(request: RetrievalRequest, value: string, fetched: number) {
     // Bound both disk usage and the number of entries; large logs are retrieved without persistence.
     if (Buffer.byteLength(value) > 1024 * 1024) return
-    this.db
-      .prepare('INSERT OR REPLACE INTO shared_retrieval VALUES(?,?,?,?)')
-      .run(this.key(request), scopeKey(request), value, fetched)
-    this.db
-      .prepare(
-        'DELETE FROM shared_retrieval WHERE key IN (SELECT key FROM shared_retrieval ORDER BY fetched DESC LIMIT -1 OFFSET 128)',
-      )
-      .run()
+    this.upsertRetrievalStmt.run(this.key(request), scopeKey(request), value, fetched)
+    this.pruneRetrievalStmt.run()
   }
   async serve(
     input: RetrievalRequest,
@@ -472,7 +477,7 @@ export class SharedRetrieval implements RetrievalHook {
   forget(provider: RetrievalRequest['provider'], instance: string, reader: string) {
     const scope = scopeKey({ provider, instance, reader })
     this.generation++
-    this.db.prepare('DELETE FROM shared_retrieval WHERE scope=?').run(scope)
+    this.deleteRetrievalScopeStmt.run(scope)
     // A post-write read must not join an older in-flight request.
     this.loads.clear()
     this.onInvalidate?.()

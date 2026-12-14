@@ -2,7 +2,13 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Effect, Schema } from 'effect'
 import { mutableStruct, type Task } from '@dovo/protocol'
 import { useApplicationState } from '../../runtime/state/application-state'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+function selectConnectedCallEffect(runtime: Runtime) {
+  return { connected: runtime.connected, callEffect: runtime.callEffect }
+}
 import { Sheet } from '../../ui/layout/sheet'
 import { Field } from '../../ui/controls/field'
 import { Action } from '../../ui/controls/action'
@@ -15,7 +21,7 @@ export function RenameThread({ task, onClose }: { task: Task; onClose: () => voi
 
   const { styles } = useTheme()
 
-  const { connected, callEffect } = useRuntime()
+  const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectConnectedCallEffect)
   const [title, setTitle] = useApplicationState(task.title)
   const { act, busy, error } = useAction()
   return (

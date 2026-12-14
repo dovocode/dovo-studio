@@ -28,8 +28,16 @@ export class SocketTickets {
     initialSync?: SyncTicketRequest,
     progress = false,
   ) {
-    for (const [key, value] of this.tickets)
-      if (value.expires < Date.now()) this.tickets.delete(key)
+    const now = Date.now()
+    for (const [key, value] of this.tickets) {
+      if (value.expires >= now) break
+      this.tickets.delete(key)
+    }
+    while (this.tickets.size >= 4096) {
+      const oldest = this.tickets.keys().next().value
+      if (oldest === undefined) break
+      this.tickets.delete(oldest)
+    }
     const ticket = newSecret()
     this.tickets.set(hashSecret(ticket), {
       token,
@@ -41,7 +49,7 @@ export class SocketTickets {
       checkpointMetadata,
       initialSync,
       progress,
-      expires: Date.now() + 30000,
+      expires: now + 30000,
     })
     return ticket
   }

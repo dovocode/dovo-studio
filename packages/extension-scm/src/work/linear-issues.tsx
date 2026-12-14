@@ -7,7 +7,12 @@ import {
   type RuntimeOverview,
   type linearIssueQuerySchema,
 } from '@dovo/protocol'
-import { useLinearIssues, useLinearIssueActions, useWorkspace } from '@dovo/studio-core'
+import {
+  useLinearIssues,
+  useLinearIssueActions,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -148,6 +153,8 @@ function LinearSources({ source }: { source: RuntimeOverview }) {
   )
 }
 
+const selectReadRuntime = (store: WorkspaceContextValue) => store.readRuntime
+
 function LinearList({
   source,
   selection,
@@ -156,7 +163,7 @@ function LinearList({
   selection: Pick<typeof linearIssueQuerySchema.Type, 'connectionId' | 'repositoryId'>
 }) {
   const uiText = useInterfaceText()
-  const { readRuntime } = useWorkspace()
+  const readRuntime = useSelectedWorkspace(selectReadRuntime)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [selected, setSelected] = useState<string>()
@@ -408,7 +415,7 @@ function LinearIssueEditor({
   onStatus: (status: string) => void
 }) {
   const uiText = useInterfaceText()
-  const { readRuntime } = useWorkspace()
+  const readRuntime = useSelectedWorkspace(selectReadRuntime)
   const actions = useLinearIssueActions(
     readRuntime,
     source.profile,

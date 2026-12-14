@@ -8,10 +8,11 @@ import {
   type Task,
   type ThreadAction,
 } from '@dovo/protocol'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { botScope } from '../../bots/bot-scope'
 import { taskActionClient } from '../../list/task-row-actions'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import { AutomationActionReview } from './automation-action-review'
 
 /** `attempt` is the exact body of a start whose outcome is unknown. Retry resends it. */
@@ -22,11 +23,19 @@ const message = (cause: unknown) => (cause instanceof Error ? cause.message : St
 
 /** Starts one existing automation after a person reviews its exact saved revision. */
 export function AutomationActionCard({ task, action }: { task: Task; action: ThreadAction }) {
-  const store = useWorkspace()
+  const workspaceRef = useWorkspaceLiveRef()
+  const { activeRuntimeId, connected, connection, snapshotRuntimeId, threadActionsSupported } =
+    useSelectedWorkspace((s) => ({
+      activeRuntimeId: s.activeRuntimeId,
+      connected: s.connected,
+      connection: s.connection,
+      snapshotRuntimeId: s.snapshot?.runtimeId,
+      threadActionsSupported: s.snapshot?.threadActionsSupported,
+    }))
   const host = useStudioHost()
-  const runtimeId = store.activeRuntimeId
+  const runtimeId = activeRuntimeId
   const scope = JSON.stringify([
-    botScope(store.snapshot?.runtimeId ?? runtimeId, store.connection),
+    botScope(snapshotRuntimeId ?? runtimeId, connection),
     task.id,
     action.id,
   ])
@@ -58,19 +67,19 @@ export function AutomationActionCard({ task, action }: { task: Task; action: Thr
   const snapshot = current.automation ?? action.automation
   const value = (draft?.scope === scope ? draft.value : undefined) ??
     drafts.get(scope) ?? { text: action.prompt }
-  if (!snapshot || current.state === 'dismissed' || store.snapshot?.threadActionsSupported !== true)
-    return null
+  if (!snapshot || current.state === 'dismissed' || threadActionsSupported !== true) return null
   const write = (key: string, next: Draft | undefined) => {
     if (next) drafts.set(key, next)
     else drafts.delete(key)
     if (live.current === key) setDraft({ scope: key, value: next ?? { text: action.prompt } })
   }
-  const client = taskActionClient(store, {
-    runtimeId,
-    online: store.connected,
-    name: 'Source computer',
-  })
-  const refresh = async (key: string) => {
+  const getClient = () =>
+    taskActionClient(workspaceRef.current, {
+      runtimeId,
+      online: connected,
+      name: 'Source computer',
+    })
+  const refresh = async (key: string, client: ReturnType<typeof taskActionClient>) => {
     try {
       await client.refresh()
     } catch (cause) {
@@ -95,6 +104,7 @@ export function AutomationActionCard({ task, action }: { task: Task; action: Thr
   }
   const start = () =>
     run(scope, async () => {
+      const client = getClient()
       const key = scope
       const latest = drafts.get(key) ?? value
       const attempt =
@@ -129,10 +139,11 @@ export function AutomationActionCard({ task, action }: { task: Task; action: Thr
       setResults((items) => ({ ...items, [key]: response.action }))
       if (live.current !== key) return
       setReviewingScope(undefined)
-      await refresh(key)
+      await refresh(key, client)
     })
   const review = () =>
     run(scope, async () => {
+      const client = getClient()
       const key = scope
       const response = await client.request(
         '/api/thread-actions/review',
@@ -145,6 +156,7 @@ export function AutomationActionCard({ task, action }: { task: Task; action: Thr
     })
   const dismiss = () =>
     run(scope, async () => {
+      const client = getClient()
       const key = scope
       const response = await client.request(
         '/api/thread-actions/dismiss',
@@ -152,7 +164,7 @@ export function AutomationActionCard({ task, action }: { task: Task; action: Thr
         threadActionResultSchema,
       )
       setResults((items) => ({ ...items, [key]: response.action }))
-      if (live.current === key) await refresh(key)
+      if (live.current === key) await refresh(key, client)
     })
   const sent = current.automationSent
   const frozen = !!value.attempt
@@ -203,7 +215,7 @@ export function AutomationActionCard({ task, action }: { task: Task; action: Thr
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
-              disabled={!store.connected || busy}
+              disabled={!connected || busy}
               onClick={() => {
                 setError(scope, '')
                 setReviewingScope(scope)
@@ -211,7 +223,7 @@ export function AutomationActionCard({ task, action }: { task: Task; action: Thr
             >
               Review and Start
             </Button>
-            <Button size="sm" variant="ghost" disabled={!store.connected || busy} onClick={dismiss}>
+            <Button size="sm" variant="ghost" disabled={!connected || busy} onClick={dismiss}>
               Dismiss
             </Button>
           </div>
@@ -231,7 +243,7 @@ export function AutomationActionCard({ task, action }: { task: Task; action: Thr
           stale={!!value.stale}
           error={error}
           blocked={
-            !store.connected
+            !connected
               ? 'Reconnect the source computer before Start.'
               : snapshot.workflow.enabled === false && !frozen
                 ? 'This automation is paused. Resume it in Automations, then refresh the review.'

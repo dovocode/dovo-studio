@@ -68,11 +68,32 @@ export class AccountInternet {
   private error = ''
   private readonly privateKey: Uint8Array
   readonly publicKey: string
+  private cachedOrigin?: string
+  private readonly containsStmt: Database.Statement
+  private cachedStatus?: {
+    enabled: boolean
+    connected: boolean
+    error: string
+    origin: string
+    hasMcp: boolean
+    mcpEnabled: boolean
+    runtimeId?: string
+    canRunRemoteMcp: boolean
+    value: {
+      enabled: boolean
+      connected: boolean
+      error: string
+      origin: string
+      remoteMcp?: { enabled: boolean; managementUrl?: string; serverUrl?: string }
+    }
+  }
   get origin(): string {
+    if (this.cachedOrigin !== undefined) return this.cachedOrigin
     const row = decode(
       Schema.Struct({ origin: Schema.String }),
       this.db.prepare('SELECT origin FROM account_service_settings WHERE id=1').get(),
     )
+    this.cachedOrigin = row.origin
     return row.origin
   }
   private setOrigin(origin?: string) {
@@ -84,6 +105,7 @@ export class AccountInternet {
         'Disable Dovo Connect and finish pending setup before changing its URL',
       )
     this.db.prepare('UPDATE account_service_settings SET origin=? WHERE id=1').run(origin)
+    this.cachedOrigin = origin
   }
   constructor(
     private readonly db: Database.Database,
@@ -128,28 +150,59 @@ export class AccountInternet {
       db.prepare("DELETE FROM account_internet_devices WHERE answer='{}'").run()
     }
     if (saved.state) this.state = decode(stateSchema, JSON.parse(saved.state))
+    this.containsStmt = db.prepare('SELECT request FROM account_internet_devices WHERE device=?')
   }
   status() {
     const origin = this.origin
-    const remoteMcp = this.mcp && {
-      enabled: this.mcpEnabled,
-      ...(this.state && {
-        managementUrl: origin + '/mcp/manage',
-        ...(this.canRunRemoteMcp() && { serverUrl: origin + '/mcp/' + this.state.runtimeId }),
-      }),
-    }
-    return {
-      enabled: !!this.state,
-      connected: !!this.state && this.lease > Date.now(),
+    const enabled = !!this.state
+    const connected = enabled && this.lease > Date.now()
+    const hasMcp = !!this.mcp
+    const canRunRemoteMcp = hasMcp && this.canRunRemoteMcp()
+    const runtimeId = this.state?.runtimeId
+    const cached = this.cachedStatus
+    if (
+      cached &&
+      cached.enabled === enabled &&
+      cached.connected === connected &&
+      cached.error === this.error &&
+      cached.origin === origin &&
+      cached.hasMcp === hasMcp &&
+      cached.mcpEnabled === this.mcpEnabled &&
+      cached.runtimeId === runtimeId &&
+      cached.canRunRemoteMcp === canRunRemoteMcp
+    )
+      return cached.value
+    const remoteMcp = hasMcp
+      ? {
+          enabled: this.mcpEnabled,
+          ...(runtimeId && {
+            managementUrl: origin + '/mcp/manage',
+            ...(canRunRemoteMcp && { serverUrl: origin + '/mcp/' + runtimeId }),
+          }),
+        }
+      : undefined
+    const value = {
+      enabled,
+      connected,
       error: this.error,
       origin,
       ...(remoteMcp && { remoteMcp }),
     }
+    this.cachedStatus = {
+      enabled,
+      connected,
+      error: this.error,
+      origin,
+      hasMcp,
+      mcpEnabled: this.mcpEnabled,
+      runtimeId,
+      canRunRemoteMcp,
+      value,
+    }
+    return value
   }
   contains(deviceId: string) {
-    return !!this.db
-      .prepare('SELECT request FROM account_internet_devices WHERE device=?')
-      .get(deviceId)
+    return !!this.containsStmt.get(deviceId)
   }
   authorized(deviceId: string) {
     return !this.contains(deviceId) || (!!this.state && this.lease > Date.now())

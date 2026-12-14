@@ -87,15 +87,30 @@ export function* hookActivityHistory(
   for (const entry of retained) yield { ...entry, skipped: false }
 }
 
+const hookActivityCache = new Map<string, { raw: string; value: TerminalHookActivity }>()
+
 export function readTerminalHookActivity(directory: string): TerminalHookActivity | undefined {
+  const file = join(directory, 'activity.json')
   try {
-    const bytes = readFileSync(join(directory, 'activity.json'))
+    const bytes = readFileSync(file)
     // Also allow the producer's 128 open and 128 completed IDs, long UTF-8
     // session paths, and up to 32 tagged transitions.
     if (bytes.length > 96 * 1024) throw new Error('Terminal activity event is too large')
-    return decode(hookActivitySchema, JSON.parse(bytes.toString('utf8')))
+    const raw = bytes.toString('utf8')
+    const cached = hookActivityCache.get(file)
+    if (cached && cached.raw === raw) return cached.value
+    const value = decode(hookActivitySchema, JSON.parse(raw))
+    if (hookActivityCache.size >= 64) {
+      const oldest = hookActivityCache.keys().next().value
+      if (oldest !== undefined) hookActivityCache.delete(oldest)
+    }
+    hookActivityCache.set(file, { raw, value })
+    return value
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      hookActivityCache.delete(file)
+      return undefined
+    }
     throw error
   }
 }

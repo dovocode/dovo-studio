@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   DovoWebKitBrowser,
   DovoWebKitBrowserView,
@@ -42,8 +42,17 @@ export function NativeBrowserProvider({
     error: '',
     closedTabs: [],
   })
+  const mounted = useRef(true)
+  const generation = useRef(0)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   useEffect(() => {
     let alive = true
+    const currentGeneration = ++generation.current
     setCapability({ status: null, error: '', closedTabs: [] })
     if (!enabled) return
     // Keep native events while the Browser route is detached; the screen reconciles on return.
@@ -69,22 +78,17 @@ export function NativeBrowserProvider({
     const subscriptions = module
       ? [
           module.addListener('onTabCreated', (page) => {
-            setCapability((previous) =>
-              previous.status
-                ? {
-                    ...previous,
-                    status: {
-                      ...previous.status,
-                      tabs: [
-                        ...previous.status.tabs.filter((tab) => tab.tabId !== page.tabId),
-                        page,
-                      ].slice(-100),
-                    },
-                  }
-                : previous,
-            )
             setCapability((previous) => ({
               ...previous,
+              status: previous.status
+                ? {
+                    ...previous.status,
+                    tabs: [
+                      ...previous.status.tabs.filter((tab) => tab.tabId !== page.tabId),
+                      page,
+                    ].slice(-100),
+                  }
+                : null,
               closedTabs: previous.closedTabs.filter(
                 (tab) => tab.tabId !== page.tabId || tab.profileId !== page.profileId,
               ),
@@ -135,13 +139,14 @@ export function NativeBrowserProvider({
       alive = false
       subscriptions.forEach((subscription) => subscription.remove())
       if (enabled)
-        void setNativeBrowserEnabled(false).catch((cause) =>
-          setCapability({
-            status: null,
-            error: `Native browser could not stop: ${String(cause)}`,
-            closedTabs: [],
-          }),
-        )
+        void setNativeBrowserEnabled(false).catch((cause) => {
+          if (mounted.current && generation.current === currentGeneration + 1)
+            setCapability({
+              status: null,
+              error: `Native browser could not stop: ${String(cause)}`,
+              closedTabs: [],
+            })
+        })
     }
   }, [enabled])
   return (

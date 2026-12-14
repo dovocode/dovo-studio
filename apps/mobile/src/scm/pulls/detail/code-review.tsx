@@ -41,7 +41,10 @@ import {
   type PullReviewStack,
 } from '@dovo/protocol'
 import { DiffView } from '../../../tasks/preview/diff-view'
-import { RuntimeScope, useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import { RuntimeScope } from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { sameArrayBy, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { ModelSettings } from '../../../agents/model-settings'
 import { harnessNames } from '../../../tasks/creation/harness-choices'
 import { Action } from '../../../ui/controls/action'
@@ -50,6 +53,44 @@ import { Field } from '../../../ui/controls/field'
 import { Text } from '../../../ui/content/text'
 import { Sheet } from '../../../ui/layout/sheet'
 import { useTheme } from '../../../ui/theme'
+
+const selectLocalMobileCodeReview = (runtime: Runtime) => ({
+  runtimeId: runtime.snapshot?.runtimeId,
+  agents: runtime.snapshot?.workspace.agents,
+  acpInstallations: runtime.snapshot?.acpInstallations,
+  profile: runtime.profile,
+  call: runtime.call,
+  online: runtime.connected,
+})
+
+const selectRemoteMobileCodeReview = (runtime: Runtime) => ({
+  repositories: runtime.snapshot?.workspace.repositories,
+  profile: runtime.profile,
+  read: runtime.read,
+  connected: runtime.connected,
+})
+
+type MobileReviewComputerSlice = {
+  profile: Runtime['profile']
+  computers: Array<{ id: string; name: string; connected: boolean }>
+}
+
+const selectMobileReviewComputers = (runtime: Runtime): MobileReviewComputerSlice => ({
+  profile: runtime.profile,
+  computers: (runtime.overviews ?? []).map((computer) => ({
+    id: computer.profile.id,
+    name: runtimeComputerName(computer),
+    connected: computer.connected,
+  })),
+})
+
+const sameMobileReviewComputer = (
+  a: MobileReviewComputerSlice['computers'][number],
+  b: MobileReviewComputerSlice['computers'][number],
+) => a.id === b.id && a.name === b.name && a.connected === b.connected
+
+const sameMobileReviewComputers = (a: MobileReviewComputerSlice, b: MobileReviewComputerSlice) =>
+  a.profile === b.profile && sameArrayBy(a.computers, b.computers, sameMobileReviewComputer)
 
 const reviewDraftStorage = createPullReviewDraftStorage(AsyncStorage)
 
@@ -75,7 +116,14 @@ function LocalMobilePullCodeReview({
   onOpenStackReview?: (member: PullReviewStack['members'][number], runtimeId: string) => void
 }) {
   const uiText = useInterfaceText()
-  const { snapshot, profile, call, connected: online } = useRuntime()
+  const {
+    runtimeId: snapshotRuntimeId,
+    agents: snapshotAgents,
+    acpInstallations,
+    profile,
+    call,
+    online,
+  } = useSelectedRuntime(runtimeProvider, selectLocalMobileCodeReview)
   const connected = online && sourceReady
   const { colors, styles } = useTheme()
   const transport = useCallback(
@@ -90,7 +138,7 @@ function LocalMobilePullCodeReview({
   }
   const review = usePullCodeReview({
     target,
-    scope: JSON.stringify([snapshot?.runtimeId, profile?.id]),
+    scope: JSON.stringify([snapshotRuntimeId, profile?.id]),
     draftScope: pullReviewDraftScope(profile?.connection ?? null),
     draftStorage: reviewDraftStorage,
     request: transport,
@@ -125,7 +173,7 @@ function LocalMobilePullCodeReview({
   const [checkOutput, setCheckOutput] = useState<string>()
   const [showChecks, setShowChecks] = useState(false)
   const [showReviewDetails, setShowReviewDetails] = useState(false)
-  const agents = snapshot?.workspace.agents ?? []
+  const agents = snapshotAgents ?? []
   useEffect(() => {
     if (agent || !review.report?.selection) return
     const selection = review.report.selection
@@ -670,7 +718,7 @@ function LocalMobilePullCodeReview({
                                       : ''),
                                   disabled: !supportsPullReview(provider, review.depth),
                                 })),
-                              ...(snapshot?.acpInstallations ?? []).map((installation) => ({
+                              ...(acpInstallations ?? []).map((installation) => ({
                                 id: acpHarnessChoiceId(installation.id),
                                 name: acpInstallationLabel(installation),
                               })),
@@ -679,7 +727,7 @@ function LocalMobilePullCodeReview({
                                 .map((item) => ({ id: `saved:${item.id}`, name: item.name })),
                             ]}
                             onChange={(value) => {
-                              const installation = snapshot?.acpInstallations?.find(
+                              const installation = acpInstallations?.find(
                                 (item) => acpHarnessChoiceId(item.id) === value,
                               )
                               if (installation) {
@@ -1375,13 +1423,17 @@ function LocalMobilePullCodeReview({
 type PanelProps = Parameters<typeof LocalMobilePullCodeReview>[0]
 export function MobilePullCodeReview(props: PanelProps) {
   const uiText = useInterfaceText()
-  const { profile, overviews } = useRuntime()
+  const { profile, computers } = useSelectedRuntime(
+    runtimeProvider,
+    selectMobileReviewComputers,
+    sameMobileReviewComputers,
+  )
   const { styles } = useTheme()
   const [chosen, setChosen] = useState('')
   const runtimeId = chosen || profile?.id || ''
   return (
     <View style={{ gap: 10 }}>
-      {overviews.length > 1 && (
+      {computers.length > 1 && (
         <Choice
           label={uiText('Review on computer')}
           value={runtimeId}
@@ -1389,10 +1441,9 @@ export function MobilePullCodeReview(props: PanelProps) {
             props.rowReviewRun?.()
             setChosen(id)
           }}
-          items={overviews.map((computer) => ({
-            id: computer.profile.id,
-            name:
-              runtimeComputerName(computer) + (computer.connected ? '' : ` · ${uiText('Offline')}`),
+          items={computers.map((computer) => ({
+            id: computer.id,
+            name: computer.name + (computer.connected ? '' : ` · ${uiText('Offline')}`),
           }))}
         />
       )}
@@ -1403,7 +1454,7 @@ export function MobilePullCodeReview(props: PanelProps) {
           initiallyOpen={!chosen && props.initiallyOpen}
           rowReviewRun={chosen ? undefined : props.rowReviewRun}
         />
-      ) : !overviews.some((computer) => computer.profile.id === runtimeId) ? (
+      ) : !computers.some((computer) => computer.id === runtimeId) ? (
         <Text accessibilityRole="alert" style={styles.muted}>
           {uiText('This computer is no longer saved.')}
         </Text>
@@ -1422,11 +1473,14 @@ export function MobilePullCodeReview(props: PanelProps) {
 }
 function RemoteMobilePullCodeReview(props: PanelProps) {
   const uiText = useInterfaceText()
-  const { snapshot, profile, read, connected } = useRuntime()
+  const { repositories, profile, read, connected } = useSelectedRuntime(
+    runtimeProvider,
+    selectRemoteMobileCodeReview,
+  )
   const { styles } = useTheme()
   const source = usePullReviewSource({
     detail: props.detail,
-    repositories: snapshot?.workspace.repositories ?? [],
+    repositories: repositories ?? [],
     request: read,
     connected,
     scope: JSON.stringify([profile?.id, profile?.connection]),

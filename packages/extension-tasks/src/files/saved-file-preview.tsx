@@ -19,7 +19,20 @@ import {
   type FilePreview,
   type ChangedFile,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
+
+function selectSavedFilePreviewWorkspace(store: WorkspaceContextValue) {
+  return {
+    request: store.request,
+    activeRuntimeId: store.activeRuntimeId,
+    connection: store.connection,
+    connected: store.connected,
+    readCache: store.readCache,
+    fastPatchPreviewSupported: store.snapshot?.fastPatchPreviewSupported === true,
+    richDataViewersSupported: store.snapshot?.richDataViewersSupported === true,
+  }
+}
 
 export function SavedFilePreview({
   file,
@@ -44,7 +57,15 @@ export function SavedFilePreview({
   sideThreadSnapshot?: { before: string; after: string }
   renderCheckpointDiff?: (file: ChangedFile) => ReactNode
 }) {
-  const { request, activeRuntimeId, connection, connected, readCache, snapshot } = useWorkspace()
+  const {
+    request,
+    activeRuntimeId,
+    connection,
+    connected,
+    readCache,
+    fastPatchPreviewSupported: supportsFastPatch,
+    richDataViewersSupported,
+  } = useSelectedWorkspace(selectSavedFilePreviewWorkspace)
   const { repositoryId, terminalId } = workspaceCheckout ?? {}
   const [manualFullKey, setManualFullKey] = useState('')
   const [autoUpgradeKey, setAutoUpgradeKey] = useState('')
@@ -101,7 +122,6 @@ export function SavedFilePreview({
     checkpointFingerprint && taskId && turnId
       ? savedCheckpointPreviewKey(taskId, turnId, checkoutId, path, checkpointFingerprint)
       : undefined
-  const supportsFastPatch = snapshot?.fastPatchPreviewSupported === true
   const metadataAutoEligible = canAutoHighlightPreview(file.preview)
   const forcedCompact = compactKey === ownerKey
   const manualFull = manualFullKey === ownerKey
@@ -314,8 +334,7 @@ export function SavedFilePreview({
   const isDelimited = lowerPath.endsWith('.csv') || lowerPath.endsWith('.tsv')
   const isNotebook = lowerPath.endsWith('.ipynb')
   const canRichView =
-    snapshot?.richDataViewersSupported === true &&
-    Boolean(diff && current?.preview && (isDelimited || isNotebook))
+    richDataViewersSupported && Boolean(diff && current?.preview && (isDelimited || isNotebook))
 
   const draftAction = taskId ? (
     <Button

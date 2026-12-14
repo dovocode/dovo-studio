@@ -3,7 +3,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Effect } from 'effect'
 import { Pressable, View } from 'react-native'
 import { responses, type ProjectDirectory } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+function selectDirectoryTreeRuntime(runtime: Runtime) {
+  return { readEffect: runtime.readEffect, connected: runtime.connected }
+}
 import { Action } from '../../ui/controls/action'
 import { Icon } from '../../ui/controls/icon'
 import { MobileFileTypeIcon } from '../../ui/content/file-tree'
@@ -21,10 +27,10 @@ type Props = {
   onPreviewFolder: (path: string) => void
 }
 
-type BranchProps = Props & Pick<ReturnType<typeof useRuntime>, 'readEffect' | 'connected'>
+type BranchProps = Props & Pick<Runtime, 'readEffect' | 'connected'>
 
 export function ProjectDirectoryTree({ directory = '', ...props }: Props & { directory?: string }) {
-  const { readEffect, connected } = useRuntime()
+  const { readEffect, connected } = useSelectedRuntime(runtimeProvider, selectDirectoryTreeRuntime)
   return (
     <Directory
       key={directory}

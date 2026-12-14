@@ -1,7 +1,8 @@
+import { generateKeyPairSync, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vite-plus/test'
-import { remoteMcpAdmits } from '@dovo/protocol'
-import { AccountStore } from './store.js'
+import { internetRegistrationPayload, remoteMcpAdmits } from '@dovo/protocol'
+import { AccountStore, hash } from './store.js'
 import { InternetStore } from './internet-store.js'
 import { RemoteMcpStore, type RemoteMcpGrant } from './remote-mcp-store.js'
 import { RemoteMcpMailbox } from './remote-mcp-mailbox.js'
@@ -73,6 +74,82 @@ it('withholds a queued call after revocation, rejects foreign claims and admits 
     expect(() => mailbox.claim(host, id)).toThrow('no longer available')
     mailbox.reply(host, { id, ok: true, result: { ok: true } })
     await expect(result).resolves.toEqual({ ok: true })
+  } finally {
+    accounts.db.close()
+  }
+})
+
+it('enforces single-use browser approvals, single-use authorization codes, and atomic refresh rotation without resurrecting revoked grants', () => {
+  const accounts = new AccountStore(':memory:')
+  try {
+    const origin = 'https://connect.example'
+    const internet = new InternetStore(accounts, origin)
+    const store = new RemoteMcpStore(accounts, internet)
+    const { login, token } = accounts.createLogin()
+    accounts.approve(login, { id: 'owner', name: 'Owner' })
+
+    const keys = generateKeyPairSync('ed25519')
+    const identity = keys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url')
+    const registration = {
+      id: 'runtime-a',
+      name: 'Mac Studio',
+      identity,
+      publicKey: 'pub-key',
+      timestamp: accounts.now(),
+    }
+    const signature = sign(
+      null,
+      Buffer.from(internetRegistrationPayload(origin, hash(token), registration)),
+      keys.privateKey,
+    ).toString('base64url')
+    const { grant: hostGrant } = internet.register(token, { ...registration, signature })
+    const installation = internet.host(hostGrant)!.installation
+
+    const redirect = 'http://127.0.0.1:4321/cb'
+    const client = store.register('runtime-a', 'Claude Desktop', [redirect])
+    const verifier = 'pkce-verifier-secret-value'
+    const browserToken = 'browser-secret-token'
+    const mcpLogin = {
+      ...accounts.createLogin().login,
+      tokenHash: hash(token),
+      browserHash: hash(browserToken),
+      remoteMcp: {
+        runtimeId: 'runtime-a',
+        clientId: client.id,
+        redirect,
+        challenge: hash(verifier),
+        state: 'state-1',
+      },
+    }
+    store.browserSignIn(mcpLogin, 'owner', installation)
+    const cookie = `${mcpLogin.id}.${browserToken}`
+
+    // Browser approval cookie is strictly single-use
+    const approved = store.approval(cookie, 'run', () => true)
+    expect(approved.redirect).toBe(redirect)
+    expect(() => store.approval(cookie, 'run', () => true)).toThrow('Connect sign-in expired')
+
+    // Authorization code is strictly single-use
+    const first = store.exchange('runtime-a', client.id, approved.code, redirect, verifier)
+    expect(store.token('runtime-a', first.access_token)?.clientId).toBe(client.id)
+    expect(() => store.exchange('runtime-a', client.id, approved.code, redirect, verifier)).toThrow(
+      'Authorization code or PKCE verifier is invalid',
+    )
+
+    // Refresh rotates tokens and invalidates the old refresh token
+    const rotated = store.refresh('runtime-a', client.id, first.refresh_token)
+    expect(rotated.access_token).not.toBe(first.access_token)
+    expect(rotated.refresh_token).not.toBe(first.refresh_token)
+    expect(() => store.refresh('runtime-a', client.id, first.refresh_token)).toThrow(
+      'Refresh token expired or was revoked',
+    )
+
+    // Revoking prevents subsequent refresh from succeeding or resurrecting the grant
+    store.revokeToken('runtime-a', client.id, rotated.access_token)
+    expect(() => store.refresh('runtime-a', client.id, rotated.refresh_token)).toThrow(
+      'Refresh token expired or was revoked',
+    )
+    expect(store.list('owner')).toEqual([])
   } finally {
     accounts.db.close()
   }

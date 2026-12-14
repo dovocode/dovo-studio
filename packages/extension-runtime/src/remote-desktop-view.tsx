@@ -1,8 +1,19 @@
 import { createRuntimeClient, responses } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { HostPage } from './host-page'
 import { RemoteDesktopPreferences } from './runtime-preferences'
 import { DesktopViewer } from './desktop-viewer'
+import { useSelectedWorkspace } from './workspace-selector'
+
+function selectRemoteDesktopWorkspace(store: WorkspaceContextValue) {
+  return {
+    request: store.request,
+    connected: store.connected,
+    connection: store.connection,
+    remoteDesktopEnabled: store.snapshot?.remoteDesktopEnabled,
+    remoteDesktopStreamSupported: store.snapshot?.remoteDesktopStreamSupported,
+  }
+}
 
 export default function RemoteDesktopView({ entityId }: { entityId?: string }) {
   return (
@@ -17,20 +28,21 @@ export default function RemoteDesktopView({ entityId }: { entityId?: string }) {
   )
 }
 export function RemoteDesktopViewer() {
-  const { request, connected, snapshot, connection } = useWorkspace()
-  if (snapshot?.remoteDesktopEnabled === undefined) return null
+  const { request, connected, connection, remoteDesktopEnabled, remoteDesktopStreamSupported } =
+    useSelectedWorkspace(selectRemoteDesktopWorkspace)
+  if (remoteDesktopEnabled === undefined) return null
   return (
     <DesktopViewer
       request={request}
       connected={connected}
-      enabled={snapshot?.remoteDesktopEnabled === true}
+      enabled={remoteDesktopEnabled === true}
       unlockUrl={async (id) => {
         if (!connection) throw new Error('Computer offline')
         const ticket = await request('/api/remote-desktop/unlock-ticket', { id }, responses.ticket)
         return createRuntimeClient(connection).socketUrl('/ws/remote-desktop/unlock', ticket)
       }}
       streamUrl={
-        snapshot?.remoteDesktopStreamSupported
+        remoteDesktopStreamSupported
           ? async (id) => {
               if (!connection) throw new Error('Computer offline')
               const ticket = await request(

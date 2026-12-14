@@ -1,10 +1,15 @@
 import { useState } from 'react'
-import { responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { responses, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { LinkedCheckoutEditor, Button } from '@dovo/studio-ui'
 import type { LinkedCheckout } from '@dovo/protocol'
 
+function selectLinkedProjectsWorkspace(store: WorkspaceContextValue) {
+  return { request: store.request, connected: store.connected }
+}
+
 export function LinkedProjects({ task }: { task: Task }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectLinkedProjectsWorkspace)
   const [links, setLinks] = useState<LinkedCheckout[]>(
     task.pendingLinkedCheckouts ?? task.linkedCheckouts ?? [],
   )

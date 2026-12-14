@@ -10,9 +10,10 @@ import { taskInputVisible } from '@dovo/protocol'
 import {
   responses,
   sameWorkspaceFields,
-  useWorkspace,
   useWorkspaceSelector,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import { QuestionForm } from '@dovo/studio-ui'
 import { VerifiedElicitationBadge } from '../round3-4-chat-cards'
 import { Schema } from 'effect'
@@ -38,7 +39,32 @@ export function TaskQuestions({
   questionNavigation?: string
   onUseDraft: (text: string, done: () => void) => void
 }) {
-  const { snapshot, connection, connected } = useWorkspace()
+  const {
+    connection,
+    connected,
+    questionsKey,
+    verifiedElicitationRequesterSupported,
+    childTitleByIdKey,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => {
+    const snap = store.snapshot
+    const tasks = snap?.workspace.tasks ?? []
+    const visible = snap?.questions.length
+      ? snap.questions.filter((q) => taskInputVisible(tasks, taskId, q))
+      : []
+    return {
+      connection: store.connection,
+      connected: store.connected,
+      questionsKey: visible.length ? visible.map((q) => `${q.id}:${q.taskId}`).join('\0') : '',
+      verifiedElicitationRequesterSupported:
+        visible.length > 0 && snap?.verifiedElicitationRequesterSupported === true,
+      childTitleByIdKey: visible.length
+        ? visible
+            .map((q) => `${q.taskId}:${tasks.find((child) => child.id === q.taskId)?.title ?? ''}`)
+            .join('\0')
+        : '',
+    }
+  })
+  const workspaceRef = useWorkspaceLiveRef()
   // An explicit request opens only that request. "Show pending questions" releases it for this
   // navigation only. Another request, a new navigation or another thread or computer ends it.
   const owner = JSON.stringify([connection?.runtimeId, connection?.address, taskId])
@@ -57,8 +83,12 @@ export function TaskQuestions({
     )
       ? questionId
       : undefined
+  const snap = workspaceRef.current.snapshot
   const questions =
-    snapshot?.questions.filter((q) => taskInputVisible(snapshot.workspace.tasks, taskId, q)) ?? []
+    questionsKey && snap?.questions.length
+      ? snap.questions.filter((q) => taskInputVisible(snap.workspace.tasks, taskId, q))
+      : []
+  void childTitleByIdKey
   const recovery = (
     <RecoveredAnswers
       taskId={taskId}
@@ -97,6 +127,7 @@ export function TaskQuestions({
     )
   const pending = exact
   if (!pending) return recovery
+  const pendingTaskTitle = snap?.workspace.tasks.find((child) => child.id === pending.taskId)?.title
   return (
     <div
       className="mx-auto w-full max-w-[var(--chat-max)] shrink-0 px-5 pb-2"
@@ -110,9 +141,7 @@ export function TaskQuestions({
       )}
       {pending.taskId !== taskId && (
         <p className="pb-1 text-xs text-muted-foreground">
-          For child thread ·{' '}
-          {snapshot?.workspace.tasks.find((child) => child.id === pending.taskId)?.title ??
-            pending.taskId}
+          For child thread · {pendingTaskTitle ?? pending.taskId}
         </p>
       )}
       {recovery}
@@ -126,15 +155,13 @@ export function TaskQuestions({
           {pending.prompt.title}
         </p>
       )}
-      {snapshot?.verifiedElicitationRequesterSupported && (
+      {verifiedElicitationRequesterSupported && (
         <div className="pb-1">
           <VerifiedElicitationBadge
             supported
             fallbackInput={{
               isBuiltin: true,
-              requesterSuppliedName:
-                snapshot.workspace.tasks.find((item) => item.id === pending.taskId)?.title ??
-                'Agent',
+              requesterSuppliedName: pendingTaskTitle ?? 'Agent',
             }}
           />
         </div>
@@ -153,7 +180,7 @@ export function TaskQuestions({
   )
 }
 
-const selectQuestionCardTransport = (value: ReturnType<typeof useWorkspace>) => ({
+const selectQuestionCardTransport = (value: WorkspaceContextValue) => ({
   request: value.request,
   connected: value.connected,
 })
@@ -269,7 +296,7 @@ function QuestionCard({ pending }: { pending: PendingQuestion }) {
   )
 }
 
-const selectRecoveredAnswersState = (value: ReturnType<typeof useWorkspace>) => ({
+const selectRecoveredAnswersState = (value: WorkspaceContextValue) => ({
   request: value.request,
   connected: value.connected,
   questionDraftReuseSupported: Boolean(value.snapshot?.questionDraftReuseSupported),

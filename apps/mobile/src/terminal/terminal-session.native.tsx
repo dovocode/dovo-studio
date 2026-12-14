@@ -12,7 +12,8 @@ import {
 } from '@dovo/terminal/native'
 import { nerdFontFamily } from '@dovo/studio-core/fonts'
 import { useApplicationState } from '../runtime/state/application-state'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
@@ -40,7 +41,15 @@ function GhosttyTerminalSession({
     terminalCustomFontSize === false && typeof uiTextSize === 'number'
       ? Math.max(11, uiTextSize - 3)
       : terminalFontSize
-  const { call, connection, connected } = useRuntime()
+  const { call, connection, connected } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      call: runtime.call,
+      connection: runtime.connection,
+      connected: runtime.connected,
+    }),
+    sameRuntimeSlice,
+  )
   const [state, setState] = useApplicationState<NativeTerminalStatus>({
     status: 'Loading terminal…',
     inputReady: false,

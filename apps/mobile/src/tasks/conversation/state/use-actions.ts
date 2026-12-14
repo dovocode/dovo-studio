@@ -31,7 +31,9 @@ import {
   visiblePendingMessage,
   mergePendingMessages,
 } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/provider'
+import { useRuntimeLiveRef, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { readMobilePreferences } from '../../../runtime/preferences/app-preferences'
 import { useAction } from '../../../ui/controls/use-action'
 import { useDraftSync } from '../../draft/use-draft-sync'
@@ -63,13 +65,52 @@ export type BackgroundStart = {
   confirmed: () => void
   settled: (outcome: 'failed' | 'pending' | 'confirmed') => void
 }
+const selectConversationActionRuntime = (runtime: Runtime) => {
+  const s = runtime.snapshot
+  return {
+    call: runtime.call,
+    read: runtime.read,
+    connected: runtime.connected,
+    connection: runtime.connection,
+    activeId: runtime.activeId,
+    profile: runtime.profile,
+    readEffect: runtime.readEffect,
+    callEffect: runtime.callEffect,
+    pendingMessages: runtime.pendingMessages,
+    attachmentUploads: runtime.attachmentUploads,
+    finishAttachmentEffect: runtime.finishAttachmentEffect,
+    reviewAttachments: runtime.reviewAttachments,
+    runtimeId: s?.runtimeId,
+    draftTextSyncSupported: s?.draftTextSyncSupported === true,
+    agents: s?.workspace.agents,
+    questions: s?.questions,
+    approvals: s?.approvals,
+    planModeSupported: s?.planModeSupported === true,
+    fullTurnSettingsSupported: s?.fullTurnSettingsSupported === true,
+    messageDraftIdentitySupported: s?.messageDraftIdentitySupported === true,
+    persistentTurnModelsSupported: s?.persistentTurnModelsSupported === true,
+    permissionPolicySupported: s?.permissionPolicySupported === true,
+    messageSetupSupported: s?.messageSetupSupported === true,
+    promptQueueStagingSupported: s?.promptQueueStagingSupported === true,
+    directMessageSupported: s?.directMessageSupported === true,
+    queuedTurnSettingsSupported: s?.queuedTurnSettingsSupported === true,
+    stoppedChildResumeSupported: s?.stoppedChildResumeSupported === true,
+    draftSyncSendSupported: s?.draftSyncSendSupported === true,
+    queuePausePreservationSupported: s?.queuePausePreservationSupported === true,
+    queueRestoreReceiptsSupported: s?.queueRestoreReceiptsSupported === true,
+    queueRestorePlanSupported: s?.queueRestorePlanSupported === true,
+  }
+}
+
 export function useConversationActions(task: Task, visible = true) {
   const composerInput = useRef<ComposerInputHandle>(null)
-  const runtime = useRuntime()
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const runtimeSlice = useSelectedRuntime(runtimeProvider, selectConversationActionRuntime)
   const {
       call,
+      read,
       connected,
-      snapshot,
+      connection,
       activeId,
       profile,
       readEffect,
@@ -78,7 +119,11 @@ export function useConversationActions(task: Task, visible = true) {
       attachmentUploads,
       finishAttachmentEffect,
       reviewAttachments,
-    } = runtime,
+      agents,
+      questions,
+      approvals,
+    } = runtimeSlice,
+    snapshot = runtimeSlice,
     storedDraft = useDraft(
       task.id,
       task.draft,
@@ -443,7 +488,7 @@ export function useConversationActions(task: Task, visible = true) {
       return changed ? next : items
     })
   }, [task.id, task.messages, task.queue, pendingScope, savedPending])
-  const threadAgent = resolveTaskAgent(task, snapshot?.workspace.agents ?? [])
+  const threadAgent = resolveTaskAgent(task, agents ?? [])
   const agent =
     threadAgent && snapshot?.persistentTurnModelsSupported
       ? queuedModelAgent(threadAgent, task.queue, editing?.messageId)
@@ -509,7 +554,16 @@ export function useConversationActions(task: Task, visible = true) {
     runClientEffect(patchEffect(changes))
   const draftSync = useDraftSync({
     task,
-    runtime,
+    runtime: {
+      connection,
+      activeId,
+      connected,
+      call,
+      read,
+      get snapshot() {
+        return runtimeRef.current.snapshot
+      },
+    },
     local: storedDraft.text,
     currentText: () => latestDraftText.current,
     update: updateDraft,
@@ -1220,7 +1274,12 @@ export function useConversationActions(task: Task, visible = true) {
       )
     },
     connected,
-    snapshot,
+    get snapshot() {
+      return runtimeRef.current.snapshot
+    },
+    questions,
+    approvals,
+    fullTurnSettingsSupported: snapshot.fullTurnSettingsSupported,
     draft,
     draftSync,
     composerHistory,

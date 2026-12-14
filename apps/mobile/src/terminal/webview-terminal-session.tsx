@@ -11,7 +11,8 @@ import { Text } from '../ui/content/text'
 import { WebView } from 'react-native-webview'
 import { Schema } from 'effect'
 import terminalHtml from '../../assets/terminal.json'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { useTheme } from '../ui/theme'
 export type MobileTerminalSessionProps = {
@@ -39,7 +40,19 @@ export function WebViewTerminalSession({
       ? Math.max(11, uiTextSize - 3)
       : terminalFontSize
 
-  const { call, connection, connected: runtimeConnected } = useRuntime(),
+  const {
+      call,
+      connection,
+      connected: runtimeConnected,
+    } = useSelectedRuntime(
+      runtimeProvider,
+      (runtime) => ({
+        call: runtime.call,
+        connection: runtime.connection,
+        connected: runtime.connected,
+      }),
+      sameRuntimeSlice,
+    ),
     view = useRef<WebView>(null),
     [error, setError] = useApplicationState(''),
     [status, setStatus] = useApplicationState('Loading terminal…')

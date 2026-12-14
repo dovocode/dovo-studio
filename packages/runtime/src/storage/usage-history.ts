@@ -14,10 +14,37 @@ import {
   type UsageRecord,
 } from '@dovo/protocol'
 const rowSchema = mutableStruct({ value: Schema.String })
+const rowsSchema = mutableArray(rowSchema)
+const storageRowSchema = mutableStruct({
+  count: Schema.Number,
+  oldest: Schema.NullOr(Schema.String),
+  newest: Schema.NullOr(Schema.String),
+})
+const pagedRowSchema = mutableStruct({
+  id: Schema.String,
+  started_at: Schema.String,
+  value: Schema.String,
+})
+const ownedSessionRowSchema = mutableStruct({
+  provider: Schema.String,
+  session: Schema.NullOr(Schema.String),
+  origin: Schema.NullOr(Schema.String),
+  started_at: Schema.String,
+  id: Schema.String,
+})
 /** Independent of thread retention, and never carried in streaming workspace snapshots. */
 export class UsageHistory {
   readonly sourceId: string
   private days: number | null = null
+  private writeStmt?: Database.Statement
+  private deleteExpiredStmt?: Database.Statement
+  private storageStmt?: Database.Statement
+  private exportPageStmt?: Database.Statement
+  private taskIdsStmt?: Database.Statement
+  private turnsStmt?: Database.Statement
+  private ownedSessionsStmt?: Database.Statement
+  private readStmt?: Database.Statement
+  private lastCleanupAt = 0
   constructor(private readonly db: Database.Database) {
     db.exec(
       "CREATE TABLE IF NOT EXISTS usage_records (id TEXT PRIMARY KEY, started_at TEXT NOT NULL, value TEXT NOT NULL); CREATE INDEX IF NOT EXISTS usage_records_started_id ON usage_records(started_at,id); CREATE INDEX IF NOT EXISTS usage_records_task_id ON usage_records(json_extract(value, '$.taskId')); CREATE INDEX IF NOT EXISTS usage_records_account_id ON usage_records(json_extract(value, '$.turn.usageAccount.id'));",
@@ -34,24 +61,24 @@ export class UsageHistory {
   private cutoff() {
     return this.days === null ? '' : new Date(Date.now() - this.days * 86400000).toISOString()
   }
+  private writeStatement() {
+    return (this.writeStmt ??= this.db.prepare(
+      'INSERT INTO usage_records VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value WHERE value != excluded.value',
+    ))
+  }
   private cleanup() {
-    if (this.days !== null)
-      this.db.prepare('DELETE FROM usage_records WHERE started_at < ?').run(this.cutoff())
+    if (this.days !== null) {
+      this.lastCleanupAt = Date.now()
+      ;(this.deleteExpiredStmt ??= this.db.prepare(
+        'DELETE FROM usage_records WHERE started_at < ?',
+      )).run(this.cutoff())
+    }
   }
   storage() {
-    const row = this.db
-      .prepare(
-        'SELECT COUNT(*) AS count, MIN(started_at) AS oldest, MAX(started_at) AS newest FROM usage_records',
-      )
-      .get()
-    const stats = decode(
-      mutableStruct({
-        count: Schema.Number,
-        oldest: Schema.NullOr(Schema.String),
-        newest: Schema.NullOr(Schema.String),
-      }),
-      row,
-    )
+    const row = (this.storageStmt ??= this.db.prepare(
+      'SELECT COUNT(*) AS count, MIN(started_at) AS oldest, MAX(started_at) AS newest FROM usage_records',
+    )).get()
+    const stats = decode(storageRowSchema, row)
     return decode(usageStorageSchema, { ...stats, days: this.days })
   }
   setRetention(days: number | null) {
@@ -66,17 +93,11 @@ export class UsageHistory {
     return this.storage()
   }
   exportPage(cursor?: typeof usageExportCursorSchema.Type) {
-    const rows = this.db
-      .prepare(
-        'SELECT id, started_at, value FROM usage_records WHERE (started_at,id) > (?,?) ORDER BY started_at,id LIMIT 257',
-      )
+    const rows = (this.exportPageStmt ??= this.db.prepare(
+      'SELECT id, started_at, value FROM usage_records WHERE (started_at,id) > (?,?) ORDER BY started_at,id LIMIT 257',
+    ))
       .all(cursor?.at ?? '', cursor?.id ?? '')
-      .map((row) =>
-        decode(
-          mutableStruct({ id: Schema.String, started_at: Schema.String, value: Schema.String }),
-          row,
-        ),
-      )
+      .map((row) => decode(pagedRowSchema, row))
     const page = rows.slice(0, 256),
       last = page.at(-1)
     return {
@@ -86,34 +107,51 @@ export class UsageHistory {
     }
   }
   record(tasks: readonly Task[], previous: ReadonlyMap<string, Task>) {
-    const write = this.db.prepare(
-      'INSERT INTO usage_records VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value WHERE value != excluded.value',
-    )
+    let wrote = false
+    let cutoff: string | undefined
     for (const task of tasks) {
-      if (task.example || task === previous.get(task.id)) continue
       const previousTask = previous.get(task.id)
+      if (task.example || task === previousTask) continue
       if (
         previousTask?.title === task.title &&
         previousTask.turns === task.turns &&
         previousTask.sessionId === task.sessionId
       )
         continue
-      const old = new Map((previousTask?.turns ?? []).map((turn) => [turn.id, turn]))
-      for (const turn of task.turns ?? []) {
+      const turns = task.turns
+      if (!turns?.length) continue
+      const titleUnchanged = task.title === previousTask?.title
+      const prevTurns = previousTask?.turns
+      const samePrefix =
+        prevTurns !== undefined &&
+        prevTurns.length > 0 &&
+        prevTurns.length <= turns.length &&
+        prevTurns[0] === turns[0]
+      let old:
+        | Map<string, Task['turns'] extends readonly (infer T)[] | undefined ? T : never>
+        | undefined
+      cutoff ??= this.cutoff()
+      for (let index = 0; index < turns.length; index++) {
+        const turn = turns[index]!
         if (turn.status === 'running') continue
-        if (turn.startedAt < this.cutoff()) continue
-        const prior = old.get(turn.id)
+        if (turn.startedAt < cutoff) continue
+        if (titleUnchanged && samePrefix && prevTurns[index] === turn) continue
+        if (old === undefined && prevTurns?.length)
+          old = new Map(prevTurns.map((item) => [item.id, item]))
+        const prior = old?.get(turn.id)
         // Change capture and file viewing do not change consumption.
         if (
           prior &&
-          task.title === previous.get(task.id)?.title &&
-          prior.status === turn.status &&
-          prior.tokens === turn.tokens &&
-          prior.estimatedCostUsd === turn.estimatedCostUsd &&
-          prior.finishedAt === turn.finishedAt &&
-          prior.model === turn.model &&
-          prior.usageAccount?.id === turn.usageAccount?.id &&
-          JSON.stringify(prior.tokenUsage) === JSON.stringify(turn.tokenUsage)
+          titleUnchanged &&
+          (prior === turn ||
+            (prior.status === turn.status &&
+              prior.tokens === turn.tokens &&
+              prior.estimatedCostUsd === turn.estimatedCostUsd &&
+              prior.finishedAt === turn.finishedAt &&
+              prior.model === turn.model &&
+              prior.usageAccount?.id === turn.usageAccount?.id &&
+              (prior.tokenUsage === turn.tokenUsage ||
+                JSON.stringify(prior.tokenUsage) === JSON.stringify(turn.tokenUsage))))
         )
           continue
         const record: UsageRecord = {
@@ -123,21 +161,24 @@ export class UsageHistory {
           origin: 'dovo',
           turn: { ...turn, checkpoint: undefined, error: undefined },
         }
-        write.run(JSON.stringify([task.id, turn.id]), turn.startedAt, JSON.stringify(record))
+        this.writeStatement().run(
+          JSON.stringify([task.id, turn.id]),
+          turn.startedAt,
+          JSON.stringify(record),
+        )
+        wrote = true
       }
     }
-    this.cleanup()
+    if (this.days !== null && (wrote || Date.now() - this.lastCleanupAt >= 60_000)) this.cleanup()
   }
   /** Tasks with a recorded turn on this provider account, without reading their histories. */
   taskIds(accountId: string) {
     return new Set(
       decode(
-        mutableArray(rowSchema),
-        this.db
-          .prepare(
-            "SELECT DISTINCT json_extract(value, '$.taskId') AS value FROM usage_records WHERE id NOT LIKE 'external:%' AND json_extract(value, '$.turn.usageAccount.id') = ?",
-          )
-          .all(accountId),
+        rowsSchema,
+        (this.taskIdsStmt ??= this.db.prepare(
+          "SELECT DISTINCT json_extract(value, '$.taskId') AS value FROM usage_records WHERE id NOT LIKE 'external:%' AND json_extract(value, '$.turn.usageAccount.id') = ?",
+        )).all(accountId),
       ).map((row) => row.value),
     )
   }
@@ -146,21 +187,18 @@ export class UsageHistory {
   turns(taskIds: readonly string[], since: string): UsageRecord[] {
     if (!taskIds.length) return []
     return decode(
-      mutableArray(rowSchema),
-      this.db
-        .prepare(
-          "SELECT value FROM usage_records WHERE started_at >= ? AND id NOT LIKE 'external:%' AND json_extract(value, '$.taskId') IN (SELECT value FROM json_each(?)) ORDER BY started_at, id",
-        )
-        .all(since, JSON.stringify(taskIds)),
+      rowsSchema,
+      (this.turnsStmt ??= this.db.prepare(
+        "SELECT value FROM usage_records WHERE started_at >= ? AND id NOT LIKE 'external:%' AND json_extract(value, '$.taskId') IN (SELECT value FROM json_each(?)) ORDER BY started_at, id",
+      )).all(since, JSON.stringify(taskIds)),
     ).map((row) => decode(usageRecordSchema, JSON.parse(row.value)))
   }
   recordExternal(records: readonly UsageRecord[]) {
-    const write = this.db.prepare(
-      'INSERT INTO usage_records VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value WHERE value != excluded.value',
-    )
+    const write = this.writeStatement()
     this.db.transaction(() => {
+      const cutoff = this.cutoff()
       for (const record of records) {
-        if (record.turn.startedAt < this.cutoff()) continue
+        if (record.turn.startedAt < cutoff) continue
         write.run(
           `external:${record.turn.provider}:${record.turn.id}`,
           record.turn.startedAt,
@@ -172,21 +210,14 @@ export class UsageHistory {
   }
   /** CLI exclusion needs identities, not decoding every durable turn a second time. */
   async ownedSessions(since: string) {
-    const schema = mutableStruct({
-      provider: Schema.String,
-      session: Schema.NullOr(Schema.String),
-      origin: Schema.NullOr(Schema.String),
-      started_at: Schema.String,
-      id: Schema.String,
-    })
-    const page = this.db.prepare(
+    const page = (this.ownedSessionsStmt ??= this.db.prepare(
       "SELECT id, started_at, json_extract(value, '$.turn.provider') AS provider, json_extract(value, '$.sessionId') AS session, json_extract(value, '$.origin') AS origin FROM usage_records WHERE (started_at,id) > (?,?) ORDER BY started_at,id LIMIT 256",
-    )
+    ))
     const sessions = new Set<string>()
     let timestamp = since,
       id = ''
     while (true) {
-      const rows = page.all(timestamp, id).map((row) => decode(schema, row))
+      const rows = page.all(timestamp, id).map((row) => decode(ownedSessionRowSchema, row))
       for (const row of rows)
         if (row.origin !== 'cli' && row.session) sessions.add(`${row.provider}:${row.session}`)
       const last = rows.at(-1)
@@ -198,19 +229,14 @@ export class UsageHistory {
   }
   async read(since: string): Promise<UsageRecord[]> {
     const records: UsageRecord[] = []
-    const schema = mutableStruct({
-      value: Schema.String,
-      started_at: Schema.String,
-      id: Schema.String,
-    })
-    const page = this.db.prepare(
+    const page = (this.readStmt ??= this.db.prepare(
       'SELECT id, started_at, value FROM usage_records WHERE (started_at,id) > (?,?) ORDER BY started_at,id LIMIT 256',
-    )
+    ))
     let timestamp = since,
       id = ''
     while (true) {
       // Finish each SQLite statement before yielding: streaming writes share this connection.
-      const rows = page.all(timestamp, id).map((row) => decode(schema, row))
+      const rows = page.all(timestamp, id).map((row) => decode(pagedRowSchema, row))
       for (const row of rows) records.push(decode(usageRecordSchema, JSON.parse(row.value)))
       const last = rows.at(-1)
       if (!last || rows.length < 256) break

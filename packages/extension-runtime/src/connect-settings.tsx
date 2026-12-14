@@ -2,10 +2,26 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useAppPreferences } from '@dovo/studio-core'
 import { useRef, useState } from 'react'
 import { responses, ACCOUNT_DIRECTORY_URL } from '@dovo/protocol'
-import { useAccount, useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useAccount, useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { RelaySettings } from './relay-settings'
+import { useSelectedWorkspace } from './workspace-selector'
+
+function selectConnectSettingsWorkspace(store: WorkspaceContextValue) {
+  return {
+    internet: store.snapshot?.internet,
+    internetSetupSupported: store.snapshot?.internetSetupSupported,
+    runtimeId: store.snapshot?.runtimeId,
+    hasSnapshot: !!store.snapshot,
+    lanOnly: store.snapshot?.relaySettings?.connectionMode === 'lan',
+    request: store.request,
+    connected: store.connected,
+    activeRuntimeId: store.activeRuntimeId,
+    runtimeRegistry: store.runtimeRegistry,
+    refreshRuntime: store.refreshRuntime,
+  }
+}
 
 export function ConnectSettings() {
   const host = useStudioHost()
@@ -34,8 +50,18 @@ function ConnectSettingsContent({
     open,
     services,
   )
-  const { snapshot, request, connected, activeRuntimeId, runtimeRegistry, refreshRuntime } =
-    useWorkspace()
+  const {
+    internet,
+    internetSetupSupported,
+    runtimeId,
+    hasSnapshot,
+    lanOnly,
+    request,
+    connected,
+    activeRuntimeId,
+    runtimeRegistry,
+    refreshRuntime,
+  } = useSelectedWorkspace(selectConnectSettingsWorkspace)
   const profile = runtimeRegistry.profiles.find((item) => item.id === activeRuntimeId)
   const [confirm, setConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -45,9 +71,7 @@ function ConnectSettingsContent({
   const pending = useRef(false)
   if (!profile) return null
   const name = profile.name
-  const internet = snapshot?.internet
   const mcp = internet?.remoteMcp
-  const lanOnly = snapshot?.relaySettings?.connectionMode === 'lan'
   const setRemoteMcp = async (enabled: boolean) => {
     if (pending.current) return
     pending.current = true
@@ -70,15 +94,15 @@ function ConnectSettingsContent({
     }
   }
   const enable = async () => {
-    if (pending.current || !snapshot?.runtimeId) return
+    if (pending.current || !runtimeId) return
     pending.current = true
     setSaving(true)
     setFailure('')
     try {
-      if (client.origin !== ACCOUNT_DIRECTORY_URL && !snapshot.internet?.origin)
+      if (client.origin !== ACCOUNT_DIRECTORY_URL && !internet?.origin)
         throw new Error('Update this computer before using a custom Connect URL')
       await client.enablePairedInternet(
-        snapshot.runtimeId,
+        runtimeId,
         (session) =>
           request(
             '/api/runtime/internet/setup',
@@ -100,25 +124,23 @@ function ConnectSettingsContent({
   return (
     <section className="space-y-2 rounded-md border p-3" aria-label={`Dovo Connect for ${name}`}>
       <h2 className="text-sm font-medium">Dovo Connect + relay</h2>
-      {snapshot?.internet?.origin && (
-        <p className="break-all text-xs text-muted-foreground">
-          Connect server: {snapshot.internet.origin}
-        </p>
+      {internet?.origin && (
+        <p className="break-all text-xs text-muted-foreground">Connect server: {internet.origin}</p>
       )}
       <p className="text-xs text-muted-foreground">
-        {snapshot?.internet?.enabled
-          ? snapshot.internet.connected
+        {internet?.enabled
+          ? internet.connected
             ? 'Enabled · Online. Same-account devices can connect directly or through encrypted TURN relay.'
             : 'Enabled · Connecting to Dovo Connect…'
           : 'Enable account access and encrypted TURN fallback on this computer. LAN / VPN pairing stays available.'}
       </p>
-      {snapshot?.internetSetupSupported === undefined ? (
+      {internetSetupSupported === undefined ? (
         <p className="text-xs text-muted-foreground">
           Update Dovo on this computer to enable Connect from a paired device.
         </p>
       ) : (
-        !snapshot.internet?.enabled &&
-        snapshot.internetSetupSupported && (
+        !internet?.enabled &&
+        internetSetupSupported && (
           <>
             {login ? (
               <>
@@ -163,7 +185,7 @@ function ConnectSettingsContent({
           </>
         )
       )}
-      {snapshot && (
+      {hasSnapshot && (
         <div className="space-y-2 border-t pt-3">
           <h3 className="text-sm font-medium">{uiText('Remote MCP')}</h3>
           {!mcp ? (
@@ -185,7 +207,7 @@ function ConnectSettingsContent({
                           'Allow external AI apps to request access to this computer through Dovo Connect.',
                         )}
               </p>
-              {!snapshot.internetSetupSupported ? (
+              {!internetSetupSupported ? (
                 <p className="text-xs text-muted-foreground">
                   {uiText('Use a separately paired device to change remote MCP access.')}
                 </p>
@@ -259,9 +281,9 @@ function ConnectSettingsContent({
           )}
         </div>
       )}
-      {!!(failure || error || snapshot?.internet?.error) && (
+      {!!(failure || error || internet?.error) && (
         <p role="alert" className="text-xs text-destructive">
-          {failure || error || snapshot?.internet?.error}
+          {failure || error || internet?.error}
         </p>
       )}
     </section>

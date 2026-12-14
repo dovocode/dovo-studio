@@ -1,9 +1,10 @@
 import { createDetailDrafts, detailDraftKey, useDetailDraft } from '../runtime/state/detail-drafts'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { WorkScreen } from '../scm/work/work'
 const selections = createDetailDrafts<{ repositoryId: string }>({ isClean: () => true })
 export default function IssuesScreen() {
-  const { profiles } = useRuntime()
+  const profiles = useSelectedRuntime(runtimeProvider, (runtime) => runtime.profiles)
   const { draft, setField } = useDetailDraft(
     selections,
     detailDraftKey(

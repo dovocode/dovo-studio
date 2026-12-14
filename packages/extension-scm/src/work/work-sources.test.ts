@@ -21,6 +21,7 @@ let repositories: RepositorySource[] = []
 vi.mock('@dovo/studio-core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@dovo/studio-core')>()),
   useWorkspace: () => store,
+  useWorkspaceSelector: (select: (value: Store) => unknown) => select(store),
   useRepositorySources: () => repositories,
 }))
 vi.mock('react', async (importOriginal) => ({

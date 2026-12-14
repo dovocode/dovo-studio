@@ -8,13 +8,20 @@ import {
   type Artifact,
   type ArtifactReference,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../theme'
 import { Text } from './text'
 import { Markdown } from './markdown'
 import { ArtifactWebView } from './artifact-web-view'
 import { Action } from '../controls/action'
 import { IconButton } from '../controls/icon-button'
+
+const selectInlineArtifactRuntime = (runtime: Runtime) => ({
+  read: runtime.read,
+  connected: runtime.connected,
+})
 
 export function InlineArtifact({
   reference,
@@ -25,7 +32,11 @@ export function InlineArtifact({
 }) {
   const uiText = useInterfaceText()
 
-  const { read, connected } = useRuntime()
+  const { read, connected } = useSelectedRuntime(
+    runtimeProvider,
+    selectInlineArtifactRuntime,
+    sameRuntimeSlice,
+  )
   const { colors, styles } = useTheme()
   const [artifact, setArtifact] = useState<Artifact>()
   const [error, setError] = useState('')

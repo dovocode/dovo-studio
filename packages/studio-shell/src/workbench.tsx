@@ -98,7 +98,7 @@ const TaskLauncher = lazy(() =>
 )
 import { ReportProblem } from './report-problem/report-problem'
 import { TitleBar, type DesktopPlatform } from './title-bar'
-import { useSelectedWorkspace } from './workspace-selector'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from './workspace-selector'
 import { workbenchDiagnosticContext } from './workbench-diagnostics'
 import { pullReviewDraftScope } from '@dovo/studio-core/pull-code-review'
 export type WorkbenchLocation =
@@ -346,29 +346,6 @@ function WorkbenchContent({
       unsubscribe()
     }
   }, [updates])
-  const {
-    ready,
-    restoringConnection,
-    snapshot,
-    workspace,
-    storageError,
-    connected,
-    syncError,
-    runtimeRegistry,
-    connection,
-    runtimes,
-    pendingSync,
-    retrySync,
-    request,
-    readRuntime,
-    refreshRuntime,
-    switchRuntime,
-  } = useWorkspace()
-  const artifactsEnabled =
-    snapshot?.artifactsEnabled === true ||
-    runtimes.some((runtime) => runtime.snapshot?.artifactsEnabled === true)
-  const [switchError, setSwitchError] = useApplicationState('')
-  const [switching, setSwitching] = useApplicationState(false)
   // Start with a fresh composer; explicit navigation still opens existing threads.
   const [target, updateTarget] = useApplicationState<StudioNavigation>(() => {
     if (browserWindowId || threadWindow)
@@ -379,6 +356,96 @@ function WorkbenchContent({
       views.find((view) => view.navigationGroup === 'settings')
     return visibleWorkspaceTarget({ viewId: initialView?.id ?? '' }, workspaceModes)
   })
+  const [palette, setPalette] = useApplicationState(false)
+  const workspaceRef = useWorkspaceLiveRef()
+  const selectWorkbenchWorkspace = useCallback(
+    (store: ReturnType<typeof useWorkspace>) => {
+      const { snapshot, workspace, runtimes } = store
+      const targetTask =
+        target.entityId && (target.viewId === 'tasks' || target.viewId === 'bots')
+          ? workspace.tasks.find((task) => task.id === target.entityId)
+          : undefined
+      const pinnedPages = snapshot?.studioExtensionPinnedPages ?? []
+      return {
+        ready: store.ready,
+        restoringConnection: store.restoringConnection,
+        storageError: store.storageError,
+        connected: store.connected,
+        syncError: store.syncError,
+        runtimeRegistry: store.runtimeRegistry,
+        connection: store.connection,
+        pendingSync: store.pendingSync,
+        retrySync: store.retrySync,
+        request: store.request,
+        readRuntime: store.readRuntime,
+        refreshRuntime: store.refreshRuntime,
+        switchRuntime: store.switchRuntime,
+        artifactsEnabled:
+          snapshot?.artifactsEnabled === true ||
+          runtimes.some((runtime) => runtime.snapshot?.artifactsEnabled === true),
+        dashboardsEnabled:
+          snapshot?.dashboardsSupported === true ||
+          runtimes.some((runtime) => runtime.snapshot?.dashboardsSupported === true),
+        studioExtensionsEnabled:
+          snapshot?.studioExtensionsSupported === true ||
+          runtimes.some((runtime) => runtime.snapshot?.studioExtensionsSupported === true),
+        studioExtensionsSupported: snapshot?.studioExtensionsSupported === true,
+        studioExtensionsRevision: snapshot?.studioExtensionsRevision,
+        extensionCompVersion: extensionComponentVersion(snapshot),
+        studioExtensionMarketplaceSupported: snapshot?.studioExtensionMarketplaceSupported === true,
+        pinnedExtensionPagesKey: pinnedPages.length
+          ? pinnedPages.map((p) => `${p.extensionId}:${p.pageId}:${p.title}`).join('|')
+          : '',
+        onlineCount: runtimes.filter((runtime) => runtime.connected).length,
+        needsDefaultsSetup: !!snapshot?.defaults && !configuredTaskHarness(snapshot.defaults),
+        activeRuntimeIdentity: snapshot?.runtimeId,
+        targetTaskMeta: targetTask
+          ? JSON.stringify([
+              targetTask.id,
+              !!targetTask.bot,
+              targetTask.delegation?.parentTaskId,
+              targetTask.spawnParent?.threadId,
+              targetTask.groupedParent?.threadId,
+              targetTask.sideThread?.parentTaskId,
+              targetTask.botMention?.sourceTaskId,
+              targetTask.botConversation?.botId,
+              targetTask.botJob?.botId,
+            ])
+          : '',
+        paletteRuntimes: palette ? runtimes : null,
+      }
+    },
+    [target.viewId, target.entityId, palette],
+  )
+  const {
+    ready,
+    restoringConnection,
+    storageError,
+    connected,
+    syncError,
+    runtimeRegistry,
+    connection,
+    pendingSync,
+    retrySync,
+    request,
+    readRuntime,
+    refreshRuntime,
+    switchRuntime,
+    artifactsEnabled,
+    dashboardsEnabled,
+    studioExtensionsEnabled,
+    studioExtensionsSupported,
+    studioExtensionsRevision,
+    extensionCompVersion,
+    studioExtensionMarketplaceSupported,
+    pinnedExtensionPagesKey,
+    onlineCount,
+    needsDefaultsSetup,
+    activeRuntimeIdentity,
+    targetTaskMeta,
+  } = useSelectedWorkspace(selectWorkbenchWorkspace)
+  const [switchError, setSwitchError] = useApplicationState('')
+  const [switching, setSwitching] = useApplicationState(false)
   const [settingsTarget, setSettingsTarget] = useApplicationState<StudioNavigation | null>(null)
   const settingsTrigger = useRef<HTMLElement | null>(null)
   const main = useRef<HTMLElement | null>(null)
@@ -410,8 +477,6 @@ function WorkbenchContent({
   currentProfiles.current = runtimeRegistry.profiles
   const currentConnection = useRef(connection)
   currentConnection.current = connection
-  const threadRuntimes = useRef({ runtimes, activeIdentity: snapshot?.runtimeId })
-  threadRuntimes.current = { runtimes, activeIdentity: snapshot?.runtimeId }
   const browserHistory = useRef(webHistory)
   browserHistory.current = webHistory
   const pullOwnerScope = useCallback((runtimeId: string) => {
@@ -487,8 +552,8 @@ function WorkbenchContent({
       if (!options?.fromUrl && browserHistory.current) {
         const runtimeIdentity =
           profile?.connection.runtimeId ??
-          threadRuntimes.current.runtimes.find((source) => source.profile.id === runtimeId)
-            ?.snapshot?.runtimeId
+          workspaceRef.current.runtimes.find((source) => source.profile.id === runtimeId)?.snapshot
+            ?.runtimeId
         const owner = runtimeIdentity ? { runtimeIdentity } : runtimeId ? { runtimeId } : undefined
         const pullTarget = next.viewId === 'pulls' ? next.pullTarget : undefined
         const ownerScope = pullTarget && pullOwnerScope(pullTarget.runtimeId)
@@ -613,16 +678,15 @@ function WorkbenchContent({
   useEffect(() => {
     if (target.viewId !== 'tasks' && target.viewId !== 'bots') return
     const selections = target.viewId === 'bots' ? botSelections.current : threadSelections.current
+    const tasks = workspaceRef.current.workspace.tasks
     if (!target.entityId) selections.delete(runtimeRegistry.activeId)
     else if (
-      workspace.tasks.some(
-        (task) => task.id === target.entityId && (target.viewId !== 'bots' || task.bot),
-      )
+      tasks.some((task) => task.id === target.entityId && (target.viewId !== 'bots' || task.bot))
     )
       selections.set(runtimeRegistry.activeId, target.entityId)
-    if (target.entityId && workspace.tasks.some((task) => task.id === target.entityId && task.bot))
+    if (target.entityId && tasks.some((task) => task.id === target.entityId && task.bot))
       botSelections.current.set(runtimeRegistry.activeId, target.entityId)
-  }, [target, runtimeRegistry.activeId, workspace.tasks])
+  }, [target, runtimeRegistry.activeId, targetTaskMeta, workspaceRef])
   const openNotification = useCallback(
     (destination: NotificationTarget | (StudioNavigation & { runtimeId: string })) => {
       const attempt = ++navigationAttempt.current
@@ -684,7 +748,9 @@ function WorkbenchContent({
         target: settingsNavigation.current.target,
         runtimeId: currentRuntime.current,
       }
-      const { runtimes, activeIdentity } = threadRuntimes.current
+      const live = workspaceRef.current
+      const runtimes = live.runtimes
+      const activeIdentity = live.snapshot?.runtimeId
       setSwitchError('')
       const profile = resolveThreadRuntime(destination, currentProfiles.current, runtimes)
       // A direct local connection may have no saved profile, but still has a stable identity.
@@ -805,22 +871,25 @@ function WorkbenchContent({
       repositoryId:
         integration?.repositoryId ??
         (target.viewId === 'tasks'
-          ? workspace.tasks.find((task) => task.id === target.entityId)?.repositoryId
+          ? workspaceRef.current.workspace.tasks.find((task) => task.id === target.entityId)
+              ?.repositoryId
           : undefined),
       jiraSourceId:
         integration && 'jiraSourceId' in integration ? integration.jiraSourceId : undefined,
     }
   }
-  const linkTargets = (url: string, origin: LinkOrigin) =>
-    resolveLinkTargets(
+  const linkTargets = (url: string, origin: LinkOrigin) => {
+    const live = workspaceRef.current
+    return resolveLinkTargets(
       url,
-      runtimes.map((entry) =>
-        entry.profile.id === runtimeRegistry.activeId && snapshot
-          ? { ...entry, snapshot: { ...snapshot, workspace } }
+      live.runtimes.map((entry) =>
+        entry.profile.id === runtimeRegistry.activeId && live.snapshot
+          ? { ...entry, snapshot: { ...live.snapshot, workspace: live.workspace } }
           : entry,
       ),
       origin,
     )
+  }
   const openSharedBrowserLink = useCallback(
     async (url: string) => {
       await navigate({ viewId: 'browser', entityId: previewUrl(url) })
@@ -965,7 +1034,6 @@ function WorkbenchContent({
   }
   if (browserIndicator && sectionIndicators.workspace !== 'attention')
     sectionIndicators.workspace = browserIndicator
-  const [palette, setPalette] = useApplicationState(false)
   const [launcherOpen, setLauncherOpen] = useState(false)
   useEffect(
     () => taskLauncher?.studio?.onQuery((q) => setLauncherOpen(q.mode === 'search')),
@@ -973,10 +1041,10 @@ function WorkbenchContent({
   )
   const extensionPalette = useStudioExtensions(
     request,
-    (palette || launcherOpen) && connected && snapshot?.studioExtensionsSupported === true,
+    (palette || launcherOpen) && connected && studioExtensionsSupported,
     runtimeRegistry.activeId,
-    snapshot?.studioExtensionsRevision,
-    extensionComponentVersion(snapshot),
+    studioExtensionsRevision,
+    extensionCompVersion,
   )
   const commands = useRef(new Map<string, StudioCommand>())
   const [commandVersion, refreshCommands] = useApplicationState(0)
@@ -1260,17 +1328,15 @@ function WorkbenchContent({
     window.addEventListener('dovo:start-agent-prompt', onStartPrompt)
     return () => window.removeEventListener('dovo:start-agent-prompt', onStartPrompt)
   }, [navigate, setPalette, setSettingsTarget])
-  const studioExtensionsEnabled =
-    snapshot?.studioExtensionsSupported === true ||
-    runtimes.some((runtime) => runtime.snapshot?.studioExtensionsSupported === true)
   const settingsViews = catalog.views.filter(
     (view) =>
       view.navigationGroup === 'settings' &&
       (view.id !== 'studio-extensions' || studioExtensionsEnabled),
   )
+  const liveWorkspace = workspaceRef.current
   const currentTask =
-    target.viewId === 'tasks'
-      ? workspace.tasks.find((task) => task.id === target.entityId)
+    target.viewId === 'tasks' && targetTaskMeta
+      ? liveWorkspace.workspace.tasks.find((task) => task.id === target.entityId)
       : undefined
   const parentThread =
     target.threadParent ??
@@ -1278,9 +1344,9 @@ function WorkbenchContent({
       ? taskParentReference(
           currentTask,
           runtimeRegistry.activeId,
-          workspace.tasks,
-          snapshot?.runtimeId,
-          runtimes.map((source) => ({
+          liveWorkspace.workspace.tasks,
+          activeRuntimeIdentity,
+          liveWorkspace.runtimes.map((source) => ({
             runtimeId: source.profile.id,
             runtimeIdentity: source.snapshot?.runtimeId,
             tasks: source.snapshot?.workspace.tasks ?? [],
@@ -1289,57 +1355,115 @@ function WorkbenchContent({
       : undefined)
   const SettingsView = settingsTarget && views.get(settingsTarget.viewId)
   const View = views.get(target.viewId)
-  const navigationAvailability = {
-    ...workspaceModes,
-    botsOverviewEnabled,
-    browserWorkspaceEnabled,
-    artifactsEnabled,
-    studioExtensionsEnabled,
-    dashboardsEnabled:
-      snapshot?.dashboardsSupported === true ||
-      runtimes.some((runtime) => runtime.snapshot?.dashboardsSupported === true),
-    showIssues,
-    showJira,
-  }
+  const navigationAvailability = useMemo(
+    () => ({
+      ...workspaceModes,
+      botsOverviewEnabled,
+      browserWorkspaceEnabled,
+      artifactsEnabled,
+      studioExtensionsEnabled,
+      dashboardsEnabled,
+      showIssues,
+      showJira,
+    }),
+    [
+      workspaceModes,
+      botsOverviewEnabled,
+      browserWorkspaceEnabled,
+      artifactsEnabled,
+      studioExtensionsEnabled,
+      dashboardsEnabled,
+      showIssues,
+      showJira,
+    ],
+  )
   const pageRuntimeId = runtimeRegistry.activeId
-  const pinnedExtensionPages = pageRuntimeId
-    ? (snapshot?.studioExtensionPinnedPages ?? []).map((page) => ({
-        ...studioExtensionPageTarget(pageRuntimeId, page.extensionId, page.pageId),
-        title: page.title,
-      }))
-    : []
-  const extensionCommands = [
-    ...(snapshot?.studioExtensionMarketplaceSupported
-      ? [
-          {
-            id: 'studio-extension-marketplace',
-            title: 'Browse extension marketplace',
-            run: () => navigate({ viewId: 'studio-extensions', entityId: 'marketplace' }),
-          },
-        ]
-      : []),
-    ...((palette || launcherOpen) && connected && snapshot?.studioExtensionsSupported === true
-      ? extensionPalette.entries.flatMap((entry) =>
-          entry.enabled
-            ? (entry.installed?.contributions ?? []).map((contribution) => ({
-                id: `studio-extension.${entry.id}/${contribution.id}`,
-                title: `${entry.installed?.name}: ${contribution.title}`,
-                run: () =>
-                  navigate(
-                    pageRuntimeId &&
-                      contribution.kind === 'view' &&
-                      contribution.placement === 'page'
-                      ? studioExtensionPageTarget(pageRuntimeId, entry.id, contribution.id)
-                      : {
-                          viewId: 'studio-extensions',
-                          entityId: `${entry.id}/${contribution.id}`,
-                        },
-                  ),
-              }))
-            : [],
-        )
-      : []),
-  ]
+  const pinnedExtensionPages = useMemo(
+    () =>
+      pageRuntimeId
+        ? (workspaceRef.current.snapshot?.studioExtensionPinnedPages ?? []).map((page) => ({
+            ...studioExtensionPageTarget(pageRuntimeId, page.extensionId, page.pageId),
+            title: page.title,
+          }))
+        : [],
+    [pageRuntimeId, pinnedExtensionPagesKey, workspaceRef],
+  )
+  const extensionCommands = useMemo(
+    () => [
+      ...(studioExtensionMarketplaceSupported
+        ? [
+            {
+              id: 'studio-extension-marketplace',
+              title: 'Browse extension marketplace',
+              run: () => navigate({ viewId: 'studio-extensions', entityId: 'marketplace' }),
+            },
+          ]
+        : []),
+      ...((palette || launcherOpen) && connected && studioExtensionsSupported
+        ? extensionPalette.entries.flatMap((entry) =>
+            entry.enabled
+              ? (entry.installed?.contributions ?? []).map((contribution) => ({
+                  id: `studio-extension.${entry.id}/${contribution.id}`,
+                  title: `${entry.installed?.name}: ${contribution.title}`,
+                  run: () =>
+                    navigate(
+                      pageRuntimeId &&
+                        contribution.kind === 'view' &&
+                        contribution.placement === 'page'
+                        ? studioExtensionPageTarget(pageRuntimeId, entry.id, contribution.id)
+                        : {
+                            viewId: 'studio-extensions',
+                            entityId: `${entry.id}/${contribution.id}`,
+                          },
+                    ),
+                }))
+              : [],
+          )
+        : []),
+    ],
+    [
+      studioExtensionMarketplaceSupported,
+      palette,
+      launcherOpen,
+      connected,
+      studioExtensionsSupported,
+      extensionPalette.entries,
+      pageRuntimeId,
+      navigate,
+    ],
+  )
+  const launcherCommands = useMemo(
+    () =>
+      taskLauncher
+        ? paletteCommands({
+            views: catalog.views,
+            availability: navigationAvailability,
+            openSection: navigateSection,
+            threadCommands: [],
+            openThreadCommand: () => {},
+            extra: [
+              ...extensionCommands,
+              ...pinnedExtensionPages.map((page) => ({
+                id: 'extension:' + page.entityId,
+                title: page.title,
+                category: 'Extension',
+                run: () => navigate(page),
+              })),
+            ],
+            registered: commands.current.values(),
+          })
+        : [],
+    [
+      taskLauncher,
+      catalog.views,
+      navigationAvailability,
+      navigateSection,
+      extensionCommands,
+      pinnedExtensionPages,
+      navigate,
+      commandVersion,
+    ],
+  )
   if (captureContent) return <StudioHostProvider api={api}>{captureContent}</StudioHostProvider>
   return (
     <StudioHostProvider api={api}>
@@ -1395,7 +1519,7 @@ function WorkbenchContent({
               <TitleBar
                 platform={desktopPlatform}
                 section={catalog.views.find((view) => view.id === target.viewId)?.title}
-                online={runtimes.filter((runtime) => runtime.connected).length}
+                online={onlineCount}
                 devices={runtimeRegistry.profiles.length}
                 onDevices={() =>
                   void navigate({
@@ -1642,8 +1766,7 @@ function WorkbenchContent({
               </Dialog>
               {!browserWindowId &&
                 connected &&
-                snapshot?.defaults &&
-                !configuredTaskHarness(snapshot.defaults) &&
+                needsDefaultsSetup &&
                 target.viewId !== 'agents' && (
                   <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 border-t bg-card px-4 py-2">
                     <p className="text-xs text-muted-foreground">
@@ -1699,26 +1822,7 @@ function WorkbenchContent({
           </div>
           {taskLauncher && (
             <Suspense fallback={null}>
-              <TaskLauncher
-                bridge={taskLauncher}
-                commands={paletteCommands({
-                  views: catalog.views,
-                  availability: navigationAvailability,
-                  openSection: navigateSection,
-                  threadCommands: [],
-                  openThreadCommand: () => {},
-                  extra: [
-                    ...extensionCommands,
-                    ...pinnedExtensionPages.map((page) => ({
-                      id: 'extension:' + page.entityId,
-                      title: page.title,
-                      category: 'Extension',
-                      run: () => navigate(page),
-                    })),
-                  ],
-                  registered: commands.current.values(),
-                })}
-              />
+              <TaskLauncher bridge={taskLauncher} commands={launcherCommands} />
             </Suspense>
           )}
           <ReportProblem />
@@ -2009,8 +2113,9 @@ function WorkbenchContent({
                           }),
                         ),
                     },
-                    ...(runtimes.length
+                    ...(liveWorkspace.runtimes.length
                       ? (() => {
+                          const runtimes = liveWorkspace.runtimes
                           let recentIds: string[] = []
                           try {
                             const parsed = JSON.parse(
@@ -2286,7 +2391,7 @@ function WorkbenchContent({
                             ]
                           })
                         })()
-                      : (snapshot?.workspace.tasks ?? [])
+                      : (liveWorkspace.snapshot?.workspace.tasks ?? [])
                           .filter((task) => task.bot && !task.archivedAt && !task.replica)
                           .map((task) => ({
                             id: `dovo.bot.${task.id}`,
@@ -2301,7 +2406,7 @@ function WorkbenchContent({
                       title: `Open saved ${view.kind} view: ${view.name}`,
                       run: () => navigate({ viewId: view.kind, entityId: `saved-view:${view.id}` }),
                     })),
-                    ...(snapshot?.harnessPluginsSupported
+                    ...(liveWorkspace.snapshot?.harnessPluginsSupported
                       ? [
                           {
                             id: 'agent-plugin-marketplaces',

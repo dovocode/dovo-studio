@@ -83,6 +83,8 @@ it('routes events only to the owning window and releases its subscriptions on na
   f.subscribe.mock.calls[1][2]({ type: 'status', status: 'live', online: true })
   expect(popout.sender.send).toHaveBeenCalledOnce()
   expect(main.sender.send).not.toHaveBeenCalled()
+  main.sender.emit('did-start-navigation', {}, 'file:///app/index.html#thread=1', true, true)
+  expect(f.unsubscribe).not.toHaveBeenCalled()
   main.sender.emit('did-start-navigation', {}, 'file:///app/index.html', false, true)
   expect(f.unsubscribe).toHaveBeenCalledWith('1:subscription')
   expect(f.unsubscribe).not.toHaveBeenCalledWith('2:subscription')

@@ -107,6 +107,13 @@ const selectTasksScreenRuntime = (runtime: Runtime) => ({
   readRuntime: runtime.readRuntime,
   ready: runtime.ready,
 })
+type TasksScreenSlice = ReturnType<typeof selectTasksScreenRuntime>
+const sameHiddenTasksScreenRuntime = (a: TasksScreenSlice, b: TasksScreenSlice) =>
+  a.refreshAll === b.refreshAll &&
+  a.profiles === b.profiles &&
+  a.activeId === b.activeId &&
+  a.readRuntime === b.readRuntime &&
+  a.ready === b.ready
 export default function TasksScreen({ archived = false }: { archived?: boolean }) {
   const uiText = useInterfaceText()
 
@@ -117,7 +124,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
   const { navigate, focused } = useNavigation(),
     { refreshAll, overviews, profiles, activeId, readRuntime, ready } = useRuntimeSelector(
       selectTasksScreenRuntime,
-      sameRuntimeFields,
+      focused ? sameRuntimeFields : sameHiddenTasksScreenRuntime,
     )
   const { view, setView, scrollOffset, messageResultFocus } = useTaskListView()
   const car = useCarMode() && !archived
@@ -255,7 +262,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     [entries, archived, project, projectGroups],
   )
   const historySearch = useTaskSearch(entries, query, focused, searchScopes)
-  const searchKeys = JSON.stringify([...historySearch.keys].sort())
+  const searchKeys = historySearch.keys.size ? JSON.stringify([...historySearch.keys].sort()) : ''
   const previousRows = useRef<ReadonlyMap<string, TaskListRowData>>(new Map())
   const rowData = useMemo(
     () => taskListProjection(overviews, now, previousRows.current),
@@ -573,21 +580,67 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     preferences.threadSectionOrder,
     uiText,
   ])
-  const sectionKey = (key: string) =>
-    ['settled', 'snoozed', 'working', 'waiting', 'needs-input', 'active'].includes(key)
-      ? key
-      : `${grouping}:${key}`
+  const sectionKey = useCallback(
+    (key: string) =>
+      ['settled', 'snoozed', 'working', 'waiting', 'needs-input', 'active'].includes(key)
+        ? key
+        : `${grouping}:${key}`,
+    [grouping],
+  )
   // Only trailing collapsed sections can move to the bottom without changing their order.
-  let footerStart = listItems.length
-  while (footerStart > 0) {
-    const item = listItems[footerStart - 1]
-    if (item.kind !== 'group' || !collapsed.has(sectionKey(item.key))) break
-    footerStart--
-  }
-  const expandedItems = listItems.slice(0, footerStart)
-  const collapsedHeaders = listItems
-    .slice(footerStart)
-    .filter((item): item is Extract<TaskListItem, { kind: 'group' }> => item.kind === 'group')
+  const { expandedItems, collapsedHeaders } = useMemo(() => {
+    let footerStart = listItems.length
+    while (footerStart > 0) {
+      const item = listItems[footerStart - 1]!
+      if (item.kind !== 'group' || !collapsed.has(sectionKey(item.key))) break
+      footerStart--
+    }
+    return {
+      expandedItems: listItems.slice(0, footerStart),
+      collapsedHeaders: listItems
+        .slice(footerStart)
+        .filter((item): item is Extract<TaskListItem, { kind: 'group' }> => item.kind === 'group'),
+    }
+  }, [listItems, collapsed, sectionKey])
+  const botEntries = useMemo(() => {
+    if (archived || car) return []
+    const needle = query.trim().toLowerCase()
+    const result: TaskListRowData[] = []
+    for (const entry of rowData.values()) {
+      const { row } = entry
+      if (
+        row.task.bot &&
+        !row.task.archivedAt &&
+        !row.task.delegation &&
+        !row.task.replica &&
+        (source === 'all' || row.runtimeId === source) &&
+        (!needle ||
+          `${row.task.title} ${row.task.bot.role} ${row.runtimeName}`
+            .toLowerCase()
+            .includes(needle))
+      )
+        result.push(entry)
+    }
+    return result
+  }, [archived, car, rowData, source, query])
+  const createBotDisabled = useMemo(
+    () => !overviews.some((owner) => owner.connected && owner.snapshot?.botsSupported),
+    [overviews],
+  )
+  const onCreateBot = useCallback(() => setCreatingBot(true), [setCreatingBot])
+  const onOpenBot = useCallback(
+    (id: string, runtimeId: string) => navigate('tasks', id, runtimeId),
+    [navigate],
+  )
+  const keyExtractor = useCallback(
+    (item: TaskListItem) =>
+      item.kind === 'history'
+        ? 'settled-history'
+        : item.kind === 'group'
+          ? `group:${grouping}:${item.key}`
+          : item.entry.key,
+    [grouping],
+  )
   const sectionDotColor = (key: string) =>
     key === 'needs-input' || key === 'waiting'
       ? colors.warning
@@ -783,27 +836,30 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     requestMessageReveal(owner.profile.connection, hit.taskId, hit.messageId)
     navigate('tasks', hit.taskId, hit.runtimeId)
   }
-  const messageHits = historySearch.hits.flatMap((hit) => {
-    const owner = entries.find((entry) => entry.profile.id === hit.runtimeId)
-    const task = owner?.snapshot?.workspace.tasks.find((task) => task.id === hit.taskId)
-    if (!owner || (task && !!task.archivedAt !== archived)) return []
-    if (
-      project &&
-      (!task ||
-        !(
-          (project === 'scratch' && !task.repositoryId) ||
-          projectMembers.has(runtimeResourceKey(hit.runtimeId, task.repositoryId))
-        ))
-    )
-      return []
-    const projectName = task?.repositoryId
-      ? (owner.snapshot?.workspace.repositories.find(({ id }) => id === task.repositoryId)?.name ??
-        uiText('Project unavailable'))
-      : task
-        ? uiText('General')
-        : undefined
-    return [{ ...hit, owner, task, projectName }]
-  })
+  const messageHits = useMemo(() => {
+    if (!query || !historySearch.hits.length) return []
+    return historySearch.hits.flatMap((hit) => {
+      const owner = entries.find((entry) => entry.profile.id === hit.runtimeId)
+      const task = owner?.snapshot?.workspace.tasks.find((task) => task.id === hit.taskId)
+      if (!owner || (task && !!task.archivedAt !== archived)) return []
+      if (
+        project &&
+        (!task ||
+          !(
+            (project === 'scratch' && !task.repositoryId) ||
+            projectMembers.has(runtimeResourceKey(hit.runtimeId, task.repositoryId))
+          ))
+      )
+        return []
+      const projectName = task?.repositoryId
+        ? (owner.snapshot?.workspace.repositories.find(({ id }) => id === task.repositoryId)
+            ?.name ?? uiText('Project unavailable'))
+        : task
+          ? uiText('General')
+          : undefined
+      return [{ ...hit, owner, task, projectName }]
+    })
+  }, [query, historySearch.hits, entries, archived, project, projectMembers, uiText])
   const commands = {
     open: (key) => {
       if (selecting) return toggleSelected(key)
@@ -833,7 +889,10 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         titleContent={
           !car ? (
             <View
-              style={{ width: panes.expanded ? '100%' : Math.min(600, width - 144), minWidth: 0 }}
+              style={{
+                width: panes.expanded ? '100%' : Math.min(600, width - (archived ? 88 : 96)),
+                minWidth: 0,
+              }}
             >
               <SearchField
                 inputRef={searchInput}
@@ -843,6 +902,12 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                 clearButtonMode="while-editing"
                 returnKeyType="search"
                 value={search}
+                trailingAction={{
+                  label: uiText('Filters'),
+                  icon: 'filters',
+                  selected: filtersActive,
+                  onPress: () => setFiltering(true),
+                }}
                 onChangeText={(search) => {
                   messageResultFocus.current = ''
                   scrollOffset.current = 0
@@ -854,24 +919,11 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         }
         buttons={
           archived
-            ? [
-                {
-                  label: uiText('Filters'),
-                  icon: 'filters',
-                  selected: filtersActive,
-                  onPress: () => setFiltering(true),
-                },
-              ]
+            ? []
             : [
                 ...(car
                   ? []
                   : [
-                      {
-                        label: uiText('Filters'),
-                        icon: 'filters' as const,
-                        selected: filtersActive,
-                        onPress: () => setFiltering(true),
-                      },
                       {
                         label: uiText('Customize workspace rows'),
                         icon: 'tune' as const,
@@ -1100,13 +1152,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         maxToRenderPerBatch={8}
         updateCellsBatchingPeriod={30}
         windowSize={11}
-        keyExtractor={(item) =>
-          item.kind === 'history'
-            ? 'settled-history'
-            : item.kind === 'group'
-              ? `group:${grouping}:${item.key}`
-              : item.entry.key
-        }
+        keyExtractor={keyExtractor}
         contentContainerStyle={[
           styles.content,
           contentColumn.collection,
@@ -1121,22 +1167,10 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           <View style={{ gap: 4 }}>
             {!archived && !car && (
               <BotStrip
-                onCreate={() => setCreatingBot(true)}
-                createDisabled={
-                  !overviews.some((owner) => owner.connected && owner.snapshot?.botsSupported)
-                }
-                entries={[...rowData.values()].filter(
-                  ({ row }) =>
-                    row.task.bot &&
-                    !row.task.archivedAt &&
-                    !row.task.delegation &&
-                    !row.task.replica &&
-                    (source === 'all' || row.runtimeId === source) &&
-                    `${row.task.title} ${row.task.bot.role} ${row.runtimeName}`
-                      .toLowerCase()
-                      .includes(query.trim().toLowerCase()),
-                )}
-                onOpen={(id, runtimeId) => navigate('tasks', id, runtimeId)}
+                onCreate={onCreateBot}
+                createDisabled={createBotDisabled}
+                entries={botEntries}
+                onOpen={onOpenBot}
               />
             )}
             {!!refreshError && (

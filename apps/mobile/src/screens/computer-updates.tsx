@@ -11,7 +11,17 @@ import {
   runtimeUpgradeBlocked,
   type RuntimeUpgradeEntry,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
+import type { RuntimeSnapshot } from '@dovo/protocol'
+
+function hasRunningWork(snapshot: RuntimeSnapshot | null | undefined): boolean {
+  if (!snapshot) return false
+  return (
+    snapshot.workspace.tasks.some((task) => !task.replica && task.status === 'running') ||
+    snapshot.runs.some((run) => run.status === 'running')
+  )
+}
 import { Text } from '../ui/content/text'
 import { SettingsAction as Action } from './settings-controls'
 import { Switch } from '../ui/controls/switch'
@@ -24,7 +34,29 @@ export function ComputerUpdates() {
 
   const { styles } = useTheme()
 
-  const { overviews, refreshRuntime } = useRuntime()
+  const { overviews, refreshRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({ overviews: runtime.overviews, refreshRuntime: runtime.refreshRuntime }),
+    (a, b) =>
+      a.refreshRuntime === b.refreshRuntime &&
+      sameArrayBy(a.overviews, b.overviews, (left, right) => {
+        if (left === right) return true
+        if (left.profile !== right.profile || left.connected !== right.connected) return false
+        const ls = left.snapshot
+        const rs = right.snapshot
+        if (ls === rs) return true
+        if (!ls || !rs) return false
+        return (
+          ls.runtimeId === rs.runtimeId &&
+          ls.runtimeHost === rs.runtimeHost &&
+          ls.releaseVersion === rs.releaseVersion &&
+          ls.releaseDistribution === rs.releaseDistribution &&
+          ls.releaseCanUpdate === rs.releaseCanUpdate &&
+          ls.desktopApp === rs.desktopApp &&
+          hasRunningWork(ls) === hasRunningWork(rs)
+        )
+      }),
+  )
   const targets = runtimeUpgradeTargets(overviews)
   const current = useRef({ overviews: targets, refreshRuntime })
   current.current = { overviews: targets, refreshRuntime }

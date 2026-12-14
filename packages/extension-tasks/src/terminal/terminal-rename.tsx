@@ -1,7 +1,8 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { RuntimeProfile, TerminalInfo } from '@dovo/protocol'
-import { responses, useWorkspace } from '@dovo/studio-core'
+import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../workspace-selector'
 import {
   Button,
   Dialog,
@@ -18,11 +19,13 @@ type TerminalRenameProps = {
   children: (open: () => void) => ReactNode
 }
 
+const selectTerminalRenameConnection = (store: WorkspaceContextValue) => store.connection
+const selectTerminalRenameConnected = (store: WorkspaceContextValue) => store.connected
 export function TerminalRename(props: TerminalRenameProps) {
-  const store = useWorkspace()
+  const connection = useSelectedWorkspace(selectTerminalRenameConnection)
   return (
     <TerminalRenameEditor
-      key={JSON.stringify([props.owner?.profile.connection ?? store.connection, props.session.id])}
+      key={JSON.stringify([props.owner?.profile.connection ?? connection, props.session.id])}
       {...props}
     />
   )
@@ -31,8 +34,9 @@ export function TerminalRename(props: TerminalRenameProps) {
 function TerminalRenameEditor({ owner, session, onError, children }: TerminalRenameProps) {
   const uiText = useInterfaceText()
 
-  const store = useWorkspace()
-  const connected = owner?.connected ?? store.connected
+  const workspaceRef = useWorkspaceLiveRef()
+  const storeConnected = useSelectedWorkspace(selectTerminalRenameConnected)
+  const connected = owner?.connected ?? storeConnected
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [pending, setPending] = useState(false)
@@ -52,6 +56,7 @@ function TerminalRenameEditor({ owner, session, onError, children }: TerminalRen
     setError('')
     onError('')
     try {
+      const store = workspaceRef.current
       const profile =
         owner?.profile ??
         store.runtimes.find((entry) => entry.profile.id === store.activeRuntimeId)?.profile
@@ -71,7 +76,7 @@ function TerminalRenameEditor({ owner, session, onError, children }: TerminalRen
           responses.terminal,
         )
       if (!mounted.current) return
-      await store.refreshRuntime(profile).catch((cause: unknown) => {
+      await workspaceRef.current.refreshRuntime(profile).catch((cause: unknown) => {
         if (mounted.current)
           onError(`Terminal renamed, but its status could not refresh: ${String(cause)}`)
       })

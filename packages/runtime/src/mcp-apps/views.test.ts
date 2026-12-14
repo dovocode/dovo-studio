@@ -98,3 +98,12 @@ it('reports attached views by thread and server until they close, including pend
   await expect(pending).rejects.toThrow('disconnected')
   expect(s.views.attached(scope.taskId, 'source')).toBe(false)
 })
+it('handles omitted optional tool arguments without crashing payload byte sizing', async () => {
+  const s = setup()
+  const call = s.views.call(scope, s.name, undefined, new AbortController().signal)
+  const sent = s.send.mock.calls[0]![0]
+  if (!sent || typeof sent !== 'object' || !('requestId' in sent))
+    throw new Error('Missing request')
+  s.view.receive({ type: 'result', requestId: sent.requestId, result })
+  expect(await call).toEqual(result)
+})

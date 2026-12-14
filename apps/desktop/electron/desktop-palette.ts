@@ -101,6 +101,17 @@ export function bindings(settings: DesktopPaletteSettings) {
     if (!settings.hidden.includes(item.id)) add(item.shortcut, item.id)
   return keys
 }
+function clipboardFingerprint(text: string): string {
+  if (text.length > 8000) {
+    return `oversize:${text.length}:${createHash('sha256')
+      .update(text.slice(0, 256))
+      .update('\0')
+      .update(text.slice(-256))
+      .digest('hex')}`
+  }
+  return createHash('sha256').update(text).digest('hex')
+}
+
 export class DesktopPalette {
   private settings = defaults
   private choices: Choices = []
@@ -116,6 +127,9 @@ export class DesktopPalette {
   private shared: Clip[] = []
   private apps: PaletteState['apps'] = []
   private scanned = 0
+  private scanning?: Promise<void>
+  private started = false
+  private disposed = false
   private warning = ''
   private file = ''
   private clips = new LauncherClipsStore()
@@ -149,6 +163,8 @@ export class DesktopPalette {
     private readonly registry: () => RuntimeRegistry,
   ) {}
   start() {
+    if (this.started || this.disposed) return
+    this.started = true
     if (
       safeStorage.isEncryptionAvailable() &&
       (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
@@ -176,6 +192,7 @@ export class DesktopPalette {
       this.warning = 'No secure key store. History and settings are temporary for this session.'
     this.pruneClips()
     this.schedule()
+    void this.scan()
   }
   private pruneClips() {
     try {
@@ -315,15 +332,15 @@ export class DesktopPalette {
     try {
       const text = await clipboard.readText()
       if (generation !== this.generation) return
-      const hash = createHash('sha256').update(text).digest('hex')
+      const hash = clipboardFingerprint(text)
       const previous = this.previous
       this.previous = hash
       if (
         !previous ||
         hash === previous ||
+        text.length > 8000 ||
         !text.trim() ||
         (this.settings.skipSensitive !== false && sensitiveCopy(text)) ||
-        text.length > 8000 ||
         JSON.stringify(text).length > 30000
       )
         return
@@ -397,14 +414,25 @@ export class DesktopPalette {
       sync.running = false
     }
   }
-  private async scan() {
-    if (this.scanned && Date.now() - this.scanned < 60000) return
-    this.apps = await discoverApplications()
-    this.scanned = Date.now()
+  private scan(force = false): Promise<void> {
+    if (!force && this.scanned && Date.now() - this.scanned < 300_000) return Promise.resolve()
+    const run = (this.scanning ??= discoverApplications()
+      .then((apps) => {
+        if (this.disposed) return
+        this.apps = apps
+        this.scanned = Date.now()
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (this.scanning === run) this.scanning = undefined
+      }))
+    // Once warm, return cached apps immediately and refresh in the background.
+    if (!force && this.scanned > 0) return Promise.resolve()
+    return run
   }
   private async copy(text: string) {
     this.generation++
-    this.previous = createHash('sha256').update(text).digest('hex')
+    this.previous = clipboardFingerprint(text)
     await clipboard.writeText(text)
   }
   private async run(id: string) {
@@ -422,6 +450,7 @@ export class DesktopPalette {
       return
     }
     await this.scan()
+    if (!this.apps.some((a) => a.id === id)) await this.scan(true)
     if (this.settings.hidden.includes(id) || !this.apps.some((a) => a.id === id))
       throw new Error('App unavailable or hidden.')
     await launchApplication(id)
@@ -429,10 +458,11 @@ export class DesktopPalette {
   private history() {
     const sync = this.sync
     const removed = new Set(sync?.remove)
+    const localSet = new Set(this.local)
     return [...this.local, ...this.shared, ...(sync?.pending ?? [])]
       .filter((c) => !removed.has(c.id) && allowedSource(c.source, this.settings.excluded))
       .sort((a, b) => b.created - a.created)
-      .map((c) => ({ ...c, shared: !this.local.includes(c) }))
+      .map((c) => ({ ...c, shared: !localSet.has(c) }))
   }
   async request(input: PaletteRequest): Promise<PaletteState> {
     await this.scan()
@@ -632,6 +662,7 @@ export class DesktopPalette {
     }
   }
   dispose() {
+    this.disposed = true
     this.generation++
     clearInterval(this.timer)
     this.sync = undefined

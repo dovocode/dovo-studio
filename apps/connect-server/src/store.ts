@@ -15,6 +15,25 @@ export type MaintenanceResult = {
 export function maintenanceLimit(limit = DEFAULT_MAINTENANCE_LIMIT) {
   return Number.isFinite(limit) ? Math.max(1, Math.trunc(limit)) : DEFAULT_MAINTENANCE_LIMIT
 }
+export function runTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE')
+  let committed = false
+  try {
+    const result = fn()
+    db.exec('COMMIT')
+    committed = true
+    return result
+  } catch (error) {
+    if (!committed) {
+      try {
+        db.exec('ROLLBACK')
+      } catch {
+        // Ignore if SQLite already rolled back the transaction.
+      }
+    }
+    throw error
+  }
+}
 export function deleteByRowids(
   db: DatabaseSync,
   table: string,
@@ -51,6 +70,12 @@ export type RemoteMcpLogin = {
 }
 export class AccountStore {
   private organizations: ReadonlyMap<string, string> = new Map()
+  private stmtDeleting?: ReturnType<DatabaseSync['prepare']>
+  private stmtArtifactSessionCheck?: ReturnType<DatabaseSync['prepare']>
+  private stmtSessionByToken?: ReturnType<DatabaseSync['prepare']>
+  private stmtOrgSession?: ReturnType<DatabaseSync['prepare']>
+  private stmtArtifactSession?: ReturnType<DatabaseSync['prepare']>
+  private stmtUserExists?: ReturnType<DatabaseSync['prepare']>
   readonly db: DatabaseSync
   readonly people: PeopleStore
   constructor(
@@ -162,8 +187,7 @@ export class AccountStore {
       deleted += removed
       if (removed > 0 && this.hasExpiredRow(table, column, cutoff)) hasMore = true
     }
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    runTransaction(this.db, () => {
       sweep('logins', 'expires', now)
       sweep('sessions', 'expires', now)
       if (this.tableExists('sharing_key_sync')) {
@@ -176,11 +200,7 @@ export class AccountStore {
       if (this.tableExists('remote_mcp_browser')) sweep('remote_mcp_browser', 'expires', now)
       if (this.tableExists('remote_mcp_codes')) sweep('remote_mcp_codes', 'expires', now)
       if (this.tableExists('remote_mcp_grants')) sweep('remote_mcp_grants', 'expires', now)
-      this.db.exec('COMMIT')
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
     return { deleted, hasMore }
   }
   private cleanupSharingKeysBatch(batch: number, now: number): MaintenanceResult {
@@ -253,26 +273,20 @@ export class AccountStore {
   }
   configureOrganizations(versions: ReadonlyMap<string, string>) {
     this.organizations = versions
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    runTransaction(this.db, () => {
+      const deleteSession = this.db.prepare('DELETE FROM sessions WHERE token=?')
       for (const row of this.db
         .prepare('SELECT token,organization,policy FROM organization_sessions')
         .all()) {
         if (typeof row.organization !== 'string' || versions.get(row.organization) !== row.policy)
-          this.db.prepare('DELETE FROM sessions WHERE token=?').run(String(row.token))
+          deleteSession.run(String(row.token))
       }
-      this.db.exec('COMMIT')
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
   organizationSession(sessionHash: string) {
-    const row = this.db
-      .prepare(
-        'SELECT o.* FROM organization_sessions o JOIN sessions s ON s.token=o.token WHERE o.token=? AND s.expires>?',
-      )
-      .get(sessionHash, this.now())
+    const row = (this.stmtOrgSession ??= this.db.prepare(
+      'SELECT o.* FROM organization_sessions o JOIN sessions s ON s.token=o.token WHERE o.token=? AND s.expires>?',
+    )).get(sessionHash, this.now())
     if (
       !row ||
       typeof row.organization !== 'string' ||
@@ -293,8 +307,7 @@ export class AccountStore {
       this.organizations.get(user.organization.id) !== user.organization.policy
     )
       throw new Error('Organization access is unavailable')
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    runTransaction(this.db, () => {
       const removed = this.db
         .prepare('DELETE FROM logins WHERE id=? AND expires>?')
         .run(login.id, this.now())
@@ -327,17 +340,19 @@ export class AccountStore {
           .prepare('INSERT OR REPLACE INTO organization_identities VALUES(?,?)')
           .run(user.id, user.organization.id)
       }
-      this.db.exec('COMMIT')
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
   sessionUser(token: string, allowDeleting = false): string | undefined {
-    if (this.db.prepare('SELECT 1 FROM artifact_sessions WHERE token=?').get(hash(token))) return
-    const session = this.db
-      .prepare('SELECT user FROM sessions WHERE token=? AND expires>?')
-      .get(hash(token), this.now())
+    const tokenHash = hash(token)
+    if (
+      (this.stmtArtifactSessionCheck ??= this.db.prepare(
+        'SELECT 1 FROM artifact_sessions WHERE token=?',
+      )).get(tokenHash)
+    )
+      return
+    const session = (this.stmtSessionByToken ??= this.db.prepare(
+      'SELECT user FROM sessions WHERE token=? AND expires>?',
+    )).get(tokenHash, this.now())
     if (typeof session?.user !== 'string' || (!allowDeleting && this.deleting(session.user))) return
     return session.user
   }
@@ -353,14 +368,10 @@ export class AccountStore {
       createHmac('sha256', token)
         .update(JSON.stringify(['artifact-session-v1', audience, purpose, nonce]))
         .digest('base64url')
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    return runTransaction(this.db, () => {
       const user = this.sessionUser(token)
       const session = this.db.prepare('SELECT expires FROM sessions WHERE token=?').get(parent)
-      if (!user || typeof session?.expires !== 'number') {
-        this.db.exec('COMMIT')
-        return
-      }
+      if (!user || typeof session?.expires !== 'number') return
       const expiredChildren = this.db
         .prepare(
           `SELECT a.token FROM artifact_sessions a CROSS JOIN sessions s ON s.token=a.token
@@ -381,10 +392,8 @@ export class AccountStore {
           // Allow the hosted request to finish within its 30-second timeout. A child
           // cannot outlive its parent, so reuse the final grant until both expire.
           .get(parent, audience, purpose, Math.min(now + 30_000, session.expires))
-        if (typeof existing?.nonce === 'string' && typeof existing.expires === 'number') {
-          this.db.exec('COMMIT')
+        if (typeof existing?.nonce === 'string' && typeof existing.expires === 'number')
           return { token: derive(existing.nonce), expiresAt: existing.expires, origin: audience }
-        }
       }
       const nonce = secret()
       const grant = purpose && !publicationId ? derive(nonce) : nonce
@@ -404,38 +413,35 @@ export class AccountStore {
         .get(parent, now, publicationId ? 1 : 0)
       if (Number(count?.n) >= 32)
         throw new RequestError(429, 'Too many active artifact sessions. Try again later.')
-      this.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash(grant), user, expiresAt)
+      const grantHash = hash(grant)
+      this.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(grantHash, user, expiresAt)
       this.db
         .prepare('INSERT INTO artifact_sessions VALUES(?,?,?)')
-        .run(hash(grant), audience, parent)
+        .run(grantHash, audience, parent)
       if (publicationId)
         this.db
           .prepare('INSERT INTO artifact_feed_grants VALUES(?,?)')
-          .run(hash(grant), publicationId)
+          .run(grantHash, publicationId)
       else if (purpose)
-        this.db
-          .prepare('INSERT INTO reusable_grants VALUES(?,?,?)')
-          .run(hash(grant), nonce, purpose)
-      this.db.exec('COMMIT')
+        this.db.prepare('INSERT INTO reusable_grants VALUES(?,?,?)').run(grantHash, nonce, purpose)
       return {
         token: grant,
         expiresAt,
         origin: audience,
         ...(publicationId ? { publicationId } : {}),
       }
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
   artifactSession(token: string, feed = false) {
-    const row = this.db
-      .prepare(`SELECT s.user,s.expires,a.audience,u.name,f.publication
+    const tokenHash = hash(token)
+    const now = this.now()
+    const row = (this.stmtArtifactSession ??= this.db.prepare(
+      `SELECT s.user,s.expires,a.audience,u.name,f.publication
       FROM artifact_sessions a JOIN sessions s ON s.token=a.token JOIN users u ON u.id=s.user
       LEFT JOIN artifact_feed_grants f ON f.token=a.token
       WHERE a.token=? AND s.expires>? AND (a.parent IS NULL OR EXISTS
-      (SELECT 1 FROM sessions p WHERE p.token=a.parent AND p.expires>?))`)
-      .get(hash(token), this.now(), this.now())
+      (SELECT 1 FROM sessions p WHERE p.token=a.parent AND p.expires>?))`,
+    )).get(tokenHash, now, now)
     if (
       typeof row?.user !== 'string' ||
       typeof row.name !== 'string' ||
@@ -445,7 +451,7 @@ export class AccountStore {
       this.deleting(row.user)
     )
       return
-    const organization = this.organizationSession(hash(token))
+    const organization = this.organizationSession(tokenHash)
     return {
       audience: row.audience,
       expiresAt: row.expires,
@@ -455,7 +461,10 @@ export class AccountStore {
     }
   }
   artifactOwnerActive(user: string) {
-    return !this.deleting(user) && !!this.db.prepare('SELECT 1 FROM users WHERE id=?').get(user)
+    return (
+      !this.deleting(user) &&
+      !!(this.stmtUserExists ??= this.db.prepare('SELECT 1 FROM users WHERE id=?')).get(user)
+    )
   }
   directory(token: string, allowDeleting = false): AccountDirectory | undefined {
     const id = this.sessionUser(token, allowDeleting)
@@ -473,15 +482,17 @@ export class AccountStore {
     }
   }
   link(user: string, server: AccountServer) {
-    const count = this.db.prepare('SELECT count(*) AS n FROM servers WHERE user=?').get(user)
-    if (
-      Number(count?.n) >= 100 &&
-      !this.db.prepare('SELECT id FROM servers WHERE user=? AND id=?').get(user, server.id)
-    )
-      throw new Error('Account server limit reached')
-    this.db
-      .prepare('INSERT OR REPLACE INTO servers VALUES(?,?,?,?)')
-      .run(user, server.id, server.name, server.address)
+    runTransaction(this.db, () => {
+      const count = this.db.prepare('SELECT count(*) AS n FROM servers WHERE user=?').get(user)
+      if (
+        Number(count?.n) >= 100 &&
+        !this.db.prepare('SELECT id FROM servers WHERE user=? AND id=?').get(user, server.id)
+      )
+        throw new Error('Account server limit reached')
+      this.db
+        .prepare('INSERT OR REPLACE INTO servers VALUES(?,?,?,?)')
+        .run(user, server.id, server.name, server.address)
+    })
   }
   unlink(user: string, id: string) {
     this.db.prepare('DELETE FROM servers WHERE user=? AND id=?').run(user, id)
@@ -494,8 +505,7 @@ export class AccountStore {
    * row and keep only their marker. Existing pending rows keep their retry order.
    */
   private migratePendingDeletions() {
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    runTransaction(this.db, () => {
       this.db.exec(
         'CREATE TABLE IF NOT EXISTS pending_account_deletions(user TEXT PRIMARY KEY,attempted INTEGER NOT NULL DEFAULT 0)',
       )
@@ -508,25 +518,18 @@ export class AccountStore {
         )
         .all())
         if (typeof row.id === 'string' && this.deleting(row.id)) insert.run(row.id)
-      this.db.exec('COMMIT')
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
   deleting(user: string) {
-    return !!this.db.prepare('SELECT id FROM deleted_accounts WHERE id=?').get(hash(user))
+    return !!(this.stmtDeleting ??= this.db.prepare(
+      'SELECT id FROM deleted_accounts WHERE id=?',
+    )).get(hash(user))
   }
   beginDeletion(user: string) {
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    runTransaction(this.db, () => {
       this.db.prepare('INSERT OR IGNORE INTO deleted_accounts(id) VALUES(?)').run(hash(user))
       this.db.prepare('INSERT OR IGNORE INTO pending_account_deletions(user) VALUES(?)').run(user)
-      this.db.exec('COMMIT')
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
   /** Least recently attempted first, so one failing account cannot block the others. */
   pendingDeletions(): string[] {
@@ -553,14 +556,16 @@ export class AccountStore {
     this.db.prepare('UPDATE deleted_accounts SET verified=1 WHERE id=?').run(hash(user))
   }
   deleteAccount(user: string) {
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    runTransaction(this.db, () => {
       this.db.prepare('INSERT OR IGNORE INTO deleted_accounts(id) VALUES(?)').run(hash(user))
       this.db.prepare('DELETE FROM pending_account_deletions WHERE user=?').run(user)
       this.people.deleteAccount(user)
       this.db.prepare('DELETE FROM sessions WHERE user=?').run(user)
       this.db.prepare('DELETE FROM servers WHERE user=?').run(user)
       // Internet tables are optional for stores opened by offline maintenance tools.
+      const tableLookup = this.db.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+      )
       for (const table of [
         'internet_requests',
         'internet_hosts',
@@ -570,27 +575,18 @@ export class AccountStore {
         'sharing_key_recovery',
         'remote_mcp_grants',
       ]) {
-        if (
-          this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table)
-        )
-          this.db.prepare(`DELETE FROM ${table} WHERE user=?`).run(user)
+        if (tableLookup.get(table)) this.db.prepare(`DELETE FROM ${table} WHERE user=?`).run(user)
       }
       for (const [table, path] of [
         ['remote_mcp_browser', '$.user'],
         ['remote_mcp_codes', '$.grant.user'],
       ]) {
-        if (
-          this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table)
-        )
+        if (tableLookup.get(table))
           this.db.prepare(`DELETE FROM ${table} WHERE json_extract(value,?)=?`).run(path, user)
       }
       this.db.prepare('DELETE FROM users WHERE id=?').run(user)
       this.db.prepare('DELETE FROM organization_identities WHERE user=?').run(user)
-      this.db.exec('COMMIT')
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
   revoke(token: string) {
     const tokenHash = hash(token)

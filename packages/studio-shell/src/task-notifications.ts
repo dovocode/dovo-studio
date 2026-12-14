@@ -1,4 +1,5 @@
 import {
+  hasUnviewedTaskCompletion,
   runtimeComputerName,
   taskInputOwner,
   taskNotificationEvents,
@@ -12,14 +13,16 @@ import {
   type NotificationTarget,
 } from '@dovo/protocol'
 import type { InputPreviewBridge, InputPreviewItem } from '@dovo/protocol'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   readAppPreferences,
   useAppPreferences,
+  type RuntimeOverview,
+  type Task,
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import { playSkinSound, resolveSkinSoundPack } from '@dovo/studio-core/skin-audio'
-import { useSelectedWorkspaceExact } from './workspace-selector'
+import { useSelectedWorkspace } from './workspace-selector'
 export {
   taskNotificationEvents,
   taskNotificationStates,
@@ -32,6 +35,100 @@ export {
 
 const selectRuntimes = (store: WorkspaceContextValue) => store.runtimes
 
+// Notification triggers and section indicators never depend on streamed assistant message text.
+const notificationTaskKeys = new WeakMap<Task, string>()
+function notificationTaskKey(task: Task): string {
+  let key = notificationTaskKeys.get(task)
+  if (key === undefined) {
+    key = JSON.stringify([
+      task.id,
+      task.title,
+      task.status,
+      task.archived,
+      task.archivedAt,
+      task.example,
+      hasUnviewedTaskCompletion(task),
+      task.delegation?.parentTaskId,
+      task.spawnParent?.threadId,
+      task.sideThread?.parentTaskId,
+      task.bot?.role,
+      task.botJob?.runId,
+      task.botJob?.botId,
+      task.pullStatus?.state,
+      task.pullStatus?.checks,
+      task.pullStatus?.number,
+      task.threadWatches?.map((watch) => [
+        watch.runtimeId,
+        watch.threadId,
+        watch.delegated,
+        watch.status,
+        watch.offline,
+        watch.paused,
+        watch.snapshot?.phase,
+        watch.snapshot?.humanInputs?.map((input) => `${input.kind}:${input.id}`),
+        watch.snapshot?.questions?.length,
+      ]),
+    ])
+    notificationTaskKeys.set(task, key)
+  }
+  return key
+}
+function sameIdList(
+  a: readonly { id: string; taskId?: string; status?: string; reviewedAt?: string }[] | undefined,
+  b: readonly { id: string; taskId?: string; status?: string; reviewedAt?: string }[] | undefined,
+): boolean {
+  if (a === b) return true
+  const left = a ?? []
+  const right = b ?? []
+  return (
+    left.length === right.length &&
+    left.every(
+      (item, i) =>
+        item.id === right[i]?.id &&
+        item.taskId === right[i]?.taskId &&
+        item.status === right[i]?.status &&
+        item.reviewedAt === right[i]?.reviewedAt,
+    )
+  )
+}
+function sameNotificationRuntimes(
+  a: readonly RuntimeOverview[],
+  b: readonly RuntimeOverview[],
+): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]!
+    const right = b[i]!
+    if (left === right) continue
+    if (left.profile !== right.profile || left.connected !== right.connected) return false
+    const ls = left.snapshot
+    const rs = right.snapshot
+    if (ls === rs) continue
+    if (!ls || !rs) return false
+    if (
+      ls.runtimeHost !== rs.runtimeHost ||
+      !sameIdList(ls.approvals, rs.approvals) ||
+      !sameIdList(ls.questions, rs.questions) ||
+      !sameIdList(ls.secureInputs, rs.secureInputs) ||
+      !sameIdList(ls.runs, rs.runs)
+    )
+      return false
+    const lt = ls.workspace.tasks
+    const rt = rs.workspace.tasks
+    if (lt !== rt) {
+      if (lt.length !== rt.length) return false
+      for (let j = 0; j < lt.length; j++) {
+        const lTask = lt[j]!
+        const rTask = rt[j]!
+        if (lTask !== rTask && notificationTaskKey(lTask) !== notificationTaskKey(rTask))
+          return false
+      }
+    }
+  }
+  return true
+}
+
 /** Settings → General → Notifications: tell the user while Dovo is in the background. */
 export function useTaskNotifications(
   onOpen: (target: NotificationTarget) => void,
@@ -42,7 +139,7 @@ export function useTaskNotifications(
 ) {
   const [notices, setNotices] = useState<TaskNotice[]>([])
   const notice = notices[0]
-  const runtimes = useSelectedWorkspaceExact(selectRuntimes)
+  const runtimes = useSelectedWorkspace(selectRuntimes, sameNotificationRuntimes)
   const preferences = useAppPreferences()
   const lastPreviewSignature = useRef('')
   useEffect(() => {
@@ -188,10 +285,14 @@ export function useTaskNotifications(
     const timer = setTimeout(() => setNotices((pending) => pending.slice(1)), 8000)
     return () => clearTimeout(timer)
   }, [notice])
+  const sectionIndicators = useMemo(
+    () => taskSectionIndicators(runtimes, notices),
+    [runtimes, notices],
+  )
   return {
     notice,
     pendingCount: notices.length,
-    sectionIndicators: taskSectionIndicators(runtimes, notices),
+    sectionIndicators,
     dismiss: () => setNotices((pending) => pending.slice(1)),
   }
 }

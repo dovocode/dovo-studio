@@ -5,17 +5,27 @@ import { Pressable, View, ActivityIndicator } from 'react-native'
 import { clientScopeKey } from '@dovo/client-runtime'
 import { pipelineSignal, taskWaitingSchema, type taskWaitingRequestSchema } from '@dovo/protocol'
 import { useTaskWaiting } from '@dovo/studio-core'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../../ui/theme'
 import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
 import { openAppLink } from '../../ui/content/open-link'
 import { useLinkOrigin } from '../../ui/content/link-origin'
 
+const selectTaskPipelineRuntime = (runtime: Runtime) => ({
+  call: runtime.call,
+  connected: runtime.connected,
+  connection: runtime.connection,
+})
 export function TaskPipelineProgress({ taskId, active }: { taskId: string; active: boolean }) {
   const uiText = useInterfaceText()
 
-  const { call, connected, connection } = useRuntime()
+  const { call, connected, connection } = useSelectedRuntime(
+    runtimeProvider,
+    selectTaskPipelineRuntime,
+  )
   const foreground = usePreviewActive()
   const { colors, styles, highContrast, typography } = useTheme()
   const origin = useLinkOrigin(taskId)

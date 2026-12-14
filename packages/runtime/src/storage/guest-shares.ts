@@ -14,6 +14,23 @@ import { HttpError } from '../errors.js'
 /** Local SQLite-backed guest thread sharing (24h TTL, max 3 pending guest proposals,
  * owner-only approve/dismiss, zero mandatory cloud account). */
 export class GuestShareStore {
+  private readonly pendingCountStmt: Database.Statement<[string], { count: number }>
+  private readonly insertShareStmt: Database.Statement<[string, string, string, string, string]>
+  private readonly listByTaskStmt: Database.Statement<
+    [string],
+    { payload: string; pending_count: number }
+  >
+  private readonly listAllStmt: Database.Statement<[], { payload: string; pending_count: number }>
+  private readonly getShareByIdStmt: Database.Statement<[string], { payload: string }>
+  private readonly getShareByTokenStmt: Database.Statement<[string], { payload: string }>
+  private readonly updateShareStmt: Database.Statement<[string, string]>
+  private readonly insertMessageStmt: Database.Statement<
+    [string, string, string, string, string, string]
+  >
+  private readonly listMessagesStmt: Database.Statement<[string], { payload: string }>
+  private readonly getMessageByIdStmt: Database.Statement<[string], { payload: string }>
+  private readonly updateMessageStmt: Database.Statement<[string, string, string]>
+
   constructor(private readonly db: Database.Database) {
     db.exec(`
       CREATE TABLE IF NOT EXISTS guest_shares (
@@ -23,6 +40,7 @@ export class GuestShareStore {
         payload TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS guest_shares_task_created ON guest_shares(task_id, created_at DESC);
       CREATE TABLE IF NOT EXISTS guest_messages (
         id TEXT PRIMARY KEY,
         share_id TEXT NOT NULL,
@@ -31,16 +49,55 @@ export class GuestShareStore {
         payload TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS guest_messages_share_status ON guest_messages(share_id, status);
+      CREATE INDEX IF NOT EXISTS guest_messages_task_created ON guest_messages(task_id, created_at ASC);
     `)
+    this.pendingCountStmt = db.prepare(
+      "SELECT COUNT(*) as count FROM guest_messages WHERE share_id = ? AND status = 'pending'",
+    )
+    this.insertShareStmt = db.prepare(
+      'INSERT INTO guest_shares (id, task_id, token, payload, created_at) VALUES (?, ?, ?, ?, ?)',
+    )
+    this.listByTaskStmt = db.prepare(`
+      SELECT s.payload, COALESCE(m.pending_count, 0) AS pending_count
+      FROM guest_shares s
+      LEFT JOIN (
+        SELECT share_id, COUNT(*) AS pending_count
+        FROM guest_messages
+        WHERE status = 'pending'
+        GROUP BY share_id
+      ) m ON m.share_id = s.id
+      WHERE s.task_id = ?
+      ORDER BY s.created_at DESC
+    `)
+    this.listAllStmt = db.prepare(`
+      SELECT s.payload, COALESCE(m.pending_count, 0) AS pending_count
+      FROM guest_shares s
+      LEFT JOIN (
+        SELECT share_id, COUNT(*) AS pending_count
+        FROM guest_messages
+        WHERE status = 'pending'
+        GROUP BY share_id
+      ) m ON m.share_id = s.id
+      ORDER BY s.created_at DESC
+    `)
+    this.getShareByIdStmt = db.prepare('SELECT payload FROM guest_shares WHERE id = ?')
+    this.getShareByTokenStmt = db.prepare('SELECT payload FROM guest_shares WHERE token = ?')
+    this.updateShareStmt = db.prepare('UPDATE guest_shares SET payload = ? WHERE id = ?')
+    this.insertMessageStmt = db.prepare(
+      'INSERT INTO guest_messages (id, share_id, task_id, status, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    this.listMessagesStmt = db.prepare(
+      'SELECT payload FROM guest_messages WHERE task_id = ? ORDER BY created_at ASC',
+    )
+    this.getMessageByIdStmt = db.prepare('SELECT payload FROM guest_messages WHERE id = ?')
+    this.updateMessageStmt = db.prepare(
+      'UPDATE guest_messages SET status = ?, payload = ? WHERE id = ?',
+    )
   }
 
   private pendingCount(shareId: string): number {
-    const row = this.db
-      .prepare<[string], { count: number }>(
-        "SELECT COUNT(*) as count FROM guest_messages WHERE share_id = ? AND status = 'pending'",
-      )
-      .get(shareId)
-    return row?.count ?? 0
+    return this.pendingCountStmt.get(shareId)?.count ?? 0
   }
 
   createShare(input: {
@@ -63,47 +120,37 @@ export class GuestShareStore {
       expiresAt: new Date(now + ttlHours * 60 * 60 * 1000).toISOString(),
       pendingCount: 0,
     })
-    this.db
-      .prepare(
-        'INSERT INTO guest_shares (id, task_id, token, payload, created_at) VALUES (?, ?, ?, ?, ?)',
-      )
-      .run(share.id, share.taskId, share.token, JSON.stringify(share), share.createdAt)
+    this.insertShareStmt.run(
+      share.id,
+      share.taskId,
+      share.token,
+      JSON.stringify(share),
+      share.createdAt,
+    )
     return share
   }
 
   listShares(taskId?: string): ThreadGuestShare[] {
-    const rows = taskId
-      ? this.db
-          .prepare<[string], { payload: string }>(
-            'SELECT payload FROM guest_shares WHERE task_id = ? ORDER BY created_at DESC',
-          )
-          .all(taskId)
-      : this.db
-          .prepare<[], { payload: string }>(
-            'SELECT payload FROM guest_shares ORDER BY created_at DESC',
-          )
-          .all()
+    const rows = taskId ? this.listByTaskStmt.all(taskId) : this.listAllStmt.all()
     return rows.map((r) => {
       const parsed = decode(threadGuestShareSchema, JSON.parse(r.payload))
-      return { ...parsed, pendingCount: this.pendingCount(parsed.id) }
+      return { ...parsed, pendingCount: r.pending_count }
     })
   }
 
   revokeShare(shareId: string): ThreadGuestShare {
-    const row = this.db
-      .prepare<[string], { payload: string }>('SELECT payload FROM guest_shares WHERE id = ?')
-      .get(shareId)
-    if (!row) throw new HttpError(404, 'Guest share link not found.')
-    const parsed = decode(threadGuestShareSchema, JSON.parse(row.payload))
-    const revoked: ThreadGuestShare = {
-      ...parsed,
-      revokedAt: parsed.revokedAt ?? new Date().toISOString(),
-      pendingCount: this.pendingCount(parsed.id),
-    }
-    this.db
-      .prepare('UPDATE guest_shares SET payload = ? WHERE id = ?')
-      .run(JSON.stringify(revoked), shareId)
-    return revoked
+    return this.db.transaction(() => {
+      const row = this.getShareByIdStmt.get(shareId)
+      if (!row) throw new HttpError(404, 'Guest share link not found.')
+      const parsed = decode(threadGuestShareSchema, JSON.parse(row.payload))
+      const revoked: ThreadGuestShare = {
+        ...parsed,
+        revokedAt: parsed.revokedAt ?? new Date().toISOString(),
+        pendingCount: this.pendingCount(parsed.id),
+      }
+      this.updateShareStmt.run(JSON.stringify(revoked), shareId)
+      return revoked
+    })()
   }
 
   proposeMessage(input: {
@@ -112,63 +159,61 @@ export class GuestShareStore {
     text: string
     attachmentNames?: string[]
   }): GuestMessage {
-    const row = this.db
-      .prepare<[string], { payload: string }>('SELECT payload FROM guest_shares WHERE token = ?')
-      .get(input.token)
-    if (!row) throw new HttpError(404, 'Guest share link is invalid.')
-    const share = decode(threadGuestShareSchema, JSON.parse(row.payload))
-    const gate = canAcceptGuestProposal({
-      share,
-      pendingMessagesCount: this.pendingCount(share.id),
-    })
-    if (!gate.allowed) throw new HttpError(403, gate.reason)
+    return this.db.transaction(() => {
+      const row = this.getShareByTokenStmt.get(input.token)
+      if (!row) throw new HttpError(404, 'Guest share link is invalid.')
+      const share = decode(threadGuestShareSchema, JSON.parse(row.payload))
+      const gate = canAcceptGuestProposal({
+        share,
+        pendingMessagesCount: this.pendingCount(share.id),
+      })
+      if (!gate.allowed) throw new HttpError(403, gate.reason)
 
-    const msg = decode(guestMessageSchema, {
-      id: randomUUID(),
-      shareId: share.id,
-      taskId: share.taskId,
-      guestName: input.guestName.trim().slice(0, 100) || 'Guest',
-      text: input.text.trim().slice(0, 8000),
-      ...(input.attachmentNames?.length
-        ? { attachmentNames: input.attachmentNames.slice(0, 4) }
-        : {}),
-      status: 'pending' as const,
-      createdAt: new Date().toISOString(),
-    })
-    this.db
-      .prepare(
-        'INSERT INTO guest_messages (id, share_id, task_id, status, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      const msg = decode(guestMessageSchema, {
+        id: randomUUID(),
+        shareId: share.id,
+        taskId: share.taskId,
+        guestName: input.guestName.trim().slice(0, 100) || 'Guest',
+        text: input.text.trim().slice(0, 8000),
+        ...(input.attachmentNames?.length
+          ? { attachmentNames: input.attachmentNames.slice(0, 4) }
+          : {}),
+        status: 'pending' as const,
+        createdAt: new Date().toISOString(),
+      })
+      this.insertMessageStmt.run(
+        msg.id,
+        msg.shareId,
+        msg.taskId,
+        msg.status,
+        JSON.stringify(msg),
+        msg.createdAt,
       )
-      .run(msg.id, msg.shareId, msg.taskId, msg.status, JSON.stringify(msg), msg.createdAt)
-    return msg
+      return msg
+    })()
   }
 
   listMessages(taskId: string): GuestMessage[] {
-    const rows = this.db
-      .prepare<[string], { payload: string }>(
-        'SELECT payload FROM guest_messages WHERE task_id = ? ORDER BY created_at ASC',
-      )
+    return this.listMessagesStmt
       .all(taskId)
-    return rows.map((r) => decode(guestMessageSchema, JSON.parse(r.payload)))
+      .map((r) => decode(guestMessageSchema, JSON.parse(r.payload)))
   }
 
   decideMessage(messageId: string, decision: 'sent' | 'dismissed'): GuestMessage {
-    const row = this.db
-      .prepare<[string], { payload: string }>('SELECT payload FROM guest_messages WHERE id = ?')
-      .get(messageId)
-    if (!row) throw new HttpError(404, 'Guest proposed message not found.')
-    const parsed = decode(guestMessageSchema, JSON.parse(row.payload))
-    if (parsed.status !== 'pending') {
-      throw new HttpError(409, `Guest message was already ${parsed.status}.`)
-    }
-    const updated: GuestMessage = {
-      ...parsed,
-      status: decision,
-      decidedAt: new Date().toISOString(),
-    }
-    this.db
-      .prepare('UPDATE guest_messages SET status = ?, payload = ? WHERE id = ?')
-      .run(updated.status, JSON.stringify(updated), messageId)
-    return updated
+    return this.db.transaction(() => {
+      const row = this.getMessageByIdStmt.get(messageId)
+      if (!row) throw new HttpError(404, 'Guest proposed message not found.')
+      const parsed = decode(guestMessageSchema, JSON.parse(row.payload))
+      if (parsed.status !== 'pending') {
+        throw new HttpError(409, `Guest message was already ${parsed.status}.`)
+      }
+      const updated: GuestMessage = {
+        ...parsed,
+        status: decision,
+        decidedAt: new Date().toISOString(),
+      }
+      this.updateMessageStmt.run(updated.status, JSON.stringify(updated), messageId)
+      return updated
+    })()
   }
 }

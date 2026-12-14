@@ -40,7 +40,7 @@ export class ConditionalReadCache<T> {
             value: reply.value,
             version: reply.version,
             checked: Date.now(),
-            bytes: JSON.stringify(reply.value).length * 2,
+            bytes: (JSON.stringify(reply.value)?.length ?? 0) * 2,
           }
         }
         this.bytes -= this.entries.get(key)?.bytes ?? 0

@@ -27,7 +27,8 @@ import {
   usageChartHours,
   type UsageRow,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import { SettingsChoice as Choice } from './settings-controls'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { Text } from '../ui/content/text'
@@ -91,7 +92,18 @@ export default function UsageScreen() {
 
   const { width, fontScale } = useWindowDimensions()
   const stackedMetrics = width / fontScale < 360
-  const { overviews } = useRuntime()
+  const overviews = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => runtime.overviews,
+    (a, b) =>
+      sameArrayBy(
+        a,
+        b,
+        (left, right) =>
+          left.profile === right.profile &&
+          left.snapshot?.runtimeHost === right.snapshot?.runtimeHost,
+      ),
+  )
   const [computer, setComputer] = useState('all')
   const [view, setView] = useState<'costs' | 'tokens' | 'limits'>('costs')
   const selectedComputer = overviews.length === 1 ? 'all' : computer

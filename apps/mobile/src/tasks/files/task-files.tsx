@@ -5,7 +5,8 @@ import { isSpreadsheet, notebookMarkdown, type RtfSpan } from '@dovo/protocol'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Image, ScrollView, View, useWindowDimensions } from 'react-native'
 import { filePreviewSchema, markdownMediaKind, responses, type Task } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { ProjectFileBrowser } from './project-file-browser'
 import { CodeBlock } from '../../ui/content/code-block'
 import { fileLanguage } from '../../ui/content/syntax-highlighter'
@@ -55,7 +56,27 @@ export function TaskFiles({
 }) {
   const uiText = useInterfaceText()
 
-  const { call, connected, snapshot, connection, activeId } = useRuntime()
+  const {
+    call,
+    connected,
+    connection,
+    activeId,
+    projectRtfPreviewSupported,
+    projectFilePagingSupported,
+    repositories,
+  } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      call: runtime.call,
+      connected: runtime.connected,
+      connection: runtime.connection,
+      activeId: runtime.activeId,
+      projectRtfPreviewSupported: runtime.snapshot?.projectRtfPreviewSupported === true,
+      projectFilePagingSupported: runtime.snapshot?.projectFilePagingSupported === true,
+      repositories: runtime.snapshot?.workspace.repositories,
+    }),
+    sameRuntimeSlice,
+  )
   const { styles, colors } = useTheme()
   const [addedToDraft, setAddedToDraft] = useState(false)
   const [checkoutId, setCheckoutId] = useState(draft?.checkoutId ?? '')
@@ -89,7 +110,7 @@ export function TaskFiles({
   const delimitedText = /\.(csv|tsv)$/i.test(selected)
   const sheetPreview = isSpreadsheet(selected) && (!delimitedText || tablePreviewKey === tableKey)
   const editing = draft?.path === selected && draft.checkoutId === checkoutId ? draft : null
-  const rtfFile = snapshot?.projectRtfPreviewSupported === true && /\.rtf$/i.test(selected)
+  const rtfFile = projectRtfPreviewSupported && /\.rtf$/i.test(selected)
   const rtfPreview = rtfFile && rtfSourceKey !== tableKey && !editing
   const baseFileKey = JSON.stringify([
     listKey,
@@ -100,7 +121,7 @@ export function TaskFiles({
     rtfPreview,
   ])
   const pages = useFilePages(baseFileKey)
-  const pagingSupported = snapshot?.projectFilePagingSupported === true
+  const pagingSupported = projectFilePagingSupported
   const cursor = pagingSupported ? pages.cursor : undefined
   const fileKey = JSON.stringify([baseFileKey, cursor, pagingSupported])
   const currentKey = useRef(fileKey)
@@ -274,12 +295,12 @@ export function TaskFiles({
               {
                 id: '',
                 name:
-                  snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)
-                    ?.name ?? 'Thread folder',
+                  repositories?.find((repo) => repo.id === task.repositoryId)?.name ??
+                  'Thread folder',
               },
               ...links.map((link) => ({
                 id: link.id,
-                name: `${snapshot?.workspace.repositories.find((repo) => repo.id === link.repositoryId)?.name ?? link.repositoryId}${link.access === 'read-only' ? ' (read-only)' : ''}`,
+                name: `${repositories?.find((repo) => repo.id === link.repositoryId)?.name ?? link.repositoryId}${link.access === 'read-only' ? ' (read-only)' : ''}`,
               })),
             ]}
             onChange={(value) =>

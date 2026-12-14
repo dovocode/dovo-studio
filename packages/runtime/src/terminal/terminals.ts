@@ -289,8 +289,17 @@ export class Terminals {
     this.recoveryTimer.unref()
   }
   private sessions = new Map<string, Session>()
+  private _revision = 0
+  private cachedList?: TerminalInfo[]
   private closing = new Map<string, Promise<void>>()
   private holder?: TerminalHolder
+  get revision() {
+    return this._revision
+  }
+  private touch() {
+    this._revision++
+    this.cachedList = undefined
+  }
   supportsRecovery() {
     return Boolean(this.recovery)
   }
@@ -299,7 +308,8 @@ export class Terminals {
     return Boolean(this.recovery && this.holder)
   }
   list() {
-    return [...this.sessions.values()].map((s) => s.info)
+    if (!this.cachedList) this.cachedList = [...this.sessions.values()].map((s) => s.info)
+    return this.cachedList
   }
   checkCapacity() {
     if (
@@ -550,13 +560,22 @@ export class Terminals {
     delete info.foregroundProcess
     delete info.integrationError
     let screenPressure: ((paused: boolean) => void) | undefined
+    let currentInfo = info
+    const touch = () => this.touch()
     const session: Session = {
       ...(confirmLaunch ? { confirmLaunch } : {}),
       directory: cwd,
       initialTitle: title,
       command: launch.command,
       launch,
-      info,
+      get info() {
+        return currentInfo
+      },
+      set info(next: TerminalInfo) {
+        if (currentInfo === next) return
+        currentInfo = next
+        touch()
+      },
       output,
       screen: new TerminalScreenState(100, 24, (paused) => screenPressure?.(paused)),
       get buffer() {
@@ -575,6 +594,7 @@ export class Terminals {
         : {}),
     }
     this.sessions.set(id, session)
+    this.touch()
     screenPressure = this.pressure(id)
     if (restored) this.readRecovery(session)
     if (info.snoozedUntil && Date.parse(info.snoozedUntil) <= Date.now()) delete info.snoozedUntil
@@ -589,6 +609,7 @@ export class Terminals {
       } catch (error) {
         if (!restored) {
           this.sessions.delete(id)
+          this.touch()
           session.screen.dispose()
           if (session.recovery) this.recovery?.remove(id)
           throw error
@@ -1881,6 +1902,7 @@ export class Terminals {
       taskId: session.info.taskId,
     })
     this.sessions.delete(id)
+    this.touch()
     if (explicit) {
       for (const child of this.childrenOf(id)) {
         child.info = { ...child.info, parentTerminalId: undefined }

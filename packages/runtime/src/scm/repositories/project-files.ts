@@ -63,7 +63,10 @@ export class ProjectFiles {
   }
   private list(cwd: string, plain = false, fresh = false) {
     const now = Date.now()
-    for (const [key, entry] of this.cache) if (entry.expires <= now) this.cache.delete(key)
+    for (const [key, entry] of this.cache) {
+      if (entry.expires > now) break
+      this.cache.delete(key)
+    }
     const key = `${plain ? 'folder' : 'git'}:${cwd}`
     const cached = this.cache.get(key)
     if (cached && !fresh) return cached.files
@@ -77,6 +80,12 @@ export class ProjectFiles {
             MAX_FILES,
           )
           .then(({ records, truncated }) => ({ files: records, truncated }))
+    this.cache.delete(key)
+    while (this.cache.size >= 64) {
+      const oldest = this.cache.keys().next().value
+      if (oldest === undefined) break
+      this.cache.delete(oldest)
+    }
     this.cache.set(key, { files, expires: now + TTL })
     files.catch(() => {
       if (this.cache.get(key)?.files === files) this.cache.delete(key)

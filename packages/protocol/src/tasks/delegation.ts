@@ -247,15 +247,25 @@ export function taskSubagents(
   return indexTaskSubagents(tasks)(task, workingOnly)
 }
 
+const subagentIndexCache = new WeakMap<
+  readonly TaskMetadata[],
+  (task: TaskMetadata, workingOnly?: boolean) => Subagent[]
+>()
+const emptySubagents: Subagent[] = []
+
 /** Build once for a workspace snapshot when rendering many main-thread rows. */
 export function indexTaskSubagents(tasks: readonly TaskMetadata[]) {
+  const cached = subagentIndexCache.get(tasks)
+  if (cached) return cached
   const children = childIds(tasks)
-  const owners = new Map(tasks.map((task) => [task.id, task]))
-  return (task: TaskMetadata, workingOnly = false): Subagent[] => {
-    const ids = familyIds(children, task.id)
+  let owners: Map<string, TaskMetadata> | undefined
+  const lookup = (task: TaskMetadata, workingOnly = false): Subagent[] => {
+    const hasChildren = children.has(task.id)
+    if (!hasChildren && !task.subagents?.length) return emptySubagents
+    if (!owners) owners = new Map(tasks.map((item) => [item.id, item]))
+    const ids = hasChildren ? familyIds(children, task.id) : undefined
     const records = new Map<string, Subagent>()
-    for (const id of ids) {
-      const owner = id === task.id ? task : owners.get(id)
+    const visit = (id: string, owner: TaskMetadata | undefined) => {
       for (const record of owner?.subagents ?? []) {
         if (
           workingOnly &&
@@ -268,20 +278,27 @@ export function indexTaskSubagents(tasks: readonly TaskMetadata[]) {
         )
           continue
         const child = record.source === 'dovo' ? (record.taskId ?? record.id) : undefined
-        if (child && (!owners.has(child) || !ids.has(child))) continue
+        if (child && (!owners!.has(child) || (ids ? !ids.has(child) : child !== task.id))) continue
         records.set(child ? `dovo:${child}` : `${id}:${record.provider}:${record.id}`, record)
       }
     }
-    return [...records.values()]
+    if (ids) {
+      for (const id of ids) visit(id, id === task.id ? task : owners.get(id))
+    } else {
+      visit(task.id, task)
+    }
+    return records.size ? [...records.values()] : emptySubagents
   }
+  subagentIndexCache.set(tasks, lookup)
+  return lookup
 }
 
 /** Hidden children surface approvals and questions on each visible ancestor. */
 export function taskFamilyInputIds(tasks: readonly TaskMetadata[], inputIds: Iterable<string>) {
-  const owners = new Map(tasks.map((task) => [task.id, task]))
-  const input = new Set<string>()
-  const remoteInput = tasks
-    .filter((task) =>
+  const seeds: string[] = []
+  for (const id of inputIds) seeds.push(id)
+  for (const task of tasks) {
+    if (
       task.threadWatches?.some(
         (watch) =>
           watch.status === 'watching' &&
@@ -289,10 +306,15 @@ export function taskFamilyInputIds(tasks: readonly TaskMetadata[], inputIds: Ite
           !watch.paused &&
           watch.snapshot?.phase === 'needs-input' &&
           (watch.snapshot.humanInputs?.length || !watch.snapshot.questions?.length),
-      ),
+      )
     )
-    .map((task) => task.id)
-  for (const id of [...inputIds, ...remoteInput]) {
+      seeds.push(task.id)
+  }
+  const input = new Set<string>()
+  if (!seeds.length) return input
+  const owners = new Map<string, TaskMetadata>()
+  for (const task of tasks) owners.set(task.id, task)
+  for (const id of seeds) {
     let current: string | undefined = id
     while (current && !input.has(current)) {
       input.add(current)

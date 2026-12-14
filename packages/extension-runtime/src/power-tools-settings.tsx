@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Schema } from 'effect'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import {
   Button,
   Select,
@@ -52,8 +53,20 @@ type LspServerRow = {
  * - Local Regression Evals
  * - Multi-language LSP / code_intel status & custom server registration
  */
+function selectPowerToolsWorkspace(store: WorkspaceContextValue) {
+  return {
+    supported: Boolean(
+      store.snapshot?.mcpGatewaySchemaPruningSupported ||
+      store.snapshot?.leapfrogFeaturesSupported ||
+      store.snapshot?.mcpEfficiencyToolsSupported,
+    ),
+    connected: store.connected,
+    request: store.request,
+  }
+}
+
 export function WorkspacePowerToolsSettings() {
-  const { snapshot, connected, request } = useWorkspace()
+  const { supported, connected, request } = useSelectedWorkspace(selectPowerToolsWorkspace)
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<PowerTab>('gateway')
   const [busy, setBusy] = useState(false)
@@ -78,11 +91,6 @@ export function WorkspacePowerToolsSettings() {
   const [customLspExt, setCustomLspExt] = useState('')
   const [customLspCmd, setCustomLspCmd] = useState('')
 
-  const supported = Boolean(
-    snapshot?.mcpGatewaySchemaPruningSupported ||
-    snapshot?.leapfrogFeaturesSupported ||
-    snapshot?.mcpEfficiencyToolsSupported,
-  )
   if (!supported) return null
 
   const loadTab = async (nextTab: PowerTab) => {

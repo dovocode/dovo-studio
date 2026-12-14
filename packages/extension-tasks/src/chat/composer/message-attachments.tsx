@@ -17,7 +17,8 @@ import {
   fileSizeLabel,
   type Attachment,
 } from '@dovo/studio-core'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import {
   Button,
   Dialog,
@@ -27,6 +28,16 @@ import {
   DialogFooter,
   MessageResponse,
 } from '@dovo/studio-ui'
+const selectMessageAttachmentsWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+  documentAttachmentPreviewSupported: store.snapshot?.documentAttachmentPreviewSupported === true,
+})
+const selectAttachmentThumbnailWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+  connection: store.connection,
+})
 export function MessageAttachments({
   taskId,
   files = [],
@@ -46,7 +57,9 @@ export function MessageAttachments({
   previews?: Map<string, string>
   disabled?: boolean
 }) {
-  const { request, connected, snapshot } = useWorkspace()
+  const { request, connected, documentAttachmentPreviewSupported } = useSelectedWorkspace(
+    selectMessageAttachmentsWorkspace,
+  )
   const visible = useContext(ConversationVisibilityContext)
   const visibleRef = useRef(visible)
   visibleRef.current = visible
@@ -74,7 +87,7 @@ export function MessageAttachments({
         {
           taskId,
           id: file.id,
-          ...(snapshot?.documentAttachmentPreviewSupported && attachmentDocumentKind(file.name)
+          ...(documentAttachmentPreviewSupported && attachmentDocumentKind(file.name)
             ? { previewDocument: true }
             : {}),
         },
@@ -456,7 +469,9 @@ function AttachmentThumbnail({
   file: Attachment
   compact: boolean
 }) {
-  const { request, connected, connection } = useWorkspace()
+  const { request, connected, connection } = useSelectedWorkspace(
+    selectAttachmentThumbnailWorkspace,
+  )
   const [src, setSrc] = useApplicationState('')
   const [failed, setFailed] = useApplicationState(false)
   const ref = useRef<HTMLSpanElement>(null)

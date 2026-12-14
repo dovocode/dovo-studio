@@ -4,8 +4,15 @@ import { FieldValidationContext } from './validation-fields'
 import { Pressable, TextInput, View, type TextInputProps } from 'react-native'
 import { Text } from '../content/text'
 import { useTheme } from '../theme'
-import { Icon } from './icon'
+import { Icon, type IconName } from './icon'
 import { useContext, useEffect, useId, useRef, type ComponentRef, type Ref } from 'react'
+
+export type SearchFieldTrailingAction = {
+  label: string
+  icon: IconName
+  selected?: boolean
+  onPress: () => void
+}
 
 export function SearchField({
   label,
@@ -15,8 +22,13 @@ export function SearchField({
   editable,
   clearButtonMode,
   inputRef,
+  trailingAction,
   ...props
-}: TextInputProps & { label: string; inputRef?: Ref<ComponentRef<typeof TextInput>> }) {
+}: TextInputProps & {
+  label: string
+  inputRef?: Ref<ComponentRef<typeof TextInput>>
+  trailingAction?: SearchFieldTrailingAction
+}) {
   const uiText = useInterfaceText()
 
   const { colors } = useTheme()
@@ -69,33 +81,79 @@ export function SearchField({
         ]}
         {...props}
       />
-      <View
-        style={{
-          width: designTokens.touchTarget,
-          minHeight: designTokens.touchTarget,
-          flexShrink: 0,
-        }}
-      >
-        {clearable && (
+      {trailingAction ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 0 }}>
+          {clearable && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Clear {value0}', { value0: label.toLowerCase() })}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 2 }}
+              onPress={() => {
+                onChangeText?.('')
+                input.current?.focus()
+              }}
+              style={({ pressed }) => ({
+                width: 34,
+                minHeight: designTokens.touchTarget,
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <Icon name="close" size={15} color={colors.muted} />
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={uiText('Clear {value0}', { value0: label.toLowerCase() })}
-            onPress={() => {
-              onChangeText?.('')
-              input.current?.focus()
-            }}
+            accessibilityLabel={trailingAction.label}
+            accessibilityState={{ selected: !!trailingAction.selected }}
+            testID={trailingAction.label}
+            onPress={trailingAction.onPress}
             style={({ pressed }) => ({
               width: designTokens.touchTarget,
               minHeight: designTokens.touchTarget,
               alignItems: 'center',
               justifyContent: 'center',
-              opacity: pressed ? 0.6 : 1,
+              borderRadius: designTokens.touchTarget / 2,
+              opacity: pressed ? 0.65 : 1,
             })}
           >
-            <Icon name="close" size={15} color={colors.muted} />
+            <Icon
+              name={trailingAction.icon}
+              size={18}
+              color={trailingAction.selected ? colors.accent : colors.muted}
+            />
           </Pressable>
-        )}
-      </View>
+        </View>
+      ) : (
+        <View
+          style={{
+            width: designTokens.touchTarget,
+            minHeight: designTokens.touchTarget,
+            flexShrink: 0,
+          }}
+        >
+          {clearable && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Clear {value0}', { value0: label.toLowerCase() })}
+              onPress={() => {
+                onChangeText?.('')
+                input.current?.focus()
+              }}
+              style={({ pressed }) => ({
+                width: designTokens.touchTarget,
+                minHeight: designTokens.touchTarget,
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <Icon name="close" size={15} color={colors.muted} />
+            </Pressable>
+          )}
+        </View>
+      )}
     </View>
   )
 }

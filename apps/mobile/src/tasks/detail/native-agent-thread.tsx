@@ -6,8 +6,14 @@ import { ScreenHeader } from '../../ui/layout/screen-header'
 import { Text } from '../../ui/content/text'
 import { Markdown } from '../../ui/content/markdown'
 import { Action } from '../../ui/controls/action'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../../ui/theme'
+
+function selectConnectedCall(runtime: Runtime) {
+  return { connected: runtime.connected, call: runtime.call }
+}
 
 export function NativeAgentThread({
   taskId,
@@ -22,7 +28,7 @@ export function NativeAgentThread({
 }) {
   const uiText = useInterfaceText()
 
-  const { connected, call } = useRuntime()
+  const { connected, call } = useSelectedRuntime(runtimeProvider, selectConnectedCall)
   const { colors, styles } = useTheme()
   const { page, error, busy, refresh, loadBefore } = useNativeThreadHistory(
     call,

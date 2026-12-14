@@ -1,11 +1,12 @@
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect } from 'react'
 import {
-  useWorkspace,
   previewResultSchema,
   previewUrl,
   type PreviewDevice,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { SlidersHorizontal } from 'lucide-react'
 import {
   Button,
@@ -18,8 +19,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@dovo/studio-ui'
+function selectPhysicalControlsWorkspace(store: WorkspaceContextValue) {
+  return { request: store.request, connection: store.connection }
+}
+
 export function PhysicalControls({ taskId, device }: { taskId: string; device: PreviewDevice }) {
-  const { request, connection } = useWorkspace()
+  const { request, connection } = useSelectedWorkspace(selectPhysicalControlsWorkspace)
   const [open, setOpen] = useApplicationState(false)
   const [appsLoaded, setAppsLoaded] = useApplicationState(false)
   const [apps, setApps] = useApplicationState<

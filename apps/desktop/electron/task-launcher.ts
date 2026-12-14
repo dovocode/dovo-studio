@@ -123,7 +123,8 @@ export function registerTaskLauncher(
     else display()
   }
   const palette = new DesktopPalette(open, () => registry)
-  app.on('ready', () => palette.start())
+  if (typeof app.isReady === 'function' && app.isReady()) palette.start()
+  else app.on('ready', () => palette.start())
   ipcMain.handle('task-launcher:target', (event) => {
     authorizePopup(event)
     return target

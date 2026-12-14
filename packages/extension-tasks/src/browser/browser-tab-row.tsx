@@ -19,7 +19,8 @@ import {
 import { cn, ContextMenu, IconButton, WorkspaceRowContent } from '@dovo/studio-ui'
 import { useWorkspaceRowLayout } from '@dovo/studio-core/preferences'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   browserTabBadge,
   browserTabCategory,
@@ -96,24 +97,44 @@ export function BrowserTabRow({
     onMove: (direction: 'previous' | 'next') => void
   }
 }) {
-  const { activeRuntimeId, runtimes, workspace } = useWorkspace()
+  const { ownerConnected, ownerName, ownerIcon, projectName, linkedThreadTitle } =
+    useSelectedWorkspace((store: WorkspaceContextValue) => {
+      const owner =
+        tab.kind === 'remote'
+          ? store.runtimes?.find((entry) => entry.profile.id === tab.runtimeId)
+          : undefined
+      const linked = tab.thread
+      const threadWorkspace = linked
+        ? linked.runtimeId === store.activeRuntimeId
+          ? store.workspace
+          : store.runtimes?.find((runtime) => runtime.profile.id === linked.runtimeId)?.snapshot
+              ?.workspace
+        : undefined
+      const linkedThread = linked
+        ? threadWorkspace?.tasks.find((task) => task.id === linked.id)
+        : undefined
+      const project = linkedThread
+        ? taskDisplayProject(linkedThread, threadWorkspace?.repositories ?? [])
+        : undefined
+      return {
+        ownerConnected: owner?.connected === true,
+        ownerName: owner ? runtimeComputerName(owner) : '',
+        ownerIcon: owner?.snapshot?.runtimeIcon,
+        projectName: project && project.kind !== 'scratch' ? project.name : '',
+        linkedThreadTitle: linkedThread?.title,
+      }
+    })
   const savedLayout = useWorkspaceRowLayout('website')
   const layout = pinnedTile ? undefined : savedLayout
   const { name: profile, emoji } = useBrowserProfileDetails(tab)
   const showProfile = tab.profileId !== 'default'
-  const owner = runtimes.find((entry) => entry.profile.id === tab.runtimeId)
-  const computer =
-    tab.kind === 'web'
-      ? 'This computer'
-      : owner
-        ? runtimeComputerName(owner)
-        : 'Unavailable computer'
+  const computer = tab.kind === 'web' ? 'This computer' : ownerName || 'Unavailable computer'
   const title = state?.title || tab.title || tab.url.replace(/^https?:\/\//, '') || 'New tab'
   const badge = state?.badge ?? browserTabBadge(title)
   const category = browserTabCategory(tab)
   const keepsAwake = category === 'active' && tab.kind === 'web' && browserTabKeepsAwake(tab)
   const lifecycle = [
-    tab.kind === 'remote' && !owner?.connected && 'Offline',
+    tab.kind === 'remote' && !ownerConnected && 'Offline',
     category === 'settled' && 'Settled',
     category === 'snoozed' && 'Snoozed',
     badge === 'unread' ? 'Unread' : badge ? `${badge} unread` : '',
@@ -141,16 +162,6 @@ export function BrowserTabRow({
   const menuItem =
     'flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs outline-none focus:bg-accent data-[disabled]:opacity-50'
   const site = URL.parse(tab.url)?.host.replace(/^www\./, '') || tab.url
-  const linked = tab.thread
-  const threadWorkspace =
-    linked &&
-    (linked.runtimeId === activeRuntimeId
-      ? workspace
-      : runtimes.find((runtime) => runtime.profile.id === linked.runtimeId)?.snapshot?.workspace)
-  const linkedThread = linked && threadWorkspace?.tasks.find((task) => task.id === linked.id)
-  const project =
-    linkedThread && taskDisplayProject(linkedThread, threadWorkspace?.repositories ?? [])
-  const projectName = project && project.kind !== 'scratch' ? project.name : ''
   const context = projectName || (showProfile ? profile : '')
   const identity = (
     <span className="studio-browser-tab-profile flex min-w-0 items-center gap-1 text-muted-foreground">
@@ -164,7 +175,7 @@ export function BrowserTabRow({
       )}
       {tab.kind === 'remote' && (
         <span className="ml-auto shrink-0" title={computer}>
-          <RuntimeIcon icon={owner?.snapshot?.runtimeIcon} className="size-3" aria-hidden="true" />
+          <RuntimeIcon icon={ownerIcon} className="size-3" aria-hidden="true" />
         </span>
       )}
     </span>
@@ -294,14 +305,14 @@ export function BrowserTabRow({
               <span
                 className="studio-browser-pin-status"
                 data-awake={
-                  !!state || keepsAwake || (tab.kind === 'remote' && owner?.connected) || undefined
+                  !!state || keepsAwake || (tab.kind === 'remote' && ownerConnected) || undefined
                 }
                 aria-label={
                   keepsAwake
                     ? 'Kept awake'
                     : state
                       ? 'Page loaded'
-                      : tab.kind === 'remote' && owner?.connected
+                      : tab.kind === 'remote' && ownerConnected
                         ? 'Computer online'
                         : 'Page sleeping'
                 }
@@ -334,20 +345,16 @@ export function BrowserTabRow({
                     tab.kind === 'remote'
                       ? {
                           text: computer,
-                          icon: (
-                            <RuntimeIcon
-                              icon={owner?.snapshot?.runtimeIcon}
-                              className="size-3 shrink-0"
-                            />
-                          ),
+                          icon: <RuntimeIcon icon={ownerIcon} className="size-3 shrink-0" />,
                         }
                       : undefined,
-                  thread: linkedThread
-                    ? {
-                        text: linkedThread.title,
-                        icon: <MessagesSquare size={12} className="shrink-0" />,
-                      }
-                    : undefined,
+                  thread:
+                    linkedThreadTitle !== undefined
+                      ? {
+                          text: linkedThreadTitle,
+                          icon: <MessagesSquare size={12} className="shrink-0" />,
+                        }
+                      : undefined,
                 }}
               />
             ) : (

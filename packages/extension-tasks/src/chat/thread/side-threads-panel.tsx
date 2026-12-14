@@ -30,7 +30,9 @@ import {
   useWorkspaceSelector,
   useStudioHost,
   type Task,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { useThreadChildren } from '../../detail/use-thread-children'
 import { Button, IconButton, cn } from '@dovo/studio-ui'
 import {
@@ -256,6 +258,47 @@ export function useSideThreadAttention() {
   )
 }
 
+/** Scoped side-thread attention target for one parent task without subscribing to unrelated streaming updates. */
+export function useSideThreadAttentionTarget(taskId: string) {
+  return useSelectedWorkspace((store: WorkspaceContextValue) => {
+    const attention = {
+      workspace: store.workspace,
+      runtimeId: store.snapshot?.runtimeId,
+      approvals: store.snapshot?.approvals ?? [],
+      questions: store.snapshot?.questions ?? [],
+    }
+    const target = sideThreadAttentionTarget(attention, taskId, store.runtimes)
+    if (!target) {
+      return {
+        kind: undefined as SideThreadAttention | undefined,
+        id: undefined as string | undefined,
+        requestId: undefined as string | undefined,
+        ownerRuntimeId: undefined as string | undefined,
+        ownerRuntimeIdentity: undefined as string | undefined,
+        childTitle: undefined as string | undefined,
+        approvalTitle: undefined as string | undefined,
+      }
+    }
+    const source = target.owner
+      ? store.runtimes.find((peer) => peer.profile.id === target.owner?.runtimeId)?.snapshot
+      : attention
+    const child = source?.workspace.tasks.find((item) => item.id === target.id)
+    const approvalTitle =
+      target.kind === 'approval'
+        ? source?.approvals.find((approval) => approval.id === target.requestId)?.title
+        : undefined
+    return {
+      kind: target.kind,
+      id: target.id,
+      requestId: target.requestId,
+      ownerRuntimeId: target.owner?.runtimeId,
+      ownerRuntimeIdentity: target.owner?.runtimeIdentity,
+      childTitle: child?.title,
+      approvalTitle,
+    }
+  })
+}
+
 export function SideThreadAttentionBadge({ kind }: { kind: SideThreadAttention }) {
   return (
     <span
@@ -275,17 +318,21 @@ export function SideThreadAttentionBanner({
   task: Task
   onAttend: (target: RoutedSideThreadRequest) => void
 }) {
-  const attention = useSideThreadAttention()
-  const target = sideThreadAttentionTarget(attention, task.id, attention.peers)
-  if (!target) return null
-  const source = target.owner
-    ? attention.peers.find((peer) => peer.profile.id === target.owner?.runtimeId)?.snapshot
-    : attention
-  const child = source?.workspace.tasks.find((item) => item.id === target.id)
-  const approvalTitle =
-    target.kind === 'approval'
-      ? source?.approvals.find((approval) => approval.id === target.requestId)?.title
-      : undefined
+  const target = useSideThreadAttentionTarget(task.id)
+  if (!target.kind || !target.id || !target.requestId) return null
+  const routed: RoutedSideThreadRequest = {
+    kind: target.kind,
+    id: target.id,
+    requestId: target.requestId,
+    ...(target.ownerRuntimeId && target.ownerRuntimeIdentity !== undefined
+      ? {
+          owner: {
+            runtimeId: target.ownerRuntimeId,
+            runtimeIdentity: target.ownerRuntimeIdentity,
+          },
+        }
+      : {}),
+  }
   return (
     <div
       role="status"
@@ -294,15 +341,15 @@ export function SideThreadAttentionBanner({
     >
       <GitBranchPlus aria-hidden className="size-3.5 shrink-0 text-status-warning" />
       <span className="min-w-0 flex-1 truncate">
-        Side chat <span className="font-medium">{child?.title ?? 'Untitled'}</span>{' '}
+        Side chat <span className="font-medium">{target.childTitle ?? 'Untitled'}</span>{' '}
         {target.kind === 'approval' ? 'is waiting for approval.' : 'is waiting for your answer.'}
-        {approvalTitle && <span className="ml-1">{approvalTitle}</span>}
+        {target.approvalTitle && <span className="ml-1">{target.approvalTitle}</span>}
       </span>
       <Button
         size="sm"
         variant="outline"
         className="h-6 px-2 text-[0.6875rem]"
-        onClick={() => onAttend(target)}
+        onClick={() => onAttend(routed)}
       >
         {attentionActions[target.kind]}
       </Button>
@@ -401,8 +448,9 @@ export function SideThreadBar({
   onBroughtBack: (handoff: SideThreadHandoff) => void
   onDiscarded: (childId: string) => void
 }) {
-  const { workspace } = useWorkspace()
-  const parent = workspace.tasks.find((item) => item.id === link.parentTaskId)
+  const parent = useSelectedWorkspace((store: WorkspaceContextValue) =>
+    store.workspace.tasks.find((item) => item.id === link.parentTaskId),
+  )
   return (
     <div
       role="region"
@@ -464,16 +512,47 @@ export function SideThreadsPanel({
   onClose?: () => void
 }) {
   const uiText = useInterfaceText()
-  const { workspace, connected, activeRuntimeId } = useWorkspace()
   const host = useStudioHost()
-  const attention = useSideThreadAttention()
   const children = useThreadChildren(task.id)
+  const { repository, connected, activeRuntimeId, requestTargetsKey } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => {
+      const localAttention = {
+        workspace: store.workspace,
+        approvals: store.snapshot?.approvals ?? [],
+        questions: store.snapshot?.questions ?? [],
+      }
+      const targets: Record<string, RoutedSideThreadRequest | undefined> = {}
+      for (const row of children) {
+        const local = row.runtimeId === store.activeRuntimeId
+        const source = local
+          ? localAttention
+          : store.runtimes.find((peer) => peer.profile.id === row.runtimeId)?.snapshot
+        const request = sideThreadRequest(source, row.task.id)
+        targets[`${row.runtimeId ?? ''}\0${row.task.id}`] =
+          request && !local && row.runtimeId && row.runtimeIdentity
+            ? {
+                ...request,
+                owner: { runtimeId: row.runtimeId, runtimeIdentity: row.runtimeIdentity },
+              }
+            : request
+      }
+      return {
+        repository: store.workspace.repositories.find((repo) => repo.id === task.repositoryId),
+        connected: store.connected,
+        activeRuntimeId: store.activeRuntimeId,
+        requestTargetsKey: JSON.stringify(targets),
+      }
+    },
+  )
+  const requestTargets = useMemo(
+    () => JSON.parse(requestTargetsKey) as Record<string, RoutedSideThreadRequest | undefined>,
+    [requestTargetsKey],
+  )
   const { create, busy, error } = useCreateSideThread(task.id)
   const questionCount = task.sideChats?.length ?? 0
   const [view, setView] = useState<'threads' | 'read-only'>('threads')
   // Side chats do not start their own side chats; bring results back to the parent instead.
   const nested = !!sideThreadOf(task)
-  const repository = workspace.repositories.find((repo) => repo.id === task.repositoryId)
   const eligible = !!repository && (!repository.kind || repository.kind === 'scratch')
   const readOnly = !!task.archivedAt || nested || !eligible
   const newSideChatButton = view === 'threads' && (children.length > 0 || nested) && (
@@ -600,14 +679,7 @@ export function SideThreadsPanel({
                       threadId: child.id,
                       title: child.title,
                     })
-              const source = local
-                ? attention
-                : attention.peers?.find((peer) => peer.profile.id === runtimeId)?.snapshot
-              const request = sideThreadRequest(source, child.id)
-              const target =
-                request && !local && runtimeId && runtimeIdentity
-                  ? { ...request, owner: { runtimeId, runtimeIdentity } }
-                  : request
+              const target = requestTargets[`${runtimeId ?? ''}\0${child.id}`]
               const kind = target?.kind
               return (
                 <li

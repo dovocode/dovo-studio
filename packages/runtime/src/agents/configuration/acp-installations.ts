@@ -55,12 +55,13 @@ const INSTALL_DOCUMENT_ID = 'acp-installations'
 const boundedString = (max: number) => Schema.String.pipe(Schema.check(Schema.isMaxLength(max)))
 const argsSchema = mutableArray(boundedString(4096))
 const environmentSchema = Schema.Record(boundedString(256), boundedString(4096))
+const storedEnvironmentSchema = Schema.Record(boundedString(256), boundedString(32768))
 const packageBinSchema = Schema.Union([Schema.String, environmentSchema])
 const storedInstallationSchema = mutableStruct({
   ...acpInstallationSchema.fields,
   command: boundedString(4096),
   args: argsSchema,
-  env: environmentSchema,
+  env: storedEnvironmentSchema,
   installPath: boundedString(8192),
   metadataPath: boundedString(8192),
 })
@@ -79,6 +80,20 @@ export type AcpInstallationsOptions = {
   platform?: NodeJS.Platform
   arch?: string
   runCommand?: RunCommand
+}
+
+function mergePathEntries(...values: Array<string | undefined>): string {
+  const seen = new Set<string>()
+  const entries: string[] = []
+  for (const value of values) {
+    if (!value) continue
+    for (const part of value.split(delimiter)) {
+      if (!part || seen.has(part)) continue
+      seen.add(part)
+      entries.push(part)
+    }
+  }
+  return entries.join(delimiter)
 }
 
 function safeArchivePath(root: string, entryPath: string) {
@@ -354,6 +369,15 @@ export class AcpInstallations {
   private readonly arch: string
   private readonly runCommand: RunCommand
   private installations = new Map<string, StoredInstallation>()
+  private _revision = 0
+  private cachedList?: AcpInstallation[]
+  get revision() {
+    return this._revision
+  }
+  private invalidateList() {
+    this.cachedList = undefined
+    this._revision++
+  }
   private pending = new Map<string, Promise<unknown>>()
   private readonly activeChildren = new Set<ChildProcess>()
   private readonly activeStops = new Set<Promise<void>>()
@@ -487,9 +511,12 @@ export class AcpInstallations {
   }
 
   list(): AcpInstallation[] {
-    return [...this.installations.values()].map((installation) =>
-      this.publicInstallation(installation),
-    )
+    if (!this.cachedList) {
+      this.cachedList = [...this.installations.values()].map((installation) =>
+        this.publicInstallation(installation),
+      )
+    }
+    return this.cachedList
   }
 
   dispose(): Promise<void> {
@@ -581,6 +608,7 @@ export class AcpInstallations {
           else this.installations.delete(record.id)
           throw error
         }
+        this.invalidateList()
         return this.publicInstallation(record)
       } catch (error) {
         await rm(target, { recursive: true, force: true }).catch(() => {})
@@ -608,6 +636,7 @@ export class AcpInstallations {
         await rename(trash, managedParent).catch(() => {})
         throw error
       }
+      this.invalidateList()
       await rm(trash, { recursive: true, force: true })
     })
   }
@@ -620,10 +649,19 @@ export class AcpInstallations {
       throw new Error(
         'ACP installation path is outside the managed directory. Repair the installation in Agents settings on this runtime.',
       )
+    const env = { ...installation.env }
+    if (installation.distribution === 'npx') {
+      const hostPath =
+        this.platform === 'win32'
+          ? (processEnvironment().PATH ?? processEnvironment().Path)
+          : processEnvironment().PATH
+      const storedPath = this.platform === 'win32' ? (env.PATH ?? env.Path) : env.PATH
+      env.PATH = mergePathEntries(storedPath, hostPath)
+    }
     return {
       command: installation.command,
       args: [...installation.args],
-      env: { ...installation.env },
+      env,
     }
   }
 
@@ -848,7 +886,7 @@ export class AcpInstallations {
         this.platform === 'win32' ? [executable, ...(value.args ?? [])] : [...(value.args ?? [])],
       env: {
         ...agentEnv,
-        PATH: `${join(install, 'node_modules', '.bin')}${delimiter}${configuredPath ?? processEnvironment().PATH ?? ''}`,
+        PATH: mergePathEntries(join(install, 'node_modules', '.bin'), configuredPath),
       },
     }
   }

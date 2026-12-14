@@ -36,7 +36,8 @@ import {
   type Task,
   type Agent,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import {
   PermissionPolicyControls,
   permissionPolicyUIIssue,
@@ -80,7 +81,41 @@ export function HarnessSettings({
   const sheet = useRef<SheetHandle>(null)
   const completed = useRef(false)
 
-  const { snapshot, connected, profile, callEffect, previewTaskEffect } = useRuntime(),
+  const { snapshot, connected, profile, callEffect, previewTaskEffect } = useSelectedRuntime(
+      runtimeProvider,
+      (runtime) => ({
+        snapshot: runtime.snapshot,
+        connected: runtime.connected,
+        profile: runtime.profile,
+        callEffect: runtime.callEffect,
+        previewTaskEffect: runtime.previewTaskEffect,
+      }),
+      (left, right) => {
+        if (
+          left.connected !== right.connected ||
+          left.profile !== right.profile ||
+          left.callEffect !== right.callEffect ||
+          left.previewTaskEffect !== right.previewTaskEffect
+        )
+          return false
+        const ls = left.snapshot
+        const rs = right.snapshot
+        if (ls === rs) return true
+        if (!ls || !rs) return false
+        return (
+          ls.threadHandoffsSupported === rs.threadHandoffsSupported &&
+          ls.pendingBotHarnessSupported === rs.pendingBotHarnessSupported &&
+          ls.persistentTurnModelsSupported === rs.persistentTurnModelsSupported &&
+          ls.permissionPolicySupported === rs.permissionPolicySupported &&
+          ls.smartModelSelectionEnabled === rs.smartModelSelectionEnabled &&
+          ls.defaults === rs.defaults &&
+          ls.acpInstallations === rs.acpInstallations &&
+          ls.workspace.agents === rs.workspace.agents &&
+          ls.workspace.repositories.find((repo) => repo.id === task.repositoryId) ===
+            rs.workspace.repositories.find((repo) => repo.id === task.repositoryId)
+        )
+      },
+    ),
     { act, busy, error } = useAction()
   const handoff = useHarnessHandoff({
     task: turn?.value ? { ...task, draftTurnSettings: task.draftTurnSettings ?? turn.value } : task,

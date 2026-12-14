@@ -14,7 +14,12 @@ import {
   type ForgeWorkOptions,
 } from '@dovo/protocol'
 import { verifiedSourceRead, useSourceIdentities } from '../source-reader'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import {
+  sameArrayBy,
+  sameWorkOverview,
+  useSelectedRuntime,
+} from '../../runtime/connection/selector'
 import {
   workSources,
   workSourceIdentity,
@@ -49,7 +54,22 @@ export function useWorkCollection(
   jiraFilters?: JiraIssueFilters,
   commitSha?: string,
 ) {
-  const { overviews, readRuntimeEffect: readRuntime, cacheForRuntime } = useRuntime()
+  const {
+    overviews,
+    readRuntimeEffect: readRuntime,
+    cacheForRuntime,
+  } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      overviews: runtime.overviews,
+      readRuntimeEffect: runtime.readRuntimeEffect,
+      cacheForRuntime: runtime.cacheForRuntime,
+    }),
+    (a, b) =>
+      a.readRuntimeEffect === b.readRuntimeEffect &&
+      a.cacheForRuntime === b.cacheForRuntime &&
+      sameArrayBy(a.overviews, b.overviews, sameWorkOverview),
+  )
   const { focused } = useNavigation()
   const allSources = workSources(overviews, mode).filter(
     (entry) => !repositoryKey || entry.key === repositoryKey,

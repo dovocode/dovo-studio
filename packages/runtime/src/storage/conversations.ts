@@ -17,9 +17,44 @@ import {
   type TaskSearchResult,
   type TaskTurn,
 } from '@dovo/protocol'
+import { deferCheckpoint } from '../http/support/checkpoint-previews.js'
 const valuesSchema = mutableArray(mutableStruct({ value: Schema.String }))
+const turnRefSchema = mutableArray(
+  mutableStruct({ item_id: Schema.String, ordinal: Schema.Number }),
+)
+const turnValueSchema = mutableArray(
+  mutableStruct({ item_id: Schema.String, value: Schema.String }),
+)
+const rawTurnValueSchema = mutableArray(
+  mutableStruct({ item_id: Schema.String, ordinal: Schema.Number, value: Schema.String }),
+)
 const ordinalSchema = Schema.UndefinedOr(mutableStruct({ ordinal: Schema.Number }))
+const messageOrdinalValueSchema = Schema.UndefinedOr(
+  mutableStruct({ ordinal: Schema.Number, value: Schema.String }),
+)
 const countSchema = mutableStruct({ items: Schema.Number, indexed: Schema.Number })
+const maxDeferredTurns = 512
+const pageByteLimit = 1024 * 1024
+const encodedItemSizes = new WeakMap<object, number>()
+function encodedItemSize(value: object) {
+  let size = encodedItemSizes.get(value)
+  if (size === undefined) {
+    size = JSON.stringify(value).length * 3
+    encodedItemSizes.set(value, size)
+  }
+  return size
+}
+function turnCacheKey(taskId: string, turnId: string) {
+  return `${taskId}\0${turnId}`
+}
+interface CachedPage {
+  taskId: string
+  beforeOrdinal: number
+  page: ConversationPage
+  byteLimited: boolean
+  totalBytes: number
+  messageBytes: Map<string, number>
+}
 const sourceSchema = mutableArray(
   mutableStruct({
     row: Schema.Number,
@@ -85,7 +120,42 @@ function turnStatsRow(turn: TaskTurn) {
 }
 
 export class Conversations {
-  private readonly pageCache = new Map<string, ConversationPage>()
+  private readonly pageCache = new Map<string, CachedPage>()
+  private readonly deferredTurnCache = new Map<string, TaskTurn>()
+  private writeStmt?: Database.Statement
+  private writeTurnStatsStmt?: Database.Statement
+  private removeTurnStatsStmt?: Database.Statement
+  private writeTurnMetadataStmt?: Database.Statement
+  private removeTurnMetadataStmt?: Database.Statement
+  private indexStmt?: Database.Statement
+  private deferredIndexStmt?: Database.Statement
+  private insertPendingStmt?: Database.Statement
+  private clearPendingStmt?: Database.Statement
+  private removeStmt?: Database.Statement
+  private unindexStmt?: Database.Statement
+  private countPendingStmt?: Database.Statement
+  private deleteTaskItemsStmt?: Database.Statement
+  private deleteTaskIndexStmt?: Database.Statement
+  private deleteTaskPendingStmt?: Database.Statement
+  private deleteTaskTurnStatsStmt?: Database.Statement
+  private deleteTaskTurnMetadataStmt?: Database.Statement
+  private messageStmt?: Database.Statement
+  private messageWithOrdinalStmt?: Database.Statement
+  private turnStmt?: Database.Statement
+  private completedTurnsStmt?: Database.Statement
+  private messageOrdinalStmt?: Database.Statement
+  private latestAssistantTextStmt?: Database.Statement
+  private recentUserMessagesStmt?: Database.Statement
+  private pageMessagesStmt?: Database.Statement
+  private pageTurnsStmt?: Database.Statement
+  private pageTurnRefsStmt?: Database.Statement
+  private deferredTurnValuesStmt?: Database.Statement
+  private rawTurnsByIdStmt?: Database.Statement
+  private searchCandidatesStmt?: Database.Statement
+  clearCaches() {
+    this.pageCache.clear()
+    this.deferredTurnCache.clear()
+  }
   private invalidatePages(taskId?: string) {
     if (!taskId) {
       this.pageCache.clear()
@@ -94,34 +164,120 @@ export class Conversations {
     const prefix = `${taskId}\0`
     for (const key of this.pageCache.keys()) if (key.startsWith(prefix)) this.pageCache.delete(key)
   }
+  private rememberDeferredTurn(taskId: string, turnId: string, turn: TaskTurn) {
+    const key = turnCacheKey(taskId, turnId)
+    this.deferredTurnCache.delete(key)
+    this.deferredTurnCache.set(key, turn)
+    if (this.deferredTurnCache.size > maxDeferredTurns) {
+      const oldest = this.deferredTurnCache.keys().next().value
+      if (oldest !== undefined) this.deferredTurnCache.delete(oldest)
+    }
+  }
+  private invalidateDeferredTurns(taskId?: string) {
+    if (!taskId) {
+      this.deferredTurnCache.clear()
+      return
+    }
+    const prefix = `${taskId}\0`
+    for (const key of this.deferredTurnCache.keys())
+      if (key.startsWith(prefix)) this.deferredTurnCache.delete(key)
+  }
+  private patchCachedMessage(taskId: string, item: Task['messages'][number], position: number) {
+    for (const [key, entry] of [...this.pageCache.entries()]) {
+      if (entry.taskId !== taskId) continue
+      if (position >= entry.beforeOrdinal) continue
+      const index = entry.page.messages.findIndex((message) => message.id === item.id)
+      if (index === -1) {
+        this.pageCache.delete(key)
+        continue
+      }
+      const previous = entry.page.messages[index]!
+      if (previous.role !== item.role || previous.turnId !== item.turnId) {
+        this.pageCache.delete(key)
+        continue
+      }
+      const oldBytes = entry.messageBytes.get(item.id) ?? encodedItemSize(previous)
+      const newBytes = encodedItemSize(item)
+      const nextTotalBytes = entry.totalBytes - oldBytes + newBytes
+      if (
+        (entry.page.messages.length > 1 && nextTotalBytes > pageByteLimit) ||
+        (entry.byteLimited && newBytes < oldBytes)
+      ) {
+        this.pageCache.delete(key)
+        continue
+      }
+      const nextMessages = entry.page.messages.slice()
+      nextMessages[index] = item
+      entry.page = { ...entry.page, messages: nextMessages }
+      entry.totalBytes = nextTotalBytes
+      entry.messageBytes.set(item.id, newBytes)
+    }
+  }
   private readonly deferredSearch = new Map<string, number>()
   message(taskId: string, messageId: string) {
-    const row = this.db
-      .prepare(
-        "SELECT value FROM conversation_items WHERE task_id = ? AND kind = 'message' AND item_id = ?",
-      )
-      .get(taskId, messageId)
+    const stmt = (this.messageStmt ??= this.db.prepare(
+      "SELECT value FROM conversation_items WHERE task_id = ? AND kind = 'message' AND item_id = ?",
+    ))
+    const row = stmt.get(taskId, messageId)
     if (!row) return undefined
     const { value } = decode(mutableStruct({ value: Schema.String }), row)
     return decode(messageSchema, JSON.parse(value))
   }
+  messageWithOrdinal(taskId: string, messageId: string) {
+    const stmt = (this.messageWithOrdinalStmt ??= this.db.prepare(
+      "SELECT ordinal, value FROM conversation_items WHERE task_id = ? AND kind = 'message' AND item_id = ?",
+    ))
+    const row = decode(messageOrdinalValueSchema, stmt.get(taskId, messageId))
+    if (!row) return undefined
+    return { ordinal: row.ordinal, message: decode(messageSchema, JSON.parse(row.value)) }
+  }
+  updateMessageInPlace(taskId: string, message: Task['messages'][number], ordinal: number) {
+    const write = (this.writeStmt ??= this.db
+      .prepare(`INSERT INTO conversation_items VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(task_id, kind, item_id) DO UPDATE SET ordinal = excluded.ordinal, value = excluded.value`))
+    write.run(taskId, 'message', message.id, ordinal, JSON.stringify(message))
+    if (this.deferredSearch.has(taskId)) {
+      const deferredIndex = (this.deferredIndexStmt ??= this.db
+        .prepare(`INSERT INTO conversation_index VALUES (?, 'message', ?, ?, NULL, NULL)
+        ON CONFLICT(task_id, kind, item_id) DO UPDATE SET ordinal = excluded.ordinal
+        WHERE ordinal IS NOT excluded.ordinal`))
+      const pending = (this.insertPendingStmt ??= this.db.prepare(
+        'INSERT OR IGNORE INTO conversation_search_pending VALUES (?, ?)',
+      ))
+      deferredIndex.run(taskId, message.id, ordinal)
+      pending.run(taskId, message.id)
+      const count = decode(
+        mutableStruct({ count: Schema.Number }),
+        (this.countPendingStmt ??= this.db.prepare(
+          'SELECT COUNT(*) AS count FROM conversation_search_pending',
+        )).get(),
+      ).count
+      if (count > liveSearchLimit) this.reconcileSearch(undefined, count - liveSearchLimit)
+    } else {
+      const index = (this.indexStmt ??= this.indexStatement())
+      const clearPending = (this.clearPendingStmt ??= this.db.prepare(
+        'DELETE FROM conversation_search_pending WHERE task_id = ? AND item_id = ?',
+      ))
+      index.run(taskId, 'message', message.id, ordinal, null, taskSearchText(message.text))
+      clearPending.run(taskId, message.id)
+    }
+    this.patchCachedMessage(taskId, message, ordinal)
+  }
   turn(taskId: string, turnId: string) {
-    const row = this.db
-      .prepare(
-        "SELECT value FROM conversation_items WHERE task_id = ? AND kind = 'turn' AND item_id = ?",
-      )
-      .get(taskId, turnId)
+    const stmt = (this.turnStmt ??= this.db.prepare(
+      "SELECT value FROM conversation_items WHERE task_id = ? AND kind = 'turn' AND item_id = ?",
+    ))
+    const row = stmt.get(taskId, turnId)
     if (!row) return undefined
     const { value } = decode(mutableStruct({ value: Schema.String }), row)
     return decode(turnSchema, JSON.parse(value))
   }
   completedTurns(taskId: string, limit: number, messageId?: string, turnId?: string) {
-    const rows = this.db
-      .prepare(`SELECT value FROM conversation_items
+    const stmt = (this.completedTurnsStmt ??= this.db.prepare(`SELECT value FROM conversation_items
         WHERE task_id = ? AND kind = 'turn' AND json_extract(value, '$.status') = 'completed'
           AND (? IS NULL OR item_id = ? OR json_extract(value, '$.assistantId') = ?)
-        ORDER BY ordinal DESC LIMIT ?`)
-      .all(taskId, messageId ?? null, turnId ?? null, messageId ?? null, limit)
+        ORDER BY ordinal DESC LIMIT ?`))
+    const rows = stmt.all(taskId, messageId ?? null, turnId ?? null, messageId ?? null, limit)
     return decode(valuesSchema, rows).map(({ value }) => decode(turnSchema, JSON.parse(value)))
   }
   contextExcluded(
@@ -130,9 +286,9 @@ export class Conversations {
     resets: readonly { afterMessageId: string; throughMessageId: string }[],
   ) {
     if (!resets.length) return false
-    const statement = this.db.prepare(
+    const statement = (this.messageOrdinalStmt ??= this.db.prepare(
       "SELECT ordinal FROM conversation_items WHERE task_id = ? AND kind = 'message' AND item_id = ?",
-    )
+    ))
     const position = (id: string) => decode(ordinalSchema, statement.get(taskId, id))?.ordinal
     const current = position(messageId)
     if (current === undefined) return false
@@ -143,38 +299,32 @@ export class Conversations {
     })
   }
   latestAssistantText(taskId: string) {
-    const row = this.db
-      .prepare(`
+    const stmt = (this.latestAssistantTextStmt ??= this.db.prepare(`
         SELECT json_extract(value, '$.text') AS text FROM conversation_items
         WHERE task_id = ? AND kind = 'message' AND json_extract(value, '$.role') = 'assistant'
         ORDER BY ordinal DESC LIMIT 1
-      `)
-      .get(taskId)
+      `))
+    const row = stmt.get(taskId)
     return decode(Schema.UndefinedOr(mutableStruct({ text: Schema.String })), row)?.text
   }
   /** Composer recall reads only user messages and never materializes the conversation. */
   recentUserMessages(taskId: string, before?: string) {
+    const ordinalStmt = (this.messageOrdinalStmt ??= this.db.prepare(
+      "SELECT ordinal FROM conversation_items WHERE task_id = ? AND kind = 'message' AND item_id = ?",
+    ))
     const cursor =
       before === undefined
         ? undefined
-        : decode(
-            ordinalSchema,
-            this.db
-              .prepare(
-                "SELECT ordinal FROM conversation_items WHERE task_id = ? AND kind = 'message' AND item_id = ?",
-              )
-              .get(taskId, before),
-          )?.ordinal
+        : decode(ordinalSchema, ordinalStmt.get(taskId, before))?.ordinal
     if (before !== undefined && cursor === undefined) return undefined
-    const rows = this.db
-      .prepare(`
+    const stmt = (this.recentUserMessagesStmt ??= this.db.prepare(`
       SELECT value FROM conversation_items
       WHERE task_id = ? AND kind = 'message' AND json_extract(value, '$.role') = 'user'
         AND trim(json_extract(value, '$.text')) != ''
         AND (? IS NULL OR ordinal < ?)
       ORDER BY ordinal DESC LIMIT 51
-    `)
-      .all(taskId, cursor ?? null, cursor ?? null)
+    `))
+    const rows = stmt.all(taskId, cursor ?? null, cursor ?? null)
     const messages = decode(valuesSchema, rows.slice(0, 50))
       .reverse()
       .map(({ value }) => decode(messageSchema, JSON.parse(value)))
@@ -208,6 +358,11 @@ export class Conversations {
         PRIMARY KEY(task_id, item_id));
       CREATE INDEX IF NOT EXISTS conversation_turn_stats_order
         ON conversation_turn_stats(task_id, ordinal);
+      CREATE TABLE IF NOT EXISTS conversation_turn_metadata (
+        task_id TEXT NOT NULL, item_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+        value TEXT NOT NULL, PRIMARY KEY(task_id, item_id));
+      CREATE INDEX IF NOT EXISTS conversation_turn_metadata_order
+        ON conversation_turn_metadata(task_id, ordinal);
       CREATE VIRTUAL TABLE IF NOT EXISTS conversation_search USING fts5(
         search_text, content='conversation_index', content_rowid='rowid',
         tokenize='trigram case_sensitive 1', detail='none');`)
@@ -381,114 +536,288 @@ export class Conversations {
         OR search_text IS NOT excluded.search_text`)
   }
   record(tasks: readonly Task[], previous: ReadonlyMap<string, Task>, seed: boolean) {
-    if (seed) {
-      this.invalidatePages()
-      this.db.prepare('DELETE FROM conversation_items').run()
-      this.db.prepare('DELETE FROM conversation_index').run()
-      this.db.prepare('DELETE FROM conversation_search_pending').run()
-      this.db.prepare('DELETE FROM conversation_turn_stats').run()
-    }
-    const write = this.db.prepare(`INSERT INTO conversation_items VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(task_id, kind, item_id) DO UPDATE SET ordinal = excluded.ordinal, value = excluded.value`)
-    const writeTurnStats = this.db.prepare(`INSERT INTO conversation_turn_stats
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(task_id, item_id) DO UPDATE SET
-        ordinal = excluded.ordinal, started_at = excluded.started_at, finished_at = excluded.finished_at,
-        tokens = excluded.tokens, changed = excluded.changed, pending = excluded.pending, backup = excluded.backup`)
-    const removeTurnStats = this.db.prepare(
-      'DELETE FROM conversation_turn_stats WHERE task_id = ? AND item_id = ?',
-    )
-    const index = this.indexStatement()
-    const deferredIndex = this.db
-      .prepare(`INSERT INTO conversation_index VALUES (?, 'message', ?, ?, NULL, NULL)
-      ON CONFLICT(task_id, kind, item_id) DO UPDATE SET ordinal = excluded.ordinal
-      WHERE ordinal IS NOT excluded.ordinal`)
-    const pending = this.db.prepare(
-      'INSERT OR IGNORE INTO conversation_search_pending VALUES (?, ?)',
-    )
-    const clearPending = this.db.prepare(
-      'DELETE FROM conversation_search_pending WHERE task_id = ? AND item_id = ?',
-    )
-    const remove = this.db.prepare(
-      'DELETE FROM conversation_items WHERE task_id = ? AND kind = ? AND item_id = ?',
-    )
-    const unindex = this.db.prepare(
-      'DELETE FROM conversation_index WHERE task_id = ? AND kind = ? AND item_id = ?',
-    )
-    for (const task of tasks) {
-      const old = previous.get(task.id)
-      if (!seed && task === old) continue
-      for (const kind of ['message', 'turn'] as const) {
-        const items = kind === 'message' ? task.messages : (task.turns ?? [])
-        const before = kind === 'message' ? old?.messages : old?.turns
-        if (!seed && items === before) continue
-        const previousItems = new Map(before?.map((item, index) => [item.id, { item, index }]))
-        const retained = new Set<string>()
-        items.forEach((item, position) => {
-          if (retained.has(item.id))
-            throw new Error(
-              `Duplicate ${kind} ID ${item.id} in ${task.id}. History was not changed.`,
-            )
-          retained.add(item.id)
-          const prior = previousItems.get(item.id)
-          if (seed || prior?.item !== item || prior.index !== position) {
-            this.invalidatePages(task.id)
-            write.run(task.id, kind, item.id, position, JSON.stringify(item))
-            if (kind === 'turn') {
-              const stats = turnStatsRow(item as TaskTurn)
-              writeTurnStats.run(
-                task.id,
-                item.id,
-                position,
-                stats.started,
-                stats.finished,
-                stats.tokens,
-                stats.changed,
-                stats.pending,
-                stats.backup,
-              )
+    try {
+      if (seed) {
+        this.clearCaches()
+        this.db.prepare('DELETE FROM conversation_items').run()
+        this.db.prepare('DELETE FROM conversation_index').run()
+        this.db.prepare('DELETE FROM conversation_search_pending').run()
+        this.db.prepare('DELETE FROM conversation_turn_stats').run()
+        this.db.prepare('DELETE FROM conversation_turn_metadata').run()
+      }
+      const write = (this.writeStmt ??= this.db
+        .prepare(`INSERT INTO conversation_items VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(task_id, kind, item_id) DO UPDATE SET ordinal = excluded.ordinal, value = excluded.value`))
+      const writeTurnStats = (this.writeTurnStatsStmt ??= this.db
+        .prepare(`INSERT INTO conversation_turn_stats
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(task_id, item_id) DO UPDATE SET
+          ordinal = excluded.ordinal, started_at = excluded.started_at, finished_at = excluded.finished_at,
+          tokens = excluded.tokens, changed = excluded.changed, pending = excluded.pending, backup = excluded.backup`))
+      const removeTurnStats = (this.removeTurnStatsStmt ??= this.db.prepare(
+        'DELETE FROM conversation_turn_stats WHERE task_id = ? AND item_id = ?',
+      ))
+      const writeTurnMetadata = (this.writeTurnMetadataStmt ??= this.db
+        .prepare(`INSERT INTO conversation_turn_metadata VALUES (?, ?, ?, ?)
+        ON CONFLICT(task_id, item_id) DO UPDATE SET ordinal = excluded.ordinal, value = excluded.value`))
+      const removeTurnMetadata = (this.removeTurnMetadataStmt ??= this.db.prepare(
+        'DELETE FROM conversation_turn_metadata WHERE task_id = ? AND item_id = ?',
+      ))
+      const index = (this.indexStmt ??= this.indexStatement())
+      const deferredIndex = (this.deferredIndexStmt ??= this.db
+        .prepare(`INSERT INTO conversation_index VALUES (?, 'message', ?, ?, NULL, NULL)
+        ON CONFLICT(task_id, kind, item_id) DO UPDATE SET ordinal = excluded.ordinal
+        WHERE ordinal IS NOT excluded.ordinal`))
+      const pending = (this.insertPendingStmt ??= this.db.prepare(
+        'INSERT OR IGNORE INTO conversation_search_pending VALUES (?, ?)',
+      ))
+      const clearPending = (this.clearPendingStmt ??= this.db.prepare(
+        'DELETE FROM conversation_search_pending WHERE task_id = ? AND item_id = ?',
+      ))
+      const remove = (this.removeStmt ??= this.db.prepare(
+        'DELETE FROM conversation_items WHERE task_id = ? AND kind = ? AND item_id = ?',
+      ))
+      const unindex = (this.unindexStmt ??= this.db.prepare(
+        'DELETE FROM conversation_index WHERE task_id = ? AND kind = ? AND item_id = ?',
+      ))
+      let pendingWritten = false
+      const persistItem = (
+        taskId: string,
+        kind: 'message' | 'turn',
+        item: Task['messages'][number] | TaskTurn,
+        position: number,
+        inPlaceMessage = false,
+      ) => {
+        if (inPlaceMessage && kind === 'message')
+          this.patchCachedMessage(taskId, item as Task['messages'][number], position)
+        else this.invalidatePages(taskId)
+        write.run(taskId, kind, item.id, position, JSON.stringify(item))
+        if (kind === 'turn') {
+          const turn = item as TaskTurn
+          const stats = turnStatsRow(turn)
+          writeTurnStats.run(
+            taskId,
+            item.id,
+            position,
+            stats.started,
+            stats.finished,
+            stats.tokens,
+            stats.changed,
+            stats.pending,
+            stats.backup,
+          )
+          const deferred = deferCheckpoint(turn)
+          writeTurnMetadata.run(taskId, item.id, position, JSON.stringify(deferred))
+          this.rememberDeferredTurn(taskId, item.id, deferred)
+        }
+        if (kind === 'message' && this.deferredSearch.has(taskId)) {
+          deferredIndex.run(taskId, item.id, position)
+          pending.run(taskId, item.id)
+          pendingWritten = true
+        } else {
+          index.run(
+            taskId,
+            kind,
+            item.id,
+            position,
+            kind === 'turn' && 'assistantId' in item ? item.assistantId : null,
+            kind === 'message' && 'text' in item ? taskSearchText(item.text) : null,
+          )
+          if (kind === 'message') clearPending.run(taskId, item.id)
+        }
+      }
+      for (const task of tasks) {
+        const old = previous.get(task.id)
+        if (!seed && task === old) continue
+        for (const kind of ['message', 'turn'] as const) {
+          const items = kind === 'message' ? task.messages : (task.turns ?? [])
+          const before = kind === 'message' ? old?.messages : old?.turns
+          if (!seed && items === before) continue
+          if (!seed && before && items.length === before.length) {
+            let changedIndex = -1
+            let singleSameIdUpdate = true
+            for (let i = 0; i < items.length; i++) {
+              if (items[i] !== before[i]) {
+                if (changedIndex !== -1 || items[i]!.id !== before[i]!.id) {
+                  singleSameIdUpdate = false
+                  break
+                }
+                changedIndex = i
+              }
             }
-            if (kind === 'message' && this.deferredSearch.has(task.id)) {
-              deferredIndex.run(task.id, item.id, position)
-              pending.run(task.id, item.id)
-            } else {
-              index.run(
-                task.id,
-                kind,
-                item.id,
-                position,
-                kind === 'turn' && 'assistantId' in item ? item.assistantId : null,
-                kind === 'message' && 'text' in item ? taskSearchText(item.text) : null,
-              )
-              if (kind === 'message') clearPending.run(task.id, item.id)
+            if (singleSameIdUpdate) {
+              if (changedIndex !== -1)
+                persistItem(task.id, kind, items[changedIndex]!, changedIndex, kind === 'message')
+              continue
             }
           }
-        })
-        for (const id of previousItems.keys())
-          if (!retained.has(id)) {
-            this.invalidatePages(task.id)
-            remove.run(task.id, kind, id)
-            unindex.run(task.id, kind, id)
-            if (kind === 'message') clearPending.run(task.id, id)
-            else removeTurnStats.run(task.id, id)
+          const previousItems = new Map(before?.map((item, index) => [item.id, { item, index }]))
+          const retained = new Set<string>()
+          items.forEach((item, position) => {
+            if (retained.has(item.id))
+              throw new Error(
+                `Duplicate ${kind} ID ${item.id} in ${task.id}. History was not changed.`,
+              )
+            retained.add(item.id)
+            const prior = previousItems.get(item.id)
+            if (seed || prior?.item !== item || prior.index !== position) {
+              persistItem(task.id, kind, item, position)
+            }
+          })
+          for (const id of previousItems.keys())
+            if (!retained.has(id)) {
+              this.invalidatePages(task.id)
+              remove.run(task.id, kind, id)
+              unindex.run(task.id, kind, id)
+              if (kind === 'message') clearPending.run(task.id, id)
+              else {
+                removeTurnStats.run(task.id, id)
+                removeTurnMetadata.run(task.id, id)
+                this.deferredTurnCache.delete(turnCacheKey(task.id, id))
+              }
+            }
+        }
+      }
+      if (previous.size > 0) {
+        const retained = tasks.length === 1 ? undefined : new Set(tasks.map((task) => task.id))
+        const singleId = tasks.length === 1 ? tasks[0]!.id : undefined
+        for (const id of previous.keys())
+          if (retained ? !retained.has(id) : id !== singleId) {
+            this.invalidatePages(id)
+            this.invalidateDeferredTurns(id)
+            ;(this.deleteTaskItemsStmt ??= this.db.prepare(
+              'DELETE FROM conversation_items WHERE task_id = ?',
+            )).run(id)
+            ;(this.deleteTaskIndexStmt ??= this.db.prepare(
+              'DELETE FROM conversation_index WHERE task_id = ?',
+            )).run(id)
+            ;(this.deleteTaskPendingStmt ??= this.db.prepare(
+              'DELETE FROM conversation_search_pending WHERE task_id = ?',
+            )).run(id)
+            ;(this.deleteTaskTurnStatsStmt ??= this.db.prepare(
+              'DELETE FROM conversation_turn_stats WHERE task_id = ?',
+            )).run(id)
+            ;(this.deleteTaskTurnMetadataStmt ??= this.db.prepare(
+              'DELETE FROM conversation_turn_metadata WHERE task_id = ?',
+            )).run(id)
           }
       }
+      if (!pendingWritten) return
+      // Bound live search work even for runs producing many separate assistant messages.
+      const count = decode(
+        mutableStruct({ count: Schema.Number }),
+        (this.countPendingStmt ??= this.db.prepare(
+          'SELECT COUNT(*) AS count FROM conversation_search_pending',
+        )).get(),
+      ).count
+      if (count > liveSearchLimit) this.reconcileSearch(undefined, count - liveSearchLimit)
+    } catch (error) {
+      this.clearCaches()
+      throw error
     }
-    const retained = new Set(tasks.map((task) => task.id))
-    for (const id of previous.keys())
-      if (!retained.has(id)) {
-        this.invalidatePages(id)
-        this.db.prepare('DELETE FROM conversation_items WHERE task_id = ?').run(id)
-        this.db.prepare('DELETE FROM conversation_index WHERE task_id = ?').run(id)
-        this.db.prepare('DELETE FROM conversation_search_pending WHERE task_id = ?').run(id)
-        this.db.prepare('DELETE FROM conversation_turn_stats WHERE task_id = ?').run(id)
+  }
+  private readRawPageTurns(taskId: string, messages: readonly Task['messages'][number][]) {
+    if (!messages.length) return []
+    const pageTurnsStmt = (this.pageTurnsStmt ??= this.db.prepare(
+      `SELECT value FROM (
+        SELECT item.value, item.ordinal FROM conversation_items AS item
+        WHERE task_id = ? AND kind = 'turn' AND item_id IN (SELECT value FROM json_each(?))
+        UNION
+        SELECT item.value, item.ordinal FROM conversation_index AS entry
+        JOIN conversation_items AS item USING (task_id, kind, item_id)
+        WHERE entry.task_id = ? AND entry.kind = 'turn'
+          AND entry.assistant_id IN (SELECT value FROM json_each(?))
+      ) ORDER BY ordinal`,
+    ))
+    return decode(
+      valuesSchema,
+      pageTurnsStmt.all(
+        taskId,
+        JSON.stringify(messages.flatMap((message) => (message.turnId ? [message.turnId] : []))),
+        taskId,
+        JSON.stringify(messages.map((message) => message.id)),
+      ),
+    ).map((row) => decode(turnSchema, JSON.parse(row.value)))
+  }
+  private readDeferredPageTurns(taskId: string, messages: readonly Task['messages'][number][]) {
+    if (!messages.length) return []
+    const pageTurnRefsStmt = (this.pageTurnRefsStmt ??= this.db.prepare(
+      `SELECT item_id, ordinal FROM (
+        SELECT item_id, ordinal FROM conversation_index
+        WHERE task_id = ? AND kind = 'turn' AND item_id IN (SELECT value FROM json_each(?))
+        UNION
+        SELECT item_id, ordinal FROM conversation_index
+        WHERE task_id = ? AND kind = 'turn' AND assistant_id IN (SELECT value FROM json_each(?))
+      ) ORDER BY ordinal`,
+    ))
+    const refs = decode(
+      turnRefSchema,
+      pageTurnRefsStmt.all(
+        taskId,
+        JSON.stringify(messages.flatMap((message) => (message.turnId ? [message.turnId] : []))),
+        taskId,
+        JSON.stringify(messages.map((message) => message.id)),
+      ),
+    )
+    if (!refs.length) return []
+    const missing: string[] = []
+    for (const ref of refs) {
+      const key = turnCacheKey(taskId, ref.item_id)
+      const cached = this.deferredTurnCache.get(key)
+      if (cached) {
+        this.deferredTurnCache.delete(key)
+        this.deferredTurnCache.set(key, cached)
+      } else missing.push(ref.item_id)
+    }
+    if (missing.length) {
+      const readMetaStmt = (this.deferredTurnValuesStmt ??= this.db.prepare(
+        'SELECT item_id, value FROM conversation_turn_metadata WHERE task_id = ? AND item_id IN (SELECT value FROM json_each(?))',
+      ))
+      const found = new Set<string>()
+      for (const row of decode(
+        turnValueSchema,
+        readMetaStmt.all(taskId, JSON.stringify(missing)),
+      )) {
+        const turn = decode(turnSchema, JSON.parse(row.value))
+        this.rememberDeferredTurn(taskId, row.item_id, turn)
+        found.add(row.item_id)
       }
-    // Bound live search work even for runs producing many separate assistant messages.
-    const count = decode(
-      mutableStruct({ count: Schema.Number }),
-      this.db.prepare('SELECT COUNT(*) AS count FROM conversation_search_pending').get(),
-    ).count
-    if (count > liveSearchLimit) this.reconcileSearch(undefined, count - liveSearchLimit)
+      const legacy = missing.filter((id) => !found.has(id))
+      if (legacy.length) {
+        const readRawStmt = (this.rawTurnsByIdStmt ??= this.db.prepare(
+          "SELECT item_id, ordinal, value FROM conversation_items WHERE task_id = ? AND kind = 'turn' AND item_id IN (SELECT value FROM json_each(?))",
+        ))
+        const backfill: { item_id: string; ordinal: number; value: string }[] = []
+        for (const row of decode(
+          rawTurnValueSchema,
+          readRawStmt.all(taskId, JSON.stringify(legacy)),
+        )) {
+          const deferred = deferCheckpoint(decode(turnSchema, JSON.parse(row.value)))
+          this.rememberDeferredTurn(taskId, row.item_id, deferred)
+          if (!this.db.readonly)
+            backfill.push({
+              item_id: row.item_id,
+              ordinal: row.ordinal,
+              value: JSON.stringify(deferred),
+            })
+        }
+        if (backfill.length) {
+          const writeTurnMetadata = (this.writeTurnMetadataStmt ??= this.db
+            .prepare(`INSERT INTO conversation_turn_metadata VALUES (?, ?, ?, ?)
+            ON CONFLICT(task_id, item_id) DO UPDATE SET ordinal = excluded.ordinal, value = excluded.value`))
+          this.db.transaction(() => {
+            for (const row of backfill)
+              writeTurnMetadata.run(taskId, row.item_id, row.ordinal, row.value)
+          })()
+        }
+      }
+    }
+    const turns: TaskTurn[] = []
+    for (const ref of refs) {
+      const turn = this.deferredTurnCache.get(turnCacheKey(taskId, ref.item_id))
+      if (turn) turns.push(turn)
+    }
+    return turns
   }
   /** Reads one page from SQLite with `conversationPage` semantics. Undefined: the cursor is gone. */
   page(
@@ -496,64 +825,61 @@ export class Conversations {
     before: string | undefined,
     historyRevision: number | undefined,
     includeTurns = true,
+    checkpointMetadata = false,
   ): ConversationPage | undefined {
-    const cacheKey = `${taskId}\0${before ?? ''}\0${historyRevision ?? ''}\0${includeTurns ? 1 : 0}`
+    const cacheKey = `${taskId}\0${before ?? ''}\0${historyRevision ?? ''}\0${includeTurns ? 1 : 0}\0${checkpointMetadata ? 1 : 0}`
     const cached = this.pageCache.get(cacheKey)
     if (cached) {
       this.pageCache.delete(cacheKey)
       this.pageCache.set(cacheKey, cached)
-      return cached
+      return cached.page
     }
     let end = Number.MAX_SAFE_INTEGER
     if (before !== undefined) {
-      const cursor = decode(
-        ordinalSchema,
-        this.db
-          .prepare(
-            "SELECT ordinal FROM conversation_items WHERE task_id = ? AND kind = 'message' AND item_id = ?",
-          )
-          .get(taskId, before),
-      )
+      const ordinalStmt = (this.messageOrdinalStmt ??= this.db.prepare(
+        "SELECT ordinal FROM conversation_items WHERE task_id = ? AND kind = 'message' AND item_id = ?",
+      ))
+      const cursor = decode(ordinalSchema, ordinalStmt.get(taskId, before))
       if (!cursor) return undefined
       end = cursor.ordinal
     }
+    const pageMessagesStmt = (this.pageMessagesStmt ??= this.db.prepare(
+      "SELECT value FROM conversation_items WHERE task_id = ? AND kind = 'message' AND ordinal < ? ORDER BY ordinal DESC LIMIT ?",
+    ))
     const messages = decode(
       valuesSchema,
-      this.db
-        .prepare(
-          "SELECT value FROM conversation_items WHERE task_id = ? AND kind = 'message' AND ordinal < ? ORDER BY ordinal DESC LIMIT ?",
-        )
-        .all(taskId, end, conversationPageMessages + 1),
+      pageMessagesStmt.all(taskId, end, conversationPageMessages + 1),
     )
       .reverse()
       .map((row) => decode(messageSchema, JSON.parse(row.value)))
     const turns = !includeTurns
       ? []
-      : decode(
-          valuesSchema,
-          this.db
-            .prepare(
-              `SELECT value FROM (
-            SELECT item.value, item.ordinal FROM conversation_items AS item
-            WHERE task_id = ? AND kind = 'turn' AND item_id IN (SELECT value FROM json_each(?))
-            UNION
-            SELECT item.value, item.ordinal FROM conversation_index AS entry
-            JOIN conversation_items AS item USING (task_id, kind, item_id)
-            WHERE entry.task_id = ? AND entry.kind = 'turn'
-              AND entry.assistant_id IN (SELECT value FROM json_each(?))
-          ) ORDER BY ordinal`,
-            )
-            .all(
-              taskId,
-              JSON.stringify(
-                messages.flatMap((message) => (message.turnId ? [message.turnId] : [])),
-              ),
-              taskId,
-              JSON.stringify(messages.map((message) => message.id)),
-            ),
-        ).map((row) => decode(turnSchema, JSON.parse(row.value)))
+      : checkpointMetadata
+        ? this.readDeferredPageTurns(taskId, messages)
+        : this.readRawPageTurns(taskId, messages)
     const result = conversationWindowPage({ messages, turns, historyRevision })
-    this.pageCache.set(cacheKey, result)
+    const messageBytes = new Map<string, number>()
+    let totalBytes = 0
+    let userMessages = 0
+    for (const message of result.messages) {
+      const size = encodedItemSize(message)
+      messageBytes.set(message.id, size)
+      totalBytes += size
+      if (message.role === 'user') userMessages++
+    }
+    for (const turn of result.turns) totalBytes += encodedItemSize(turn)
+    const byteLimited =
+      result.before !== undefined &&
+      result.messages.length < conversationPageMessages &&
+      userMessages < 10
+    this.pageCache.set(cacheKey, {
+      taskId,
+      beforeOrdinal: end,
+      page: result,
+      byteLimited,
+      totalBytes,
+      messageBytes,
+    })
     if (this.pageCache.size > 32) {
       const oldest = this.pageCache.keys().next().value
       if (oldest !== undefined) this.pageCache.delete(oldest)
@@ -575,14 +901,10 @@ export class Conversations {
     let end = Number.MAX_SAFE_INTEGER
     if (before !== undefined) {
       if (orderedTaskIds.length !== 1) throw new Error('Choose one thread for paged search')
-      const cursor = decode(
-        ordinalSchema,
-        this.db
-          .prepare(
-            "SELECT ordinal FROM conversation_items WHERE task_id = ? AND kind = 'message' AND item_id = ?",
-          )
-          .get(orderedTaskIds[0], before),
-      )
+      const ordinalStmt = (this.messageOrdinalStmt ??= this.db.prepare(
+        "SELECT ordinal FROM conversation_items WHERE task_id = ? AND kind = 'message' AND item_id = ?",
+      ))
+      const cursor = decode(ordinalSchema, ordinalStmt.get(orderedTaskIds[0], before))
       if (!cursor) throw new Error('The search cursor no longer exists. Search again.')
       end = cursor.ordinal
     }
@@ -694,11 +1016,12 @@ export class Conversations {
     }
     if (!grams.size) return undefined
     const query = [...grams].map((gram) => `"${gram.replace(/"/g, '""')}"`).join(' AND ')
+    const searchCandidatesStmt = (this.searchCandidatesStmt ??= this.db.prepare(
+      'SELECT rowid FROM conversation_search WHERE conversation_search MATCH ? LIMIT ?',
+    ))
     const candidates = decode(
       mutableArray(mutableStruct({ rowid: Schema.Number })),
-      this.db
-        .prepare('SELECT rowid FROM conversation_search WHERE conversation_search MATCH ? LIMIT ?')
-        .all(query, candidateLimit + 1),
+      searchCandidatesStmt.all(query, candidateLimit + 1),
     )
     return candidates.length > candidateLimit ? undefined : candidates.map((row) => row.rowid)
   }

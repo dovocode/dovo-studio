@@ -7,8 +7,9 @@ import {
   routineSourceText,
   type RoutineChange,
 } from '@dovo/protocol'
-import { formatDateTime, useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { formatDateTime, useStudioHost } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
+import { useSelectedWorkspace, useSelectedWorkspaceExact } from './workspace-selector'
 
 export type RoutineProvenanceState = {
   supported: boolean
@@ -19,12 +20,16 @@ export type RoutineProvenanceState = {
 /** Loads a routine's recorded changes. Reloads after the computer saves a change, not on
  * every local draft edit. */
 export function useRoutineProvenance(id: string | undefined): RoutineProvenanceState {
-  const { request, connection, connected, snapshot } = useWorkspace()
-  const supported = snapshot?.routineProvenanceSupported === true
+  const { request, connection, connected, supported, saved } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connection: store.connection,
+    connected: store.connected,
+    supported: store.snapshot?.routineProvenanceSupported === true,
+    saved: id ? store.snapshot?.workspace.automations.find((item) => item.id === id) : undefined,
+  }))
   const [changes, setChanges] = useState<RoutineChange[]>()
   const [error, setError] = useState('')
   const generation = useRef(0)
-  const saved = snapshot?.workspace.automations.find((item) => item.id === id)
   const revision = saved ? JSON.stringify(saved) : ''
   useEffect(() => {
     const version = ++generation.current
@@ -52,7 +57,13 @@ export function useRoutineProvenance(id: string | undefined): RoutineProvenanceS
 /** The owner's words with a link back to their message when it still exists. */
 function RoutineSource({ change }: { change: RoutineChange | undefined }) {
   const host = useStudioHost()
-  const { workspace, activeRuntimeId } = useWorkspace()
+  const ownerTaskId = change?.source.kind === 'owner' ? change.source.taskId : undefined
+  const { activeRuntimeId, ownerTaskIsBot } = useSelectedWorkspace((store) => ({
+    activeRuntimeId: store.activeRuntimeId,
+    ownerTaskIsBot: ownerTaskId
+      ? !!store.workspace.tasks.find((task) => task.id === ownerTaskId)?.bot
+      : false,
+  }))
   if (!change) return <p className="text-xs text-muted-foreground">Source not recorded</p>
   const source = change.source
   return (
@@ -94,9 +105,7 @@ function RoutineSource({ change }: { change: RoutineChange | undefined }) {
             className="h-auto p-0 text-xs"
             onClick={() =>
               host.navigate({
-                viewId: workspace.tasks.find((task) => task.id === source.taskId)?.bot
-                  ? 'bots'
-                  : 'tasks',
+                viewId: ownerTaskIsBot ? 'bots' : 'tasks',
                 entityId: source.taskId,
                 messageId: source.messageId,
               })
@@ -183,9 +192,11 @@ export function AutomaticPauseSource({
   state: RoutineProvenanceState
   enabled: boolean | undefined
 }) {
-  const { snapshot } = useWorkspace()
+  const supported = useSelectedWorkspaceExact(
+    (store) => store.snapshot?.routineRunProvenanceSupported === true,
+  )
   const change = routineAutomaticPause({ enabled }, state.changes ?? [])
-  if (!snapshot?.routineRunProvenanceSupported || !change) return null
+  if (!supported || !change) return null
   return (
     <section className="grid gap-1 border-b px-4 py-3" aria-label="Automatic pause">
       <p className="text-xs font-medium">Paused by an automation run</p>

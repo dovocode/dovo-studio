@@ -2,7 +2,8 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useConfirmation } from '@dovo/studio-core'
 import { Disclosure } from '@dovo/studio-ui'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useWorkspace, useStudioHost } from '@dovo/studio-core'
+import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import {
   acpAuthenticationSchema,
   acpInspectionSchema,
@@ -52,7 +53,11 @@ export function AcpRegistry({
   management?: boolean
   showRegistry?: boolean
 }) {
-  const { request, connected, refreshRuntimes } = useWorkspace()
+  const { request, connected, refreshRuntimes } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connected: store.connected,
+    refreshRuntimes: store.refreshRuntimes,
+  }))
   const [catalog, setCatalog] = useApplicationState<AcpRegistryResponse | null>(null)
   const [installations, setInstallations] = useApplicationState<AcpInstallation[]>([])
   const [loading, setLoading] = useApplicationState(false)
@@ -382,7 +387,7 @@ export function AcpRegistry({
   )
 }
 
-type Request = ReturnType<typeof useWorkspace>['request']
+type Request = WorkspaceContextValue['request']
 function AcpAuthentication({
   installation,
   agent,

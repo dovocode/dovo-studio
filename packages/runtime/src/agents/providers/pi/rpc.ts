@@ -130,7 +130,12 @@ export class PiRpc {
         },
       })
       signal.addEventListener('abort', abort, { once: true })
-      this.child.stdin.write(`${JSON.stringify({ ...command, id })}\n`)
+      try {
+        this.child.stdin.write(`${JSON.stringify({ ...command, id })}\n`)
+      } catch (error) {
+        finish()
+        reject(error)
+      }
     })
   }
 

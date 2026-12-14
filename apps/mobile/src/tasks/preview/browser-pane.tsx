@@ -18,7 +18,9 @@ import {
   runningVirtualDevices,
   type PreviewDevice,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Field } from '../../ui/controls/field'
 import { Action } from '../../ui/controls/action'
@@ -89,7 +91,10 @@ function PreviewPane({
     return () => subscriptions.forEach((subscription) => subscription.remove())
   }, [])
 
-  const { profile, snapshot } = useRuntime()
+  const { profile, latestTurn } = useSelectedRuntime(runtimeProvider, (runtime: Runtime) => ({
+    profile: runtime.profile,
+    latestTurn: runtime.snapshot?.workspace.tasks.find((task) => task.id === taskId)?.turns?.at(-1),
+  }))
   const linkScope = JSON.stringify([
     profile?.id,
     profile?.connection.address,
@@ -108,7 +113,6 @@ function PreviewPane({
     onLinkOpened?.()
   }, [openLink?.id, linkScope, onLinkOpened])
   const [reloadToken, setReloadToken] = useApplicationState(0)
-  const latestTurn = snapshot?.workspace.tasks.find((task) => task.id === taskId)?.turns?.at(-1)
   const seenTurn = useRef(latestTurn?.status === 'completed' ? latestTurn.id : '')
   useEffect(() => {
     if (!latestTurn || latestTurn.status !== 'completed' || seenTurn.current === latestTurn.id)
@@ -200,6 +204,14 @@ function PreviewPane({
     </SafeAreaView>
   )
 }
+const selectMobilePreviewPane = (runtime: Runtime) => ({
+  profile: runtime.profile,
+  profiles: runtime.profiles,
+  connected: runtime.connected,
+  read: runtime.read,
+  callEffect: runtime.callEffect,
+})
+
 function BrowserContent({
   scope,
   taskId,
@@ -224,7 +236,10 @@ function BrowserContent({
   const screenshots = useScreenshotAttachment(taskId)
   const browserCapture = useRef<ComponentRef<typeof View>>(null)
   const openLink = useOpenAppLink(taskId)
-  const { profile, profiles, connected, read, callEffect } = useRuntime(),
+  const { profile, profiles, connected, read, callEffect } = useSelectedRuntime(
+      runtimeProvider,
+      selectMobilePreviewPane,
+    ),
     { busy, error, act } = useAction()
   const active = usePreviewActive()
   const [input, setInput] = useApplicationState(

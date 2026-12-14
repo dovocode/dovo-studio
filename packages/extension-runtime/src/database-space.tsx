@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Schema } from 'effect'
 import { databaseSpaceSchema, databaseSpaceRecoverySchema } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
+import { useSelectedWorkspace } from './workspace-selector'
 
 const mb = (value: number) => `${(value / 1024 / 1024).toFixed(1)} MB`
 export function DatabaseSpace() {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connected: store.connected,
+  }))
   const uiText = useInterfaceText()
   const [space, setSpace] = useState<Schema.Schema.Type<typeof databaseSpaceSchema>>()
   const [review, setReview] = useState(false)

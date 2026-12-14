@@ -1,4 +1,4 @@
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { previewPatch } from './preview-patch.js'
 
 it('generates a patch without blocking the runtime event loop', async () => {
@@ -27,6 +27,17 @@ it('runs when the parent was launched with module input mode', async () => {
   process.execArgv.push('--input-type=module')
   try {
     expect(await previewPatch('file.txt', 'old\n', 'new\n')).toContain('+new')
+  } finally {
+    process.execArgv.pop()
+  }
+})
+
+it('resolves queued jobs with undefined when worker creation fails', async () => {
+  vi.resetModules()
+  const fresh = await import('./preview-patch.js')
+  process.execArgv.push('--definitely-invalid-dovo-worker-flag')
+  try {
+    expect(await fresh.previewPatch('file.txt', 'old\n', 'new\n')).toBeUndefined()
   } finally {
     process.execArgv.pop()
   }

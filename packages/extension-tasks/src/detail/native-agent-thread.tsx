@@ -1,5 +1,6 @@
 import { subagentMetadata, type Subagent } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { useNativeThreadHistory } from '@dovo/studio-core/native-thread-history'
 import {
   Button,
@@ -11,6 +12,10 @@ import {
   MessageContent,
   MessageResponse,
 } from '@dovo/studio-ui'
+
+function selectNativeAgentThreadWorkspace(store: WorkspaceContextValue) {
+  return { request: store.request, connected: store.connected }
+}
 
 export function NativeAgentThread({
   taskId,
@@ -27,7 +32,7 @@ export function NativeAgentThread({
   projectName?: string
   windowRightEdge?: boolean
 }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectNativeAgentThreadWorkspace)
   const { page, error, busy, refresh, loadBefore } = useNativeThreadHistory(
     request,
     connected,

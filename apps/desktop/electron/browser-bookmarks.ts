@@ -1,5 +1,6 @@
 import { app } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isPrivateBrowserProfile } from '@dovo/protocol'
 
@@ -104,7 +105,9 @@ export function createBrowserBookmarks(
     if (!filePath) return
     try {
       mkdirSync(dirname(filePath), { recursive: true })
-      writeFileSync(filePath, JSON.stringify(state), 'utf8')
+      const temporary = `${filePath}.${randomUUID()}.tmp`
+      writeFileSync(temporary, JSON.stringify(state), { encoding: 'utf8', mode: 0o600 })
+      renameSync(temporary, filePath)
     } catch {
       // Keep in-memory state consistent even if disk write fails.
     }
@@ -118,22 +121,51 @@ export function createBrowserBookmarks(
     return idx >= 0 ? idx : undefined
   }
 
-  const toPublic = (node: StoredNode, includeChildren: boolean): BookmarkNode => {
+  const toPublic = (
+    node: StoredNode,
+    includeChildren: boolean,
+    knownIndex?: number,
+    indexLookup?: Map<string, Map<string, number>>,
+    visited?: Set<string>,
+  ): BookmarkNode => {
     const out: BookmarkNode = {
       id: node.id,
       title: node.title,
       dateAdded: node.dateAdded,
     }
     if (node.parentId !== undefined) out.parentId = node.parentId
-    const idx = indexOf(node)
+    let idx = knownIndex
+    if (idx === undefined && node.parentId) {
+      if (indexLookup) {
+        let parentMap = indexLookup.get(node.parentId)
+        if (!parentMap) {
+          parentMap = new Map()
+          const parentChildren = state.nodes[node.parentId]?.children
+          if (parentChildren) {
+            for (let i = 0; i < parentChildren.length; i++) parentMap.set(parentChildren[i]!, i)
+          }
+          indexLookup.set(node.parentId, parentMap)
+        }
+        idx = parentMap.get(node.id)
+      } else {
+        idx = indexOf(node)
+      }
+    }
     if (idx !== undefined) out.index = idx
     if (node.url !== undefined) out.url = node.url
     if (node.dateGroupModified !== undefined) out.dateGroupModified = node.dateGroupModified
     if (includeChildren && node.children) {
-      out.children = node.children
-        .map((childId) => state.nodes[childId])
-        .filter((child): child is StoredNode => child !== undefined)
-        .map((child) => toPublic(child, true))
+      const seen = visited ?? new Set<string>([node.id])
+      const children: BookmarkNode[] = []
+      for (let i = 0; i < node.children.length; i++) {
+        const childId = node.children[i]!
+        if (seen.has(childId)) continue
+        const child = state.nodes[childId]
+        if (!child) continue
+        seen.add(childId)
+        children.push(toPublic(child, true, i, indexLookup, seen))
+      }
+      out.children = children
     }
     return out
   }
@@ -145,9 +177,12 @@ export function createBrowserBookmarks(
   }
 
   const isDescendant = (ancestorId: string, candidateId: string): boolean => {
+    const seen = new Set<string>([candidateId])
     let cursor = state.nodes[candidateId]
     while (cursor?.parentId) {
       if (cursor.parentId === ancestorId) return true
+      if (seen.has(cursor.parentId)) return false
+      seen.add(cursor.parentId)
       cursor = state.nodes[cursor.parentId]
     }
     return false
@@ -160,17 +195,22 @@ export function createBrowserBookmarks(
     },
     getChildren(id: string) {
       const node = requireNode(id)
-      return (node.children ?? [])
-        .map((childId) => state.nodes[childId])
-        .filter((child): child is StoredNode => child !== undefined)
-        .map((child) => toPublic(child, false))
+      const children = node.children ?? []
+      const result: BookmarkNode[] = []
+      for (let i = 0; i < children.length; i++) {
+        const child = state.nodes[children[i]!]
+        if (child) result.push(toPublic(child, false, i))
+      }
+      return result
     },
     getRecent(numberOfItems: number) {
+      if (numberOfItems <= 0) return []
+      const indexLookup = new Map<string, Map<string, number>>()
       return Object.values(state.nodes)
         .filter((node) => node.url !== undefined)
         .sort((a, b) => b.dateAdded - a.dateAdded)
         .slice(0, numberOfItems)
-        .map((node) => toPublic(node, false))
+        .map((node) => toPublic(node, false, undefined, indexLookup))
     },
     getTree() {
       return [toPublic(state.nodes['0']!, true)]
@@ -185,18 +225,24 @@ export function createBrowserBookmarks(
           ? (parseWebUrl(query.url) ?? query.url)
           : undefined
       const exactTitle = typeof query === 'object' ? query.title : undefined
-      return Object.values(state.nodes)
-        .filter((node) => !ROOT_IDS.has(node.id))
-        .filter((node) => {
-          if (exactUrl !== undefined && node.url !== exactUrl) return false
-          if (exactTitle !== undefined && node.title !== exactTitle) return false
-          if (text) {
-            const haystack = `${node.title} ${node.url ?? ''}`.toLowerCase()
-            if (!haystack.includes(text)) return false
+      const hasSpace = !!text && text.includes(' ')
+      const indexLookup = new Map<string, Map<string, number>>()
+      const results: BookmarkNode[] = []
+      for (const node of Object.values(state.nodes)) {
+        if (ROOT_IDS.has(node.id)) continue
+        if (exactUrl !== undefined && node.url !== exactUrl) continue
+        if (exactTitle !== undefined && node.title !== exactTitle) continue
+        if (text) {
+          const titleMatch = node.title.toLowerCase().includes(text)
+          const urlMatch = !titleMatch && !!node.url && node.url.toLowerCase().includes(text)
+          if (!titleMatch && !urlMatch) {
+            if (!hasSpace || !`${node.title} ${node.url ?? ''}`.toLowerCase().includes(text))
+              continue
           }
-          return true
-        })
-        .map((node) => toPublic(node, false))
+        }
+        results.push(toPublic(node, false, undefined, indexLookup))
+      }
+      return results
     },
     create(details: { parentId?: string; index?: number; title?: string; url?: string }) {
       const parentId = details.parentId ?? '2'
@@ -226,7 +272,7 @@ export function createBrowserBookmarks(
       parent.children.splice(insertAt, 0, id)
       parent.dateGroupModified = now
       save()
-      const created = toPublic(node, false)
+      const created = toPublic(node, false, insertAt)
       emit('bookmarks.onCreated', id, created)
       return created
     },
@@ -270,7 +316,7 @@ export function createBrowserBookmarks(
       oldParent.dateGroupModified = now
       newParent.dateGroupModified = now
       save()
-      const moved = toPublic(node, false)
+      const moved = toPublic(node, false, targetIndex)
       emit('bookmarks.onMoved', id, {
         parentId: newParentId,
         index: targetIndex,
@@ -287,9 +333,12 @@ export function createBrowserBookmarks(
       const parentId = node.parentId!
       const parent = requireNode(parentId)
       const index = parent.children!.indexOf(id)
-      const snapshot = toPublic(node, true)
+      const snapshot = toPublic(node, true, index >= 0 ? index : undefined)
       if (index >= 0) parent.children!.splice(index, 1)
+      const deleted = new Set<string>()
       const deleteRecursive = (targetId: string) => {
+        if (deleted.has(targetId)) return
+        deleted.add(targetId)
         const target = state.nodes[targetId]
         if (!target) return
         for (const childId of target.children ?? []) deleteRecursive(childId)

@@ -17,7 +17,12 @@ import {
   type PullPage,
 } from '@dovo/protocol'
 import { useApplicationState } from '../../../runtime/state/application-state'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import {
+  sameArrayBy,
+  samePullsOverview,
+  useSelectedRuntime,
+} from '../../../runtime/connection/selector'
 import {
   collectionSources,
   collectionSourceIdentity,
@@ -51,7 +56,25 @@ const cacheKey = (source: PullSource, state: string) =>
 const defaultVisibility: PullProjectVisibility = {}
 export function usePulls(repositoryId: string, state: string, visibility = defaultVisibility) {
   const { focused: enabled } = useNavigation()
-  const { readRuntimeEffect: rawRead, overviews, cacheForRuntime, activeId } = useRuntime()
+  const {
+    readRuntimeEffect: rawRead,
+    overviews,
+    cacheForRuntime,
+    activeId,
+  } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      readRuntimeEffect: runtime.readRuntimeEffect,
+      overviews: runtime.overviews,
+      cacheForRuntime: runtime.cacheForRuntime,
+      activeId: runtime.activeId,
+    }),
+    (a, b) =>
+      a.readRuntimeEffect === b.readRuntimeEffect &&
+      a.cacheForRuntime === b.cacheForRuntime &&
+      a.activeId === b.activeId &&
+      sameArrayBy(a.overviews, b.overviews, samePullsOverview),
+  )
   const available = collectionSources(overviews)
   const [revision, setRevision] = useApplicationState(0)
   const requested = available.find((source) => source.key === repositoryId)

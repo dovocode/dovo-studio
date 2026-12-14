@@ -141,7 +141,7 @@ export class PeerConnections {
       room.customRelays.clear()
       for (const ice of room.ice.values()) ice.stop()
       room.ice.clear()
-      if (socket) {
+      if (socket && socket.readyState !== WebSocket.CLOSED) {
         // Finish the close handshake before reusing this room's broker registration.
         // Keep the socket as its owner so enable() cannot race a replacement ahead of close.
         room.ready = new Promise<void>((resolve, reject) => {
@@ -159,6 +159,8 @@ export class PeerConnections {
         })
         void room.ready.catch(() => {})
       } else {
+        room.socket = undefined
+        room.probe = undefined
         room.ready = undefined
         if (mode !== 'lan') this.open(room)
       }

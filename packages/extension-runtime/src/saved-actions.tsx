@@ -1,7 +1,60 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useState } from 'react'
-import { useConfirmation, useWorkspace, type RuntimeProfile } from '@dovo/studio-core'
+import { useCallback, useState } from 'react'
+import { useConfirmation, type RuntimeProfile, type WorkspaceContextValue } from '@dovo/studio-core'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
+import { useSelectedWorkspace } from './workspace-selector'
+
+type SavedActionsSelection = {
+  status: ReturnType<WorkspaceContextValue['mutationStatus']>
+  retryMutations: WorkspaceContextValue['retryMutations']
+  discardMutations: WorkspaceContextValue['discardMutations']
+  taskTitles: Record<string, string>
+}
+
+function sameSavedActions(
+  left: ReturnType<WorkspaceContextValue['mutationStatus']>['actions'],
+  right: ReturnType<WorkspaceContextValue['mutationStatus']>['actions'],
+): boolean {
+  if (left === right) return true
+  const a = left ?? []
+  const b = right ?? []
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const la = a[i]!
+    const ra = b[i]!
+    if (
+      la !== ra &&
+      (la.id !== ra.id ||
+        la.label !== ra.label ||
+        la.taskId !== ra.taskId ||
+        la.preview !== ra.preview ||
+        la.reviewRequired !== ra.reviewRequired)
+    )
+      return false
+  }
+  return true
+}
+
+function sameSavedActionsSelection(
+  left: SavedActionsSelection,
+  right: SavedActionsSelection,
+): boolean {
+  if (
+    left.retryMutations !== right.retryMutations ||
+    left.discardMutations !== right.discardMutations ||
+    left.status.pending !== right.status.pending ||
+    left.status.error !== right.status.error ||
+    !sameSavedActions(left.status.actions, right.status.actions)
+  )
+    return false
+  const leftKeys = Object.keys(left.taskTitles)
+  const rightKeys = Object.keys(right.taskTitles)
+  if (leftKeys.length !== rightKeys.length) return false
+  for (const key of leftKeys) {
+    if (left.taskTitles[key] !== right.taskTitles[key]) return false
+  }
+  return true
+}
 
 export function SavedActions({
   profile,
@@ -13,13 +66,37 @@ export function SavedActions({
   const uiText = useInterfaceText()
   const confirm = useConfirmation(profile.id)
 
-  const { mutationStatus, retryMutations, discardMutations, runtimes } = useWorkspace()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const status = mutationStatus(profile)
-  const tasks =
-    runtimes.find((entry) => entry.profile.id === profile.id)?.snapshot?.workspace.tasks ?? []
+  const selectSavedActions = useCallback(
+    (store: WorkspaceContextValue): SavedActionsSelection => {
+      const status = store.mutationStatus(profile)
+      const taskTitles: Record<string, string> = {}
+      if (open && status.actions?.length) {
+        const tasks =
+          store.runtimes.find((entry) => entry.profile.id === profile.id)?.snapshot?.workspace
+            .tasks ?? []
+        for (const action of status.actions) {
+          if (action.taskId && !(action.taskId in taskTitles)) {
+            const title = tasks.find((task) => task.id === action.taskId)?.title
+            if (title) taskTitles[action.taskId] = title
+          }
+        }
+      }
+      return {
+        status,
+        retryMutations: store.retryMutations,
+        discardMutations: store.discardMutations,
+        taskTitles,
+      }
+    },
+    [open, profile],
+  )
+  const { status, retryMutations, discardMutations, taskTitles } = useSelectedWorkspace(
+    selectSavedActions,
+    sameSavedActionsSelection,
+  )
   const act = async (run: () => Promise<void>) => {
     setBusy(true)
     setError('')
@@ -61,8 +138,7 @@ export function SavedActions({
                 <p className="text-sm font-medium">{action.label}</p>
                 {action.taskId && (
                   <p className="text-xs text-muted-foreground">
-                    Thread:{' '}
-                    {tasks.find((task) => task.id === action.taskId)?.title || action.taskId}
+                    Thread: {taskTitles[action.taskId] || action.taskId}
                   </p>
                 )}
                 {action.preview && (

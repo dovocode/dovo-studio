@@ -4,6 +4,7 @@ import {
   hash,
   HOT_PATH_MAINTENANCE_LIMIT,
   maintenanceLimit,
+  runTransaction,
   secret,
   type AccountStore,
   type Login,
@@ -37,6 +38,10 @@ const hour = 3600_000
 const loginLifetime = 5 * 60_000
 
 export class RemoteMcpStore {
+  private stmtClient?: ReturnType<AccountStore['db']['prepare']>
+  private stmtParentActive?: ReturnType<AccountStore['db']['prepare']>
+  private stmtToken?: ReturnType<AccountStore['db']['prepare']>
+  private stmtGrant?: ReturnType<AccountStore['db']['prepare']>
   constructor(
     private accounts: AccountStore,
     private internet: InternetStore,
@@ -100,9 +105,9 @@ export class RemoteMcpStore {
   }
 
   client(runtimeId: string, id: string): Client | undefined {
-    const row = this.accounts.db
-      .prepare('SELECT value FROM remote_mcp_clients WHERE id=? AND runtime=? AND expires>?')
-      .get(id, runtimeId, this.accounts.now())
+    const row = (this.stmtClient ??= this.accounts.db.prepare(
+      'SELECT value FROM remote_mcp_clients WHERE id=? AND runtime=? AND expires>?',
+    )).get(id, runtimeId, this.accounts.now())
     return typeof row?.value === 'string' ? JSON.parse(row.value) : undefined
   }
 
@@ -124,9 +129,9 @@ export class RemoteMcpStore {
   private parentActive(user: string, parent: string) {
     return (
       !this.accounts.deleting(user) &&
-      !!this.accounts.db
-        .prepare('SELECT 1 FROM sessions WHERE token=? AND user=? AND expires>?')
-        .get(parent, user, this.accounts.now())
+      !!(this.stmtParentActive ??= this.accounts.db.prepare(
+        'SELECT 1 FROM sessions WHERE token=? AND user=? AND expires>?',
+      )).get(parent, user, this.accounts.now())
     )
   }
 
@@ -148,34 +153,37 @@ export class RemoteMcpStore {
   }
 
   approval(cookie: string, access: RemoteMcpAccess, enabled: (installation: string) => boolean) {
-    const { id, browser } = this.browser(cookie)
-    const intent = browser.intent
-    if (intent === 'manage') throw new RequestError(400, 'This sign-in manages integrations.')
-    const client = this.client(intent.runtimeId, intent.clientId)
-    const installation = this.internet.installation(browser.user, intent.runtimeId)
-    if (
-      !client?.redirects.includes(intent.redirect) ||
-      !installation ||
-      installation.id !== browser.installation ||
-      !enabled(installation.id)
-    )
-      throw new RequestError(403, 'This computer or app is no longer available.')
-    const now = this.accounts.now()
-    const grant = {
-      id: secret(),
-      user: browser.user,
-      runtimeId: intent.runtimeId,
-      installation: installation.id,
-      parent: browser.parent,
-      clientId: client.id,
-      access,
-      expires: now + 30 * 24 * hour,
-    }
-    const code = secret()
     const db = this.accounts.db
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      db.prepare('DELETE FROM remote_mcp_browser WHERE id=?').run(id)
+    return runTransaction(db, () => {
+      const { id, browser } = this.browser(cookie)
+      const intent = browser.intent
+      if (intent === 'manage') throw new RequestError(400, 'This sign-in manages integrations.')
+      const client = this.client(intent.runtimeId, intent.clientId)
+      const installation = this.internet.installation(browser.user, intent.runtimeId)
+      if (
+        !client?.redirects.includes(intent.redirect) ||
+        !installation ||
+        installation.id !== browser.installation ||
+        !enabled(installation.id)
+      )
+        throw new RequestError(403, 'This computer or app is no longer available.')
+      const now = this.accounts.now()
+      const removed = db
+        .prepare('DELETE FROM remote_mcp_browser WHERE id=? AND expires>?')
+        .run(id, now)
+      if (Number(removed.changes) !== 1)
+        throw new RequestError(403, 'Connect sign-in expired. Start again.')
+      const grant = {
+        id: secret(),
+        user: browser.user,
+        runtimeId: intent.runtimeId,
+        installation: installation.id,
+        parent: browser.parent,
+        clientId: client.id,
+        access,
+        expires: now + 30 * 24 * hour,
+      }
+      const code = secret()
       db.prepare('UPDATE remote_mcp_clients SET expires=? WHERE id=?').run(grant.expires, client.id)
       db.prepare('INSERT INTO remote_mcp_codes VALUES(?,?,?)').run(
         hash(code),
@@ -186,12 +194,8 @@ export class RemoteMcpStore {
         } satisfies Code),
         now + 60_000,
       )
-      db.exec('COMMIT')
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
-    return { code, redirect: intent.redirect, state: intent.state }
+      return { code, redirect: intent.redirect, state: intent.state }
+    })
   }
 
   active(grant: Grant) {
@@ -203,16 +207,18 @@ export class RemoteMcpStore {
   }
 
   token(runtimeId: string, token: string): Grant | undefined {
-    const row = this.accounts.db
-      .prepare('SELECT value FROM remote_mcp_grants WHERE access_hash=? AND access_expires>?')
-      .get(hash(token), this.accounts.now())
+    const row = (this.stmtToken ??= this.accounts.db.prepare(
+      'SELECT value FROM remote_mcp_grants WHERE access_hash=? AND access_expires>?',
+    )).get(hash(token), this.accounts.now())
     const grant: Grant | undefined =
       typeof row?.value === 'string' ? JSON.parse(row.value) : undefined
     return grant?.runtimeId === runtimeId && this.active(grant) ? grant : undefined
   }
 
   grant(id: string): Grant | undefined {
-    const row = this.accounts.db.prepare('SELECT value FROM remote_mcp_grants WHERE id=?').get(id)
+    const row = (this.stmtGrant ??= this.accounts.db.prepare(
+      'SELECT value FROM remote_mcp_grants WHERE id=?',
+    )).get(id)
     const grant: Grant | undefined =
       typeof row?.value === 'string' ? JSON.parse(row.value) : undefined
     return grant && this.active(grant) ? grant : undefined
@@ -221,46 +227,49 @@ export class RemoteMcpStore {
   exchange(runtimeId: string, clientId: string, code: string, redirect: string, verifier: string) {
     const db = this.accounts.db
     const key = hash(code)
-    const row = db
-      .prepare('SELECT value FROM remote_mcp_codes WHERE id=? AND expires>?')
-      .get(key, this.accounts.now())
-    const saved: Code | undefined =
-      typeof row?.value === 'string' ? JSON.parse(row.value) : undefined
-    if (
-      !saved ||
-      saved.grant.runtimeId !== runtimeId ||
-      saved.grant.clientId !== clientId ||
-      saved.redirect !== redirect ||
-      saved.challenge !== hash(verifier) ||
-      !this.active(saved.grant)
-    )
-      throw new RequestError(400, 'Authorization code or PKCE verifier is invalid.')
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      db.prepare('DELETE FROM remote_mcp_codes WHERE id=?').run(key)
-      const tokens = this.issue(saved.grant)
-      db.exec('COMMIT')
-      return tokens
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
+    return runTransaction(db, () => {
+      const now = this.accounts.now()
+      const row = db
+        .prepare('SELECT value FROM remote_mcp_codes WHERE id=? AND expires>?')
+        .get(key, now)
+      const saved: Code | undefined =
+        typeof row?.value === 'string' ? JSON.parse(row.value) : undefined
+      if (
+        !saved ||
+        saved.grant.runtimeId !== runtimeId ||
+        saved.grant.clientId !== clientId ||
+        saved.redirect !== redirect ||
+        saved.challenge !== hash(verifier) ||
+        !this.active(saved.grant)
+      )
+        throw new RequestError(400, 'Authorization code or PKCE verifier is invalid.')
+      const removed = db
+        .prepare('DELETE FROM remote_mcp_codes WHERE id=? AND expires>?')
+        .run(key, now)
+      if (Number(removed.changes) !== 1)
+        throw new RequestError(400, 'Authorization code or PKCE verifier is invalid.')
+      return this.issue(saved.grant)
+    })
   }
 
   refresh(runtimeId: string, clientId: string, refresh: string) {
-    const row = this.accounts.db
-      .prepare('SELECT value FROM remote_mcp_grants WHERE refresh_hash=?')
-      .get(hash(refresh))
-    const grant: Grant | undefined =
-      typeof row?.value === 'string' ? JSON.parse(row.value) : undefined
-    if (
-      !grant ||
-      grant.runtimeId !== runtimeId ||
-      grant.clientId !== clientId ||
-      !this.active(grant)
-    )
-      throw new RequestError(400, 'Refresh token expired or was revoked.')
-    return this.issue(grant)
+    const db = this.accounts.db
+    const refreshHash = hash(refresh)
+    return runTransaction(db, () => {
+      const row = db
+        .prepare('SELECT value FROM remote_mcp_grants WHERE refresh_hash=?')
+        .get(refreshHash)
+      const grant: Grant | undefined =
+        typeof row?.value === 'string' ? JSON.parse(row.value) : undefined
+      if (
+        !grant ||
+        grant.runtimeId !== runtimeId ||
+        grant.clientId !== clientId ||
+        !this.active(grant)
+      )
+        throw new RequestError(400, 'Refresh token expired or was revoked.')
+      return this.rotate(grant, refreshHash)
+    })
   }
 
   private issue(grant: Grant) {
@@ -277,6 +286,33 @@ export class RemoteMcpStore {
         this.accounts.now() + hour,
         grant.expires,
       )
+    return {
+      access_token: access,
+      refresh_token: refresh,
+      token_type: 'Bearer',
+      expires_in: 3600,
+      scope: 'dovo:studio',
+    }
+  }
+
+  private rotate(grant: Grant, expectedRefreshHash: string) {
+    const access = secret(),
+      refresh = secret()
+    const updated = this.accounts.db
+      .prepare(
+        'UPDATE remote_mcp_grants SET value=?, access_hash=?, refresh_hash=?, access_expires=?, expires=? WHERE id=? AND refresh_hash=?',
+      )
+      .run(
+        JSON.stringify(grant),
+        hash(access),
+        hash(refresh),
+        this.accounts.now() + hour,
+        grant.expires,
+        grant.id,
+        expectedRefreshHash,
+      )
+    if (Number(updated.changes) !== 1)
+      throw new RequestError(400, 'Refresh token expired or was revoked.')
     return {
       access_token: access,
       refresh_token: refresh,

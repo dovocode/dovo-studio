@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { ScanText } from 'lucide-react'
 import { attachmentReadSchema, attachmentOcrResultSchema, type Attachment } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@dovo/studio-ui'
 import { ImageViewer } from '@dovo/studio-ui/image-viewer'
+
+function selectImageOcrWorkspace(store: WorkspaceContextValue) {
+  return {
+    request: store.request,
+    connected: store.connected,
+    address: store.connection?.address,
+    token: store.connection?.token,
+    runtimeId: store.connection?.runtimeId,
+  }
+}
 
 export function ImageOcr({
   taskId,
@@ -18,7 +29,8 @@ export function ImageOcr({
   attachText?: (text: string, name: string) => Promise<void>
   compact?: boolean
 }) {
-  const { request, connected, connection } = useWorkspace()
+  const { request, connected, address, token, runtimeId } =
+    useSelectedWorkspace(selectImageOcrWorkspace)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [text, setText] = useState<string | null>(null)
@@ -27,14 +39,17 @@ export function ImageOcr({
   const generation = useRef(0)
   const lock = useRef(false)
   useEffect(() => {
+    lock.current = false
+    setBusy(false)
     setOpen(false)
     setText(null)
     setImage('')
     setError('')
     return () => {
       generation.current++
+      lock.current = false
     }
-  }, [taskId, file.id, connection?.address, connection?.token, connection?.runtimeId])
+  }, [taskId, file.id, address, token, runtimeId])
   const extract = async () => {
     setOpen(true)
     if (lock.current || text !== null) return
@@ -60,8 +75,10 @@ export function ImageOcr({
       if (current === generation.current)
         setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      lock.current = false
-      setBusy(false)
+      if (current === generation.current) {
+        lock.current = false
+        setBusy(false)
+      }
     }
   }
   return (

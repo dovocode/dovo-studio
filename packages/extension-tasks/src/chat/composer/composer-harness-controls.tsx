@@ -16,10 +16,11 @@ import {
   resolveTaskAgent,
   taskHarnessSchema,
   updateTask,
-  useWorkspace,
   type Task,
   type TaskHarness,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import {
   ComposerSettingsControls,
   permissionPolicyUIIssue,
@@ -39,20 +40,34 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
   renderControls?: (controls: ComposerControlSlots) => ReactNode
   noticeContainer?: HTMLElement | null
 }) {
-  const { workspace, setWorkspace, flush, snapshot } = useWorkspace()
+  const {
+    workspaceAgents,
+    repository,
+    setWorkspace,
+    flush,
+    defaults,
+    pendingBotHarnessSupported,
+    threadPendingHarnessSupported,
+    permissionPolicySupported,
+    smartModelSelectionEnabled,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
+    workspaceAgents: store.workspace.agents,
+    repository: store.workspace.repositories.find((repo) => repo.id === task.repositoryId),
+    setWorkspace: store.setWorkspace,
+    flush: store.flush,
+    defaults: store.snapshot?.defaults,
+    pendingBotHarnessSupported: store.snapshot?.pendingBotHarnessSupported === true,
+    threadPendingHarnessSupported: store.snapshot?.threadPendingHarnessSupported === true,
+    permissionPolicySupported: store.snapshot?.permissionPolicySupported === true,
+    smartModelSelectionEnabled: store.snapshot?.smartModelSelectionEnabled === true,
+  }))
+  const workspaceRef = useWorkspaceLiveRef()
   const agents = useMemo(
-    () =>
-      resolveScopedAgents(
-        snapshot?.defaults,
-        task.bot ? undefined : workspace.repositories.find((repo) => repo.id === task.repositoryId),
-        workspace.agents,
-      ),
-    [snapshot?.defaults, workspace.repositories, workspace.agents, task.repositoryId, task.bot],
+    () => resolveScopedAgents(defaults, task.bot ? undefined : repository, workspaceAgents),
+    [defaults, repository, workspaceAgents, task.bot],
   )
   const providerLock = lockedTaskProvider(task, agents)
-  const canDefer = task.bot
-    ? snapshot?.pendingBotHarnessSupported === true
-    : snapshot?.threadPendingHarnessSupported === true
+  const canDefer = task.bot ? pendingBotHarnessSupported : threadPendingHarnessSupported
   const handoff = useInlineHarnessHandoff(task, !disabled)
   const installationLock = lockedAcpInstallationId(task, agents)
   const value = useMemo(() => {
@@ -74,13 +89,13 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
   const [saving, setSaving] = useApplicationState(false)
   const savingRef = useRef(false)
   const [error, setError] = useApplicationState('')
-  const save = async (change: (current: Task, agents: typeof workspace.agents) => Task) => {
+  const save = async (change: (current: Task, agents: typeof workspaceAgents) => Task) => {
     if (disabled || savingRef.current || task.status === 'running') return false
     savingRef.current = true
     setSaving(true)
     setError('')
     try {
-      if (snapshot?.permissionPolicySupported !== true) {
+      if (!permissionPolicySupported) {
         const nextAgent = resolveTaskAgent(change(task, agents), agents)
         const issue = nextAgent && permissionPolicyUIIssue(nextAgent, false)
         if (issue) throw new Error(issue)
@@ -90,7 +105,7 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
           change(
             t,
             resolveScopedAgents(
-              snapshot?.defaults,
+              workspaceRef.current.snapshot?.defaults,
               t.bot ? undefined : w.repositories.find((repo) => repo.id === t.repositoryId),
               w.agents,
             ),
@@ -109,7 +124,7 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
   }
   const apply = async (harness: TaskHarness, standalone = false) => {
     if (disabled || handoff.busy) return false
-    const issue = permissionPolicyUIIssue(harness, snapshot?.permissionPolicySupported === true)
+    const issue = permissionPolicyUIIssue(harness, permissionPolicySupported)
     if (issue) {
       setError(issue)
       return false
@@ -131,7 +146,7 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
       <ComposerSettingsControls
         taskId={task.id}
         renderControls={renderControls}
-        automaticModesEnabled={snapshot?.smartModelSelectionEnabled === true}
+        automaticModesEnabled={smartModelSelectionEnabled}
         modelSelection={task.modelSelection}
         modelSelectionDifficulty={task.modelSelectionDifficulty}
         onSelectDifficulty={(reasoning) =>
@@ -149,20 +164,16 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
                     mode,
                     current.bot
                       ? undefined
-                      : workspace.repositories.find((repo) => repo.id === current.repositoryId),
-                    snapshot?.defaults,
+                      : workspaceRef.current.workspace.repositories.find(
+                          (repo) => repo.id === current.repositoryId,
+                        ),
+                    workspaceRef.current.snapshot?.defaults,
                   ),
                 )
             : undefined
         }
         repositoryId={task.bot ? undefined : task.repositoryId}
-        sandboxed={containerSandboxEnabled(
-          taskContainerSandbox(
-            task,
-            snapshot?.defaults,
-            workspace.repositories.find((repo) => repo.id === task.repositoryId),
-          ),
-        )}
+        sandboxed={containerSandboxEnabled(taskContainerSandbox(task, defaults, repository))}
         agents={agents}
         selectedAgent={customAgent}
         value={value}

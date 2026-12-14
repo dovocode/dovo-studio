@@ -115,11 +115,17 @@ export async function runWithHooks(
     throw new Error(
       'Agent hooks require write access. Disable hooks or change the task access mode.',
     )
-  const matchers = new Map(
-    enabled.flatMap((hook) =>
-      hook.matcher && hook.matcher !== '*' ? [[hook.name, new RegExp(hook.matcher)] as const] : [],
-    ),
-  )
+  const matchers = new Map<AgentHook, RegExp>()
+  for (const hook of enabled) {
+    if (!hook.matcher || hook.matcher === '*') continue
+    try {
+      matchers.set(hook, new RegExp(hook.matcher))
+    } catch (error) {
+      throw new Error(
+        `Invalid matcher regex for hook "${hook.name}": ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  }
   const observesNative = enabled.some((hook) =>
     [
       'tool-start',
@@ -146,7 +152,7 @@ export async function runWithHooks(
       data.permission?.title,
     ].filter((value): value is string => !!value)
     for (const hook of enabled.filter((hook) => hook.event === event)) {
-      const matcher = matchers.get(hook.name)
+      const matcher = matchers.get(hook)
       if (matcher && !target.some((value) => matcher.test(value))) continue
       const result = await executeHook(
         hook,

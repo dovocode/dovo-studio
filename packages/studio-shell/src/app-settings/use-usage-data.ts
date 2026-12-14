@@ -2,13 +2,52 @@ import { useEffect, useLayoutEffect, useEffectEvent, useRef, useState } from 're
 import {
   mergeUsageNotices,
   refreshUsageEntry,
+  type RuntimeOverview,
   type UsageHub,
   type UsageHistoryResult,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
+
+function sameUsageHosts(
+  a: readonly RuntimeOverview[],
+  b: readonly RuntimeOverview[],
+  kind: 'history' | 'limits',
+): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]!
+    const right = b[i]!
+    if (left === right) continue
+    if (left.profile !== right.profile || left.connected !== right.connected) return false
+    if (kind === 'limits') {
+      if (
+        left.snapshot?.runtimeHost !== right.snapshot?.runtimeHost ||
+        left.snapshot?.workspace.planLimits !== right.snapshot?.workspace.planLimits
+      )
+        return false
+    } else if (left.snapshot !== right.snapshot) {
+      return false
+    }
+  }
+  return true
+}
+
 /** Synchronize only when hosts change or the usage page's five-minute timer fires. */
 export function useUsageData(selected: string, kind: 'history' | 'limits') {
-  const { runtimes, readRuntime, refreshRuntime, runtimeReadCache } = useWorkspace()
+  const { hosts, readRuntime, refreshRuntime, runtimeReadCache } = useSelectedWorkspace(
+    (store) => ({
+      hosts: store.runtimes.filter((entry) => selected === 'all' || entry.profile.id === selected),
+      readRuntime: store.readRuntime,
+      refreshRuntime: store.refreshRuntime,
+      runtimeReadCache: store.runtimeReadCache,
+    }),
+    (a, b) =>
+      a.readRuntime === b.readRuntime &&
+      a.refreshRuntime === b.refreshRuntime &&
+      a.runtimeReadCache === b.runtimeReadCache &&
+      sameUsageHosts(a.hosts, b.hosts, kind),
+  )
   const [saved, setSaved] = useState<
     Record<string, { connection: string; history: UsageHistoryResult }>
   >({})
@@ -20,7 +59,6 @@ export function useUsageData(selected: string, kind: 'history' | 'limits') {
   const pending = useRef(new Set<string>())
   const requested = useRef(new Set<string>())
   const mounted = useRef(true)
-  const hosts = runtimes.filter((entry) => selected === 'all' || entry.profile.id === selected)
   const scope = JSON.stringify([
     kind,
     hosts.map((entry) => [entry.profile.id, entry.profile.connection, entry.connected]),

@@ -12,7 +12,13 @@ import * as Clipboard from 'expo-clipboard'
 import { parseStudioLink, previewUrl, randomUUID, type RuntimeProfile } from '@dovo/protocol'
 import { useLinkOrigin, type LinkOrigin } from './link-origin'
 import { router, usePathname } from 'expo-router'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/provider'
+import {
+  sameRuntimeSlice,
+  useRuntimeLiveRef,
+  useSelectedRuntime,
+} from '../../runtime/connection/selector'
 import { Sheet, useSheetNavigation, type SheetHandle } from '../layout/sheet'
 import { SafeModal } from '../layout/safe-modal'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
@@ -68,12 +74,22 @@ export function useOpenAppLink(taskId?: string, repositoryId?: string, jiraSourc
   )
 }
 
+const selectLinkBrowserRuntime = (runtime: Runtime) => ({
+  activeId: runtime.activeId,
+  readRuntime: runtime.readRuntime,
+})
+
 export function LinkBrowser() {
   const uiText = useInterfaceText()
 
   const { colors } = useTheme()
 
-  const { overviews, activeId, readRuntime } = useRuntime()
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const { activeId, readRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    selectLinkBrowserRuntime,
+    sameRuntimeSlice,
+  )
   const pathname = usePathname()
   const { controller, pending } = useLinkController()
   const [pipeline, setPipeline] = useState<LinkTarget | null>(null)
@@ -89,10 +105,9 @@ export function LinkBrowser() {
   }, [controller, activeId, pathname])
   const picker = useRef<SheetHandle>(null)
   const [url, setUrl] = useState<string | null>(null)
-  const owner = useRef(overviews)
-  owner.current = overviews
   useEffect(() => {
     const show = (url: string, origin?: LinkOrigin, actions?: LinkAction[]) => {
+      const overviews = runtimeRef.current.overviews
       if (pipeline || localPreview || controller.getSnapshot()) return
       if (
         ThreadLinkPreview &&
@@ -100,13 +115,13 @@ export function LinkBrowser() {
         !actions?.length &&
         threadLocalPreviewOrigin(url)
       ) {
-        const computer = owner.current.find((entry) => entry.profile.id === origin.runtimeId)
+        const computer = overviews.find((entry) => entry.profile.id === origin.runtimeId)
         if (computer?.connected && computer.snapshot?.localBrowserPreviewSupported) {
           setLocalPreview({ url, taskId: origin.taskId, profile: computer.profile })
           return
         }
       }
-      const targets = resolveLinkTargets(url, owner.current, origin)
+      const targets = resolveLinkTargets(url, overviews, origin)
       if (targets.length === 1 && targets[0].kind === 'pipeline' && !actions?.length) {
         setPipeline(targets[0])
         return
@@ -148,7 +163,11 @@ export function LinkBrowser() {
           },
         })
       } else {
-        const href = studioThreadHref(target, owner.current, origin?.runtimeId ?? activeId)
+        const href = studioThreadHref(
+          target,
+          runtimeRef.current.overviews,
+          origin?.runtimeId ?? activeId,
+        )
         if (!href) throw new Error('This thread’s computer is no longer paired.')
         router.push(href)
       }

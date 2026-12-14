@@ -61,11 +61,30 @@ const extractMetadata = (record: ShareRecord): ShareMetadata => ({
 
 /** No content, recipient keys, prompts or titles are decrypted by the hosting service. */
 export class EncryptedShareStore {
+  private withTransaction<T>(fn: () => T): T {
+    const db = this.artifacts.db
+    db.exec('BEGIN IMMEDIATE')
+    let committed = false
+    try {
+      const result = fn()
+      db.exec('COMMIT')
+      committed = true
+      return result
+    } catch (error) {
+      if (!committed) {
+        try {
+          db.exec('ROLLBACK')
+        } catch {
+          // Ignore if SQLite already rolled back the transaction.
+        }
+      }
+      throw error
+    }
+  }
   constructor(private readonly artifacts: ArtifactStore) {
     const db = artifacts.db
     db.exec('PRAGMA busy_timeout=5000;')
-    db.exec('BEGIN IMMEDIATE')
-    try {
+    this.withTransaction(() => {
       const hadTriggers =
         Number(
           db
@@ -94,11 +113,7 @@ export class EncryptedShareStore {
       body TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(share,id));`)
       // If any invalidation trigger was missing, rebuild metadata from authoritative encrypted_shares rows.
       if (!hadTriggers) db.exec('DELETE FROM encrypted_share_metadata')
-      db.exec('COMMIT')
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
+    })
     this.backfill(8)
   }
   private writeMetadata(record: ShareRecord) {
@@ -162,16 +177,7 @@ export class EncryptedShareStore {
   }
   private recoverMetadata(id: string, inTransaction = false) {
     if (inTransaction) return this.readAndBackfillInTransaction(id)
-    const db = this.artifacts.db
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      const recovered = this.readAndBackfillInTransaction(id)
-      db.exec('COMMIT')
-      return recovered
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
+    return this.withTransaction(() => this.readAndBackfillInTransaction(id))
   }
   backfill(limit = 8) {
     const db = this.artifacts.db
@@ -269,8 +275,7 @@ export class EncryptedShareStore {
     if (!verifySharePacket(record.id, record.packet, record.signingKey))
       throw new ShareError(400, 'Invalid content signature')
     const db = this.artifacts.db
-    db.exec('BEGIN IMMEDIATE')
-    try {
+    return this.withTransaction(() => {
       const previous = this.recoverMetadata(record.id, true)
       if (previous) {
         if (previous.owner !== owner) throw unavailable()
@@ -350,12 +355,8 @@ export class EncryptedShareStore {
         'INSERT INTO encrypted_shares(id,owner,source,record,bytes) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record,bytes=excluded.bytes',
       ).run(record.id, owner, record.source, body, bytes)
       this.writeMetadata(saved)
-      db.exec('COMMIT')
       return saved
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
   private findGrant(
     grants: ShareRecord['grants'],
@@ -434,52 +435,57 @@ export class EncryptedShareStore {
     return this.save(saved.owner, expectedVersion, { ...fields, packet })
   }
   suggest(id: string, value: EncryptedSuggestion) {
-    const { metadata, owner } = this.metadata(id)
-    if (metadata.kind !== 'thread') throw new ShareError(400, 'Only threads accept suggestions')
     const input = decode(encryptedSuggestionSchema, value)
     const body = JSON.stringify(input)
-    if (Buffer.byteLength(body) > 100000) throw new ShareError(413, 'Suggestion is too large')
-    const previous = this.artifacts.db
-      .prepare('SELECT body FROM encrypted_suggestions WHERE share=? AND id=?')
-      .get(id, input.id)
-    if (previous) {
-      if (previous.body !== body) throw new ShareError(409, 'Suggestion already exists')
-      return
-    }
-    const count = Number(
+    const bodyBytes = Buffer.byteLength(body)
+    if (bodyBytes > 100000) throw new ShareError(413, 'Suggestion is too large')
+    this.withTransaction(() => {
+      const recovered = this.recoverMetadata(id, true)
+      if (!recovered) throw unavailable()
+      const { metadata, owner } = recovered
+      if (metadata.kind !== 'thread') throw new ShareError(400, 'Only threads accept suggestions')
+      const previous = this.artifacts.db
+        .prepare('SELECT body FROM encrypted_suggestions WHERE share=? AND id=?')
+        .get(id, input.id)
+      if (previous) {
+        if (previous.body !== body) throw new ShareError(409, 'Suggestion already exists')
+        return
+      }
+      const count = Number(
+        this.artifacts.db
+          .prepare('SELECT count(*) AS n FROM encrypted_suggestions WHERE share=?')
+          .get(id)?.n,
+      )
+      if (count >= 100) throw new ShareError(429, 'The suggestion inbox is full')
+      const legacyOwner = Number(
+        this.artifacts.db
+          .prepare('SELECT coalesce(sum(bytes),0) AS n FROM publications WHERE owner=?')
+          .get(owner)?.n,
+      )
+      const legacyTotal = Number(
+        this.artifacts.db.prepare('SELECT coalesce(sum(bytes),0) AS n FROM publications').get()?.n,
+      )
+      const feedsOwner = Number(
+        this.artifacts.db
+          .prepare(
+            'SELECT coalesce(sum(f.bytes),0) AS n FROM feeds f JOIN publications p ON p.id=f.publication WHERE p.owner=?',
+          )
+          .get(owner)?.n,
+      )
+      const feedsTotal = Number(
+        this.artifacts.db.prepare('SELECT coalesce(sum(bytes),0) AS n FROM feeds').get()?.n,
+      )
+      if (
+        legacyOwner + feedsOwner + this.artifacts.encryptedBytes(owner) + bodyBytes >
+          this.artifacts.accountBytes ||
+        legacyTotal + feedsTotal + this.artifacts.encryptedBytes() + bodyBytes >
+          this.artifacts.totalBytes
+      )
+        throw new ShareError(413, 'Hosted sharing storage limit reached')
       this.artifacts.db
-        .prepare('SELECT count(*) AS n FROM encrypted_suggestions WHERE share=?')
-        .get(id)?.n,
-    )
-    if (count >= 100) throw new ShareError(429, 'The suggestion inbox is full')
-    const legacyOwner = Number(
-      this.artifacts.db
-        .prepare('SELECT coalesce(sum(bytes),0) AS n FROM publications WHERE owner=?')
-        .get(owner)?.n,
-    )
-    const legacyTotal = Number(
-      this.artifacts.db.prepare('SELECT coalesce(sum(bytes),0) AS n FROM publications').get()?.n,
-    )
-    const feedsOwner = Number(
-      this.artifacts.db
-        .prepare(
-          'SELECT coalesce(sum(f.bytes),0) AS n FROM feeds f JOIN publications p ON p.id=f.publication WHERE p.owner=?',
-        )
-        .get(owner)?.n,
-    )
-    const feedsTotal = Number(
-      this.artifacts.db.prepare('SELECT coalesce(sum(bytes),0) AS n FROM feeds').get()?.n,
-    )
-    if (
-      legacyOwner + feedsOwner + this.artifacts.encryptedBytes(owner) + Buffer.byteLength(body) >
-        this.artifacts.accountBytes ||
-      legacyTotal + feedsTotal + this.artifacts.encryptedBytes() + Buffer.byteLength(body) >
-        this.artifacts.totalBytes
-    )
-      throw new ShareError(413, 'Hosted sharing storage limit reached')
-    this.artifacts.db
-      .prepare('INSERT INTO encrypted_suggestions VALUES(?,?,?,?)')
-      .run(id, input.id, body, this.artifacts.now())
+        .prepare('INSERT INTO encrypted_suggestions VALUES(?,?,?,?)')
+        .run(id, input.id, body, this.artifacts.now())
+    })
   }
   suggestions(id: string, owner: string) {
     this.own(id, owner)

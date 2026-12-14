@@ -63,6 +63,7 @@ export class DatabaseSpaceRecovery {
         )
       if (this.db.inTransaction) throw new Error('Finish the current database transaction first.')
       const started = performance.now()
+      this.db.pragma('auto_vacuum = INCREMENTAL')
       this.db.exec('VACUUM')
       // A long reader can keep WAL pages pinned. Report that space instead of deleting sidecars.
       this.db.pragma('wal_checkpoint(TRUNCATE)')

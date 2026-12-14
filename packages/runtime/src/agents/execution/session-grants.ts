@@ -12,16 +12,45 @@ import {
  * an `ordinary` grant NEVER covers `payment`, `credentials`, `delete`, or `external-send`. */
 export class SessionGrantStore {
   private readonly grants = new Map<string, ActiveSessionGrant>()
+  private _revision = 0
+  private cachedAll?: ActiveSessionGrant[]
+  private nextExpiryAt = Infinity
+
+  get revision() {
+    return this._revision
+  }
+
+  private invalidate() {
+    this.cachedAll = undefined
+    this.nextExpiryAt = Infinity
+    this._revision++
+  }
 
   list(taskId?: string): ActiveSessionGrant[] {
     const now = Date.now()
+    if (!taskId && this.cachedAll && now < this.nextExpiryAt) return this.cachedAll
     const active: ActiveSessionGrant[] = []
+    let nextExpiry = Infinity
+    let expired = false
     for (const [id, grant] of this.grants.entries()) {
-      if (grant.expiresAt && Date.parse(grant.expiresAt) <= now) {
-        this.grants.delete(id)
-        continue
+      if (grant.expiresAt) {
+        const exp = Date.parse(grant.expiresAt)
+        if (exp <= now) {
+          this.grants.delete(id)
+          expired = true
+          continue
+        }
+        if (exp < nextExpiry) nextExpiry = exp
       }
       if (!taskId || grant.taskId === taskId) active.push(grant)
+    }
+    if (expired) {
+      this.cachedAll = undefined
+      this._revision++
+    }
+    if (!taskId) {
+      this.cachedAll = active
+      this.nextExpiryAt = nextExpiry
     }
     return active
   }
@@ -52,11 +81,14 @@ export class SessionGrantStore {
         : {}),
     }
     this.grants.set(grant.id, grant)
+    this.invalidate()
     return { granted: true, grant }
   }
 
   revoke(grantId: string): boolean {
-    return this.grants.delete(grantId)
+    const removed = this.grants.delete(grantId)
+    if (removed) this.invalidate()
+    return removed
   }
 
   revokeTask(taskId: string): number {
@@ -67,6 +99,7 @@ export class SessionGrantStore {
         removed += 1
       }
     }
+    if (removed > 0) this.invalidate()
     return removed
   }
 

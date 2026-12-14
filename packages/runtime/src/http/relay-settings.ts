@@ -14,6 +14,9 @@ import {
 /** Secrets stay in the private runtime database; snapshots expose only status and URLs. */
 export class RuntimeRelaySettings {
   private organization?: { name: string; relay?: PeerRelay; lease: number }
+  private cachedMode?: RuntimeConnectionMode
+  private cachedSaved?: { mode: 'default' | 'custom'; config?: CustomTurn }
+  private cachedStaticStatus?: RelaySettings
   constructor(private readonly db: Database.Database) {
     db.exec(
       'CREATE TABLE IF NOT EXISTS relay_settings(id INTEGER PRIMARY KEY CHECK(id=1), mode TEXT NOT NULL, config TEXT)',
@@ -33,36 +36,47 @@ export class RuntimeRelaySettings {
     ).run()
   }
   connectionMode(): RuntimeConnectionMode {
-    return decode(
+    if (this.cachedMode !== undefined) return this.cachedMode
+    this.cachedMode = decode(
       Schema.Struct({ connection_mode: runtimeConnectionModeSchema }),
       this.db.prepare('SELECT connection_mode FROM relay_settings WHERE id=1').get(),
     ).connection_mode
+    return this.cachedMode
   }
   setConnectionMode(mode: RuntimeConnectionMode) {
-    this.db
-      .prepare('UPDATE relay_settings SET connection_mode=? WHERE id=1')
-      .run(decode(runtimeConnectionModeSchema, mode))
+    const valid = decode(runtimeConnectionModeSchema, mode)
+    this.db.prepare('UPDATE relay_settings SET connection_mode=? WHERE id=1').run(valid)
+    this.cachedMode = valid
+    this.cachedStaticStatus = undefined
     return this.status()
   }
   private saved() {
+    if (this.cachedSaved !== undefined) return this.cachedSaved
     const row = decode(
       Schema.Struct({ mode: Schema.String, config: Schema.NullOr(Schema.String) }),
       this.db.prepare('SELECT mode,config FROM relay_settings WHERE id=1').get(),
     )
-    return {
+    this.cachedSaved = {
       mode: row?.mode === 'custom' ? ('custom' as const) : ('default' as const),
       config:
         typeof row?.config === 'string'
           ? decode(customTurnSchema, JSON.parse(row.config))
           : undefined,
     }
+    return this.cachedSaved
   }
   status(): RelaySettings {
     const saved = this.saved()
     const organization = this.organization
     const connectionMode = this.connectionMode()
-    if (saved.mode === 'custom' && saved.config)
-      return { mode: 'custom', configured: true, urls: saved.config.urls, connectionMode }
+    if (saved.mode === 'custom' && saved.config) {
+      return (this.cachedStaticStatus ??= {
+        mode: 'custom',
+        configured: true,
+        urls: saved.config.urls,
+        connectionMode,
+      })
+    }
     if (organization)
       return {
         mode: 'organization',
@@ -74,7 +88,12 @@ export class RuntimeRelaySettings {
         urls: organization.relay?.iceServers.flatMap((server) => server.urls) ?? [],
         organization: organization.name,
       }
-    return { mode: 'default', configured: false, urls: [], connectionMode }
+    return (this.cachedStaticStatus ??= {
+      mode: 'default',
+      configured: false,
+      urls: [],
+      connectionMode,
+    })
   }
   set(config?: CustomTurn) {
     const normalized = config && {
@@ -84,10 +103,16 @@ export class RuntimeRelaySettings {
     this.db
       .prepare('UPDATE relay_settings SET mode=?,config=? WHERE id=1')
       .run(normalized ? 'custom' : 'default', normalized ? JSON.stringify(normalized) : null)
+    this.cachedSaved = {
+      mode: normalized ? 'custom' : 'default',
+      config: normalized,
+    }
+    this.cachedStaticStatus = undefined
     return this.status()
   }
   setOrganization(value?: { name: string; relay?: PeerRelay; lease: number }) {
     this.organization = value
+    this.cachedStaticStatus = undefined
   }
   issue(now = Date.now()): PeerRelay | undefined {
     if (this.connectionMode() !== 'automatic') return undefined

@@ -1,3 +1,5 @@
+const utf8Decoder = new TextDecoder()
+
 /** Application-level acknowledgements detect blackholed browser sockets, even on idle terminals. */
 export function startSocketHeartbeat(send: (message: string) => void, expired: () => void) {
   let sequence = 0
@@ -28,9 +30,11 @@ export function startSocketHeartbeat(send: (message: string) => void, expired: (
   return {
     stop,
     receive(data: unknown) {
-      if (stopped || !(data instanceof ArrayBuffer)) return
+      if (stopped || !waiting || !(data instanceof ArrayBuffer)) return
+      if (data.byteLength < 2 || data.byteLength > 256 || new Uint8Array(data, 0, 1)[0] !== 0x7b)
+        return
       try {
-        const value: unknown = JSON.parse(new TextDecoder().decode(data))
+        const value: unknown = JSON.parse(utf8Decoder.decode(data))
         if (
           value &&
           typeof value === 'object' &&

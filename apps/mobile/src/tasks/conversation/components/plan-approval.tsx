@@ -11,7 +11,14 @@ import {
   type PlanStepEdit,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
+
+const selectPlanApprovalRuntime = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  callEffect: runtime.callEffect,
+})
 import { useAction } from '../../../ui/controls/use-action'
 import { Action } from '../../../ui/controls/action'
 import { Text } from '../../../ui/content/text'
@@ -21,7 +28,7 @@ import { useTheme } from '../../../ui/theme'
 export function PlanApproval({ task }: { task: Task }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
-  const { connected, callEffect } = useRuntime()
+  const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectPlanApprovalRuntime)
   const { act, busy, error } = useAction()
   const [edits, setEdits] = useState<Record<number, PlanStepEdit>>({})
   const [noteStep, setNoteStep] = useState<number | null>(null)

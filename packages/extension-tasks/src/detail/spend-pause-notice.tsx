@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { formatSpendUsd } from '@dovo/protocol'
-import { responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { responses, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button } from '@dovo/studio-ui'
 
+const selectSpendPauseWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+})
 /** New unattended work in this thread waits at the computer's spend limit. */
 export function SpendPauseNotice({ task }: { task: Task }) {
   const uiText = useInterfaceText()
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace(selectSpendPauseWorkspace)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pause = task.spendPause

@@ -19,12 +19,25 @@ import {
   type FilePreview,
   type ChangedFile,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 import { CodeBlock } from '../../ui/content/code-block'
 import { fileLanguage } from '../../ui/content/syntax-highlighter'
+
+function selectMobileSavedFilePreview(runtime: Runtime) {
+  return {
+    read: runtime.read,
+    connection: runtime.connection,
+    connected: runtime.connected,
+    readCache: runtime.readCache,
+    fastPatchPreviewSupported: runtime.snapshot?.fastPatchPreviewSupported === true,
+    richDataViewersSupported: runtime.snapshot?.richDataViewersSupported === true,
+  }
+}
 
 export function SavedFilePreview({
   file,
@@ -53,7 +66,14 @@ export function SavedFilePreview({
 
   const { styles } = useTheme()
 
-  const { read, connection, connected, readCache, snapshot } = useRuntime()
+  const {
+    read,
+    connection,
+    connected,
+    readCache,
+    fastPatchPreviewSupported: supportsFastPatch,
+    richDataViewersSupported,
+  } = useSelectedRuntime(runtimeProvider, selectMobileSavedFilePreview)
   const [manualFullKey, setManualFullKey] = useState('')
   const [autoUpgradeKey, setAutoUpgradeKey] = useState('')
   const [compactKey, setCompactKey] = useState('')
@@ -78,7 +98,6 @@ export function SavedFilePreview({
     checkpointFingerprint && turnId
       ? savedCheckpointPreviewKey(taskId, turnId, checkoutId, path, checkpointFingerprint)
       : undefined
-  const supportsFastPatch = snapshot?.fastPatchPreviewSupported === true
   const metadataAutoEligible = canAutoHighlightPreview(file.preview)
   const forcedCompact = compactKey === ownerKey
   const manualFull = manualFullKey === ownerKey
@@ -248,8 +267,7 @@ export function SavedFilePreview({
   const lowerPath = file.path.toLowerCase()
   const isDelimited = lowerPath.endsWith('.csv') || lowerPath.endsWith('.tsv')
   const isNotebook = lowerPath.endsWith('.ipynb')
-  const canRichView =
-    snapshot?.richDataViewersSupported === true && Boolean(diff && (isDelimited || isNotebook))
+  const canRichView = richDataViewersSupported && Boolean(diff && (isDelimited || isNotebook))
 
   const noTextChanges = Boolean(
     current?.preview &&

@@ -6,8 +6,17 @@ import {
   taskImageReadSchema,
 } from '@dovo/protocol'
 import { useEffect, useState } from 'react'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button } from '@dovo/studio-ui'
+
+function selectProjectImagePreviewWorkspace(store: WorkspaceContextValue) {
+  return {
+    request: store.request,
+    connection: store.connection,
+    connected: store.connected,
+  }
+}
 
 export function ProjectImagePreview({
   taskId,
@@ -22,7 +31,9 @@ export function ProjectImagePreview({
   onOpenOriginal: () => void
   refreshRevision: number
 }) {
-  const { request, connection, connected } = useWorkspace()
+  const { request, connection, connected } = useSelectedWorkspace(
+    selectProjectImagePreviewWorkspace,
+  )
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<{ key: string; uri?: string; error?: string }>()
   const key = JSON.stringify([

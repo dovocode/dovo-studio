@@ -6,12 +6,28 @@ import {
   type UsageHub,
   type RuntimeProfile,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
 import { Button, Checkbox, ChoicePicker, Input } from '@dovo/studio-ui'
+import { useSelectedWorkspace, useSelectedWorkspaceExact } from '../workspace-selector'
 export function UsageHubs({ computer, onSaved }: { computer: string; onSaved: () => void }) {
-  const { runtimes } = useWorkspace()
+  const hosts = useSelectedWorkspace(
+    (store) =>
+      store.runtimes
+        .filter((entry) => computer === 'all' || computer === entry.profile.id)
+        .map((entry) => ({
+          profile: entry.profile,
+          connected: entry.connected,
+          name: runtimeComputerName(entry),
+        })),
+    (a, b) =>
+      a.length === b.length &&
+      a.every(
+        (item, index) =>
+          item.profile === b[index]!.profile &&
+          item.connected === b[index]!.connected &&
+          item.name === b[index]!.name,
+      ),
+  )
   const [selected, setSelected] = useState('')
-  const hosts = runtimes.filter((entry) => computer === 'all' || computer === entry.profile.id)
   const host = hosts.find((entry) => entry.profile.id === selected) ?? hosts[0]
   const [open, setOpen] = useState(false)
   return (
@@ -33,7 +49,7 @@ export function UsageHubs({ computer, onSaved }: { computer: string; onSaved: ()
             >
               {hosts.map((entry) => (
                 <option key={entry.profile.id} value={entry.profile.id}>
-                  {runtimeComputerName(entry)}
+                  {entry.name}
                   {entry.connected ? '' : ' · Offline'}
                 </option>
               ))}
@@ -58,7 +74,7 @@ export function UsageHubs({ computer, onSaved }: { computer: string; onSaved: ()
 function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () => void }) {
   const uiText = useInterfaceText()
 
-  const { readRuntime } = useWorkspace()
+  const readRuntime = useSelectedWorkspaceExact((store) => store.readRuntime)
   const [hubs, setHubs] = useState<UsageHub[]>([])
   const [draft, setDraft] = useState({
     id: '',

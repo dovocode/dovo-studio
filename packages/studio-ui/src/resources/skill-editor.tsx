@@ -2,7 +2,8 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { decode } from '@dovo/protocol'
 import { resourceError } from './error'
-import { managedSkillSchema, useWorkspace, type ManagedSkill } from '@dovo/studio-core'
+import { managedSkillSchema, type ManagedSkill } from '@dovo/studio-core'
+import { useSelectedWorkspaceExact } from '../workspace-selector'
 import {
   Button,
   Dialog,
@@ -29,7 +30,7 @@ export function SkillEditor({
 }) {
   const uiText = useInterfaceText()
 
-  const { request } = useWorkspace()
+  const request = useSelectedWorkspaceExact((store) => store.request)
   const [draft, setDraft] = useApplicationState<ManagedSkill>(
     initial
       ? shared && initial.sourcePath && !(initial.sourceUrl && initial.sourceRevision)

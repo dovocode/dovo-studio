@@ -39,7 +39,8 @@ import {
   type Task,
 } from '@dovo/protocol'
 import { MobileHunkStageBar } from '../daily-ergonomics-mobile'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
 import { Field } from '../../ui/controls/field'
 import { useTheme } from '../../ui/theme'
@@ -75,8 +76,34 @@ export function TaskReview({
   const hairline = highContrast ? 1 : 0.5
 
   const task = useConversationSelector((value) => value.task)
-  const { call, read, connected, callEffect, snapshot, connection } = useRuntime(),
-    { busy, error, act } = useAction()
+  const {
+    call,
+    read,
+    connected,
+    callEffect,
+    connection,
+    repositories,
+    codeReviewsEnabled,
+    lazyCheckout,
+    selectedWorkingChangeSupported,
+    batchedReviewAnnotationsSupported,
+    diffAttributionSupported,
+    hunkStagingSupported,
+  } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    call: runtime.call,
+    read: runtime.read,
+    connected: runtime.connected,
+    callEffect: runtime.callEffect,
+    connection: runtime.connection,
+    repositories: runtime.snapshot?.workspace.repositories,
+    codeReviewsEnabled: !!runtime.snapshot?.codeReviewsEnabled,
+    lazyCheckout: runtime.snapshot?.selectedCheckoutDiffSupported === true,
+    selectedWorkingChangeSupported: !!runtime.snapshot?.selectedWorkingChangeSupported,
+    batchedReviewAnnotationsSupported: !!runtime.snapshot?.batchedReviewAnnotationsSupported,
+    diffAttributionSupported: !!runtime.snapshot?.diffAttributionSupported,
+    hunkStagingSupported: runtime.snapshot?.hunkStagingSupported === true,
+  }))
+  const { busy, error, act } = useAction()
   const tools = useRef<SheetHandle>(null)
   const [checkpoint, setCheckpoint] = useApplicationState(initialCheckpoint)
   const [batchedAnnotations, setBatchedAnnotations] = useState<ReviewAnnotation[]>([])
@@ -124,7 +151,7 @@ export function TaskReview({
     }
   }, [read, connected, task.id, checkoutId, commit, commitKey, commitRetry])
   const [requestedTab, setTab] = useState<ReviewTab>(initialTab)
-  const tab = snapshot?.codeReviewsEnabled ? requestedTab : 'diff'
+  const tab = codeReviewsEnabled ? requestedTab : 'diff'
   const codeReview = useTaskReview(
     task.id,
     JSON.stringify([
@@ -134,7 +161,6 @@ export function TaskReview({
     !task.example,
   )
   const [scope, setScope] = useState<'working' | 'branch'>('working')
-  const lazyCheckout = snapshot?.selectedCheckoutDiffSupported === true
   const [branchDiff, setBranchDiff] = useState<typeof responses.branchDiff.Type>()
   const [branchError, setBranchError] = useState('')
   const [focusedFinding, setFocusedFinding] = useState<CodeFinding>()
@@ -317,7 +343,7 @@ export function TaskReview({
   const file = files.find((file) => file.path === path) ?? files[0]
   const workingPreview = useWorkingChangePreview(
     connected &&
-      !!snapshot?.selectedWorkingChangeSupported &&
+      selectedWorkingChangeSupported &&
       !edit &&
       !commit &&
       !checkpoint &&
@@ -494,7 +520,7 @@ export function TaskReview({
                     }))
                   : task.linkedCheckouts?.map((item) => ({
                       id: item.id,
-                      name: `${snapshot?.workspace.repositories.find((repo) => repo.id === item.repositoryId)?.name ?? item.repositoryId} · ${item.branch ?? item.execution}`,
+                      name: `${repositories?.find((repo) => repo.id === item.repositoryId)?.name ?? item.repositoryId} · ${item.branch ?? item.execution}`,
                     }))) ?? []),
               ]}
               onChange={(id) => {
@@ -816,14 +842,14 @@ export function TaskReview({
               paddingBottom: 2,
             }}
           >
-            {snapshot?.batchedReviewAnnotationsSupported &&
+            {batchedReviewAnnotationsSupported &&
               (batchedAnnotations.length > 0 || showAiAttribution) && (
                 <MobileReviewAnnotationTray
                   annotations={batchedAnnotations}
                   showAiAttribution={showAiAttribution}
                   attributionSpans={attributionSpans}
                   onToggleAiAttribution={
-                    snapshot.diffAttributionSupported
+                    diffAttributionSupported
                       ? (next) => {
                           setShowAiAttribution(next)
                           if (next && connected && file) {
@@ -989,7 +1015,7 @@ export function TaskReview({
           />
         ) : (
           <View style={{ flex: 1 }}>
-            {snapshot?.hunkStagingSupported === true &&
+            {hunkStagingSupported &&
               !commit &&
               !checkpoint &&
               !checkoutId &&

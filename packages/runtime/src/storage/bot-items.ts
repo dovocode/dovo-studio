@@ -23,6 +23,18 @@ const MAX_EVENTS_PER_ITEM = 100
 export class BotItemStore {
   private _revision = 0
   private allCache?: BotItem[]
+  private byIdCache?: Map<string, BotItem>
+  private readonly maxNumberStmt: Database.Statement<[], { maxNum: number | null }>
+  private readonly upsertStmt: Database.Statement
+  private readonly insertEventStmt: Database.Statement
+  private readonly pruneEventsStmt: Database.Statement
+  private readonly listAllStmt: Database.Statement<[], { payload: string }>
+  private readonly getByIdStmt: Database.Statement<[string], { payload: string }>
+  private readonly getByNumberStmt: Database.Statement<[number], { payload: string }>
+  private readonly getByNumberAndBotStmt: Database.Statement<[number, string], { payload: string }>
+  private readonly eventsStmt: Database.Statement<[string, number], { payload: string }>
+  private readonly deleteEventsByBotStmt: Database.Statement<[string]>
+  private readonly deleteItemsByBotStmt: Database.Statement<[string]>
 
   get revision(): number {
     return this._revision
@@ -30,6 +42,7 @@ export class BotItemStore {
 
   private invalidate(): void {
     this.allCache = undefined
+    this.byIdCache = undefined
     this._revision++
   }
 
@@ -55,12 +68,51 @@ export class BotItemStore {
     db.exec(
       `CREATE INDEX IF NOT EXISTS idx_bot_item_events_item ON bot_item_events (item_id, created_at DESC)`,
     )
+    this.maxNumberStmt = db.prepare<[], { maxNum: number | null }>(
+      'SELECT MAX(number) AS maxNum FROM bot_items',
+    )
+    this.upsertStmt = db.prepare(
+      `INSERT INTO bot_items (id, number, bot_id, status, revision, payload, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         bot_id = excluded.bot_id,
+         status = excluded.status,
+         revision = excluded.revision,
+         payload = excluded.payload,
+         updated_at = excluded.updated_at`,
+    )
+    this.insertEventStmt = db.prepare(
+      `INSERT INTO bot_item_events (id, item_id, payload, created_at) VALUES (?, ?, ?, ?)`,
+    )
+    this.pruneEventsStmt = db.prepare(
+      `DELETE FROM bot_item_events
+       WHERE item_id = ? AND id NOT IN (
+         SELECT id FROM bot_item_events WHERE item_id = ? ORDER BY created_at DESC LIMIT ?
+       )`,
+    )
+    this.listAllStmt = db.prepare<[], { payload: string }>(
+      'SELECT payload FROM bot_items ORDER BY updated_at DESC, number DESC',
+    )
+    this.getByIdStmt = db.prepare<[string], { payload: string }>(
+      'SELECT payload FROM bot_items WHERE id = ?',
+    )
+    this.getByNumberStmt = db.prepare<[number], { payload: string }>(
+      'SELECT payload FROM bot_items WHERE number = ?',
+    )
+    this.getByNumberAndBotStmt = db.prepare<[number, string], { payload: string }>(
+      'SELECT payload FROM bot_items WHERE number = ? AND bot_id = ?',
+    )
+    this.eventsStmt = db.prepare<[string, number], { payload: string }>(
+      'SELECT payload FROM bot_item_events WHERE item_id = ? ORDER BY created_at DESC LIMIT ?',
+    )
+    this.deleteEventsByBotStmt = db.prepare<[string]>(
+      'DELETE FROM bot_item_events WHERE item_id IN (SELECT id FROM bot_items WHERE bot_id = ?)',
+    )
+    this.deleteItemsByBotStmt = db.prepare<[string]>('DELETE FROM bot_items WHERE bot_id = ?')
   }
 
   private nextNumber(): number {
-    const row = this.db
-      .prepare<[], { maxNum: number | null }>('SELECT MAX(number) AS maxNum FROM bot_items')
-      .get()
+    const row = this.maxNumberStmt.get()
     return (row?.maxNum ?? 0) + 1
   }
 
@@ -69,28 +121,16 @@ export class BotItemStore {
     return decode(botItemSchema, JSON.parse(row.payload))
   }
 
-  private persist(item: BotItem): void {
-    this.db
-      .prepare(
-        `INSERT INTO bot_items (id, number, bot_id, status, revision, payload, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           bot_id = excluded.bot_id,
-           status = excluded.status,
-           revision = excluded.revision,
-           payload = excluded.payload,
-           updated_at = excluded.updated_at`,
-      )
-      .run(
-        item.id,
-        item.number,
-        item.botId,
-        item.status,
-        item.revision,
-        JSON.stringify(item),
-        item.updatedAt,
-      )
-    this.invalidate()
+  private persistRow(item: BotItem): void {
+    this.upsertStmt.run(
+      item.id,
+      item.number,
+      item.botId,
+      item.status,
+      item.revision,
+      JSON.stringify(item),
+      item.updatedAt,
+    )
   }
 
   private recordEvent(
@@ -110,58 +150,50 @@ export class BotItemStore {
       summary: summary.slice(0, 1000),
       createdAt,
     }
-    this.db
-      .prepare(`INSERT INTO bot_item_events (id, item_id, payload, created_at) VALUES (?, ?, ?, ?)`)
-      .run(event.id, itemId, JSON.stringify(event), createdAt)
+    this.insertEventStmt.run(event.id, itemId, JSON.stringify(event), createdAt)
     // Enforce bounded event retention per item.
-    this.db
-      .prepare(
-        `DELETE FROM bot_item_events
-         WHERE item_id = ? AND id NOT IN (
-           SELECT id FROM bot_item_events WHERE item_id = ? ORDER BY created_at DESC LIMIT ?
-         )`,
-      )
-      .run(itemId, itemId, MAX_EVENTS_PER_ITEM)
+    this.pruneEventsStmt.run(itemId, itemId, MAX_EVENTS_PER_ITEM)
+  }
+
+  private persistWithEvent(
+    item: BotItem,
+    actorKind: BotItemEvent['actorKind'],
+    actorId: string,
+    eventType: BotItemEvent['eventType'],
+    summary: string,
+    createdAt: string,
+  ): void {
+    this.db.transaction(() => {
+      this.persistRow(item)
+      this.recordEvent(item.id, actorKind, actorId, eventType, summary, createdAt)
+    })()
+    this.invalidate()
   }
 
   list(botId?: string): BotItem[] {
     if (!this.allCache) {
-      const rows = this.db
-        .prepare<[], { payload: string }>(
-          'SELECT payload FROM bot_items ORDER BY updated_at DESC, number DESC',
-        )
-        .all()
-      this.allCache = rows.map((row) => decode(botItemSchema, JSON.parse(row.payload)))
+      const rows = this.listAllStmt.all()
+      const items = rows.map((row) => decode(botItemSchema, JSON.parse(row.payload)))
+      this.allCache = items
+      this.byIdCache = new Map(items.map((item) => [item.id, item]))
     }
     return botId ? this.allCache.filter((item) => item.botId === botId) : this.allCache
   }
 
   get(id: string): BotItem | undefined {
-    const row = this.db
-      .prepare<[string], { payload: string }>('SELECT payload FROM bot_items WHERE id = ?')
-      .get(id)
-    return this.parseRow(row)
+    if (this.byIdCache) return this.byIdCache.get(id)
+    return this.parseRow(this.getByIdStmt.get(id))
   }
 
   getByNumber(number: number, botId?: string): BotItem | undefined {
     const row = botId
-      ? this.db
-          .prepare<[number, string], { payload: string }>(
-            'SELECT payload FROM bot_items WHERE number = ? AND bot_id = ?',
-          )
-          .get(number, botId)
-      : this.db
-          .prepare<[number], { payload: string }>('SELECT payload FROM bot_items WHERE number = ?')
-          .get(number)
+      ? this.getByNumberAndBotStmt.get(number, botId)
+      : this.getByNumberStmt.get(number)
     return this.parseRow(row)
   }
 
   events(itemId: string): BotItemEvent[] {
-    const rows = this.db
-      .prepare<[string, number], { payload: string }>(
-        'SELECT payload FROM bot_item_events WHERE item_id = ? ORDER BY created_at DESC LIMIT ?',
-      )
-      .all(itemId, MAX_EVENTS_PER_ITEM)
+    const rows = this.eventsStmt.all(itemId, MAX_EVENTS_PER_ITEM)
     return rows.map((row) => decode(botItemEventSchema, JSON.parse(row.payload)))
   }
 
@@ -197,9 +229,8 @@ export class BotItemStore {
       updatedAt: now,
       ...(status === 'done' || status === 'canceled' ? { closedAt: now } : {}),
     })
-    this.persist(item)
-    this.recordEvent(
-      item.id,
+    this.persistWithEvent(
+      item,
       actor.kind,
       actor.id,
       'created',
@@ -225,15 +256,14 @@ export class BotItemStore {
         mutationRejected: true,
       })
     }
-    this.persist(result.item)
     const eventType =
       (current.status === 'done' || current.status === 'canceled') &&
       result.item.status !== 'done' &&
       result.item.status !== 'canceled'
         ? 'reopened'
         : 'updated'
-    this.recordEvent(
-      id,
+    this.persistWithEvent(
+      result.item,
       actor.kind,
       actor.id,
       eventType,
@@ -273,8 +303,7 @@ export class BotItemStore {
         mutationRejected: true,
       })
     }
-    this.persist(result.item)
-    this.recordEvent(id, 'owner', actorId, 'resolved', resolutionSummary, now)
+    this.persistWithEvent(result.item, 'owner', actorId, 'resolved', resolutionSummary, now)
     return { item: result.item, resolutionSummary }
   }
 
@@ -299,10 +328,9 @@ export class BotItemStore {
         mutationRejected: true,
       })
     }
-    this.persist(result.item)
     const targetLabel = assignee.kind === 'owner' ? 'you' : `Bot ${assignee.botId}`
-    this.recordEvent(
-      id,
+    this.persistWithEvent(
+      result.item,
       'owner',
       actorId,
       'reassigned',
@@ -326,9 +354,8 @@ export class BotItemStore {
     const now = new Date().toISOString()
     const out = applyBotItemAutoWait(current, allLinkedWorkersWaiting, waitState, randomUUID(), now)
     if (out.transition !== 'none') {
-      this.persist(out.item)
-      this.recordEvent(
-        id,
+      this.persistWithEvent(
+        out.item,
         'runtime',
         'auto-wait',
         out.transition,
@@ -342,11 +369,10 @@ export class BotItemStore {
   }
 
   deleteByBot(botId: string): void {
-    const items = this.list(botId)
-    for (const item of items) {
-      this.db.prepare('DELETE FROM bot_item_events WHERE item_id = ?').run(item.id)
-    }
-    this.db.prepare('DELETE FROM bot_items WHERE bot_id = ?').run(botId)
+    this.db.transaction(() => {
+      this.deleteEventsByBotStmt.run(botId)
+      this.deleteItemsByBotStmt.run(botId)
+    })()
     this.invalidate()
   }
 }

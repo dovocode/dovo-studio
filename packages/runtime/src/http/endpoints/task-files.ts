@@ -101,7 +101,11 @@ function store(s: Services) {
     entries = new Map()
     grants.set(s, entries)
   }
-  for (const [key, value] of entries) if (value.expires <= Date.now()) entries.delete(key)
+  const now = Date.now()
+  for (const [key, value] of entries) {
+    if (value.expires > now) break
+    entries.delete(key)
+  }
   return entries
 }
 export async function shareTaskFile(s: Services, value: unknown, token: string) {

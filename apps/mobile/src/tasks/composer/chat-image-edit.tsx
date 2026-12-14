@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { File, Paths } from 'expo-file-system'
 import { randomUUID } from 'expo-crypto'
 import { Alert } from 'react-native'
@@ -13,9 +13,17 @@ import {
   ATTACHMENT_IMAGE_MAX_SOURCE_BYTES,
   type ChatImageSource,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { ChatImageEditContext } from './chat-image-edit-context'
 import type { AttachmentAsset } from './attachment-picker'
+
+const selectChatImageEditRuntime = (runtime: Runtime) => ({
+  readEffect: runtime.readEffect,
+  connected: runtime.connected,
+  connection: runtime.connection,
+})
 
 export function ChatImageEditProvider({
   children,
@@ -32,7 +40,11 @@ export function ChatImageEditProvider({
 }) {
   const uiText = useInterfaceText()
 
-  const { readEffect, connected, connection } = useRuntime()
+  const { readEffect, connected, connection } = useSelectedRuntime(
+    runtimeProvider,
+    selectChatImageEditRuntime,
+    sameRuntimeSlice,
+  )
   const [working, setWorking] = useState(false)
   const locked = useRef(false)
   const current = useRef(true)
@@ -45,7 +57,8 @@ export function ChatImageEditProvider({
   const identity = JSON.stringify([connection?.address, connection?.token])
   const route = useRef(identity)
   route.current = identity
-  const edit = async (source: ChatImageSource, label: string) => {
+  const editRef = useRef<(source: ChatImageSource, label: string) => Promise<void>>(async () => {})
+  editRef.current = async (source: ChatImageSource, label: string) => {
     if (locked.current || busy || disabled) return
     locked.current = true
     setWorking(true)
@@ -108,9 +121,14 @@ export function ChatImageEditProvider({
       }
     }
   }
-  return (
-    <ChatImageEditContext value={{ edit, busy: busy || working, disabled }}>
-      {children}
-    </ChatImageEditContext>
+  const edit = useCallback(
+    (source: ChatImageSource, label: string) => editRef.current(source, label),
+    [],
   )
+  const effectiveBusy = busy || working
+  const contextValue = useMemo(
+    () => ({ edit, busy: effectiveBusy, disabled }),
+    [edit, effectiveBusy, disabled],
+  )
+  return <ChatImageEditContext value={contextValue}>{children}</ChatImageEditContext>
 }

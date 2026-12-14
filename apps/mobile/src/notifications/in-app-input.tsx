@@ -11,7 +11,11 @@ import {
   type TaskState,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import type { Runtime } from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
+import { sameTaskSurfaces } from '../runtime/connection/task-surfaces'
+import type { RuntimeOverview } from '@dovo/protocol'
 import { readMobilePreferences, useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { taskHref, type TaskRouteParams } from '../shell/task-route'
 import { Text } from '../ui/content/text'
@@ -29,9 +33,61 @@ import {
 } from './in-app-notices'
 import { subscribeAccessibleNotificationInputs } from './visibility'
 
+const selectInAppRuntime = (runtime: Runtime) => ({
+  overviews: runtime.overviews,
+  profiles: runtime.profiles,
+  ready: runtime.ready,
+  readRuntimeEffect: runtime.readRuntimeEffect,
+})
+function sameInputIdList(
+  a: readonly { id: string; taskId: string }[] | undefined,
+  b: readonly { id: string; taskId: string }[] | undefined,
+) {
+  if (a === b) return true
+  const left = a ?? []
+  const right = b ?? []
+  return (
+    left.length === right.length &&
+    left.every(
+      (item, index) => item.id === right[index]?.id && item.taskId === right[index]?.taskId,
+    )
+  )
+}
+function sameNotificationOverviews(a: readonly RuntimeOverview[], b: readonly RuntimeOverview[]) {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]!.snapshot
+    const right = b[i]!.snapshot
+    if (left === right) continue
+    if (!left || !right) return false
+    if (
+      !sameInputIdList(left.approvals, right.approvals) ||
+      !sameInputIdList(left.questions, right.questions) ||
+      !sameInputIdList(left.secureInputs, right.secureInputs)
+    )
+      return false
+  }
+  return true
+}
+function sameInAppRuntime(
+  a: ReturnType<typeof selectInAppRuntime>,
+  b: ReturnType<typeof selectInAppRuntime>,
+) {
+  return (
+    a.profiles === b.profiles &&
+    sameTaskSurfaces(a, b) &&
+    sameNotificationOverviews(a.overviews, b.overviews)
+  )
+}
+
 /** One foreground surface, independent of system push permission and without polling. */
 export function InAppInputNotifications() {
-  const { overviews, profiles, ready } = useRuntime()
+  const { overviews, profiles, ready } = useSelectedRuntime(
+    runtimeProvider,
+    selectInAppRuntime,
+    sameInAppRuntime,
+  )
   const { inAppNotifications: enabled } = useMobilePreferences()
   const { colors, highContrast } = useTheme()
   const uiText = useInterfaceText()

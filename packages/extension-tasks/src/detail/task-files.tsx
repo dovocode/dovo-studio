@@ -27,7 +27,8 @@ import {
   type FileOptions,
 } from '@pierre/diffs/react'
 import { RefreshCw, FolderOpen, FileText, ListTree, Maximize2, Minimize2, X } from 'lucide-react'
-import { responses, useWorkspace, useStudioHost, type Task } from '@dovo/studio-core'
+import { responses, useStudioHost, type Task } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, IconButton, MessageResponse } from '@dovo/studio-ui'
 import { ResizableSidebar } from './resizable-sidebar'
 import { useLiveRefresh } from './live-refresh'
@@ -414,7 +415,14 @@ export function TaskFiles({
   expanded?: boolean
 }) {
   const uiText = useInterfaceText()
-  const { request, connected, connection, snapshot } = useWorkspace()
+  const { request, connected, connection, projectRtfPreviewSupported, projectFilePagingSupported } =
+    useSelectedWorkspace((store) => ({
+      request: store.request,
+      connected: store.connected,
+      connection: store.connection,
+      projectRtfPreviewSupported: store.snapshot?.projectRtfPreviewSupported === true,
+      projectFilePagingSupported: store.snapshot?.projectFilePagingSupported === true,
+    }))
   const { openExternalLink } = useStudioHost()
   const [readError, setReadError] = useApplicationState('')
   const [focusedLine, setFocusedLine] = useApplicationState<number | undefined>(initialFile?.line)
@@ -488,7 +496,7 @@ export function TaskFiles({
   const sheetPreview = isSpreadsheet(selected) && (!delimitedText || tablePreviewKey === draftKey)
   useSyncExternalStore(drafts.subscribe, drafts.snapshot, drafts.snapshot)
   const imageFile = markdownMediaKind(selected) === 'image'
-  const rtfFile = snapshot?.projectRtfPreviewSupported === true && /\.rtf$/i.test(selected)
+  const rtfFile = projectRtfPreviewSupported && /\.rtf$/i.test(selected)
   const rtfPreview = rtfFile && rtfSourceKey !== draftKey && !drafts.get(draftKey)
   const visibleDocumentPage = Math.min(documentPage, (rtfPages?.length ?? 1) - 1)
   const selectedRef = useRef(selected)
@@ -523,7 +531,7 @@ export function TaskFiles({
   const pages = useFilePages(
     JSON.stringify([draftKey, focusedLine, focusRevision, fullRead, revision, rtfPreview]),
   )
-  const cursor = snapshot?.projectFilePagingSupported ? pages.cursor : undefined
+  const cursor = projectFilePagingSupported ? pages.cursor : undefined
   const editing = useRef(false)
   const editingPath = useRef('')
   const editingScope = useRef('')
@@ -617,8 +625,8 @@ export function TaskFiles({
           legacyEncoding: result.encoding !== undefined,
           startLine: result.startLine ?? 1,
           hasMore: result.hasMore === true,
-          cursor: snapshot?.projectFilePagingSupported ? result.cursor : undefined,
-          nextCursor: snapshot?.projectFilePagingSupported ? result.nextCursor : undefined,
+          cursor: projectFilePagingSupported ? result.cursor : undefined,
+          nextCursor: projectFilePagingSupported ? result.nextCursor : undefined,
         })
         setReadError('')
       }
@@ -646,7 +654,7 @@ export function TaskFiles({
     fullRead,
     cursor,
     rtfPreview,
-    snapshot?.projectFilePagingSupported,
+    projectFilePagingSupported,
   ])
   useLiveRefresh(connected, refresh)
   const openOriginal = () => {

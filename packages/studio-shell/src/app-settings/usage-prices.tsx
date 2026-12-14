@@ -3,8 +3,9 @@ import { runtimeComputerName } from '@dovo/protocol'
 import { useState } from 'react'
 import { Schema } from 'effect'
 import { Button, ChoicePicker, Input } from '@dovo/studio-ui'
-import { useWorkspace, type UsageRow } from '@dovo/studio-core'
-import { usagePriceInput, type UsageHistoryResult } from '@dovo/protocol'
+import { type UsageRow } from '@dovo/studio-core'
+import { usagePriceInput, type RuntimeProfile, type UsageHistoryResult } from '@dovo/protocol'
+import { useSelectedWorkspace } from '../workspace-selector'
 const ok = Schema.Struct({ ok: Schema.Boolean })
 const fields = ['input', 'output', 'cacheRead', 'cacheWrite'] as const
 const labels = {
@@ -73,9 +74,23 @@ function PriceForm({
   histories: Record<string, UsageHistoryResult>
   onSaved: () => void
 }) {
-  const { runtimes, readRuntime } = useWorkspace()
-  const hosts = runtimes.filter(
-    (entry) => (computer === 'all' || entry.profile.id === computer) && entry.connected,
+  const { hosts, readRuntime } = useSelectedWorkspace(
+    (store) => ({
+      hosts: store.runtimes
+        .filter((entry) => (computer === 'all' || entry.profile.id === computer) && entry.connected)
+        .map((entry): { profile: RuntimeProfile; name: string } => ({
+          profile: entry.profile,
+          name: runtimeComputerName(entry),
+        })),
+      readRuntime: store.readRuntime,
+    }),
+    (a, b) =>
+      a.readRuntime === b.readRuntime &&
+      a.hosts.length === b.hosts.length &&
+      a.hosts.every(
+        (item, index) =>
+          item.profile === b.hosts[index]!.profile && item.name === b.hosts[index]!.name,
+      ),
   )
   const saved = hosts.map((entry) => histories[entry.profile.id]?.overrides?.[model])
   const mixed = saved.some((price) => JSON.stringify(price) !== JSON.stringify(saved[0]))
@@ -111,7 +126,7 @@ function PriceForm({
       const failures = results.flatMap((result, index) =>
         result.status === 'rejected'
           ? [
-              `${runtimeComputerName(hosts[index])}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`,
+              `${hosts[index]!.name}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`,
             ]
           : [],
       )

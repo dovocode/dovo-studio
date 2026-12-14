@@ -8,7 +8,14 @@ import {
   type ReviewFinding,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../../runtime/connection/selector'
+
+const selectReviewFindingsRuntime = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  callEffect: runtime.callEffect,
+})
 import { useAction } from '../../../ui/controls/use-action'
 import { Action } from '../../../ui/controls/action'
 import { Text } from '../../../ui/content/text'
@@ -22,7 +29,7 @@ export function ReviewFindings({ task, onOpen }: { task: Task; onOpen: () => voi
 
   const { colors, styles } = useTheme()
 
-  const { connected, callEffect } = useRuntime()
+  const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectReviewFindingsRuntime)
   const { act, busy, error } = useAction()
   const findings = reviewFindings(task)
   if (!findings.length) return null

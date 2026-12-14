@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import {
   ComposerSettingsControls,
   type ComposerControlSlots,
@@ -35,8 +35,15 @@ export function TaskLauncherControls({
   repository: Repository
   renderControls?: (controls: ComposerControlSlots) => ReactNode
 }) {
-  const { workspace, snapshot, request } = useWorkspace()
-  const agents = resolveScopedAgents(snapshot?.defaults, repository, workspace.agents)
+  const { workspaceAgents, defaults, smartModelSelectionEnabled, request } = useSelectedWorkspace(
+    (store) => ({
+      workspaceAgents: store.workspace.agents,
+      defaults: store.snapshot?.defaults,
+      smartModelSelectionEnabled: store.snapshot?.smartModelSelectionEnabled === true,
+      request: store.request,
+    }),
+  )
+  const agents = resolveScopedAgents(defaults, repository, workspaceAgents)
   const [configure, setConfigure] = useState(false)
   const selectedAgent = agents.find((agent) => agent.id === selection.agentId)
   const value = selection.harness ?? defaultTaskHarness(selection.provider)
@@ -67,7 +74,7 @@ export function TaskLauncherControls({
     <>
       <ComposerSettingsControls
         renderControls={renderControls}
-        automaticModesEnabled={snapshot?.smartModelSelectionEnabled === true}
+        automaticModesEnabled={smartModelSelectionEnabled}
         modelSelection={selection.modelSelection}
         modelSelectionDifficulty={selection.modelSelectionDifficulty}
         onSelectDifficulty={async (reasoning) => {
@@ -114,7 +121,7 @@ export function TaskLauncherControls({
               onChange={(agent) => void change(decode(taskHarnessSchema, agent))}
               loadModels={loadModels}
               connected={!disabled}
-              preferences={snapshot?.defaults?.modelPreferences}
+              preferences={defaults?.modelPreferences}
             />
           )}
         </DialogContent>

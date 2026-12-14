@@ -23,7 +23,9 @@ import {
   type PdfViewState,
 } from '@dovo/protocol'
 import * as Crypto from 'expo-crypto'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../runtime/connection/selector'
 import { useTheme } from '../theme'
 import { Action } from '../controls/action'
 import { CodeBlock } from './code-block'
@@ -91,6 +93,11 @@ export function TemplateCard({
     </View>
   )
 }
+const selectRichFileRuntime = (runtime: Runtime) => ({
+  read: runtime.read,
+  connected: runtime.connected,
+  connection: runtime.connection,
+})
 /** The file grant resolves on its owning runtime, never on the phone's filesystem. */
 export function RichFile({
   taskId,
@@ -107,7 +114,11 @@ export function RichFile({
 }) {
   const uiText = useInterfaceText()
 
-  const { read, connected, connection } = useRuntime()
+  const { read, connected, connection } = useSelectedRuntime(
+    runtimeProvider,
+    selectRichFileRuntime,
+    sameRuntimeSlice,
+  )
   const { colors, highContrast, styles, typography } = useTheme()
   const visible = useContext(ConversationVisibilityContext)
   const video = markdownMediaKind(path) === 'video'

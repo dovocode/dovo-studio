@@ -1,7 +1,7 @@
 import { DiscoveryCache } from '@dovo/studio-core'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useWorkspace } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { useCatalogVisible } from './catalog-demand'
 import {
   harnessAvailabilitySchema,
@@ -26,19 +26,49 @@ export function useHarnessAvailability(
   sandboxed = false,
   access?: { taskId?: string },
 ) {
-  const { connection, connected, request, snapshot, activeRuntimeId } = useWorkspace()
-  const visible = useCatalogVisible()
-  const key = JSON.stringify([
-    repositoryId,
-    !!access,
-    access?.taskId,
-    harnessAvailabilityCandidates(agents, snapshot?.acpInstallations ?? [])
-      .map(({ id, agent }) => [
-        id,
-        modelCatalogCacheScope(activeRuntimeId, connection, snapshot, agent).key,
+  const keyCache = useRef<{
+    inputs: readonly unknown[]
+    key: string
+  } | null>(null)
+  const { connected, request, key } = useSelectedWorkspace((store) => {
+    const snap = store.snapshot
+    const inputs = [
+      repositoryId,
+      !!access,
+      access?.taskId,
+      agents,
+      store.activeRuntimeId,
+      store.connection?.runtimeId,
+      store.connection?.address,
+      store.connection?.token,
+      snap?.runtimeId,
+      snap?.runtimeInstanceId,
+      snap?.acpInstallations,
+      snap?.catalogGenerations,
+    ]
+    const cached = keyCache.current
+    let nextKey = cached?.key
+    if (!cached || inputs.some((value, index) => value !== cached.inputs[index])) {
+      nextKey = JSON.stringify([
+        repositoryId,
+        !!access,
+        access?.taskId,
+        harnessAvailabilityCandidates(agents, snap?.acpInstallations ?? [])
+          .map(({ id, agent }) => [
+            id,
+            modelCatalogCacheScope(store.activeRuntimeId, store.connection, snap, agent).key,
+          ])
+          .sort(([left], [right]) => left.localeCompare(right)),
       ])
-      .sort(([left], [right]) => left.localeCompare(right)),
-  ])
+      keyCache.current = { inputs, key: nextKey }
+    }
+    return {
+      connected: store.connected,
+      request: store.request,
+      key: nextKey!,
+    }
+  })
+  const visible = useCatalogVisible()
   const choices = useSyncExternalStore(
     cache.subscribe,
     () => cache.peek(key),

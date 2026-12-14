@@ -7,11 +7,14 @@ import {
   runtimePreferencesSchema,
   type RuntimeOverview,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
 import { Button, Input } from '@dovo/studio-ui'
+import { useSelectedWorkspace } from './workspace-selector'
 
 export function ComputerSshSettings({ source }: { source: RuntimeOverview }) {
-  const { readRuntime, refreshRuntime } = useWorkspace()
+  const { readRuntime, refreshRuntime } = useSelectedWorkspace((store) => ({
+    readRuntime: store.readRuntime,
+    refreshRuntime: store.refreshRuntime,
+  }))
   const id = useId()
   const [draft, setDraft] = useState<{ sshHost: string; sshUser: string; sshPort: string }>()
   const saved = source.snapshot?.sshAddress ?? ''

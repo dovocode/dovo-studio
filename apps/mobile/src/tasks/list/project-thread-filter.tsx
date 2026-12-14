@@ -4,7 +4,10 @@ import { runtimeComputerName } from '@dovo/protocol'
 import { projectMachineGroups, projectOrganizationSections } from '@dovo/protocol'
 import { Pressable, View } from 'react-native'
 import { useApplicationState } from '../../runtime/state/application-state'
-import { RuntimeScope, useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { RuntimeScope } from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { sameArrayBy, useSelectedRuntime } from '../../runtime/connection/selector'
 import { RepositoryCheckouts } from '../../scm/connections/repository-checkouts'
 import { ProjectIconSettings } from '../../scm/connections/project-icon-settings'
 import { ProjectOrganizationSettings } from '../../scm/connections/project-organization'
@@ -30,25 +33,151 @@ export function ProjectThreadFilter({
 
   const { colors, styles } = useTheme()
 
-  const { overviews } = useRuntime()
   const [open, setOpen] = useApplicationState(false)
   const [query, setQuery] = useApplicationState('')
   const [settings, setSettings] = useApplicationState<string | null>(null)
   const [showArchived, setShowArchived] = useApplicationState(false)
+  const selected = useSelectedRuntime(runtimeProvider, (runtime: Runtime) => {
+    if (!value) return null
+    const groups = projectMachineGroups(
+      runtime.overviews.flatMap((entry) =>
+        (entry.snapshot?.workspace.repositories ?? []).map((repository) => ({
+          repository,
+          runtimeId: entry.profile.id,
+          entry,
+          defaults: entry.snapshot?.defaults,
+        })),
+      ),
+    )
+    const match = groups.find((group) => group.key === value)
+    if (!match) return null
+    const repository = match.entries[0].repository
+    return { name: match.name, repository }
+  })
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={uiText('Filter threads by project')}
+        onPress={() => {
+          setOpen(true)
+          setQuery('')
+        }}
+        style={({ pressed }) => ({
+          minHeight: 44,
+          flexDirection: 'row',
+          gap: compact ? 6 : 8,
+          alignItems: 'center',
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        {selected && selected.repository.kind !== 'scratch' ? (
+          <ProjectIcon repository={selected.repository} size={compact ? 16 : 20} />
+        ) : (
+          <Icon
+            name={selected ? 'noProject' : 'folder'}
+            size={compact ? 14 : 17}
+            color={selected ? colors.text : colors.muted}
+          />
+        )}
+        <Text
+          numberOfLines={1}
+          style={
+            compact
+              ? [
+                  styles.muted,
+                  {
+                    flex: 1,
+                    color: selected ? colors.text : colors.muted,
+                  },
+                ]
+              : [styles.text, { flex: 1 }]
+          }
+        >
+          {selected?.name ?? uiText('All projects')}
+        </Text>
+        <Icon name={compact ? 'next' : 'down'} size={compact ? 11 : 13} color={colors.muted} />
+      </Pressable>
+      {(open || settings !== null) && (
+        <ProjectThreadFilterSheets
+          value={value}
+          onChange={onChange}
+          open={open}
+          setOpen={setOpen}
+          query={query}
+          setQuery={setQuery}
+          settings={settings}
+          setSettings={setSettings}
+          showArchived={showArchived}
+          setShowArchived={setShowArchived}
+        />
+      )}
+    </>
+  )
+}
+
+function ProjectThreadFilterSheets({
+  value,
+  onChange,
+  open,
+  setOpen,
+  query,
+  setQuery,
+  settings,
+  setSettings,
+  showArchived,
+  setShowArchived,
+}: {
+  value: string
+  onChange: (key: string) => void
+  open: boolean
+  setOpen: (value: boolean) => void
+  query: string
+  setQuery: (value: string) => void
+  settings: string | null
+  setSettings: (value: string | null) => void
+  showArchived: boolean
+  setShowArchived: (value: boolean) => void
+}) {
+  const uiText = useInterfaceText()
+  const { colors, styles } = useTheme()
+  const overviews = useSelectedRuntime(
+    runtimeProvider,
+    (runtime: Runtime) =>
+      runtime.overviews.map((entry) => ({
+        profile: entry.profile,
+        connected: entry.connected,
+        runtimeHost: entry.snapshot?.runtimeHost,
+        repositories: entry.snapshot?.workspace.repositories,
+        defaults: entry.snapshot?.defaults,
+        projectOrganizationSupported: entry.snapshot?.projectOrganizationSupported,
+      })),
+    (a, b) =>
+      sameArrayBy(
+        a,
+        b,
+        (left, right) =>
+          left.profile === right.profile &&
+          left.connected === right.connected &&
+          left.runtimeHost === right.runtimeHost &&
+          left.repositories === right.repositories &&
+          left.defaults === right.defaults &&
+          left.projectOrganizationSupported === right.projectOrganizationSupported,
+      ),
+  )
   const groups = projectMachineGroups(
     overviews.flatMap((entry) =>
-      (entry.snapshot?.workspace.repositories ?? []).map((repository) => ({
+      (entry.repositories ?? []).map((repository) => ({
         repository,
         runtimeId: entry.profile.id,
         entry,
-        defaults: entry.snapshot?.defaults,
+        defaults: entry.defaults,
       })),
     ),
   )
-  const selected = groups.find((group) => group.key === value)
   const managed = groups.find((group) => group.key === settings)
   const visible = groups.filter((group) =>
-    `${group.name} ${group.organization ?? ''} ${group.identity ?? ''} ${group.entries.map(({ entry }) => runtimeComputerName(entry)).join(' ')}`
+    `${group.name} ${group.organization ?? ''} ${group.identity ?? ''} ${group.entries.map(({ entry }) => runtimeComputerName({ profile: entry.profile, snapshot: entry.runtimeHost ? { runtimeHost: entry.runtimeHost } : null })).join(' ')}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   )
@@ -56,9 +185,7 @@ export function ProjectThreadFilter({
   const organizer =
     managed?.entries.find(
       ({ entry, repository }) =>
-        entry.connected &&
-        !repository.gitIdentityError &&
-        entry.snapshot?.projectOrganizationSupported,
+        entry.connected && !repository.gitIdentityError && entry.projectOrganizationSupported,
     ) ?? managed?.entries.find(({ entry }) => entry.connected)
   const choose = (key: string) => {
     onChange(key)
@@ -121,48 +248,6 @@ export function ProjectThreadFilter({
   )
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={uiText('Filter threads by project')}
-        onPress={() => {
-          setOpen(true)
-          setQuery('')
-        }}
-        style={({ pressed }) => ({
-          minHeight: 44,
-          flexDirection: 'row',
-          gap: compact ? 6 : 8,
-          alignItems: 'center',
-          opacity: pressed ? 0.7 : 1,
-        })}
-      >
-        {selected && selected.entries[0].repository.kind !== 'scratch' ? (
-          <ProjectIcon repository={selected.entries[0].repository} size={compact ? 16 : 20} />
-        ) : (
-          <Icon
-            name={selected ? 'noProject' : 'folder'}
-            size={compact ? 14 : 17}
-            color={selected ? colors.text : colors.muted}
-          />
-        )}
-        <Text
-          numberOfLines={1}
-          style={
-            compact
-              ? [
-                  styles.muted,
-                  {
-                    flex: 1,
-                    color: selected ? colors.text : colors.muted,
-                  },
-                ]
-              : [styles.text, { flex: 1 }]
-          }
-        >
-          {selected?.name ?? uiText('All projects')}
-        </Text>
-        <Icon name={compact ? 'next' : 'down'} size={compact ? 11 : 13} color={colors.muted} />
-      </Pressable>
       {open && (
         <Sheet title={uiText('Projects')} onClose={() => setOpen(false)}>
           <SearchField label={uiText('Search projects')} value={query} onChangeText={setQuery} />

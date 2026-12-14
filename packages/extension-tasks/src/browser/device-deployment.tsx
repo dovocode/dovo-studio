@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useWorkspace, previewResultSchema, type PreviewDevice } from '@dovo/studio-core'
+import { previewResultSchema, type PreviewDevice } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   deviceCanAttemptInstall,
   deviceHostForwardResultSchema,
@@ -26,7 +27,10 @@ export function DeviceDeployment({
   device: PreviewDevice
   inline?: boolean
 }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useSelectedWorkspace((store) => ({
+    request: store.request,
+    connected: store.connected,
+  }))
   const [artifactPath, setArtifactPath] = useApplicationState('')
   const [bundleId, setBundleId] = useApplicationState('')
   const [localPort, setLocalPort] = useApplicationState('8081')

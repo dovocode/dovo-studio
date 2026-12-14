@@ -11,10 +11,11 @@ import { useEffect, useRef, useMemo } from 'react'
 import { Effect, Fiber } from 'effect'
 import {
   startPolling,
-  useWorkspace,
   useRepositorySources,
   type RepositorySource,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
   guardedSourceRead,
@@ -37,7 +38,7 @@ type ReadTarget = {
   reader?: RepositorySource & { readerIdentity?: string }
   destination?: string
 }
-type WorkspaceRead = Pick<ReturnType<typeof useWorkspace>, 'requestEffect' | 'readCache'>
+type WorkspaceRead = Pick<WorkspaceContextValue, 'requestEffect' | 'readCache'>
 type SectionInput = {
   repositoryId: string
   number: number
@@ -48,10 +49,9 @@ type SectionInput = {
 
 /** Saved and in-memory keys for one section. Intent prefetch must use these exact keys. */
 function pullSectionKeys(
-  workspace: Workspace,
+  repository: Workspace['repositories'][number] | undefined,
   { repositoryId, number, connectionId, section, revision }: SectionInput,
 ) {
-  const repository = workspace.repositories.find((repo) => repo.id === repositoryId)
   const connection = connectionId ? ['connection', connectionId] : []
   return {
     cacheKey: JSON.stringify([
@@ -132,14 +132,21 @@ function usePullSection(
   enabled: boolean,
   revision?: string,
 ) {
-  const { requestEffect: request, connected, workspace, readCache } = useWorkspace()
+  const { request, connected, repository, readCache } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      request: store.requestEffect,
+      connected: store.connected,
+      repository: store.workspace.repositories.find((repo) => repo.id === repositoryId),
+      readCache: store.readCache,
+    }),
+  )
   // A failed identity lookup must not disable Retry on an online owning computer. Every
   // attempt still verifies the pinned account before requesting any PR data.
   const readConnected =
     reader && origin && reader.key === origin.key
       ? origin.connected
       : (reader?.connected ?? (!origin && connected))
-  const { cacheKey, legacyCacheKey } = pullSectionKeys(workspace, {
+  const { cacheKey, legacyCacheKey } = pullSectionKeys(repository, {
     repositoryId,
     number,
     connectionId,
@@ -406,7 +413,9 @@ function usePullReadTarget(
   connectionId: string | undefined,
   discover: boolean,
 ): ReadTarget {
-  const { activeRuntimeId } = useWorkspace()
+  const activeRuntimeId = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => store.activeRuntimeId,
+  )
   const sources = useRepositorySources()
   const origin = sources.find(
     (source) => source.runtimeId === activeRuntimeId && source.repository.id === repositoryId,
@@ -429,11 +438,17 @@ function usePullReadTarget(
  * it is not cancelled and finishes once into the bounded in-memory cache. Discussion, diffs and
  * other sections stay with the opened detail. */
 export function usePullOverviewPrefetch(repositoryId: string, number: number) {
-  const { requestEffect, readCache, workspace } = useWorkspace()
+  const { requestEffect, readCache, repository } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      requestEffect: store.requestEffect,
+      readCache: store.readCache,
+      repository: store.workspace.repositories.find((repo) => repo.id === repositoryId),
+    }),
+  )
   // The list already discovers these sources; prefetch must not add identity lookups.
   const { origin, reader, destination } = usePullReadTarget(repositoryId, number, undefined, false)
   const input: SectionInput = { repositoryId, number, connectionId: undefined, section: 'overview' }
-  const { cacheKey } = pullSectionKeys(workspace, input)
+  const { cacheKey } = pullSectionKeys(repository, input)
   useEffect(() => {
     if (
       !origin ||
@@ -464,7 +479,7 @@ export function usePullDetail(
   options: { tab?: string; discussionInOverview?: boolean } = {},
 ) {
   const target = usePullReadTarget(repositoryId, number, connectionId, true)
-  const { requestEffect } = useWorkspace()
+  const requestEffect = useSelectedWorkspace((store: WorkspaceContextValue) => store.requestEffect)
   const tab = options.tab ?? 'overview'
   const overview = usePullSection(target, repositoryId, number, connectionId, 'overview', true)
   const revision = overview.detail ? pullRevision(overview.detail) : undefined

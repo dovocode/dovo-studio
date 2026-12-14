@@ -1,74 +1,99 @@
 import { randomUUID } from 'node:crypto'
 import { peopleDirectorySchema, decode, type PeopleAction } from '@dovo/protocol'
-import type { AccountStore } from './store.js'
+import { runTransaction, type AccountStore } from './store.js'
 import { RequestError } from './http.js'
 
 /** Sharing relationships never confer computer, pairing or relay permissions. */
 export class PeopleStore {
+  private stmtFriends?: ReturnType<AccountStore['db']['prepare']>
+  private stmtOrganizations?: ReturnType<AccountStore['db']['prepare']>
+  private stmtOrgMembers?: ReturnType<AccountStore['db']['prepare']>
+  private stmtMemberships?: ReturnType<AccountStore['db']['prepare']>
   constructor(private accounts: AccountStore) {
     accounts.db.exec(`
       CREATE TABLE IF NOT EXISTS sharing_friends(sender TEXT NOT NULL,recipient TEXT NOT NULL,accepted INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(sender,recipient));
       CREATE TABLE IF NOT EXISTS sharing_organizations(id TEXT PRIMARY KEY,name TEXT NOT NULL,owner TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sharing_members(organization TEXT NOT NULL,user TEXT NOT NULL,accepted INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(organization,user));
+      CREATE INDEX IF NOT EXISTS sharing_friends_recipient ON sharing_friends(recipient);
+      CREATE INDEX IF NOT EXISTS sharing_members_user ON sharing_members(user);
+      CREATE INDEX IF NOT EXISTS sharing_organizations_owner ON sharing_organizations(owner);
     `)
   }
   directory(user: string) {
     const db = this.accounts.db
-    const friends = db
-      .prepare(`SELECT u.id,u.name,f.sender,f.accepted FROM sharing_friends f
+    const deletingCache = new Map<string, boolean>()
+    const isDeleting = (id: string) => {
+      let cached = deletingCache.get(id)
+      if (cached === undefined) {
+        cached = this.accounts.deleting(id)
+        deletingCache.set(id, cached)
+      }
+      return cached
+    }
+    const friends = (this.stmtFriends ??= db.prepare(
+      `SELECT u.id,u.name,f.sender,f.accepted FROM sharing_friends f
       JOIN users u ON u.id=CASE WHEN f.sender=? THEN f.recipient ELSE f.sender END
-      WHERE (f.sender=? OR f.recipient=?) ORDER BY u.name,u.id`)
+      WHERE (f.sender=? OR f.recipient=?) ORDER BY u.name,u.id`,
+    ))
       .all(user, user, user)
-      .filter((row) => !this.accounts.deleting(String(row.id)))
+      .filter((row) => !isDeleting(String(row.id)))
       .map((row) => ({
         id: row.id,
         name: row.name,
         status: row.accepted ? 'accepted' : row.sender === user ? 'outgoing' : 'incoming',
       }))
-    const organizations = db
-      .prepare(
-        `SELECT o.*,m.accepted FROM sharing_organizations o JOIN sharing_members m ON m.organization=o.id WHERE m.user=? ORDER BY o.name,o.id`,
-      )
+    const orgRows = (this.stmtOrganizations ??= db.prepare(
+      `SELECT o.id,o.name,o.owner,m.accepted FROM sharing_organizations o JOIN sharing_members m ON m.organization=o.id WHERE m.user=? ORDER BY o.name,o.id`,
+    ))
       .all(user)
-      .filter((row) => !this.accounts.deleting(String(row.owner)))
-      .map((row) => ({
-        id: row.id,
-        name: row.name,
-        ownerId: row.owner,
-        status: row.accepted ? 'member' : 'invited',
-        // An invitation reveals its owner, not the organisation's private member directory.
-        members: db
-          .prepare(
-            `SELECT u.id,u.name,m.accepted FROM sharing_members m JOIN users u ON u.id=m.user WHERE m.organization=? AND (?=1 OR m.user=?) ORDER BY u.name,u.id`,
-          )
-          .all(String(row.id), Number(row.accepted), String(row.owner))
-          .filter((member) => !this.accounts.deleting(String(member.id)))
-          .map((member) => ({
-            id: member.id,
-            name: member.name,
-            status: member.accepted ? 'member' : 'invited',
-          })),
-      }))
+      .filter((row) => !isDeleting(String(row.owner)))
+    const membersByOrg = new Map<string, Array<{ id: unknown; name: unknown; status: string }>>()
+    if (orgRows.length > 0) {
+      // An invitation reveals its owner, not the organisation's private member directory.
+      const memberRows = (this.stmtOrgMembers ??= db.prepare(
+        `SELECT m.organization,u.id,u.name,m.accepted
+        FROM sharing_members my
+        JOIN sharing_organizations o ON o.id=my.organization
+        JOIN sharing_members m ON m.organization=my.organization
+        JOIN users u ON u.id=m.user
+        WHERE my.user=? AND (my.accepted=1 OR m.user=o.owner)
+        ORDER BY u.name,u.id`,
+      )).all(user)
+      for (const member of memberRows) {
+        if (isDeleting(String(member.id))) continue
+        const orgId = String(member.organization)
+        let list = membersByOrg.get(orgId)
+        if (!list) {
+          list = []
+          membersByOrg.set(orgId, list)
+        }
+        list.push({
+          id: member.id,
+          name: member.name,
+          status: member.accepted ? 'member' : 'invited',
+        })
+      }
+    }
+    const organizations = orgRows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      ownerId: row.owner,
+      status: row.accepted ? 'member' : 'invited',
+      members: membersByOrg.get(String(row.id)) ?? [],
+    }))
     return decode(peopleDirectorySchema, { friends, organizations })
   }
   memberships(user: string) {
-    return this.accounts.db
-      .prepare(
-        `SELECT o.id FROM sharing_organizations o JOIN sharing_members m ON m.organization=o.id WHERE m.user=? AND m.accepted=1`,
-      )
+    return (this.stmtMemberships ??= this.accounts.db.prepare(
+      `SELECT o.id,o.owner FROM sharing_organizations o JOIN sharing_members m ON m.organization=o.id WHERE m.user=? AND m.accepted=1`,
+    ))
       .all(user)
-      .filter((row) => {
-        const organization = this.accounts.db
-          .prepare('SELECT owner FROM sharing_organizations WHERE id=?')
-          .get(String(row.id))
-        return organization && !this.accounts.deleting(String(organization.owner))
-      })
+      .filter((row) => !this.accounts.deleting(String(row.owner)))
       .map((row) => String(row.id))
   }
   mutate(user: string, input: PeopleAction) {
     const db = this.accounts.db
-    db.exec('BEGIN IMMEDIATE')
-    try {
+    runTransaction(db, () => {
       if ('userId' in input && input.action !== 'removeMember') this.person(input.userId)
       switch (input.action) {
         case 'requestFriend': {
@@ -121,7 +146,6 @@ export class PeopleStore {
         }
         case 'inviteMember': {
           this.owner(user, input.organizationId)
-          this.person(input.userId)
           if (
             db
               .prepare('SELECT 1 FROM sharing_members WHERE organization=? AND user=?')
@@ -174,11 +198,7 @@ export class PeopleStore {
           db.prepare('DELETE FROM sharing_organizations WHERE id=?').run(input.organizationId)
           break
       }
-      db.exec('COMMIT')
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
+    })
     return this.directory(user)
   }
   private person(id: string) {

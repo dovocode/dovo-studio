@@ -1,27 +1,37 @@
 import { useEffect, useState } from 'react'
 import { dictationStatusSchema, randomUUID, responses, type DictationStatus } from '@dovo/protocol'
-import { useWorkspace, useAppPreferences, updateAppPreferences } from '@dovo/studio-core'
+import { useAppPreferences, updateAppPreferences } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { SettingRow, SettingsGroup, Toggle } from './layout'
 
 export function RuntimeSpeechSettings() {
-  const { connection, snapshot } = useWorkspace()
+  const { connection, runtimeId } = useSelectedWorkspace((s) => ({
+    connection: s.connection,
+    runtimeId: s.snapshot?.runtimeId,
+  }))
   return (
     <ComputerSpeechSettings
-      key={JSON.stringify([snapshot?.runtimeId, connection?.address, connection?.token])}
+      key={JSON.stringify([runtimeId, connection?.address, connection?.token])}
     />
   )
 }
 function ComputerSpeechSettings() {
-  const { request, connected, snapshot } = useWorkspace()
+  const { request, connected, runtimeId, runtimeDictationSupported } = useSelectedWorkspace(
+    (s) => ({
+      request: s.request,
+      connected: s.connected,
+      runtimeId: s.snapshot?.runtimeId,
+      runtimeDictationSupported: s.snapshot?.runtimeDictationSupported,
+    }),
+  )
   const preferences = useAppPreferences()
   const [status, setStatus] = useState<DictationStatus>()
   const [error, setError] = useState('')
   const [statusError, setStatusError] = useState('')
   const [operation, setOperation] = useState('')
-  const runtimeId = snapshot?.runtimeId
   useEffect(() => {
-    if (!connected || !snapshot?.runtimeDictationSupported) return
+    if (!connected || !runtimeDictationSupported) return
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
     const refresh = async () => {
@@ -42,8 +52,8 @@ function ComputerSpeechSettings() {
       stopped = true
       clearTimeout(timer)
     }
-  }, [request, connected, runtimeId, snapshot?.runtimeDictationSupported, operation])
-  if (!snapshot?.runtimeDictationSupported || !runtimeId) return null
+  }, [request, connected, runtimeId, runtimeDictationSupported, operation])
+  if (!runtimeDictationSupported || !runtimeId) return null
   return (
     <SettingsGroup
       title="Dictation on the selected computer"

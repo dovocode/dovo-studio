@@ -1,5 +1,4 @@
 import { mutableStruct, mutableArray } from '../shared/schema.js'
-import { decodeResult } from '../shared/schema.js'
 import { Schema } from 'effect'
 import { toolPresentation } from '../conversation/presentation/tool-presentation.js'
 import { mcpAppReferences } from '../conversation/mcp-apps.js'
@@ -32,10 +31,45 @@ const toolPayload = mutableStruct({
     ),
   ),
 })
-const record = Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))
-const object = (value: unknown) => decodeResult(record, value).data ?? {}
-const pending = (status: string) =>
-  ['started', 'running', 'in_progress', 'pending', 'inProgress'].includes(status)
+const emptyRecord: Record<string, unknown> = {}
+const object = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : emptyRecord
+function recordBlocks(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return []
+  for (let i = 0; i < value.length; i++) {
+    const item = value[i]
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return []
+  }
+  return value as Record<string, unknown>[]
+}
+function parseToolPayload(value: unknown): Schema.Schema.Type<typeof toolPayload> | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const v = value as Record<string, unknown>
+  if (typeof v.turnId !== 'string' || typeof v.toolId !== 'string' || typeof v.status !== 'string')
+    return undefined
+  if (v.messageId !== undefined && typeof v.messageId !== 'string') return undefined
+  if (v.terminalCommand !== undefined && typeof v.terminalCommand !== 'boolean') return undefined
+  if (v.terminalWrapper !== undefined && typeof v.terminalWrapper !== 'boolean') return undefined
+  if (
+    v.textOffset !== undefined &&
+    (typeof v.textOffset !== 'number' || !Number.isInteger(v.textOffset) || v.textOffset < 0)
+  )
+    return undefined
+  const result: Schema.Schema.Type<typeof toolPayload> = {
+    turnId: v.turnId,
+    toolId: v.toolId,
+    status: v.status,
+  }
+  if (v.messageId !== undefined) result.messageId = v.messageId
+  if (v.terminalCommand !== undefined) result.terminalCommand = v.terminalCommand
+  if (v.terminalWrapper !== undefined) result.terminalWrapper = v.terminalWrapper
+  if (v.textOffset !== undefined) result.textOffset = v.textOffset
+  return result
+}
+const PENDING_STATUSES = new Set(['started', 'running', 'in_progress', 'pending', 'inProgress'])
+const pending = (status: string) => PENDING_STATUSES.has(status)
 type Event = Schema.Schema.Type<typeof activitySchema>['events'][number]
 function sameActivityEvent(event: Event, other: Event) {
   return (
@@ -83,7 +117,8 @@ function splitCalls(event: Event, payload?: unknown): (Event & { sourceEventId?:
   const envelope = object(payload)
   const data = object(envelope.event)
   const message = object(data.message)
-  const blocks = decodeResult(mutableArray(record), message.content).data ?? []
+  const blocks = recordBlocks(message.content)
+  if (!blocks.length) return [event]
   const calls = blocks.filter((block) => claudeToolStatus(block) !== undefined)
   if (!calls.length) return [event]
   return calls.map((block) => {
@@ -110,77 +145,97 @@ function splitCalls(event: Event, payload?: unknown): (Event & { sourceEventId?:
   })
 }
 export function recentTools(events: Event[]): Tool[] {
-  const parsed = events
-    .flatMap((event) => splitCalls(event))
-    .map((event) => {
+  type ParsedTool = {
+    key: string
+    event: Tool
+    timeMs: number
+    isPending: number
+    terminalCommand: boolean
+  }
+  const parsed: ParsedTool[] = []
+  for (let i = 0; i < events.length; i++) {
+    const raw = events[i]!
+    let rawPayload: unknown
+    try {
+      rawPayload = JSON.parse(raw.payload)
+    } catch {
+      rawPayload = undefined
+    }
+    const split = rawPayload === undefined ? [raw] : splitCalls(raw, rawPayload)
+    for (let j = 0; j < split.length; j++) {
+      const event = split[j]!
       let payload: unknown
-      try {
-        payload = JSON.parse(event.payload)
-      } catch {
-        payload = {}
+      if (event === raw) {
+        payload = rawPayload ?? {}
+      } else {
+        try {
+          payload = JSON.parse(event.payload)
+        } catch {
+          payload = {}
+        }
       }
-      const tool = decodeResult(toolPayload, payload)
-      return {
-        ...event,
+      const tool = parseToolPayload(payload)
+      const status = tool ? tool.status : 'recorded'
+      parsed.push({
         key:
-          tool.success && tool.data.toolId
-            ? JSON.stringify([event.scope, tool.data.turnId, tool.data.toolId])
-            : event.id,
-        status: tool.success ? tool.data.status : 'recorded',
-        toolId: tool.success ? tool.data.toolId : undefined,
-        turnId: tool.success ? tool.data.turnId : undefined,
-        messageId: tool.success ? tool.data.messageId : undefined,
-        textOffset: tool.success ? tool.data.textOffset : undefined,
-      }
-    })
-    .sort(
-      (a, b) =>
-        (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0) ||
-        Number(pending(a.status)) - Number(pending(b.status)),
-    )
-  const tools = new Map<string, Tool>()
-  for (const { key, ...event } of parsed) {
-    const previous = tools.get(key)
-    if (!previous) tools.set(key, { ...event, startedAt: event.time })
-    else {
-      const summary =
-        ['Tool result', 'Tool update'].includes(previous.summary) &&
-        !['Tool result', 'Tool update'].includes(event.summary)
-          ? event.summary
-          : previous.summary
-      tools.set(key, {
-        ...previous,
-        startedAt:
-          event.time < (previous.startedAt ?? previous.time)
-            ? event.time
-            : (previous.startedAt ?? previous.time),
-        summary,
-        inputPayload: pending(event.status) ? event.payload : previous.inputPayload,
-        inputEventId: pending(event.status)
-          ? (event.sourceEventId ?? event.id)
-          : previous.inputEventId,
-        textOffset: pending(event.status)
-          ? (event.textOffset ?? previous.textOffset)
-          : previous.textOffset,
-        messageId: pending(event.status)
-          ? (event.messageId ?? previous.messageId)
-          : previous.messageId,
+          tool && tool.toolId ? JSON.stringify([event.scope, tool.turnId, tool.toolId]) : event.id,
+        timeMs: Date.parse(event.time) || 0,
+        isPending: pending(status) ? 1 : 0,
+        terminalCommand: object(payload).terminalCommand === true,
+        event: {
+          ...event,
+          status,
+          toolId: tool ? tool.toolId : undefined,
+          turnId: tool ? tool.turnId : undefined,
+          messageId: tool ? tool.messageId : undefined,
+          textOffset: tool ? tool.textOffset : undefined,
+        },
       })
     }
   }
-  const result = [...tools.values()]
-  const commands = new Set(
-    result
-      .filter((tool) => {
-        try {
-          return object(JSON.parse(tool.payload)).terminalCommand === true
-        } catch {
-          return false
-        }
+  parsed.sort((a, b) => b.timeMs - a.timeMs || a.isPending - b.isPending)
+  const tools = new Map<string, { tool: Tool; terminalCommand: boolean }>()
+  for (let i = 0; i < parsed.length; i++) {
+    const { key, event, isPending, terminalCommand } = parsed[i]!
+    const entry = tools.get(key)
+    if (!entry) {
+      tools.set(key, {
+        tool: { ...event, startedAt: event.time },
+        terminalCommand,
       })
-      .map(commandKey),
-  )
-  if (!commands.size) return result
+    } else {
+      const previous = entry.tool
+      const summary =
+        (previous.summary === 'Tool result' || previous.summary === 'Tool update') &&
+        event.summary !== 'Tool result' &&
+        event.summary !== 'Tool update'
+          ? event.summary
+          : previous.summary
+      const startedAt =
+        event.time < (previous.startedAt ?? previous.time)
+          ? event.time
+          : (previous.startedAt ?? previous.time)
+      entry.tool = {
+        ...previous,
+        startedAt,
+        summary,
+        inputPayload: isPending ? event.payload : previous.inputPayload,
+        inputEventId: isPending ? (event.sourceEventId ?? event.id) : previous.inputEventId,
+        textOffset: isPending ? (event.textOffset ?? previous.textOffset) : previous.textOffset,
+        messageId: isPending ? (event.messageId ?? previous.messageId) : previous.messageId,
+      }
+    }
+  }
+  const result: Tool[] = []
+  let commands: Set<string> | undefined
+  for (const { tool, terminalCommand } of tools.values()) {
+    result.push(tool)
+    if (terminalCommand) {
+      commands ??= new Set()
+      commands.add(commandKey(tool))
+    }
+  }
+  if (!commands) return result
   // The runtime records the actual command even when a harness wraps the MCP call in JS.
   // Keep that command card instead of a second card for the direct transport invocation.
   return result.filter((tool) => !commands.has(terminalWrapperKey(tool) ?? ''))
@@ -199,7 +254,7 @@ function isTerminalWrapperEnvelope(envelope: Record<string, unknown>, summary: s
   if (envelope.terminalWrapper === true) return true
   const event = object(envelope.event)
   const item = object(event.item)
-  const blocks = decodeResult(mutableArray(record), object(event.message).content).data ?? []
+  const blocks = recordBlocks(object(event.message).content)
   const update = object(event.update)
   const names = [
     summary,
@@ -246,7 +301,7 @@ export function compactActivityEvents(events: Event[]): Event[] {
     const originalImages = toolImages(original)
     return splitCalls(event, original).map((call) => {
       const metadata: unknown = call === event ? original : JSON.parse(call.payload)
-      const fields = decodeResult(toolPayload, metadata).data
+      const fields = parseToolPayload(metadata)
       const terminalWrapper = isTerminalWrapperEnvelope(object(metadata), call.summary)
       const presentation = toolPresentation(call.payload, call.summary, undefined, metadata)
       const apps = mcpAppReferences(metadata)

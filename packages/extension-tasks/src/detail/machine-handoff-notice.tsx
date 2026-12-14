@@ -10,7 +10,8 @@ import {
   projectTransferSchema,
   type Task,
 } from '@dovo/protocol'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { Button } from '@dovo/studio-ui'
 
 /**
@@ -24,20 +25,39 @@ export function MachineHandoffNotice({
   handoff: NonNullable<Task['machineHandoff']>
   taskId: string
 }) {
-  const store = useWorkspace()
+  const {
+    connected,
+    request,
+    switchRuntime,
+    job,
+    draftSummary,
+    targetProfileId,
+    targetProfileName,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => {
+    const foundJob = findMachineHandoffJob(handoff, taskId, store.snapshot?.projectTransfers)
+    const task =
+      handoff.state === 'staged'
+        ? undefined
+        : store.workspace.tasks.find((item) => item.id === taskId)
+    const foundTarget = store.runtimes.find(
+      (entry) =>
+        (entry.profile.connection.runtimeId ?? entry.snapshot?.runtimeId) ===
+        handoff.targetRuntimeId,
+    )
+    return {
+      connected: store.connected,
+      request: store.request,
+      switchRuntime: store.switchRuntime,
+      job: foundJob,
+      draftSummary: handoff.state === 'staged' ? undefined : preservedDraftSummary(task),
+      targetProfileId: foundTarget?.profile.id,
+      targetProfileName: foundTarget?.profile.name,
+    }
+  })
   const host = useStudioHost()
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
-  // The handoff ID is the transfer job ID; it also survives later copies of this thread.
-  const jobs = store.snapshot?.projectTransfers
-  const job = findMachineHandoffJob(handoff, taskId, jobs)
-  const task = store.workspace.tasks.find((item) => item.id === taskId)
-  const draftSummary = handoff.state === 'staged' ? undefined : preservedDraftSummary(task)
-  const target = store.runtimes.find(
-    (entry) =>
-      (entry.profile.connection.runtimeId ?? entry.snapshot?.runtimeId) === handoff.targetRuntimeId,
-  )
-  const name = job?.targetName ?? target?.profile.name ?? 'another computer'
+  const name = job?.targetName ?? targetProfileName ?? 'another computer'
   const targetTaskId = handoff.targetTaskId ?? job?.targetTaskId
   const active = !!job && projectTransferActive(job)
   const status = machineHandoffStatus(handoff, job, name)
@@ -77,7 +97,7 @@ export function MachineHandoffNotice({
               max={job.totalBytes || 1}
             />
           )}
-          {status.canOpen && targetTaskId && !target && (
+          {status.canOpen && targetTaskId && !targetProfileId && (
             <p className="text-muted-foreground">Pair {name} to open this thread.</p>
           )}
         </div>
@@ -86,11 +106,11 @@ export function MachineHandoffNotice({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy || !target}
+              disabled={busy || !targetProfileId}
               onClick={() =>
                 void act(async () => {
-                  if (!target) throw new Error(`Pair ${name} to open this thread.`)
-                  await store.switchRuntime(target.profile.id)
+                  if (!targetProfileId) throw new Error(`Pair ${name} to open this thread.`)
+                  await switchRuntime(targetProfileId)
                   host.navigate({ viewId: 'tasks', entityId: targetTaskId })
                 })
               }
@@ -102,14 +122,10 @@ export function MachineHandoffNotice({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy || !store.connected}
+              disabled={busy || !connected}
               onClick={() =>
                 void act(() =>
-                  store.request(
-                    '/api/scm/project-transfer/retry',
-                    { id: job.id },
-                    projectTransferSchema,
-                  ),
+                  request('/api/scm/project-transfer/retry', { id: job.id }, projectTransferSchema),
                 )
               }
             >
@@ -120,10 +136,10 @@ export function MachineHandoffNotice({
             <Button
               size="sm"
               variant="ghost"
-              disabled={busy || !store.connected}
+              disabled={busy || !connected}
               onClick={() =>
                 void act(() =>
-                  store.request(
+                  request(
                     '/api/scm/project-transfer/cancel',
                     { id: job.id },
                     Schema.Struct({ ok: Schema.Boolean }),

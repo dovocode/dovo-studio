@@ -1,7 +1,13 @@
 import { BackgroundRefreshIssue } from './background-refresh-notice'
 import { useCallback, useId, useState } from 'react'
 import { taskWaitingSchema, type taskWaitingRequestSchema } from '@dovo/protocol'
-import { useTaskWaiting, useWorkspace, useStudioHost, encodeWorkTarget } from '@dovo/studio-core'
+import {
+  useTaskWaiting,
+  useStudioHost,
+  encodeWorkTarget,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspace, useWorkspaceLiveRef } from '../workspace-selector'
 import { Eye, Link2, RefreshCw, X, ChevronRight } from 'lucide-react'
 import {
   Button,
@@ -12,6 +18,12 @@ import {
   DialogDescription,
 } from '@dovo/studio-ui'
 
+const selectTaskWaitingWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+  activeRuntimeId: store.activeRuntimeId,
+  connection: store.connection,
+})
 export function TaskWaitingPanel({
   taskId,
   panel = false,
@@ -26,7 +38,10 @@ export function TaskWaitingPanel({
   const [expanded, setExpanded] = useState(false)
   const contentId = useId()
   const { openExternalLink, openPullLink, navigate, openThread } = useStudioHost()
-  const { request, connected, activeRuntimeId, connection, workspace } = useWorkspace()
+  const { request, connected, activeRuntimeId, connection } = useSelectedWorkspace(
+    selectTaskWaitingWorkspace,
+  )
+  const workspaceRef = useWorkspaceLiveRef()
   const [confirmation, setConfirmation] = useState<
     typeof taskWaitingRequestSchema.Type.unlink | undefined
   >(undefined)
@@ -49,7 +64,7 @@ export function TaskWaitingPanel({
   const openPull = (url: string) => onPullLink?.(url) || openPullLink?.(url)
   const openRelated = (url: string) => {
     if (openPull(url)) return
-    const task = workspace?.tasks.find((task) => task.id === taskId)
+    const task = workspaceRef.current.workspace?.tasks.find((task) => task.id === taskId)
     const work = task?.workItem
     if (task && work?.url === url) {
       const jiraSourceId = work.kind === 'issue' ? work.jiraSourceId : undefined
@@ -161,8 +176,8 @@ export function TaskWaitingPanel({
                         runtimeId: activeRuntimeId,
                         threadId: taskId,
                         title:
-                          workspace.tasks.find((task) => task.id === taskId)?.title ??
-                          'Parent thread',
+                          workspaceRef.current.workspace.tasks.find((task) => task.id === taskId)
+                            ?.title ?? 'Parent thread',
                       },
                     })
                   }

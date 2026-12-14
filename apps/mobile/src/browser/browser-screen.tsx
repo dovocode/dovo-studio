@@ -62,6 +62,7 @@ import {
   selectedBrowserText,
   STUDIO_BROWSER_SCOPE,
   studioReference,
+  deviceSyncKeySchema,
   isPrivateBrowserProfile,
   browserTabCategory,
   runtimeComputerName,
@@ -77,8 +78,18 @@ import {
   browserWebsiteCustomizationScript,
   websiteCustomizationPrompt,
 } from '@dovo/protocol'
-import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
-import { useBrowserTabProfiles, type BrowserProfileTab } from './use-browser-tab-profiles'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { RuntimeScope } from '../runtime/connection/provider'
+import {
+  sameArrayBy,
+  sameBrowserOverview,
+  useRuntimeLiveRef,
+  useSelectedRuntime,
+} from '../runtime/connection/selector'
+import {
+  useBrowserTabProfilesWithRuntime,
+  type BrowserProfileTab,
+} from './use-browser-tab-profiles'
 import { useNavigation } from '../shell/navigation'
 import {
   useMobilePreferences,
@@ -149,9 +160,30 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const keyboard = useSoftwareKeyboard()
   const { width } = useWindowDimensions()
   const compactLocalNavigation = width < 420
-  const runtime = useRuntime()
-  const runtimeRef = useRef(runtime)
-  runtimeRef.current = runtime
+  const runtime = useSelectedRuntime(
+    runtimeProvider,
+    (value) => ({
+      profiles: value.profiles,
+      profile: value.profile,
+      connected: value.connected,
+      snapshot: value.snapshot,
+      overviews: value.overviews,
+      readRuntime: value.readRuntime,
+      refreshRuntime: value.refreshRuntime,
+    }),
+    (a, b) =>
+      a.profiles === b.profiles &&
+      a.profile === b.profile &&
+      a.connected === b.connected &&
+      a.readRuntime === b.readRuntime &&
+      a.refreshRuntime === b.refreshRuntime &&
+      a.snapshot?.runtimeId === b.snapshot?.runtimeId &&
+      a.snapshot?.browserPinnedTabsSyncSupported === b.snapshot?.browserPinnedTabsSyncSupported &&
+      a.snapshot?.browserTransferSupported === b.snapshot?.browserTransferSupported &&
+      a.snapshot?.deviceSyncKeySupported === b.snapshot?.deviceSyncKeySupported &&
+      sameArrayBy(a.overviews, b.overviews, sameBrowserOverview),
+  )
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const preferences = useMobilePreferences()
   const rowLayout = useWorkspaceRowLayout('website')
   const native = useNativeBrowser()
@@ -486,10 +518,12 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const currentProfileScope = useRef(profileScope)
   currentProfileScope.current = profileScope
   const profileApplyError = profileApply?.scope === profileScope ? profileApply.error : ''
-  const otherTabProfile = useBrowserTabProfiles(
+  const otherTabProfile = useBrowserTabProfilesWithRuntime(
     state.tabs,
     focused && (!!rowLayout || !!library || rowLayoutOpen),
     owner?.profile.id,
+    runtime.overviews,
+    runtime.readRuntime,
   )
   const tabProfile = (tab: BrowserProfileTab) =>
     tab.kind === 'remote' && tab.runtimeId === profilesOwner && profileApply?.scope === profileScope
@@ -2728,6 +2762,21 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               key={runtime.profile?.id}
               pins={pins}
               computer={runtime.profile?.name ?? 'the active computer'}
+              supportsAuto={runtime.snapshot?.deviceSyncKeySupported === true && !!runtime.profile}
+              fetchKey={
+                runtime.profile
+                  ? () =>
+                      runtime
+                        .readRuntime(
+                          runtime.profile!,
+                          '/api/device-sync-key',
+                          undefined,
+                          deviceSyncKeySchema,
+                          'GET',
+                        )
+                        .then((res) => res.key)
+                  : undefined
+              }
             />
           )}
           {library === 'bookmarks' && bookmarkSync}
@@ -2751,6 +2800,18 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                 runtimeId={runtime.snapshot.runtimeId}
                 computer={runtime.profile.name}
                 page={{ url: active.url, title: active.title }}
+                supportsAuto={runtime.snapshot.deviceSyncKeySupported === true}
+                fetchKey={() =>
+                  runtime
+                    .readRuntime(
+                      runtime.profile!,
+                      '/api/device-sync-key',
+                      undefined,
+                      deviceSyncKeySchema,
+                      'GET',
+                    )
+                    .then((res) => res.key)
+                }
                 exchange={(body, schema) =>
                   runtime.readRuntime(runtime.profile!, '/api/browser/transfer', body, schema)
                 }
@@ -3449,26 +3510,49 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               {error}
             </Text>
           ) : null}
-          {runtime.overviews.flatMap((entry) =>
-            (entry.snapshot?.workspace.tasks ?? [])
-              .filter(
-                (task) =>
-                  !task.archived &&
-                  !task.example &&
-                  `${task.title} ${entry.profile.name}`.toLowerCase().includes(query.toLowerCase()),
-              )
-              .map((task) => (
-                <Action
-                  key={entry.profile.id + task.id}
-                  secondary
-                  label={`${task.title || uiText('Untitled thread')} · ${entry.profile.name}`}
-                  disabled={busy || !entry.connected}
-                  onPress={() => void act(() => saveDraft(entry.profile.id, task.id))}
-                />
-              )),
-          )}
+          <BrowserDraftThreadPicker
+            query={query}
+            busy={busy}
+            onPick={(runtimeId, taskId) => void act(() => saveDraft(runtimeId, taskId))}
+          />
         </Sheet>
       )}
     </KeyboardAvoidingView>
+  )
+}
+
+function BrowserDraftThreadPicker({
+  query,
+  busy,
+  onPick,
+}: {
+  query: string
+  busy: boolean
+  onPick: (runtimeId: string, taskId: string) => void
+}) {
+  const uiText = useInterfaceText()
+  const overviews = useSelectedRuntime(runtimeProvider, (value) => value.overviews)
+  const lower = query.toLowerCase()
+  return (
+    <>
+      {overviews.flatMap((entry) =>
+        (entry.snapshot?.workspace.tasks ?? [])
+          .filter(
+            (task) =>
+              !task.archived &&
+              !task.example &&
+              `${task.title} ${entry.profile.name}`.toLowerCase().includes(lower),
+          )
+          .map((task) => (
+            <Action
+              key={entry.profile.id + task.id}
+              secondary
+              label={`${task.title || uiText('Untitled thread')} · ${entry.profile.name}`}
+              disabled={busy || !entry.connected}
+              onPress={() => onPick(entry.profile.id, task.id)}
+            />
+          )),
+      )}
+    </>
   )
 }

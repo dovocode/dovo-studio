@@ -19,7 +19,9 @@ import {
   type Task,
 } from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
-import { useRuntime } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import type { Runtime } from '../runtime/connection/context'
+import { useSelectedRuntime } from '../runtime/connection/selector'
 import { useTheme } from '../ui/theme'
 import { Text } from '../ui/content/text'
 import { SearchField } from '../ui/controls/field'
@@ -52,9 +54,19 @@ type CatalogActions = { matches: (() => void)[]; refresh: () => void; catalog: M
 const pageSize = 40
 const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '')
 
+const selectPickerProfile = (runtime: Runtime) => runtime.profile
+const selectPickerConnected = (runtime: Runtime) => runtime.connected
+const selectComputerModelPicker = (runtime: Runtime) => ({
+  modelPreferences: runtime.snapshot?.defaults?.modelPreferences,
+  acpInstallations: runtime.snapshot?.acpInstallations,
+  callEffect: runtime.callEffect,
+  connected: runtime.connected,
+  profile: runtime.profile,
+})
+
 /** A single native sheet: provider groups, model filters and a separate options section. */
 export function HarnessModelPicker(props: PickerProps) {
-  const { profile } = useRuntime()
+  const profile = useSelectedRuntime(runtimeProvider, selectPickerProfile)
   return (
     <ComputerModelPicker
       key={`${profile?.id ?? ''}\n${profile?.connection.address ?? ''}`}
@@ -76,7 +88,10 @@ function ComputerModelPicker({
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
-  const { snapshot, callEffect, connected, profile } = useRuntime()
+  const { modelPreferences, acpInstallations, callEffect, connected, profile } = useSelectedRuntime(
+    runtimeProvider,
+    selectComputerModelPicker,
+  )
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [custom, setCustom] = useState(false)
@@ -90,9 +105,9 @@ function ComputerModelPicker({
   const [savedPreferences, setSavedPreferences] = useState<RuntimeDefaults['modelPreferences']>()
   const [preferenceError, setPreferenceError] = useState('')
   const [savingFavorite, setSavingFavorite] = useState(false)
-  const snapshotPreferences = JSON.stringify(snapshot?.defaults?.modelPreferences ?? {})
+  const snapshotPreferences = JSON.stringify(modelPreferences ?? {})
   useEffect(() => setSavedPreferences(undefined), [snapshotPreferences])
-  const preferences = savedPreferences ?? snapshot?.defaults?.modelPreferences ?? {}
+  const preferences = savedPreferences ?? modelPreferences ?? {}
   const providers = choices.filter(
     (choice) =>
       !choice.id.startsWith('agent:') || choice.provider === 'acp' || choice.id === selection,
@@ -108,7 +123,7 @@ function ComputerModelPicker({
     customChoice?.id === selection
       ? agent
       : customChoice
-        ? selectedTaskHarness(task, agents, customChoice.id, snapshot?.acpInstallations)
+        ? selectedTaskHarness(task, agents, customChoice.id, acpInstallations)
         : undefined
   const choose = (id: string, next: Agent) => {
     if (!disabled) onChange(id, next)
@@ -209,12 +224,7 @@ function ComputerModelPicker({
                   choice.name.toLowerCase().includes(search),
                 )
                 if (matches.length === 1) {
-                  const next = selectedTaskHarness(
-                    task,
-                    agents,
-                    matches[0].id,
-                    snapshot?.acpInstallations,
-                  )
+                  const next = selectedTaskHarness(task, agents, matches[0].id, acpInstallations)
                   if (next) choose(matches[0].id, next)
                 }
               } else if (matches.length === 1) matches[0]?.()
@@ -261,7 +271,7 @@ function ComputerModelPicker({
               const candidate =
                 choice.id === selection
                   ? agent
-                  : selectedTaskHarness(task, agents, choice.id, snapshot?.acpInstallations)
+                  : selectedTaskHarness(task, agents, choice.id, acpInstallations)
               if (!candidate) continue
               for (const [prefKey, pref] of Object.entries(preferences ?? {})) {
                 if (!pref?.favorite || pref.disabled) continue
@@ -406,12 +416,7 @@ function ComputerModelPicker({
                   accessibilityState={{ selected: selection === choice.id, disabled }}
                   disabled={disabled}
                   onPress={() => {
-                    const next = selectedTaskHarness(
-                      task,
-                      agents,
-                      choice.id,
-                      snapshot?.acpInstallations,
-                    )
+                    const next = selectedTaskHarness(task, agents, choice.id, acpInstallations)
                     if (next) choose(choice.id, next)
                   }}
                   style={{
@@ -447,7 +452,7 @@ function ComputerModelPicker({
               const candidate =
                 choice.id === selection
                   ? agent
-                  : selectedTaskHarness(task, agents, choice.id, snapshot?.acpInstallations)
+                  : selectedTaskHarness(task, agents, choice.id, acpInstallations)
               return (
                 candidate && (
                   <ProviderModels
@@ -669,7 +674,7 @@ function ProviderModels({
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
-  const { connected } = useRuntime()
+  const connected = useSelectedRuntime(runtimeProvider, selectPickerConnected)
   const [expanded, setExpanded] = useState(
     selected || ['codex', 'claude'].includes(candidate.provider),
   )

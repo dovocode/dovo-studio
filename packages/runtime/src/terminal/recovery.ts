@@ -7,7 +7,7 @@ import {
   terminalTurnSchema,
   STUDIO_TERMINAL_SCOPE,
 } from '@dovo/protocol'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, isAbsolute, join, resolve, win32 } from 'node:path'
 import { quoteTerminalPaths } from './file-paths.js'
 import {
@@ -70,6 +70,7 @@ const key = 'terminal-recovery:v1'
 export class TerminalRecovery {
   readonly directory: string
   private records = new Map<string, TerminalRecoveryRecord>()
+  private eventCache = new Map<string, { raw: string; target: RecoveryTarget | null }>()
   private installed = false
   /** Providers that failed on the last install. A later terminal start tries them again. */
   integrationFailures: readonly RecoveryIntegrationFailure[] = []
@@ -116,6 +117,7 @@ export class TerminalRecovery {
   }
   remove(id: string) {
     this.records.delete(id)
+    this.eventCache.delete(id)
     this.save()
     rmSync(this.sessionDirectory(id), { recursive: true, force: true })
   }
@@ -132,20 +134,34 @@ export class TerminalRecovery {
   }
   event(id: string): RecoveryTarget | null | undefined {
     const file = join(this.sessionDirectory(id), 'state.json')
-    if (!existsSync(file)) return undefined
-    if (readFileSync(file).length > 65536) throw new Error('Terminal recovery event is too large')
-    const event = decode(eventSchema, JSON.parse(readFileSync(file, 'utf8')))
+    let bytes: Buffer
+    try {
+      bytes = readFileSync(file)
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+        this.eventCache.delete(id)
+        return undefined
+      }
+      throw error
+    }
+    if (bytes.length > 65536) throw new Error('Terminal recovery event is too large')
+    const raw = bytes.toString('utf8')
+    const cached = this.eventCache.get(id)
+    if (cached && cached.raw === raw) return cached.target
+    const event = decode(eventSchema, JSON.parse(raw))
     if (
       event.target &&
       (!isAbsolute(event.target.directory) || /\p{Cc}/u.test(event.target.directory))
     )
       throw new Error('Invalid recovery working directory')
+    this.eventCache.set(id, { raw, target: event.target })
     return event.target
   }
   activity(id: string) {
     return readTerminalHookActivity(this.sessionDirectory(id))
   }
   clearSession(id: string) {
+    this.eventCache.delete(id)
     rmSync(this.sessionDirectory(id), { recursive: true, force: true })
   }
   environment(id: string, searchPath: string, rememberSession = true) {

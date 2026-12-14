@@ -10,7 +10,9 @@ import {
   threadContextSnapshot,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { SafeModal } from '../../ui/layout/safe-modal'
 import { Text } from '../../ui/content/text'
 import { SearchField } from '../../ui/controls/field'
@@ -18,6 +20,51 @@ import { Icon } from '../../ui/controls/icon'
 import { useTheme } from '../../ui/theme'
 import { blockAccessibleNotificationInputs } from '../../notifications/visibility'
 import type { AttachmentAsset } from './attachment-picker'
+
+const selectMobilePickerRuntime = (runtime: Runtime) => ({
+  profile: runtime.profile,
+  activeId: runtime.activeId,
+  connected: runtime.connected,
+})
+
+const selectMobilePickerTasks = (runtime: Runtime) => runtime.snapshot?.workspace.tasks
+
+function ThreadContextModalList({
+  taskId,
+  query,
+  disabled,
+  onSelect,
+}: {
+  taskId: string
+  query: string
+  disabled: boolean
+  onSelect: (task: Task) => void
+}) {
+  const uiText = useInterfaceText()
+  const { colors } = useTheme()
+  const tasks = useSelectedRuntime(runtimeProvider, selectMobilePickerTasks)
+  const lowered = query.toLowerCase()
+  return (
+    <ScrollView>
+      {(tasks ?? [])
+        .filter(
+          (task) =>
+            task.id !== taskId && !task.example && task.title.toLowerCase().includes(lowered),
+        )
+        .map((task) => (
+          <Pressable
+            key={task.id}
+            accessibilityRole="button"
+            disabled={disabled}
+            onPress={() => onSelect(task)}
+            style={{ paddingVertical: 14 }}
+          >
+            <Text style={{ color: colors.text }}>{task.title || uiText('Untitled thread')}</Text>
+          </Pressable>
+        ))}
+    </ScrollView>
+  )
+}
 
 export function ThreadContextPicker({
   taskId,
@@ -36,7 +83,10 @@ export function ThreadContextPicker({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, profile, activeId, connected } = useRuntime()
+  const { profile, activeId, connected } = useSelectedRuntime(
+    runtimeProvider,
+    selectMobilePickerRuntime,
+  )
   const { colors } = useTheme()
   const [localOpen, setLocalOpen] = useState(false)
   const open = controlledOpen ?? localOpen
@@ -141,28 +191,14 @@ export function ThreadContextPicker({
               {error}
             </Text>
           ) : null}
-          <ScrollView>
-            {(snapshot?.workspace.tasks ?? [])
-              .filter(
-                (task) =>
-                  task.id !== taskId &&
-                  !task.example &&
-                  task.title.toLowerCase().includes(query.toLowerCase()),
-              )
-              .map((task) => (
-                <Pressable
-                  key={task.id}
-                  accessibilityRole="button"
-                  disabled={busy || disabled || attachmentBusy || !connected}
-                  onPress={() => void attach(task)}
-                  style={{ paddingVertical: 14 }}
-                >
-                  <Text style={{ color: colors.text }}>
-                    {task.title || uiText('Untitled thread')}
-                  </Text>
-                </Pressable>
-              ))}
-          </ScrollView>
+          {open ? (
+            <ThreadContextModalList
+              taskId={taskId}
+              query={query}
+              disabled={busy || disabled || attachmentBusy || !connected}
+              onSelect={(task) => void attach(task)}
+            />
+          ) : null}
           <Pressable accessibilityRole="button" onPress={close} style={{ padding: 12 }}>
             <Text style={{ color: colors.accent }}>{uiText('Cancel')}</Text>
           </Pressable>

@@ -40,7 +40,8 @@ async function body(req: IncomingMessage, max = 16_384): Promise<unknown> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
-    size += chunk.length
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += buffer.length
     if (size > max)
       throw new ShareError(
         413,
@@ -48,7 +49,7 @@ async function body(req: IncomingMessage, max = 16_384): Promise<unknown> {
           ? 'Hosted artifacts are limited to 20 MB, including source files'
           : 'Request is too large',
       )
-    chunks.push(Buffer.from(chunk))
+    chunks.push(buffer)
   }
   try {
     return JSON.parse(Buffer.concat(chunks).toString()) as unknown
@@ -166,13 +167,29 @@ export function createArtifactServer(options: {
     store.prune()
   }
   const windows = new Map<string, { count: number; until: number }>()
+  let lastLimitAt = -Infinity
+  let windowsOrdered = true
   const limit = (key: string, max: number) => {
     const now = store.now()
-    for (const [id, value] of windows) if (value.until <= now) windows.delete(id)
-    const window = windows.get(key) ?? { count: 0, until: now + 60_000 }
-    if (windows.size >= 10000 || ++window.count > max)
+    if (now < lastLimitAt) windowsOrdered = false
+    lastLimitAt = now
+    let previousUntil = -Infinity
+    let stillOrdered = true
+    for (const [id, value] of windows) {
+      if (value.until <= now) {
+        windows.delete(id)
+        continue
+      }
+      if (windowsOrdered) break
+      if (value.until < previousUntil) stillOrdered = false
+      previousUntil = value.until
+    }
+    if (!windowsOrdered && stillOrdered) windowsOrdered = true
+    const existing = windows.get(key)
+    if ((!existing && windows.size >= 10000) || (existing?.count ?? 0) + 1 > max)
       throw new ShareError(429, 'Too many requests. Try again later')
-    windows.set(key, window)
+    if (existing) existing.count++
+    else windows.set(key, { count: 1, until: now + 60_000 })
   }
   const address = clientAddress(options.trustedProxies ?? [])
   const requestSlots = 8

@@ -3,7 +3,13 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { ScrollView, View, TextInput } from 'react-native'
 import { spreadsheetPreviewSchema, type SpreadsheetPreview } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/context'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+function selectCallConnection(runtime: Runtime) {
+  return { call: runtime.call, connection: runtime.connection }
+}
 import { useTheme } from '../../ui/theme'
 import { Choice } from '../../ui/controls/choice'
 import { Action } from '../../ui/controls/action'
@@ -22,7 +28,7 @@ export function ProjectSpreadsheet({
 }) {
   const uiText = useInterfaceText()
 
-  const { call, connection } = useRuntime()
+  const { call, connection } = useSelectedRuntime(runtimeProvider, selectCallConnection)
   const { colors, styles } = useTheme()
   const [sheet, setSheet] = useState('')
   const [retry, setRetry] = useState(0)

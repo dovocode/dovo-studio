@@ -32,11 +32,14 @@ export async function createAuth(options: {
     throw new Error('Configure GitHub credentials and a Connect client ID')
   const origin = new URL(options.origin).origin
   const db = new DatabaseSync(options.path)
-  db.exec('PRAGMA journal_mode=WAL')
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;')
+  let stmtGithubAccount: ReturnType<DatabaseSync['prepare']> | undefined
+  let stmtHealthCheck: ReturnType<DatabaseSync['prepare']> | undefined
+  let stmtOauthClient: ReturnType<DatabaseSync['prepare']> | undefined
   const ownerId = (userId: string) => {
-    const account = db
-      .prepare('SELECT accountId FROM account WHERE userId=? AND providerId=?')
-      .get(userId, 'github')
+    const account = (stmtGithubAccount ??= db.prepare(
+      'SELECT accountId FROM account WHERE userId=? AND providerId=?',
+    )).get(userId, 'github')
     if (typeof account?.accountId !== 'string') throw new Error('GitHub identity is required')
     return options.owners?.[account.accountId] ?? `auth:${userId}`
   }
@@ -115,15 +118,15 @@ export async function createAuth(options: {
         let authReady = false
         if (!closed) {
           try {
-            database = db.prepare('SELECT 1 AS ok').get()?.ok === 1
+            database = (stmtHealthCheck ??= db.prepare('SELECT 1 AS ok')).get()?.ok === 1
           } catch {
             database = false
           }
           if (database) {
             try {
-              const row = db
-                .prepare('SELECT disabled FROM oauthClient WHERE clientId=?')
-                .get(options.clientId)
+              const row = (stmtOauthClient ??= db.prepare(
+                'SELECT disabled FROM oauthClient WHERE clientId=?',
+              )).get(options.clientId)
               oauthClient = !!row && !row.disabled
             } catch {
               oauthClient = false

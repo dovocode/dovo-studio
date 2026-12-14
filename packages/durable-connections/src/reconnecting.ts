@@ -42,16 +42,33 @@ export function startReconnecting(
       )
     }),
   )
-  let fiber = Effect.runFork(work)
+  let fiber: Fiber.Fiber<unknown, never> = Effect.runFork(work)
+  // Serialize interruptions so rapid restart()/stop() calls never orphan an earlier fiber or
+  // let a replacement connect() overlap while the previous attempt is still tearing down.
+  let previousStop: Promise<void> = Promise.resolve()
+  const interruptCurrent = () => {
+    const old = fiber
+    const stopping = Effect.runPromise(Fiber.interrupt(old)).then(
+      () => undefined,
+      () => undefined,
+    )
+    previousStop = previousStop.then(() => stopping)
+    return previousStop
+  }
   return {
     restart() {
       if (stopped) return
       delay = 1000
-      fiber = Effect.runFork(Fiber.interrupt(fiber).pipe(Effect.andThen(work)))
+      const waitPrevious = interruptCurrent()
+      fiber = Effect.runFork(
+        Effect.promise(() => waitPrevious).pipe(
+          Effect.andThen(Effect.suspend(() => (stopped ? Effect.void : work))),
+        ),
+      )
     },
     stop() {
       stopped = true
-      return Effect.runPromise(Fiber.interrupt(fiber)).then(() => undefined)
+      return interruptCurrent()
     },
   }
 }

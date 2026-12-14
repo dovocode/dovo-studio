@@ -5,7 +5,14 @@ import type { Attachment } from '@dovo/protocol'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+const selectQuestionAttachmentsRuntime = (runtime: Runtime) => ({
+  profile: runtime.profile,
+  discardAttachment: runtime.discardAttachment,
+})
 import { useAttachmentPicker } from './attachment-picker'
 
 export function QuestionAttachments({
@@ -30,7 +37,10 @@ export function QuestionAttachments({
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
-  const { profile, discardAttachment } = useRuntime()
+  const { profile, discardAttachment } = useSelectedRuntime(
+    runtimeProvider,
+    selectQuestionAttachmentsRuntime,
+  )
   const [removing, setRemoving] = useState(false)
   const [removeError, setRemoveError] = useState('')
   const attachments = useAttachmentPicker(taskId, undefined, {

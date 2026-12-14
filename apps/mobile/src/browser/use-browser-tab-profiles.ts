@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   browserProfilesResultSchema,
   type BrowserProfile,
+  type RuntimeOverview,
   type RuntimeProfile,
   type WorkspaceRowPreviewTab,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/context'
+import * as runtimeContext from '../runtime/connection/context'
+import type { Runtime } from '../runtime/connection/context'
+import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 
 export type BrowserProfileTab = Pick<WorkspaceRowPreviewTab, 'kind' | 'profileId' | 'runtimeId'>
@@ -14,13 +17,14 @@ function profileScope({ id, connection }: RuntimeProfile) {
   return JSON.stringify([id, connection.address, connection.token, connection.runtimeId])
 }
 
-/** Load one catalog per computer, even when rows for several of its tabs are visible. */
-export function useBrowserTabProfiles(
+/** Load one catalog per computer using caller-supplied runtime fields without subscribing broadly. */
+export function useBrowserTabProfilesWithRuntime(
   tabs: readonly BrowserProfileTab[],
   enabled: boolean,
-  selectedOwnerId?: string,
+  selectedOwnerId: string | undefined,
+  overviews: readonly RuntimeOverview[],
+  readRuntime: Runtime['readRuntime'],
 ) {
-  const { overviews, readRuntime } = useRuntime()
   const { browserProfiles } = useMobilePreferences()
   const [catalogs, setCatalogs] = useState<ReadonlyMap<string, BrowserProfile[]>>(new Map())
   const owners = new Set(
@@ -63,4 +67,34 @@ export function useBrowserTabProfiles(
     },
     [browserProfiles, catalogs, overviews],
   )
+}
+
+type ProfileOverviewSlice = {
+  readRuntime: Runtime['readRuntime']
+  overviews: RuntimeOverview[]
+}
+
+const selectProfileOverviews = (runtime: Runtime): ProfileOverviewSlice => ({
+  readRuntime: runtime.readRuntime,
+  overviews: runtime.overviews,
+})
+
+const sameProfileOverview = (a: RuntimeOverview, b: RuntimeOverview) =>
+  a === b || (a.profile === b.profile && a.connected === b.connected)
+
+const sameProfileOverviewSlice = (a: ProfileOverviewSlice, b: ProfileOverviewSlice) =>
+  a.readRuntime === b.readRuntime && sameArrayBy(a.overviews, b.overviews, sameProfileOverview)
+
+/** Load one catalog per computer, even when rows for several of its tabs are visible. */
+export function useBrowserTabProfiles(
+  tabs: readonly BrowserProfileTab[],
+  enabled: boolean,
+  selectedOwnerId?: string,
+) {
+  const { overviews, readRuntime } = useSelectedRuntime(
+    runtimeContext,
+    selectProfileOverviews,
+    sameProfileOverviewSlice,
+  )
+  return useBrowserTabProfilesWithRuntime(tabs, enabled, selectedOwnerId, overviews, readRuntime)
 }

@@ -65,14 +65,17 @@ export function registerDictation(
     }
     active = operation
     const abort = () => controller.abort()
+    const navigation = (_event: unknown, _url: string, inPlace: boolean, mainFrame: boolean) => {
+      if (mainFrame && !inPlace) controller.abort()
+    }
     event.sender.once('destroyed', abort)
-    event.sender.on('did-start-navigation', abort)
+    event.sender.on('did-start-navigation', navigation)
     try {
       operation.done = work(controller.signal)
       return await operation.done
     } finally {
       event.sender.removeListener('destroyed', abort)
-      event.sender.removeListener('did-start-navigation', abort)
+      event.sender.removeListener('did-start-navigation', navigation)
       if (active === operation) active = undefined
     }
   }

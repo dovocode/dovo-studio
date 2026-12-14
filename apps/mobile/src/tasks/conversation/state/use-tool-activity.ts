@@ -11,9 +11,17 @@ import {
 } from '@dovo/protocol'
 import { clientScopeKey, startPolling } from '@dovo/client-runtime'
 import { useApplicationState } from '../../../runtime/state/application-state'
-import { useRuntime } from '../../../runtime/connection/provider'
+import * as runtimeProvider from '../../../runtime/connection/provider'
+import type { Runtime } from '../../../runtime/connection/context'
+import { sameRuntimeSlice, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { useNavigation } from '../../../shell/navigation'
 import type { ToolEvents } from './tool-events'
+
+const selectToolActivityRuntime = (runtime: Runtime) => ({
+  readEffect: runtime.readEffect,
+  connected: runtime.connected,
+  connection: runtime.connection,
+})
 
 export function useToolActivity(
   taskId: string,
@@ -22,7 +30,11 @@ export function useToolActivity(
   archivedAt?: string,
 ) {
   const { focused } = useNavigation()
-  const { readEffect, connected, connection } = useRuntime()
+  const { readEffect, connected, connection } = useSelectedRuntime(
+    runtimeProvider,
+    selectToolActivityRuntime,
+    sameRuntimeSlice,
+  )
   const { showToolDetails } = useMobilePreferences()
   const identity = JSON.stringify([clientScopeKey(connection), taskId, showToolDetails, archivedAt])
   const [state, setState] = useApplicationState<{

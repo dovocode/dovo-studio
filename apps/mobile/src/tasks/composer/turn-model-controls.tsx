@@ -18,7 +18,12 @@ import { Field } from '../../ui/controls/field'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
-import { useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import type { Runtime } from '../../runtime/connection/provider'
+import { useSelectedRuntime } from '../../runtime/connection/selector'
+
+const selectPersistentTurnModelsSupported = (runtime: Runtime) =>
+  runtime.snapshot?.persistentTurnModelsSupported === true
 
 export function TurnModelControls({
   agent,
@@ -36,7 +41,11 @@ export function TurnModelControls({
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
-  const { snapshot } = useRuntime()
+  const persistentTurnModelsSupported = useSelectedRuntime(
+    runtimeProvider,
+    selectPersistentTurnModelsSupported,
+    Object.is,
+  )
   const [custom, setCustom] = useState(false)
   const [customId, setCustomId] = useState('')
   const selected = applyTurnSettings(agent, value ?? undefined)
@@ -49,7 +58,7 @@ export function TurnModelControls({
     onChange({ ...agentTurnSettings(selected), ...change })
   return (
     <View style={{ gap: 12 }}>
-      {!snapshot?.persistentTurnModelsSupported && (
+      {!persistentTurnModelsSupported && (
         <Text style={styles.muted}>
           <InterfaceText>
             {'Only this turn. The active run and thread defaults stay unchanged.'}

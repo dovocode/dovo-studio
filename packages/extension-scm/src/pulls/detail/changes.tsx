@@ -18,12 +18,8 @@ import { ChangeSummary, OrganizeReview, FileReviewControls, ReviewFiles } from '
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppPreferences, whitespaceOnlyPatch } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
-import {
-  useWorkspace,
-  pullLineCommentResponse,
-  type PullDetail,
-  readAppPreferences,
-} from '@dovo/studio-core'
+import { pullLineCommentResponse, type PullDetail, readAppPreferences } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import { Button, Checkbox } from '@dovo/studio-ui'
 import { PullPatch } from './patch'
 import { emptyPullLineDraft, usePullLineDrafts } from './line-drafts'
@@ -130,7 +126,15 @@ export function PullChanges({
       }),
     [files, fileState, fingerprints],
   )
-  const { request, connected, snapshot, connection } = useWorkspace()
+  const { request, connected, connection, pullFileLoadingSupported, pullCommentReceiptsSupported } =
+    useSelectedWorkspace((store) => ({
+      request: store.request,
+      connected: store.connected,
+      connection: store.connection,
+      pullFileLoadingSupported: store.snapshot?.pullFileLoadingSupported === true,
+      pullCommentReceiptsSupported: store.snapshot?.pullCommentReceiptsSupported === true,
+    }))
+  const draftScope = useMemo(() => pullReviewDraftScope(connection ?? null), [connection])
   const readSubmission = useCallback(
     (submissionId: string) =>
       request('/api/scm/pulls/comment-status', { submissionId }, pullCommentStatusResponse),
@@ -153,11 +157,7 @@ export function PullChanges({
     detail.pull.url,
   )
   const [selected, setSelected] = useRetainedPullState(selectedFileCache, draftKey, '')
-  const {
-    drafts,
-    update: updateDraft,
-    error: draftError,
-  } = usePullLineDrafts(draftKey, pullReviewDraftScope(connection ?? null))
+  const { drafts, update: updateDraft, error: draftError } = usePullLineDrafts(draftKey, draftScope)
   const selectFile = (path: string) => {
     setSelected(path)
     cards.current.get(path)?.scrollIntoView({ block: 'start', behavior: 'instant' })
@@ -365,7 +365,7 @@ export function PullChanges({
                   {file.patchOmitted && (
                     <div className="space-y-2 py-2 text-xs">
                       <p>GitLab omitted this patch.</p>
-                      {snapshot?.pullFileLoadingSupported ? (
+                      {pullFileLoadingSupported ? (
                         <Button
                           size="sm"
                           variant="outline"
@@ -427,9 +427,7 @@ export function PullChanges({
                     commentDisabled={!connected || !!detail.stale || !active}
                     headSha={detail.pull.headSha}
                     baseSha={detail.pull.baseSha}
-                    readSubmission={
-                      snapshot?.pullCommentReceiptsSupported ? readSubmission : undefined
-                    }
+                    readSubmission={pullCommentReceiptsSupported ? readSubmission : undefined}
                     expectedDestination={detail.destination ?? detail.pull.destination}
                     split={split}
                     provider={detail.pull.provider}
@@ -460,7 +458,7 @@ export function PullChanges({
                                 throw new Error(
                                   'The PR changed while you were writing. Choose new lines before posting.',
                                 )
-                              const submissionId = snapshot?.pullCommentReceiptsSupported
+                              const submissionId = pullCommentReceiptsSupported
                                 ? randomUUID()
                                 : undefined
                               if (submissionId)
