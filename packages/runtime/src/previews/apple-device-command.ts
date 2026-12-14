@@ -19,7 +19,11 @@ export async function appleDeviceCommand(file: string, args: string[], options: 
   } catch (error) {
     if (options.signal?.aborted) throw error
     const message = error instanceof Error ? error.message : String(error)
-    if (!/CoreDeviceError[^\n]*4016|requested usage assertion requirements/i.test(message))
+    if (
+      !/CoreDeviceError[^\n]*4016|requested usage assertion requirements|errSecInternalComponent|User interaction is not allowed/i.test(
+        message,
+      )
+    )
       throw error
     return guiDeviceCommand(file, args, options)
   }

@@ -60,6 +60,30 @@ it('retries CoreDevice session failures in the same logged-in user’s GUI Termi
   await expect(readdir(directory)).rejects.toThrow('ENOENT')
 })
 
+it('retries SSH keychain signing failures in the logged-in user’s GUI Terminal', async () => {
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+  command.mockImplementation(async (file, args) => {
+    if (file === '/bin/zsh')
+      throw new Error('errSecInternalComponent: User interaction is not allowed')
+    if (file === '/usr/bin/stat') return { stdout: String(process.getuid?.()), stderr: '' }
+    const directory = scriptDirectory(args)
+    await writeFile(join(directory, 'stdout'), 'signed')
+    await writeFile(join(directory, 'stderr'), '')
+    await writeFile(join(directory, 'exit'), '0')
+    return { stdout: '', stderr: '' }
+  })
+  expect(
+    await appleDeviceCommand(
+      'codesign',
+      ['--verify', '--deep', '--strict', '/tmp/App.app'],
+      options,
+    ),
+  ).toEqual({
+    stdout: 'signed',
+    stderr: '',
+  })
+})
+
 it('keeps signing and authorization failures visible and refuses another desktop user', async () => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
   command.mockRejectedValueOnce(new Error('Signing certificate missing'))
