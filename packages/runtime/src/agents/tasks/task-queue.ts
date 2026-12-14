@@ -5,6 +5,7 @@ import {
   draftSyncState,
   type MessageDraft,
   nextQueuedMessage,
+  queuedMessageVersion,
   sameTurnSettings,
   turnSettingsKey,
   applyTurnSettings,
@@ -14,6 +15,7 @@ import {
   resolveTaskAgent,
   turnSettingsMatchHarness,
   type TurnSettings,
+  type Task,
   type Attachment,
   type MessageSource,
 } from '@dovo/protocol'
@@ -51,6 +53,18 @@ const fingerprint = (
       }),
     )
     .digest('hex')
+export type DirectMessage = { id: string; expectedVersion?: string }
+
+export function matchesDirectMessage(
+  direct: DirectMessage,
+  message?: NonNullable<Task['queue']>[number],
+) {
+  if (!message || message.steering || direct.id !== message.id) return false
+  return direct.expectedVersion
+    ? queuedMessageVersion(message) === direct.expectedVersion
+    : !message.paused
+}
+
 export class TaskQueue {
   constructor(
     private store: WorkspaceStore,
@@ -440,15 +454,17 @@ export class TaskQueue {
     }))
     this.activity?.add('queue', id, 'Queued message edited', { messageId })
   }
-  take(id: string, runId: string = randomUUID(), attemptId?: string, messageId?: string) {
+  take(id: string, runId: string = randomUUID(), attemptId?: string, direct?: DirectMessage) {
     this.store.updateTaskHistory(
       id,
       (t) => {
-        const message = messageId
-          ? t.queue?.find((item) => item.id === messageId)
+        const queued = direct
+          ? t.queue?.find((item) => item.id === direct.id)
           : nextQueuedMessage(t)
-        if (messageId && (!message || message.paused))
-          throw new HttpError(409, 'The message was removed or paused before it could be sent.')
+        // A selected message can still change while its worker waits for capacity.
+        if (direct && !matchesDirectMessage(direct, queued))
+          throw new HttpError(409, 'The queued message changed before it could be sent.')
+        const message = queued?.paused ? { ...queued, paused: undefined } : queued
         const pendingSubagentInputs = [
           ...new Map(
             [

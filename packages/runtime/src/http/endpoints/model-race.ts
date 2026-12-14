@@ -9,6 +9,8 @@ import {
   type Task,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
+import { compareFirstTurns } from './race-comparison.js'
+import { regressionIsolationEnabled } from '../../jobs/isolate-regression.js'
 import { HttpError } from '../../errors.js'
 import { removeWorktreeEffect } from '../../scm/git/worktrees.js'
 
@@ -27,6 +29,8 @@ export async function startModelRace(s: Services, raw: unknown): Promise<ModelRa
     return JSON.parse(existing) as ModelRaceResult
   }
 
+  if (input.compareWhenReady && !regressionIsolationEnabled())
+    throw new HttpError(403, 'Offline Node checks are disabled on this computer.')
   const raceId = randomUUID()
   const now = new Date().toISOString()
   const baseTitle = input.title?.trim() || input.prompt.trim().slice(0, 60)
@@ -37,6 +41,8 @@ export async function startModelRace(s: Services, raw: unknown): Promise<ModelRa
   for (let i = 0; i < input.competitors.length; i++) {
     const comp = input.competitors[i]!
     const savedAgent = comp.agentId ? agents.find((a) => a.id === comp.agentId) : undefined
+    if (comp.agentId && !savedAgent)
+      throw new HttpError(409, 'A selected agent is no longer available. Review the agents again.')
     const harness = comp.harness ?? (savedAgent ? { ...savedAgent } : defaultTaskHarness('codex'))
     const label = comp.label?.trim() || savedAgent?.name || `${harness.provider}/${harness.model}`
     const taskId = randomUUID()
@@ -75,7 +81,7 @@ export async function startModelRace(s: Services, raw: unknown): Promise<ModelRa
     .prepare('INSERT OR REPLACE INTO documents (id,value) VALUES (?,?)')
     .run(receiptKey, JSON.stringify(result))
 
-  await Promise.all(
+  const started = Promise.all(
     created.map((entry, idx) => {
       const messageId = createHash('sha256')
         .update(`${input.requestId}:${idx}:${entry.id}`)
@@ -84,6 +90,8 @@ export async function startModelRace(s: Services, raw: unknown): Promise<ModelRa
     }),
   )
 
+  if (input.compareWhenReady) void compareFirstTurns(s, result, started)
+  await started
   return result
 }
 

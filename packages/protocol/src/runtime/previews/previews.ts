@@ -2,7 +2,7 @@ import { mutableStruct, mutableArray } from '../../shared/schema.js'
 import { minValue, maxValue, urlSchema } from '../../shared/schema.js'
 import { Schema } from 'effect'
 import { threadWindowTargetSchema } from '../../thread-window.js'
-import { browserTabLifecycleFields } from './browser-tab-lifecycle.js'
+import { browserTabLifecycleFields, type BrowserTabGroupColor } from './browser-tab-lifecycle.js'
 import { connectionSchema } from '../connection/runtime.js'
 import {
   browserElementPointSchema,
@@ -600,13 +600,144 @@ const browserBoundsSchema = mutableStruct({
 })
 
 const browserPreviewBackgroundSchema = mutableStruct({
+  split: Schema.optional(Schema.Boolean),
   key: maxValue(minValue(Schema.String, 1), 500),
   bounds: browserBoundsSchema,
 })
 
+export const browserPaymentFields = [
+  'cc-name',
+  'cc-number',
+  'cc-exp',
+  'cc-exp-month',
+  'cc-exp-year',
+] as const
+export type BrowserPaymentField = (typeof browserPaymentFields)[number]
+export const browserContactFields = [
+  'name',
+  'given-name',
+  'family-name',
+  'email',
+  'tel',
+  'organization',
+  'address-line1',
+  'address-line2',
+  'address-level2',
+  'address-level1',
+  'postal-code',
+  'country-name',
+] as const
+export type BrowserContactField = (typeof browserContactFields)[number]
+export function browserContactOrigin(value: string) {
+  try {
+    const url = new URL(value)
+    if (url.username || url.password) return
+    if (
+      url.protocol === 'https:' ||
+      (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+    )
+      return url.origin
+  } catch {
+    return
+  }
+}
+
+const browserWebAppSchema = mutableStruct({
+  name: maxValue(Schema.String, 100),
+  url: maxValue(Schema.String, 4096),
+  manifestId: Schema.optional(maxValue(Schema.String, 4096)),
+})
+export type BrowserWebApp = typeof browserWebAppSchema.Type
+export type BrowserExtensionTabChange = { key: string; profileId: string } & (
+  | { action: 'move'; index: number }
+  | { action: 'group'; name: string; color: BrowserTabGroupColor }
+  | { action: 'ungroup'; name: string }
+)
+export type BrowserChromeImport = {
+  sources: ('chrome-history-sqlite' | 'chrome-session-snss' | 'chrome-tabs-snss')[]
+  history: { url: string; title: string; visitedAt?: number }[]
+  tabs: {
+    url: string
+    title: string
+    pinned?: boolean
+    homeUrl?: string
+    groupName?: string
+    groupColor?: BrowserTabGroupColor
+  }[]
+  skipped: { bookmarks: number; history: number; tabs: number }
+  warnings: string[]
+}
 export const browserCommandSchema = Schema.Union([
   mutableStruct({
+    action: Schema.Literals(['import-chrome', 'save-chrome-helper']),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    profileId: maxValue(minValue(Schema.String, 1), 100),
+  }),
+  mutableStruct({
+    action: Schema.Literal('extension-keyword'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    profileId: maxValue(minValue(Schema.String, 1), 100),
+    keyword: maxValue(minValue(Schema.String, 1), 100),
+    text: maxValue(Schema.String, 2048),
+  }),
+  mutableStruct({
+    action: Schema.Literal('web-apps'),
+    operation: Schema.Literals([
+      'list',
+      'inspect',
+      'install',
+      'remove',
+      'launch',
+      'install-system',
+      'uninstall-system',
+    ]),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    profileId: maxValue(minValue(Schema.String, 1), 100),
+    app: Schema.optional(browserWebAppSchema),
+  }),
+  mutableStruct({
+    action: Schema.Literal('replay-browser'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    profileId: maxValue(minValue(Schema.String, 1), 100),
+    origin: maxValue(Schema.String, 4096),
+    paths: maxValue(minValue(mutableArray(maxValue(Schema.String, 2048)), 1), 12),
+    expected: maxValue(Schema.String, 300),
+  }),
+  mutableStruct({
+    action: Schema.Literal('fill-payment'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    profileId: maxValue(minValue(Schema.String, 1), 100),
+    url: maxValue(minValue(Schema.String, 1), 8192),
+    revision: Schema.Int,
+    fields: maxValue(
+      mutableArray(
+        mutableStruct({
+          field: Schema.Literals(browserPaymentFields),
+          value: maxValue(minValue(Schema.String, 1), 200),
+        }),
+      ),
+      browserPaymentFields.length,
+    ),
+  }),
+  mutableStruct({
+    action: Schema.Literal('fill-contact'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    profileId: maxValue(minValue(Schema.String, 1), 100),
+    url: maxValue(minValue(Schema.String, 1), 8192),
+    revision: Schema.Int,
+    fields: maxValue(
+      mutableArray(
+        mutableStruct({
+          field: Schema.Literals(browserContactFields),
+          value: maxValue(minValue(Schema.String, 1), 200),
+        }),
+      ),
+      browserContactFields.length,
+    ),
+  }),
+  mutableStruct({
     action: Schema.Literal('clear-history'),
+    since: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     key: maxValue(minValue(Schema.String, 1), 500),
   }),
   mutableStruct({
@@ -633,6 +764,12 @@ export const browserCommandSchema = Schema.Union([
     action: Schema.Literals(['print', 'save-pdf', 'open-local-file']),
     key: maxValue(minValue(Schema.String, 1), 500),
   }),
+  /** Open the current active native workspace tab's real HTTP(S) URL in installed Google Chrome with a dedicated per-profile Dovo user-data directory. */
+  mutableStruct({
+    action: Schema.Literal('open-chrome'),
+    mode: Schema.optional(Schema.Literals(['app', 'browser'])),
+    key: maxValue(minValue(Schema.String, 1), 500),
+  }),
   mutableStruct({
     action: Schema.Literal('open-external-app'),
     key: maxValue(minValue(Schema.String, 1), 500),
@@ -650,6 +787,9 @@ export const browserCommandSchema = Schema.Union([
       'retry',
       'open',
       'reveal',
+      'scan',
+      'require-scan',
+      'disable-scan',
       'folder',
     ]),
     id: Schema.optional(
@@ -818,6 +958,11 @@ export const browserCommandSchema = Schema.Union([
       'media-status',
       /** Active media/sharing tab keys; never drains page-created tab events. */
       'tab-activity',
+      'browser-resources',
+      'browser-investigation',
+      'start-error-tracking',
+      'clear-error-tracking',
+      'browser-reader',
       'sleep',
       'focus-tab',
     ]),
@@ -943,6 +1088,14 @@ export const browserNavigationHistorySchema = mutableStruct({
 export type BrowserNavigationHistory = Schema.Schema.Type<typeof browserNavigationHistorySchema>
 export type BrowserCommand = Schema.Schema.Type<typeof browserCommandSchema>
 export type BrowserDownloadItem = {
+  malwareScan?: {
+    status: 'scanning' | 'clean' | 'infected' | 'unavailable' | 'error' | 'timeout'
+    scanner?: 'defender' | 'clamav'
+    checkedAt: string
+    message?: string
+    threat?: string
+  }
+  danger?: string
   id: number
   url: string
   filename: string
@@ -988,6 +1141,23 @@ export type BrowserFrameBridge = (
   key: string,
   listener: (frame: BrowserFrame) => void,
 ) => () => void
+export type BrowserErrorSample = {
+  second: number
+  errors: number
+  failedRequests: number
+  httpErrors: number
+}
+export type BrowserHealth = {
+  timeline?: BrowserErrorSample[]
+  errors: number
+  warnings: number
+  failedRequests: number
+  httpErrors: { status: number; count: number }[]
+  chromium: string
+  width: number
+  height: number
+}
+export type BrowserResource = { key: string; pid: number; cpu: number; workingSetKiB: number }
 export type BrowserBridge = (command: BrowserCommand) => Promise<
   | {
       url: string
@@ -1002,7 +1172,19 @@ export type BrowserBridge = (command: BrowserCommand) => Promise<
       faviconUpdates?: { key: string; url: string; favicon: string | null }[]
       tabStates?: BrowserTabState[]
       zoomFactor?: number
+      resources?: BrowserResource[]
+      article?: string
+      health?: BrowserHealth
+      importedChrome?: BrowserChromeImport
+      chromeHelperFolder?: string
+      webApps?: BrowserWebApp[]
+      webAppCanceled?: boolean
+      candidate?: BrowserWebApp
+      filledFields?: number
+      trackedErrors?: number
       downloads?: BrowserDownloadItem[]
+      requireDownloadScan?: boolean | null
+      managedDownloadScan?: boolean
       find?: BrowserFindResult
       documentRevision?: number
       certificate?: BrowserPageCertificate
@@ -1010,6 +1192,7 @@ export type BrowserBridge = (command: BrowserCommand) => Promise<
       navigationHistory?: BrowserNavigationHistory
       focusedWindowId?: number
       windows?: { id: number; title: string; main?: boolean }[]
+      extensionChanges?: BrowserExtensionTabChange[]
       movedTabs?: { key: string; tab: BrowserWorkspaceTab }[]
       /** Pinned shortcuts in this window whose page lives in a detached window. */
       detachedTabs?: string[]
@@ -1128,6 +1311,12 @@ export const browserExtensionCommandSchema = Schema.Union([
     id: browserExtensionIdSchema,
   }),
   mutableStruct({
+    action: Schema.Literal('openOptions'),
+    profileId: browserProfileIdSchema,
+    id: browserExtensionIdSchema,
+    key: maxValue(minValue(Schema.String, 1), 500),
+  }),
+  mutableStruct({
     action: Schema.Literal('open'),
     profileId: browserProfileIdSchema,
     id: browserExtensionIdSchema,
@@ -1156,6 +1345,7 @@ export type BrowserExtension = {
   icon?: string
   /** Clicking opens an action popup rather than sending `action.onClicked`. */
   popup: boolean
+  hasOptions?: boolean
   /** Requested permissions Dovo does not provide; related features may fail. */
   unsupportedPermissions: string[]
   /** Permissions removed from a managed copy by an older Dovo release. Reinstall to review access. */

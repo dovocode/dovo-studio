@@ -1,5 +1,7 @@
+import { restoredLinkTabs } from './bookmark-transfer'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import {
+  applyExtensionChanges,
   readSharedBrowserLibrary,
   saveSharedBrowserLibrary,
   updateSharedBrowserLibrary,
@@ -183,10 +185,10 @@ it('deduplicates visits by page and source, keeps latest metadata, and bounds im
   expect(browserPageKey({ ...remote, profileId: 'other' })).not.toBe(browserPageKey(remote))
   expect(
     rememberBrowserVisit(
-      Array.from({ length: 220 }, (_, i) => ({ ...local, url: `http://localhost/${i}` })),
+      Array.from({ length: 2020 }, (_, i) => ({ ...local, url: `http://localhost/${i}` })),
       remote,
     ),
-  ).toHaveLength(200)
+  ).toHaveLength(2000)
   expect(rememberBrowserVisit(previous, { ...local, url: '' })).toEqual(previous)
 })
 function storage(name = 'localStorage') {
@@ -200,8 +202,8 @@ function storage(name = 'localStorage') {
 it('validates bounds and shapes for shared libraries and per-window recently closed tabs', () => {
   const values = storage()
   for (const [field, limit] of [
-    ['bookmarks', 100],
-    ['visits', 200],
+    ['bookmarks', 2000],
+    ['visits', 2000],
   ] as const) {
     const valid = { bookmarks: [], visits: [], [field]: Array.from({ length: limit }, () => local) }
     saveSharedBrowserLibrary(valid)
@@ -502,4 +504,80 @@ it.each([
     kind: 'search',
     url: `https://duckduckgo.com/?q=${encodeURIComponent(input)}`,
   })
+})
+
+it('restores a reviewed set of links once into the chosen profile without carrying page identities', () => {
+  const links = [
+    local,
+    remote,
+    { ...remote, url: 'file:///tmp/no' },
+    { ...remote, url: 'https://user:token@private.test' },
+  ]
+  const target = { ...local, thread: { id: 'sensitive', runtimeId: 'r' }, nativeKey: 'page' }
+  const added = restoredLinkTabs([target, remote], links, target, 1000)
+  expect(added).toEqual([
+    {
+      id: expect.any(String),
+      title: remote.title,
+      url: remote.url,
+      profileId: 'work',
+      kind: 'web',
+      lastActiveAt: 1000,
+    },
+  ])
+  expect(added[0]!.id).not.toBe(remote.id)
+  expect(restoredLinkTabs([target, remote, ...added], links, target, 2000)).toEqual([])
+  expect(restoredLinkTabs([local, remote], links, remote, 500)[0]).toMatchObject({
+    kind: 'remote',
+    runtimeId: 'mac',
+    profileId: 'personal',
+    url: local.url,
+  })
+  expect(() => restoredLinkTabs(Array(100).fill(local), links, local, 500)).toThrow('100')
+  expect(() =>
+    restoredLinkTabs(
+      [],
+      links,
+      { ...local, profileId: 'private-00000000-0000-4000-8000-000000000001' },
+      500,
+    ),
+  ).toThrow('regular')
+})
+it('limits extension moves and groups to regular tabs in the same local profile', () => {
+  const other = { ...local, id: 'other', profileId: 'other' }
+  const second = { ...local, id: 'two' }
+  const privateTab = {
+    ...local,
+    id: 'secret',
+    profileId: 'private-00000000-0000-4000-8000-000000000000',
+  }
+  const key = (id: string) => 'window:' + id
+  const next = applyExtensionChanges(
+    [local, remote, other, second, privateTab],
+    [
+      { action: 'move', profileId: 'work', key: key(second.id), index: 0 },
+      ...[second, remote, privateTab, other].map((tab) => ({
+        action: 'group' as const,
+        profileId: tab === other ? 'work' : tab.profileId,
+        key: key(tab.id),
+        name: 'Docs',
+        color: 'purple' as const,
+      })),
+    ],
+    key,
+  )
+  expect(next).toEqual([
+    { ...second, groupName: 'Docs', groupColor: 'purple' },
+    remote,
+    other,
+    local,
+    privateTab,
+  ])
+  expect(
+    applyExtensionChanges(
+      next,
+      [{ action: 'ungroup', profileId: 'work', name: 'Docs', key: key(second.id) }],
+      key,
+    )[0].groupName,
+  ).toBeUndefined()
 })

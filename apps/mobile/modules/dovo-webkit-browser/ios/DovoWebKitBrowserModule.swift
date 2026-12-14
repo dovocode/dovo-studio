@@ -5,6 +5,7 @@ struct OpenTabOptions: Record {
   @Field var tabId: String = ""
   @Field var profileId: String = ""
   @Field var url: String?
+  @Field var desktopSite: Bool = false
 }
 
 /// Maps core errors to coded JS errors and keeps every call on the main actor.
@@ -80,7 +81,7 @@ public class DovoWebKitBrowserModule: Module {
 
     AsyncFunction("openTab") { @MainActor (options: OpenTabOptions) async throws -> [String: Any] in
       guard #available(iOS 17.0, *) else { throw unsupported() }
-      return try await run { try await BrowserEngine.shared.openTab(tabId: options.tabId, profileId: options.profileId, url: options.url).state }
+      return try await run { try await BrowserEngine.shared.openTab(tabId: options.tabId, profileId: options.profileId, url: options.url, desktopSite: options.desktopSite).state }
     }
 
     AsyncFunction("closeTab") { @MainActor (tabId: String) async throws in
@@ -111,6 +112,16 @@ public class DovoWebKitBrowserModule: Module {
     AsyncFunction("reload") { @MainActor (tabId: String) async throws in
       guard #available(iOS 17.0, *) else { throw unsupported() }
       try await run { try BrowserEngine.shared.tab(tabId).reload() }
+    }
+
+    AsyncFunction("showFindNavigator") { @MainActor (tabId: String) async throws in
+      guard #available(iOS 17.0, *) else { throw unsupported() }
+      try await run { try BrowserEngine.shared.tab(tabId).showFindNavigator() }
+    }
+
+    AsyncFunction("setDesktopSite") { @MainActor (tabId: String, enabled: Bool) async throws in
+      guard #available(iOS 17.0, *) else { throw unsupported() }
+      try await run { try BrowserEngine.shared.tab(tabId).setDesktopSite(enabled) }
     }
 
     AsyncFunction("stopLoading") { @MainActor (tabId: String) async throws in

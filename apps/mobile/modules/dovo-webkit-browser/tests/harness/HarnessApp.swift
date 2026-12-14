@@ -107,12 +107,39 @@ final class Harness {
   func run(phase: Int) async {
     print("DWB-START phase=\(phase) port=\(port) ios=\(UIDevice.current.systemVersion)")
     do {
-      if phase == 1 { try await phaseOne() } else if phase == 2 { try await phaseTwo() } else if phase == 6 { try await privateTabs() } else if phase == 7 { try await processRecovery() } else if phase == 8 { try await certificates() } else { await experiment(phase) }
+      if phase == 9 { try await browserControls() }
+      else if phase == 1 { try await phaseOne() } else if phase == 2 { try await phaseTwo() } else if phase == 6 { try await privateTabs() } else if phase == 7 { try await processRecovery() } else if phase == 8 { try await certificates() } else { await experiment(phase) }
     } catch {
       check("phase \(phase) threw", false, "\((error as? BrowserError)?.message ?? error.localizedDescription)")
     }
     print("DWB-DONE phase=\(phase) pass=\(passes) fail=\(failures)")
     fflush(stdout)
+  }
+
+  func browserControls() async throws {
+    await engine.setEnabled(true)
+    let tab = try await engine.openTab(tabId: "controls", profileId: "controls", url: url("page.html"), desktopSite: true)
+    await expectError("Find rejects a hidden tab", code: "ERR_TAB_HIDDEN") { try tab.showFindNavigator() }
+    host.tabId = tab.id
+    check("desktop site loaded", await loaded(tab))
+    let userAgent = "return navigator.userAgent"
+    let desktop = await page(tab, userAgent)
+    check("first request used desktop mode", desktop.contains("Macintosh"), desktop)
+    tab.setDesktopSite(false)
+    check("return to mobile mode", await wait {
+      let agent = await self.page(tab, userAgent)
+      return tab.loadState == "loaded" && agent.contains("iPhone")
+    })
+    tab.setDesktopSite(true)
+    check("restore desktop mode", await wait {
+      let agent = await self.page(tab, userAgent)
+      return tab.loadState == "loaded" && agent == desktop
+    })
+    try tab.showFindNavigator()
+    check("Find opens", await wait { tab.webView.findInteraction?.isFindNavigatorVisible == true })
+    tab.webView.findInteraction?.dismissFindNavigator()
+    check("Find closes", await wait { tab.webView.findInteraction?.isFindNavigatorVisible == false })
+    try engine.closeTab(tab.id)
   }
 
   /// Optional network check. WebKit uses the simulator's normal TLS trust.

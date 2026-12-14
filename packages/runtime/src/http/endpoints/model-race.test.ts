@@ -43,6 +43,16 @@ it('starts a race idempotently and removes dirty worktrees only on explicit clea
       ],
     }
 
+    const before = s.store.get().tasks.length
+    const removed = await f.request('/api/tasks/race', {
+      ...payload,
+      requestId: randomUUID(),
+      competitors: [payload.competitors[0], { agentId: 'removed' }],
+    })
+    expect(removed.status).toBe(409)
+    expect(s.store.get().tasks).toHaveLength(before)
+    expect(f.inputs).toEqual([])
+
     const first = await f.request('/api/tasks/race', payload)
     expect(first.status).toBe(200)
     const race = decode(modelRaceResultSchema, await first.json())

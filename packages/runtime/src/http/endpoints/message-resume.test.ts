@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import { startRuntime } from '../../index'
 import { fixture } from '../../testing/fixture'
-import { runtimeIntegration, waitForRuntime } from '../../testing/integration'
+import { deferred, runtimeIntegration, waitForRuntime } from '../../testing/integration'
 import type { AgentAdapter, AgentRun, AgentSteer } from '../../agents/execution/types'
-import type { Task } from '@dovo/protocol'
+import { queuedMessageVersion, type Task } from '@dovo/protocol'
 import { ModelSelection } from '../../agents/tasks/model-selection'
 
 vi.setConfig(runtimeIntegration)
@@ -381,6 +381,101 @@ it.each([{ queueOnly: true }, { preserveQueuePause: true }])(
   },
 )
 
+it('sends only the selected paused message immediately and keeps its settings, draft and queue order', async () => {
+  const s = await setup()
+  const id = s.task.id
+  const run = vi.fn<AgentAdapter['run']>(async (input) => input.onText('Done'))
+  vi.spyOn(s.agents, 'get').mockResolvedValue({ probe: vi.fn<AgentAdapter['probe']>(), run })
+  expect((await s.stage(id, 'first', 'Leave first alone')).status).toBe(200)
+  expect(
+    (
+      await s.stage(id, 'second', 'Run second', {
+        turnSettings: { provider: 'codex', model: 'large', reasoning: 'high' },
+      })
+    ).status,
+  ).toBe(200)
+  expect((await s.stage(id, 'third', 'Leave third alone')).status).toBe(200)
+  s.tasks.queue.setPaused(id, 'second', true)
+  s.store.updateTask(id, (task) => ({ ...task, draft: 'Still typing' }))
+  const [first, second, third] = s.store.task(id).queue!
+  const input = {
+    id,
+    action: 'send-now',
+    messageId: second.id,
+    expectedVersion: queuedMessageVersion(second),
+  }
+  expect((await s.post('queue', input)).status).toBe(200)
+  await waitForRuntime(() => expect(s.store.task(id).status).toBe('review'))
+  expect((await s.post('queue', input)).status).toBe(200)
+  expect(run).toHaveBeenCalledOnce()
+  expect(run.mock.calls[0]![0].prompt).toContain('Run second')
+  expect(run.mock.calls[0]![0].agent.model).toBe('large')
+  const task = s.store.task(id)
+  expect(task.queue).toEqual([first, third])
+  expect(task.queuePaused).toBe(true)
+  expect(task.draft).toBe('Still typing')
+  expect(task.messages.filter((m) => m.id === second.id)).toHaveLength(1)
+})
+
+it('rejects an immediate send after another computer edits or removes the selection', async () => {
+  const s = await setup()
+  const id = s.task.id
+  await s.stage(id, 'one', 'Before')
+  const input = {
+    id,
+    action: 'send-now',
+    messageId: 'one',
+    expectedVersion: queuedMessageVersion(s.store.task(id).queue![0]!),
+  }
+  s.tasks.queue.edit(id, 'one', 'After', 'Before')
+  expect((await s.post('queue', input)).status).toBe(409)
+  expect(s.store.task(id).queue?.[0]?.text).toBe('After')
+  s.tasks.queue.change(id, 'remove', 'one')
+  expect((await s.post('queue', input)).status).toBe(409)
+  expect(s.store.task(id).activeRunId).toBeUndefined()
+})
+
+it('keeps a second immediate send from interrupting preparation and checks for later edits', async () => {
+  const s = await setup()
+  const id = s.task.id
+  await s.stage(id, 'queued', 'Original')
+  const input = {
+    id,
+    action: 'send-now',
+    messageId: 'queued',
+    expectedVersion: queuedMessageVersion(s.store.task(id).queue![0]!),
+  }
+  const run = vi.fn<AgentAdapter['run']>(async (input) => input.onText('Done'))
+  vi.spyOn(s.agents, 'get').mockResolvedValue({ probe: vi.fn<AgentAdapter['probe']>(), run })
+  const checkout = s.checkouts.directory.bind(s.checkouts)
+  const chooseModel = vi.spyOn(ModelSelection.prototype, 'resolveEffect')
+  const gate = deferred<void>()
+  const directory = vi.spyOn(s.checkouts, 'directory').mockImplementation(async (...args) => {
+    await gate.promise
+    return checkout(...args)
+  })
+  try {
+    expect((await s.post('queue', input)).status).toBe(200)
+    await waitForRuntime(() => expect(directory).toHaveBeenCalledOnce())
+    expect(chooseModel).toHaveBeenCalledWith(
+      id,
+      { id: 'queued', expectedVersion: input.expectedVersion },
+      expect.any(AbortSignal),
+    )
+    const runId = s.store.task(id).activeRunId
+    expect((await s.post('queue', input)).status).toBe(200)
+    expect((await s.post('queue', { ...input, runId })).status).toBe(200)
+    expect(s.store.task(id).activeRunId).toBe(runId)
+    s.tasks.queue.edit(id, 'queued', 'Changed on another device', 'Original')
+  } finally {
+    gate.resolve()
+  }
+  await waitForRuntime(() => expect(s.store.task(id).activeRunId).toBeUndefined())
+  expect(run).not.toHaveBeenCalled()
+  expect(s.store.task(id).queue?.[0]?.text).toBe('Changed on another device')
+  expect(s.store.task(id).queuePaused).toBe(true)
+})
+
 it('replays a successful steer without injecting it again and refuses a stale steer on the next run', async () => {
   const s = await setup()
   const steer = vi.fn<AgentSteer>().mockResolvedValue(undefined)
@@ -410,12 +505,25 @@ it('replays a successful steer without injecting it again and refuses a stale st
     await discardedQueue.body?.cancel()
     expect((await s.post('queue', queued)).status).toBe(200)
     expect(steer).toHaveBeenCalledTimes(2)
+    await s.stage(s.task.id, 'now', 'Send immediately')
+    const now = {
+      id: s.task.id,
+      messageId: 'now',
+      action: 'send-now',
+      expectedVersion: queuedMessageVersion(s.store.task(s.task.id).queue![0]!),
+    }
+    expect((await s.post('queue', now)).status).toBe(409)
+    expect((await s.post('queue', { ...now, runId: 'stale' })).status).toBe(409)
+    expect((await s.post('queue', { ...now, runId })).status).toBe(200)
+    expect((await s.post('queue', { ...now, runId })).status).toBe(200)
+    expect(steer).toHaveBeenCalledTimes(3)
+    expect(run).toHaveBeenCalledOnce()
     finish()
     await first.done
     expect((await s.send('next-run', 'Start a new turn')).status).toBe(200)
     await waitForRuntime(() => expect(run).toHaveBeenCalledTimes(2))
     expect((await s.post('steer', { ...input, messageId: 'stale-steer' })).status).toBe(409)
-    expect(steer).toHaveBeenCalledTimes(2)
+    expect(steer).toHaveBeenCalledTimes(3)
   } finally {
     finish()
   }

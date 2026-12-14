@@ -15,7 +15,7 @@ const built = await bundleBrowser(
         const capabilities={unpackedFolders:true,nativeMessaging:true,chromeWebStore:true,remoteRuntimes:false};
         const extension=(id,name,extra={})=>({id,name,version:'1.2.3',enabled:true,loaded:true,popup:true,unsupportedPermissions:[],removedPermissions:[],...extra});
         window.catalogs={
-          work:[extension('a'.repeat(32),'Work helper',{unsupportedPermissions:['debugger'],removedPermissions:['nativeMessaging'],storeUpdates:{automatic:true,pendingVersion:'2.0',checkedAt:1700000000000}}),extension('b'.repeat(32),'Broken helper',{loaded:false,error:'Extension manifest could not load'})],
+          work:[extension('a'.repeat(32),'Work helper',{hasOptions:true,unsupportedPermissions:['debugger'],removedPermissions:['nativeMessaging'],storeUpdates:{automatic:true,pendingVersion:'2.0',checkedAt:1700000000000}}),extension('b'.repeat(32),'Broken helper',{loaded:false,error:'Extension manifest could not load'})],
           personal:[extension('c'.repeat(32),'Personal helper',{popup:false})],
         };
         window.commands=[];
@@ -137,6 +137,19 @@ try {
     false,
   )
   assert.equal(await row('Broken helper').getByRole('checkbox').count(), 0)
+  assert.equal(
+    await row('Broken helper').getByRole('button', { name: 'Extension settings' }).count(),
+    0,
+  )
+  await row('Work helper').getByRole('button', { name: 'Extension settings' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual((await calls()).at(-1), {
+    action: 'openOptions',
+    profileId: 'work',
+    id: 'a'.repeat(32),
+    key: 'current-work-tab',
+  })
+  await show()
   const automatic = row('Work helper').getByRole('checkbox', { name: 'Automatic updates' })
   assert.equal(await automatic.isChecked(), true)
   await automatic.uncheck()

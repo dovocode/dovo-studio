@@ -4,6 +4,7 @@ import { Download, FolderOpen } from 'lucide-react'
 import { useStudioHost, startPolling } from '@dovo/studio-core'
 import type { BrowserCommand, BrowserDownloadItem } from '@dovo/protocol'
 import {
+  Checkbox,
   Button,
   IconButton,
   Dialog,
@@ -29,6 +30,8 @@ export function BrowserDownloadsPanel({
   const { browser } = useStudioHost()
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<BrowserDownloadItem[]>([])
+  const [managed, setManaged] = useState(false)
+  const [required, setRequired] = useState<boolean | null>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<number | 'folder' | null>(null)
   useEffect(() => {
@@ -45,7 +48,11 @@ export function BrowserDownloadsPanel({
             profileId,
             operation: 'list',
           })
-          if (!disposed) setItems(result?.downloads ?? [])
+          if (!disposed) {
+            setItems(result?.downloads ?? [])
+            setRequired(result?.requireDownloadScan)
+            setManaged(!!result?.managedDownloadScan)
+          }
         },
         catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
       }),
@@ -74,6 +81,8 @@ export function BrowserDownloadsPanel({
         ...(id === undefined ? {} : { id }),
       })
       if (result?.downloads) setItems(result.downloads)
+      setRequired(result?.requireDownloadScan)
+      setManaged(!!result?.managedDownloadScan)
     } catch (cause) {
       setError(String(cause))
     } finally {
@@ -93,7 +102,31 @@ export function BrowserDownloadsPanel({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
           <DialogTitle>Downloads</DialogTitle>
-          <DialogDescription>Files downloaded with this browser profile.</DialogDescription>
+          <DialogDescription>
+            Files downloaded with this profile. Local checks use installed ClamAV or Microsoft
+            Defender. A scan can miss threats.
+          </DialogDescription>
+          {required !== undefined && (
+            <div className="space-y-1">
+              {required === null && (
+                <p role="alert">Cannot read the scan setting. Choose a setting to reset it.</p>
+              )}
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={required === true}
+                  disabled={managed || busy !== null}
+                  onCheckedChange={(checked) =>
+                    void act(checked === true ? 'require-scan' : 'disable-scan')
+                  }
+                />
+                Require a local scan before opening downloads in Dovo
+              </label>
+              <p className="text-xs text-muted-foreground">
+                {managed ? 'Required by browser policy. ' : ''}Applies to all profiles on this
+                desktop. When enabled, Dovo blocks opening files if the scanner is unavailable.
+              </p>
+            </div>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -136,20 +169,66 @@ export function BrowserDownloadsPanel({
                     : item.state === 'interrupted'
                       ? item.error === 'USER_CANCELED'
                         ? 'Canceled'
-                        : 'Interrupted'
+                        : item.canResume
+                          ? 'Interrupted · Can resume'
+                          : 'Interrupted'
                       : item.paused
                         ? 'Paused'
                         : 'Downloading'}{' '}
                   · {bytes(item.bytesReceived)}
                   {item.totalBytes > 0 ? ` / ${bytes(item.totalBytes)}` : ''}
                 </p>
+                {item.state === 'complete' && item.exists && item.danger === 'file' && (
+                  <p className="text-xs text-destructive">
+                    This file may run code. Review it in its folder before opening.
+                  </p>
+                )}
+                {item.state === 'complete' && (
+                  <p
+                    role="status"
+                    className={
+                      item.danger === 'content'
+                        ? 'text-xs text-destructive'
+                        : 'text-xs text-muted-foreground'
+                    }
+                  >
+                    {item.malwareScan?.status === 'scanning'
+                      ? 'Scanning…'
+                      : item.malwareScan?.status === 'clean'
+                        ? 'No threats detected'
+                        : item.danger === 'content'
+                          ? 'Threat detected. Opening blocked.'
+                          : item.malwareScan?.message || 'Not scanned'}
+                    {item.malwareScan?.scanner &&
+                      ' · ' +
+                        (item.malwareScan.scanner === 'clamav' ? 'ClamAV' : 'Microsoft Defender')}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-1">
+                  {required !== undefined && item.exists && item.state === 'complete' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy !== null || item.malwareScan?.status === 'scanning'}
+                      onClick={() => void act('scan', item.id)}
+                    >
+                      Scan file
+                    </Button>
+                  )}
                   {(item.state === 'in_progress'
                     ? ([item.paused ? 'resume' : 'pause', 'cancel'] as const)
                     : item.state === 'interrupted'
-                      ? (['retry'] as const)
+                      ? item.canResume && item.error !== 'USER_CANCELED'
+                        ? (['resume', 'retry'] as const)
+                        : (['retry'] as const)
                       : item.exists
-                        ? (['open', 'reveal'] as const)
+                        ? item.danger === 'file' ||
+                          item.danger === 'content' ||
+                          item.malwareScan?.status === 'scanning' ||
+                          item.malwareScan?.status === 'infected'
+                          ? (['reveal'] as const)
+                          : (['open', 'reveal'] as const)
                         : []
                   ).map((operation) => (
                     <Button

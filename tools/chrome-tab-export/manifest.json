@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Dovo Chrome Tab Export",
+  "version": "0.1.0",
+  "description": "Review open regular HTTP(S) tabs and export selected tabs with pins and groups as Dovo-compatible Chrome tabs JSON.",
+  "incognito": "not_allowed",
+  "permissions": ["tabs", "tabGroups"],
+  "action": {
+    "default_title": "Export open tabs for Dovo",
+    "default_popup": "popup.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; object-src 'none'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }
+}

@@ -28,6 +28,7 @@ export type CheckpointReviewProps = {
   appSupported?: boolean
   auditSupported?: boolean
   teamSupported?: boolean
+  pythonSupported?: boolean
   diagnosisSupported?: boolean
   onSelect: (taskId: string) => void
 }
@@ -45,6 +46,7 @@ export function useCheckpointReview({
   appSupported,
   auditSupported,
   teamSupported,
+  pythonSupported,
   diagnosisSupported,
   onSelect,
   computers,
@@ -479,6 +481,44 @@ export function useCheckpointReview({
           ].join(' · '),
         })),
     ],
+    localChecks: [
+      ...(diagnosisSupported
+        ? [{ label: text('Run Node tests on this checkpoint'), action: 'diagnose' as const }]
+        : []),
+      ...(pythonSupported
+        ? [{ label: text('Run Python tests on this checkpoint'), action: 'python' as const }]
+        : []),
+    ].map(({ label, action }) => ({
+      label,
+      run: () => {
+        if (!current || !report) return
+        setResult('')
+        void run(async (signal) => {
+          const local = await client.request(
+            path,
+            { action, ...identity(current) },
+            pairedCheckResultSchema,
+            { signal, timeoutMs: 40000 },
+          )
+          if (signal.aborted) return
+          if (local.revision !== current.revision)
+            throw new Error(text('Unexpected computer or revision.'))
+          setResult(
+            [
+              action === 'python' ? 'Python' : 'Node',
+              local.revision.slice(0, 8),
+              text('{passed} passed · {failed} failed', {
+                passed: local.passed,
+                failed: local.failed,
+              }),
+              local.incomplete ? text('Incomplete test run') : '',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          )
+        })
+      },
+    })),
     addResult: () => appendNote(result),
     addResultLabel: text('Add test results to note'),
     targets,

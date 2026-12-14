@@ -14,6 +14,7 @@ export const modelRaceCompetitorSchema = strictStruct({
 export type ModelRaceCompetitor = Schema.Schema.Type<typeof modelRaceCompetitorSchema>
 
 export const modelRaceStartSchema = strictStruct({
+  compareWhenReady: Schema.optional(Schema.Literal(true)),
   requestId: id,
   repositoryId: id,
   title: Schema.optional(maxValue(minValue(Schema.String, 1), 160)),

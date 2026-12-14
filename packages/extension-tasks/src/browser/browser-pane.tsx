@@ -1,3 +1,6 @@
+import { WebApps } from './browser-web-apps'
+import { useBrowserPinSync } from '@dovo/studio-core/browser-pin-sync'
+import { BrowserPinSharing } from './browser-pin-sharing'
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { DensityMenu } from '../unified/density-menu'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -28,9 +31,19 @@ import { BrowserSiteControls } from './browser-site-controls'
 import { BrowserHistoryButton } from './browser-history-button'
 import type { BrowserNavigationHistory } from '@dovo/protocol'
 import { BrowserExtensions } from './browser-extensions'
+import { mergeBrowserHistory, mergeBookmarks, restoredLinkTabs } from './bookmark-transfer'
+import { BrowserGroups, GroupedTabs } from './browser-groups'
+import { BrowserPayment } from './browser-payment'
+import { applyExtensionChanges } from './shared-browser-tabs'
+import { BrowserContact } from './browser-contact'
+import { browserContactOrigin } from '@dovo/protocol'
+import { BrowserResources } from './browser-resources'
+import { investigationDraft } from './browser-investigation'
+import { useBookmarkSync } from './browser-bookmark-sync'
 import { BrowserLibrary } from './browser-library'
 import {
   readSharedBrowserTabs,
+  bookmarkLimit,
   readSharedBrowserLibrary,
   updateSharedBrowserLibrary,
   SHARED_BROWSER_LIBRARY_KEY,
@@ -144,6 +157,7 @@ import {
 } from '@dovo/studio-core'
 import {
   browserSelectionSchema,
+  remoteBrowserFindResultSchema,
   previewUrl,
   previewPresets,
   isBrowserLoopbackAddress,
@@ -602,6 +616,11 @@ function BrowserContent({
   })
   const [snoozingTab, setSnoozingTab] = useState<BrowserTab | null>(null)
   const { bookmarks, visits } = library
+  const [groupsOpen, setGroupsOpen] = useState(false)
+  const [paymentPage, setPaymentPage] = useState<{ key: string; url: string; revision: number }>()
+  const [contactPage, setContactPage] = useState<{ key: string; url: string; revision: number }>()
+  const [appsOpen, setAppsOpen] = useState(false)
+  const [resourcesOpen, setResourcesOpen] = useState(false)
   const [libraryView, setLibraryView] = useState<'bookmarks' | 'history' | null>(null)
   const [closed, setClosed] = useApplicationState<BrowserTab[]>(() => saved?.closed ?? [])
   const [openedTabs, setOpenedTabs] = useApplicationState(() => new Set([activeTab]))
@@ -674,6 +693,44 @@ function BrowserContent({
       previewRequest.current++
     }
   }, [selectedTab.previewOf])
+  const bookmarkSync = useBookmarkSync(
+    shared,
+    selectedTab,
+    setLibrary,
+    () => currentTabs.current,
+    setTabs,
+  )
+  const pins = useBrowserPinSync<BrowserTab>({
+    enabled: shared,
+    owner: activeRuntimeId ?? undefined,
+    runtimeId: snapshot?.browserPinnedTabsSyncSupported ? snapshot.runtimeId : undefined,
+    connected,
+    tabs,
+    target: selectedTab,
+    describe: (tab) => {
+      if (tab.kind === 'web')
+        return (
+          'This computer · ' +
+          (profiles.find((profile) => profile.id === tab.profileId)?.name ?? tab.profileId)
+        )
+      const owner = runtimes.find((entry) => entry.profile.id === tab.runtimeId)
+      return (owner ? runtimeComputerName(owner) : 'Unavailable computer') + ' · ' + tab.profileId
+    },
+    create: (source, url) => ({
+      kind: source.kind,
+      runtimeId: source.runtimeId,
+      profileId: source.profileId,
+      id: randomUUID(),
+      url,
+      homeUrl: url,
+      pinned: true,
+      title: new URL(url).hostname,
+      visitedAt: Date.now(),
+    }),
+    update: setTabs,
+    check: (vault, schema) => request('/api/browser/transfer/check', { vault }, schema),
+    exchange: (body, schema) => request('/api/browser/transfer', body, schema),
+  })
   const selectedRuntime = selectedTab.runtimeId
     ? runtimes.find((entry) => entry.profile.id === selectedTab.runtimeId)
     : undefined
@@ -728,6 +785,8 @@ function BrowserContent({
   const [findOpen, setFindOpen] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [findRequest, setFindRequest] = useState(0)
+  const [tracking, setTracking] = useState<{ key: string; count: number }>()
+  const trackedErrors = tracking?.key === browserKey ? tracking.count : undefined
   const [pageRevision, setPageRevision] = useState(0)
   const [zoomFactor, setZoomFactor] = useState(1)
   useEffect(
@@ -783,7 +842,8 @@ function BrowserContent({
     previewBackground && previewBackground.input !== previewBackground.url
       ? previewBackground.input
       : previewSource?.url
-  const previewSourceKey = previewSource?.kind === 'web' ? nativeKey(previewSource.id) : undefined
+  const splitSlot = useRef<HTMLDivElement>(null)
+  const [split, setSplit] = useState<{ left: string; right: string }>()
   const remote = useRef<RemoteBrowserControls>(null)
   const adoptedRemoteTabs = useRef(new Set<string>())
   const [remoteOnline, setRemoteOnline] = useApplicationState(false)
@@ -1112,6 +1172,64 @@ function BrowserContent({
   const loadTarget = JSON.stringify([browserKey, profileId, url])
   const [lostNativeKeys, setLostNativeKeys] = useState<ReadonlySet<string>>(() => new Set())
   const nativePageLost = mode === 'web' && lostNativeKeys.has(browserKey)
+  const canSplit = (tab: BrowserTab) =>
+    tab.kind === 'web' &&
+    !tab.detached &&
+    !tab.previewOf &&
+    !tab.pendingWindow &&
+    tab.profileId === profileId &&
+    /^https?:\/\//i.test(tab.url) &&
+    !lostNativeKeys.has(nativeKey(tab.id))
+  const splitCandidates =
+    shared &&
+    browser &&
+    mode === 'web' &&
+    !isPrivateBrowserProfile(profileId) &&
+    canSplit(selectedTab)
+      ? regularTabs.filter((tab) => tab.id !== selectedTab.id && canSplit(tab))
+      : []
+  const splitLeft =
+    split?.right === selectedTab.id
+      ? splitCandidates.find((tab) => tab.id === split.left && browserTabCategory(tab) === 'active')
+      : undefined
+  const splitPage = splitLeft && tabStates.find((state) => state.key === nativeKey(splitLeft.id))
+  const splitAddress = splitPage?.url || splitLeft?.url
+  useEffect(() => {
+    if (
+      !splitLeft ||
+      !splitPage ||
+      !/^https?:\/\//i.test(splitPage.url) ||
+      (splitLeft.url === splitPage.url && splitLeft.title === splitPage.title)
+    )
+      return
+    const visitedAt = Date.now()
+    setTabs((previous) =>
+      previous.map((tab) =>
+        tab.id === splitLeft.id &&
+        tab.url === splitLeft.url &&
+        tab.profileId === splitLeft.profileId
+          ? {
+              ...tab,
+              url: splitPage.url,
+              title: splitPage.title,
+              ...(tab.url === splitPage.url ? {} : { visitedAt, favicon: undefined }),
+            }
+          : tab,
+      ),
+    )
+  }, [splitLeft, splitPage, setTabs])
+  const previewSourceKey = splitLeft
+    ? nativeKey(splitLeft.id)
+    : previewSource?.kind === 'web'
+      ? nativeKey(previewSource.id)
+      : undefined
+  useEffect(() => {
+    if (split && !splitLeft) setSplit(undefined)
+  }, [split, splitLeft])
+  const splitWith = (right: BrowserTab) => {
+    setSplit({ left: selectedTab.id, right: right.id })
+    selectTab(right)
+  }
   const [loadError, setLoadError] = useState<{
     target: string
     message: string
@@ -1209,7 +1327,10 @@ function BrowserContent({
     if (shared && selectedTab.url && restorableTab(selectedTab))
       changeLibrary((state) => ({
         ...state,
-        visits: rememberBrowserVisit(state.visits, selectedTab),
+        visits: rememberBrowserVisit(state.visits, {
+          ...selectedTab,
+          visitedAt: selectedTab.visitedAt || Date.now(),
+        }),
       }))
   }, [
     shared,
@@ -1510,6 +1631,17 @@ function BrowserContent({
         throw new Error(
           remoteProfiles.error || 'Browser profiles are still loading on this computer.',
         )
+      const keyword = /^!([^\s]{1,100})\s+(.{1,2048})$/.exec(address.trim())
+      if (keyword && shared && mode === 'web' && browser && !isPrivateBrowserProfile(profileId)) {
+        void browser({
+          action: 'extension-keyword',
+          key: browserKey,
+          profileId,
+          keyword: keyword[1],
+          text: keyword[2],
+        }).catch((cause) => setError(String(cause)))
+        return
+      }
       const intent = shared
         ? browserAddressIntent(
             address,
@@ -1572,6 +1704,7 @@ function BrowserContent({
             ? {
                 ...tab,
                 url: target,
+                ...(tab.pinned && !tab.homeUrl ? { homeUrl: tab.url || target } : {}),
                 title: '',
                 ...(shared && tab.url !== target
                   ? {
@@ -1614,6 +1747,14 @@ function BrowserContent({
           if (!alive || !state) return
           if (state.zoomFactor !== undefined) setZoomFactor(state.zoomFactor)
           setPageRevision(state.documentRevision ?? 0)
+          const count = state.trackedErrors
+          setTracking((previous) =>
+            count === undefined
+              ? undefined
+              : previous?.key === browserKey && previous.count === count
+                ? previous
+                : { key: browserKey, count },
+          )
           if (shared) {
             if (state.tabStates) setTabStates(state.tabStates)
             if (state.faviconUpdates?.length) {
@@ -1757,6 +1898,9 @@ function BrowserContent({
                 if (closedKeys.has(value)) nativeTabKeys.delete(key)
               if (incoming.length) selectTab(incoming[incoming.length - 1])
             }
+            const changes = state.extensionChanges
+            if (changes?.length)
+              setTabs((previous) => applyExtensionChanges(previous, changes, nativeKey))
             if (state.openedTabLinks?.length) {
               const tabs = state.openedTabLinks
                 .slice(0, Math.max(0, 100 - currentTabs.current.length))
@@ -1867,6 +2011,9 @@ function BrowserContent({
                     ? {
                         ...tab,
                         url: state.url === 'about:blank' ? '' : state.url,
+                        ...(tab.pinned && !tab.homeUrl && state.url !== 'about:blank'
+                          ? { homeUrl: tab.url || state.url }
+                          : {}),
                         title: state.title ?? '',
                         favicon: browserPageFavicon(tab, state.url, state.favicon),
                         ...(shared && tab.url !== state.url
@@ -1989,7 +2136,8 @@ function BrowserContent({
       )
     }
     const hole = nativeBrowserHole(slot.current)
-    const backgroundHole = nativeBrowserHole(previewSlot.current)
+    const backgroundSlot = splitLeft ? splitSlot : previewSlot
+    const backgroundHole = nativeBrowserHole(backgroundSlot.current)
     const update = () => {
       frame = undefined
       if (!alive) return
@@ -2000,19 +2148,20 @@ function BrowserContent({
         rect =
           !failed && paneVisible && slot.current ? nativeBrowserBounds(slot.current) : undefined
         occlusion = slot.current && rect ? hole.occlusion(rect) : undefined
-        const obscured = !!occlusion
-        hole.update(obscured ? rect : undefined)
         backgroundRect =
-          paneVisible && previewSourceKey && previewSlot.current
-            ? nativeBrowserBounds(previewSlot.current)
+          paneVisible && previewSourceKey && backgroundSlot.current
+            ? nativeBrowserBounds(backgroundSlot.current)
             : undefined
-        backgroundHole.update(backgroundRect)
+        if (splitLeft && backgroundRect) occlusion ??= backgroundHole.occlusion(backgroundRect)
+        hole.update(occlusion ? rect : undefined)
+        backgroundHole.update(!splitLeft || occlusion ? backgroundRect : undefined)
       })
       const obscured = !!occlusion
       const background =
         backgroundRect && previewSourceKey
           ? {
               key: previewSourceKey,
+              ...(splitLeft ? { split: true } : {}),
               bounds: {
                 x: Math.max(0, Math.round(backgroundRect.x)),
                 y: Math.max(0, Math.round(backgroundRect.y)),
@@ -2104,10 +2253,10 @@ function BrowserContent({
     const stopFrame = onNativeBrowserFrameLayout(runFrame)
     const slotRoot = slot.current?.closest('[data-native-browser-layout]') ?? slot.current
     const previewRoot =
-      previewSlot.current?.closest('[data-native-browser-layout]') ?? previewSlot.current
+      backgroundSlot.current?.closest('[data-native-browser-layout]') ?? backgroundSlot.current
     const stopLayout = slot.current ? observeNativeBrowserLayout(slot.current, schedule) : undefined
-    const stopBackgroundLayout = previewSlot.current
-      ? observeNativeBrowserLayout(previewSlot.current, schedule, {
+    const stopBackgroundLayout = backgroundSlot.current
+      ? observeNativeBrowserLayout(backgroundSlot.current, schedule, {
           observeMutations: !slot.current || previewRoot !== slotRoot,
         })
       : undefined
@@ -2147,6 +2296,7 @@ function BrowserContent({
     selectedTab.detached,
     selectedTab.keepAwake,
     paneVisible,
+    splitLeft?.id,
     previewSourceKey,
     loadTarget,
     reload,
@@ -2526,8 +2676,8 @@ function BrowserContent({
       const others = state.bookmarks.filter(
         (tab) => browserPageKey(tab) !== browserPageKey(selectedTab),
       )
-      if (!bookmarked && others.length >= 100)
-        throw new Error('Remove a bookmark before saving more than 100 pages.')
+      if (!bookmarked && others.length >= bookmarkLimit)
+        throw new Error(`Remove a bookmark before saving more than ${bookmarkLimit} pages.`)
       return { ...state, bookmarks: bookmarked ? others : [...others, { ...selectedTab }] }
     })
   }
@@ -3020,6 +3170,24 @@ function BrowserContent({
   useEffect(() => {
     if (mode === 'remote' && remoteOnline) remote.current?.viewport(preset, landscape, safeArea)
   }, [mode, activeTab, preset, landscape, safeArea, remoteOnline])
+  const contactUrl =
+    shared &&
+    mode === 'web' &&
+    browser &&
+    !selectedTab.previewOf &&
+    !isPrivateBrowserProfile(profileId) &&
+    browserContactOrigin(history.url || url)
+      ? history.url || url
+      : undefined
+  useEffect(() => {
+    setContactPage(undefined)
+    setPaymentPage(undefined)
+  }, [browserKey, contactUrl, pageRevision, profileId])
+  const canFindRemote =
+    mode === 'remote' &&
+    remoteOnline &&
+    (shared ? selectedRuntime?.snapshot : snapshot)?.browserFindSupported &&
+    !!url
   const browserOptions = (pageActions?: ReactNode, compactActions?: ReactNode) => (
     <Popover.Root open={optionsOpen} onOpenChange={setOptionsOpen}>
       <Popover.Trigger asChild>
@@ -3067,6 +3235,152 @@ function BrowserContent({
             )}
           </div>
           <ActivePortForwards />
+          {shared &&
+            browser &&
+            mode === 'web' &&
+            websiteOrigin &&
+            !isPrivateBrowserProfile(profileId) && (
+              <Popover.Close asChild>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="justify-start"
+                  onClick={() => setAppsOpen(true)}
+                >
+                  Web apps
+                </Button>
+              </Popover.Close>
+            )}
+          {contactUrl?.startsWith('https://') && (
+            <Popover.Close asChild>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="justify-start"
+                onClick={() =>
+                  setPaymentPage({ key: browserKey, url: contactUrl, revision: pageRevision })
+                }
+              >
+                Fill payment details once
+              </Button>
+            </Popover.Close>
+          )}
+          {contactUrl && (
+            <Popover.Close asChild>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="justify-start"
+                onClick={() =>
+                  setContactPage({ key: browserKey, url: contactUrl, revision: pageRevision })
+                }
+              >
+                Fill contact details
+              </Button>
+            </Popover.Close>
+          )}
+          {shared && browser && !browserWindowId && !browserPageOnly && (
+            <Popover.Close asChild>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="justify-start"
+                onClick={() => navigateStudio({ viewId: 'updates-settings' })}
+              >
+                Studio and browser engine updates
+              </Button>
+            </Popover.Close>
+          )}
+          {shared && (
+            <Popover.Close asChild>
+              <Button
+                type="button"
+                className="justify-start"
+                size="sm"
+                variant="ghost"
+                onClick={() => setGroupsOpen(true)}
+              >
+                Organize tabs
+              </Button>
+            </Popover.Close>
+          )}
+          {shared &&
+            browser &&
+            websiteOrigin &&
+            mode === 'web' &&
+            !isPrivateBrowserProfile(profileId) && (
+              <div className="studio-browser-settings-section space-y-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(async () => {
+                      const result = await browser({
+                        action:
+                          trackedErrors === undefined
+                            ? 'start-error-tracking'
+                            : 'clear-error-tracking',
+                        key: browserKey,
+                      })
+                      if (activeTabRef.current === activeTab)
+                        setTracking(
+                          result?.trackedErrors === undefined
+                            ? undefined
+                            : { key: browserKey, count: result.trackedErrors },
+                        )
+                    })
+                  }
+                >
+                  {trackedErrors === undefined
+                    ? 'Track page errors'
+                    : 'Stop and clear error timeline'}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  {trackedErrors === undefined
+                    ? 'Count errors by second until the next document loads.'
+                    : trackedErrors +
+                      ' errors tracked. Open Investigate page to review the last 20 seconds with errors.'}
+                </p>
+              </div>
+            )}
+          {!!splitCandidates.length && (
+            <details className="studio-browser-settings-section">
+              <summary className="cursor-pointer">Split view</summary>
+              <p className="text-xs text-muted-foreground">
+                Keep this page on the left. Choose a tab for the right.
+              </p>
+              <div className="max-h-48 overflow-auto">
+                {splitCandidates.map((tab) => (
+                  <Popover.Close asChild key={tab.id}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="flex w-full justify-start"
+                      title={tab.url}
+                      aria-label={'Split with ' + tab.url}
+                      onClick={() => splitWith(tab)}
+                    >
+                      <span className="truncate">{tab.title || tab.url}</span>
+                    </Button>
+                  </Popover.Close>
+                ))}
+              </div>
+            </details>
+          )}
+          {shared && browser && (
+            <Popover.Close asChild>
+              <Button
+                type="button"
+                className="justify-start"
+                size="sm"
+                variant="ghost"
+                onClick={() => setResourcesOpen(true)}
+              >
+                Browser task manager
+              </Button>
+            </Popover.Close>
+          )}
           {compactActions && (
             <div className="studio-browser-settings-section flex flex-wrap items-center gap-1">
               {compactActions}
@@ -3267,19 +3581,21 @@ function BrowserContent({
                   <Camera size={14} /> Take screenshot
                 </Button>
               )}
+              {(canFindRemote || (mode === 'web' && browser && url)) && (
+                <Popover.Close asChild>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="studio-browser-menu-action"
+                    onClick={() => setFindOpen(true)}
+                  >
+                    <Search size={17} /> <span>Find on page</span>
+                  </Button>
+                </Popover.Close>
+              )}
               {mode === 'web' && browser && url && (
                 <>
-                  <Popover.Close asChild>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="studio-browser-menu-action"
-                      onClick={() => setFindOpen(true)}
-                    >
-                      <Search size={17} /> <span>Find on page</span>
-                    </Button>
-                  </Popover.Close>
                   {threadPreview && (
                     <Button
                       type="button"
@@ -3328,6 +3644,36 @@ function BrowserContent({
                   >
                     <ExternalLink size={17} /> <span>Open in default browser</span>
                   </Button>
+                  {shared &&
+                    mode === 'web' &&
+                    !isPrivateBrowserProfile(profileId) &&
+                    websiteOrigin &&
+                    (['browser', 'app'] as const).map((launchMode) => (
+                      <Button
+                        key={launchMode}
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="studio-browser-menu-action"
+                        onClick={() =>
+                          void act(async () => {
+                            await browser({
+                              action: 'open-chrome',
+                              key: browserKey,
+                              mode: launchMode,
+                            })
+                            setOptionsOpen(false)
+                          })
+                        }
+                      >
+                        <ExternalLink size={17} />{' '}
+                        <span>
+                          {launchMode === 'app'
+                            ? 'Open as Chrome app window'
+                            : 'Open in separate Chrome profile'}
+                        </span>
+                      </Button>
+                    ))}
                 </>
               )}
               <div className="studio-browser-viewport space-y-2">
@@ -3544,7 +3890,10 @@ function BrowserContent({
                 size="sm"
                 variant="ghost"
                 className="justify-start gap-2 text-xs"
-                onClick={() => togglePin(selectedTab)}
+                onClick={() => {
+                  togglePin(selectedTab)
+                  setOptionsOpen(false)
+                }}
               >
                 {selectedTab.pinned ? <PinOff size={14} /> : <Pin size={14} />}
                 {selectedTab.pinned ? 'Unpin tab' : 'Pin tab'}
@@ -3978,9 +4327,40 @@ function BrowserContent({
   const navigation = (opener?: BrowserTab) =>
     shared ? (
       <SharedBrowserActions
+        comparisonProfile={
+          mode === 'web' && !opener && !isPrivateBrowserProfile(profileId) ? profileId : undefined
+        }
         tabKey={opener ? nativeKey(opener.id) : browserKey}
         url={opener?.url ?? (history.url || url)}
         title={opener?.title ?? history.title}
+        investigate={
+          !opener &&
+          mode === 'web' &&
+          browser &&
+          websiteOrigin &&
+          !isPrivateBrowserProfile(profileId)
+            ? async () => {
+                const report = await browser({ action: 'browser-investigation', key: browserKey })
+                if (
+                  activeTabRef.current !== activeTab ||
+                  !report?.health ||
+                  !report.image ||
+                  (report.url !== pageNavigation.current.history.url &&
+                    report.url !== selectedTab.url)
+                )
+                  throw new Error('The page changed or is unavailable. Try again.')
+                const draft = investigationDraft(report.url, report.health)
+                return {
+                  url: new URL(report.url).origin,
+                  title: 'Browser investigation',
+                  investigation: true,
+                  text: draft,
+                  draft,
+                  image: report.image,
+                }
+              }
+            : undefined
+        }
         enabled={!opener && !!url && (mode === 'web' ? !!browser : remoteOnline)}
         capture={async () => {
           if (mode === 'web' && browser) {
@@ -4357,7 +4737,7 @@ function BrowserContent({
                                 </span>
                               </div>
                               <div className="studio-browser-section-card">
-                                {groupTabs.map((tab) => renderTab(tab))}
+                                <GroupedTabs tabs={groupTabs} render={(tab) => renderTab(tab)} />
                               </div>
                             </>
                           )}
@@ -4394,8 +4774,109 @@ function BrowserContent({
           }}
         />
       )}
+      {shared && groupsOpen && (
+        <BrowserGroups
+          tabs={tabs}
+          active={activeTab}
+          onClose={() => setGroupsOpen(false)}
+          onApply={(ids, name, color) =>
+            setTabs((previous) =>
+              previous.map((tab) => {
+                if (
+                  ids.has(tab.id) &&
+                  !tab.pinned &&
+                  !tab.previewOf &&
+                  !tab.detached &&
+                  !isPrivateBrowserProfile(tab.profileId)
+                )
+                  return {
+                    ...tab,
+                    groupName: name || undefined,
+                    groupColor: name ? color : undefined,
+                  }
+                if (name && tab.groupName === name) return { ...tab, groupColor: color }
+                return tab
+              }),
+            )
+          }
+        />
+      )}
+      {browser &&
+        contactUrl?.startsWith('https://') &&
+        paymentPage?.key === browserKey &&
+        paymentPage.url === contactUrl &&
+        paymentPage.revision === pageRevision && (
+          <BrowserPayment
+            key={JSON.stringify([browserKey, contactUrl, pageRevision, profileId])}
+            browser={browser}
+            tabKey={browserKey}
+            profileId={profileId}
+            url={contactUrl}
+            revision={pageRevision}
+            open
+            onClose={() => setPaymentPage(undefined)}
+          />
+        )}
+      {browser && contactUrl && (
+        <BrowserContact
+          key={JSON.stringify([browserKey, profileId, websiteOrigin])}
+          browser={browser}
+          tabKey={browserKey}
+          url={contactUrl}
+          profileId={profileId}
+          revision={pageRevision}
+          open={
+            contactPage?.key === browserKey &&
+            contactPage.url === contactUrl &&
+            contactPage.revision === pageRevision
+          }
+          onClose={() => setContactPage(undefined)}
+        />
+      )}
+      {appsOpen && browser && mode === 'web' && !isPrivateBrowserProfile(profileId) && (
+        <WebApps
+          key={browserKey + profileId}
+          browser={browser}
+          tabKey={browserKey}
+          profileId={profileId}
+          onClose={() => setAppsOpen(false)}
+        />
+      )}
+      {shared && browser && resourcesOpen && (
+        <BrowserResources
+          browser={browser}
+          tabs={tabs}
+          active={activeTab}
+          nativeKey={nativeKey}
+          onClose={() => setResourcesOpen(false)}
+          onSelect={(tab) => selectTab(tab)}
+          onSettle={async (tab) => {
+            const protectedIds = await protectedTabIds([tab])
+            const live = currentTabs.current.find((item) => item.id === tab.id)
+            if (
+              !live ||
+              live.pinned ||
+              live.id === activeTabRef.current ||
+              live.url !== tab.url ||
+              protectedIds.has(tab.id)
+            )
+              throw new Error('The tab changed or is still in use. It was kept active.')
+            moveTab(live)
+          }}
+        />
+      )}
       {shared && libraryView && (
         <BrowserLibrary
+          bookmarkSync={
+            <>
+              {bookmarkSync}
+              <BrowserPinSharing
+                key={activeRuntimeId}
+                pins={pins}
+                computer={snapshot?.runtimeHost ?? 'the active computer'}
+              />
+            </>
+          }
           view={libraryView}
           onClose={() => setLibraryView(null)}
           bookmarks={bookmarks}
@@ -4403,6 +4884,54 @@ function BrowserContent({
           visits={visits}
           onOpen={openSavedPage}
           onReopen={reopenTab}
+          target={selectedTab}
+          openTabs={tabs}
+          onOpenLinks={(links) => {
+            if (activeTabRef.current !== selectedTab.id)
+              throw new Error('Choose a destination tab again.')
+            const added = restoredLinkTabs(currentTabs.current, links, selectedTab, Date.now())
+            if (added.length) {
+              currentTabs.current = [...currentTabs.current, ...added]
+              setTabs((previous) => [...previous, ...added])
+            }
+            return added.length
+          }}
+          onImportHistory={async (entries) => {
+            let count = 0
+            const updated = await updateSharedBrowserLibrary((state) => {
+              if (activeTabRef.current !== selectedTab.id)
+                throw new Error('Choose a destination profile again.')
+              const merged = mergeBrowserHistory(state.visits, entries, selectedTab)
+              if (merged.truncated)
+                throw new Error(
+                  'History is full. Choose a smaller import or clear old visits first.',
+                )
+              count = merged.added
+              return { ...state, visits: merged.visits }
+            })
+            setLibrary(updated)
+            return count
+          }}
+          onImport={async (links) => {
+            let count = 0
+            const next = await updateSharedBrowserLibrary((state) => {
+              const bookmarks = mergeBookmarks(state.bookmarks, links, selectedTab)
+              count = bookmarks.length - state.bookmarks.length
+              return { ...state, bookmarks }
+            })
+            setLibrary(next)
+            return count
+          }}
+          onMove={(tab, folder) =>
+            changeLibrary((state) => ({
+              ...state,
+              bookmarks: state.bookmarks.map((item) =>
+                browserPageKey(item) === browserPageKey(tab)
+                  ? { ...item, folder: folder || undefined }
+                  : item,
+              ),
+            }))
+          }
           onRemoveBookmark={(tab) =>
             changeLibrary((state) => ({
               ...state,
@@ -4412,9 +4941,17 @@ function BrowserContent({
             }))
           }
           localProfileHistory={!!browser}
-          onClearHistory={async () => {
-            await browser?.({ action: 'clear-history', key: browserKey })
-            setLibrary(await updateSharedBrowserLibrary((state) => ({ ...state, visits: [] })))
+          onClearHistory={async (since) => {
+            await browser?.({ action: 'clear-history', key: browserKey, since })
+            setLibrary(
+              await updateSharedBrowserLibrary((state) => ({
+                ...state,
+                visits:
+                  since === undefined
+                    ? []
+                    : state.visits.filter((tab) => (tab.visitedAt ?? 0) < since),
+              })),
+            )
           }}
         />
       )}
@@ -4588,10 +5125,24 @@ function BrowserContent({
               )}
           </div>
         )}
-      {mode === 'web' && browser && url && (
+      {(canFindRemote || (mode === 'web' && browser && url)) && (
         <BrowserFindBar
-          key={browserKey}
-          browser={browser}
+          key={
+            canFindRemote
+              ? JSON.stringify([browserKey, selectedTab.runtimeId, profileId, url])
+              : browserKey
+          }
+          browser={canFindRemote ? undefined : browser}
+          remote={
+            canFindRemote
+              ? (text, index, matchCase) =>
+                  tabRequest(
+                    '/api/previews/browser/find',
+                    { taskId, tabId: activeTab, profileId, url, text, index, matchCase },
+                    remoteBrowserFindResultSchema,
+                  )
+              : undefined
+          }
           browserKey={browserKey}
           url={url}
           open={findOpen}
@@ -4777,6 +5328,7 @@ function BrowserContent({
                         ? {
                             ...item,
                             url,
+                            ...(item.pinned && !item.homeUrl ? { homeUrl: item.url || url } : {}),
                             title: state.title,
                             favicon: browserPageFavicon(item, url, state.favicon),
                             ...(shared && item.url !== url
@@ -4891,7 +5443,10 @@ function BrowserContent({
         />
       )}
       {mode === 'web' ? (
-        <div className="min-h-0 flex-1 overflow-auto" hidden={!url}>
+        <div
+          className={splitLeft ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1 overflow-auto'}
+          hidden={!url}
+        >
           {!url ? null : (
             <>
               {!browser && (
@@ -4899,32 +5454,55 @@ function BrowserContent({
                   Some sites block embedded previews. Use Open externally if the page is blank.
                 </p>
               )}
-              <div
-                ref={slot}
-                className="relative mx-auto overflow-hidden bg-background"
-                style={
-                  !browser && size.width
-                    ? {
-                        width: landscape ? size.height : size.width,
-                        height: landscape ? size.width : size.height,
-                      }
-                    : {
-                        width: '100%',
-                        height: '100%',
-                        minHeight: 200,
-                      }
-                }
-              >
-                {!browser && (
-                  <iframe
-                    key={reload}
-                    title="Thread browser"
-                    src={url}
-                    className="h-full w-full border-0"
-                    sandbox="allow-scripts allow-forms allow-same-origin"
-                    referrerPolicy="no-referrer"
-                  />
+              {splitLeft && (
+                <div className="flex items-center gap-2 border-b px-2 py-1 text-xs">
+                  <span className="min-w-0 flex-1 truncate" title={splitAddress}>
+                    Left · {splitAddress}
+                  </span>
+                  <span className="text-muted-foreground">Toolbar controls right tab</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => splitWith({ ...splitLeft, url: splitAddress || splitLeft.url })}
+                  >
+                    Swap sides
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setSplit(undefined)}>
+                    Exit split
+                  </Button>
+                </div>
+              )}
+              <div className={splitLeft ? 'grid min-h-0 flex-1 grid-cols-2 gap-1' : 'contents'}>
+                {splitLeft && (
+                  <div ref={splitSlot} className="relative min-h-0 overflow-hidden bg-background" />
                 )}
+                <div
+                  ref={slot}
+                  className="relative mx-auto overflow-hidden bg-background"
+                  style={
+                    !browser && size.width
+                      ? {
+                          width: landscape ? size.height : size.width,
+                          height: landscape ? size.width : size.height,
+                        }
+                      : {
+                          width: '100%',
+                          height: '100%',
+                          minHeight: splitLeft ? 0 : 200,
+                        }
+                  }
+                >
+                  {!browser && (
+                    <iframe
+                      key={reload}
+                      title="Thread browser"
+                      src={url}
+                      className="h-full w-full border-0"
+                      sandbox="allow-scripts allow-forms allow-same-origin"
+                      referrerPolicy="no-referrer"
+                    />
+                  )}
+                </div>
               </div>
             </>
           )}

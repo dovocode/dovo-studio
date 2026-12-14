@@ -1,3 +1,9 @@
+import {
+  browserGroupVault,
+  browserBookmarkVault,
+  browserPinVault,
+} from '../packages/protocol/dist/browser-transfer.js'
+import { createHash } from 'node:crypto'
 import { build } from 'esbuild'
 import { passiveNativeGestures, chromium } from './browser/harness.mjs'
 import { readFileSync, mkdirSync } from 'node:fs'
@@ -11,6 +17,7 @@ import React,{createContext,useContext,useSyncExternalStore,useImperativeHandle,
 window.calls=[];window.viewerSessions=[];window.navigation=[];window.copied=null;window.failDraft=false;
 export const storage={getItem:async k=>localStorage.getItem(k),setItem:async(k,v)=>{window.calls.push({storage:k});if(window.failDraft&&k.startsWith('dovo.draft.'))throw Error('disk full');localStorage.setItem(k,v)},removeItem:async k=>localStorage.removeItem(k)};
 export default storage;
+export const WHEN_UNLOCKED_THIS_DEVICE_ONLY='unlocked', getItemAsync=k=>storage.getItem(k), setItemAsync=(k,v)=>storage.setItem(k,v),deleteItemAsync=k=>storage.removeItem(k);
 export const setStringAsync=async text=>{window.copied=text};let uuid=0;export const randomUUID=()=> '00000000-0000-4000-8000-'+String(++uuid).padStart(12,'0');
 const clean=s=>Object.assign({},...([s].flat(Infinity).filter(Boolean)));const css=s=>{const v=clean(s);if(v.paddingHorizontal){v.paddingLeft=v.paddingRight=v.paddingHorizontal;delete v.paddingHorizontal}if(v.paddingVertical){v.paddingTop=v.paddingBottom=v.paddingVertical;delete v.paddingVertical}return v};
 export const View=({children,style,pointerEvents,testID,onLayout,'data-safe-edges':safeEdges})=>{const ref=useRef(null);React.useLayoutEffect(()=>{if(!onLayout||!ref.current)return;const rect=ref.current.getBoundingClientRect();onLayout({nativeEvent:{layout:{x:rect.x,y:rect.y,width:rect.width,height:rect.height}}});},[onLayout]);return <div ref={ref} data-testid={testID} data-safe-edges={safeEdges} style={{display:'flex',flexDirection:'column',pointerEvents,...css(style)}}>{children}</div>};
@@ -18,7 +25,7 @@ export const useSafeAreaInsets=()=>({top:0,bottom:0,left:0,right:0});
 export const SafeAreaView=({children,style,pointerEvents,edges})=><View style={style} pointerEvents={pointerEvents} data-safe-edges={edges?JSON.stringify(edges):undefined}>{children}</View>;
 export const Switch=({accessibilityLabel,value,onValueChange})=><input aria-label={accessibilityLabel} type="checkbox" checked={value} onChange={event=>onValueChange(event.target.checked)}/>;
 export const ScrollView=({children,style,contentContainerStyle})=><div style={{...css(style),overflow:'auto'}}><div style={{display:'flex',...css(contentContainerStyle)}}>{children}</div></div>;
-export const Pressable=({children,onPress,accessibilityLabel,accessibilityRole,accessibilityState})=><button role={accessibilityRole} aria-checked={accessibilityState?.checked} aria-label={accessibilityLabel} onClick={onPress}>{children}</button>;
+export const Pressable=({children,onPress,accessibilityLabel,accessibilityRole,accessibilityState})=><button role={accessibilityRole} aria-checked={accessibilityState?.checked} aria-expanded={accessibilityState?.expanded} aria-pressed={accessibilityState?.selected} aria-label={accessibilityLabel} onClick={onPress}>{children}</button>;
 export const Text=({children,style,accessibilityRole})=><div role={accessibilityRole} style={css(style)}>{children}</div>;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const Choice=({label,value,items,onChange,disabled})=><label>{label}<select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{items.map(i=><option key={i.id} value={i.id} disabled={i.disabled}>{i.name}</option>)}</select></label>;
@@ -37,9 +44,10 @@ export const SettingsSwitchRow=({label,value,onValueChange})=><Switch accessibil
 const profiles=[{id:'lan',name:'LAN computer'},{id:'mac',name:'Mac computer'}].map(profile=>({...profile,connection:{address:'http://'+profile.id+'.fixture',token:'paired'}}));
 const scope=createContext('lan');export const RuntimeScope=({runtimeId,children})=><scope.Provider value={runtimeId}>{children}</scope.Provider>;
 const overviews=profiles.map(profile=>({profile,connected:true,snapshot:{browserIdleCloseSupported:window.fixtureIdleClose&&window.fixtureLegacyBrowser!==profile.id||undefined,workspace:{tasks:[{id:'target',title:'Destination',messages:[],draft:'Server fallback'}]}}}));
+window.enableRemoteFind=()=>{overviews[0].snapshot.browserFindSupported=true;window.setCleanup({})};window.enableTransfer=()=>{Object.assign(overviews[0].snapshot,{browserTransferSupported:true,browserBookmarkSyncSupported:true,browserPinnedTabsSyncSupported:true,runtimeId:'runtime-fixture'});window.setCleanup({})};
 window.setBrowserIdleCloseSupport=(id,value)=>{overviews.find(entry=>entry.profile.id===id).snapshot.browserIdleCloseSupported=value};
 window.setComputerOnline=(id,value)=>{overviews.find(entry=>entry.profile.id===id).connected=value;window.setCleanup({})};const refreshRuntime=async profile=>{window.calls.push({refreshComputer:profile.id});window.setComputerOnline(profile.id,true)};
-const websiteProfilesByOwner={};const readRuntime=async(owner,path,body)=>{window.calls.push({owner:owner.id,path,body});if(path.endsWith('profiles/read')){if(window.holdProfileReads)await new Promise(resolve=>(window.profileResumes??=[]).push(resolve));return {profiles:websiteProfilesByOwner[owner.id]??[{id:'default',name:'Default'},{id:'work',name:'Work'}]}};if(path.endsWith('profiles/save')){websiteProfilesByOwner[owner.id]=body.profiles;return {profiles:body.profiles}};if(path.endsWith('/activity'))return {active:false};if(path.endsWith('/close')&&body.whenIdle)return await new Promise(resolve=>(window.idleCloseReplies??={})[body.tabId]=resolve);if(path.endsWith('selection'))return {text:'  remote exact\\ntext ',url:'http://localhost:4000',title:'Remote page'};return {ok:true,ticket:'fixture-ticket',tabId:body.tabId,profileId:body.profileId}};
+const websiteProfilesByOwner={};const readRuntime=async(owner,path,body)=>{window.calls.push({owner:owner.id,path,body});if(path==='/api/previews/browser/find')return body.text?{active:body.index===0?1:2,total:2,limited:false}:{active:0,total:0,limited:false};if(path==='/api/browser/transfer/check')return window.exchangeTransfer({action:'check'});if(path==='/api/browser/transfer')return window.exchangeTransfer(body);if(path.endsWith('profiles/read')){if(window.holdProfileReads)await new Promise(resolve=>(window.profileResumes??=[]).push(resolve));return {profiles:websiteProfilesByOwner[owner.id]??[{id:'default',name:'Default'},{id:'work',name:'Work'}]}};if(path.endsWith('profiles/save')){websiteProfilesByOwner[owner.id]=body.profiles;return {profiles:body.profiles}};if(path.endsWith('/activity'))return {active:false};if(path.endsWith('/close')&&body.whenIdle)return await new Promise(resolve=>(window.idleCloseReplies??={})[body.tabId]=resolve);if(path.endsWith('selection'))return {text:'  remote exact\\ntext ',url:'http://localhost:4000',title:'Remote page'};return {ok:true,ticket:'fixture-ticket',tabId:body.tabId,profileId:body.profileId}};
 export const useRuntime=()=>{const id=useContext(scope);const overview=overviews.find(entry=>entry.profile.id===id);return {activeId:id,profile:overview?.profile,connected:overview?.connected??false,snapshot:overview?.snapshot,connection:{address:'http://'+id+'.fixture',token:'paired'},profiles,overviews,readRuntime,refreshRuntime,readEffect:(path,body)=>Effect.tryPromise(()=>readRuntime(profiles.find(p=>p.id===id),path,body))}};export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const useNavigation=()=>({navigate:(...args)=>window.navigation.push(args)});let previewActive=true;const focusListeners=new Set();window.setPreviewActive=value=>{previewActive=value;focusListeners.forEach(f=>f())};export const usePreviewActive=()=>useSyncExternalStore(f=>{focusListeners.add(f);return ()=>focusListeners.delete(f)},()=>previewActive);
 export const WebView=forwardRef(({source,onMessage,onError},ref)=>{const frame=useRef();const owner=useContext(scope);useImperativeHandle(ref,()=>({reload:()=>window.calls.push({reload:true}),goBack:()=>{},goForward:()=>{},injectJavaScript:code=>frame.current.contentWindow.eval(code)}));window.webError=()=>onError?.({nativeEvent:{description:'Fixture page failed'}});return <iframe title={source.html?'Remote page':'Device page'} ref={frame} data-url={source.uri} onLoad={()=>{const w=frame.current.contentWindow;w.ReactNativeWebView={postMessage:data=>onMessage({nativeEvent:{data}})};if(source.html){let url='about:blank';const emit=m=>w.ReactNativeWebView.postMessage(JSON.stringify({channel:'dovo-browser',...m}));const state=()=>emit({type:'state',sessionId:'00000000-0000-4000-8000-000000000001',url,title:'Remote page',back:false,forward:false,loading:false,editable:false});w.addEventListener('message',e=>{const m=e.data;if(m.type==='connect'){window.viewerSessions.push({owner,previousSessionId:m.previousSessionId});const call=window.calls.findLast(c=>c.owner===owner&&c.path?.endsWith('/open'));url=call?.body.url||'about:blank';emit({type:'connection',online:true});state()}if(m.type==='certificate')w.certificateOpened=true;if(m.type==='input'&&m.input.type==='navigate'){url=m.input.url;setTimeout(state,25)}});emit({type:'ready'})}}} srcDoc={source.html?'Remote viewer fixture':'<title>Local fixture</title><pre id="selection">  Keep  spaces\\nSecond line </pre>'}/>});
 export const Surface=View;export const Icon=()=>null;export const IconButton=Action;export const TextInput=({accessibilityLabel,value,onChangeText,onSubmitEditing,onFocus,onBlur,style,ref})=><input ref={ref} aria-label={accessibilityLabel} value={value} onChange={e=>onChangeText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')onSubmitEditing?.()}} onFocus={onFocus} onBlur={onBlur} style={css(style)}/>;export const Keyboard={dismiss:()=>{},addListener:()=>({remove(){}})};export const KeyboardAvoidingView=View;export const Platform={OS:'ios'};export const useWindowDimensions=()=>({width:innerWidth,height:innerHeight});export const Share={share:async value=>window.calls.push({share:value})};export const StyleSheet={hairlineWidth:1};export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};export const Alert={alert:(...args)=>window.calls.push({alert:args})};export const useOpenAppLink=()=>()=>{throw Error('Unexpected external navigation')};export const remoteBrowserHtml='fixture';export const deviceHostMessage=message=>message;export const useScreenshotAttachment=()=>{throw Error('Shared browser must not create screenshot attachment')};
@@ -108,6 +116,7 @@ const built = await build({
             p === 'react-native-screens/experimental' ||
             p === 'expo-router' ||
             p === 'expo-clipboard' ||
+            p === 'expo-secure-store' ||
             p === 'expo-crypto' ||
             p === '@react-native-async-storage/async-storage' ||
             p === '@dovo/client-runtime' ||
@@ -334,6 +343,24 @@ try {
     return tab.url === 'http://localhost:4000/' && tab.title === 'Remote page'
   })
   await page.getByText('Local address on LAN computer', { exact: true }).waitFor()
+  await button('Page actions').click()
+  assert.equal(await button('Find in page').isDisabled(), true)
+  await page.evaluate(() => window.enableRemoteFind())
+  await button('Find in page').click()
+  await page.getByRole('textbox', { name: 'Find in page', exact: true }).fill('a+b')
+  await page.getByText('1 / 2', { exact: true }).waitFor()
+  await button('Next match').click()
+  await page.getByText('2 / 2', { exact: true }).waitFor()
+  await button('Close find in page').click()
+  await page.waitForFunction(
+    () => window.calls.findLast((c) => c.path?.endsWith('/browser/find'))?.body.text === '',
+  )
+  assert.equal(
+    await page.evaluate(
+      () => window.calls.findLast((c) => c.path?.endsWith('/browser/find')).owner,
+    ),
+    'lan',
+  )
   await button('Site information').click()
   await page.waitForFunction(() => document.querySelector('iframe').contentWindow.certificateOpened)
 
@@ -495,8 +522,159 @@ try {
   await page.screenshot({ path: root + 'work/mobile-shared-browser/narrow.png' })
   await openControl('Bookmarks')
   await page.screenshot({ path: root + 'work/mobile-shared-browser/narrow-library.png' })
+  assert.equal(await button('Encrypted transfer').count(), 0)
+  await button('Share pinned tabs').click()
+  assert.equal(await button('Sync pinned tabs').count(), 0)
+  await button('Share between profiles here').click()
+  await button('Add · LAN computer · work').click()
+  await button('Leave · LAN computer · work').click()
+  await button('Stop sharing pins').click()
+  await button('Hide pin settings').click()
+  let copy = null
+  await page.exposeFunction('exchangeTransfer', (body) => {
+    if (body.action === 'check')
+      return copy ? { version: copy.version, expires: copy.expires } : null
+    if (body.action === 'save') {
+      assert.equal(body.previous, copy?.version ?? null)
+      assert.doesNotMatch(JSON.stringify(body), /192\.168|passphrase/)
+      copy = {
+        box: body.box,
+        version: createHash('sha256')
+          .update(body.box.nonce + body.box.ciphertext)
+          .digest('hex'),
+        expires: Date.now() + 60000,
+      }
+    }
+    if (body.action === 'remove') {
+      assert.equal(body.previous, copy.version)
+      copy = null
+    }
+    return copy
+  })
+  await page.evaluate(() => window.enableTransfer())
+  const unlockTransfer = async () => {
+    await button('Encrypted transfer').click()
+    await page.getByLabel('Browser transfer passphrase').fill('browser fixture passphrase')
+    await button('Check transfer').click()
+  }
+  await unlockTransfer()
+  await button('Send current page').click()
+  const transferred = button('Open 192.168.1.7:3000 on this device')
+  await transferred.waitFor()
+  await button('Lock transfer').click()
+  assert.equal(await transferred.count(), 0)
+  await unlockTransfer()
+  await transferred.click()
+  await page.getByRole('button', { name: 'Dismiss sheet' }).waitFor({ state: 'hidden' })
+  assert.equal((await state()).tabs.length, beforeReload.tabs.length)
+  await openControl('Bookmarks')
+  await unlockTransfer()
+  await button('Remove transfer').click()
+  await button('Send current page').waitFor()
+  assert.equal(copy, null)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
   await page.getByRole('button', { name: 'Dismiss sheet' }).click()
+  const pinKey = await browserPinVault('browser fixture passphrase', 'runtime-fixture')
+  const pinBox = pinKey.seal({ urls: ['https://from-desktop.test/'], removed: [] })
+  copy = {
+    box: pinBox,
+    version: createHash('sha256')
+      .update(pinBox.nonce + pinBox.ciphertext)
+      .digest('hex'),
+    expires: Date.now() + 7 * 86400000,
+  }
+  await openControl('Bookmarks')
+  await button('Share pinned tabs').click()
+  await page.getByLabel('Pinned tabs passphrase').fill('browser fixture passphrase')
+  await button('Sync pinned tabs').click()
+  await page.getByText('Shared pins updated · 1').waitFor()
+  await page.waitForFunction(() =>
+    JSON.parse(localStorage.getItem('dovo.mobile-browser.v1')).tabs.some(
+      (tab) =>
+        tab.pinned && tab.homeUrl === 'https://from-desktop.test/' && tab.profileId === 'device',
+    ),
+  )
+  assert.equal((await state()).active, beforeReload.active)
+  await button('Dismiss sheet').click()
+  await button('Tabs (5)').click()
+  await page.evaluate(() => window.setComputerOnline('lan', false))
+  await button('Unpin from-desktop.test').click()
+  await button('Share pinned tabs · On').click()
+  await page.getByText(/Offline. Pins will sync/).waitFor()
+  assert.deepEqual(pinKey.open(copy).urls, ['https://from-desktop.test/'])
+  await page.evaluate(() => window.setComputerOnline('lan', true))
+  await page.getByText('Shared pins updated · 0').waitFor()
+  assert.deepEqual(pinKey.open(copy).urls, [])
+  assert.equal((await state()).tabs.length, 5)
+  await button('Stop sharing pins').click()
+  await button('Sync pinned tabs').waitFor()
+  await button('Dismiss sheet').click()
+  const bookmarkKey = await browserBookmarkVault('browser fixture passphrase', 'runtime-fixture')
+  const bookmarkBox = bookmarkKey.seal({
+    links: [{ title: 'Desktop bookmark', url: 'https://from-desktop.test/', folder: 'Shared' }],
+    removed: [],
+  })
+  copy = {
+    box: bookmarkBox,
+    version: createHash('sha256')
+      .update(bookmarkBox.nonce + bookmarkBox.ciphertext)
+      .digest('hex'),
+    expires: Date.now() + 7 * 86400000,
+  }
+  await openControl('Bookmarks')
+  await button('Encrypted bookmark sync').click()
+  await page.getByLabel('Bookmark sync passphrase').fill('browser fixture passphrase')
+  await button('Remember key on this device').click()
+  await button('Start bookmark sync').click()
+  await page.getByText(/Bookmarks synced/).waitFor()
+  assert.ok(
+    (await state()).bookmarks.some((b) => b.folder === 'Shared' && b.title === 'Desktop bookmark'),
+  )
+  assert.ok(bookmarkKey.open(copy).links.some((b) => b.url.includes('192.168')))
+  assert.doesNotMatch(
+    await page.evaluate(() => JSON.stringify(localStorage)),
+    /browser fixture passphrase/,
+  )
+  await button('Dismiss sheet').click()
+  await page.evaluate(() => window.setExperimental(false))
+  await page.getByText('Experimental Browser is off.').waitFor()
+  await page.evaluate(() => window.setExperimental(true))
+  await openControl('Bookmarks')
+  await button('Encrypted bookmark sync · On').click()
+  await page.getByText(/Bookmarks synced/).waitFor()
+  await button('Stop bookmark sync and forget key').click()
+  await page.waitForFunction(
+    () => !Object.keys(localStorage).some((k) => k.startsWith('dovo.bookmarks.')),
+  )
+  const groupsKey = await browserGroupVault('browser fixture passphrase', 'runtime-fixture')
+  const shareGroup = (links) => {
+    const box = groupsKey.seal({ links, removed: [] })
+    copy = {
+      box,
+      version: createHash('sha256')
+        .update(box.nonce + box.ciphertext)
+        .digest('hex'),
+      expires: Date.now() + 604800000,
+    }
+  }
+  shareGroup([{ url: 'https://new-group.example/', folder: 'Travel', title: 'green' }])
+  await button('Encrypted tab group sync').click()
+  await page.getByLabel('Tab group sync passphrase').fill('browser fixture passphrase')
+  await button('Start tab group sync').click()
+  await page.getByText(/Groups synced/).waitFor()
+  const grouped = async () =>
+    (await state()).tabs.find((tab) => tab.url === 'https://new-group.example/')
+  assert.equal((await grouped()).groupName, 'Travel')
+  assert.equal((await grouped()).groupColor, 'green')
+  shareGroup([])
+  await button('Sync groups now').click()
+  await page.waitForFunction(() =>
+    JSON.parse(localStorage.getItem('dovo.mobile-browser.v1')).tabs.some(
+      (tab) => tab.url === 'https://new-group.example/' && !tab.groupName,
+    ),
+  )
+  await button('Stop group sync and forget key').click()
+  await button('Dismiss sheet').click()
   const callCount = await page.evaluate(() => window.calls.length)
   await page.evaluate(() => window.setExperimental(false))
   await page.getByText('Experimental Browser is off.').waitFor()
@@ -1336,6 +1514,282 @@ try {
     )
   } finally {
     await remoteCleanup.close()
+  }
+
+  // Named collapsible tab groups, reversible ungroup/undo, bookmark folders, history time range, and profile/private boundaries.
+  const organizePage = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  organizePage.on('pageerror', (error) => errors.push(error.message))
+  try {
+    await organizePage.route('http://mobile.fixture/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<div id="app"></div>' }),
+    )
+    await organizePage.goto('http://mobile.fixture/organize')
+    await organizePage.evaluate(() => {
+      window.fixtureNative = true
+      const now = Date.now()
+      localStorage.setItem(
+        'dovo.mobile-browser.v1',
+        JSON.stringify({
+          version: 1,
+          active: 'local-b',
+          tabs: [
+            {
+              id: 'local-a',
+              kind: 'local',
+              profileId: 'device',
+              url: 'http://192.168.1.7:3000/docs',
+              title: 'Docs A',
+              visitedAt: now - 1000,
+            },
+            {
+              id: 'local-dup',
+              kind: 'local',
+              profileId: 'device',
+              url: 'http://192.168.1.7:3000/docs',
+              title: 'Docs A duplicate',
+              visitedAt: now - 2000,
+            },
+            {
+              id: 'local-b',
+              kind: 'local',
+              profileId: 'device',
+              url: 'http://192.168.1.7:3000/notes',
+              title: 'Notes B',
+              visitedAt: now - 3000,
+            },
+            {
+              id: 'remote-work',
+              kind: 'remote',
+              runtimeId: 'lan',
+              profileId: 'work',
+              url: 'http://localhost:4000/api',
+              title: 'LAN API',
+              visitedAt: now - 4000,
+            },
+            {
+              id: 'pinned-tab',
+              kind: 'local',
+              profileId: 'device',
+              url: 'http://192.168.1.7:3000/pinned',
+              title: 'Pinned Page',
+              pinned: true,
+              visitedAt: now - 5000,
+            },
+          ],
+          bookmarks: [
+            {
+              id: 'bm-1',
+              kind: 'local',
+              profileId: 'device',
+              url: 'http://192.168.1.7:3000/docs',
+              title: 'Docs A',
+              visitedAt: now - 5000,
+            },
+            {
+              id: 'bm-2',
+              kind: 'remote',
+              runtimeId: 'lan',
+              profileId: 'work',
+              url: 'http://localhost:4000/api',
+              title: 'LAN API',
+              visitedAt: now - 6000,
+            },
+          ],
+          history: [
+            {
+              id: 'hist-recent',
+              kind: 'local',
+              profileId: 'device',
+              url: 'http://192.168.1.7:3000/recent',
+              title: 'Recent Visit',
+              visitedAt: now - 15 * 60_000,
+            },
+            {
+              id: 'hist-day',
+              kind: 'local',
+              profileId: 'device',
+              url: 'http://192.168.1.7:3000/day',
+              title: 'Today Visit',
+              visitedAt: now - 6 * 3600_000,
+            },
+            {
+              id: 'hist-old',
+              kind: 'local',
+              profileId: 'device',
+              url: 'http://192.168.1.7:3000/old',
+              title: 'Old Visit',
+              visitedAt: now - 10 * 86_400_000,
+            },
+            {
+              id: 'hist-zero',
+              kind: 'local',
+              profileId: 'device',
+              url: 'http://192.168.1.7:3000/zero',
+              title: 'Legacy Visit',
+              visitedAt: 0,
+            },
+          ],
+          closed: [
+            {
+              id: 'closed-1',
+              kind: 'local',
+              profileId: 'device',
+              url: 'http://192.168.1.7:3000/closed',
+              title: 'Closed Page',
+              visitedAt: now - 20_000,
+            },
+          ],
+        }),
+      )
+    })
+    await organizePage.addScriptTag({ content: built.outputFiles[0].text })
+    await organizePage.evaluate(() => window.setExperimental(true))
+    const orgButton = (name) => organizePage.getByRole('button', { name, exact: true })
+    const orgState = () =>
+      organizePage.evaluate(() => JSON.parse(localStorage.getItem('dovo.mobile-browser.v1')))
+    await orgButton('Tabs (5)').waitFor()
+
+    // Open a private tab and verify it stays excluded from Organize tabs and persistence.
+    await orgButton('Tabs (5)').click()
+    await orgButton('New private tab').click()
+    await orgButton('Tabs (6)').waitFor()
+    await orgButton('Tabs (6)').click()
+    await orgButton('Organize tabs').click()
+    const groupsDialog = organizePage.getByRole('dialog', { name: 'Organize tabs', exact: true })
+    await groupsDialog.waitFor()
+    assert.equal(await groupsDialog.getByRole('checkbox', { name: 'Pinned Page' }).count(), 0)
+    assert.equal(await groupsDialog.getByRole('checkbox', { name: 'New tab' }).count(), 0)
+    await groupsDialog.getByRole('button', { name: 'Select duplicates (1)', exact: true }).click()
+    assert.equal(
+      await groupsDialog
+        .getByRole('checkbox', { name: 'Docs A duplicate', exact: true })
+        .getAttribute('aria-checked'),
+      'true',
+    )
+    await groupsDialog.getByRole('button', { name: 'Clear selection', exact: true }).click()
+    await groupsDialog.getByRole('checkbox', { name: 'Docs A', exact: true }).click()
+    await groupsDialog.getByRole('checkbox', { name: 'LAN API', exact: true }).click()
+    await groupsDialog.getByLabel('Tab group name', { exact: true }).fill('Sprint')
+    await groupsDialog.getByRole('button', { name: 'purple group', exact: true }).click()
+    await groupsDialog.getByRole('button', { name: 'Group selected (2)', exact: true }).click()
+    await groupsDialog.waitFor({ state: 'hidden' })
+
+    const afterGroup = await orgState()
+    assert.equal(afterGroup.tabs.find((t) => t.id === 'local-a').groupName, 'Sprint')
+    assert.equal(afterGroup.tabs.find((t) => t.id === 'local-a').groupColor, 'purple')
+    assert.equal(afterGroup.tabs.find((t) => t.id === 'remote-work').groupName, 'Sprint')
+    assert.equal(afterGroup.tabs.find((t) => t.id === 'remote-work').runtimeId, 'lan')
+    assert.equal(afterGroup.tabs.find((t) => t.id === 'remote-work').profileId, 'work')
+    assert.equal(
+      afterGroup.tabs.some((t) => t.profileId.startsWith('private-')),
+      false,
+    )
+
+    // Collapse, expand, reversibly remove group, and undo removal.
+    await orgButton('Tabs (6)').click()
+    const tabsDialog = organizePage.getByRole('dialog', { name: 'Browser tabs', exact: true })
+    const collapseSprint = tabsDialog.getByRole('button', {
+      name: 'Collapse group Sprint',
+      exact: true,
+    })
+    assert.equal(await collapseSprint.getAttribute('aria-expanded'), 'true')
+    await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).waitFor()
+    await collapseSprint.click()
+    const expandSprint = tabsDialog.getByRole('button', {
+      name: 'Expand group Sprint',
+      exact: true,
+    })
+    assert.equal(await expandSprint.getAttribute('aria-expanded'), 'false')
+    assert.equal(
+      await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).count(),
+      0,
+    )
+    await expandSprint.click()
+    await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).waitFor()
+    await tabsDialog.getByRole('button', { name: 'Ungroup Sprint', exact: true }).click()
+    await tabsDialog.getByText('Removed group Sprint. Tabs stay open.', { exact: true }).waitFor()
+    await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).waitFor()
+    assert.equal((await orgState()).tabs.find((t) => t.id === 'local-a').groupName, undefined)
+    await tabsDialog.getByRole('button', { name: 'Undo ungroup', exact: true }).click()
+    await tabsDialog.getByRole('button', { name: 'Collapse group Sprint', exact: true }).waitFor()
+    assert.equal((await orgState()).tabs.find((t) => t.id === 'local-a').groupName, 'Sprint')
+    // Switch back to regular local-a tab for bookmark organization checks.
+    await tabsDialog.getByRole('button', { name: 'Open Docs A', exact: true }).click()
+    await tabsDialog.waitFor({ state: 'hidden' })
+
+    // Bookmark folder organization & profile-scoped Save open tabs.
+    await openControl('Bookmarks', organizePage)
+    const bookmarksDialog = organizePage.getByRole('dialog', { name: 'Bookmarks', exact: true })
+    await bookmarksDialog.getByRole('button', { name: 'Move bookmark Docs A', exact: true }).click()
+    await bookmarksDialog.getByLabel('Bookmark folder', { exact: true }).fill('Projects/Dovo')
+    await bookmarksDialog.getByRole('button', { name: 'Save', exact: true }).click()
+    assert.equal(
+      (await orgState()).bookmarks.find((b) => b.url === 'http://192.168.1.7:3000/docs').folder,
+      'Projects/Dovo',
+    )
+    assert.equal(
+      (await orgState()).bookmarks.find((b) => b.url === 'http://localhost:4000/api').folder,
+      undefined,
+    )
+    await bookmarksDialog
+      .getByLabel('Bookmark folder filter', { exact: true })
+      .selectOption('Projects/Dovo')
+    assert.equal(
+      await bookmarksDialog.getByRole('button', { name: 'Open LAN API', exact: true }).count(),
+      0,
+    )
+    await bookmarksDialog
+      .getByLabel('Bookmark folder filter', { exact: true })
+      .selectOption('__all__')
+    // Move back to root reversibly.
+    await bookmarksDialog.getByRole('button', { name: 'Move bookmark Docs A', exact: true }).click()
+    await bookmarksDialog.getByLabel('Bookmark folder', { exact: true }).fill('')
+    await bookmarksDialog.getByRole('button', { name: 'Save', exact: true }).click()
+    assert.equal(
+      (await orgState()).bookmarks.find((b) => b.url === 'http://192.168.1.7:3000/docs').folder,
+      undefined,
+    )
+    // Save open tabs in local/device profile to a folder (excludes remote & private tabs).
+    await bookmarksDialog.getByRole('button', { name: 'Save open tabs', exact: true }).click()
+    await bookmarksDialog.getByLabel('Destination folder', { exact: true }).fill('Sprint/Links')
+    await bookmarksDialog.getByRole('button', { name: 'Save bookmarks', exact: true }).click()
+    await bookmarksDialog.getByText('Added 2 bookmarks.', { exact: true }).waitFor()
+    const afterSaveTabs = await orgState()
+    assert.equal(
+      afterSaveTabs.bookmarks.find((b) => b.url === 'http://192.168.1.7:3000/notes').folder,
+      'Sprint/Links',
+    )
+    assert.equal(
+      afterSaveTabs.bookmarks.some((b) => b.profileId.startsWith('private-')),
+      false,
+    )
+    await bookmarksDialog.getByRole('button', { name: 'Dismiss sheet', exact: true }).click()
+
+    // History clearing by time range preserves older visits, bookmarks, and recently closed tabs.
+    await orgButton('Browser options').click()
+    await orgButton('History').click()
+    const historyDialog = organizePage.getByRole('dialog', { name: 'History', exact: true })
+    await historyDialog.getByLabel('History time range', { exact: true }).selectOption('1')
+    await historyDialog.getByRole('button', { name: 'Clear history', exact: true }).click()
+    assert.deepEqual(
+      (await orgState()).history.map((h) => h.id),
+      ['hist-day', 'hist-old', 'hist-zero'],
+    )
+    await historyDialog.getByLabel('History time range', { exact: true }).selectOption('24')
+    await historyDialog.getByRole('button', { name: 'Clear history', exact: true }).click()
+    assert.deepEqual(
+      (await orgState()).history.map((h) => h.id),
+      ['hist-old', 'hist-zero'],
+    )
+    await historyDialog.getByLabel('History time range', { exact: true }).selectOption('0')
+    await historyDialog.getByRole('button', { name: 'Clear history', exact: true }).click()
+    const afterClearAll = await orgState()
+    assert.deepEqual(afterClearAll.history, [])
+    assert.equal(afterClearAll.bookmarks.length, 4)
+    assert.equal(afterClearAll.closed.length, 1)
+    assert.deepEqual(errors, [])
+  } finally {
+    await organizePage.close()
   }
   console.log(
     'Mobile shared Browser UI checks passed; screenshots: work/mobile-shared-browser/{narrow,narrow-library}.png. Native engines not exercised.',

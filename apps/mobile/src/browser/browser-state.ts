@@ -1,4 +1,8 @@
-import { browserSearchUrl, type BrowserSearchEngine } from '@dovo/protocol'
+import {
+  browserSearchUrl,
+  type BrowserSearchEngine,
+  type BrowserTabGroupColor,
+} from '@dovo/protocol'
 import { Schema } from 'effect'
 import {
   decode,
@@ -25,8 +29,11 @@ const common = {
   id: short,
   url,
   title: Schema.String.pipe(Schema.check(Schema.isMaxLength(500))),
+  folder: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(256)))),
   visitedAt: Schema.Number.pipe(Schema.check(Schema.isFinite())),
   pinned: Schema.optional(Schema.Boolean),
+  homeUrl: Schema.optional(url),
+  desktopSite: Schema.optional(Schema.Boolean),
   previewOf: Schema.optional(short),
   thread: Schema.optional(mutableStruct({ id: short, runtimeId: short })),
 }
@@ -66,6 +73,9 @@ export const browserStateSchema = mutableStruct({
 })
 export type BrowserState = Schema.Schema.Type<typeof browserStateSchema>
 export const BROWSER_STORAGE_KEY = 'dovo.mobile-browser.v1'
+function restorePinHome(tab: BrowserTab): BrowserTab {
+  return tab.pinned && !tab.homeUrl && tab.url ? { ...tab, homeUrl: tab.url } : tab
+}
 export function parseBrowserState(raw: string): BrowserState {
   const value = decode(browserStateSchema, JSON.parse(raw))
   if (
@@ -81,8 +91,9 @@ export function parseBrowserState(raw: string): BrowserState {
     )
       throw new Error('Saved browser source is invalid.')
     if (tab.url) previewUrl(tab.url)
+    if (tab.homeUrl) previewUrl(tab.homeUrl)
   }
-  return value
+  return { ...value, tabs: value.tabs.map(restorePinHome) }
 }
 export function initialBrowserState(id: string): BrowserState {
   return {
@@ -96,7 +107,7 @@ export function initialBrowserState(id: string): BrowserState {
 }
 export function persistableBrowserState(state: BrowserState, replacementId: string): BrowserState {
   const keep = (tab: BrowserTab) => !tab.previewOf && !isPrivateBrowserProfile(tab.profileId)
-  const tabs = state.tabs.filter(keep)
+  const tabs = state.tabs.filter(keep).map(restorePinHome)
   const fallback = initialBrowserState(replacementId)
   let selected = state.tabs.find((tab) => tab.id === state.active)
   const seen = new Set<string>()
@@ -149,8 +160,23 @@ export function togglePinnedTab(state: BrowserState, id: string): BrowserState {
     ...state,
     tabs: state.tabs.map((tab) =>
       tab.id === id
-        ? { ...(tab.pinned ? tab : wakeBrowserTab(tab)), pinned: !tab.pinned, previewOf: undefined }
+        ? {
+            ...(tab.pinned ? tab : wakeBrowserTab(tab)),
+            pinned: !tab.pinned,
+            homeUrl: tab.pinned ? undefined : tab.url,
+            previewOf: undefined,
+          }
         : tab,
+    ),
+  }
+}
+export function toggleDesktopSite(state: BrowserState, id: string): BrowserState {
+  const target = state.tabs.find((tab) => tab.id === id)
+  if (!target || target.kind !== 'local') return state
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) =>
+      tab.id === id ? { ...tab, desktopSite: tab.desktopSite ? undefined : true } : tab,
     ),
   }
 }
@@ -166,6 +192,7 @@ export function recordPage(
     ...tab,
     url,
     title: page.title.slice(0, 500),
+    ...(tab.pinned && !tab.homeUrl ? { homeUrl: tab.url || url } : {}),
     ...(tab.url !== url
       ? { visitedAt: Math.max(Date.now(), ...state.tabs.map((item) => item.visitedAt + 1)) }
       : {}),
@@ -221,7 +248,12 @@ export function moveBrowserTab(
     id: replacementId,
     url: '',
     title: '',
+    folder: undefined,
+    groupName: undefined,
+    groupColor: undefined,
     pinned: false,
+    homeUrl: undefined,
+    desktopSite: undefined,
     previewOf: undefined,
     visitedAt: now,
     profileId: isPrivateBrowserProfile(source.profileId)
@@ -258,12 +290,261 @@ export function toggleBookmark(state: BrowserState, tab: BrowserTab): BrowserSta
   const exists = state.bookmarks.some((item) => pageKey(item) === pageKey(tab))
   if (!exists && state.bookmarks.length >= 100)
     throw new Error('Remove a bookmark before saving more than 100 pages.')
+  const { groupName: _groupName, groupColor: _groupColor, ...bookmark } = tab
   return {
     ...state,
     bookmarks: exists
       ? state.bookmarks.filter((item) => pageKey(item) !== pageKey(tab))
-      : [...state.bookmarks, tab],
+      : [...state.bookmarks, bookmark],
   }
+}
+
+export const BROWSER_TAB_GROUP_COLORS = ['blue', 'green', 'purple', 'orange'] as const
+export const BROWSER_TAB_GROUP_COLOR_HEX: Record<BrowserTabGroupColor, string> = {
+  blue: '#3b82f6',
+  green: '#22c55e',
+  purple: '#a855f7',
+  orange: '#f97316',
+}
+export const BROWSER_HISTORY_RANGE_HOURS = [0, 1, 24, 168, 672] as const
+export type BrowserHistoryRangeHours = (typeof BROWSER_HISTORY_RANGE_HOURS)[number]
+
+export function isGroupableBrowserTab(tab: BrowserTab): boolean {
+  return !tab.pinned && !tab.previewOf && !isPrivateBrowserProfile(tab.profileId)
+}
+
+export function normalizeTabGroupName(name: string): string {
+  return name.trim().slice(0, 60)
+}
+
+export function normalizeBookmarkFolder(folder: string): string {
+  return folder.trim().slice(0, 256)
+}
+
+function withoutTabGroup(tab: BrowserTab): BrowserTab {
+  if (tab.groupName === undefined && tab.groupColor === undefined) return tab
+  const { groupName: _groupName, groupColor: _groupColor, ...rest } = tab
+  return rest
+}
+
+function withoutBookmarkFolder(tab: BrowserTab): BrowserTab {
+  if (tab.folder === undefined) return tab
+  const { folder: _folder, ...rest } = tab
+  return rest
+}
+
+/** Group or ungroup regular tabs while preserving pinned, preview, profile, and private boundaries. */
+export function applyTabGroup(
+  state: BrowserState,
+  ids: ReadonlySet<string>,
+  name: string,
+  color: BrowserTabGroupColor,
+): BrowserState {
+  const groupName = normalizeTabGroupName(name)
+  let changed = false
+  const tabs = state.tabs.map((tab) => {
+    if (ids.has(tab.id) && isGroupableBrowserTab(tab)) {
+      const next = groupName ? { ...tab, groupName, groupColor: color } : withoutTabGroup(tab)
+      if (next.groupName !== tab.groupName || next.groupColor !== tab.groupColor) {
+        changed = true
+        return next
+      }
+      return tab
+    }
+    if (groupName && isGroupableBrowserTab(tab) && tab.groupName === groupName) {
+      if (tab.groupColor !== color) {
+        changed = true
+        return { ...tab, groupColor: color }
+      }
+    }
+    return tab
+  })
+  return changed ? { ...state, tabs } : state
+}
+
+export type RemovedTabGroupSnapshot = {
+  entries: ReadonlyArray<{
+    tabId: string
+    groupName: string
+    groupColor: BrowserTabGroupColor
+  }>
+  label: string
+}
+
+/** Ungroup matching tabs without closing them and return a snapshot to restore their groups. */
+export function ungroupBrowserTabs(
+  state: BrowserState,
+  ids: ReadonlySet<string>,
+  label?: string,
+): { state: BrowserState; undo: RemovedTabGroupSnapshot | null } {
+  const entries: Array<{ tabId: string; groupName: string; groupColor: BrowserTabGroupColor }> = []
+  for (const tab of state.tabs) {
+    if (ids.has(tab.id) && isGroupableBrowserTab(tab) && tab.groupName?.trim()) {
+      entries.push({
+        tabId: tab.id,
+        groupName: tab.groupName.trim(),
+        groupColor: tab.groupColor ?? 'blue',
+      })
+    }
+  }
+  if (!entries.length) return { state, undo: null }
+  const next = applyTabGroup(state, new Set(entries.map((entry) => entry.tabId)), '', 'blue')
+  const uniqueNames = [...new Set(entries.map((entry) => entry.groupName))]
+  return {
+    state: next,
+    undo: {
+      entries,
+      label: label ?? (uniqueNames.length === 1 ? uniqueNames[0]! : `${entries.length} tabs`),
+    },
+  }
+}
+
+/** Remove one named group reversibly; all member tabs stay open with their computer and profile. */
+export function removeTabGroup(
+  state: BrowserState,
+  name: string,
+): { state: BrowserState; undo: RemovedTabGroupSnapshot | null } {
+  const target = normalizeTabGroupName(name)
+  if (!target) return { state, undo: null }
+  const ids = new Set(
+    state.tabs
+      .filter((tab) => isGroupableBrowserTab(tab) && tab.groupName?.trim() === target)
+      .map((tab) => tab.id),
+  )
+  return ungroupBrowserTabs(state, ids, target)
+}
+
+/** Re-apply a previously removed group snapshot to still-open, groupable tabs. */
+export function restoreRemovedTabGroup(
+  state: BrowserState,
+  undo: RemovedTabGroupSnapshot,
+): BrowserState {
+  const byId = new Map(undo.entries.map((entry) => [entry.tabId, entry]))
+  let changed = false
+  const tabs = state.tabs.map((tab) => {
+    const saved = byId.get(tab.id)
+    if (!saved || !isGroupableBrowserTab(tab)) return tab
+    if (tab.groupName === saved.groupName && tab.groupColor === saved.groupColor) return tab
+    changed = true
+    return { ...tab, groupName: saved.groupName, groupColor: saved.groupColor }
+  })
+  return changed ? { ...state, tabs } : state
+}
+
+/** Return duplicate regular tab IDs that share an exact URL, computer, and profile. */
+export function duplicateTabIds(tabs: readonly BrowserTab[]): Set<string> {
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const tab of tabs) {
+    if (!isGroupableBrowserTab(tab) || !tab.url) continue
+    const key = pageKey(tab)
+    if (seen.has(key)) duplicates.add(tab.id)
+    else seen.add(key)
+  }
+  return duplicates
+}
+
+/** Partition regular tabs into ordered named groups and ungrouped tabs, keeping private tabs ungrouped. */
+export function partitionGroupedTabs(tabs: readonly BrowserTab[]): {
+  namedGroups: Array<{ name: string; color: BrowserTabGroupColor; items: BrowserTab[] }>
+  ungrouped: BrowserTab[]
+} {
+  const groups = new Map<
+    string,
+    { name: string; color: BrowserTabGroupColor; items: BrowserTab[] }
+  >()
+  const ungrouped: BrowserTab[] = []
+  for (const tab of tabs) {
+    const name = isGroupableBrowserTab(tab) ? tab.groupName?.trim() : ''
+    if (name) {
+      const existing = groups.get(name)
+      if (existing) existing.items.push(tab)
+      else groups.set(name, { name, color: tab.groupColor ?? 'blue', items: [tab] })
+    } else {
+      ungrouped.push(tab)
+    }
+  }
+  return { namedGroups: [...groups.values()], ungrouped }
+}
+
+/** Move a bookmark to a folder or back to the root when blank, preserving its exact source profile. */
+export function moveBookmarkFolder(
+  state: BrowserState,
+  tab: BrowserTab,
+  folder: string,
+): BrowserState {
+  if (isPrivateBrowserProfile(tab.profileId)) return state
+  const normalized = normalizeBookmarkFolder(folder)
+  const key = pageKey(tab)
+  let changed = false
+  const bookmarks = state.bookmarks.map((item) => {
+    if (pageKey(item) !== key) return item
+    const next = normalized ? { ...item, folder: normalized } : withoutBookmarkFolder(item)
+    if (next.folder !== item.folder) {
+      changed = true
+      return next
+    }
+    return item
+  })
+  return changed ? { ...state, bookmarks } : state
+}
+
+export function sameBrowserProfileSource(a: BrowserTab, b: BrowserTab): boolean {
+  if (a.profileId !== b.profileId) return false
+  if (a.kind === 'remote' && b.kind === 'remote') return a.runtimeId === b.runtimeId
+  return a.kind === b.kind
+}
+
+/** Save open regular tabs matching the target tab's computer and profile into bookmarks. */
+export function saveProfileTabsAsBookmarks(
+  state: BrowserState,
+  target: BrowserTab,
+  folder = '',
+): { state: BrowserState; added: number } {
+  if (target.previewOf || isPrivateBrowserProfile(target.profileId))
+    throw new Error('Choose a regular browser profile.')
+  const normalizedFolder = normalizeBookmarkFolder(folder)
+  const seen = new Set(state.bookmarks.map(pageKey))
+  const added: BrowserTab[] = []
+  for (const tab of state.tabs) {
+    if (
+      tab.previewOf ||
+      isPrivateBrowserProfile(tab.profileId) ||
+      !tab.url ||
+      !sameBrowserProfileSource(tab, target)
+    )
+      continue
+    const key = pageKey(tab)
+    if (seen.has(key)) continue
+    seen.add(key)
+    const {
+      groupName: _groupName,
+      groupColor: _groupColor,
+      settledAt: _settledAt,
+      snoozedUntil: _snoozedUntil,
+      pinned: _pinned,
+      homeUrl: _homeUrl,
+      previewOf: _previewOf,
+      folder: _folder,
+      ...base
+    } = tab
+    added.push(normalizedFolder ? { ...base, folder: normalizedFolder } : base)
+  }
+  if (!added.length) return { state, added: 0 }
+  if (state.bookmarks.length + added.length > 100)
+    throw new Error('Remove a bookmark before saving more than 100 pages.')
+  return {
+    state: { ...state, bookmarks: [...state.bookmarks, ...added] },
+    added: added.length,
+  }
+}
+
+/** Clear visit history across all time or since a timestamp while keeping bookmarks and closed tabs. */
+export function clearBrowserHistory(state: BrowserState, since?: number): BrowserState {
+  if (since === undefined) return state.history.length ? { ...state, history: [] } : state
+  if (!Number.isFinite(since)) return state
+  const history = state.history.filter((tab) => tab.visitedAt < since)
+  return history.length === state.history.length ? state : { ...state, history }
 }
 /** Explicit HTTP and localhost retain their meaning on the selected computer. */
 export function browserAddress(input: string, search?: BrowserSearchEngine): string {

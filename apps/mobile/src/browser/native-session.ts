@@ -15,7 +15,7 @@ function serialize<T>(work: () => Promise<T>): Promise<T> {
 /** Reuse native instances of live tabs without reloading navigation or forms. */
 export function prepareNativeTab(
   module: TabBridge,
-  options: { tabId: string; profileId: string; url: string },
+  options: { tabId: string; profileId: string; url: string; desktopSite?: boolean },
 ): Promise<BrowserTabState> {
   return serialize(async () => {
     await module.ensureProfile(options.profileId)

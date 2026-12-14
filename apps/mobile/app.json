@@ -116,6 +116,19 @@
               "ios": {
                 "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
               }
+            },
+            {
+              "name": "DovoLauncher",
+              "displayName": "Dovo Quick AI & Search",
+              "description": "Open Quick AI, launcher Search, or start a task",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "accessoryCircular",
+                  "accessoryRectangular"
+                ]
+              }
             }
           ]
         }
@@ -125,6 +138,24 @@
         "expo-quick-actions",
         {
           "iosActions": [
+            {
+              "id": "dovo.quick-ai",
+              "title": "Quick AI",
+              "subtitle": "Ask a question without starting a thread",
+              "icon": "symbol:sparkles",
+              "params": {
+                "href": "/quick-ai"
+              }
+            },
+            {
+              "id": "dovo.search",
+              "title": "Search",
+              "subtitle": "Search threads, terminals and projects",
+              "icon": "search",
+              "params": {
+                "href": "/search"
+              }
+            },
             {
               "id": "dovo.launch",
               "title": "Start a task",

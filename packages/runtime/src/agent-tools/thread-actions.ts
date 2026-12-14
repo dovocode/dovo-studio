@@ -345,7 +345,7 @@ function startDeliveryEffect(s: Services, action: ThreadAction) {
       undefined,
       undefined,
       false,
-      sent.messageId,
+      { id: sent.messageId },
       'accepted',
     )
   })

@@ -17,9 +17,10 @@ const stubs = [
   { path: '../bots/bot-strip', importer: workspace, contents: 'export const BotStrip=()=>null;' },
   { path: '../bots/bot-create', importer: workspace, contents: 'export const CreateBot=()=>null;' },
   {
-    path: '../../modules/dovo-webkit-browser',
+    path: '../browser/native-browser',
     importer: workspace,
-    contents: 'export const DovoWebKitBrowserView=null;',
+    contents:
+      'export const DovoWebKitBrowserView=()=>null;export const useNativeBrowser=()=>({status:{browsingAvailable:false}});',
   },
   {
     path: '../runtime/preferences/app-preferences',

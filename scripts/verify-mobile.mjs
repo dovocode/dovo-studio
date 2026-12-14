@@ -427,6 +427,8 @@ try {
       if (store.taskSummary('mobile-task').draft !== 'Computer preview')
         throw new Error('The local edit after stopping sync changed the shared draft')
       console.log('Android draft sync passed phone to computer, computer to phone and Stop.')
+      await runFlow(resolve('apps/mobile/maestro/android-launcher.yaml'))
+      console.log('Android opened Quick AI and Search with editable shortcut text.')
     } finally {
       unsubscribe()
     }

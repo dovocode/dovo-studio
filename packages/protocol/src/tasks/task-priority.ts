@@ -150,7 +150,7 @@ export function taskSnoozeMenuChoices(
   ]
 }
 
-export function isSnoozed(task: Task, now: number) {
+export function isSnoozed(task: Pick<Task, 'snoozedUntil'>, now: number) {
   return !!task.snoozedUntil && Date.parse(task.snoozedUntil) > now
 }
 export function taskPromptTime(task: Task) {

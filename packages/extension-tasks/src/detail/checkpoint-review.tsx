@@ -104,6 +104,18 @@ export function CheckpointReview(
                 </Button>
               ))}
             </div>
+            {r.localChecks.map((check) => (
+              <Button
+                type="button"
+                key={check.label}
+                size="sm"
+                variant="outline"
+                disabled={r.busy}
+                onClick={check.run}
+              >
+                {check.label}
+              </Button>
+            ))}
             {r.targets.length > 0 && (
               <details>
                 <summary>{r.checkLabel}</summary>

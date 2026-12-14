@@ -28,6 +28,7 @@ import { registerTaskLauncher } from './task-launcher.js'
 import { requireTrustedRenderer, trustedRendererUrl } from './renderer-trust.js'
 import { registerUpdates } from './updates.js'
 import { registerRemoteUpdates } from './remote-updates.js'
+import { configureMacPasskeys } from './browser-passkeys.js'
 import { registerBrowser } from './browser.js'
 import {
   setLinkReceiver,
@@ -230,7 +231,13 @@ app.once('will-quit', () => {
   void browserBridge.dispose()
 })
 
-const taskLauncher = registerTaskLauncher(rendererPath, join(__dirname, 'preload.mjs'))
+const threadWindows = registerThreadWindows(rendererPath, join(__dirname, 'preload.mjs'))
+app.once('will-quit', () => threadWindows.dispose())
+const taskLauncher = registerTaskLauncher(
+  rendererPath,
+  join(__dirname, 'preload.mjs'),
+  threadWindows,
+)
 app.once('will-quit', () => taskLauncher.dispose())
 const terminalPorts = registerTerminalPorts(rendererPath)
 app.once('will-quit', () => terminalPorts.dispose())
@@ -256,8 +263,6 @@ const runtimeSync = registerRuntimeSync(
   },
 )
 app.once('will-quit', () => runtimeSync.dispose())
-const threadWindows = registerThreadWindows(rendererPath, join(__dirname, 'preload.mjs'))
-app.once('will-quit', () => threadWindows.dispose())
 let mainWindow: BrowserWindow | undefined
 let mainWindowReady: Promise<void> = Promise.resolve()
 queueExternalLinks(process.argv.slice(1))
@@ -640,6 +645,7 @@ const startup = Effect.gen(function* () {
     catch: (error) => (error instanceof Error ? error : new Error(String(error))),
   })
   startupProfile?.('Electron ready')
+  void configureMacPasskeys(app)
   // Show the window immediately; the renderer renders its loading state and awaits
   // runtime:connection itself. Booting the runtime in the background removes the runtime
   // cold-start latency from time-to-first-pixel.

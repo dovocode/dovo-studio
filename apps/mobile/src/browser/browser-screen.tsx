@@ -1,10 +1,24 @@
+import { useBrowserPinSync } from '@dovo/studio-core/browser-pin-sync'
+import { BrowserPinSharing } from './browser-pin-sharing'
+import { useMobileBookmarkSync } from './browser-bookmark-sync'
+import { MobileBrowserTransfer } from './browser-link-transfer'
 import { BrowserTimezoneSettings } from './browser-timezone-settings'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useBrowserWorkspace } from './browser-workspace'
 import { BrowserCertificateSheet } from './browser-certificate-sheet'
 import { BrowserBarSurface } from './browser-bar-surface'
+import { browserCopy } from './browser-copy'
+import { BrowserFindBar } from './browser-find-bar'
 import { BrowserNavigation } from './browser-navigation'
+import {
+  BROWSER_FIND_CHANNEL,
+  browserPageCapabilities,
+  buildFindInPageScript,
+  parseBrowserFindMessage,
+  shareBrowserPage,
+  webViewDesktopSiteProps,
+} from './browser-page-tools'
 import { useSoftwareKeyboard } from '../shell/use-software-keyboard'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { SafeAreaView as NativeSafeAreaView } from 'react-native-screens/experimental'
@@ -29,9 +43,20 @@ import { BrowserSearchSettings } from './browser-search-settings'
 import { WebsiteCustomizationEditor } from './website-customization-editor'
 import { BrowserThreadPanel } from './browser-thread-panel'
 import { BrowserSnoozeSheet } from './browser-snooze-sheet'
+import { BrowserLocalProfileSection } from './browser-local-profile-section'
+import {
+  canRemoveLocalProfile,
+  isValidLocalProfileId,
+  localProfileCopy,
+  mergeLocalProfileIds,
+  resolveLocalBrowserProfileCapability,
+} from './browser-profiles-support'
+import { BrowserGroupsSheet } from './browser-groups-sheet'
 import {
   browserProfilesResultSchema,
   browserSelectionSchema,
+  remoteBrowserFindResultSchema,
+  remoteFindIndex,
   decodeResult,
   responses,
   selectedBrowserText,
@@ -45,6 +70,7 @@ import {
   browserTabActivitySchema,
   remoteBrowserCloseResultSchema,
   type BrowserTabCategory,
+  type BrowserTabGroupColor,
   type BrowserProfile,
   type BrowserSearchEngine,
   type BrowserWebsiteCustomization,
@@ -93,14 +119,28 @@ import {
   adoptNativeTab,
   closeTab,
   toggleBookmark,
+  toggleDesktopSite,
   togglePinnedTab,
   pageKey,
   appendBrowserDraft,
+  BROWSER_HISTORY_RANGE_HOURS,
+  BROWSER_TAB_GROUP_COLOR_HEX,
+  applyTabGroup,
+  ungroupBrowserTabs,
+  removeTabGroup,
+  restoreRemovedTabGroup,
+  partitionGroupedTabs,
+  moveBookmarkFolder,
+  sameBrowserProfileSource,
+  saveProfileTabsAsBookmarks,
+  clearBrowserHistory,
+  type BrowserHistoryRangeHours,
+  type RemovedTabGroupSnapshot,
   type BrowserSelection,
   type BrowserTab,
 } from './browser-state'
 
-/** Parent owns the experimental route/menu gate. Local WebView has one device cookie session. */
+/** Parent owns the experimental route/menu gate. The native provider reports whether local profiles are isolated. */
 export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const uiText = useInterfaceText()
 
@@ -120,11 +160,19 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     native.status.browsingAvailable &&
     DovoWebKitBrowserView
   )
+  const localProfileCapability = resolveLocalBrowserProfileCapability({
+    status: native.status,
+    platform: Platform.OS,
+    hasNativeModule: !!DovoWebKitBrowser,
+    hasNativeView: !!DovoWebKitBrowserView,
+  })
+  const nativePrivateAvailable = localProfileCapability.supportsPrivateProfiles
   const [nativeReady, setNativeReady] = useState('')
   const [nativeOpenError, setNativeOpenError] = useState('')
   const [nativeAttempt, setNativeAttempt] = useState(0)
   const [nativeProfileId, setNativeProfileId] = useState('')
-  const [localProfiles, setLocalProfiles] = useState<string[]>(['device'])
+  const [profileStores, setProfileStores] = useState<Record<string, string | null>>({})
+  const localProfiles = Object.keys(profileStores).filter((id) => profileStores[id])
   const switchingProfiles = useRef(new Set<string>())
   const nativeInstances = useRef(new Map<string, { instanceId: string; profileId: string }>())
   const adoptedRemoteTabs = useRef(new Set<string>())
@@ -176,10 +224,37 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   } | null>(null)
   const [websiteReload, setWebsiteReload] = useState(0)
   const [rowLayoutOpen, setRowLayoutOpen] = useState(false)
+  const [groupsOpen, setGroupsOpen] = useState(false)
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const [removedGroupUndo, setRemovedGroupUndo] = useState<RemovedTabGroupSnapshot | null>(null)
+  const [historyRangeHours, setHistoryRangeHours] = useState<BrowserHistoryRangeHours>(0)
+  const [historyClearNotice, setHistoryClearNotice] = useState('')
+  const [bookmarkFolderFilter, setBookmarkFolderFilter] = useState('__all__')
+  const [editingBookmarkKey, setEditingBookmarkKey] = useState<string | null>(null)
+  const [editingBookmarkFolder, setEditingBookmarkFolder] = useState('')
+  const [saveOpenTabsOpen, setSaveOpenTabsOpen] = useState(false)
+  const [saveOpenTabsFolder, setSaveOpenTabsFolder] = useState('')
+  const [bookmarkNotice, setBookmarkNotice] = useState('')
   const [library, setLibrary] = useState<'tabs' | 'bookmarks' | 'history' | null>(null)
   const [certificateFor, setCertificateFor] = useState('')
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [pageActionsOpen, setPageActionsOpen] = useState(false)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findResult, setFindResult] = useState({
+    active: 0,
+    total: 0,
+    truncated: false,
+    pending: false,
+    error: '',
+  })
+  const findOpenRef = useRef(false)
+  findOpenRef.current = findOpen
+  const findQueryRef = useRef('')
+  findQueryRef.current = findQuery
+  const findTokenRef = useRef('')
+  const findTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const findDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [query, setQuery] = useState('')
   const [selection, setSelection] = useState<BrowserSelection | null>(null)
   const consumedSelection = useRef<BrowserSelection | null>(null)
@@ -203,6 +278,201 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     active.kind === 'remote'
       ? runtime.overviews.find((entry) => entry.profile.id === active.runtimeId)
       : undefined
+  const remoteFind = !!(owner?.connected && owner.snapshot?.browserFindSupported)
+  const searchRemote = async (text: string, index: number) => {
+    if (!owner?.connected || !remoteFind) throw new Error(browserCopy.findUnavailableRemote)
+    return runtime.readRuntime(
+      owner.profile,
+      '/api/previews/browser/find',
+      {
+        taskId: STUDIO_BROWSER_SCOPE,
+        tabId: active.id,
+        profileId: active.profileId,
+        url: active.url,
+        text,
+        index,
+        matchCase: false,
+      },
+      remoteBrowserFindResultSchema,
+    )
+  }
+  const capabilities = browserPageCapabilities({
+    remoteFind,
+    kind: active.kind,
+    profileId: active.profileId,
+    url: active.url,
+    nativeAvailable,
+    nativeOpening,
+    nativeFind: !!(DovoWebKitBrowser?.showFindNavigator || DovoWebKitBrowser?.findInPage),
+    nativeDesktop: !!DovoWebKitBrowser?.setDesktopSite,
+    platform: Platform.OS,
+  })
+  const desktopSiteProps = webViewDesktopSiteProps(!!active.desktopSite, Platform.OS)
+  const clearFindTimers = () => {
+    if (findTimerRef.current) {
+      clearTimeout(findTimerRef.current)
+      findTimerRef.current = null
+    }
+    if (findDebounceRef.current) {
+      clearTimeout(findDebounceRef.current)
+      findDebounceRef.current = null
+    }
+  }
+  const resetFindResult = () =>
+    setFindResult({ active: 0, total: 0, truncated: false, pending: false, error: '' })
+  const dispatchFind = (
+    command:
+      | { action: 'find'; query: string }
+      | { action: 'step'; direction: 'next' | 'previous' }
+      | { action: 'clear' },
+    expectReply = true,
+  ) => {
+    clearFindTimers()
+    const nativeAndroidFind =
+      active.kind === 'local' && nativeAvailable && !!DovoWebKitBrowser?.findInPage
+    if (active.kind === 'local' && !nativeAndroidFind && !web.current) {
+      if (expectReply) resetFindResult()
+      return
+    }
+    const token = randomUUID()
+    findTokenRef.current = token
+    if (expectReply) {
+      setFindResult((previous) => ({ ...previous, pending: true, error: '' }))
+      findTimerRef.current = setTimeout(() => {
+        if (findTokenRef.current !== token) return
+        findTokenRef.current = ''
+        findTimerRef.current = null
+        setFindResult({
+          active: 0,
+          total: 0,
+          truncated: false,
+          pending: false,
+          error: browserCopy.findTimedOut,
+        })
+      }, 4000)
+    }
+    const finish = (activeMatch: number, total: number, truncated: boolean, findError = '') => {
+      if (token !== findTokenRef.current) return
+      clearFindTimers()
+      findTokenRef.current = ''
+      setFindResult({ active: activeMatch, total, truncated, pending: false, error: findError })
+    }
+    if (active.kind === 'remote' && remoteFind) {
+      const text =
+        command.action === 'find'
+          ? command.query
+          : command.action === 'step'
+            ? findQueryRef.current.trim()
+            : ''
+      const index = remoteFindIndex(
+        findResult.active,
+        command.action === 'step' ? command.direction : undefined,
+      )
+      void searchRemote(text, index).then(
+        (result) => finish(result.active, result.total, result.limited),
+        () => finish(0, 0, false, browserCopy.findTimedOut),
+      )
+    } else if (nativeAndroidFind && DovoWebKitBrowser) {
+      if (command.action === 'clear') {
+        void DovoWebKitBrowser.clearFindInPage?.(active.id).then(
+          () => {
+            if (expectReply) finish(0, 0, false)
+          },
+          () => {
+            if (expectReply) finish(0, 0, false, browserCopy.findTimedOut)
+          },
+        )
+      } else if (command.action === 'find') {
+        void DovoWebKitBrowser.findInPage?.(active.id, command.query).then(
+          (result) => finish(result.active, result.total, false),
+          () => finish(0, 0, false, browserCopy.findTimedOut),
+        )
+      } else {
+        void DovoWebKitBrowser.stepFindInPage?.(active.id, command.direction).then(
+          (result) => finish(result.active, result.total, false),
+          () => finish(0, 0, false, browserCopy.findTimedOut),
+        )
+      }
+    } else web.current?.injectJavaScript(buildFindInPageScript({ ...command, token }))
+  }
+  const closeFindInPage = (clearPage = true) => {
+    clearFindTimers()
+    findTokenRef.current = ''
+    setFindOpen(false)
+    setFindQuery('')
+    resetFindResult()
+    if (clearPage && capabilities.findInPage.supported) {
+      if (active.kind === 'local' && nativeAvailable && DovoWebKitBrowser?.clearFindInPage) {
+        void DovoWebKitBrowser.clearFindInPage(active.id).catch(() => {})
+      } else if (web.current) {
+        web.current.injectJavaScript(
+          buildFindInPageScript({ action: 'clear', token: randomUUID() }),
+        )
+      }
+    }
+  }
+  const handleFindQueryChange = (value: string) => {
+    setFindQuery(value)
+    findTokenRef.current = ''
+    clearFindTimers()
+    const trimmed = value.trim()
+    if (!trimmed) {
+      findTokenRef.current = ''
+      resetFindResult()
+      dispatchFind({ action: 'clear' }, false)
+      return
+    }
+    setFindResult((previous) => ({ ...previous, pending: true, error: '' }))
+    findDebounceRef.current = setTimeout(() => {
+      findDebounceRef.current = null
+      dispatchFind({ action: 'find', query: trimmed })
+    }, 80)
+  }
+  const stepFindMatch = (direction: 'next' | 'previous') => {
+    const trimmed = findQuery.trim()
+    if (!trimmed) return
+    if (findDebounceRef.current) {
+      dispatchFind({ action: 'find', query: trimmed })
+      return
+    }
+    if (findResult.total > 0) dispatchFind({ action: 'step', direction })
+    else dispatchFind({ action: 'find', query: trimmed })
+  }
+  const shareCurrentPage = (target: { url: string; title: string }) =>
+    void act(async () => {
+      const outcome = await shareBrowserPage({
+        url: target.url,
+        title: target.title,
+        platform: Platform.OS,
+        share: (content, options) => Share.share(content, options),
+        copyToClipboard: (value) => Clipboard.setStringAsync(value),
+      })
+      if (outcome.outcome === 'copied-fallback') setNotice(browserCopy.shareCopiedFallback)
+    })
+  const openFind = () => {
+    if (active.kind === 'local' && nativeAvailable && DovoWebKitBrowser?.showFindNavigator) {
+      const module = DovoWebKitBrowser
+      void act(async () => {
+        await module.showFindNavigator?.(active.id)
+      })
+    } else setFindOpen(true)
+  }
+  const toggleCurrentDesktopSite = () =>
+    void act(async () => {
+      if (!capabilities.desktopSite.supported) {
+        setNotice(capabilities.desktopSite.reason)
+        return
+      }
+      const nextDesktop = !active.desktopSite
+      if (nativeAvailable) await DovoWebKitBrowser?.setDesktopSite?.(active.id, nextDesktop)
+      closeFindInPage(false)
+      setLocalPageError('')
+      if (!nativeAvailable) setNavigation({ back: false, forward: false })
+      change((state) => toggleDesktopSite(state, active.id))
+      setNotice(
+        nextDesktop ? browserCopy.desktopSiteEnabledNotice : browserCopy.mobileSiteEnabledNotice,
+      )
+    })
   const browserOwner =
     active.kind === 'local'
       ? uiText('This device')
@@ -356,7 +626,13 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     editing.current = false
     setLocalPageError('')
     setNavigation({ back: false, forward: false })
+    clearFindTimers()
+    findTokenRef.current = ''
+    setFindOpen(false)
+    setFindQuery('')
+    resetFindResult()
     return () => {
+      clearFindTimers()
       const request = pending.current
       if (request) {
         clearTimeout(request.timer)
@@ -365,6 +641,27 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       }
     }
   }, [active.id, active.profileId])
+  useEffect(() => {
+    if (!findOpen || !remoteFind) return
+    return () => {
+      void searchRemote('', 0).catch(() => {})
+    }
+  }, [active.id, active.profileId, active.url, owner?.profile.id, remoteFind, findOpen])
+  useEffect(() => {
+    if (findOpen && !capabilities.findInPage.supported) {
+      clearFindTimers()
+      findTokenRef.current = ''
+      setFindOpen(false)
+      setFindQuery('')
+      resetFindResult()
+    }
+  }, [findOpen, capabilities.findInPage.supported])
+  useEffect(() => {
+    if (!findOpen) return
+    clearFindTimers()
+    findTokenRef.current = ''
+    resetFindResult()
+  }, [active.url])
   useEffect(() => {
     let alive = true
     setProfiles([{ id: 'default', name: uiText('Default') }])
@@ -499,6 +796,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         tabId: active.id,
         profileId: active.profileId,
         url: active.url || 'about:blank',
+        ...(active.desktopSite && module.setDesktopSite ? { desktopSite: true } : {}),
       })
       if (!alive) return
       nativeInstances.current.set(active.id, {
@@ -538,13 +836,12 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const localProfile = async (id: string) => {
     const module = DovoWebKitBrowser
     if (!module || !nativeAvailable || active.kind !== 'local')
-      throw new Error('Separate local profiles require the native WebKit browser.')
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id))
-      throw new Error('Profile ID must be 1–64 letters, digits, underscores or hyphens.')
+      throw new Error(localProfileCapability.separateProfilesUnavailableError)
+    if (!isValidLocalProfileId(id)) throw new Error(localProfileCopy.invalidProfileId)
     if (isPrivateBrowserProfile(active.profileId) || isPrivateBrowserProfile(id))
-      throw new Error('Private tabs keep their temporary profile until closed.')
+      throw new Error(localProfileCopy.privateProfileImmutable)
     if (id === active.profileId) return
-    await module.ensureProfile(id)
+    const profile = await module.ensureProfile(id)
     const closingInstance = nativeInstances.current.get(active.id)?.instanceId
     if (closingInstance) switchingProfiles.current.add(closingInstance)
     try {
@@ -558,8 +855,53 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       ...state,
       tabs: state.tabs.map((tab) => (tab.id === active.id ? { ...tab, profileId: id } : tab)),
     }))
-    setLocalProfiles((ids) => [...new Set([...ids, id])])
+    setProfileStores((items) => ({ ...items, [id]: profile.dataStoreIdentifier }))
     setNativeProfileId('')
+  }
+  const removeLocalProfile = async (id: string) => {
+    const module = DovoWebKitBrowser
+    if (!module || !nativeAvailable || active.kind !== 'local')
+      throw new Error(localProfileCapability.separateProfilesUnavailableError)
+    if (!canRemoveLocalProfile(id)) throw new Error(localProfileCopy.cannotRemoveDefaultProfile)
+    if (
+      current.current.tabs.some((tab) => tab.kind === 'local' && tab.profileId === id && tab.pinned)
+    )
+      throw new Error(localProfileCopy.unpinBeforeRemovingProfile(id))
+    const affectedTabs = current.current.tabs.filter(
+      (tab) => tab.kind === 'local' && tab.profileId === id,
+    )
+    const trackedInstances: string[] = []
+    for (const tab of affectedTabs) {
+      const instanceId = nativeInstances.current.get(tab.id)?.instanceId
+      if (instanceId) {
+        switchingProfiles.current.add(instanceId)
+        trackedInstances.push(instanceId)
+      }
+    }
+    try {
+      await module.removeProfile(id)
+    } catch (cause) {
+      for (const instanceId of trackedInstances) switchingProfiles.current.delete(instanceId)
+      throw cause
+    }
+    for (const tab of affectedTabs) nativeInstances.current.delete(tab.id)
+    change((state) => {
+      let next = state
+      for (const tab of state.tabs) {
+        if (tab.kind === 'local' && tab.profileId === id) {
+          next = closeTab(next, tab.id, randomUUID())
+        }
+      }
+      const keep = (tab: BrowserTab) => tab.kind !== 'local' || tab.profileId !== id
+      return {
+        ...next,
+        bookmarks: state.bookmarks.filter(keep),
+        history: next.history.filter(keep),
+        closed: state.closed.filter(keep),
+      }
+    })
+    setProfileStores((items) => ({ ...items, [id]: null }))
+    setNotice(localProfileCopy.profileRemovedNotice(id))
   }
   const act = async (work: () => Promise<void>) => {
     if (locked.current) return
@@ -587,6 +929,16 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       ? {
           ...saved,
           id: randomUUID(),
+          folder: undefined,
+          ...(incognito
+            ? {
+                groupName: undefined,
+                groupColor: undefined,
+                pinned: false,
+                homeUrl: undefined,
+                previewOf: undefined,
+              }
+            : {}),
           visitedAt: Date.now(),
           settledAt: undefined,
           snoozedUntil: undefined,
@@ -876,7 +1228,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const navigateLocal = () =>
     void act(async () => {
       if (active.kind === 'local' && !nativeAvailable && active.profileId !== 'device')
-        throw new Error('This tab requires its native WebKit profile.')
+        throw new Error(localProfileCapability.blockedNavigateError)
       if (DovoWebKitBrowser && !native.status)
         throw new Error(native.error || 'Native browser is still starting.')
       const url = browserAddress(address, searchProfile?.search)
@@ -989,12 +1341,99 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     isPrivateBrowserProfile(tab.profileId)
       ? 'Private · temporary profile'
       : tab.kind === 'local'
-        ? !nativeAvailable && tab.profileId === 'device'
-          ? 'This device · shared device session'
-          : `This device · ${tab.profileId} profile${!nativeAvailable ? ' (native required)' : ''}`
+        ? localProfileCapability.describeLocalTab(tab.profileId)
         : `${runtime.profiles.find((profile) => profile.id === tab.runtimeId)?.name ?? 'Unavailable computer'} · ${tab.profileId}`
+  const profileStore = Object.hasOwn(profileStores, active.profileId)
+    ? profileStores[active.profileId]
+    : native.status?.profiles.find((item) => item.profileId === active.profileId)
+        ?.dataStoreIdentifier
+  const bookmarkSync = useMobileBookmarkSync(
+    focused && loaded && writable && !storageError,
+    active,
+    current,
+    change,
+    profileStore,
+  )
+  const pins = useBrowserPinSync<BrowserTab>({
+    enabled: focused && loaded && writable && !storageError,
+    owner: runtime.profile?.id,
+    runtimeId:
+      runtime.profile && runtime.snapshot?.browserPinnedTabsSyncSupported
+        ? runtime.snapshot.runtimeId
+        : undefined,
+    connected: runtime.connected,
+    tabs: state.tabs,
+    target: active,
+    describe,
+    create: (source, url) => ({
+      ...(source.kind === 'remote'
+        ? { kind: 'remote', runtimeId: source.runtimeId }
+        : { kind: 'local' }),
+      profileId: source.profileId,
+      id: randomUUID(),
+      url,
+      homeUrl: url,
+      pinned: true,
+      title: new URL(url).hostname,
+      visitedAt: Date.now(),
+    }),
+    update: (apply) => change((state) => ({ ...state, tabs: apply(state.tabs) })),
+    check: (vault, schema) =>
+      runtime.readRuntime(runtime.profile!, '/api/browser/transfer/check', { vault }, schema),
+    exchange: (body, schema) =>
+      runtime.readRuntime(runtime.profile!, '/api/browser/transfer', body, schema),
+  })
   const matches = (tab: BrowserTab) =>
-    `${tab.title} ${tab.url} ${describe(tab)}`.toLowerCase().includes(query.trim().toLowerCase())
+    `${tab.title} ${tab.url} ${describe(tab)} ${tab.groupName ?? ''} ${tab.folder ?? ''}`
+      .toLowerCase()
+      .includes(query.trim().toLowerCase())
+  const toggleGroupCollapsed = (name: string) =>
+    setCollapsedGroups((previous) => {
+      const next = new Set(previous)
+      if (next.has(name)) next.delete(name)
+      else next.add(name)
+      return next
+    })
+  const handleApplyGroup = (
+    ids: ReadonlySet<string>,
+    name: string,
+    color: BrowserTabGroupColor,
+  ) => {
+    change((state) => applyTabGroup(state, ids, name, color))
+    setRemovedGroupUndo(null)
+    setCollapsedGroups((previous) => {
+      if (!previous.has(name)) return previous
+      const next = new Set(previous)
+      next.delete(name)
+      return next
+    })
+  }
+  const handleUngroupIds = (ids: ReadonlySet<string>) => {
+    let snapshot: RemovedTabGroupSnapshot | null = null
+    change((state) => {
+      const result = ungroupBrowserTabs(state, ids)
+      snapshot = result.undo
+      return result.state
+    })
+    if (snapshot) setRemovedGroupUndo(snapshot)
+  }
+  const handleRemoveGroup = (name: string) => {
+    let snapshot: RemovedTabGroupSnapshot | null = null
+    change((state) => {
+      const result = removeTabGroup(state, name)
+      snapshot = result.undo
+      return result.state
+    })
+    if (snapshot) {
+      setRemovedGroupUndo(snapshot)
+      setCollapsedGroups((previous) => {
+        if (!previous.has(name)) return previous
+        const next = new Set(previous)
+        next.delete(name)
+        return next
+      })
+    }
+  }
   const tabMetadata = (tab: BrowserTab) =>
     [
       browserTabSite(tab),
@@ -1038,66 +1477,127 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       />
     )
   }
+  const openSaved = (tab: BrowserTab) =>
+    void act(async () => {
+      const existing = current.current.tabs.find(
+        (item) => !item.previewOf && pageKey(item) === pageKey(tab),
+      )
+      if (existing) open(existing)
+      else newTab(tab)
+    })
   const list = (tabs: BrowserTab[], kind: 'tabs' | 'saved' | 'bookmarks') =>
-    tabs.filter(matches).map((tab) => (
-      <View
-        key={tab.id + pageKey(tab)}
-        style={{ gap: 4, borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 8 }}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Open {value0}', {
-            value0: tab.title || tab.url || 'New tab',
-          })}
-          onPress={() =>
-            void act(async () => {
-              const existing = current.current.tabs.find((item) =>
-                kind === 'tabs' ? item.id === tab.id : pageKey(item) === pageKey(tab),
-              )
-              if (existing) open(existing)
-              else newTab(tab)
-            })
-          }
+    tabs.filter(matches).map((tab) => {
+      const key = pageKey(tab)
+      const editingBookmark = kind === 'bookmarks' && editingBookmarkKey === key
+      const subtitle =
+        kind === 'bookmarks' && tab.folder ? `${tab.folder} · ${describe(tab)}` : describe(tab)
+      return (
+        <View
+          key={tab.id + key}
+          style={{ gap: 6, borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 8 }}
         >
-          {rowLayout ? (
-            customTabRow(tab)
-          ) : (
-            <>
-              <Text style={styles.text}>{tab.title || tab.url || uiText('New tab')}</Text>
-              <Text style={styles.muted}>{describe(tab)}</Text>
-              {!!tab.title && (
-                <Text numberOfLines={1} style={styles.muted}>
-                  {tab.url}
-                </Text>
-              )}
-            </>
-          )}
-        </Pressable>
-        {kind === 'tabs' ? (
-          <Action
-            secondary
-            label={`${tab.pinned ? uiText('Unpin') : uiText('Close')} ${tab.title || uiText('tab')}`}
-            onPress={() =>
-              tab.pinned
-                ? change((state) => togglePinnedTab(state, tab.id))
-                : void act(() => close(tab))
-            }
-          />
-        ) : kind === 'bookmarks' ? (
-          <Action
-            destructive
-            secondary
-            label={uiText('Remove bookmark')}
-            onPress={() =>
-              change((state) => ({
-                ...state,
-                bookmarks: state.bookmarks.filter((item) => pageKey(item) !== pageKey(tab)),
-              }))
-            }
-          />
-        ) : null}
-      </View>
-    ))
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Open {value0}', {
+              value0: tab.title || tab.url || 'New tab',
+            })}
+            onPress={() => (kind === 'tabs' ? open(tab) : openSaved(tab))}
+          >
+            {rowLayout ? (
+              customTabRow(tab)
+            ) : (
+              <>
+                <Text style={styles.text}>{tab.title || tab.url || uiText('New tab')}</Text>
+                <Text style={styles.muted}>{subtitle}</Text>
+                {!!tab.title && (
+                  <Text numberOfLines={1} style={styles.muted}>
+                    {tab.url}
+                  </Text>
+                )}
+              </>
+            )}
+          </Pressable>
+          {kind === 'tabs' ? (
+            <Action
+              secondary
+              label={`${tab.pinned ? uiText('Unpin') : uiText('Close')} ${tab.title || uiText('tab')}`}
+              onPress={() =>
+                tab.pinned
+                  ? change((state) => togglePinnedTab(state, tab.id))
+                  : void act(() => close(tab))
+              }
+            />
+          ) : kind === 'bookmarks' ? (
+            editingBookmark ? (
+              <View style={{ gap: 6 }}>
+                <Field
+                  label={browserCopy.bookmarkFolder}
+                  placeholder={browserCopy.bookmarkFolderPlaceholder}
+                  maxLength={256}
+                  value={editingBookmarkFolder}
+                  onChangeText={setEditingBookmarkFolder}
+                  onSubmitEditing={() => {
+                    change((state) => moveBookmarkFolder(state, tab, editingBookmarkFolder))
+                    setEditingBookmarkKey(null)
+                    setEditingBookmarkFolder('')
+                  }}
+                />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <Action
+                    compact
+                    label={uiText('Save')}
+                    onPress={() => {
+                      change((state) => moveBookmarkFolder(state, tab, editingBookmarkFolder))
+                      setEditingBookmarkKey(null)
+                      setEditingBookmarkFolder('')
+                    }}
+                  />
+                  <Action
+                    secondary
+                    compact
+                    label={uiText('Cancel')}
+                    onPress={() => {
+                      setEditingBookmarkKey(null)
+                      setEditingBookmarkFolder('')
+                    }}
+                  />
+                </View>
+              </View>
+            ) : (
+              <View
+                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={browserCopy.moveBookmarkLabel(tab.title || tab.url)}
+                  onPress={() => {
+                    setEditingBookmarkKey(key)
+                    setEditingBookmarkFolder(tab.folder ?? '')
+                  }}
+                  style={{ minHeight: 36, justifyContent: 'center', paddingVertical: 4 }}
+                >
+                  <Text style={{ color: colors.accent, fontWeight: '600', fontSize: 14 }}>
+                    {browserCopy.moveBookmark}
+                  </Text>
+                </Pressable>
+                <Action
+                  destructive
+                  secondary
+                  label={uiText('Remove bookmark')}
+                  onPress={() => {
+                    if (editingBookmarkKey === key) setEditingBookmarkKey(null)
+                    change((state) => ({
+                      ...state,
+                      bookmarks: state.bookmarks.filter((item) => pageKey(item) !== key),
+                    }))
+                  }}
+                />
+              </View>
+            )
+          ) : null}
+        </View>
+      )
+    })
   const iosTabCanvas = Platform.OS === 'ios' && !unified
   if (!loaded)
     return (
@@ -1152,6 +1652,26 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       onOptions={() => setOptionsOpen(true)}
     />
   )
+  const findBar = findOpen && capabilities.findInPage.supported && (
+    <BrowserFindBar
+      query={findQuery}
+      activeMatch={findResult.active}
+      totalMatches={findResult.total}
+      truncated={findResult.truncated}
+      pending={findResult.pending}
+      error={findResult.error}
+      onQueryChange={handleFindQueryChange}
+      onNext={() => stepFindMatch('next')}
+      onPrevious={() => stepFindMatch('previous')}
+      onClose={() => closeFindInPage(true)}
+    />
+  )
+  const localChrome = (
+    <>
+      {findBar}
+      {localNavigationBar}
+    </>
+  )
   const remoteNavigationBar = (
     <View
       style={{
@@ -1160,6 +1680,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         paddingBottom: fullBleed ? (keyboard ? 4 : 10) : 6,
       }}
     >
+      {findBar}
       <BrowserBarSurface
         style={{
           borderRadius: 999,
@@ -1425,6 +1946,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                           url: child.url,
                           title: '',
                           pinned: false,
+                          homeUrl: undefined,
                           visitedAt: Date.now(),
                           previewOf: active.id,
                         }))
@@ -1491,16 +2013,14 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           </Text>
         ) : active.profileId !== 'device' ? (
           <Text style={styles.error}>
-            <InterfaceText>
-              {
-                'This tab requires its native WebKit profile. It will not be opened in the shared device session.'
-              }
-            </InterfaceText>
+            {localProfileCapability.blockedProfileMessage(active.profileId)}
           </Text>
         ) : active.url ? (
           <WebView
-            key={`${active.id}:${websiteReload}`}
+            key={`${active.id}:${websiteReload}:${active.desktopSite ? 'desktop' : 'mobile'}`}
             ref={web}
+            contentMode={desktopSiteProps.contentMode}
+            userAgent={desktopSiteProps.userAgent}
             injectedJavaScript={websiteScripts.join(';\n') + ';true;'}
             style={{ flex: 1 }}
             contentInsetAdjustmentBehavior={floatingLocalBar ? 'automatic' : undefined}
@@ -1518,6 +2038,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                 newTab({
                   ...active,
                   pinned: false,
+                  homeUrl: undefined,
                   previewOf: active.id,
                   url: browserAddress(event.nativeEvent.targetUrl),
                 }),
@@ -1542,14 +2063,35 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               })
             }
             onError={(event) => setLocalPageError(event.nativeEvent.description)}
-            onLoad={() => setLocalPageError('')}
+            onLoad={() => {
+              setLocalPageError('')
+              if (findOpenRef.current && findQueryRef.current.trim()) {
+                dispatchFind({ action: 'find', query: findQueryRef.current.trim() })
+              }
+            }}
             onMessage={(event) => {
+              const found = parseBrowserFindMessage(event.nativeEvent.data, findTokenRef.current)
+              if (found) {
+                if (findTimerRef.current) {
+                  clearTimeout(findTimerRef.current)
+                  findTimerRef.current = null
+                }
+                setFindResult({
+                  active: found.active,
+                  total: found.total,
+                  truncated: found.truncated,
+                  pending: false,
+                  error: '',
+                })
+                return
+              }
               try {
                 const value: unknown = JSON.parse(event.nativeEvent.data)
                 if (
                   !value ||
                   typeof value !== 'object' ||
                   !('channel' in value) ||
+                  value.channel === BROWSER_FIND_CHANNEL ||
                   value.channel !== 'dovo-browser-selection' ||
                   !('id' in value) ||
                   value.id !== pending.current?.id
@@ -1612,7 +2154,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               paddingBottom: keyboard ? 4 : 10,
             }}
           >
-            {localNavigationBar}
+            {localChrome}
           </View>
         </NativeSafeAreaView>
       ) : iosTabCanvas ? (
@@ -1620,10 +2162,10 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           edges={{ bottom: !keyboard, left: true, right: true }}
           style={{ flex: 0 }}
         >
-          {active.kind === 'local' ? localNavigationBar : remoteNavigationBar}
+          {active.kind === 'local' ? localChrome : remoteNavigationBar}
         </NativeSafeAreaView>
       ) : active.kind === 'local' ? (
-        localNavigationBar
+        localChrome
       ) : (
         remoteNavigationBar
       )}
@@ -1706,17 +2248,40 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           <Action
             secondary
             label={uiText('Share page')}
-            disabled={busy}
-            onPress={() =>
-              void act(async () => {
-                await Share.share(
-                  Platform.OS === 'ios'
-                    ? { url: active.url, title: active.title }
-                    : { message: active.url, title: active.title },
-                )
-              })
-            }
+            disabled={busy || !capabilities.canShare}
+            onPress={() => {
+              const target = { url: active.url, title: active.title }
+              pageActionsSheet.current?.dismiss(() => shareCurrentPage(target))
+            }}
           />
+          <Action
+            secondary
+            label={browserCopy.findInPage}
+            disabled={busy || !capabilities.findInPage.supported}
+            onPress={() => pageActionsSheet.current?.dismiss(openFind)}
+          />
+          {!capabilities.findInPage.supported && (
+            <Text style={styles.muted}>{capabilities.findInPage.reason}</Text>
+          )}
+          {active.kind === 'local' && (
+            <>
+              <Action
+                secondary
+                label={
+                  active.desktopSite ? browserCopy.useMobileSite : browserCopy.requestDesktopSite
+                }
+                disabled={busy || !capabilities.desktopSite.supported}
+                onPress={() => pageActionsSheet.current?.dismiss(toggleCurrentDesktopSite)}
+              />
+              {capabilities.desktopSite.supported ? (
+                active.desktopSite ? (
+                  <Text style={styles.muted}>{browserCopy.desktopSiteActive}</Text>
+                ) : null
+              ) : (
+                <Text style={styles.muted}>{capabilities.desktopSite.reason}</Text>
+              )}
+            </>
+          )}
           <Action
             secondary
             label={uiText('Copy page address')}
@@ -1829,6 +2394,39 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                 disabled={!active.url || nativeOpening}
                 onPress={() => optionsSheet.current?.dismiss(() => setPageActionsOpen(true))}
               />
+              <Action
+                secondary
+                label={uiText('Share page')}
+                disabled={busy || !capabilities.canShare}
+                onPress={() => {
+                  const target = { url: active.url, title: active.title }
+                  optionsSheet.current?.dismiss(() => shareCurrentPage(target))
+                }}
+              />
+              <Action
+                secondary
+                label={browserCopy.findInPage}
+                disabled={busy || !capabilities.findInPage.supported}
+                onPress={() => optionsSheet.current?.dismiss(openFind)}
+              />
+              {!capabilities.findInPage.supported && (
+                <Text style={styles.muted}>{capabilities.findInPage.reason}</Text>
+              )}
+              <Action
+                secondary
+                label={
+                  active.desktopSite ? browserCopy.useMobileSite : browserCopy.requestDesktopSite
+                }
+                disabled={busy || !capabilities.desktopSite.supported}
+                onPress={() => optionsSheet.current?.dismiss(toggleCurrentDesktopSite)}
+              />
+              {capabilities.desktopSite.supported ? (
+                active.desktopSite ? (
+                  <Text style={styles.muted}>{browserCopy.desktopSiteActive}</Text>
+                ) : null
+              ) : (
+                <Text style={styles.muted}>{capabilities.desktopSite.reason}</Text>
+              )}
               {websiteOrigin && (
                 <Action
                   secondary
@@ -1885,10 +2483,16 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           />
           <Action
             secondary
+            label={browserCopy.organizeTabs}
+            onPress={() => optionsSheet.current?.dismiss(() => setGroupsOpen(true))}
+          />
+          <Action
+            secondary
             label={uiText('History')}
             onPress={() => {
               optionsSheet.current?.dismiss(() => {
                 setQuery('')
+                setHistoryClearNotice('')
                 setLibrary('history')
               })
             }}
@@ -1928,53 +2532,33 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               </InterfaceText>
             </Text>
           ) : active.kind === 'local' ? (
-            nativeAvailable ? (
-              <>
-                <Choice
-                  label={uiText('Local profile for this tab')}
-                  value={active.profileId}
-                  items={[
-                    ...new Set([
-                      ...localProfiles,
-                      ...[...state.tabs, ...state.bookmarks, ...state.history, ...state.closed]
-                        .filter((tab) => tab.kind === 'local')
-                        .map((tab) => tab.profileId),
-                      active.profileId,
-                      ...(native.status?.profiles.map((profile) => profile.profileId) ?? []),
-                    ]),
-                  ]
-                    .filter((id) => !isPrivateBrowserProfile(id))
-                    .map((id) => ({ id, name: id }))}
-                  disabled={busy || nativeOpening}
-                  onChange={(id) => void act(() => localProfile(id))}
-                />
-                <Field
-                  label={uiText('New local profile ID')}
-                  value={nativeProfileId}
-                  onChangeText={setNativeProfileId}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                <Action
-                  label={uiText('Use new local profile')}
-                  disabled={busy || nativeOpening || !nativeProfileId}
-                  onPress={() => void act(() => localProfile(nativeProfileId))}
-                />
-                <Text style={styles.muted}>
-                  <InterfaceText>
-                    {'Native WebKit · separate website data per profile'}
-                  </InterfaceText>
-                </Text>
-              </>
-            ) : (
-              <Text style={styles.muted}>
-                {active.profileId === 'device'
-                  ? uiText('This device · one shared device session (no separate local profiles)')
-                  : uiText('Native WebKit profile {value0} is required for this tab.', {
-                      value0: active.profileId,
-                    })}
-              </Text>
-            )
+            <BrowserLocalProfileSection
+              key={active.profileId}
+              activeProfileId={active.profileId}
+              profileItems={mergeLocalProfileIds({
+                localProfiles,
+                savedProfileIds: [
+                  ...state.tabs,
+                  ...state.bookmarks,
+                  ...state.history,
+                  ...state.closed,
+                ]
+                  .filter((tab) => tab.kind === 'local')
+                  .map((tab) => tab.profileId),
+                activeProfileId: active.profileId,
+                nativeProfileIds:
+                  native.status?.profiles
+                    .map((profile) => profile.profileId)
+                    .filter((id) => profileStores[id] !== null) ?? [],
+              })}
+              capability={localProfileCapability}
+              newProfileId={nativeProfileId}
+              onNewProfileIdChange={setNativeProfileId}
+              disabled={busy || nativeOpening}
+              onSelectProfile={(id) => void act(() => localProfile(id))}
+              onCreateProfile={(id) => void act(() => localProfile(id))}
+              onRemoveProfile={(id) => void act(() => removeLocalProfile(id))}
+            />
           ) : (
             <Choice
               label={uiText('Profile for this tab')}
@@ -2047,6 +2631,16 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           profile={tabProfile}
         />
       )}
+      {groupsOpen && (
+        <BrowserGroupsSheet
+          tabs={state.tabs}
+          activeId={active.id}
+          describe={describe}
+          onApply={handleApplyGroup}
+          onUngroup={handleUngroupIds}
+          onClose={() => setGroupsOpen(false)}
+        />
+      )}
       {library && (
         <Sheet
           ref={librarySheet}
@@ -2057,7 +2651,13 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                 ? uiText('Bookmarks')
                 : uiText('History')
           }
-          onClose={() => setLibrary(null)}
+          onClose={() => {
+            setLibrary(null)
+            setEditingBookmarkKey(null)
+            setSaveOpenTabsOpen(false)
+            setBookmarkNotice('')
+            setHistoryClearNotice('')
+          }}
         >
           {error ? (
             <Text accessibilityRole="alert" style={styles.error}>
@@ -2085,16 +2685,101 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           <Action
             secondary
             label={uiText('New private tab')}
-            disabled={busy || state.tabs.length >= 100 || (source === 'device' && !nativeAvailable)}
+            disabled={
+              busy || state.tabs.length >= 100 || (source === 'device' && !nativePrivateAvailable)
+            }
             onPress={() => void act(async () => newTab(undefined, true))}
           />
-          {library === 'tabs' && (
-            <Action
-              secondary
-              label={uiText('Customize workspace rows')}
-              disabled={!preferences.ready}
-              onPress={() => librarySheet.current?.dismiss(() => setRowLayoutOpen(true))}
+          {(library === 'tabs' || library === 'bookmarks') && focused && (
+            <BrowserPinSharing
+              key={runtime.profile?.id}
+              pins={pins}
+              computer={runtime.profile?.name ?? 'the active computer'}
             />
+          )}
+          {library === 'bookmarks' && bookmarkSync}
+          {library === 'bookmarks' &&
+            focused &&
+            writable &&
+            active.kind === 'local' &&
+            !active.previewOf &&
+            !isPrivateBrowserProfile(active.profileId) &&
+            runtime.connected &&
+            runtime.profile &&
+            runtime.snapshot?.browserTransferSupported &&
+            runtime.snapshot.runtimeId && (
+              <MobileBrowserTransfer
+                key={JSON.stringify([
+                  runtime.profile.id,
+                  runtime.snapshot.runtimeId,
+                  active.id,
+                  active.profileId,
+                ])}
+                runtimeId={runtime.snapshot.runtimeId}
+                computer={runtime.profile.name}
+                page={{ url: active.url, title: active.title }}
+                exchange={(body, schema) =>
+                  runtime.readRuntime(runtime.profile!, '/api/browser/transfer', body, schema)
+                }
+                onOpen={(link) =>
+                  openSaved({
+                    kind: 'local',
+                    id: '',
+                    profileId: active.profileId,
+                    url: link.url,
+                    title: link.title,
+                    visitedAt: 0,
+                  })
+                }
+              />
+            )}
+          {library === 'tabs' && (
+            <>
+              <Action
+                secondary
+                label={browserCopy.organizeTabs}
+                onPress={() => librarySheet.current?.dismiss(() => setGroupsOpen(true))}
+              />
+              <Action
+                secondary
+                label={uiText('Customize workspace rows')}
+                disabled={!preferences.ready}
+                onPress={() => librarySheet.current?.dismiss(() => setRowLayoutOpen(true))}
+              />
+              {removedGroupUndo && (
+                <View
+                  style={{
+                    gap: 6,
+                    padding: 10,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    backgroundColor: colors.surface,
+                  }}
+                >
+                  <Text style={styles.muted}>
+                    {browserCopy.groupRemovedNotice(removedGroupUndo.label)}
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    <Action
+                      compact
+                      label={browserCopy.undoRemoveGroup}
+                      onPress={() => {
+                        const snapshot = removedGroupUndo
+                        change((state) => restoreRemovedTabGroup(state, snapshot))
+                        setRemovedGroupUndo(null)
+                      }}
+                    />
+                    <Action
+                      secondary
+                      compact
+                      label={browserCopy.dismissUndo}
+                      onPress={() => setRemovedGroupUndo(null)}
+                    />
+                  </View>
+                </View>
+              )}
+            </>
           )}
           <SearchField
             label={uiText('Search browser pages')}
@@ -2143,7 +2828,14 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                   visibleTabCategory === 'active'
                     ? filteredTabs.filter((tab) => !tab.pinned)
                     : filteredTabs
-                const groups = [
+                const { namedGroups, ungrouped } = partitionGroupedTabs(regularList)
+                const groups: Array<{
+                  key: string
+                  label: string
+                  dot: string
+                  items: BrowserTab[]
+                  groupName?: string
+                }> = [
                   ...(pinnedList.length
                     ? [
                         {
@@ -2154,7 +2846,14 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                         },
                       ]
                     : []),
-                  ...(regularList.length
+                  ...namedGroups.map((named) => ({
+                    key: `group:${named.name}`,
+                    label: named.name,
+                    dot: BROWSER_TAB_GROUP_COLOR_HEX[named.color],
+                    items: named.items,
+                    groupName: named.name,
+                  })),
+                  ...(ungrouped.length
                     ? [
                         {
                           key: visibleTabCategory,
@@ -2170,7 +2869,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                               : visibleTabCategory === 'settled'
                                 ? colors.success
                                 : colors.muted,
-                          items: regularList,
+                          items: ungrouped,
                         },
                       ]
                     : []),
@@ -2179,224 +2878,447 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                 const badgeRadius = minimal ? 5 : comfortable ? 8 : 7
                 return (
                   <View style={{ gap: 12 }}>
-                    {groups.map((group) => (
-                      <View key={group.key} style={{ gap: 6 }}>
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 6,
-                            paddingHorizontal: 4,
-                          }}
-                        >
+                    {groups.map((group) => {
+                      const collapsed = !!(group.groupName && collapsedGroups.has(group.groupName))
+                      return (
+                        <View key={group.key} style={{ gap: 6 }}>
                           <View
                             style={{
-                              width: 6,
-                              height: 6,
-                              borderRadius: 3,
-                              backgroundColor: group.dot,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 6,
+                              paddingHorizontal: 4,
                             }}
-                          />
-                          <Text
-                            style={[
-                              styles.muted,
-                              {
-                                flex: 1,
-                                fontSize: 11.5,
-                                fontWeight: '600',
-                                letterSpacing: 0.4,
-                                textTransform: 'uppercase',
-                              },
-                            ]}
                           >
-                            {group.label}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.muted,
-                              { fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
-                            ]}
-                          >
-                            {group.items.length}
-                          </Text>
-                        </View>
-                        <View
-                          style={{
-                            borderRadius: 16,
-                            borderWidth: 1,
-                            borderColor: colors.border,
-                            backgroundColor: colors.surface,
-                            overflow: 'hidden',
-                          }}
-                        >
-                          {group.items.map((tab, index) => {
-                            const selected = tab.id === active.id
-                            const meta = tabMetadata(tab) || uiText('Search or enter address')
-                            return (
-                              <View
-                                key={tab.id}
-                                style={{
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                  borderTopWidth: index > 0 ? 1 : 0,
-                                  borderTopColor: colors.border,
-                                  backgroundColor: selected ? colors.selection : colors.surface,
-                                }}
-                              >
+                            {group.groupName ? (
+                              <>
                                 <Pressable
                                   accessibilityRole="button"
-                                  accessibilityLabel={uiText('Open {value0}', {
-                                    value0: tab.title || tab.url || 'New tab',
-                                  })}
-                                  accessibilityHint={[describe(tab), tab.url]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                  accessibilityState={{ selected }}
-                                  onPress={() => open(tab)}
+                                  accessibilityLabel={browserCopy.toggleGroupLabel(
+                                    group.groupName,
+                                    collapsed,
+                                  )}
+                                  accessibilityState={{ expanded: !collapsed }}
+                                  onPress={() => toggleGroupCollapsed(group.groupName!)}
                                   style={{
                                     flex: 1,
-                                    minWidth: 0,
-                                    minHeight: minimal ? 44 : comfortable ? 62 : 52,
                                     flexDirection: 'row',
-                                    gap: minimal ? 9 : comfortable ? 11 : 10,
-                                    alignItems: comfortable ? 'flex-start' : 'center',
-                                    paddingLeft: comfortable ? 13 : 12,
-                                    paddingRight: 12,
-                                    paddingVertical: minimal ? 7 : comfortable ? 10 : 8,
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    minHeight: 32,
                                   }}
                                 >
-                                  {rowLayout ? (
-                                    customTabRow(tab)
-                                  ) : (
-                                    <>
-                                      <View
-                                        style={{
-                                          width: badgeSize,
-                                          height: badgeSize,
-                                          borderRadius: badgeRadius,
-                                          borderWidth: 1,
-                                          borderColor: selected ? colors.accent : colors.border,
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
-                                          backgroundColor: colors.elevated,
-                                          marginTop: comfortable ? 1 : 0,
-                                        }}
-                                      >
-                                        <Icon
-                                          name={tab.pinned ? 'pin' : 'web'}
-                                          size={minimal ? 12 : comfortable ? 15 : 14}
-                                          color={
-                                            tab.pinned || selected ? colors.accent : colors.muted
-                                          }
-                                        />
-                                      </View>
-                                      {minimal ? (
-                                        <View
-                                          style={{
-                                            flex: 1,
-                                            minWidth: 0,
-                                            flexDirection: 'row',
-                                            alignItems: 'center',
-                                            gap: 6,
-                                          }}
-                                        >
-                                          <Text
-                                            numberOfLines={1}
-                                            style={{
-                                              flex: 1,
-                                              fontSize: 14,
-                                              lineHeight: 18,
-                                              fontWeight: selected ? '600' : '500',
-                                              color: selected ? colors.text : colors.text,
-                                            }}
-                                          >
-                                            {tab.title || uiText('New tab')}
-                                          </Text>
-                                          {tab.kind === 'remote' && (
-                                            <Icon name="device" size={12} color={colors.muted} />
-                                          )}
-                                        </View>
+                                  <Icon
+                                    name={collapsed ? 'next' : 'down'}
+                                    size={13}
+                                    color={colors.muted}
+                                  />
+                                  <View
+                                    style={{
+                                      width: 8,
+                                      height: 8,
+                                      borderRadius: 4,
+                                      backgroundColor: group.dot,
+                                    }}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.muted,
+                                      {
+                                        flex: 1,
+                                        fontSize: 12,
+                                        fontWeight: '600',
+                                      },
+                                    ]}
+                                  >
+                                    {group.label}
+                                  </Text>
+                                  <Text
+                                    style={[
+                                      styles.muted,
+                                      {
+                                        fontSize: 11,
+                                        fontWeight: '600',
+                                        fontVariant: ['tabular-nums'],
+                                      },
+                                    ]}
+                                  >
+                                    {group.items.length}
+                                  </Text>
+                                </Pressable>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={browserCopy.ungroupGroupLabel(
+                                    group.groupName,
+                                  )}
+                                  onPress={() => handleRemoveGroup(group.groupName!)}
+                                  style={{
+                                    minHeight: 32,
+                                    paddingHorizontal: 6,
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <Text
+                                    style={{
+                                      color: colors.accent,
+                                      fontSize: 12,
+                                      fontWeight: '600',
+                                    }}
+                                  >
+                                    {browserCopy.ungroup}
+                                  </Text>
+                                </Pressable>
+                              </>
+                            ) : (
+                              <>
+                                <View
+                                  style={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: 3,
+                                    backgroundColor: group.dot,
+                                  }}
+                                />
+                                <Text
+                                  style={[
+                                    styles.muted,
+                                    {
+                                      flex: 1,
+                                      fontSize: 11.5,
+                                      fontWeight: '600',
+                                      letterSpacing: 0.4,
+                                      textTransform: 'uppercase',
+                                    },
+                                  ]}
+                                >
+                                  {group.label}
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.muted,
+                                    {
+                                      fontSize: 11,
+                                      fontWeight: '600',
+                                      fontVariant: ['tabular-nums'],
+                                    },
+                                  ]}
+                                >
+                                  {group.items.length}
+                                </Text>
+                              </>
+                            )}
+                          </View>
+                          {!collapsed && (
+                            <View
+                              style={{
+                                borderRadius: 16,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                backgroundColor: colors.surface,
+                                overflow: 'hidden',
+                              }}
+                            >
+                              {group.items.map((tab, index) => {
+                                const selected = tab.id === active.id
+                                const meta = tabMetadata(tab) || uiText('Search or enter address')
+                                return (
+                                  <View
+                                    key={tab.id}
+                                    style={{
+                                      flexDirection: 'row',
+                                      alignItems: 'center',
+                                      borderTopWidth: index > 0 ? 1 : 0,
+                                      borderTopColor: colors.border,
+                                      backgroundColor: selected ? colors.selection : colors.surface,
+                                    }}
+                                  >
+                                    <Pressable
+                                      accessibilityRole="button"
+                                      accessibilityLabel={uiText('Open {value0}', {
+                                        value0: tab.title || tab.url || 'New tab',
+                                      })}
+                                      accessibilityHint={[describe(tab), tab.url]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                      accessibilityState={{ selected }}
+                                      onPress={() => open(tab)}
+                                      style={{
+                                        flex: 1,
+                                        minWidth: 0,
+                                        minHeight: minimal ? 44 : comfortable ? 62 : 52,
+                                        flexDirection: 'row',
+                                        gap: minimal ? 9 : comfortable ? 11 : 10,
+                                        alignItems: comfortable ? 'flex-start' : 'center',
+                                        paddingLeft: comfortable ? 13 : 12,
+                                        paddingRight: 12,
+                                        paddingVertical: minimal ? 7 : comfortable ? 10 : 8,
+                                      }}
+                                    >
+                                      {rowLayout ? (
+                                        customTabRow(tab)
                                       ) : (
-                                        <View
-                                          style={{
-                                            flex: 1,
-                                            minWidth: 0,
-                                            gap: comfortable ? 4 : 2,
-                                          }}
-                                        >
-                                          <Text
-                                            numberOfLines={comfortable ? 2 : 1}
-                                            style={{
-                                              fontSize: comfortable ? 16 : 15,
-                                              lineHeight: comfortable ? 20 : 18,
-                                              letterSpacing: comfortable ? -0.2 : 0,
-                                              fontWeight: selected ? '600' : '500',
-                                              color: colors.text,
-                                            }}
-                                          >
-                                            {tab.title || uiText('New tab')}
-                                          </Text>
+                                        <>
                                           <View
                                             style={{
-                                              flexDirection: 'row',
+                                              width: badgeSize,
+                                              height: badgeSize,
+                                              borderRadius: badgeRadius,
+                                              borderWidth: 1,
+                                              borderColor: selected ? colors.accent : colors.border,
                                               alignItems: 'center',
-                                              gap: 5,
+                                              justifyContent: 'center',
+                                              backgroundColor: colors.elevated,
+                                              marginTop: comfortable ? 1 : 0,
                                             }}
                                           >
-                                            <Text
-                                              numberOfLines={1}
-                                              style={[
-                                                styles.muted,
-                                                {
-                                                  fontSize: comfortable ? 12 : 11,
-                                                  lineHeight: comfortable ? 16 : 14,
-                                                  flex: 1,
-                                                },
-                                              ]}
-                                            >
-                                              {meta}
-                                            </Text>
-                                            {tab.kind === 'remote' && (
-                                              <Icon name="device" size={12} color={colors.muted} />
-                                            )}
+                                            <Icon
+                                              name={tab.pinned ? 'pin' : 'web'}
+                                              size={minimal ? 12 : comfortable ? 15 : 14}
+                                              color={
+                                                tab.pinned || selected
+                                                  ? colors.accent
+                                                  : colors.muted
+                                              }
+                                            />
                                           </View>
-                                        </View>
+                                          {minimal ? (
+                                            <View
+                                              style={{
+                                                flex: 1,
+                                                minWidth: 0,
+                                                flexDirection: 'row',
+                                                alignItems: 'center',
+                                                gap: 6,
+                                              }}
+                                            >
+                                              <Text
+                                                numberOfLines={1}
+                                                style={{
+                                                  flex: 1,
+                                                  fontSize: 14,
+                                                  lineHeight: 18,
+                                                  fontWeight: selected ? '600' : '500',
+                                                  color: selected ? colors.text : colors.text,
+                                                }}
+                                              >
+                                                {tab.title || uiText('New tab')}
+                                              </Text>
+                                              {tab.kind === 'remote' && (
+                                                <Icon
+                                                  name="device"
+                                                  size={12}
+                                                  color={colors.muted}
+                                                />
+                                              )}
+                                            </View>
+                                          ) : (
+                                            <View
+                                              style={{
+                                                flex: 1,
+                                                minWidth: 0,
+                                                gap: comfortable ? 4 : 2,
+                                              }}
+                                            >
+                                              <Text
+                                                numberOfLines={comfortable ? 2 : 1}
+                                                style={{
+                                                  fontSize: comfortable ? 16 : 15,
+                                                  lineHeight: comfortable ? 20 : 18,
+                                                  letterSpacing: comfortable ? -0.2 : 0,
+                                                  fontWeight: selected ? '600' : '500',
+                                                  color: colors.text,
+                                                }}
+                                              >
+                                                {tab.title || uiText('New tab')}
+                                              </Text>
+                                              <View
+                                                style={{
+                                                  flexDirection: 'row',
+                                                  alignItems: 'center',
+                                                  gap: 5,
+                                                }}
+                                              >
+                                                <Text
+                                                  numberOfLines={1}
+                                                  style={[
+                                                    styles.muted,
+                                                    {
+                                                      fontSize: comfortable ? 12 : 11,
+                                                      lineHeight: comfortable ? 16 : 14,
+                                                      flex: 1,
+                                                    },
+                                                  ]}
+                                                >
+                                                  {meta}
+                                                </Text>
+                                                {tab.kind === 'remote' && (
+                                                  <Icon
+                                                    name="device"
+                                                    size={12}
+                                                    color={colors.muted}
+                                                  />
+                                                )}
+                                              </View>
+                                            </View>
+                                          )}
+                                        </>
                                       )}
-                                    </>
-                                  )}
-                                </Pressable>
-                                <IconButton
-                                  label={`${tab.pinned ? uiText('Unpin') : uiText('Close')} ${tab.title || uiText('tab')}`}
-                                  icon={tab.pinned ? 'unpin' : 'close'}
-                                  disabled={busy}
-                                  onPress={() =>
-                                    tab.pinned
-                                      ? change((state) => togglePinnedTab(state, tab.id))
-                                      : void act(() => close(tab))
-                                  }
-                                />
-                              </View>
-                            )
-                          })}
+                                    </Pressable>
+                                    <IconButton
+                                      label={`${tab.pinned ? uiText('Unpin') : uiText('Close')} ${tab.title || uiText('tab')}`}
+                                      icon={tab.pinned ? 'unpin' : 'close'}
+                                      disabled={busy}
+                                      onPress={() =>
+                                        tab.pinned
+                                          ? change((state) => togglePinnedTab(state, tab.id))
+                                          : void act(() => close(tab))
+                                      }
+                                    />
+                                  </View>
+                                )
+                              })}
+                            </View>
+                          )}
                         </View>
-                      </View>
-                    ))}
+                      )
+                    })}
                   </View>
                 )
               })()}
             </>
           ) : library === 'bookmarks' ? (
-            <>
-              <Text style={styles.title}>
-                <InterfaceText>{'Bookmarks'}</InterfaceText>
-              </Text>
-              {list(state.bookmarks, 'bookmarks')}
-              {!state.bookmarks.length && (
-                <Text style={styles.muted}>
-                  <InterfaceText>{'No bookmarks yet.'}</InterfaceText>
-                </Text>
-              )}
-            </>
+            (() => {
+              const folders = [
+                ...new Set(
+                  state.bookmarks
+                    .map((item) => item.folder?.trim() ?? '')
+                    .filter((folder) => folder.length > 0),
+                ),
+              ].sort((a, b) => a.localeCompare(b))
+              const activeFolderFilter =
+                bookmarkFolderFilter === '__all__' ||
+                bookmarkFolderFilter === '__root__' ||
+                folders.includes(bookmarkFolderFilter)
+                  ? bookmarkFolderFilter
+                  : '__all__'
+              const filteredBookmarks = state.bookmarks.filter((item) => {
+                if (activeFolderFilter === '__all__') return true
+                if (activeFolderFilter === '__root__') return !item.folder?.trim()
+                return item.folder?.trim() === activeFolderFilter
+              })
+              const canSaveProfileTabs =
+                !active.previewOf && !isPrivateBrowserProfile(active.profileId)
+              const profileOpenTabCount = canSaveProfileTabs
+                ? state.tabs.filter(
+                    (tab) =>
+                      !tab.previewOf &&
+                      !isPrivateBrowserProfile(tab.profileId) &&
+                      !!tab.url &&
+                      sameBrowserProfileSource(tab, active),
+                  ).length
+                : 0
+              const bookmarkRows = list(filteredBookmarks, 'bookmarks')
+              return (
+                <>
+                  <Text style={styles.title}>
+                    <InterfaceText>{'Bookmarks'}</InterfaceText>
+                  </Text>
+                  {canSaveProfileTabs && (
+                    <View style={{ gap: 8 }}>
+                      {!saveOpenTabsOpen ? (
+                        <Action
+                          secondary
+                          label={browserCopy.saveOpenTabs}
+                          disabled={busy || !profileOpenTabCount}
+                          onPress={() => {
+                            setSaveOpenTabsOpen(true)
+                            setBookmarkNotice('')
+                          }}
+                        />
+                      ) : (
+                        <View
+                          style={{
+                            gap: 8,
+                            padding: 10,
+                            borderRadius: 12,
+                            borderWidth: 1,
+                            borderColor: colors.border,
+                            backgroundColor: colors.surface,
+                          }}
+                        >
+                          <Text style={styles.muted}>
+                            {browserCopy.saveOpenTabsDescription(describe(active))}
+                          </Text>
+                          <Field
+                            label={browserCopy.destinationFolder}
+                            placeholder={browserCopy.destinationFolderPlaceholder}
+                            maxLength={256}
+                            value={saveOpenTabsFolder}
+                            onChangeText={setSaveOpenTabsFolder}
+                          />
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                            <Action
+                              compact
+                              label={browserCopy.saveBookmarksConfirm}
+                              disabled={busy || !profileOpenTabCount}
+                              onPress={() =>
+                                void act(async () => {
+                                  let added = 0
+                                  change((previous) => {
+                                    const result = saveProfileTabsAsBookmarks(
+                                      previous,
+                                      active,
+                                      saveOpenTabsFolder,
+                                    )
+                                    added = result.added
+                                    return result.state
+                                  })
+                                  setBookmarkNotice(browserCopy.savedBookmarksNotice(added))
+                                  setSaveOpenTabsOpen(false)
+                                  setSaveOpenTabsFolder('')
+                                })
+                              }
+                            />
+                            <Action
+                              secondary
+                              compact
+                              label={uiText('Cancel')}
+                              onPress={() => {
+                                setSaveOpenTabsOpen(false)
+                                setSaveOpenTabsFolder('')
+                              }}
+                            />
+                          </View>
+                        </View>
+                      )}
+                      {!!bookmarkNotice && <Text style={styles.muted}>{bookmarkNotice}</Text>}
+                    </View>
+                  )}
+                  {!!folders.length && (
+                    <Choice
+                      label={browserCopy.bookmarkFolderFilter}
+                      value={activeFolderFilter}
+                      items={[
+                        { id: '__all__', name: browserCopy.allFolders },
+                        { id: '__root__', name: browserCopy.unfiledBookmarks },
+                        ...folders.map((folder) => ({ id: folder, name: folder })),
+                      ]}
+                      onChange={setBookmarkFolderFilter}
+                    />
+                  )}
+                  {bookmarkRows}
+                  {!state.bookmarks.length ? (
+                    <Text style={styles.muted}>
+                      <InterfaceText>{'No bookmarks yet.'}</InterfaceText>
+                    </Text>
+                  ) : (
+                    !bookmarkRows.length && (
+                      <Text style={styles.muted}>{browserCopy.noMatchingBookmarks}</Text>
+                    )
+                  )}
+                </>
+              )
+            })()
           ) : (
             <>
               <Action
@@ -2414,12 +3336,44 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                 }
               />
               <Text style={styles.title}>{uiText('History')}</Text>
+              <Choice
+                label={browserCopy.historyTimeRange}
+                value={String(historyRangeHours)}
+                items={BROWSER_HISTORY_RANGE_HOURS.map((hours) => ({
+                  id: String(hours),
+                  name: browserCopy.historyRangeLabel(hours),
+                }))}
+                onChange={(value) => {
+                  const parsed = Number(value)
+                  if (
+                    parsed === 0 ||
+                    parsed === 1 ||
+                    parsed === 24 ||
+                    parsed === 168 ||
+                    parsed === 672
+                  ) {
+                    setHistoryRangeHours(parsed)
+                    setHistoryClearNotice('')
+                  }
+                }}
+              />
               <Action
                 secondary
                 label={uiText('Clear history')}
-                onPress={() => change((state) => ({ ...state, history: [] }))}
+                disabled={!state.history.length}
+                onPress={() => {
+                  const since =
+                    historyRangeHours > 0 ? Date.now() - historyRangeHours * 3600000 : undefined
+                  change((state) => clearBrowserHistory(state, since))
+                  setHistoryClearNotice(browserCopy.historyClearedNotice)
+                }}
               />
+              <Text style={styles.muted}>{browserCopy.historyClearNote}</Text>
+              {!!historyClearNotice && <Text style={styles.muted}>{historyClearNotice}</Text>}
               {list(state.history, 'saved')}
+              {!state.history.length && (
+                <Text style={styles.muted}>{browserCopy.noHistoryYet}</Text>
+              )}
               <Text style={styles.title}>
                 <InterfaceText>{'Recently closed'}</InterfaceText>
               </Text>

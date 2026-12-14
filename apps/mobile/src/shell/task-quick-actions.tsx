@@ -1,52 +1,65 @@
-import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef } from 'react'
 import { router, useRootNavigationState } from 'expo-router'
-import { Platform } from 'react-native'
 import * as QuickActions from 'expo-quick-actions'
-let consumedInitial = false
-export function TaskQuickActions() {
-  const uiText = useInterfaceText()
+import { resolveQuickActionTarget, type QuickActionResolution } from './companion-links'
+import { claimLaunchRoute } from './launch-route'
+import { openQuickOpen } from './quick-open'
 
+let consumedInitial = false
+
+function runResolution(resolution: QuickActionResolution) {
+  if (resolution.kind === 'launcher') {
+    claimLaunchRoute()
+    openQuickOpen(resolution.target)
+    return
+  }
+  router.navigate(resolution.href)
+}
+
+export function TaskQuickActions() {
   const navigation = useRootNavigationState()
   const navigationReady = useRef(false)
   navigationReady.current = !!navigation?.key
-  const pending = useRef(false)
+  const pending = useRef<QuickActionResolution | null>(null)
+
   useEffect(() => {
-    if (
-      navigation?.key &&
-      (pending.current || (!consumedInitial && QuickActions.initial?.id === 'dovo.launch'))
-    ) {
-      pending.current = false
-      consumedInitial = true
-      router.navigate('/launch')
-    }
+    if (!navigation?.key) return
+    const next =
+      pending.current ??
+      (!consumedInitial ? resolveQuickActionTarget(QuickActions.initial?.id) : null)
+    if (!next) return
+    pending.current = null
+    consumedInitial = true
+    runResolution(next)
   }, [navigation?.key])
+
   useEffect(() => {
     let current = true
     const open = (action: QuickActions.Action) => {
-      if (!current || action.id !== 'dovo.launch') return
-      if (navigationReady.current) router.navigate('/launch')
-      else pending.current = true
+      if (!current) return
+      const resolution = resolveQuickActionTarget(action.id)
+      if (!resolution) return
+      if (resolution.kind === 'launcher') {
+        runResolution(resolution)
+      } else if (navigationReady.current) {
+        runResolution(resolution)
+      } else {
+        pending.current = resolution
+      }
     }
     const subscription = QuickActions.addListener(open)
+    // Static shortcuts are declared natively on both iOS (Info.plist UIApplicationShortcutItems)
+    // and Android (res/xml/shortcuts.xml). Clear stale dynamic items so upgrades never duplicate them.
     void QuickActions.isSupported()
       .then(async (supported) => {
-        if (supported && current)
-          await QuickActions.setItems([
-            {
-              id: 'dovo.launch',
-              title: uiText('Start a task'),
-              subtitle: uiText('Choose server, project and favorite agent'),
-              ...(Platform.OS === 'ios' ? { icon: 'compose' } : {}),
-              params: { href: '/launch' },
-            },
-          ])
+        if (supported && current) await QuickActions.setItems([])
       })
-      .catch((cause: unknown) => console.error('Could not configure task shortcuts:', cause))
+      .catch((cause: unknown) => console.error('Could not configure app shortcuts:', cause))
     return () => {
       current = false
       subscription.remove()
     }
-  }, [uiText])
+  }, [])
+
   return null
 }

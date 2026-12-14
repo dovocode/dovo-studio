@@ -21,6 +21,7 @@ final class BrowserTab: NSObject, WKNavigationDelegate, WKUIDelegate {
   private var certificateOrigin: String?
   private(set) var certificateDocumentId: String?
   private var closed = false
+  private var desktopSite = false
   private var appActive = UIApplication.shared.applicationState == .active
   private var processLost = false
   private var automaticRecoveryUsed = false
@@ -106,6 +107,23 @@ final class BrowserTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     guard !closed else { return }
     resetRecovery()
     webView.load(URLRequest(url: url))
+  }
+
+  func showFindNavigator() throws {
+    guard !closed, visibleInForeground else {
+      throw BrowserError(code: "ERR_TAB_HIDDEN", message: "Open the page to search it.")
+    }
+    webView.isFindInteractionEnabled = true
+    guard let interaction = webView.findInteraction else {
+      throw BrowserError(code: "ERR_FIND", message: "Find is unavailable on this page.")
+    }
+    interaction.presentFindNavigator(showingReplace: false)
+  }
+
+  func setDesktopSite(_ enabled: Bool, reloadPage: Bool = true) {
+    guard !closed, desktopSite != enabled else { return }
+    desktopSite = enabled
+    if reloadPage { reload() }
   }
 
   func reload() {
@@ -225,11 +243,12 @@ final class BrowserTab: NSObject, WKNavigationDelegate, WKUIDelegate {
 
   func webView(
     _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-    decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
+    preferences: WKWebpagePreferences,
+    decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
   ) {
     guard !closed, webView === self.webView, !processLost,
       let url = navigationAction.request.url, let scheme = url.scheme?.lowercased()
-    else { return decisionHandler(.cancel) }
+    else { return decisionHandler(.cancel, preferences) }
     let mainFrame = navigationAction.targetFrame?.isMainFrame ?? true
     switch scheme {
     case "http", "https", "about", "blob":
@@ -238,12 +257,13 @@ final class BrowserTab: NSObject, WKNavigationDelegate, WKUIDelegate {
       if mainFrame && [.linkActivated, .formSubmitted, .formResubmitted, .backForward].contains(navigationAction.navigationType) {
         resetRecovery()
       }
-      decisionHandler(.allow)
+      if mainFrame && desktopSite { preferences.preferredContentMode = .desktop }
+      decisionHandler(.allow, preferences)
     case "data":
       // Top-level data: navigations are a phishing vector; subframes keep working.
-      decisionHandler(mainFrame ? .cancel : .allow)
+      decisionHandler(mainFrame ? .cancel : .allow, preferences)
     default:
-      decisionHandler(.cancel)
+      decisionHandler(.cancel, preferences)
       if mainFrame { engine?.emit("onExternalUrlBlocked", ["tabId": id, "url": String(url.absoluteString.prefix(BrowserLimits.maxUrlLength))]) }
     }
   }

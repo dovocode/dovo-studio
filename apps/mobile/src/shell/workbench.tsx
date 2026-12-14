@@ -17,6 +17,7 @@ import { Stack, router, useGlobalSearchParams, useIsFocused, usePathname } from 
 import { taskHref } from './task-route'
 import { issueHref, jiraIssueHref, pipelineHref } from './source-route'
 import { collectionPaths as routes, workbenchRoute, type WorkbenchTab as Tab } from './route-paths'
+import { useCompanionDeepLinks } from './companion-deep-links'
 import { useShortcuts } from './shortcuts'
 import { launchRouteClaimed } from './launch-route'
 import { KeyboardCommands, type KeyboardCommand } from './keyboard-commands'
@@ -401,6 +402,7 @@ export function Workbench() {
     })
   }, [runtime.ready, runtime.profiles.length])
   // Car mode: Tasks and Settings only.
+  useCompanionDeepLinks()
   const shortcuts = useShortcuts()
   const routedShortcut = useRef('')
   const hasOnlineComputer = runtime.overviews.some((entry) => entry.connected)
@@ -643,7 +645,7 @@ export function Workbench() {
                 <ConnectionPill />
               </FloatingPills>
             )}
-            {Platform.OS !== 'ios' && (
+            {Platform.OS !== 'ios' && tab !== 'browser' && (
               <FloatingPills>
                 <NativeView style={{ alignSelf: 'flex-end', paddingRight: 16 }}>
                   <IconButton

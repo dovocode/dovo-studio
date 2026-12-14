@@ -45,7 +45,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     },
     {
       path: '../../runtime/connection/provider',
-      contents: `export const useRuntime=()=>({connected:true,callEffect:window.request,snapshot:{promptQueueStagingSupported:window.stagingSupported!==false}});`,
+      contents: `export const useRuntime=()=>({connected:true,callEffect:window.request,snapshot:{queueSendNowSupported:window.sendNowSupported,promptQueueStagingSupported:window.stagingSupported!==false}});`,
     },
     {
       path: '../conversation/state/provider',
@@ -411,6 +411,42 @@ try {
   assert.equal(await page.evaluate(() => window.requests[0].input.action), 'remove')
   assert.equal(await page.evaluate(() => window.requests[0].input.messageId), 'a')
   await page.evaluate(() => window.finish({ ok: true }))
+  assert.equal(await page.getByText('Send immediately', { exact: true }).count(), 0)
+  await page.evaluate(() => {
+    window.sendNowSupported = true
+    window.setTask((task) => ({
+      ...task,
+      queue: task.queue.map((item) => ({ ...item, paused: true })),
+    }))
+  })
+  const sendSecond = page.getByText('Send immediately', { exact: true }).nth(1)
+  await sendSecond.click()
+  await page.waitForFunction(() => window.requests.length === 2)
+  const idle = await page.evaluate(() => window.requests.at(-1).input)
+  assert.equal(idle.action, 'send-now')
+  assert.equal(idle.messageId, 'b')
+  assert.equal(idle.runId, undefined)
+  assert.match(idle.expectedVersion, /^[a-f0-9]{64}$/)
+  await page.evaluate(() => {
+    window.finish()
+    window.setTask((task) => ({
+      ...task,
+      status: 'running',
+      activeRunId: 'current',
+      queue: [{ ...task.queue[0], plan: true }, task.queue[1]],
+    }))
+  })
+  await sendSecond.click()
+  await page.waitForFunction(() => window.requests.length === 3)
+  assert.equal(await page.evaluate(() => window.requests.at(-1).input.runId), 'current')
+  await page.evaluate(() => window.finish())
+  await page.waitForFunction(
+    () =>
+      !window.menus['Actions for queued message 2'].find(
+        (item) => item.title === 'Send immediately',
+      ).disabled,
+  )
+  assert.equal(await page.getByText('Send immediately', { exact: true }).first().isDisabled(), true)
   assert.deepEqual(errors, [])
   console.log(
     'Mobile queue actions: capability-gated full-order CAS, synchronous admission, optimistic presentation and rollback, snapshot handoff lock, confirmed duplicate reveal, fresh duplicate IDs and steering anchor guards passed.',

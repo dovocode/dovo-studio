@@ -1,3 +1,5 @@
+import { runtimeProfile } from '@dovo/protocol'
+import { LauncherLayouts } from './launcher-layouts.js'
 import { afterEach, beforeEach, it, expect, vi } from 'vite-plus/test'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -168,4 +170,193 @@ it('restores a pending copy only after unlocking the same encrypted vault', asyn
   expect((await read()).history.map((item) => item.text)).toEqual(['in transit'])
   await palette.request({ action: 'sync', machine: '', passphrase: '' })
   expect((await read()).history).toHaveLength(0)
+})
+
+it('opens Quick AI and custom instructions without reading the clipboard, including after restart', async () => {
+  const { settings } = await read()
+  const command = {
+    kind: 'ai' as const,
+    id: randomUUID(),
+    name: 'Clean up',
+    shortcut: 'Alt+W',
+    value: 'Make this clearer',
+  }
+  const next = { ...settings, aiShortcut: 'Alt+I', commands: [command], pinned: [command.id] }
+  await palette.request({ action: 'save', settings: next })
+  palette.dispose()
+  palette = start()
+  expect((await read()).settings).toEqual(next)
+  f.key.get('Alt+I')?.()
+  expect(show).toHaveBeenLastCalledWith('ai')
+  f.key.get('Alt+W')?.()
+  expect(show).toHaveBeenLastCalledWith({ ai: command.value })
+  expect(f.read).not.toHaveBeenCalled()
+  await expect(
+    palette.request({ action: 'save', settings: { ...next, shortcut: 'Alt+I' } }),
+  ).rejects.toThrow(/same shortcut/)
+  await palette.request({ action: 'save', settings })
+  expect(f.key.has('Alt+I')).toBe(false)
+  expect(f.key.has('Alt+W')).toBe(false)
+})
+
+it('asks for link arguments, encodes the query and copies snippets without capturing them', async () => {
+  const { settings } = await read()
+  const link = {
+    id: randomUUID(),
+    name: 'Search issues',
+    kind: 'link' as const,
+    value: 'http://example.test/issues?q={query}&view=list',
+    shortcut: 'Alt+J',
+  }
+  const snippet = {
+    id: randomUUID(),
+    name: 'Greeting',
+    kind: 'snippet' as const,
+    value: 'Hello\nthere',
+    shortcut: 'Alt+Y',
+  }
+  await palette.request({
+    action: 'save',
+    settings: { ...settings, capture: true, commands: [link, snippet] },
+  })
+  f.key.get('Alt+J')?.()
+  expect(f.open).not.toHaveBeenCalled()
+  expect(show).toHaveBeenCalledWith({ link: link.id })
+  await palette.request({ action: 'search', id: link.id, query: 'A&B #1/?' })
+  expect(f.open).toHaveBeenCalledExactlyOnceWith(
+    'http://example.test/issues?q=A%26B%20%231%2F%3F&view=list',
+  )
+  await expect(
+    palette.request({ action: 'search', id: snippet.id, query: 'ignored' }),
+  ).rejects.toThrow('Search link unavailable')
+  await expect(
+    palette.request({
+      action: 'save',
+      settings: { ...settings, commands: [{ ...link, value: 'https://{query}.example.test/' }] },
+    }),
+  ).rejects.toThrow('query parameter')
+  await vi.advanceTimersByTimeAsync(700)
+  f.key.get('Alt+Y')?.()
+  await vi.advanceTimersByTimeAsync(700)
+  expect(f.text).toBe(snippet.value)
+  expect((await read()).history).toHaveLength(0)
+})
+
+it('skips likely secrets before storing, while letting users reverse the filter', async () => {
+  const { settings } = await read()
+  await palette.request({ action: 'save', settings: { ...settings, capture: true } })
+  await vi.advanceTimersByTimeAsync(700)
+  await copy('Bearer fake-sample-not-real-credential')
+  expect((await read()).history).toHaveLength(0)
+  await palette.request({
+    action: 'save',
+    settings: { ...settings, capture: true, skipSensitive: false },
+  })
+  await copy('Bearer another-fake-sample-for-test')
+  expect((await read()).history).toHaveLength(1)
+})
+it('only learns repeated choices after opt-in and forgets them on disable, expiry and restart', async () => {
+  const { settings } = await read()
+  const pick = () => palette.request({ action: 'choose', id: '/app' })
+  await pick()
+  await palette.request({ action: 'save', settings: { ...settings, learn: true } })
+  await pick()
+  expect((await read()).predictions).toEqual([])
+  await pick()
+  palette.dispose()
+  palette = start()
+  expect((await read()).predictions?.[0]?.id).toBe('/app')
+  vi.setSystemTime(Date.now() + 31 * 86400000)
+  expect((await read()).predictions).toEqual([])
+  await pick()
+  await pick()
+  await palette.request({ action: 'save', settings: { ...settings, learn: false } })
+  await palette.request({ action: 'save', settings: { ...settings, learn: true } })
+  expect((await read()).predictions).toEqual([])
+})
+
+it('shares only selected local copies and keeps the original through offline retry and disconnect', async () => {
+  const { settings } = await read()
+  await palette.request({
+    action: 'save',
+    settings: { ...settings, capture: true, selectiveSync: true },
+  })
+  const machine = { id: 'offline', runtimeId: randomUUID() }
+  const unlock = { action: 'sync' as const, machine: machine.id, passphrase: randomUUID() }
+  palette.setTargets([machine])
+  await palette.request(unlock)
+  await copy('Personal')
+  await copy('Team')
+  const history = (await read()).history
+  expect(history.map((item) => item.shared)).toEqual([false, false])
+  const request = {
+    action: 'share' as const,
+    ids: [history[0]!.id],
+    session: (await read()).syncSession!,
+  }
+  await expect(palette.request({ ...request, session: randomUUID() })).rejects.toThrow('vault')
+  await expect(
+    palette.request({ ...request, ids: [history[0]!.id, randomUUID()] }),
+  ).rejects.toThrow('available')
+  expect((await read()).history.filter((c) => c.shared)).toHaveLength(0)
+  await palette.request(request)
+  await palette.request(request)
+  const shared = async () => (await read()).history.filter((c) => c.shared).map((c) => c.text)
+  expect(await shared()).toEqual(['Team'])
+  palette.dispose()
+  palette = start()
+  palette.setTargets([machine])
+  await palette.request(unlock)
+  expect(await shared()).toEqual(['Team'])
+  await copy('Still local')
+  expect(await shared()).toEqual(['Team'])
+  await palette.request({ action: 'sync', machine: '', passphrase: '' })
+  expect((await read()).history.map((c) => c.text)).toEqual(['Still local', 'Team', 'Personal'])
+})
+
+it('keeps selected image regions and file clips separate from sync and expires or clears them', async () => {
+  const content = { name: 'Screen', text: 'Dovo Launch', png: 'iVBORw0KGgoAAA==' }
+  expect(palette.savedClips({ action: 'save', content }).items).toHaveLength(1)
+  const again = palette.savedClips({ action: 'save', content })
+  expect(again.items).toHaveLength(1)
+  expect((await read()).history).toHaveLength(0)
+  palette.dispose()
+  palette = start()
+  const id = again.items[0].id
+  expect(palette.savedClips({ action: 'get', id }).content).toEqual(content)
+  const { settings } = await read()
+  await palette.request({ action: 'save', settings: { ...settings, days: 1 } })
+  vi.setSystemTime(Date.now() + 86400001)
+  expect(palette.savedClips({ action: 'list' }).items).toHaveLength(0)
+  expect(() => palette.savedClips({ action: 'get', id })).toThrow('expired')
+  palette.savedClips({ action: 'save', content: { name: 'notes.md', text: 'draft' } })
+  await palette.request({ action: 'clear' })
+  palette.dispose()
+  palette = start()
+  expect(palette.savedClips({ action: 'list' }).items).toEqual([])
+})
+it('restores saved thread windows after restart only for the paired computer', async () => {
+  const profile = runtimeProfile({
+    address: 'http://desktop.lan:8787',
+    token: 'fixture-computer-token-one',
+  })
+  const registry = () => ({ version: 1 as const, profiles: [profile], activeId: profile.id })
+  const target = { runtimeId: profile.id, taskId: 'example', title: 'Checkout' }
+  const bounds = { x: 0, y: 0, width: 900, height: 600 }
+  const restore = vi.fn<() => Promise<void>>().mockResolvedValue()
+  const windows = { restore, capture: () => [{ target, bounds }] }
+  const start = () => new LauncherLayouts(windows, registry)
+  const {
+    layouts: [{ id }],
+  } = await start().request({ action: 'save', name: 'Review' })
+  expect((await start().request({ action: 'list' })).layouts).toEqual([
+    { id, name: 'Review', titles: ['Checkout'] },
+  ])
+  await start().request({ action: 'restore', id })
+  expect(restore).toHaveBeenCalledWith(target, bounds)
+  profile.connection.token = 'replacement-computer-token'
+  await expect(start().request({ action: 'restore', id })).rejects.toThrow('changed')
+  expect(restore).toHaveBeenCalledTimes(1)
+  await start().request({ action: 'delete', id })
+  expect((await start().request({ action: 'list' })).layouts).toEqual([])
 })

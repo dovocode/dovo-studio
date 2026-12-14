@@ -124,7 +124,9 @@ export function removeThreadSandboxes(
 export function deleteThreadRecords(s: Services, ids: ReadonlySet<string>) {
   for (const task of s.store.get().tasks) {
     if (task.raceId && ids.has(task.id))
-      s.db.prepare('DELETE FROM documents WHERE id=?').run('race-comparison:' + task.raceId)
+      s.db
+        .prepare('DELETE FROM documents WHERE id IN (?,?)')
+        .run('race-comparison:' + task.raceId, 'race-pending:' + task.raceId)
   }
   for (const taskId of ids) {
     s.projectTransfers.discardStagedThread(taskId)

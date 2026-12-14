@@ -431,6 +431,26 @@ export function BrowserExtensions({
                   >
                     {extension.popup ? 'Open extension' : 'Run action'}
                   </Button>
+                  {extension.hasOptions && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || !extension.loaded || !hasPage}
+                      onClick={async () => {
+                        if (
+                          await call({
+                            action: 'openOptions',
+                            profileId,
+                            id: extension.id,
+                            key: tabKey,
+                          })
+                        )
+                          setOpen(false)
+                      }}
+                    >
+                      Extension settings
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"

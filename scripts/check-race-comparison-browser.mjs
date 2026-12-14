@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { raceComparisonFixture, scriptedTeam } from './ci/race-comparison-fixture.mjs'
 import { fileURLToPath } from 'node:url'
@@ -6,6 +8,7 @@ import { bundleBrowser, chromium } from './browser/harness.mjs'
 import { startRuntime } from '../packages/runtime/dist/index.js'
 import { fixture } from '../packages/runtime/dist/testing/fixture.js'
 
+const python = process.platform === 'linux' && process.env.DOVO_OFFLINE_PYTHON_CHECKS === '1'
 const docker = process.platform === 'linux' && process.env.DOVO_OFFLINE_NODE_TRIAGE === '1'
 const apps = process.platform === 'linux' && process.env.DOVO_CHECKPOINT_APPS === '1'
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -52,7 +55,7 @@ const built = await bundleBrowser(
  }
  window.review=()=>{
  const Review=window.mobile?MobileReview:DesktopReview
- root.render(<Review ref={action=>window.reviewAction=action} diagnosisSupported={window.runtime.snapshot.checkpointDiagnosisSupported} teamSupported={window.runtime.snapshot.engineeringTeamSupported} auditSupported={window.runtime.snapshot.checkpointAuditSupported} appSupported={window.runtime.snapshot.checkpointAppSupported} computers={window.computers} taskId={window.runtime.snapshot.workspace.tasks.find(t=>t.raceId).id} connection={window.runtime.connection} artifacts={window.runtime.snapshot.artifactsEnabled} onSelect={id=>window.selected=id}/>)
+ root.render(<Review ref={action=>window.reviewAction=action} pythonSupported={window.runtime.snapshot.checkpointPythonSupported} diagnosisSupported={window.runtime.snapshot.checkpointDiagnosisSupported} teamSupported={window.runtime.snapshot.engineeringTeamSupported} auditSupported={window.runtime.snapshot.checkpointAuditSupported} appSupported={window.runtime.snapshot.checkpointAppSupported} computers={window.computers} taskId={window.runtime.snapshot.workspace.tasks.find(t=>t.raceId).id} connection={window.runtime.connection} artifacts={window.runtime.snapshot.artifactsEnabled} onSelect={id=>window.selected=id}/>)
  }
  window.render(false)
  `,
@@ -134,6 +137,12 @@ try {
   s.preferences.save({ enableArtifacts: true })
   s.store.update(() => repo.workspace)
   s.memory.configure({ scope: 'project', repositoryId: 'repo', enabled: true })
+  if (python)
+    for (const folder of [repo.directory, other.directory])
+      await writeFile(
+        join(folder, 'test_total.py'),
+        'import unittest\nclass TestTotal(unittest.TestCase):\n def test_valid(self): self.assertEqual(4,2+2)\n',
+      )
   const { tasks, before } = await raceComparisonFixture(s, repo.directory, 'repo', 'agent')
   s.store.update(() => ({
     ...repo.workspace,
@@ -249,6 +258,9 @@ try {
     await button('Compare Node tests').click()
     if (!mobile) await button('Run offline tests').click()
     await page.getByText('1 passed · 0 failed', { exact: true }).waitFor({ timeout: 30000 })
+    await page
+      .getByText('Review Alpha first. Only this version passed the failing suite.', { exact: true })
+      .waitFor()
     assert.equal(await page.getByText('0 passed · 1 failed', { exact: true }).count(), 2)
     await button('Compare Node tests').click()
     await page.getByText('Starting checkpoint', { exact: true }).waitFor({ state: 'hidden' })
@@ -265,7 +277,13 @@ try {
         window.reviewAction.onPress()
       } else window.reviewAction.open()
     })
+    if (python) {
+      await button('Run Python tests on this checkpoint').click()
+      await page.getByText(/^Python · [a-f0-9]{8} · 1 passed · 0 failed$/).waitFor()
+    } else assert.equal(await button('Run Python tests on this checkpoint').count(), 0)
     if (docker) {
+      await button('Run Node tests on this checkpoint').click()
+      await page.getByText(/^Node · [a-f0-9]{8} · 1 passed · 0 failed$/).waitFor()
       if (!mobile) await page.locator('summary').click()
       await button('Second computer · Test').click()
       await page
@@ -340,6 +358,8 @@ try {
     if (docker) {
       await page.getByRole('textbox').fill('Return the answer')
       await button(mobile ? 'Start another team' : 'Start engineering team').click()
+      // The previous run can still offer approval while the new start is in flight.
+      await button('Stop team').waitFor()
       await button('Approve specialist').waitFor({ timeout: 40000 })
       await button('Approve specialist').click()
       await button('Remove specialist').click()

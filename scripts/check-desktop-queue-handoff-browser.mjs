@@ -9,13 +9,13 @@ const mocks = {
   '@dovo/studio-ui': `import React,{createContext,useContext,useState} from 'react'; const MenuCtx=createContext({open:false,setOpen:()=>{}}); export const DropdownMenu={Root:({children})=>{const[open,setOpen]=useState(false);return <MenuCtx.Provider value={{open,setOpen}}>{children}</MenuCtx.Provider>},Trigger:({children})=>{const{open,setOpen}=useContext(MenuCtx);return React.cloneElement(children,{onClick:()=>setOpen(!open)})}}; export const MenuContent=({children})=>{const{open,setOpen}=useContext(MenuCtx);if(!open)return null;return <div role="menu" onKeyDown={e=>{if(e.key==='Escape')setOpen(false)}}>{children}</div>}; export const MenuItem=({children,disabled,onSelect,...props})=>{const{setOpen}=useContext(MenuCtx);return <button type="button" role="menuitem" aria-disabled={disabled?'true':undefined} disabled={disabled} onClick={()=>{if(disabled)return;setOpen(false);onSelect?.()}} {...props}>{children}</button>}; export const MenuSeparator=()=><hr/>; export const Queue=({children,embedded})=>embedded?<div>{children}</div>:<details>{children}</details>; export const QueueSectionTrigger=({children})=><summary>{children}</summary>; export const QueueList=({children,...props})=><ol {...props}>{children}</ol>; export const QueueItem=({children,...props})=><li {...props}>{children}</li>; export const QueueItemContent=({children,...props})=><span {...props}>{children}</span>; export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>; export const Dialog=()=>null; export const DialogContent=()=>null; export const DialogTitle=()=>null;`,
   './watch-message': `export const WatchMessageCard=()=>null;`,
   './message-source': `export const MessageSource=()=>null;`,
-  '../composer/queue-edit': `export const useQueueEdit=()=>null;`,
+  '../composer/queue-edit': `export const useQueueEdit=()=>({begin:message=>{window.edited=message.id}});`,
 }
 const built = await build({
   stdin: {
     contents: `import React,{useState} from 'react'; import {createRoot} from 'react-dom/client'; import {Context} from '@dovo/studio-core'; import {MessageQueue} from './src/chat/thread/message-queue';
 const initial=['one','two','three'].map(id=>({id,role:'user',text:id}));
-function App(){const [queue,setQueue]=useState(initial); const [embedded,setEmbedded]=useState(true); const [pending,setPending]=useState([]); const [queuePaused,setQueuePaused]=useState(false); const [draftPlan,setDraftPlan]=useState(false); const [planSupported,setPlanSupported]=useState(true); window.setDraftPlan=setDraftPlan; window.setPlanSupported=setPlanSupported; window.setQueuePaused=setQueuePaused; window.setPending=setPending; window.setEmbedded=setEmbedded; window.setQueue=setQueue; const task={id:'task',status:'running',queue,queuePaused,draftPlan,messages:[]}; const displayed={...task,queue:[...queue,...pending.map(item=>item.message)]}; const request=(path,input)=>{window.calls.push(input); return new Promise((resolve,reject)=>{window.accept=(result={ok:true})=>resolve(result);window.reject=()=>reject(Error('Rejected'))})}; return <Context.Provider value={{workspace:{tasks:[task]},connected:true,request,snapshot:{promptQueueStagingSupported:true,queueRestorePlanSupported:planSupported||undefined}}}><MessageQueue task={displayed} pending={pending} embedded={embedded}/></Context.Provider>}; window.calls=[]; createRoot(document.getElementById('app')).render(<App/>);`,
+function App(){const [queue,setQueue]=useState(initial); const [embedded,setEmbedded]=useState(true); const [pending,setPending]=useState([]); const [queuePaused,setQueuePaused]=useState(false); const [draftPlan,setDraftPlan]=useState(false); const [planSupported,setPlanSupported]=useState(true); window.setDraftPlan=setDraftPlan; window.setPlanSupported=setPlanSupported; window.setQueuePaused=setQueuePaused; window.setPending=setPending; window.setEmbedded=setEmbedded; window.setQueue=setQueue; const [run,setRun]=useState('running');window.setRun=setRun;const task={id:'task',status:run?'running':'review',activeRunId:run,queue,queuePaused,draftPlan,messages:[]}; const displayed={...task,queue:[...queue,...pending.map(item=>item.message)]}; const request=(path,input)=>{window.calls.push(input); return new Promise((resolve,reject)=>{window.accept=(result={ok:true})=>resolve(result);window.reject=()=>reject(Error('Rejected'))})}; return <Context.Provider value={{workspace:{tasks:[task]},connected:true,request,snapshot:{queueSendNowSupported:window.sendNowSupported,promptQueueStagingSupported:true,queueRestorePlanSupported:planSupported||undefined}}}><MessageQueue task={displayed} pending={pending} embedded={embedded}/></Context.Provider>}; window.calls=[]; createRoot(document.getElementById('app')).render(<App/>);`,
     resolveDir: fileURLToPath(new URL('../packages/extension-tasks/', import.meta.url)),
     loader: 'tsx',
   },
@@ -306,7 +306,51 @@ try {
   assert.equal('expectedPlan' in bare || 'expectedDraftPlan' in bare, false)
   await page.evaluate(() => window.reject())
   await page.getByRole('alert').waitFor()
-  console.log('Desktop queue handoff checks passed')
+  assert.equal(await queueMenuDisabled(1, 'Steer with message 1'), false)
+  await page.evaluate(() => {
+    window.sendNowSupported = true
+    window.setPlanSupported(true)
+    window.setQueuePaused(true)
+    window.setRun(undefined)
+  })
+  const menu = page.getByRole('button', { name: 'More actions for queued message 2' })
+  await menu.click()
+  assert.deepEqual(
+    (await page.getByRole('menuitem').allTextContents()).map((text) => text.trim()),
+    [
+      'Move earlier',
+      'Move later',
+      'Resume',
+      'Edit',
+      'Duplicate',
+      'Send immediately',
+      'Remove',
+      'Return to composer',
+    ],
+  )
+  await page.getByRole('menuitem', { name: 'Edit queued message 2' }).click()
+  assert.equal(await page.evaluate(() => window.edited), 'two')
+  for (const [label, action] of [
+    ['Return message 2 to composer', 'restore'],
+    ['Remove queued message 2', 'remove'],
+    ['Send queued message 2 immediately', 'send-now'],
+  ]) {
+    await clickQueueMenu(2, label)
+    const call = await page.evaluate(() => window.calls.at(-1))
+    assert.equal(call.messageId, 'two')
+    assert.equal(call.action, action)
+    if (action === 'send-now') {
+      assert.equal(call.runId, undefined)
+      assert.match(call.expectedVersion, /^[a-f0-9]{64}$/)
+    }
+    await page.evaluate(() => window.accept())
+  }
+  await page.evaluate(() => window.setRun('current'))
+  assert.equal(await queueMenuDisabled(2, 'Send queued message 2 immediately'), true)
+  await clickQueueMenu(1, 'Send queued message 1 immediately')
+  assert.equal(await page.evaluate(() => window.calls.at(-1).runId), 'current')
+  await page.evaluate(() => window.accept())
+  console.log('Desktop queue handoff and immediate send checks passed')
 } finally {
   await browser.close()
 }

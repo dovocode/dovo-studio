@@ -15,7 +15,9 @@ import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 import { TaskDetail } from '../detail/task-detail'
+import { drafts } from '../draft/runtime-drafts'
 import { saveRuntimeDraft } from '../draft/use-draft'
+import { runClientEffect } from '@dovo/client-runtime'
 import { FolderPicker } from './folder-picker'
 import { useNavigation } from '../../shell/navigation'
 import { TemporaryTaskRuntime } from './temporary-task-runtime'
@@ -185,8 +187,22 @@ export function StartupThread({
             allowOffline
             repositories={entry.snapshot.workspace.repositories}
             value=""
-            onChange={(_id, target, targetId) => {
+            onChange={async (_id, target, targetId) => {
               const destination = runtime.overviews.find((item) => item.profile.id === targetId)
+              let carriedDraft = ''
+              if (targetId !== runtimeId) {
+                try {
+                  const existing = await runClientEffect(
+                    drafts.readRecordEffect(`dovo.draft.${encodeURIComponent(runtimeId)}.${id}`),
+                  )
+                  if (existing?.text) {
+                    carriedDraft = existing.text
+                    await saveRuntimeDraft(targetId, id, existing.text)
+                  }
+                } catch {
+                  // Keep folder selection working even if local draft lookup fails.
+                }
+              }
               setSelection({
                 runtimeId: targetId,
                 task: {
@@ -199,7 +215,7 @@ export function StartupThread({
                   createdAt: new Date().toISOString(),
                   messages: [],
                   files: [],
-                  draft: '',
+                  draft: carriedDraft,
                   example: false,
                 },
               })

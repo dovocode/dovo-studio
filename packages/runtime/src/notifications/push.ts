@@ -8,6 +8,7 @@ import {
   notificationTestTaskId,
   connectServiceOrigin,
   decode,
+  firstRaceCandidateToReview,
   isViewerPresenceSuppressingPush,
   mutableStruct,
   pushRegistrationSchema,
@@ -16,6 +17,7 @@ import {
   notificationQuestion,
   notificationQuestionBody,
   type QuestionPrompt,
+  type RaceComparison,
   type PushRegistration,
   type RelayNotification,
   type RelayMessage,
@@ -440,7 +442,22 @@ export class PushNotifications {
       pull: task.pullStatus?.number ?? 0,
     }
   }
-  private capture() {
+  private readonly deferredRaces = new Set<string>()
+  /** Keep completions in SQLite until the initial comparison ends. A restart releases them. */
+  deferRaceCompletions(raceId: string) {
+    this.deferredRaces.add(raceId)
+    return (comparison?: RaceComparison) => {
+      if (!this.deferredRaces.delete(raceId) || this.stopped) return
+      try {
+        if (comparison && this.db.prepare('SELECT 1 FROM push_devices LIMIT 1').get())
+          this.capture(comparison)
+      } catch {
+        this.error = 'Could not prepare the comparison notification.'
+      }
+      this.scheduleCapture()
+    }
+  }
+  private capture(comparison?: RaceComparison) {
     const trusted = new Set([
       'owner',
       ...this.devices
@@ -487,6 +504,9 @@ export class PushNotifications {
       const repositoriesById = new Map(workspace.repositories.map((repo) => [repo.id, repo]))
       const inputsFor = this.indexInputs()
       const now = Date.now()
+      const recommended = comparison && firstRaceCandidateToReview(comparison)
+      const target = recommended ?? comparison?.candidates[0]?.taskId
+      const held = new Map<string, string>()
       for (const task of workspace.tasks) {
         const inputs = inputsFor(task)
         const current = this.state(task, inputs)
@@ -517,25 +537,40 @@ export class PushNotifications {
         }
         for (const input of inputs)
           if (!previousInputs.includes(input.id)) kinds.push({ kind: 'input', input })
+        const compared = comparison?.candidates.some(
+          (c) => c.taskId === task.id && c.turnId === current.turn,
+        )
         if (
           !inputs.length &&
           (completed || before?.running) &&
           !current.running &&
           !current.cancelled &&
           (current.failed || (!task.delegation && !task.spawnParent))
-        )
-          if (
-            current.failed ||
+        ) {
+          if (current.failed) kinds.push({ kind: 'failed' })
+          else if (task.raceId && task.history.turns === 1 && this.deferredRaces.has(task.raceId))
+            held.set(task.id, current.turn)
+          else if (
+            (!compared || target === task.id) &&
             !routineQuietNow(
               task.origin ? automationsById.get(task.origin)?.policy?.quietHours : undefined,
               now,
             )
           )
-            kinds.push({ kind: current.failed ? 'failed' : 'done' })
+            kinds.push({ kind: 'done' })
+        }
         for (const { kind, input } of kinds) {
           if (!registrations.length) break
           if (this.isSuppressedByActiveViewer(task.id, now)) continue
-          const detail = kind === 'input' ? input?.preview : this.store.latestAssistantText(task.id)
+          const ready = kind === 'done' && compared
+          const detail =
+            kind === 'input'
+              ? input?.preview
+              : ready
+                ? recommended
+                  ? 'Only this version passed the failing suite. Open Compare Node tests to review the results.'
+                  : 'Open Compare Node tests to review the results for each version.'
+                : this.store.latestAssistantText(task.id)
           const project = repositoriesById.get(task.repositoryId)?.name
           for (const registration of registrations) {
             const id = createHash('sha256')
@@ -550,7 +585,7 @@ export class PushNotifications {
                 : undefined
             const label = {
               input: 'Needs your input',
-              done: 'Finished',
+              done: ready ? 'Comparison ready' : 'Finished',
               failed: 'Failed',
               'checks-passed': 'PR checks passed',
               'checks-failed': 'PR checks failed',
@@ -560,7 +595,9 @@ export class PushNotifications {
               token: registration.value.token,
               environment: registration.value.environment,
               id,
-              title: clipText(`${task.title || 'Dovo task'} · ${label}`, 160),
+              title: ready
+                ? clipText(`${label} · ${task.title}`, 160)
+                : clipText(`${task.title || 'Dovo task'} · ${label}`, 160),
               body:
                 question && input?.prompt
                   ? notificationQuestionBody(input.prompt)
@@ -601,6 +638,10 @@ export class PushNotifications {
         }
       }
       this.db.prepare('DELETE FROM push_completions').run()
+      if (held.size) {
+        const retain = this.db.prepare('INSERT INTO push_completions VALUES (?,?)')
+        for (const [id, turn] of held) retain.run(id, turn)
+      }
       // Removed tasks cannot leave state or pending notifications behind.
       const remove = this.db.prepare('DELETE FROM push_states WHERE task_id=?')
       for (const id of states.keys()) remove.run(id)

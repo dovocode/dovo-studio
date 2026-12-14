@@ -120,19 +120,19 @@ export function BrowserNavigation({
             }}
             caretHidden={!focused}
           />
-          {!focused && (
+          {!focused && !!domain && (
             <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0 }}>
               <Text
                 numberOfLines={1}
                 style={{
-                  color: domain ? colors.text : colors.muted,
+                  color: colors.text,
                   fontSize: 15,
                   fontWeight: '500',
                   letterSpacing: -0.2,
                   textAlign: 'center',
                 }}
               >
-                {domain || uiText('Search or enter address')}
+                {domain}
               </Text>
             </View>
           )}

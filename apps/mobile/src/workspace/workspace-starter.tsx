@@ -2,7 +2,7 @@ import { designTokens } from '@dovo/design'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Schema } from 'effect'
-import { DovoWebKitBrowserView } from '../../modules/dovo-webkit-browser'
+import { DovoWebKitBrowserView, useNativeBrowser } from '../browser/native-browser'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
@@ -75,6 +75,8 @@ export function WorkspaceStarter({
   const uiText = useInterfaceText()
 
   const runtime = useRuntime()
+  const native = useNativeBrowser()
+  const localProfiles = !!DovoWebKitBrowserView && native.status?.browsingAvailable !== false
   const browser = useBrowserWorkspace()
   const preferences = useMobilePreferences()
   const { focused } = useNavigation()
@@ -235,7 +237,7 @@ export function WorkspaceStarter({
   }, [checkoutKey, connected, mode, readRuntime, checkoutRetry])
   const loadProfiles = async (id: string, explicit = false) => {
     if (!explicit && browserSource === 'device')
-      return DovoWebKitBrowserView
+      return localProfiles
         ? preferences.browserProfiles
         : [{ id: 'default', name: uiText('Default') }]
     const target = runtime.overviews.find((owner) => owner.profile.id === id)
@@ -420,7 +422,7 @@ export function WorkspaceStarter({
           const common = {
             id: randomUUID(),
             profileId:
-              browserSource === 'device' && !DovoWebKitBrowserView && profileId === 'default'
+              browserSource === 'device' && !localProfiles && profileId === 'default'
                 ? 'device'
                 : profileId,
             url: browserAddress(workspaceBrowserInput(original)),

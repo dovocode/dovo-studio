@@ -1,5 +1,5 @@
 import { checkpointAppsEnabled } from '../../previews/checkpoint-app.js'
-import { regressionIsolationEnabled } from '../../jobs/isolate-regression.js'
+import { pythonChecksEnabled, regressionIsolationEnabled } from '../../jobs/isolate-regression.js'
 import { enabledStudioTools } from '@dovo/protocol'
 import { settledSummaryPage, settledThreadKey } from '@dovo/protocol'
 import { randomUUID } from 'node:crypto'
@@ -427,6 +427,7 @@ export function runtimeSnapshot(
       attachmentPreparationSupported: true,
       queueRestoreReceiptsSupported: true,
       queueRestorePlanSupported: true,
+      queueSendNowSupported: true,
       queueTemplatesSupported: true,
       threadServersSupported: process.platform === 'linux' || process.platform === 'darwin',
       workspaceRoutingSelectionsSupported: true,
@@ -480,6 +481,8 @@ export function runtimeSnapshot(
       ...(botItems.length ? { botItems } : {}),
       modelRaceSupported: true,
       ...(regressionIsolationEnabled() ? { modelRaceComparisonSupported: true as const } : {}),
+      ...(regressionIsolationEnabled() ? { modelRaceAutoComparisonSupported: true as const } : {}),
+      ...(pythonChecksEnabled() ? { checkpointPythonSupported: true as const } : {}),
       ...(regressionIsolationEnabled() ? { checkpointDiagnosisSupported: true as const } : {}),
       ...(regressionIsolationEnabled() ? { pairedCheckpointCheckSupported: true as const } : {}),
       ...(regressionIsolationEnabled() ? { engineeringTeamSupported: true as const } : {}),
@@ -528,6 +531,9 @@ export function runtimeSnapshot(
       threadPendingHarnessSupported: true,
       browserTakeoverSupported: true,
       browserHistoryImportSupported: true,
+      browserTransferSupported: true,
+      browserBookmarkSyncSupported: true,
+      browserPinnedTabsSyncSupported: true,
       threadGroupsSupported: true,
       threadGroups: s.threadGroups.list(),
       secretScrubbingSupported: true,
@@ -576,6 +582,10 @@ export function runtimeSnapshot(
       webFetchPolicyAndLayoutSupported: true,
       stagedAttachmentUploadsSupported: true,
       encryptedClipboardSupported: true,
+      quickAiStreamSupported: true,
+      launcherOcrSupported: true,
+      quickAiSupported: true,
+      launcherEvidenceSupported: true,
       editableApprovalArgsSupported: true,
       selectiveCompactionSupported: true,
       questionRichMetadataSupported: true,
@@ -674,6 +684,7 @@ export function runtimeSnapshot(
       automationReviewPromptSupported: true,
       linkedCheckoutTemplatesSupported: true,
       browserTimezoneSupported: true,
+      browserFindSupported: true,
       browserCertificatesSupported: true,
       browserIdleCloseSupported: true,
       recentHistorySupported: true,

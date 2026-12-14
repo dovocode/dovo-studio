@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, useEffectEvent } from 'react'
 import { ChevronUp, ChevronDown, X } from 'lucide-react'
 import { IconButton, Input, Button } from '@dovo/studio-ui'
-import type { BrowserBridge, BrowserFindResult } from '@dovo/protocol'
+import { remoteFindIndex, type BrowserBridge, type BrowserFindResult } from '@dovo/protocol'
 
 export function BrowserFindBar({
   browser,
+  remote,
   browserKey,
   url,
   open,
@@ -13,7 +14,8 @@ export function BrowserFindBar({
   focusRequest,
   pageRevision,
 }: {
-  browser: BrowserBridge
+  browser?: BrowserBridge
+  remote?: (text: string, index: number, matchCase: boolean) => Promise<BrowserFindResult>
   browserKey: string
   url: string
   globalShortcut: boolean
@@ -32,7 +34,12 @@ export function BrowserFindBar({
   const search = useEffectEvent(async (direction?: 'next' | 'previous') => {
     const revision = ++version.current
     try {
-      const response = await browser({
+      if (remote) {
+        const value = await remote(text, remoteFindIndex(result.active, direction), matchCase)
+        if (revision === version.current) setResult(value)
+        return
+      }
+      const response = await browser?.({
         action: 'find',
         key: browserKey,
         text,
@@ -48,7 +55,7 @@ export function BrowserFindBar({
   const close = useEffectEvent(() => {
     version.current++
     onOpenChange(false)
-    void browser({ action: 'stop-find', key: browserKey, focus: true }).catch((error: unknown) =>
+    void browser?.({ action: 'stop-find', key: browserKey, focus: true }).catch((error: unknown) =>
       console.error('Could not close page search', error),
     )
   })
@@ -102,10 +109,17 @@ export function BrowserFindBar({
       version.current++
     }
   }, [open, text, regex, matchCase, url, pageRevision])
+  useEffect(() => {
+    if (!remote || !open) return
+    return () => {
+      version.current++
+      void remote('', 0, false).catch(() => {})
+    }
+  }, [browserKey, url, open])
   useEffect(
     () => () => {
       version.current++
-      void browser({ action: 'stop-find', key: browserKey }).catch((error: unknown) =>
+      void browser?.({ action: 'stop-find', key: browserKey }).catch((error: unknown) =>
         console.error('Could not clear page search', error),
       )
     },
@@ -145,16 +159,18 @@ export function BrowserFindBar({
           >
             Aa
           </Button>
-          <Button
-            type="button"
-            variant={regex ? 'secondary' : 'ghost'}
-            className="h-8 px-2 font-mono text-xs"
-            aria-label="Use regular expression"
-            aria-pressed={regex}
-            onClick={() => setRegex((value) => !value)}
-          >
-            .*
-          </Button>
+          {!remote && (
+            <Button
+              type="button"
+              variant={regex ? 'secondary' : 'ghost'}
+              className="h-8 px-2 font-mono text-xs"
+              aria-label="Use regular expression"
+              aria-pressed={regex}
+              onClick={() => setRegex((value) => !value)}
+            >
+              .*
+            </Button>
+          )}
           <span
             role="status"
             aria-live="polite"

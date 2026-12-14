@@ -966,9 +966,14 @@ function WorkbenchContent({
   if (browserIndicator && sectionIndicators.workspace !== 'attention')
     sectionIndicators.workspace = browserIndicator
   const [palette, setPalette] = useApplicationState(false)
+  const [launcherOpen, setLauncherOpen] = useState(false)
+  useEffect(
+    () => taskLauncher?.studio?.onQuery((q) => setLauncherOpen(q.mode === 'search')),
+    [taskLauncher],
+  )
   const extensionPalette = useStudioExtensions(
     request,
-    palette && connected && snapshot?.studioExtensionsSupported === true,
+    (palette || launcherOpen) && connected && snapshot?.studioExtensionsSupported === true,
     runtimeRegistry.activeId,
     snapshot?.studioExtensionsRevision,
     extensionComponentVersion(snapshot),
@@ -1303,6 +1308,38 @@ function WorkbenchContent({
         title: page.title,
       }))
     : []
+  const extensionCommands = [
+    ...(snapshot?.studioExtensionMarketplaceSupported
+      ? [
+          {
+            id: 'studio-extension-marketplace',
+            title: 'Browse extension marketplace',
+            run: () => navigate({ viewId: 'studio-extensions', entityId: 'marketplace' }),
+          },
+        ]
+      : []),
+    ...((palette || launcherOpen) && connected && snapshot?.studioExtensionsSupported === true
+      ? extensionPalette.entries.flatMap((entry) =>
+          entry.enabled
+            ? (entry.installed?.contributions ?? []).map((contribution) => ({
+                id: `studio-extension.${entry.id}/${contribution.id}`,
+                title: `${entry.installed?.name}: ${contribution.title}`,
+                run: () =>
+                  navigate(
+                    pageRuntimeId &&
+                      contribution.kind === 'view' &&
+                      contribution.placement === 'page'
+                      ? studioExtensionPageTarget(pageRuntimeId, entry.id, contribution.id)
+                      : {
+                          viewId: 'studio-extensions',
+                          entityId: `${entry.id}/${contribution.id}`,
+                        },
+                  ),
+              }))
+            : [],
+        )
+      : []),
+  ]
   if (captureContent) return <StudioHostProvider api={api}>{captureContent}</StudioHostProvider>
   return (
     <StudioHostProvider api={api}>
@@ -1662,7 +1699,26 @@ function WorkbenchContent({
           </div>
           {taskLauncher && (
             <Suspense fallback={null}>
-              <TaskLauncher bridge={taskLauncher} />
+              <TaskLauncher
+                bridge={taskLauncher}
+                commands={paletteCommands({
+                  views: catalog.views,
+                  availability: navigationAvailability,
+                  openSection: navigateSection,
+                  threadCommands: [],
+                  openThreadCommand: () => {},
+                  extra: [
+                    ...extensionCommands,
+                    ...pinnedExtensionPages.map((page) => ({
+                      id: 'extension:' + page.entityId,
+                      title: page.title,
+                      category: 'Extension',
+                      run: () => navigate(page),
+                    })),
+                  ],
+                  registered: commands.current.values(),
+                })}
+              />
             </Suspense>
           )}
           <ReportProblem />
@@ -2255,41 +2311,7 @@ function WorkbenchContent({
                           },
                         ]
                       : []),
-                    ...(snapshot?.studioExtensionMarketplaceSupported
-                      ? [
-                          {
-                            id: 'studio-extension-marketplace',
-                            title: 'Browse extension marketplace',
-                            run: () =>
-                              navigate({ viewId: 'studio-extensions', entityId: 'marketplace' }),
-                          },
-                        ]
-                      : []),
-                    ...(palette && connected && snapshot?.studioExtensionsSupported === true
-                      ? extensionPalette.entries.flatMap((entry) =>
-                          entry.enabled
-                            ? (entry.installed?.contributions ?? []).map((contribution) => ({
-                                id: `studio-extension.${entry.id}/${contribution.id}`,
-                                title: `${entry.installed?.name}: ${contribution.title}`,
-                                run: () =>
-                                  navigate(
-                                    pageRuntimeId &&
-                                      contribution.kind === 'view' &&
-                                      contribution.placement === 'page'
-                                      ? studioExtensionPageTarget(
-                                          pageRuntimeId,
-                                          entry.id,
-                                          contribution.id,
-                                        )
-                                      : {
-                                          viewId: 'studio-extensions',
-                                          entityId: `${entry.id}/${contribution.id}`,
-                                        },
-                                  ),
-                              }))
-                            : [],
-                        )
-                      : []),
+                    ...extensionCommands,
                   ],
                   registered: commands.current.values(),
                 })}

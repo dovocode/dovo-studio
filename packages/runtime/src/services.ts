@@ -111,6 +111,7 @@ import { AgentFeedbackStore } from './storage/agent-feedback.js'
 import { TabSnapshotDiffStore, WorkflowEnhancementStore } from './jobs/gate-and-workflows.js'
 import { Round34RuntimeStore } from './runtime-round3-4.js'
 import { CompetitiveRuntimeStore } from './runtime-competitive.js'
+import { BrowserTransfers } from './storage/browser-transfers.js'
 import { EncryptedClipboard } from './storage/encrypted-clipboard.js'
 import { DailyErgonomicsStore } from './runtime-daily-ergonomics.js'
 import { LeapfrogStore } from './runtime-leapfrog.js'
@@ -484,6 +485,7 @@ export function createServices(
   const tabSnapshotDiffs = new TabSnapshotDiffStore()
   const round34 = new Round34RuntimeStore(db)
   const competitive = new CompetitiveRuntimeStore(db)
+  const encryptedBrowserLinks = new BrowserTransfers(db)
   const encryptedClipboard = new EncryptedClipboard(db)
   const dailyErgonomics = new DailyErgonomicsStore(db)
   const leapfrog = new LeapfrogStore(db)
@@ -1032,6 +1034,7 @@ export function createServices(
     tabSnapshotDiffs,
     round34,
     competitive,
+    encryptedBrowserLinks,
     encryptedClipboard,
     dailyErgonomics,
     leapfrog,
@@ -1117,6 +1120,7 @@ export function createServices(
   const lifecycleTimer = setInterval(() => {
     try {
       runAutoWaitReconcile()
+      encryptedBrowserLinks.expire(Date.now())
       encryptedClipboard.expire(Date.now())
       void tickScheduledBotLookArounds(services).catch(() => {})
       localConnectors.tickEnabledConnectors(services)
@@ -1316,6 +1320,7 @@ export interface Services {
   tabSnapshotDiffs: TabSnapshotDiffStore
   round34: Round34RuntimeStore
   competitive: CompetitiveRuntimeStore
+  encryptedBrowserLinks: BrowserTransfers
   encryptedClipboard: EncryptedClipboard
   dailyErgonomics: DailyErgonomicsStore
   leapfrog: LeapfrogStore

@@ -89,7 +89,15 @@ thread list offers **Undo** for Settle or Snooze, the runtime keeps the Undo rec
 including across a runtime restart. A change to the affected thread or subthread lifecycle can
 invalidate Undo before the deadline.
 
-Select the trash icon on a queued chat message to remove that message before delivery.
+Open **…** on a queued message on desktop, web or mobile to move it earlier or later, pause or
+resume it, edit it, duplicate it, send it immediately, remove it or return it to the composer. The
+trash icon also removes the message directly.
+
+Choose **Send immediately** to run just that message while the agent is idle. Its files, Plan choice
+and turn settings stay with it. Other messages keep their order and stay paused. **Resume** runs the
+queue from the front. During a turn, **Send immediately** uses **Steer** for that turn. Messages
+with Plan or their own turn settings need a separate turn. The action requires a connection. Older
+computers keep the existing steering and queue controls.
 
 While an agent runs, write a message to reveal **Queue** and **Steer**. **Stop** stays available.
 Stop errors stay with the current run until it ends. Retry errors clear when the failure they refer

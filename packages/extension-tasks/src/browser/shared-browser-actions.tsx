@@ -1,5 +1,8 @@
+import { BrowserWorkflow } from './browser-workflow'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { Schema } from 'effect'
+import { BrowserComparison, type PageSnapshot } from './browser-comparison'
+import { BrowserReader } from './browser-reader'
 import { browserQuote } from './shared-browser-tabs'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Copy, MessageSquarePlus } from 'lucide-react'
@@ -41,10 +44,13 @@ export type BrowserSelection = {
   title: string
   draft?: string
   image?: string
+  investigation?: boolean
 }
 type Selection = BrowserSelection
 export function SharedBrowserActions({
   enabled,
+  investigate,
+  comparisonProfile,
   capture,
   tabKey,
   url,
@@ -59,11 +65,17 @@ export function SharedBrowserActions({
   url: string
   title: string
   tabKey: string
+  investigate?: () => Promise<Selection>
+  comparisonProfile?: string
   capture: () => Promise<Selection>
   children: (actions: ReactNode) => ReactNode
 }) {
   const store = useWorkspace()
   const host = useStudioHost()
+  const [workflow, setWorkflow] = useState(false)
+  const [baseline, setBaseline] = useState<PageSnapshot>()
+  useEffect(() => setBaseline(undefined), [comparisonProfile])
+  const [article, setArticle] = useState<Selection | null>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
   const [query, setQuery] = useState('')
   const [projectId, setProjectId] = useState('')
@@ -85,6 +97,8 @@ export function SharedBrowserActions({
   useEffect(() => {
     setError('')
     setNotice('')
+    setArticle(null)
+    setWorkflow(false)
   }, [tabKey])
   useEffect(
     () =>
@@ -131,13 +145,18 @@ export function SharedBrowserActions({
     const stops = connections.map((connection) => watchRuntimeSettled(connection))
     return () => stops.forEach((stop) => stop())
   }, [open, identity])
-  const act = async (action: 'copy' | 'selection' | 'page') => {
+  const act = async (action: 'copy' | 'selection' | 'page' | 'investigate') => {
     if (busy) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const value = action === 'page' ? { text: '', url, title } : await capture()
+      const value =
+        action === 'investigate' && investigate
+          ? await investigate()
+          : action === 'page'
+            ? { text: '', url, title }
+            : await capture()
       if (action !== 'page' && !value.text.trim()) throw new Error('Select text on the page first.')
       if (action === 'copy') {
         await copyTextToClipboard(value.text)
@@ -307,7 +326,7 @@ export function SharedBrowserActions({
       }
       closeSelection()
       setNotice(`Added to ${entry.task.title || 'Untitled thread'} as a draft.${imageError}`)
-      host.openThread?.({
+      await host.openThread?.({
         runtimeId: entry.source.runtimeId,
         threadId: entry.task.id,
         title: entry.task.title,
@@ -359,7 +378,11 @@ export function SharedBrowserActions({
         }
       }
       setNotice('Created a draft thread. Review before sending.' + imageError)
-      host.openThread?.({ runtimeId: store.activeRuntimeId, threadId: task.id, title: task.title })
+      await host.openThread?.({
+        runtimeId: store.activeRuntimeId,
+        threadId: task.id,
+        title: task.title,
+      })
     } catch (cause) {
       setError(String(cause))
     } finally {
@@ -409,7 +432,93 @@ export function SharedBrowserActions({
           >
             Add page to thread…
           </Button>
+          {investigate && host.browser && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="justify-start text-xs"
+              disabled={!enabled || busy}
+              onClick={async () => {
+                setBusy(true)
+                setError('')
+                try {
+                  const result = await host.browser?.({ action: 'browser-reader', key: tabKey })
+                  if (!result?.article || result.url !== url)
+                    throw new Error('The page changed or is unavailable. Try again.')
+                  setArticle({
+                    text: result.article,
+                    url: new URL(url).origin,
+                    title: result.title ?? title,
+                  })
+                } catch (cause) {
+                  setError(cause instanceof Error ? cause.message : String(cause))
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              Reader mode
+            </Button>
+          )}
+          {investigate && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="justify-start text-xs"
+              disabled={!enabled || busy}
+              onClick={() => setWorkflow(true)}
+            >
+              Replay and monitor…
+            </Button>
+          )}
+          {investigate && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="justify-start text-xs"
+              disabled={!enabled || busy}
+              onClick={() => void act('investigate')}
+            >
+              Investigate page…
+            </Button>
+          )}
         </div>,
+      )}
+      {investigate && comparisonProfile && host.browser && /^https?:/.test(url) && (
+        <BrowserWorkflow
+          key={JSON.stringify([tabKey, comparisonProfile, new URL(url).origin])}
+          browser={host.browser}
+          profileId={comparisonProfile}
+          tabKey={tabKey}
+          url={url}
+          open={workflow}
+          onClose={() => setWorkflow(false)}
+          onDraft={(draft, image) => {
+            setWorkflow(false)
+            setSelection({
+              url: new URL(url).origin,
+              title: 'Browser check',
+              text: draft,
+              draft,
+              image,
+            })
+            setQuery('')
+          }}
+        />
+      )}
+      {article && (
+        <BrowserReader
+          page={article}
+          onClose={() => setArticle(null)}
+          onDraft={(value) => {
+            setArticle(null)
+            setQuery('')
+            setSelection(value)
+          }}
+        />
       )}
       {notice && (
         <p role="status" className="border-b px-3 py-2 text-xs text-muted-foreground">
@@ -427,11 +536,39 @@ export function SharedBrowserActions({
           if (!open && !busy) closeSelection()
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto max-w-lg">
           <DialogTitle>Add selection to a thread</DialogTitle>
           <DialogDescription>
             Append the selected text and source link to a draft. Review it before sending.
           </DialogDescription>
+          {selection?.image && (
+            <div className="space-y-1">
+              <img
+                className="max-h-36 max-w-full rounded-md"
+                src={selection.image}
+                alt="Screenshot to attach to the draft"
+              />
+              {selection.investigation && comparisonProfile && (
+                <BrowserComparison
+                  current={{ url: selection.url, image: selection.image }}
+                  baseline={baseline}
+                  onBaseline={setBaseline}
+                  disabled={busy}
+                  onAdd={(summary) =>
+                    setSelection({ ...selection, draft: selection.text + '\n\n' + summary })
+                  }
+                />
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setSelection({ ...selection, image: undefined })}
+              >
+                Remove screenshot
+              </Button>
+            </div>
+          )}
           {selection?.text && (
             <p className="break-all text-xs text-muted-foreground">
               {selection.title}

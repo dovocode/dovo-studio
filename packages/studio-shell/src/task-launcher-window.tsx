@@ -10,16 +10,19 @@ import {
 import {
   decode,
   runtimeRegistrySchema,
+  resolveRuntimeTarget,
   type RuntimeRegistry,
   type TaskLauncherBridge,
 } from '@dovo/protocol'
 import { useAppearance } from './appearance'
 import { DesktopPaletteView } from './desktop-palette-view'
+import type { AiChat } from './quick-ai-session'
 import { TaskLauncherForm } from './task-launcher'
 
 function Content({ bridge }: { bridge: TaskLauncherBridge }) {
   useAppearance()
   const [target, setTarget] = useState<Awaited<ReturnType<TaskLauncherBridge['paletteTarget']>>>()
+  const [recent, setRecent] = useState<AiChat[]>([])
   const [revision, setRevision] = useState(0)
   const [registry, setRegistry] = useState<RuntimeRegistry | null>(null)
   const [error, setError] = useState('')
@@ -33,7 +36,11 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
           if (mounted && current === sequence) {
             setTarget(next)
             setRevision((n) => n + 1)
-            setRegistry(decode(runtimeRegistrySchema, value))
+            const registry = decode(runtimeRegistrySchema, value)
+            setRecent((chats) =>
+              chats.filter((chat) => resolveRuntimeTarget(registry.profiles, chat.profile)),
+            )
+            setRegistry(registry)
             setError('')
           }
         })
@@ -69,15 +76,36 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
             <StudioToastProvider>
               <TaskLauncherForm
                 bridge={bridge}
-                active={typeof target === 'object'}
-                prefill={typeof target === 'object' ? target : undefined}
+                active={typeof target === 'object' && 'prompt' in target}
+                prefill={typeof target === 'object' && 'prompt' in target ? target : undefined}
               />
-              {typeof target === 'string' && (
+              {target && (typeof target === 'string' || !('prompt' in target)) && (
                 <DesktopPaletteView
                   key={revision}
                   bridge={bridge}
-                  target={target}
-                  prompt={(prompt) => setTarget({ prompt })}
+                  target={typeof target === 'string' ? target : 'ai' in target ? 'ai' : 'search'}
+                  selection={typeof target === 'object' && 'ai' in target && target.selection}
+                  initialWorkflow={
+                    typeof target === 'object' && 'ai' in target ? target.workflow : undefined
+                  }
+                  initialQuestion={typeof target === 'object' && 'ai' in target ? target.ai : ''}
+                  initialTemplate={
+                    typeof target === 'object' && 'template' in target ? target.template : undefined
+                  }
+                  initialLink={
+                    typeof target === 'object' && 'link' in target ? target.link : undefined
+                  }
+                  registry={registry}
+                  recent={recent}
+                  remember={(chat) =>
+                    setRecent((chats) =>
+                      [chat, ...chats.filter((item) => item.id !== chat.id)].slice(0, 5),
+                    )
+                  }
+                  clear={() => setRecent([])}
+                  prompt={(prompt, runtimeId, delegate) =>
+                    setTarget({ prompt, runtimeId, delegate })
+                  }
                 />
               )}
             </StudioToastProvider>

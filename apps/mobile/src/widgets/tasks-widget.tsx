@@ -25,6 +25,20 @@ export default createWidget('DovoTasks', (props: Props, environment: WidgetEnvir
       <HStack spacing={9}>
         <Text modifiers={[font({ size: 12 })]}>{props.running} working</Text>
         <Text modifiers={[font({ size: 12 })]}>{props.waiting} waiting</Text>
+        {!small && (
+          <Link destination="dovo://quick-ai">
+            <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#93c5fd')]}>
+              Quick AI
+            </Text>
+          </Link>
+        )}
+        {!small && (
+          <Link destination="dovo://search">
+            <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#d4d4d8')]}>
+              Search
+            </Text>
+          </Link>
+        )}
       </HStack>
       {rows.map((item) => (
         <Link key={item.url} destination={item.url}>

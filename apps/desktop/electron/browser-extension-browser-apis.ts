@@ -10,11 +10,17 @@ import {
   type BrowserWindow,
   type WebContents,
 } from 'electron'
+import { isPrivateBrowserProfile } from '@dovo/protocol'
 import { createBrowserBookmarks } from './browser-bookmarks.js'
 import { clearBrowserHistories, createBrowserHistory } from './browser-history.js'
 import { browserDownloads } from './browser-downloads.js'
 import { createBrowserIdentity } from './browser-identity.js'
+import { websiteSearchUrl } from './browser-language.js'
 import { webOriginCovered } from './browser-extension-permissions.js'
+import {
+  attachExtensionExtendedAPIs,
+  type ExtensionExtendedHostHooks,
+} from './browser-extension-extended-apis.js'
 
 type Event = { extension: Pick<Electron.Extension, 'id' | 'name'> }
 type Handler = (event: Event, ...args: unknown[]) => unknown
@@ -87,6 +93,9 @@ const internals = Schema.Struct({
       tabToWindow: Schema.optional(
         Schema.declare((v: unknown): v is WeakMap<WebContents, BaseWindow> => v instanceof WeakMap),
       ),
+      tabDetailsCache: Schema.optional(
+        Schema.declare((v: unknown): v is Map<number, Record<string, unknown>> => v instanceof Map),
+      ),
       setActiveTab: Schema.optional(
         Schema.declare((v: unknown): v is (tab: WebContents) => void => typeof v === 'function'),
       ),
@@ -129,6 +138,15 @@ const internals = Schema.Struct({
         menus: Schema.declare(
           (v: unknown): v is Map<string, Map<string | number, Record<string, unknown>>> =>
             v instanceof Map,
+        ),
+      }),
+    ),
+    cookies: Schema.optional(
+      Schema.Struct({
+        onChanged: Schema.optional(
+          Schema.declare(
+            (v: unknown): v is (...args: unknown[]) => void => typeof v === 'function',
+          ),
         ),
       }),
     ),
@@ -205,6 +223,7 @@ const browsingDataRemovalOptions = Schema.Struct({
 const browsingDataTypes = Schema.Struct({
   cache: Schema.optional(Schema.Boolean),
   cookies: Schema.optional(Schema.Boolean),
+  downloads: Schema.optional(Schema.Boolean),
   history: Schema.optional(Schema.Boolean),
   localStorage: Schema.optional(Schema.Boolean),
   serviceWorkers: Schema.optional(Schema.Boolean),
@@ -367,7 +386,8 @@ const normalizeIdleState = (state: string): IdleState =>
   state === 'idle' || state === 'locked' ? state : 'active'
 
 const liveHistories = new Map<string, ReturnType<typeof createBrowserHistory>>()
-export const clearLocalBrowserHistory = () => clearBrowserHistories(liveHistories)
+export const clearLocalBrowserHistory = (since?: number) =>
+  clearBrowserHistories(liveHistories, since)
 
 /** Runtime-checked adapter for electron-chrome-extensions 4.10.0. */
 export function attachExtensionBrowserAPIs(
@@ -376,13 +396,20 @@ export function attachExtensionBrowserAPIs(
     session: Electron.Session
     profileId: string
     window: () => BrowserWindow | undefined
+    host?: ExtensionExtendedHostHooks
   },
 ) {
+  if (isPrivateBrowserProfile(options.profileId))
+    throw new Error('Private profiles do not run browser extensions.')
   if (!Schema.is(internals)(library))
     throw new Error('Extension browser APIs are unavailable in this build.')
   const { router, store } = library.ctx
   const allowed = (event: Event, permission: string) =>
     library.api.permissions.getAll(event)?.permissions?.includes(permission) === true
+  const isSameSessionTab = (tab: WebContents) => {
+    const tabSession = (tab as { session?: Electron.Session }).session
+    return tabSession === undefined || tabSession === options.session
+  }
   const canCaptureOrigin = (event: Event, origin: string) => {
     const granted = library.api.permissions.getAll(event)
     if (!granted) return false
@@ -392,12 +419,14 @@ export function attachExtensionBrowserAPIs(
   const resolveTab = (tabId?: unknown) => {
     if (tabId === undefined || tabId === null) {
       const active = store.getActiveTabOfCurrentWindow()
-      if (!active || active.isDestroyed()) throw new Error('No active browser tab is available.')
+      if (!active || active.isDestroyed() || !isSameSessionTab(active))
+        throw new Error('No active browser tab is available.')
       return active
     }
     const id = parse(integer)(tabId)
     const tab = store.getTabById(id)
-    if (!tab || tab.isDestroyed()) throw new Error(`No tab with id: ${id}.`)
+    if (!tab || tab.isDestroyed() || !isSameSessionTab(tab))
+      throw new Error(`No tab with id: ${id}.`)
     return tab
   }
   const idleIntervals = new Map<string, number>()
@@ -642,7 +671,25 @@ export function attachExtensionBrowserAPIs(
       const factor = parse(finite)(rawFactor)
       if (factor !== 0 && (factor < 0.25 || factor > 5))
         throw new Error('Zoom factor must be 0 (reset) or between 0.25 and 5.')
-      resolveTab(tabId).setZoomFactor(factor === 0 ? 1 : factor)
+      const tab = resolveTab(tabId)
+      const oldZoomFactor = tab.getZoomFactor()
+      const newZoomFactor = factor === 0 ? 1 : factor
+      tab.setZoomFactor(newZoomFactor)
+      if (oldZoomFactor !== newZoomFactor) {
+        const zoomSettings = tabZoomSettings.get(tab) ?? {
+          mode: 'automatic' as const,
+          scope: 'per-origin' as const,
+          defaultZoomFactor: 1,
+        }
+        for (const extension of options.session.extensions.getAllExtensions()) {
+          router.sendEvent(extension.id, 'tabs.onZoomChange', {
+            tabId: tab.id,
+            oldZoomFactor,
+            newZoomFactor,
+            zoomSettings,
+          })
+        }
+      }
     },
     { extensionContext: true },
   )
@@ -723,6 +770,13 @@ export function attachExtensionBrowserAPIs(
         await options.session.clearStorageData({ storages })
       }
     }
+    if (dataToRemove.downloads) {
+      downloads.erase(
+        removal.since && removal.since > 0
+          ? { startedAfter: new Date(removal.since).toISOString() }
+          : {},
+      )
+    }
     if (dataToRemove.history) {
       if (removal.since && removal.since > 0) history.removeRange(removal.since, Date.now())
       else history.clear()
@@ -733,6 +787,7 @@ export function attachExtensionBrowserAPIs(
     dataToRemove: {
       cache: false,
       cookies: false,
+      downloads: false,
       history: false,
       localStorage: false,
       serviceWorkers: false,
@@ -742,6 +797,7 @@ export function attachExtensionBrowserAPIs(
     dataRemovalPermitted: {
       cache: true,
       cookies: true,
+      downloads: true,
       history: true,
       localStorage: true,
       serviceWorkers: true,
@@ -758,11 +814,23 @@ export function attachExtensionBrowserAPIs(
   handle('browsingData.removeCookies', (event, rawOptions) =>
     runBrowsingDataRemoval(event, rawOptions, { cookies: true }),
   )
+  handle('browsingData.removeDownloads', (event, rawOptions) =>
+    runBrowsingDataRemoval(event, rawOptions, { downloads: true }),
+  )
   handle('browsingData.removeHistory', (event, rawOptions) =>
     runBrowsingDataRemoval(event, rawOptions, { history: true }),
   )
+  handle('browsingData.removeIndexedDB', (event, rawOptions) =>
+    runBrowsingDataRemoval(event, rawOptions, { indexedDB: true }),
+  )
   handle('browsingData.removeLocalStorage', (event, rawOptions) =>
     runBrowsingDataRemoval(event, rawOptions, { localStorage: true }),
+  )
+  handle('browsingData.removeServiceWorkers', (event, rawOptions) =>
+    runBrowsingDataRemoval(event, rawOptions, { serviceWorkers: true }),
+  )
+  handle('browsingData.removeCacheStorage', (event, rawOptions) =>
+    runBrowsingDataRemoval(event, rawOptions, { cacheStorage: true }),
   )
   handle('sessions.getRecentlyClosed', (_event, rawFilter) => {
     const filter = parse(sessionFilter)(rawFilter ?? {})
@@ -964,7 +1032,7 @@ export function attachExtensionBrowserAPIs(
       const query = parse(searchQueryOptions)(raw)
       const text = query.text.trim()
       if (!text) throw new Error('Search query text must not be empty.')
-      const url = `https://www.google.com/search?q=${encodeURIComponent(text)}`
+      const url = websiteSearchUrl(options.profileId, text)
       if (query.tabId !== undefined) {
         const tab = resolveTab(query.tabId)
         await tab.loadURL(url)
@@ -1432,9 +1500,28 @@ export function attachExtensionBrowserAPIs(
     },
     'system.storage',
   )
+  const extended = attachExtensionExtendedAPIs({
+    profileId: options.profileId,
+    session: options.session,
+    router,
+    store,
+    api: library.api,
+    host: options.host,
+  })
   liveHistories.set(options.profileId, history)
   return {
-    attachTab: (contents: Electron.WebContents) => history.attach(contents),
+    omnibox: extended.omnibox,
+    tabGroups: extended.tabGroups,
+    sidePanelOptions: extended.sidePanelOptions,
+    openSidePanelOnActionClick: extended.openSidePanelOnActionClick,
+    assignTabDetails: extended.assignTabDetails,
+    attachTab: (contents: Electron.WebContents) => {
+      history.attach(contents)
+      extended.attachTab(contents)
+    },
+    selectTab: (contents: Electron.WebContents) => {
+      extended.selectTab(contents)
+    },
     removeTab: (contents: Electron.WebContents) => {
       if (
         typeof contents.isDestroyed === 'function' &&
@@ -1457,6 +1544,7 @@ export function attachExtensionBrowserAPIs(
           emit('sessions.onChanged', undefined)
         }
       }
+      extended.removeTab(contents)
       history.detach(contents)
     },
     signingIn: identity.signingIn,
@@ -1466,6 +1554,7 @@ export function attachExtensionBrowserAPIs(
       actionEnabled.delete(id)
       badgeTextColors.delete(id)
       sessionStorage.delete(id)
+      extended.close(id)
       identity.close(id)
     },
     dispose() {
@@ -1486,6 +1575,7 @@ export function attachExtensionBrowserAPIs(
       idleIntervals.clear()
       lastIdleStates.clear()
       liveHistories.delete(options.profileId)
+      extended.dispose()
       identity.dispose()
       history.dispose()
       unsubscribeDownloads()

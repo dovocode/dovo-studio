@@ -5,6 +5,7 @@ import { rememberCopiedMessageImages, type CopiedImages } from './copied-message
 
 type ClipboardModule = {
   setStringAsync(text: string, options: { inputFormat?: 'plainText' | 'html' }): Promise<boolean>
+  getStringAsync?: (options?: { preferredFormat?: 'plainText' | 'html' }) => Promise<string>
 }
 // Optional: an app build made before the clipboard module was added still works, through the
 // system share sheet (which offers Copy) instead of failing at startup.
@@ -32,4 +33,11 @@ export async function copyText(text: string, images?: CopiedImages): Promise<'co
 
 export async function shareText(text: string) {
   await Share.share({ message: text })
+}
+
+/** Reads plain text on explicit user request only. Throws clearly when unavailable. */
+export async function readClipboardText(): Promise<string> {
+  if (!clipboard?.getStringAsync)
+    throw new Error('Clipboard reading is unavailable in this build. Paste text directly instead.')
+  return await clipboard.getStringAsync({ preferredFormat: 'plainText' })
 }

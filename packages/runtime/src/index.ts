@@ -5,6 +5,7 @@ import { Housekeeping } from './agents/tasks/housekeeping.js'
 import { TaskPullWatcher } from './scm/tasks/task-pulls.js'
 import { Context, Data, Effect, Layer, ManagedRuntime, type Scope } from 'effect'
 import { openDatabase } from './storage/database.js'
+import { resumeRaceChecks } from './http/endpoints/race-comparison.js'
 import { createServices, type Services } from './services.js'
 import { createRuntimeServer } from './http/server.js'
 import { ExternalListener } from './http/external-listener.js'
@@ -326,6 +327,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         yield* Effect.all(startupNetworkEffects, { concurrency: 'unbounded', discard: true })
       yield* Effect.sync(() => {
         services.tasks.setTaskTools(address.port, options.ownerToken, address.address)
+        resumeRaceChecks(services)
         services.tasks.continueAfterRestart(
           () => services.preferences.get().autoContinueAfterRestart,
           (id) => services.jobs.ownsTask(id),

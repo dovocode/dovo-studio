@@ -147,7 +147,7 @@ vi.mock('electron-chrome-extensions', () => ({
         getWindowById: () => undefined,
         getActiveTabFromWindow: () => undefined,
         getTabById: () => undefined,
-        createTab: vi.fn(async () => ({})),
+        createTab: vi.fn<() => Promise<Record<string, never>>>(async () => ({})),
       },
     }
     api = {
@@ -180,6 +180,8 @@ import {
 
 let root = ''
 const window = {
+  id: 21,
+  isDestroyed: () => false,
   getContentSize: () => [900, 700],
   webContents: { getZoomFactor: f.zoom },
 } as never
@@ -320,6 +322,16 @@ it('reviews and preserves nativeMessaging in a managed copy, leaving the chosen 
   const session = workSession()
   expect(session.registerPreloadScript.mock.calls.map(([script]) => script)).toEqual([
     {
+      id: 'dovo-extension-apis-pre-frame',
+      type: 'frame',
+      filePath: expect.stringContaining('browser-extension-apis-pre.preload.js'),
+    },
+    {
+      id: 'dovo-extension-apis-pre-service-worker',
+      type: 'service-worker',
+      filePath: expect.stringContaining('browser-extension-apis-pre.preload.js'),
+    },
+    {
       id: 'dovo-browser-alias-frame',
       type: 'frame',
       filePath: expect.stringContaining('browser-alias.preload.js'),
@@ -335,6 +347,9 @@ it('reviews and preserves nativeMessaging in a managed copy, leaving the chosen 
   expect(await readFile(join(runtime, 'dist', 'chrome-extension-api.preload.js'), 'utf8')).toBe(
     '/* crx preload */',
   )
+  const pre = await readFile(join(runtime, 'browser-extension-apis-pre.preload.js'), 'utf8')
+  expect(pre).toContain("location.href.startsWith('chrome-extension://')")
+  expect(pre).not.toContain('nodeIntegration')
   const alias = await readFile(join(runtime, 'browser-alias.preload.js'), 'utf8')
   expect(alias).toContain("location.href.startsWith('chrome-extension://')")
   expect(alias).not.toContain('nodeIntegration')
@@ -367,6 +382,31 @@ it('keeps profiles apart and reloads only enabled extensions on the next start',
   })
 })
 
+it('opens only the installed options page and rejects disabled or foreign options', async () => {
+  const extensions = createBrowserExtensions(tabs)
+  const open = { action: 'openOptions', key: 'work-tab', profileId: 'work' }
+  choose(await fixture('Options', { options_ui: { page: 'popup.html' } }))
+  const first = await extensions.handle(window, { action: 'install', profileId: 'work' })
+  const id = first!.installed!
+  expect(first?.extensions[0]?.hasOptions).toBe(true)
+  await expect(extensions.handle(window, { ...open, id })).rejects.toThrow('Open a page')
+  tabs.find.mockReturnValueOnce({} as Electron.WebContents)
+  await extensions.handle(window, { ...open, id, url: 'https://other.example/' })
+  expect(tabs.create).toHaveBeenCalledWith(
+    'work',
+    expect.objectContaining({ url: 'chrome-extension://' + id + '/popup.html', active: true }),
+  )
+  await extensions.handle(window, { action: 'disable', profileId: 'work', id })
+  tabs.find.mockReturnValueOnce({} as Electron.WebContents)
+  await expect(extensions.handle(window, { ...open, id })).rejects.toThrow('settings page')
+  choose(await fixture('Foreign', { options_page: 'https://other.example/' }))
+  const other = await extensions.handle(window, { action: 'install', profileId: 'work' })
+  tabs.find.mockReturnValueOnce({} as Electron.WebContents)
+  await expect(extensions.handle(window, { ...open, id: other?.installed })).rejects.toThrow(
+    'settings page',
+  )
+  expect(tabs.create).toHaveBeenCalledTimes(1)
+})
 it('enables, disables and removes an extension with its managed copy', async () => {
   const extensions = createBrowserExtensions(tabs)
   choose(await fixture('Fixture'))
@@ -1198,6 +1238,30 @@ it('keeps revoked required access and optional grants until the user reviews the
     const detail = f.review.mock.calls.at(-1)?.[1].detail
     expect(detail).toContain('Previously removed access will be granted again: history')
     expect(detail).toContain('Optional access will need approval again: downloads')
+  } finally {
+    await manager.dispose()
+  }
+})
+
+it('recognizes pageCapture, sidePanel, and tabGroups as supported and keeps private profiles isolated', async () => {
+  const manager = createBrowserExtensions(tabs)
+  choose(
+    await fixture('Parity', {
+      permissions: ['pageCapture', 'sidePanel', 'tabGroups', 'tabs'],
+    }),
+  )
+  try {
+    const installed = await manager.handle(window, { action: 'install', profileId: 'work' })
+    expect(installed?.extensions[0]).toMatchObject({
+      name: 'Parity',
+      unsupportedPermissions: [],
+    })
+    expect(manager.omnibox('work')).toBeDefined()
+    expect(manager.tabGroups('work')).toEqual([])
+    const privateProfile = 'private-00000000-0000-4000-8000-000000000001'
+    expect(manager.omnibox(privateProfile)).toBeUndefined()
+    expect(manager.tabGroups(privateProfile)).toEqual([])
+    expect(manager.sidePanelOptions(privateProfile, installed!.installed!)).toBeUndefined()
   } finally {
     await manager.dispose()
   }

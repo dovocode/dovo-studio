@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dovo Chrome Tab Export</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="header">
+        <div class="header-row">
+          <h1 class="title">Dovo Chrome Tab Export</h1>
+          <button type="button" id="refresh-btn" class="btn btn-ghost">Refresh</button>
+        </div>
+        <p class="subtitle">
+          Local-only export of open regular HTTP(S) tabs for Dovo Studio. No network requests,
+          passwords, cookies, or incognito tabs.
+        </p>
+      </header>
+
+      <section class="controls" aria-label="Export options">
+        <label class="toggle-row" for="strip-query-fragment">
+          <input type="checkbox" id="strip-query-fragment" checked />
+          <span>
+            <strong>Strip query strings (?...) and fragments (#...)</strong>
+            <span class="toggle-hint">Recommended to avoid exporting tokens or session IDs.</span>
+          </span>
+        </label>
+
+        <div class="selection-bar">
+          <p id="selection-summary" class="selection-summary">Loading open tabs…</p>
+          <div class="selection-actions">
+            <button type="button" id="select-all-btn" class="btn btn-subtle">Select all</button>
+            <button type="button" id="select-none-btn" class="btn btn-subtle">Select none</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="notices" class="notices" aria-label="Warnings and notices"></section>
+
+      <section class="tab-section" aria-label="Selectable open tabs">
+        <div id="tab-list" class="tab-list"></div>
+      </section>
+
+      <footer class="footer">
+        <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
+        <button type="button" id="export-btn" class="btn btn-primary" disabled>Export JSON</button>
+      </footer>
+    </main>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

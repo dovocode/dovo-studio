@@ -6,8 +6,9 @@ import {
   isPrivateBrowserProfile,
   localFilePathToBrowserUrl,
   type BrowserSearchEngine,
+  type BrowserExtensionTabChange,
 } from '@dovo/protocol'
-import type { BrowserTab } from '@dovo/studio-core/shared-browser-tabs'
+import { visitLimit, type BrowserTab } from '@dovo/studio-core/shared-browser-tabs'
 export * from '@dovo/studio-core/shared-browser-tabs'
 
 export function recentBrowserTabs(tabs: readonly BrowserTab[], sortByActivity = true) {
@@ -194,5 +195,41 @@ export function rememberBrowserVisit(
       seen.add(key)
       return true
     })
-    .slice(0, 200)
+    .slice(0, visitLimit)
+}
+
+export function applyExtensionChanges(
+  tabs: BrowserTab[],
+  changes: BrowserExtensionTabChange[],
+  key: (id: string) => string,
+) {
+  const next = [...tabs]
+  for (const change of changes) {
+    const indices = next.flatMap((tab, i) =>
+      tab.kind === 'web' &&
+      !tab.detached &&
+      !tab.previewOf &&
+      !tab.pinned &&
+      tab.profileId === change.profileId &&
+      !isPrivateBrowserProfile(tab.profileId)
+        ? [i]
+        : [],
+    )
+    const i = indices.find((index) => key(next[index].id) === change.key)
+    if (i === undefined) continue
+    const tab = next[i]
+    if (change.action === 'group')
+      next[i] = { ...tab, groupName: change.name, groupColor: change.color }
+    else if (change.action === 'ungroup') {
+      if (tab.groupName === change.name)
+        next[i] = { ...tab, groupName: undefined, groupColor: undefined }
+    } else {
+      const ordered = indices.map((index) => next[index]).filter((item) => item !== tab)
+      ordered.splice(change.index < 0 ? ordered.length : change.index, 0, tab)
+      indices.forEach((index, n) => {
+        next[index] = ordered[n]
+      })
+    }
+  }
+  return next
 }

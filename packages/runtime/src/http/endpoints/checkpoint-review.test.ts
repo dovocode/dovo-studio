@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import {
   checkpointListSchema,
   checkpointReportSchema,
@@ -88,6 +88,12 @@ it('reviews the selected saved tree, retains one independent draft and guards pr
       ).status,
     ).toBe(403)
     expect((await post('inspect', { cwd })).status).toBe(400)
+    vi.stubEnv('DOVO_OFFLINE_PYTHON_CHECKS', '0')
+    try {
+      expect((await post('python')).status).toBe(403)
+    } finally {
+      vi.unstubAllEnvs()
+    }
     expect((await post('preview', { revision: before })).status).toBe(409)
     const list = decode(
       checkpointListSchema,
@@ -171,3 +177,60 @@ it('reviews the selected saved tree, retains one independent draft and guards pr
     await repo.cleanup()
   }
 })
+
+it.runIf(process.platform === 'linux' && process.env.DOVO_OFFLINE_PYTHON_CHECKS === '1')(
+  'reports Python results from the saved checkpoint instead of the current checkout',
+  async () => {
+    const repo = await fixture()
+    const f = await setupBotRuntime()
+    try {
+      const cwd = repo.directory
+      const s = f.runtime.services
+      const before = await s.git.workingTreeId(cwd)
+      await writeFile(
+        join(cwd, 'test_amount.py'),
+        "import unittest\nclass TestAmount(unittest.TestCase):\n def test_valid(self): self.assertEqual(4,2+2)\n def test_invalid(self): self.fail()\n @unittest.skip('later')\n def test_later(self): pass\n",
+      )
+
+      const after = await s.git.workingTreeId(cwd)
+      await writeFile(join(cwd, 'test_amount.py'), 'raise RuntimeError()')
+      const task = {
+        ...f.draft(),
+        repositoryId: 'repo',
+        messages: [{ id: 'm', role: 'assistant' as const, text: 'Done' }],
+        turns: [
+          {
+            id: 'turn',
+            assistantId: 'm',
+            agentId: 'agent',
+            provider: 'codex' as const,
+            status: 'completed' as const,
+            model: 'fixture',
+            startedAt: new Date().toISOString(),
+            checkpoint: { before, after, files: [], omitted: [] },
+          },
+        ],
+      }
+      s.store.update(() => ({ ...repo.workspace, tasks: [task] }))
+      const run = (revision: string) =>
+        f.request('/api/tasks/checkpoint-review', {
+          action: 'python',
+          taskId: task.id,
+          turnId: 'turn',
+          revision,
+        })
+      expect((await run(before)).status).toBe(409)
+      expect(await (await run(after)).json()).toMatchObject({
+        passed: 1,
+        failed: 1,
+        incomplete: true,
+        revision: after,
+      })
+      expect(f.inputs).toEqual([])
+    } finally {
+      await f.runtime.close()
+      await repo.cleanup()
+    }
+  },
+  45000,
+)

@@ -105,6 +105,7 @@ it('bundles every marked mobile message and prevents new untranslated JSX copy',
     // Widget extensions serialize SwiftUI separately and cannot run React context hooks.
     if (
       file.endsWith('/widgets/tasks-widget.tsx') ||
+      file.endsWith('/widgets/launcher-widget.tsx') ||
       file.endsWith('/live-activities/task-activity.tsx')
     )
       continue

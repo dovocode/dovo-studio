@@ -11,6 +11,12 @@ contextBridge.exposeInMainWorld('dovoReadText', (): Promise<string> =>
   ipcRenderer.invoke('clipboard:read-text'),
 )
 
+function listen<T>(name: string, receive: (input: T) => void) {
+  const channel = 'task-launcher:' + name
+  const handler = (_event: Electron.IpcRendererEvent, value: T) => receive(value)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
 const browserFrameListeners = new Map<string, number>()
 
 const runtimeSyncListeners = new Map<
@@ -157,6 +163,26 @@ contextBridge.exposeInMainWorld('dovo', {
   popOutThread: (target: import('@dovo/protocol').ThreadWindowTarget): Promise<void> =>
     ipcRenderer.invoke('thread:pop-out', target),
   taskLauncher: {
+    studio: {
+      files: (query) => ipcRenderer.invoke('task-launcher:files', query),
+      file: (id, action) => ipcRenderer.invoke('task-launcher:file', { id, action }),
+      system: (action) => ipcRenderer.invoke('task-launcher:system', action),
+      layouts: (request) => ipcRenderer.invoke('task-launcher:layouts', request),
+      clips: (request) => ipcRenderer.invoke('task-launcher:clips', request),
+      thread: (target) => ipcRenderer.invoke('thread:pop-out', target),
+      onQuery: (receive) => listen('query', receive),
+      onRun: (receive) => listen('run', receive),
+      onEntries: (receive) => listen('entries', receive),
+      publish: (key, entries) => ipcRenderer.invoke('task-launcher:publish', key, entries),
+      browse: (query) => ipcRenderer.invoke('task-launcher:browse', query),
+      run: (id) => ipcRenderer.invoke('task-launcher:run', id),
+      context: () => ipcRenderer.invoke('task-launcher:context'),
+      currency: (from, to) => ipcRenderer.invoke('task-launcher:currency', { from, to }),
+      selection: () => ipcRenderer.invoke('task-launcher:selection'),
+      replace: (expected, text) => ipcRenderer.invoke('task-launcher:replace', { expected, text }),
+      window: (action) => ipcRenderer.invoke('task-launcher:window', action),
+      capture: (source) => ipcRenderer.invoke('task-launcher:capture', source),
+    } satisfies import('@dovo/protocol').LauncherStudio,
     palette: (request: import('@dovo/protocol').PaletteRequest) =>
       ipcRenderer.invoke('task-launcher:palette', request),
     showPalette: (target: import('@dovo/protocol').PaletteTarget) =>

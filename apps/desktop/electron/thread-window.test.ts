@@ -16,6 +16,8 @@ class MockWindow {
   show = vi.fn<() => void>()
   focus = vi.fn<() => void>()
   restore = vi.fn<() => void>()
+  getNormalBounds = () => ({ x: 2100, y: 500, width: 900, height: 700 })
+  setBounds = vi.fn<(area: Electron.Rectangle) => void>()
   isMinimized = () => true
   isDestroyed = () => this.destroyed
   webContents = {
@@ -62,6 +64,7 @@ vi.mock('./studio-window.js', () => ({
 }))
 vi.mock('electron', () => ({
   app: { getPath: () => '/unused', getName: () => 'Dovo Studio' },
+  screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 800 } }) },
   nativeTheme: { shouldUseDarkColors: true },
   dialog: { showMessageBox: f.dialog },
   BrowserWindow: class {
@@ -226,4 +229,19 @@ it('offers to reload a hung pop-out and never touches a window that closed meanw
   expect(window.webContents.forcefullyCrashRenderer).toHaveBeenCalledOnce()
   window.rendererGone()
   expect(window.webContents.reload).not.toHaveBeenCalled()
+})
+it('restores a closed pop-out and moves an existing one onto the remaining screen', async () => {
+  const windows = registerThreadWindows('/app/index.html', '/app/preload.mjs')
+  await f.invoke?.(event, target)
+  await f.invoke?.(event, { ...target, taskId: 'second' })
+  const saved = windows.capture()
+  expect(saved).toHaveLength(2)
+  f.windows[0]!.destroy()
+  for (const entry of saved) await windows.restore(entry.target, entry.bounds)
+  expect(f.windows).toHaveLength(3)
+  const bounds = { x: 380, y: 100, width: 900, height: 700 }
+  expect(f.windows[2]!.options).toMatchObject(bounds)
+  expect(f.windows[1]!.setBounds).toHaveBeenCalledWith(bounds)
+  expect(windows.capture()).toHaveLength(2)
+  windows.dispose()
 })

@@ -2,6 +2,8 @@ import {
   watchMessage,
   watchMessagePreview,
   messageSourceFor,
+  canSendQueuedImmediately,
+  queuedMessageVersion,
   randomUUID,
   turnSettingsLabel,
   type PendingMessage,
@@ -23,6 +25,8 @@ import {
   Pencil,
   Pause,
   Play,
+  Send,
+  Undo2,
   X,
   ArrowUp,
   ArrowDown,
@@ -189,8 +193,15 @@ export function MessageQueue({
         (edit?.beforeMessageId && !canMove(edit.beforeMessageId)))
     )
       return
+    const immediate =
+      action === 'send-now' ? queue.find((item) => item.id === messageId) : undefined
+    if (
+      action === 'send-now' &&
+      (!immediate || !snapshot?.queueSendNowSupported || !canSendQueuedImmediately(task, immediate))
+    )
+      return
     actionLock.current = true
-    if (action === 'steer') onSteer?.()
+    if (action === 'steer' || immediate) onSteer?.()
     const waitsForOrder = action === 'move' || action === 'duplicate'
     if (action === 'move' && messageId) {
       const ids = confirmed.map((message) => message.id).filter((id) => id !== messageId)
@@ -217,7 +228,8 @@ export function MessageQueue({
         {
           id: task.id,
           action,
-          runId: action === 'steer' ? task.activeRunId : undefined,
+          runId: action === 'steer' || immediate ? task.activeRunId : undefined,
+          ...(immediate ? { expectedVersion: queuedMessageVersion(immediate) } : {}),
           messageId,
           duplicateMessageId,
           beforeMessageId: edit?.beforeMessageId,
@@ -379,6 +391,32 @@ export function MessageQueue({
           {displayQueue.map((message, index) => {
             const source = messageSourceFor(message)
             const paused = !!(message.paused || task.queuePaused)
+            const disabled =
+              !connected ||
+              busy ||
+              !!task.archived ||
+              !!task.archivedAt ||
+              !!message.steering ||
+              pendingIds.has(message.id)
+            const restoreDisabled = disabled || !!editor?.editingId
+            const editDisabled = restoreDisabled || !editor
+            const sendDisabled =
+              restoreDisabled ||
+              (!snapshot?.queueSendNowSupported && task.status !== 'running') ||
+              !canSendQueuedImmediately(task, message)
+            const sendNow = () =>
+              void act(snapshot?.queueSendNowSupported ? 'send-now' : 'steer', message.id)
+            const editMessage = () => editor?.begin(message)
+            const restoreMessage = () => void act('restore', message.id)
+            const removeMessage = () => void act('remove', message.id)
+            const reorderIndex = confirmed.findIndex((item) => item.id === message.id)
+            const immediateLabel = `Send queued message ${index + 1} immediately`
+            const sendWhenIdle = snapshot?.queueSendNowSupported && task.status !== 'running'
+            const steerHint = message.plan
+              ? 'Plan-mode messages run as their own read-only turn'
+              : message.turnSettings
+                ? 'Edit this message to use thread defaults before steering'
+                : undefined
             const blockedBy = firstPaused >= 0 && firstPaused < index ? firstPaused + 1 : undefined
             const state = [
               paused ? 'Paused' : '',
@@ -560,33 +598,16 @@ export function MessageQueue({
                   <IconButton
                     label={`Edit queued message ${index + 1}`}
                     className="size-6"
-                    disabled={
-                      !connected ||
-                      busy ||
-                      task.archived ||
-                      !!task.archivedAt ||
-                      !!message.steering ||
-                      !editor ||
-                      !!editor.editingId ||
-                      pending?.some((item) => item.message.id === message.id)
-                    }
-                    onClick={() => editor?.begin(message)}
+                    disabled={editDisabled}
+                    onClick={editMessage}
                   >
                     <Pencil size={12} />
                   </IconButton>
                   <IconButton
                     label={`Cancel queued message ${index + 1} and return it to the composer`}
                     className="size-6"
-                    disabled={
-                      !connected ||
-                      busy ||
-                      task.archived ||
-                      !!task.archivedAt ||
-                      !!message.steering ||
-                      !!editor?.editingId ||
-                      pending?.some((item) => item.message.id === message.id)
-                    }
-                    onClick={() => void act('restore', message.id)}
+                    disabled={restoreDisabled}
+                    onClick={restoreMessage}
                   >
                     <X size={12} />
                   </IconButton>
@@ -614,88 +635,94 @@ export function MessageQueue({
                           View queued update
                         </MenuItem>
                       )}
-                      {queue.length > 1 && (
-                        <>
-                          <MenuItem
-                            aria-label={`Move queued message ${index + 1} earlier`}
-                            disabled={
-                              !canMove(message.id) ||
-                              confirmed.findIndex((item) => item.id === message.id) <= 0 ||
-                              !canMove(
-                                confirmed[confirmed.findIndex((item) => item.id === message.id) - 1]
-                                  ?.id,
-                              )
-                            }
-                            onSelect={() => {
-                              const source = confirmed.findIndex((item) => item.id === message.id)
-                              void act('move', message.id, {
-                                beforeMessageId: confirmed[source - 1].id,
-                              })
-                            }}
-                          >
-                            <ArrowUp />
-                            Move earlier
-                          </MenuItem>
-                          <MenuItem
-                            aria-label={`Move queued message ${index + 1} later`}
-                            disabled={
-                              !canMove(message.id) ||
-                              confirmed.findIndex((item) => item.id === message.id) >=
-                                confirmed.length - 1 ||
-                              !canMove(
-                                confirmed[confirmed.findIndex((item) => item.id === message.id) + 1]
-                                  ?.id,
-                              )
-                            }
-                            onSelect={() => {
-                              const source = confirmed.findIndex((item) => item.id === message.id)
-                              void act('move', message.id, {
-                                beforeMessageId: confirmed[source + 2]?.id ?? null,
-                              })
-                            }}
-                          >
-                            <ArrowDown />
-                            Move later
-                          </MenuItem>
-                          <MenuSeparator />
-                        </>
-                      )}
                       <MenuItem
-                        aria-label={`${message.paused || task.queuePaused ? 'Resume' : 'Pause'} queued message ${index + 1}`}
-                        disabled={
-                          !connected ||
-                          busy ||
-                          task.archived ||
-                          !!task.archivedAt ||
-                          !!message.steering ||
-                          pendingIds.has(message.id)
-                        }
+                        aria-label={`Move queued message ${index + 1} earlier`}
+                        disabled={!canMove(message.id) || reorderIndex <= 0}
                         onSelect={() =>
-                          void act(
-                            message.paused || task.queuePaused ? 'resume-message' : 'pause-message',
-                            message.id,
-                          )
+                          void act('move', message.id, {
+                            beforeMessageId: confirmed[reorderIndex - 1]?.id,
+                          })
                         }
                       >
-                        {message.paused || task.queuePaused ? <Play /> : <Pause />}
-                        {message.paused || task.queuePaused ? 'Resume message' : 'Pause message'}
+                        <ArrowUp />
+                        Move earlier
+                      </MenuItem>
+                      <MenuItem
+                        aria-label={`Move queued message ${index + 1} later`}
+                        disabled={
+                          !canMove(message.id) ||
+                          reorderIndex < 0 ||
+                          reorderIndex >= confirmed.length - 1
+                        }
+                        onSelect={() =>
+                          void act('move', message.id, {
+                            beforeMessageId: confirmed[reorderIndex + 2]?.id ?? null,
+                          })
+                        }
+                      >
+                        <ArrowDown />
+                        Move later
+                      </MenuItem>
+                      <MenuSeparator />
+                      <MenuItem
+                        aria-label={`${paused ? 'Resume' : 'Pause'} queued message ${index + 1}`}
+                        disabled={disabled}
+                        onSelect={() =>
+                          void act(paused ? 'resume-message' : 'pause-message', message.id)
+                        }
+                      >
+                        {paused ? <Play /> : <Pause />}
+                        {paused ? 'Resume' : 'Pause'}
+                      </MenuItem>
+                      <MenuItem
+                        aria-label={`Edit queued message ${index + 1}`}
+                        disabled={editDisabled}
+                        onSelect={editMessage}
+                      >
+                        <Pencil />
+                        Edit
                       </MenuItem>
                       <MenuItem
                         aria-label={`Duplicate queued message ${index + 1}`}
-                        disabled={
-                          !connected ||
-                          busy ||
-                          confirmationReleased ||
-                          task.archived ||
-                          !!task.archivedAt ||
-                          !!message.steering ||
-                          pendingIds.has(message.id) ||
-                          queue.length >= 50
-                        }
+                        disabled={disabled || confirmationReleased || queue.length >= 50}
                         onSelect={() => void act('duplicate', message.id)}
                       >
                         <Copy />
                         Duplicate
+                      </MenuItem>
+                      <MenuItem
+                        aria-label={
+                          snapshot?.queueSendNowSupported
+                            ? immediateLabel
+                            : `Steer with message ${index + 1}`
+                        }
+                        disabled={sendDisabled}
+                        onSelect={sendNow}
+                        title={
+                          sendWhenIdle
+                            ? 'Run only this message and leave the queue paused'
+                            : (steerHint ?? 'Steer the current turn')
+                        }
+                      >
+                        {sendWhenIdle ? <Send /> : <CornerUpRight />}
+                        {snapshot?.queueSendNowSupported ? 'Send immediately' : 'Steer now'}
+                      </MenuItem>
+                      <MenuSeparator />
+                      <MenuItem
+                        aria-label={`Remove queued message ${index + 1}`}
+                        disabled={disabled}
+                        onSelect={removeMessage}
+                      >
+                        <Trash2 />
+                        Remove
+                      </MenuItem>
+                      <MenuItem
+                        aria-label={`Return message ${index + 1} to composer`}
+                        disabled={restoreDisabled}
+                        onSelect={restoreMessage}
+                      >
+                        <Undo2 />
+                        Return to composer
                       </MenuItem>
                     </MenuContent>
                   </DropdownMenu.Root>
@@ -703,44 +730,19 @@ export function MessageQueue({
                 <IconButton
                   label={`Remove queued message ${index + 1}`}
                   className="size-6 shrink-0"
-                  disabled={
-                    !connected ||
-                    busy ||
-                    task.archived ||
-                    !!task.archivedAt ||
-                    !!message.steering ||
-                    pendingIds.has(message.id)
-                  }
-                  onClick={() => void act('remove', message.id)}
+                  disabled={disabled}
+                  onClick={removeMessage}
                 >
                   <Trash2 size={12} />
                 </IconButton>
                 <IconButton
-                  label={`Steer with queued message ${index + 1}`}
-                  title={
-                    message.plan
-                      ? 'Plan-mode messages run as their own read-only turn'
-                      : message.turnSettings
-                        ? 'Edit this message to use thread defaults before steering'
-                        : undefined
-                  }
+                  label={sendWhenIdle ? immediateLabel : `Steer with queued message ${index + 1}`}
+                  title={sendWhenIdle ? 'Send immediately and leave the rest paused' : steerHint}
                   className="size-6 shrink-0"
-                  disabled={
-                    !connected ||
-                    busy ||
-                    pending?.some((item) => item.message.id === message.id) ||
-                    task.archived ||
-                    !!task.archivedAt ||
-                    !!message.steering ||
-                    !task.activeRunId ||
-                    !!editor?.editingId ||
-                    task.status !== 'running' ||
-                    !!message.turnSettings ||
-                    !!message.plan
-                  }
-                  onClick={() => void act('steer', message.id)}
+                  disabled={sendDisabled}
+                  onClick={sendNow}
                 >
-                  <CornerUpRight size={12} />
+                  {sendWhenIdle ? <Send size={12} /> : <CornerUpRight size={12} />}
                 </IconButton>
               </QueueItem>
             )

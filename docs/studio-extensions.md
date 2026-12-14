@@ -35,7 +35,9 @@ page. See [Agent plugins](agent-plugins.md).
 On desktop and web, search for the extension name in the command palette to open its settings page
 or focus a specific contribution. Actions run only when selected in that view or on a dashboard.
 Studio loads extension definitions when you open an extension view, a dashboard with an extension
-tile, or the command palette.
+tile, or the command palette. In the system-wide desktop launcher, search for **Browse extension
+marketplace** or the name of an enabled contribution on the active computer. Select a result to open
+it in Studio.
 
 ## Open and pin extension pages
 

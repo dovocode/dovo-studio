@@ -121,7 +121,39 @@ const postReadPaths = new Set([
   '/api/scm/branches',
   '/api/scm/branch-changes',
 ])
+async function readPreviews(response: Response, notify: (text: string) => void) {
+  if (!response.body) throw new Error('Empty answer stream.')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      buffer += decoder.decode(value, { stream: !done })
+      let end = buffer.indexOf('\n')
+      while (end >= 0) {
+        const item: unknown = JSON.parse(buffer.slice(0, end))
+        if (
+          !item ||
+          typeof item !== 'object' ||
+          !('preview' in item) ||
+          typeof item.preview !== 'string' ||
+          item.preview.length > 16000
+        )
+          throw new Error('Invalid answer preview.')
+        notify(item.preview)
+        buffer = buffer.slice(end + 1)
+        end = buffer.indexOf('\n')
+      }
+      if (buffer.length > 128 * 1024) throw new Error('Answer is too large.')
+      if (done) return buffer
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+}
 export type RuntimeRequestOptions = {
+  onAnswerPreview?: (text: string) => void
   mutationId?: string
   route?: 'http' | 'stream'
   /** Persist receipt ownership before a mutation can reach the transport. */
@@ -418,7 +450,12 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
             failRuntimeStreamingRoute(connection, transportTarget.origin)
           if (response.status === 401 || response.status === 403) conditional?.remove()
           const text = yield* Effect.tryPromise({
-            try: () => response.text(),
+            try: () =>
+              response.ok &&
+              options?.onAnswerPreview &&
+              response.headers.get('content-type') === 'application/x-ndjson'
+                ? readPreviews(response, options.onAnswerPreview)
+                : response.text(),
             catch: (cause) =>
               connectionError(cause, 'Connection lost while reading runtime response.'),
           })

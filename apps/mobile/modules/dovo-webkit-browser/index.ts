@@ -1,6 +1,7 @@
-// Typed contract for the iOS-only DovoWebKitBrowser native module.
-// Native browsing uses WKWebView with one persistent WKWebsiteDataStore per profile (iOS 17+).
-// Android uses its platform WebView and does not register this module.
+// Typed contract for the native DovoWebKitBrowser module on iOS and Android.
+// iOS uses WKWebView with one persistent WKWebsiteDataStore per profile (iOS 17+).
+// Android uses android.webkit.WebView with AndroidX WebKit MULTI_PROFILE when supported,
+// and falls back to the shared react-native-webview session when unsupported.
 import { requireNativeView, requireOptionalNativeModule } from 'expo'
 import type { BrowserPageCertificate } from '@dovo/protocol'
 import type { ComponentType } from 'react'
@@ -45,13 +46,27 @@ export type BrowserTabClosedReason = 'api' | 'page' | 'profileRemoved'
 
 export type BrowserSelection = { text: string; truncated: boolean }
 
+export type BrowserFindMatch = { active: number; total: number }
+
 export type BrowserProfile = { profileId: BrowserId; dataStoreIdentifier: string }
+
+export type BrowserNativeEngine = 'ios-webkit' | 'android-webview'
 
 export type BrowserStatus = {
   enabled: boolean
-  /** WKWebsiteDataStore(forIdentifier:) is available (iOS 17+). */
+  /** True when native multi-profile browsing is supported (iOS 17+ WebKit or AndroidX WebKit MULTI_PROFILE). */
   browsingAvailable: boolean
-  /** Arbitrary website tab video/audio capture has no public iOS WebKit API. */
+  /** Optional platform engine tag. Omitted by older iOS binaries. */
+  engine?: BrowserNativeEngine
+  /**
+   * Whether non-persistent private profiles are supported by this native engine.
+   * Defaults to true when omitted (iOS WKWebsiteDataStore.nonPersistent()).
+   * AndroidX WebKit MULTI_PROFILE only provides persistent profiles, so Android reports false.
+   */
+  privateProfilesAvailable?: boolean
+  /** Optional explanation when `browsingAvailable` is false. */
+  browsingUnavailableReason?: string | null
+  /** Arbitrary website tab video/audio capture has no public mobile WebView API. */
   websiteTabCaptureAvailable: false
   websiteTabCaptureUnavailableReason: string
   systemVersion: string
@@ -99,6 +114,7 @@ export type DovoWebKitBrowserModule = {
   openTab(options: {
     tabId: BrowserId
     profileId: BrowserId
+    desktopSite?: boolean
     /** http, https or about:blank. */
     url?: string
   }): Promise<BrowserTabState>
@@ -110,6 +126,11 @@ export type DovoWebKitBrowserModule = {
   goBack(tabId: BrowserId): Promise<void>
   goForward(tabId: BrowserId): Promise<void>
   reload(tabId: BrowserId): Promise<void>
+  showFindNavigator?(tabId: BrowserId): Promise<void>
+  findInPage?(tabId: BrowserId, query: string): Promise<BrowserFindMatch>
+  stepFindInPage?(tabId: BrowserId, direction: 'next' | 'previous'): Promise<BrowserFindMatch>
+  clearFindInPage?(tabId: BrowserId): Promise<void>
+  setDesktopSite?(tabId: BrowserId, enabled: boolean): Promise<void>
   stopLoading(tabId: BrowserId): Promise<void>
   getTab(tabId: BrowserId): Promise<BrowserTabState>
   /** Available in builds with the certificate viewer. Uses the loaded tab's main-frame trust. */
@@ -128,7 +149,7 @@ export type DovoWebKitBrowserModule = {
 }
 
 export type DovoWebKitBrowserViewProps = ViewProps & {
-  /** Hosts the native WKWebView of an open tab. One mounted view per tab. */
+  /** Hosts the native WebView of an open tab. One mounted view per tab. */
   tabId: BrowserId
   /** Extra bottom inset (viewport, scroll, indicators, scrim) so page content clears floating browser controls. */
   bottomInset?: number

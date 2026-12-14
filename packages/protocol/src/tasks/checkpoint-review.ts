@@ -15,6 +15,7 @@ const purpose = Schema.Literals(['feedback', 'incident', 'dependencies'])
 export type ReviewPurpose = typeof purpose.Type
 export const checkpointRequestSchema = Schema.Union([
   strictStruct({ action: Schema.Literal('briefing') }),
+  strictStruct({ action: Schema.Literal('python'), ...checkpoint }),
   strictStruct({ action: Schema.Literal('list'), taskId: id }),
   strictStruct({ action: Schema.Literals(['inspect', 'preview', 'diagnose']), ...checkpoint }),
   strictStruct({

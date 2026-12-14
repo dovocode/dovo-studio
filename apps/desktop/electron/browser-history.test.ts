@@ -409,3 +409,28 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     }
   },
 )
+
+it('clears recent visits in live and inactive profiles and retains earlier visits after restart', () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(100)
+  const open = (id: string) => createBrowserHistory(id, () => {})
+  try {
+    const active = open('work')
+    const inactive = open('personal')
+    for (const history of [active, inactive]) {
+      clock.mockReturnValue(100)
+      history.add('https://old.test/')
+      clock.mockReturnValue(200)
+      history.add('https://recent.test/')
+      history.add('https://old.test/')
+    }
+    inactive.dispose()
+    clearBrowserHistories(new Map([['work', active]]), 200)
+    for (const history of [active, open('work'), open('personal')]) {
+      expect(history.visits('https://recent.test/')).toHaveLength(0)
+      expect(history.visits('https://old.test/')).toMatchObject([{ visitTime: 100 }])
+      history.dispose()
+    }
+  } finally {
+    clock.mockRestore()
+  }
+})

@@ -146,6 +146,21 @@ export function createRuntimeServer(
     // Measured until the response finishes, because serializing a large result also holds memory.
     const expensive = expensiveRequestName(request.method, request.url?.split('?')[0] ?? '/')
     if (expensive) void finished.then(memoryAttribution(services).begin(expensive))
+    let streamed = false
+    let lastPreview = -Infinity
+    const preview = (text: string) => {
+      const now = performance.now()
+      if (response.destroyed || response.writableNeedDrain || now - lastPreview < 80) return
+      lastPreview = now
+      if (!streamed) {
+        response.writeHead(200, {
+          'Content-Type': 'application/x-ndjson',
+          'Cache-Control': 'no-store',
+        })
+        streamed = true
+      }
+      response.write(JSON.stringify({ preview: text }) + '\n')
+    }
     const handled = Promise.resolve()
       .then(() => {
         requireClientAccess(request, peer)
@@ -200,12 +215,19 @@ export function createRuntimeServer(
             internal,
             false,
             peer,
+            url.pathname === '/api/desktop/quick-ai' && url.searchParams.get('stream') === '1'
+              ? preview
+              : undefined,
           ).pipe(Effect.provideService(RuntimeServices, services)),
         )
       })
       .then((result) => {
         completeRequest(request, 200)
         if (response.writableEnded) return
+        if (streamed) {
+          response.end(JSON.stringify(result))
+          return
+        }
         return json(request, response, 200, result)
       })
       .catch((error: unknown) => {

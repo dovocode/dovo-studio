@@ -396,8 +396,13 @@ async function review(s: Services, input: CheckpointRequest) {
     }
   }
   const { task, cwd } = select(s, input)
-  if (input.action === 'diagnose') {
-    const result = await diagnoseCheckpoint(s, cwd, input.revision)
+  if (input.action === 'diagnose' || input.action === 'python') {
+    const result = await diagnoseCheckpoint(
+      s,
+      cwd,
+      input.revision,
+      input.action === 'python' ? 'python' : 'all',
+    )
     select(s, input)
     return result
   }

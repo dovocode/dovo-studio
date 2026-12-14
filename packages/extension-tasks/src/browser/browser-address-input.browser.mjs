@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+import { chromium } from '../../../../scripts/browser/harness.mjs'
+
+async function buildAddressFixture() {
+  const bundle = await build({
+    stdin: {
+      contents: `
+        import { useRef, useState } from 'react'
+        import { createRoot } from 'react-dom/client'
+        import { BrowserAddressInput } from './src/browser/browser-address-input'
+
+        const PRIVATE_A = 'private-00000000-0000-4000-8000-000000000001'
+        const PRIVATE_B = 'private-00000000-0000-4000-8000-000000000002'
+
+        const tabs = [
+          { id: 'tab-github', title: 'GitHub Dashboard', url: 'https://github.com/dovo/studio', profileId: 'default', kind: 'web', visitedAt: 100 },
+          { id: 'tab-local', title: 'Local Dev App', url: 'http://localhost:3000/settings', profileId: 'default', kind: 'web', visitedAt: 200 },
+          { id: 'tab-private-a', title: 'Private Alpha Notes', url: 'https://private-a.example.test/notes', profileId: PRIVATE_A, kind: 'web', visitedAt: 300 },
+          { id: 'tab-private-b', title: 'Private Beta Secret', url: 'https://private-b.example.test/secret', profileId: PRIVATE_B, kind: 'web', visitedAt: 300 },
+        ]
+        const bookmarks = [
+          { id: 'bm-react', title: 'React Hooks Reference', url: 'https://react.dev/reference/react/hooks', profileId: 'default', kind: 'web', visitedAt: 150 },
+          { id: 'bm-docs', title: 'Dovo Architecture Docs', url: 'https://docs.dovo.test/architecture', profileId: 'default', kind: 'web', visitedAt: 120 },
+        ]
+        const visits = [
+          { id: 'hist-blog', title: 'Blog mentioning github', url: 'https://blog.example.test/migrating-from-github', profileId: 'default', kind: 'web', visitedAt: 180 },
+          { id: 'hist-gh-root', title: 'GitHub', url: 'https://github.com/', profileId: 'default', kind: 'web', visitedAt: 170 },
+          { id: 'hist-vite', title: 'Vite Guide', url: 'https://vite.dev/guide/', profileId: 'default', kind: 'web', visitedAt: 160 },
+        ]
+
+        window.events = []
+        function Harness() {
+          const [value, setValue] = useState('')
+          const [profileId, setProfileId] = useState('default')
+          const inputRef = useRef(null)
+          window.setProfile = (next) => { setProfileId(next); setValue('') }
+          window.setAddress = (next) => setValue(next)
+          window.getAddress = () => value
+          return (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                window.events.push({ type: 'form-submit', value })
+              }}
+            >
+              <div style={{ position: 'relative', width: 520, display: 'flex', alignItems: 'center' }}>
+                <BrowserAddressInput
+                  value={value}
+                  onChange={setValue}
+                  inputRef={inputRef}
+                  disabled={false}
+                  shared
+                  tabs={tabs}
+                  bookmarks={bookmarks}
+                  visits={visits}
+                  profileId={profileId}
+                  onEditing={() => {}}
+                  onChoose={(tab, newTab) => {
+                    window.events.push({ type: 'choose', id: tab.id, url: tab.url, newTab })
+                    setValue(tab.url)
+                  }}
+                  onNavigate={(url, newTab) => {
+                    window.events.push({ type: 'navigate', url, newTab })
+                  }}
+                />
+                <button type="submit">Go</button>
+              </div>
+            </form>
+          )
+        }
+        createRoot(document.body).render(<Harness />)
+      `,
+      loader: 'tsx',
+      resolveDir: fileURLToPath(new URL('../../', import.meta.url)),
+    },
+    alias: {
+      '@dovo/studio-ui': fileURLToPath(new URL('../../../web-ui/src/input.tsx', import.meta.url)),
+    },
+    conditions: ['development'],
+    jsx: 'automatic',
+    bundle: true,
+    write: false,
+  })
+  return bundle.outputFiles[0].text
+}
+
+await test('Chrome-like @tabs, @bookmarks, @history scopes, typo ranking, Enter safety, and private isolation', async () => {
+  const script = await buildAddressFixture()
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage()
+    await page.addScriptTag({ content: script })
+    const input = page.getByRole('combobox')
+    const listbox = page.getByRole('listbox', { name: 'Address suggestions' })
+
+    // 1. Typing "@" shows all three scopes in normal profile; Tab activates selected scope.
+    await input.click()
+    await input.type('@')
+    await listbox.waitFor()
+    assert.equal(await listbox.getByRole('option').count(), 3)
+    assert.equal(await listbox.getByText('Search with Google').count(), 0)
+
+    await input.press('ArrowDown') // Bookmarks
+    await input.press('Tab')
+    await page.locator('[data-address-scope="bookmarks"]').waitFor()
+    assert.equal(await input.inputValue(), '')
+    assert.equal(await input.evaluate((el) => el === document.activeElement), true)
+
+    // Only bookmarks appear, and typo matching works inside @bookmarks.
+    const bmOptions = await listbox.getByRole('option').allTextContents()
+    assert.equal(bmOptions.length, 2)
+    assert.ok(bmOptions.every((text) => text.includes('Bookmark')))
+
+    await input.type('reaxt')
+    assert.equal(await listbox.getByRole('option').count(), 1)
+    assert.ok((await listbox.getByRole('option').first().textContent()).includes('React Hooks'))
+
+    // Pressing Enter chooses the top scoped bookmark (Ctrl+Enter opens new tab).
+    await input.press('Control+Enter')
+    let events = await page.evaluate(() => window.events)
+    assert.deepEqual(events.at(-1), {
+      type: 'choose',
+      id: 'bm-react',
+      url: 'https://react.dev/reference/react/hooks',
+      newTab: true,
+    })
+
+    // 2. Typing "@history " directly with Space activates the chip smoothly and keeps focus.
+    await page.evaluate(() => window.setAddress(''))
+    await input.click()
+    await input.type('@history ')
+    await page.locator('[data-address-scope="history"]').waitFor()
+    await input.type('gihub')
+    const histOptions = await listbox.getByRole('option').allTextContents()
+    assert.ok(histOptions.length >= 1)
+    assert.ok(
+      histOptions[0].includes('https://github.com/'),
+      'Exact host typo ranks ahead of blog path mention',
+    )
+
+    // 3. Unmatched scoped terms NEVER submit to public search on Enter, Ctrl+Enter, Escape+Enter, or form submit button!
+    await page.evaluate(() => {
+      window.events = []
+      window.setAddress('@history super-secret-internal-term')
+    })
+    await input.click()
+    await listbox.getByRole('status').waitFor()
+    assert.equal(await listbox.getByText('Search with Google').count(), 0)
+    await input.press('Enter')
+    await input.press('Control+Enter')
+    await input.press('Escape') // close dropdown
+    await input.press('Enter') // Enter while dropdown closed must STILL block form submit!
+    await page.getByRole('button', { name: 'Go' }).click() // external submit button must ALSO be blocked!
+    events = await page.evaluate(() => window.events)
+    assert.deepEqual(
+      events,
+      [],
+      'Scoped unmatched terms must never trigger form submit or public search',
+    )
+
+    // 4. Bare "@tabs" or "@hist" on Enter activates scope instead of searching Google.
+    await page.evaluate(() => {
+      window.events = []
+      window.setAddress('')
+    })
+    await input.click()
+    await input.type('@tabs')
+    await input.press('Enter')
+    await page.locator('[data-address-scope="tabs"]').waitFor()
+    assert.deepEqual(await page.evaluate(() => window.events), [])
+    // Backspace at cursor 0 exits the scope chip cleanly.
+    await input.press('Backspace')
+    assert.equal(await page.locator('[data-address-scope]').count(), 0)
+
+    // Dismiss button exits scope while preserving the typed query, and second Escape exits scope.
+    await page.evaluate(() => window.setAddress('@tabs dev'))
+    await input.click()
+    await page.locator('[data-address-scope="tabs"]').waitFor()
+    await page.getByRole('button', { name: 'Exit Tabs search' }).click()
+    assert.equal(await page.locator('[data-address-scope]').count(), 0)
+    assert.equal(await input.inputValue(), 'dev')
+
+    await page.evaluate(() => window.setAddress('@bookmarks hooks'))
+    await input.click()
+    await page.locator('[data-address-scope="bookmarks"]').waitFor()
+    await input.press('Escape') // close listbox
+    assert.equal(await page.locator('[data-address-scope="bookmarks"]').count(), 1)
+    await input.press('Escape') // exit scope
+    assert.equal(await page.locator('[data-address-scope]').count(), 0)
+    assert.equal(await input.inputValue(), 'hooks')
+
+    // Replacing input with another scope prefix switches cleanly without nesting scopes.
+    await page.evaluate(() => window.setAddress('@tabs dev'))
+    await input.fill('@history vite')
+    await page.locator('[data-address-scope="history"]').waitFor()
+    assert.equal(await page.evaluate(() => window.getAddress()), '@history vite')
+
+    // 5. Private browsing: only @tabs offered, only same private profile's tabs returned,
+    //    and @history / @bookmarks cannot leak data OR submit to public search.
+    await page.evaluate(() => {
+      window.events = []
+      window.setProfile('private-00000000-0000-4000-8000-000000000001')
+    })
+    await input.click()
+    await input.type('@')
+    await listbox.waitFor()
+    assert.equal(await listbox.getByRole('option').count(), 1)
+    assert.ok((await listbox.getByRole('option').first().textContent()).includes('@tabs'))
+
+    await input.press('Enter')
+    await page.locator('[data-address-scope="tabs"]').waitFor()
+    const privateTabOptions = await listbox.getByRole('option').allTextContents()
+    assert.equal(privateTabOptions.length, 1)
+    assert.ok(privateTabOptions[0].includes('Private Alpha Notes'))
+
+    // Manually entering @history secret or @bookmarks secret in private profile
+    await page.evaluate(() => {
+      window.events = []
+      window.setAddress('@history private-term')
+    })
+    await input.click()
+    assert.equal(await listbox.getByRole('option').count(), 0)
+    assert.ok((await listbox.getByRole('status').textContent()).includes('private browsing'))
+    await input.press('Enter')
+    await page.getByRole('button', { name: 'Go' }).click()
+    assert.deepEqual(await page.evaluate(() => window.events), [])
+
+    await page.evaluate(() => {
+      window.events = []
+      window.setAddress('@bookmarks private-term')
+    })
+    await input.click()
+    assert.equal(await listbox.getByRole('option').count(), 0)
+    assert.ok((await listbox.getByRole('status').textContent()).includes('private browsing'))
+    await input.press('Enter')
+    assert.deepEqual(await page.evaluate(() => window.events), [])
+
+    // 6. Unscoped queries still submit normally and rank exact host + typo suggestions properly.
+    await page.evaluate(() => {
+      window.events = []
+      window.setProfile('default')
+    })
+    await input.click()
+    await input.type('loclahost:3000')
+    const unscopedOptions = await listbox.getByRole('option').allTextContents()
+    assert.ok(unscopedOptions.some((text) => text.includes('http://localhost:3000/settings')))
+    // Pressing ArrowDown selects first ranked suggestion and Enter chooses it.
+    await input.press('ArrowDown')
+    await input.press('Enter')
+    events = await page.evaluate(() => window.events)
+    assert.deepEqual(events.at(-1), {
+      type: 'choose',
+      id: 'tab-local',
+      url: 'http://localhost:3000/settings',
+      newTab: false,
+    })
+
+    // Normal unscoped query still triggers form submit on Enter.
+    await page.evaluate(() => {
+      window.events = []
+      window.setAddress('')
+    })
+    await input.click()
+    await input.type('what is rust')
+    await input.press('Enter')
+    events = await page.evaluate(() => window.events)
+    assert.deepEqual(events, [{ type: 'form-submit', value: 'what is rust' }])
+  } finally {
+    await browser.close()
+  }
+})

@@ -1,7 +1,7 @@
 import { nativeTooltipWindow } from './native-tooltip.js'
 import { studioContents, createStudioWindow } from './studio-window.js'
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron'
-import { decode, threadWindowTargetSchema } from '@dovo/protocol'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen } from 'electron'
+import { decode, threadWindowTargetSchema, type ThreadWindowTarget } from '@dovo/protocol'
 import { requireTrustedRenderer, trustedRendererUrl } from './renderer-trust.js'
 import { defaultWindowColors, readWindowColors, titleBarOverlay } from './window-colors.js'
 import { offerLink } from './links.js'
@@ -12,6 +12,7 @@ import { registerWindowUnload } from './window-unload.js'
  * ready, rather than showing a blank window early or opening a duplicate. */
 interface ThreadWindowEntry {
   window: BrowserWindow
+  target: ThreadWindowTarget
   ready: Promise<void>
 }
 /** Automatic reloads of a crashed pop-out are spaced at least this far apart; a second crash
@@ -77,13 +78,12 @@ export function registerThreadWindows(rendererPath: string, preload: string) {
         .catch((error: unknown) => console.error('Thread window recovery prompt failed', error))
     })
   }
-  ipcMain.handle('thread:pop-out', async (event, value: unknown) => {
-    requireTrustedRenderer(event, rendererPath)
-    const target = decode(threadWindowTargetSchema, value)
+  async function open(target: ThreadWindowTarget, bounds?: Electron.Rectangle) {
     const key = JSON.stringify([target.runtimeId, target.taskId])
     const existing = windows.get(key)
     if (existing && !existing.window.isDestroyed()) {
       await existing.ready
+      if (bounds && !existing.window.isDestroyed()) existing.window.setBounds(bounds)
       focus(existing.window)
       return
     }
@@ -93,6 +93,7 @@ export function registerThreadWindows(rendererPath: string, preload: string) {
     const window = createStudioWindow({
       width: 1000,
       height: 760,
+      ...bounds,
       minWidth: 640,
       minHeight: 480,
       title: `Dovo · ${target.title}`,
@@ -139,7 +140,7 @@ export function registerThreadWindows(rendererPath: string, preload: string) {
       }
     })()
     // Concurrent requests wait on the load but must not fail with it; the opener gets the error.
-    windows.set(key, { window, ready: ready.catch(() => undefined) })
+    windows.set(key, { target, window, ready: ready.catch(() => undefined) })
     try {
       await ready
     } catch (cause) {
@@ -147,8 +148,24 @@ export function registerThreadWindows(rendererPath: string, preload: string) {
       if (!window.isDestroyed()) window.destroy()
       throw cause
     }
+  }
+  ipcMain.handle('thread:pop-out', async (event, value: unknown) => {
+    requireTrustedRenderer(event, rendererPath)
+    await open(decode(threadWindowTargetSchema, value))
   })
   return {
+    capture: () =>
+      [...windows.values()]
+        .filter((e) => !e.window.isDestroyed())
+        .map((e) => ({ target: e.target, bounds: e.window.getNormalBounds() })),
+    restore: (target: ThreadWindowTarget, bounds: Electron.Rectangle) => {
+      const area = screen.getDisplayMatching(bounds).workArea
+      const width = Math.min(Math.max(640, bounds.width), area.width),
+        height = Math.min(Math.max(480, bounds.height), area.height)
+      const x = Math.min(Math.max(area.x, bounds.x), area.x + area.width - width)
+      const y = Math.min(Math.max(area.y, bounds.y), area.y + area.height - height)
+      return open(target, { x, y, width, height })
+    },
     dispose: () => {
       for (const { window } of windows.values()) if (!window.isDestroyed()) window.destroy()
       windows.clear()

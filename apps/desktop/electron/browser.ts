@@ -1,3 +1,9 @@
+import { getSharedBrowserPolicyController } from './browser-policy.js'
+import { pickAndImportChromeProfileFiles } from './browser-profile-import.js'
+import { executeBrowserPaymentFill } from './browser-payment.js'
+import { changeWebApp, inspectWebApp, webApps } from './browser-web-apps.js'
+import { manageSystemApp } from './browser-system-app.js'
+import { replayBrowser } from './browser-replay.js'
 import { dismissNativeTooltip } from './native-tooltip.js'
 import {
   browserViewBounds,
@@ -7,6 +13,7 @@ import {
   postNavigation,
 } from './browser-navigation.js'
 import { ExternalAppHandoffController } from './browser-external-handoff.js'
+import { openBrowserPageInChrome } from './browser-chrome.js'
 import { studioContents, raiseStudioOverlay } from './studio-window.js'
 import { configureBrowserIdentity, dovoBrowserUserAgent } from './browser-user-agent.js'
 import {
@@ -17,9 +24,13 @@ import {
 import { documentPipDisallowsReturn, isTeamsBrowserUrl } from './browser-document-pip-policy.js'
 import { createBrowserZoom, nextBrowserZoom } from './browser-zoom.js'
 import { browserDownloads, disposeBrowserDownloads } from './browser-downloads.js'
-import { writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { createBrowserVisibility } from './browser-visibility.js'
 import { createBrowserTabActivity } from './browser-tab-activity.js'
+import { fillBrowserContact } from './browser-contact.js'
+import { browserResourceRows, pageHealth } from './browser-health.js'
+import { readArticle } from './browser-reader.js'
 import { createBrowserFind } from './browser-find.js'
 import { renderBrowserJson } from './browser-json.js'
 import {
@@ -38,18 +49,20 @@ import {
   browserElementSchema,
   browserDefaultKeepAwake,
   browserTabBadge,
+  browserContactOrigin,
   isPrivateBrowserProfile,
   BROWSER_THEME_COLOR_SAMPLER_SCRIPT,
   hasNonZeroSafeAreaInsets,
   normalizeBrowserThemeColor,
   type BrowserSafeAreaInsets,
+  type BrowserExtensionTabChange,
   type BrowserWorkspaceTab,
   type BrowserWorkspaceState,
   type BrowserTabState,
 } from '@dovo/protocol'
 import { observeBrowserCertificate } from './browser-certificate.js'
 import { createBrowserCdp, retainBrowserDebugger } from './browser-cdp.js'
-import { decode } from '@dovo/protocol'
+import { decode, decodeResult } from '@dovo/protocol'
 import {
   app,
   BrowserWindow,
@@ -100,6 +113,7 @@ type Entry = {
   overlayRaised?: boolean
   /** Existing live opener retained beneath this preview and Studio's controls. */
   previewBackgroundKey?: string
+  splitView?: boolean
   openedLinks: string[]
   openedTabLinks: { url: string; profileId: string }[]
   favicon?: string | null
@@ -229,6 +243,12 @@ function samplePageThemeColor(
 }
 /** A live renderer can be shown while images or other subresources are still loading. */
 async function loadUntilReady(entry: Entry, url: string) {
+  if (entry.workspace)
+    getSharedBrowserPolicyController().assertMainFrameNavigationAllowed(url, {
+      profileId: entry.profileId,
+      source: 'show',
+      isExtensionUrl: url.startsWith('chrome-extension://'),
+    })
   const cookiesReady = entry.cookiesReady?.()
   if (cookiesReady) await cookiesReady
   entry.routeNavigation = undefined
@@ -337,6 +357,7 @@ export function registerBrowser(
   const pendingReturns = new Map<number, { target: BrowserWindow; keys: Set<string> }>()
   const returnOperations = new Map<number, Promise<void>>()
   const views = new Map<string, Entry>()
+  const healthByPage = new WeakMap<Electron.WebContents, ReturnType<typeof pageHealth>>()
   // Keep the original URL authorization when an inactive extension page loses its native view.
   const extensionPages = new Map<string, { profileId: string; url: string }>()
   const entriesByContents = new WeakMap<Electron.WebContents, Entry>()
@@ -385,6 +406,143 @@ export function registerBrowser(
     entry.window.isDestroyed()
       ? undefined
       : entry.foreground && !entry.window.isMinimized() && entry.window.isVisible()
+  const choosingAccount = new WeakSet<BrowserWindow>()
+  const chooseAuthenticator = async (
+    event: Electron.Event<Electron.SessionSelectWebauthnAuthenticatorEventParams>,
+    reply: (name?: string | null) => void,
+  ) => {
+    let choice: string | undefined
+    try {
+      const { frame, relyingPartyId, authenticators } = event
+      const current = [...views.values()].find(
+        (tab) => !tab.contents.isDestroyed() && tab.contents.mainFrame === frame,
+      )
+      if (
+        !frame ||
+        !current?.workspace ||
+        isPrivateBrowserProfile(current.profileId) ||
+        choosingAccount.has(current.window)
+      )
+        return
+      const site = new URL(frame.url)
+      if (
+        site.protocol !== 'https:' ||
+        (site.hostname !== relyingPartyId && !site.hostname.endsWith('.' + relyingPartyId))
+      )
+        return
+      const version = current.documentRevision
+      const valid = () =>
+        !disposed &&
+        !current.contents.isDestroyed() &&
+        current.foreground &&
+        pageVisible(current) &&
+        current.view.getVisible() &&
+        current.window.isFocused() &&
+        current.documentRevision === version &&
+        current.contents.mainFrame === frame &&
+        current.contents.getURL() === site.href
+      if (!valid()) return
+      choosingAccount.add(current.window)
+      try {
+        const available = authenticators.filter(
+          (id) => id === 'platformPasskeys' || id === 'touchID',
+        )
+        if (!available.length) return
+        const { response } = await dialog.showMessageBox(current.window, {
+          type: 'question',
+          message: 'Choose a passkey for ' + site.origin,
+          buttons: [
+            'Cancel',
+            ...available.map((id) =>
+              id === 'platformPasskeys' ? 'Apple Passwords or provider' : 'Touch ID on this Mac',
+            ),
+          ],
+          defaultId: 0,
+          cancelId: 0,
+        })
+        const method = available[response - 1]
+        if (method && authenticators.includes(method) && valid()) choice = method
+      } finally {
+        choosingAccount.delete(current.window)
+      }
+    } catch {
+      /* Navigation or closing the window cancels the prompt. */
+    } finally {
+      reply(choice)
+    }
+  }
+  const chooseAccount = async (
+    _event: Electron.Event,
+    details: Electron.SelectWebauthnAccountDetails,
+    reply: (credentialId?: string | null) => void,
+  ) => {
+    let selected: string | undefined
+    try {
+      const { frame, accounts, relyingPartyId } = details
+      if (!frame || !accounts.length) return
+      const current = [...views.values()].find(
+        (entry) =>
+          entry.workspace &&
+          !isPrivateBrowserProfile(entry.profileId) &&
+          !entry.contents.isDestroyed() &&
+          entry.contents.mainFrame === frame,
+      )
+      if (!current || choosingAccount.has(current.window)) return
+      const site = new URL(frame.url)
+      if (
+        site.protocol !== 'https:' &&
+        !(site.protocol === 'http:' && site.hostname === 'localhost')
+      )
+        return
+      if (site.hostname !== relyingPartyId && !site.hostname.endsWith('.' + relyingPartyId)) return
+      const page = healthByPage.get(current.contents)
+      if (!page) return
+      const version = page.version
+      const active = () =>
+        !disposed &&
+        !current.contents.isDestroyed() &&
+        pageVisible(current) &&
+        current.view.getVisible() &&
+        current.window.isFocused() &&
+        page.version === version &&
+        current.contents.mainFrame === frame &&
+        details.frame === frame &&
+        current.contents.getURL() === site.href
+      choosingAccount.add(current.window)
+      try {
+        let index = 0
+        while (active()) {
+          const account = accounts[index]!
+          const label = (account.name || account.displayName || 'Unnamed account')
+            .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ')
+            .slice(0, 160)
+          const { response } = await dialog.showMessageBox(current.window, {
+            type: 'question',
+            message: 'Sign in to ' + site.origin + ' with a passkey?',
+            detail: 'Account ' + (index + 1) + ' of ' + accounts.length + ' · ' + label,
+            buttons:
+              accounts.length > 1
+                ? ['Cancel', 'Use this account', 'Next account']
+                : ['Cancel', 'Use this account'],
+            defaultId: 0,
+            cancelId: 0,
+          })
+          if (response === 2 && accounts.length > 1) {
+            index = (index + 1) % accounts.length
+            continue
+          }
+          if (response === 1 && active()) selected = account.credentialId
+          break
+        }
+      } finally {
+        choosingAccount.delete(current.window)
+      }
+    } catch {
+      // The page or native prompt can disappear mid-request. Electron still needs a reply.
+    } finally {
+      reply(selected)
+    }
+  }
   const visibility = createBrowserVisibility((contents) => {
     const entry = entriesByContents.get(contents)
     return entry ? pageVisible(entry) : undefined
@@ -557,6 +715,7 @@ export function registerBrowser(
         openerKey?: string
         openAsTab?: boolean
       }[]
+      changes: BrowserExtensionTabChange[]
       closed: string[]
       lost: string[]
       moved: { key: string; tab: BrowserWorkspaceTab }[]
@@ -568,7 +727,7 @@ export function registerBrowser(
     if (!events)
       windowTabs.set(
         windowId,
-        (events = { created: [], closed: [], lost: [], moved: [], favicons: [] }),
+        (events = { changes: [], created: [], closed: [], lost: [], moved: [], favicons: [] }),
       )
     return events
   }
@@ -576,6 +735,7 @@ export function registerBrowser(
     // Thread previews can poll in the same window as the shared Browser.
     if (!workspace) return {}
     const events = windowTabs.get(windowId)
+    const extensionChanges = events?.changes.splice(0) ?? []
     const createdTabs = events?.created.splice(0) ?? []
     const closedTabs = events?.closed.splice(0) ?? []
     const lostTabs = events?.lost.splice(0) ?? []
@@ -585,6 +745,7 @@ export function registerBrowser(
       tabCounts.set(windowId, (tabCounts.get(windowId) ?? 1) + movedTabs.length)
     return {
       detachedTabs: detachedTabKeys(windowId),
+      ...(extensionChanges.length ? { extensionChanges } : {}),
       ...(createdTabs.length ? { createdTabs } : {}),
       ...(closedTabs.length ? { closedTabs } : {}),
       ...(lostTabs.length ? { lostTabs } : {}),
@@ -642,7 +803,58 @@ export function registerBrowser(
     },
     tabs: () => [...views.values()].filter((e) => e.workspace).map(mediaTab),
   })
+  const extensionGroup = new WeakMap<Entry, { name: string; color: string }>()
   const extensions = createBrowserExtensions({
+    moveTab(profileId, contents, { windowId, index }) {
+      const entry = entriesByContents.get(contents)
+      if (!entry?.workspace || profileId !== entry.profileId || windowId !== entry.windowId)
+        throw new Error('Move tabs within their current browser window.')
+      const queue = tabEvents(windowId).changes
+      if (queue.length >= MAX_EXTENSION_TAB_EVENTS) throw new Error('Too many pending changes.')
+      queue.push({ action: 'move', key: entry.key, profileId, index })
+    },
+    discardTab(profileId, contents) {
+      const entry = entriesByContents.get(contents)
+      if (
+        !entry?.workspace ||
+        profileId !== entry.profileId ||
+        entry.foreground ||
+        entry.formEdited ||
+        entry.inactiveAt === undefined ||
+        keepsAwake(entry) ||
+        entry.videoPictureInPicture ||
+        entry.documentPip ||
+        media.keepAlive(contents) ||
+        cdp?.connected(JSON.stringify([entry.windowId, entry.key]))
+      )
+        throw new Error('This tab is in use.')
+      entry.sleeping = true
+      syncBackgroundThrottling(entry)
+      setImmediate(prune)
+    },
+    onTabGroupsChanged(profileId, groups) {
+      for (const entry of views.values()) {
+        if (!entry.workspace || entry.profileId !== profileId || entry.contents.isDestroyed())
+          continue
+        const queue = tabEvents(entry.windowId).changes
+        if (queue.length >= MAX_EXTENSION_TAB_EVENTS) continue
+        const group = groups.find((g) => g.tabIds.includes(entry.contents.id))
+        const previous = extensionGroup.get(entry)
+        if (group) {
+          const name = group.title.trim().slice(0, 60) || 'Group ' + group.id
+          const color =
+            group.color === 'green' || group.color === 'orange' || group.color === 'purple'
+              ? group.color
+              : 'blue'
+          if (name !== previous?.name || color !== previous.color)
+            queue.push({ action: 'group', profileId, key: entry.key, name, color })
+          extensionGroup.set(entry, { name, color })
+        } else if (previous) {
+          queue.push({ action: 'ungroup', profileId, key: entry.key, name: previous.name })
+          extensionGroup.delete(entry)
+        }
+      }
+    },
     create: async (profileId, details) => {
       const url =
         details.url &&
@@ -967,6 +1179,8 @@ export function registerBrowser(
       url: '',
     }
     if (workspace) {
+      if (!isPrivateBrowserProfile(profileId))
+        healthByPage.set(created.contents, pageHealth(created.contents))
       created.activity = createBrowserTabActivity(view.webContents)
       created.certificate = observeBrowserCertificate(view.webContents)
     }
@@ -975,6 +1189,15 @@ export function registerBrowser(
     if (workspace && !routingSessions.has(created.browserSession)) {
       const browserSession = created.browserSession
       routingSessions.add(browserSession)
+      browserSession.on('select-webauthn-account', chooseAccount)
+      if (process.platform === 'darwin')
+        browserSession.on('select-webauthn-authenticator', chooseAuthenticator)
+      browserSession.webRequest.onCompleted(({ webContents, statusCode }) => {
+        if (webContents && statusCode >= 400) healthByPage.get(webContents)?.response(statusCode)
+      })
+      browserSession.webRequest.onErrorOccurred(({ webContents, error }) => {
+        if (webContents && error !== 'net::ERR_ABORTED') healthByPage.get(webContents)?.failed()
+      })
       // webRequest is unavailable to installed extensions. Keep one listener per
       // owned session, and only consider navigations marked by will-navigate.
       browserSession.webRequest.onBeforeRequest((details, respond) => {
@@ -985,6 +1208,21 @@ export function registerBrowser(
         const source = [...views.values()].find(
           (entry) => entry.contents.id === details.webContentsId,
         )
+        const decision = getSharedBrowserPolicyController().evaluateMainFrameUrl(details.url, {
+          profileId,
+          source: 'request',
+          isExtensionUrl:
+            details.url.startsWith('chrome-extension://') &&
+            extensions.ownsUrl(profileId, details.url),
+        })
+        if (!decision.allowed) {
+          if (source) {
+            source.routeNavigation = undefined
+            source.navigationError = decision.message
+          }
+          respond({ cancel: true })
+          return
+        }
         const navigation = source?.routeNavigation
         if (source) source.routeNavigation = undefined
         const routed =
@@ -1522,6 +1760,14 @@ export function registerBrowser(
         views.get(JSON.stringify([created.windowId, created.key])) !== created
       )
         return { action: 'deny' }
+      const allowed = getSharedBrowserPolicyController().evaluateWindowOpenUrl(
+        details.url || 'about:blank',
+        { profileId },
+      )
+      if (!allowed.allowed) {
+        created.navigationError = allowed.message
+        return { action: 'deny' }
+      }
       const pipOptions = pipWindowOptions(details)
       if (pipOptions) {
         for (const entry of views.values())
@@ -1721,6 +1967,7 @@ export function registerBrowser(
         (entry) =>
           entry.windowId === created.windowId &&
           entry.view.getVisible() &&
+          !entry.splitView &&
           entry.previewBackgroundKey &&
           (entry === created || entry.previewBackgroundKey === created.key),
       )
@@ -1758,6 +2005,7 @@ export function registerBrowser(
     })
     view.webContents.on('before-input-event', (event, input) => {
       if (
+        !created.splitView &&
         created.previewBackgroundKey &&
         input.type === 'keyDown' &&
         !['Alt', 'Meta', 'Control', 'Shift'].includes(input.key) &&
@@ -2177,9 +2425,21 @@ export function registerBrowser(
   }
   ipcMain.handle('preview:browser', async (event, raw: unknown) => {
     const window = trustedWindow(event)
-    const command = decode(browserCommandSchema, raw)
+    const parsed = decodeResult(browserCommandSchema, raw)
+    // Electron logs rejected IPC errors, including any form values in the schema error's cause.
+    if (!parsed.success)
+      throw new Error('Invalid browser request. Review the fields and try again.')
+    const command = parsed.data
+    if (command.action === 'browser-resources') {
+      return {
+        url: '',
+        back: false,
+        forward: false,
+        resources: browserResourceRows(views.values(), window.id, app.getAppMetrics()),
+      }
+    }
     if (command.action === 'clear-history') {
-      clearLocalBrowserHistory()
+      clearLocalBrowserHistory(command.since)
       return
     }
     if (command.action === 'sync-tabs' || command.action === 'detach-tabs') {
@@ -2219,12 +2479,15 @@ export function registerBrowser(
         command.profileId,
       )
       const { operation, id } = command
-      if (operation === 'folder') await downloads.showFolder()
+      if (operation === 'require-scan' || operation === 'disable-scan')
+        downloads.setMalwareScanSettings({ enabled: operation === 'require-scan' })
+      else if (operation === 'folder') await downloads.showFolder()
       else if (operation !== 'list') {
         if (id === undefined) throw new Error('Choose a download.')
         if (operation === 'pause') downloads.pause(id)
         if (operation === 'resume') downloads.resume(id)
         if (operation === 'cancel') downloads.cancel(id)
+        if (operation === 'scan') await downloads.scan(id)
         if (operation === 'open') await downloads.open(id)
         if (operation === 'reveal') downloads.show(id)
         if (operation === 'retry') {
@@ -2236,16 +2499,215 @@ export function registerBrowser(
           await downloads.download({ url: previous.url, saveAs: true })
         }
       }
-      return { url: '', back: false, forward: false, downloads: downloads.search({ limit: 100 }) }
+      let requireDownloadScan: boolean | null
+      try {
+        requireDownloadScan = downloads.malwareScanSettings().enabled
+      } catch {
+        // Users must still be able to see downloads and repair an unreadable preference.
+        requireDownloadScan = null
+      }
+      return {
+        url: '',
+        back: false,
+        forward: false,
+        requireDownloadScan,
+        managedDownloadScan: getSharedBrowserPolicyController().isDownloadMalwareScanRequired(),
+        downloads: downloads.search({ limit: 100 }),
+      }
+    }
+    if (command.action === 'save-chrome-helper') {
+      if (isPrivateBrowserProfile(command.profileId))
+        throw new Error('Choose a regular profile to import.')
+      const { filePaths, canceled } = await dialog.showOpenDialog(window, {
+        title: 'Save the Chrome tab export helper in a new folder',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      if (canceled || !filePaths[0] || window.isDestroyed()) return
+      const root =
+        process.env.VITE_DEV_SERVER_URL && !app.isPackaged
+          ? join(app.getAppPath(), '../../tools/chrome-tab-export')
+          : join(dirname(indexPath), 'chrome-tab-export')
+      const files = await Promise.all(
+        ['manifest.json', 'popup.html', 'popup.css', 'popup.js', 'exporter.js'].map(
+          async (name) => ({ name, data: await readFile(join(root, name)) }),
+        ),
+      )
+      const folder = await mkdtemp(join(filePaths[0], 'Dovo Chrome Tab Export-'))
+      for (const { name, data } of files) await writeFile(join(folder, name), data, { flag: 'wx' })
+      return { url: '', back: false, forward: false, chromeHelperFolder: folder }
+    }
+    if (command.action === 'import-chrome') {
+      if (isPrivateBrowserProfile(command.profileId))
+        throw new Error('Choose a regular profile to import.')
+      const picked = await pickAndImportChromeProfileFiles(window)
+      if (!picked.canceled && !window.isDestroyed())
+        return { url: '', back: false, forward: false, importedChrome: picked }
+      return
     }
     if (command.action === 'open-tab') return openWorkspaceTab(window, command.key, command.tab)
     if (command.action === 'external') {
+      getSharedBrowserPolicyController().assertMainFrameNavigationAllowed(previewUrl(command.url))
       await shell.openExternal(previewUrl(command.url))
       return
     }
     const viewKey = JSON.stringify([window.id, command.key])
     let entry = views.get(viewKey)
     const detachedPin = detachedPinnedTabs.get(command.key)
+    if (command.action === 'open-chrome' || command.action === 'web-apps') {
+      const validateActiveWorkspaceView = (expected?: {
+        entry: Entry
+        profileId: string
+        url: string
+      }) => {
+        if (window.isDestroyed()) throw new Error('The browser window is no longer open.')
+        if (detachedPinnedTabs.get(command.key)?.source === window)
+          throw new Error(
+            'Open this tab in its detached browser window to launch it in Google Chrome.',
+          )
+        const current = views.get(viewKey)
+        if (
+          !current ||
+          current.key !== command.key ||
+          current.window !== window ||
+          current.windowId !== window.id ||
+          !current.workspace ||
+          current.sleeping ||
+          current.contents.isDestroyed()
+        )
+          throw new Error('Open an active Browser tab before opening it in Google Chrome.')
+        const activeKey = activeViews.get(window.id)?.key
+        const behindPreview = [...views.values()].some(
+          (other) =>
+            other !== current &&
+            other.windowId === window.id &&
+            other.foreground &&
+            !other.contents.isDestroyed() &&
+            other.previewBackgroundKey === current.key,
+        )
+        if (
+          !current.foreground ||
+          behindPreview ||
+          (activeKey !== undefined && activeKey !== viewKey)
+        )
+          throw new Error('Only the active Browser tab can be opened in Google Chrome.')
+        const currentUrl = current.contents.getURL()
+        if (
+          expected &&
+          (current !== expected.entry ||
+            current.profileId !== expected.profileId ||
+            currentUrl !== expected.url)
+        )
+          throw new Error('The Browser tab changed before Google Chrome could open it.')
+        return { entry: current, profileId: current.profileId, url: currentUrl }
+      }
+      const target = validateActiveWorkspaceView()
+      if (command.action === 'web-apps') {
+        const { operation, profileId, app: reviewed } = command
+        if (profileId !== target.profileId || isPrivateBrowserProfile(profileId))
+          throw new Error('Choose an active regular browser profile.')
+        const result = { url: target.url, back: false, forward: false, webApps: webApps(profileId) }
+        if (operation === 'list') return result
+        if (operation === 'inspect' || operation === 'install' || operation === 'install-system') {
+          const candidate = await inspectWebApp(target.entry.contents)
+          getSharedBrowserPolicyController().assertChromeLaunchAllowed({
+            profileId,
+            url: candidate.url,
+            mode: 'app',
+          })
+          validateActiveWorkspaceView(target)
+          if (operation === 'inspect') return { ...result, candidate }
+          if (
+            reviewed?.name !== candidate.name ||
+            reviewed.url !== candidate.url ||
+            reviewed.manifestId !== candidate.manifestId
+          )
+            throw new Error('The app changed. Review it again.')
+          if (operation === 'install-system') {
+            const { manifestId, url } = candidate
+            if (!manifestId) throw new Error('Check the web app identity again.')
+            const answer = await dialog.showMessageBox(window, {
+              type: 'question',
+              buttons: ['Cancel', 'Install on computer'],
+              defaultId: 0,
+              cancelId: 0,
+              message: 'Install ' + candidate.name + ' with Google Chrome?',
+              detail:
+                'Chrome will open this page in a separate app profile and add the app to your computer.\n\nPage: ' +
+                target.url +
+                '\nStart URL: ' +
+                url,
+            })
+            if (answer.response !== 1) return { ...result, webAppCanceled: true }
+            const saved = await changeWebApp(profileId, 'install', candidate, () =>
+              manageSystemApp(
+                { operation, profileId, url, manifestId, page: target.url },
+                { assertStillValid: () => validateActiveWorkspaceView(target) },
+              ),
+            )
+            return { ...result, webApps: saved }
+          }
+          const { name, url } = candidate
+          return { ...result, webApps: await changeWebApp(profileId, 'install', { name, url }) }
+        }
+        const installed = result.webApps.find(
+          (row) =>
+            row.url === reviewed?.url &&
+            row.name === reviewed.name &&
+            row.manifestId === reviewed.manifestId,
+        )
+        if (!installed) throw new Error('The app is no longer installed.')
+        if (installed.manifestId) {
+          if (operation !== 'uninstall-system')
+            throw new Error('Use the computer’s app launcher to open this app.')
+          const answer = await dialog.showMessageBox(window, {
+            type: 'question',
+            buttons: ['Cancel', 'Uninstall'],
+            defaultId: 0,
+            cancelId: 0,
+            message: 'Uninstall ' + installed.name + ' from this computer?',
+            detail:
+              'Chrome will remove the installed app and its shortcuts. Close the app and save your work first.\n\n' +
+              installed.url,
+          })
+          if (answer.response !== 1) return { ...result, webAppCanceled: true }
+          const manifestId = installed.manifestId
+          const saved = await changeWebApp(profileId, 'remove', installed, () =>
+            manageSystemApp(
+              { operation, profileId, url: installed.url, manifestId },
+              { assertStillValid: () => validateActiveWorkspaceView(target) },
+            ),
+          )
+          return { ...result, webApps: saved }
+        }
+        if (operation === 'uninstall-system') throw new Error('This app is saved only in Dovo.')
+        if (operation === 'remove')
+          return { ...result, webApps: await changeWebApp(profileId, 'remove', installed) }
+        await openBrowserPageInChrome(
+          { profileId, url: installed.url, mode: 'app' },
+          {
+            assertStillValid: () => {
+              validateActiveWorkspaceView(target)
+              if (!webApps(profileId).some((row) => !row.manifestId && row.url === installed.url))
+                throw new Error('The app was removed.')
+            },
+          },
+        )
+        return result
+      }
+      await openBrowserPageInChrome(
+        {
+          profileId: target.profileId,
+          url: target.url,
+          ...(command.mode ? { mode: command.mode } : {}),
+        },
+        {
+          assertStillValid: () => {
+            validateActiveWorkspaceView(target)
+          },
+        },
+      )
+      return
+    }
     if (detachedPin?.source === window && command.action === 'set-audio-muted')
       entry = views.get(JSON.stringify([detachedPin.target.id, command.key]))
     if (
@@ -2410,6 +2872,7 @@ export function registerBrowser(
           const background = views.get(JSON.stringify([window.id, entry.previewBackgroundKey]))
           if (background) setVisible(background, false)
           entry.previewBackgroundKey = undefined
+          entry.splitView = false
         }
         const wasOverlay = !!entry.overlayRaised
         const wasVisible = entry.view.getVisible()
@@ -2475,7 +2938,13 @@ export function registerBrowser(
         background !== entry &&
         background.workspace === workspace &&
         background.taskId === command.taskId &&
-        !background.contents.isDestroyed()
+        !background.contents.isDestroyed() &&
+        (!command.background?.split ||
+          (workspace &&
+            background.profileId === profileId &&
+            !isPrivateBrowserProfile(profileId) &&
+            !background.sleeping &&
+            /^https?:/.test(background.contents.getURL())))
           ? background
           : undefined
       if (retained && command.background) {
@@ -2485,7 +2954,16 @@ export function registerBrowser(
           setBoundsIfChanged(retained.view, backgroundBounds)
           // Paint the live opener immediately, including while the child loads.
           setVisible(retained, true)
-          raiseStudioOverlay(window)
+          if (command.background.split) {
+            retained.previewBackgroundKey = undefined
+            retained.splitView = false
+            retained.overlayRaised = false
+            if (
+              window.contentView.children.at(-2) !== retained.view ||
+              window.contentView.children.at(-1) !== entry?.view
+            )
+              window.contentView.addChildView(retained.view)
+          } else raiseStudioOverlay(window)
         }
       }
       if (workspace) {
@@ -2529,6 +3007,7 @@ export function registerBrowser(
         extensionPages.delete(viewKey)
       entry ??= createEntry(window, viewKey, command.key, profileId, workspace)
       entry.previewBackgroundKey = retained?.key
+      entry.splitView = !!retained && !!command.background?.split
       entry.keepAwake = command.keepAwake
       entry.sleeping = false
       // Selection precedes loading/painting. A selected page must not auto-pop out
@@ -2712,6 +3191,14 @@ export function registerBrowser(
               entry.documentPip),
         )
         .map((entry) => entry.key)
+      for (const entry of views.values())
+        if (
+          entry.windowId === window.id &&
+          entry.foreground &&
+          entry.splitView &&
+          entry.previewBackgroundKey
+        )
+          protectedKeys.push(entry.previewBackgroundKey)
       for (const capture of snapshot.captures ?? [])
         protectedKeys.push(capture.key, capture.sourceKey)
       return { url: '', back: false, forward: false, protectedKeys }
@@ -2872,6 +3359,98 @@ export function registerBrowser(
       return { url: '', back: false, forward: false, tabStates: tabStates(window.id) }
     }
     const navigation = entry.view.webContents.navigationHistory
+    if (command.action === 'extension-keyword') {
+      if (
+        !entry.workspace ||
+        entry.profileId !== command.profileId ||
+        !entry.foreground ||
+        entry.sleeping ||
+        isPrivateBrowserProfile(entry.profileId)
+      )
+        throw new Error('Choose an active regular tab first.')
+      const api = extensions.omnibox(entry.profileId)
+      const match = api?.keywords().find((item) => item.keyword === command.keyword)
+      if (!api || !match) throw new Error('No enabled extension has this keyword.')
+      const original = entry
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'question',
+        message: 'Send this search to ' + match.name + '?',
+        detail: command.text,
+        buttons: ['Cancel', 'Send'],
+        cancelId: 0,
+        defaultId: 0,
+      })
+      if (
+        response === 1 &&
+        views.get(viewKey) === original &&
+        original.foreground &&
+        extensions.omnibox(original.profileId) === api &&
+        api
+          .keywords()
+          .some((item) => item.extensionId === match.extensionId && item.keyword === match.keyword)
+      ) {
+        api.startInput(match.keyword)
+        api.enterInput(match.keyword, command.text)
+      }
+      return
+    }
+    if (command.action === 'replay-browser') {
+      const current = entry
+      const valid = () =>
+        views.get(viewKey) === current &&
+        current.workspace &&
+        current.foreground &&
+        !current.sleeping &&
+        current.profileId === command.profileId &&
+        !isPrivateBrowserProfile(current.profileId) &&
+        !current.contents.isDestroyed() &&
+        /^https?:/.test(current.contents.getURL()) &&
+        new URL(current.contents.getURL()).origin === command.origin
+      if (!valid()) throw new Error('Choose the active regular tab on this site to replay.')
+      return replayBrowser(current.contents.getURL(), command.paths, command.expected, valid)
+    }
+    if (command.action === 'fill-payment')
+      return executeBrowserPaymentFill({
+        entry,
+        viewKey,
+        activeViewKey: activeViews.get(window.id)?.key,
+        command,
+      })
+    if (command.action === 'fill-contact') {
+      const { contents } = entry
+      const url = contents.getURL()
+      const active = activeViews.get(window.id)?.key
+      if (
+        !entry.workspace ||
+        !entry.foreground ||
+        entry.sleeping ||
+        (active && active !== viewKey) ||
+        entry.profileId !== command.profileId ||
+        isPrivateBrowserProfile(entry.profileId) ||
+        contents.isLoadingMainFrame() ||
+        (entry.documentRevision ?? 0) !== command.revision ||
+        url !== command.url ||
+        !browserContactOrigin(url)
+      )
+        throw new Error(
+          'Choose the active regular HTTPS page and review the contact details again.',
+        )
+      const filledFields: unknown = await contents.executeJavaScriptInIsolatedWorld(1003, [
+        {
+          code:
+            '(' +
+            fillBrowserContact.toString() +
+            ')(' +
+            JSON.stringify(url) +
+            ',' +
+            JSON.stringify(command.fields) +
+            ')',
+        },
+      ])
+      if (typeof filledFields !== 'number' || filledFields < 0)
+        throw new Error('The page changed before filling. Review the site and try again.')
+      return { url, back: navigation.canGoBack(), forward: navigation.canGoForward(), filledFields }
+    }
     if (command.action === 'navigation-history') {
       const entries = navigation.getAllEntries()
       const active = navigation.getActiveIndex()
@@ -3013,6 +3592,71 @@ export function registerBrowser(
         forward: navigation.canGoForward(),
       }
     }
+    if (
+      command.action === 'browser-reader' ||
+      command.action === 'browser-investigation' ||
+      command.action === 'start-error-tracking' ||
+      command.action === 'clear-error-tracking'
+    ) {
+      const current = entry
+      const { contents } = current
+      const counts = healthByPage.get(contents)
+      const url = contents.getURL()
+      if (!current.workspace || !counts || !current.foreground || !/^https?:\/\//i.test(url))
+        throw new Error('Choose an active, regular website tab.')
+      if (command.action === 'start-error-tracking' || command.action === 'clear-error-tracking') {
+        const trackedErrors = counts.track(command.action === 'start-error-tracking')
+        return {
+          url,
+          back: navigation.canGoBack(),
+          forward: navigation.canGoForward(),
+          trackedErrors,
+        }
+      }
+      const version = counts.version
+      async function capture<T>(reading: Promise<T>) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const value = await Promise.race([
+          reading,
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => reject(new Error('Reading the page timed out.')), 10000)
+          }),
+        ]).finally(() => clearTimeout(timer))
+        if (
+          views.get(viewKey) !== current ||
+          contents.isDestroyed() ||
+          !current.foreground ||
+          contents.getURL() !== url ||
+          counts?.version !== version
+        )
+          throw new Error('The page changed during capture. Try again.')
+        return value
+      }
+      const page = { url, back: navigation.canGoBack(), forward: navigation.canGoForward() }
+      if (command.action === 'browser-reader') {
+        const article: unknown = await capture(
+          contents.executeJavaScriptInIsolatedWorld(1003, [
+            { code: '(' + readArticle.toString() + ')()' },
+          ]),
+        )
+        if (typeof article !== 'string' || !article.trim())
+          throw new Error('No readable article found. Select a passage instead.')
+        return { ...page, title: contents.getTitle(), article }
+      }
+      const { width, height } = current.view.getBounds()
+      if (width * height > 16000000)
+        throw new Error('The browser viewport is too large to capture. Resize it and try again.')
+      const image = await capture(contents.capturePage(undefined, { stayHidden: true }))
+      if (image.isEmpty()) throw new Error('The browser has no image to capture yet.')
+      const data = image.toDataURL()
+      if (data.length > 24000000)
+        throw new Error('The captured image is too large. Resize the browser and try again.')
+      return {
+        ...page,
+        image: data,
+        health: { ...counts.report(), width, height, chromium: process.versions.chrome },
+      }
+    }
     if (command.action === 'screenshot') {
       const image = await entry.view.webContents.capturePage(undefined, { stayHidden: true })
       if (image.isEmpty()) throw new Error('The browser has no image to capture yet.')
@@ -3041,6 +3685,7 @@ export function registerBrowser(
         ...(entry.themeColor !== undefined ? { themeColor: entry.themeColor } : {}),
         documentRevision: entry.documentRevision,
         zoomFactor: entry.contents.getZoomFactor(),
+        trackedErrors: healthByPage.get(entry.contents)?.trackedErrors,
         cdp: entry.cdp,
         ...(focusedTabKey ? { focusedTabKey } : {}),
         ...(command.tabCount !== undefined ? { tabStates: tabStates(window.id) } : {}),
@@ -3139,9 +3784,18 @@ export function registerBrowser(
     },
     dispose: async () => {
       disposed = true
+      for (const browserSession of downloadSessions) disposeBrowserDownloads(browserSession)
+      downloadSessions.clear()
       visibility.dispose()
       faviconObserver.dispose()
-      for (const browserSession of routingSessions) browserSession.webRequest.onBeforeRequest(null)
+      for (const browserSession of routingSessions) {
+        browserSession.off('select-webauthn-account', chooseAccount)
+        if (process.platform === 'darwin')
+          browserSession.off('select-webauthn-authenticator', chooseAuthenticator)
+        browserSession.webRequest.onBeforeRequest(null)
+        browserSession.webRequest.onCompleted(null)
+        browserSession.webRequest.onErrorOccurred(null)
+      }
       routingSessions.clear()
       awakeRequests.clear()
       focusedTabs.clear()
@@ -3164,8 +3818,6 @@ export function registerBrowser(
       pendingReturns.clear()
       profileWindows.clear()
       await extensions.dispose()
-      for (const browserSession of downloadSessions) disposeBrowserDownloads(browserSession)
-      downloadSessions.clear()
       const bridge = cdp ?? (await cdpPending)
       await bridge?.close()
     },

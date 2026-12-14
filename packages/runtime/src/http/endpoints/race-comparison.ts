@@ -1,3 +1,5 @@
+import { Schema } from 'effect'
+import { setTimeout as delay } from 'node:timers/promises'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -7,12 +9,14 @@ import {
   raceComparisonRequestSchema,
   raceComparisonResponseSchema,
   type RaceComparison,
+  type ModelRaceResult,
 } from '@dovo/protocol'
 import { HttpError } from '../../errors.js'
 import {
   isEligibleSourceFile,
   isGitTreeId,
   regressionIsolationEnabled,
+  pythonChecksEnabled,
   sameNodeTests,
   testGitTree,
 } from '../../jobs/isolate-regression.js'
@@ -46,6 +50,7 @@ function checkpoints(s: Services, raceId: string) {
       last.status !== 'completed' ||
       !check?.after ||
       !isGitTreeId(check.after) ||
+      check.omitted.length ||
       check.error ||
       check.sharedCheckout ||
       check.restorePending ||
@@ -117,21 +122,128 @@ async function runComparison(input: RaceCheckpoints, signal: AbortSignal): Promi
   }
 }
 
+const waiting = new WeakMap<Services, Set<string>>()
+
+const pendingPrefix = 'race-pending:'
+const jobSchema = Schema.Struct({
+  deadline: Schema.Int,
+  turns: Schema.Array(Schema.Struct({ id: Schema.String, turnId: Schema.String })),
+})
+type Job = typeof jobSchema.Type
+
+export function resumeRaceChecks(s: Services) {
+  const jobs = s.db
+    .prepare<[string], { id: string; value: string }>(
+      'SELECT id,value FROM documents WHERE id GLOB ? ORDER BY rowid',
+    )
+    .all(pendingPrefix + '*')
+  for (const { id, value } of jobs) {
+    try {
+      const job = decode(jobSchema, JSON.parse(value))
+      if (
+        regressionIsolationEnabled() &&
+        job.deadline > Date.now() &&
+        job.turns.length >= 2 &&
+        job.turns.length <= 4 &&
+        new Set(job.turns.map((t) => t.id)).size === job.turns.length
+      ) {
+        void schedule(s, id.slice(pendingPrefix.length), Promise.resolve(job))
+        continue
+      }
+    } catch {
+      // A damaged record must never start work or block startup.
+    }
+    s.db.prepare('DELETE FROM documents WHERE id=?').run(id)
+  }
+}
+
+export function compareFirstTurns(
+  s: Services,
+  { raceId, tasks }: ModelRaceResult,
+  started: Promise<unknown>,
+) {
+  return schedule(
+    s,
+    raceId,
+    started.then(() => {
+      const job: Job = {
+        deadline: Date.now() + 15 * 60000,
+        turns: tasks.map(({ id }) => {
+          const task = s.store.taskSummary(id)
+          const turnId = task.history.latestTurn?.id ?? task.activeRunId
+          if (!turnId) throw new Error('Missing initial turn')
+          return { id, turnId }
+        }),
+      }
+      s.db
+        .prepare('INSERT INTO documents (id,value) VALUES (?,?)')
+        .run(pendingPrefix + raceId, JSON.stringify(job))
+      return job
+    }),
+  )
+}
+
+// Never resubmit the prompts. Only the original turns may authorize a resumed check.
+async function schedule(s: Services, raceId: string, ready: Promise<Job>) {
+  const pending = waiting.get(s) ?? new Set<string>()
+  waiting.set(s, pending)
+  pending.add(raceId)
+  const finish = s.pushNotifications.deferRaceCompletions(raceId)
+  const signal = s.acpController.signal
+  let comparison: RaceComparison | undefined
+  try {
+    const { turns, deadline } = await ready
+    signal.throwIfAborted()
+    await Promise.all(
+      turns.map((t) => s.tasks.waitUntilIdle(t.id, Math.max(0, deadline - Date.now()))),
+    )
+    while (active.has(s) && Date.now() < deadline) await delay(250, undefined, { signal })
+    if (signal.aborted || Date.now() >= deadline || !regressionIsolationEnabled()) return
+    for (const { id, turnId } of turns) {
+      const task = s.store.taskSummary(id)
+      if (
+        task.raceId !== raceId ||
+        task.history.turns !== 1 ||
+        task.history.latestTurn?.id !== turnId
+      )
+        return
+    }
+    comparison = (await checkAndSave(s, raceId, turns.length)).comparison
+  } catch {
+    // Release ordinary notifications and leave manual checks available on failure.
+  } finally {
+    pending.delete(raceId)
+    if (!signal.aborted) {
+      s.db.prepare('DELETE FROM documents WHERE id=?').run(pendingPrefix + raceId)
+      finish(comparison)
+    }
+  }
+}
+
 export async function compareModelRace(s: Services, raw: unknown) {
   if (!regressionIsolationEnabled())
     throw new HttpError(403, 'Offline Node checks are disabled on this computer.')
   const { raceId, action } = decode(raceComparisonRequestSchema, raw)
-  const key = 'race-comparison:' + raceId
+  if (waiting.get(s)?.has(raceId)) {
+    if (action === 'read') return { pending: true as const }
+    throw new HttpError(409, 'This comparison is already scheduled.')
+  }
   if (action === 'read') {
+    const key = 'race-comparison:' + raceId
     const saved = s.db.prepare('SELECT value FROM documents WHERE id=?').pluck().get(key)
     if (typeof saved !== 'string') return {}
     const { comparison } = decode(raceComparisonResponseSchema, JSON.parse(saved))
     if (!comparison || !matchesCheckpoints(comparison, checkpoints(s, raceId))) return {}
     return { comparison }
   }
+  return checkAndSave(s, raceId)
+}
+
+async function checkAndSave(s: Services, raceId: string, expectedCount?: number) {
+  const key = 'race-comparison:' + raceId
   if (active.has(s)) throw new HttpError(409, 'Another offline check is running on this computer.')
   const input = checkpoints(s, raceId)
-  if (!input)
+  if (!input || (expectedCount && input.candidates.length !== expectedCount))
     throw new HttpError(
       409,
       'Finish the race turns with a shared starting checkpoint in one project before comparing.',
@@ -148,11 +260,15 @@ export async function compareModelRace(s: Services, raw: unknown) {
         'Could not compare Node tests. Check the local Docker image, saved trees and dependency-free test setup.',
       )
     })
+    s.acpController.signal.throwIfAborted()
     if (!matchesCheckpoints(comparison, checkpoints(s, raceId)))
       throw new HttpError(409, 'The race changed during comparison. Run the tests again.')
-    s.db
-      .prepare('INSERT OR REPLACE INTO documents (id,value) VALUES (?,?)')
-      .run(key, JSON.stringify({ comparison }))
+    s.db.transaction(() => {
+      s.db
+        .prepare('INSERT OR REPLACE INTO documents (id,value) VALUES (?,?)')
+        .run(key, JSON.stringify({ comparison }))
+      s.db.prepare('DELETE FROM documents WHERE id=?').run(pendingPrefix + raceId)
+    })()
     return { comparison }
   } finally {
     active.delete(s)
@@ -194,11 +310,17 @@ export async function runPairedCheckpointCheck(s: Services, raw: unknown) {
   }
 }
 
-async function checkpointCounts(s: Services, cwd: string, revision: string) {
+async function checkpointCounts(
+  s: Services,
+  cwd: string,
+  revision: string,
+  runner: 'all' | 'python' = 'all',
+) {
   const { passed, failed, incomplete, names } = await testGitTree(
     cwd,
     revision,
     AbortSignal.any([s.acpController.signal, AbortSignal.timeout(35000)]),
+    runner,
   )
   return {
     runtimeId: s.runtimeId,
@@ -210,13 +332,18 @@ async function checkpointCounts(s: Services, cwd: string, revision: string) {
   }
 }
 
-export async function diagnoseCheckpoint(s: Services, cwd: string, revision: string) {
-  if (!regressionIsolationEnabled())
-    throw new HttpError(403, 'Offline Node checks are disabled on this computer.')
+export async function diagnoseCheckpoint(
+  s: Services,
+  cwd: string,
+  revision: string,
+  runner: 'all' | 'python' = 'all',
+) {
+  if (runner === 'python' ? !pythonChecksEnabled() : !regressionIsolationEnabled())
+    throw new HttpError(403, 'Offline checks for this language are disabled on this computer.')
   if (active.has(s)) throw new HttpError(409, 'Another offline check is running on this computer.')
   active.add(s)
   try {
-    return await checkpointCounts(s, cwd, revision)
+    return await checkpointCounts(s, cwd, revision, runner)
   } catch {
     throw new HttpError(422, 'Could not test this checkpoint in offline Docker.')
   } finally {

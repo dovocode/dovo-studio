@@ -377,6 +377,26 @@ it.each(['missing', 'unsupported'])(
   },
 )
 
+it('selects a model using only the chosen queued prompt when sending immediately', async () => {
+  const s = setup()
+  try {
+    s.store.updateTask('task', (task) => ({
+      ...task,
+      queuePaused: true,
+      queue: [
+        { id: 'held', role: 'user', text: 'Private later request', createdAt: '' },
+        { id: 'chosen', role: 'user', text: 'Select a model for this one', createdAt: '' },
+      ],
+    }))
+    await runClientEffect(s.selection.resolveEffect('task', { id: 'chosen' }))
+    expect(s.runs).toHaveLength(1)
+    expect(JSON.parse(s.runs[0]!.prompt).request).toBe('Select a model for this one')
+    expect(s.runs[0]!.prompt).not.toContain('Private later request')
+  } finally {
+    await s.close()
+  }
+})
+
 it.each(['auto', 'smart'] as const)(
   'replaces a provisional ACP lock after the first prompt is accepted in %s mode',
   async (mode) => {

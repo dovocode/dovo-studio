@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  firstRaceCandidateToReview,
   createRuntimeClient,
   raceComparisonResponseSchema,
   type RaceComparison,
@@ -9,7 +10,7 @@ import {
 import { useInterfaceText } from './interface-language'
 
 type State = { scope: string } & (
-  | { phase: 'read' | 'run' }
+  | { phase: 'read' | 'run' | 'pending' }
   | { phase: 'error'; message: string }
   | { phase: 'ready'; comparison?: RaceComparison }
 )
@@ -43,10 +44,14 @@ export function useRaceComparison(
         '/api/tasks/race/compare',
         { raceId, action },
         raceComparisonResponseSchema,
-        { signal: operation.signal },
+        { signal: operation.signal, timeoutMs: action === 'run' ? 145000 : undefined },
       )
       if (!operation.signal.aborted)
-        setState({ scope, phase: 'ready', comparison: response.comparison })
+        setState(
+          response.pending
+            ? { scope, phase: 'pending' }
+            : { scope, phase: 'ready', comparison: response.comparison },
+        )
     } catch (error) {
       if (!operation.signal.aborted)
         setState({
@@ -66,7 +71,13 @@ export function useRaceComparison(
       controller.current = undefined
     }
   }, [scope, expanded])
+  useEffect(() => {
+    if (current?.phase !== 'pending') return
+    const timer = setTimeout(() => void load('read'), 2000)
+    return () => clearTimeout(timer)
+  }, [current])
   const comparison = current?.phase === 'ready' ? current.comparison : undefined
+  const recommended = comparison && firstRaceCandidateToReview(comparison)
   const totals = (row: RaceComparison['baseline']) =>
     uiText('{passed} passed · {failed} failed', { passed: row.passed, failed: row.failed })
   const rows = comparison
@@ -100,14 +111,26 @@ export function useRaceComparison(
     expanded,
     toggle: () => setOpen(expanded ? undefined : owner),
     rows,
+    recommendation: recommended
+      ? uiText('Review {label} first. Only this version passed the failing suite.', {
+          label: rows.find((row) => row.id === recommended)?.label ?? recommended,
+        })
+      : undefined,
     checkedAt: comparison?.checkedAt,
     error: current?.phase === 'error' ? current.message : undefined,
-    busy: !current || current.phase === 'read' || current.phase === 'run',
+    busy:
+      !current ||
+      current.phase === 'read' ||
+      current.phase === 'run' ||
+      current.phase === 'pending',
     title: uiText('Compare Node tests'),
     description: uiText(
       'Run dependency-free tests on saved checkpoints in offline Docker containers. Only JavaScript and TypeScript source changes qualify.',
     ),
-    action: current?.phase === 'run' ? uiText('Testing checkpoints…') : uiText('Run offline tests'),
+    action:
+      current?.phase === 'run' || current?.phase === 'pending'
+        ? uiText('Testing checkpoints…')
+        : uiText('Run offline tests'),
     run: () => load('run'),
     refresh: () => load('read'),
   }

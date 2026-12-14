@@ -1773,6 +1773,7 @@ function TaskDetailContent({
                           ref={setCheckpointReview}
                           appSupported={snapshot.checkpointAppSupported}
                           teamSupported={snapshot.engineeringTeamSupported}
+                          pythonSupported={snapshot.checkpointPythonSupported}
                           diagnosisSupported={snapshot.checkpointDiagnosisSupported}
                           auditSupported={snapshot.checkpointAuditSupported}
                           computers={overviews}

@@ -22,6 +22,44 @@ node scripts/check-bot-run-audit-browser.mjs
 For the review flow across all 15 features, see
 [Try a change from a saved checkpoint](checkpoint-review.md).
 
+### Measure the desktop launcher
+
+On Linux with Xvfb and Openbox, build the desktop app and run the Electron check on an idle
+computer. It uses a temporary profile, 60 sample apps, 12 commands and 40 Studio entries. Clipboard
+capture is off. You do not need a paired computer or a model account.
+
+```sh
+pnpm --filter @dovo/desktop build
+DOVO_PALETTE_BENCHMARK=1 DOVO_PALETTE_BENCHMARK_OUTPUT="$PWD/launcher-benchmark.json" \
+  xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & node scripts/check-desktop-palette-native.mjs'
+```
+
+After three warmups the check measures 15 opens and 15 searches each for an app, a fuzzy command, a
+calculation and a Studio thread. Each trial waits for the expected selection. **Warm launch** starts
+when the host asks Electron to show the palette and ends with the search field focused and **Agent
+center** visible. Physical key latency and cold startup are outside that interval. **Search**
+includes typing the query with no added delay. Use `settleAfterLastKeyMs` in the JSON to separate
+the final update from typing.
+
+Compare the median and 95th percentile across repeated runs. The five one-second idle samples
+include the Electron host and its child processes. PSS counts each process's share of shared memory.
+Use the open and hidden measurements to see how much stays resident after dismissal.
+
+Two local runs on an AMD Ryzen 7 255 with Electron 45.7.0 completed all 30 measured opens and 120
+searches with the expected selection.
+
+| Measurement                               |        First run |       Second run |
+| ----------------------------------------- | ---------------: | ---------------: |
+| Warm launch, median / p95                 | 41.66 / 46.30 ms | 41.37 / 43.88 ms |
+| All four search cases, median / p95       | 32.31 / 65.77 ms | 32.36 / 66.25 ms |
+| From the last key, median / p95           |  9.61 / 29.56 ms |  8.77 / 28.73 ms |
+| Hidden, median PSS                        |       537.90 MiB |       603.61 MiB |
+| Hidden, median CPU as a share of one core |            1.98% |            2.96% |
+
+Memory and CPU cover all five Electron processes in the fixture. Measuring the launcher's added cost
+requires a separate host-only baseline. Repeat on the target desktop with its real workspace before
+setting a performance budget.
+
 ### Compare model race checkpoints
 
 Start a model race on desktop or web in a Git project with a failing, dependency-free `node --test`

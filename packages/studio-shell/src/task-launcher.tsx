@@ -1,3 +1,5 @@
+import type { StudioCommand } from '@dovo/studio-core'
+import { useLauncherCatalog } from './launcher-catalog'
 import { createPortal } from 'react-dom'
 import { permissionPolicyUIIssue } from '@dovo/studio-ui'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
@@ -17,6 +19,7 @@ import {
   type TaskLauncherBridge,
 } from '@dovo/protocol'
 import {
+  Checkbox,
   Dialog,
   DialogContent,
   DialogHeader,
@@ -45,7 +48,14 @@ import {
   type LauncherAttempt,
 } from '@dovo/protocol'
 
-export function TaskLauncher({ bridge }: { bridge: TaskLauncherBridge }) {
+export function TaskLauncher({
+  bridge,
+  commands = [],
+}: {
+  bridge: TaskLauncherBridge
+  commands?: StudioCommand[]
+}) {
+  useLauncherCatalog(bridge.studio, commands)
   const { runtimeRegistry, runtimes } = useWorkspace()
   const supported = JSON.stringify(
     runtimes.flatMap(({ profile, snapshot }) =>
@@ -65,6 +75,15 @@ export function TaskLauncher({ bridge }: { bridge: TaskLauncherBridge }) {
         id: 'studio.desktop-palette',
         title: 'Open system command palette',
         run: () => void bridge.showPalette('search'),
+      }),
+    [bridge, registerCommand],
+  )
+  useEffect(
+    () =>
+      registerCommand({
+        id: 'studio.quick-ai',
+        title: 'Quick AI · ask without starting a thread',
+        run: () => void bridge.showPalette('ai'),
       }),
     [bridge, registerCommand],
   )
@@ -98,6 +117,8 @@ export function TaskLauncher({ bridge }: { bridge: TaskLauncherBridge }) {
   return null
 }
 
+const promptLimit = 120000
+
 export function TaskLauncherForm({
   bridge,
   active = true,
@@ -105,7 +126,7 @@ export function TaskLauncherForm({
 }: {
   bridge: TaskLauncherBridge
   active?: boolean
-  prefill?: { prompt: string }
+  prefill?: { prompt: string; runtimeId?: string; delegate?: boolean }
 }) {
   const { runtimeRegistry, activeRuntimeId, readRuntime, runtimes } = useWorkspace()
   const [open, setOpen] = useState(true)
@@ -121,6 +142,8 @@ export function TaskLauncherForm({
   const [loading, setLoading] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [delegate, setDelegate] = useState(false)
+  const [blockedPrefill, setBlockedPrefill] = useState('')
   const attempt = useRef<LauncherAttempt | null>(null)
   const submitting = useRef(false)
   const manualSelection = useRef(false)
@@ -128,8 +151,14 @@ export function TaskLauncherForm({
   useEffect(() => {
     if (!prefill) return
     setOpen(true)
-    if (prefill.prompt && !attempt.current && !submitting.current)
-      setText((current) => [current, prefill.prompt].filter(Boolean).join('\n\n'))
+    if (!prefill.prompt) return
+    if (attempt.current || submitting.current) {
+      setBlockedPrefill((current) => [current, prefill.prompt].filter(Boolean).join('\n\n'))
+      return
+    }
+    if (prefill.delegate) setDelegate(true)
+    if (prefill.runtimeId && !text) setRuntimeId(prefill.runtimeId)
+    setText((current) => [current, prefill.prompt].filter(Boolean).join('\n\n'))
   }, [prefill])
   const close = () => {
     setOpen(false)
@@ -178,6 +207,7 @@ export function TaskLauncherForm({
     }
   }, [active, open, runtimeId, runtimeRegistry.profiles, readRuntime, refresh])
   const autoProject =
+    !delegate &&
     snapshot?.autoProjectSelectionEnabled === true &&
     projectMode !== 'manual' &&
     snapshot.workspace.repositories.some(
@@ -199,8 +229,21 @@ export function TaskLauncherForm({
   const selectionIssue = selection?.harness
     ? permissionPolicyUIIssue(selection.harness, snapshot?.permissionPolicySupported === true)
     : undefined
+  const sizeIssue =
+    text.trim().length > promptLimit
+      ? 'Shorten the draft to 120,000 characters before sending.'
+      : undefined
+  const destination = snapshot?.workspace.repositories.find((repo) => repo.id === repositoryId)
+  const destinationIssue =
+    delegate &&
+    (!destination ||
+      destination.kind === 'scratch' ||
+      destination.kind === 'folder' ||
+      destination.gitIdentityError)
+      ? 'Choose a Git project to delegate in a new worktree.'
+      : undefined
   const dispatch = async () => {
-    if (submitting.current || selectionIssue) return
+    if (submitting.current || selectionIssue || sizeIssue || destinationIssue) return
     const profile = runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
     const repository = snapshot?.workspace.repositories.find(
       (repository) => repository.id === repositoryId,
@@ -215,6 +258,7 @@ export function TaskLauncherForm({
         attempt.current = {
           task: {
             ...createLauncherTask(snapshot, repository, agent, text, randomUUID()),
+            ...(delegate ? { execution: 'worktree', worktreeIncludeChanges: false } : {}),
             autoProject: autoProject || undefined,
             harnessCustomized: manualSelection.current || undefined,
           },
@@ -230,6 +274,7 @@ export function TaskLauncherForm({
       attempt.current = null
       manualSelection.current = false
       setText('')
+      setDelegate(false)
       close()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -298,6 +343,39 @@ export function TaskLauncherForm({
           </DialogDescription>
         </DialogHeader>
         <div>
+          {blockedPrefill && (
+            <div className="mb-3 space-y-2 text-sm">
+              <p>A send was pending. This text is separate from that message.</p>
+              <textarea
+                aria-label="Waiting draft"
+                readOnly
+                className="w-full rounded border p-2"
+                value={blockedPrefill}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={locked}
+                onClick={() => {
+                  setText((current) => [current, blockedPrefill].filter(Boolean).join('\n\n'))
+                  setBlockedPrefill('')
+                }}
+              >
+                Append to draft
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setBlockedPrefill('')}>
+                Dismiss
+              </Button>
+            </div>
+          )}
+          <label className="mb-3 flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={delegate}
+              disabled={locked}
+              onCheckedChange={(value) => setDelegate(value === true)}
+            />
+            Delegate in a new Git worktree
+          </label>
           <ComposerSurface
             onSubmit={(event) => {
               event.preventDefault()
@@ -334,6 +412,8 @@ export function TaskLauncherForm({
                 disabled={
                   busy ||
                   !!selectionIssue ||
+                  !!sizeIssue ||
+                  !!destinationIssue ||
                   (!attempt.current &&
                     (!snapshot ||
                       loading ||
@@ -344,7 +424,7 @@ export function TaskLauncherForm({
                 }
               />
             }
-            error={error || selectionIssue}
+            error={sizeIssue || destinationIssue || error || selectionIssue}
           >
             <ComposerTextarea
               ref={input}
@@ -352,7 +432,7 @@ export function TaskLauncherForm({
               aria-label="Thread prompt"
               placeholder="What would you like to build or fix?"
               value={text}
-              maxLength={120000}
+              maxLength={promptLimit}
               disabled={locked}
               onChange={(event) => setText(event.target.value)}
             />

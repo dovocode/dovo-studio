@@ -36,6 +36,7 @@ import { agentDiscoveryCache } from '../catalogs/discovery-cache.js'
 import { configuredModelCatalogKey } from '../catalogs/model-cache.js'
 import { HttpError, runtimeOperation, runtimeProgram } from '../../errors.js'
 import type { TitleGeneration } from './title-generation.js'
+import { matchesDirectMessage, type DirectMessage } from './task-queue.js'
 
 type Candidate = {
   discovery: Agent
@@ -55,9 +56,13 @@ type Candidate = {
 
 // Once Send saves a prompt, draft edits and title/view updates are independent of
 // that selection. Compare its input and execution choices, rather than all UI state.
-const selectionState = (task: Task, text?: string) => {
+const selectionState = (task: Task, input?: string | DirectMessage) => {
   // Pausing changes delivery, not the prompt used for this model choice.
-  const message = task.queue?.[0] ?? task.messages.find((message) => message.role === 'user')
+  const queued =
+    typeof input === 'object' ? task.queue?.find((item) => item.id === input.id) : task.queue?.[0]
+  if (typeof input === 'object' && !matchesDirectMessage(input, queued))
+    throw new HttpError(409, 'The queued message changed during model selection.')
+  const message = queued ?? task.messages.find((item) => item.role === 'user')
   return {
     repositoryId: task.repositoryId,
     autoProject: task.autoProject,
@@ -74,7 +79,7 @@ const selectionState = (task: Task, text?: string) => {
     delegation: task.delegation,
     turns: task.turns?.length,
     message: message && { ...message, paused: undefined },
-    draft: text ?? (message ? undefined : task.draft),
+    draft: typeof input === 'string' ? input : message ? undefined : task.draft,
   }
 }
 
@@ -109,12 +114,14 @@ export class ModelSelection {
     void this.candidates(repositoryId, defaults, sameHarness).catch(() => {})
   }
 
-  resolveEffect(id: string, text?: string, signal?: AbortSignal) {
+  resolveEffect(id: string, input?: string | DirectMessage, signal?: AbortSignal) {
     return runtimeProgram(
       Effect.gen({ self: this }, function* () {
         signal?.throwIfAborted()
         const before = this.store.task(id)
         if (!before.modelSelection) return
+        const selected = selectionState(before, input)
+        const text = typeof input === 'object' ? selected.message?.text : input
         if (before.modelSelection !== 'inherit') this.requireEnabled()
         if (before.turns?.length || before.sessionId || before.delegation)
           throw new HttpError(409, 'Choose Inherit, Tune or Maestro before the first turn.')
@@ -303,7 +310,7 @@ export class ModelSelection {
         if (before.modelSelection !== 'inherit') this.requireEnabled()
         const latest = this.store.task(id)
         if (
-          !isDeepStrictEqual(selectionState(latest, text), selectionState(before, text)) ||
+          !isDeepStrictEqual(selectionState(latest, input), selected) ||
           !isDeepStrictEqual(
             resolveTaskAgent(latest, this.store.get().agents) ?? projectDefaults,
             current,

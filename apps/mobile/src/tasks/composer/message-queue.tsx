@@ -11,6 +11,8 @@ import {
   watchMessagePreview,
   messageSourceLabel,
   messageSourceFor,
+  queuedMessageVersion,
+  canSendQueuedImmediately,
   randomUUID,
   turnSettingsLabel,
   responses,
@@ -89,6 +91,13 @@ export function MessageQueue({
   const firstPaused = queue.findIndex((message) => message.paused)
   const change = (action: string, messageId?: string, beforeMessageId?: string | null) => {
     if (admitted.current || busy || pendingOrderRef.current === order) return
+    const immediate =
+      action === 'send-now' ? queue.find((item) => item.id === messageId) : undefined
+    if (
+      action === 'send-now' &&
+      (!immediate || !snapshot?.queueSendNowSupported || !canSendQueuedImmediately(task, immediate))
+    )
+      return
     const changesOrder = action === 'move' || action === 'duplicate'
     if (action === 'move') {
       const ids = task.queue?.map((message) => message.id) ?? []
@@ -115,7 +124,7 @@ export function MessageQueue({
       setPendingOrder(order)
     }
     admitted.current = true
-    if (action === 'steer') followLatest?.()
+    if (action === 'steer' || immediate) followLatest?.()
     const duplicateMessageId = action === 'duplicate' ? randomUUID() : undefined
     void run(() =>
       callEffect(
@@ -123,7 +132,8 @@ export function MessageQueue({
         {
           id: task.id,
           action,
-          runId: action === 'steer' ? task.activeRunId : undefined,
+          runId: action === 'steer' || immediate ? task.activeRunId : undefined,
+          ...(immediate ? { expectedVersion: queuedMessageVersion(immediate) } : {}),
           messageId,
           duplicateMessageId,
           beforeMessageId,
@@ -165,18 +175,6 @@ export function MessageQueue({
       admitted.current = false
     })
   }
-  const canSteer = (message: (typeof queue)[number]) =>
-    connected &&
-    !busy &&
-    !task.archived &&
-    !task.archivedAt &&
-    !message.steering &&
-    !!task.activeRunId &&
-    !actions.editing &&
-    task.status === 'running' &&
-    !message.turnSettings &&
-    !message.plan &&
-    !pendingMessages.some((item) => item.message.id === message.id)
   const canEdit = (message: (typeof queue)[number]) =>
     connected &&
     !busy &&
@@ -354,6 +352,17 @@ export function MessageQueue({
                 !!pendingMessage ||
                 !!message.steering
               const paused = message.paused || task.queuePaused
+              const sendDisabled =
+                removeDisabled ||
+                !!actions.editing ||
+                (!snapshot?.queueSendNowSupported && task.status !== 'running') ||
+                !canSendQueuedImmediately(task, message)
+              const immediateLabel = uiText('Send queued message {value0} immediately', {
+                value0: index + 1,
+              })
+              const sendNow = () =>
+                change(snapshot?.queueSendNowSupported ? 'send-now' : 'steer', message.id)
+              const sendWhenIdle = snapshot?.queueSendNowSupported && task.status !== 'running'
               const blockedBy =
                 firstPaused >= 0 && firstPaused < index ? firstPaused + 1 : undefined
               const state = [
@@ -636,11 +645,15 @@ export function MessageQueue({
                         onPress: () => change('duplicate', message.id),
                       },
                       {
-                        title: uiText('Steer now'),
-                        label: uiText('Steer with message {value0}', { value0: index + 1 }),
-                        icon: 'steer',
-                        disabled: !canSteer(message),
-                        onPress: () => change('steer', message.id),
+                        title: snapshot?.queueSendNowSupported
+                          ? uiText('Send immediately')
+                          : uiText('Steer now'),
+                        label: snapshot?.queueSendNowSupported
+                          ? immediateLabel
+                          : uiText('Steer with message {value0}', { value0: index + 1 }),
+                        icon: sendWhenIdle ? 'send' : 'steer',
+                        disabled: sendDisabled,
+                        onPress: sendNow,
                       },
                       {
                         title: uiText('Remove'),
@@ -667,10 +680,14 @@ export function MessageQueue({
                     onPress={() => change('remove', message.id)}
                   />
                   <IconButton
-                    icon="steer"
-                    label={uiText('Steer with queued message {value0}', { value0: index + 1 })}
-                    disabled={!canSteer(message)}
-                    onPress={() => change('steer', message.id)}
+                    icon={sendWhenIdle ? 'send' : 'steer'}
+                    label={
+                      sendWhenIdle
+                        ? immediateLabel
+                        : uiText('Steer with queued message {value0}', { value0: index + 1 })
+                    }
+                    disabled={sendDisabled}
+                    onPress={sendNow}
                   />
                 </View>
               )

@@ -196,6 +196,12 @@ Desktop extensions can request `history`, `downloads`, `downloads.open` and `ide
 events use the current permission grants and the extension's browser profile. Removing a permission
 revokes subsequent calls and event delivery. Private profiles do not run extensions.
 
+Extensions can create and rename tab groups, move regular tabs in the same window and request
+discard of inactive tabs. Active forms, calls and other protected pages stay open. Dovo maps
+unsupported group colors to blue. An extension side panel opens in an extension tab. Type
+`!keyword text` into a regular desktop address bar and confirm the extension name before sending the
+query. Suggestions are not streamed as you type.
+
 History records HTTP/HTTPS visits and titles from native shared-browser tabs, with per-profile
 persistent storage. It supports search, visits, adding/removing URLs, time-range/all deletion and
 visit events. Extension/OAuth pages and thread previews are excluded. This store is separate from
@@ -208,12 +214,21 @@ Downloads use Electron's real DownloadItems and per-profile persistent records. 
 zone offset works, and rejects an unparsable date. Downloads support headers, relative filenames,
 conflict handling and native Save As. Filenames cannot escape Downloads, including via existing
 symlinks. Opening a file requires `downloads.open` and a native confirmation. IDs are not reused
-after erasing records. Interrupted downloads from an earlier app process cannot resume. POST/body
-requests, filename-determination callbacks, danger-review APIs and Chrome shelf UI controls are not
+after erasing records. A regular interrupted download can resume after a restart if the partial file
+still matches the saved identity, size and location and the server supplied a validator. Reopening
+the app does not restart a transfer. See [desktop policy](browser-policy.md). POST/body requests,
+filename-determination callbacks, danger-review APIs and Chrome shelf UI controls are not
 implemented or advertised as methods. Unsupported download options reject rather than silently
-changing the request. Electron does not provide Chrome's Safe Browsing download scanner. Closing the
-last tab of a private profile cancels its running downloads, as Chrome does when the last incognito
-window closes. Nothing could pause or cancel them after that.
+changing the request. Electron does not provide Chrome's Safe Browsing download scanner. Studio
+labels unscanned downloads `unverified` and marks selected executable types as `file`. For flagged
+files use **Show in folder** to inspect them. Direct open is blocked. Opening or removing a file
+requires matching the saved file metadata. If the original cannot be verified, you can still erase
+the history entry. An optional local scan uses ClamAV or Microsoft Defender. A verified clean result
+applies only to the same file identity. A scan that detects a threat sets `danger` to `content`.
+Both Studio and extension open requests wait for a pending scan and respect the desktop's
+required-scan setting. Extensions cannot change this setting. Closing the last tab of a private
+profile cancels its running downloads, as Chrome does when the last incognito window closes. Nothing
+could pause or cancel them after that.
 
 The desktop keeps history, download records and site zoom in one JSON file per profile under the app
 data folder, in `browser-history`, `browser-downloads` and `browser-zoom`. If a file is damaged,

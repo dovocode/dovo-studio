@@ -12,6 +12,29 @@ import { attachmentIdsSchema } from '../shared/attachments.js'
 import { messageCitationsSchema, replyToReferenceSchema } from '../conversation/citations.js'
 import { taskSchema, turnSettingsKey, turnSettingsSchema, type Task } from '../workspace.js'
 
+/** Bind an immediate send to the exact queued input the user reviewed. */
+export function queuedMessageVersion(message: NonNullable<Task['queue']>[number]) {
+  return workspaceDraftHash(
+    JSON.stringify([
+      message.id,
+      message.text,
+      message.attachments?.map((file) => file.id) ?? [],
+      turnSettingsKey(message.turnSettings),
+      !!message.plan,
+      !!message.paused,
+    ]),
+  )
+}
+
+export function canSendQueuedImmediately(
+  task: Pick<Task, 'status' | 'activeRunId' | 'archived' | 'archivedAt' | 'machineHandoff'>,
+  message: NonNullable<Task['queue']>[number],
+) {
+  if (task.archived || task.archivedAt || task.machineHandoff || message.steering) return false
+  if (task.status !== 'running') return !task.activeRunId
+  return !!task.activeRunId && !message.turnSettings && !message.plan
+}
+
 /** Compare the composer state observed at Send, independently of the text's delivery identity. */
 export function taskDraftIdentity(
   text: string,

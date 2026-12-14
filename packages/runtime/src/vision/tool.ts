@@ -9,7 +9,9 @@ import { openContainedPreview } from '../scm/repositories/file-preview-open.js'
 import { visionSchema } from './schema.js'
 import { analyzeMirage } from './mirage.js'
 
-function detectImageMime(bytes: Buffer): 'image/png' | 'image/jpeg' | 'image/webp' | undefined {
+export function detectImageMime(
+  bytes: Buffer,
+): 'image/png' | 'image/jpeg' | 'image/webp' | undefined {
   if (
     bytes.length >= 8 &&
     bytes[0] === 0x89 &&

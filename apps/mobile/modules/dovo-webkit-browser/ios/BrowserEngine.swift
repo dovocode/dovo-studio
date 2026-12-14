@@ -176,7 +176,7 @@ final class BrowserEngine {
     return tab
   }
 
-  func openTab(tabId rawTabId: String, profileId: String, url rawUrl: String?) async throws -> BrowserTab {
+  func openTab(tabId rawTabId: String, profileId: String, url rawUrl: String?, desktopSite: Bool = false) async throws -> BrowserTab {
     try requireEnabled()
     let tabId = try BrowserInput.id(rawTabId, "tabId")
     let url = try rawUrl.map(BrowserInput.pageURL)
@@ -190,6 +190,7 @@ final class BrowserEngine {
     }
     guard tabs.count < BrowserLimits.maxTabs else { throw BrowserError(code: "ERR_LIMIT", message: "Up to \(BrowserLimits.maxTabs) browser tabs can be open.") }
     let tab = register(BrowserTab(id: tabId, profileId: profile.id, openerTabId: nil, configuration: profile.makeConfiguration(), engine: self), reason: "api")
+    tab.setDesktopSite(desktopSite, reloadPage: false)
     if let url { tab.load(url) }
     return tab
   }

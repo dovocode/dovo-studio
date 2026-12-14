@@ -1,4 +1,5 @@
 import { orderNavItems } from '@dovo/protocol'
+import { companionCopy } from './companion-copy'
 import { openExtensionPage } from './extension-page-route'
 import { openQuickOpen } from './quick-open'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -80,7 +81,8 @@ export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAc
     navSectionOrder,
   )
   const destinations: HeaderAction[] = [
-    { label: uiText('Search'), icon: 'search', onPress: () => openQuickOpen() },
+    { label: uiText('Search'), icon: 'search', onPress: () => openQuickOpen('search') },
+    { label: companionCopy.quickAi, icon: 'magic', onPress: () => openQuickOpen('ai') },
     ...orderedDestinations.map(({ id: _id, ...action }) => action),
     ...(!car && activeId
       ? (pinnedPages ?? []).map((page) => ({

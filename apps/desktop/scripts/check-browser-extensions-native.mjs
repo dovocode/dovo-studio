@@ -105,6 +105,7 @@ const fixture = join(work, 'fixture')
 const manifest = {
   manifest_version: 3,
   name: 'Dovo native smoke',
+  options_ui: { page: 'settings.html', open_in_tab: true },
   version: '1.0.0',
   action: { default_popup: 'popup.html', default_title: 'Smoke' },
   background: { service_worker: 'sw.js' },
@@ -117,6 +118,12 @@ write(
   join(fixture, 'sw.js'),
   `chrome.runtime.onMessage.addListener((message, sender, reply) => {
   ;(async () => {
+    if (message.preloadCheck) {
+      return reply({
+        browserAliasMatches: globalThis.browser === globalThis.chrome,
+        browserWindowIdNone: globalThis.browser?.windows?.WINDOW_ID_NONE,
+      })
+    }
     if (message.browserAPI) {
       const { namespace, method, args = [] } = message.browserAPI
       return reply({ value: await chrome[namespace][method](...args) })
@@ -164,6 +171,10 @@ write(
 `,
 )
 write(join(fixture, 'page.html'), '<!doctype html><title>extension page</title>')
+write(
+  join(fixture, 'settings.html'),
+  '<!doctype html><title>Extension settings</title><p>Import backup</p>',
+)
 write(
   join(fixture, 'cs.js'),
   `chrome.runtime.sendMessage({ from: 'content' }, (result) => { document.title = 'CS:' + JSON.stringify(result) })`,
@@ -273,6 +284,15 @@ app.whenReady().then(async () => {
       call('browser', { action: 'show', key, url, profileId, workspaceBrowser: true, bounds })
     const tab = 'studio:browser:tab-1'
     const work_ = session.fromPartition('persist:dovo-browser-workspace:work')
+    const preloadErrors: string[] = []
+    work_.serviceWorkers.on('console-message', (_event, details) => {
+      if (
+        details.message.includes('Unable to load preload script') ||
+        details.message.includes('Cannot bind an API on top of an existing property')
+      ) {
+        preloadErrors.push(details.message)
+      }
+    })
     work_.extensions.on('extension-loaded', (_event, extension) => loads.push(extension.name))
     const contentTitle = async () => {
       await call('browser', { action: 'reload', key: tab })
@@ -702,6 +722,14 @@ app.whenReady().then(async () => {
       const adopted = await call('browser', { action: 'status', key: created.key })
       assert.equal(adopted.url, created.url)
       assert.equal(adopted.title, 'extension page')
+      await call('extensions',{action:'openOptions',profileId:'work',id:extension.id,key:created.key})
+      const settingsTab=(await call('browser',{action:'status',key:created.key}))?.createdTabs?.[0]
+      assert.equal(settingsTab?.url,'chrome-extension://'+extension.id+'/settings.html')
+      assert.equal(settingsTab.profileId,'work')
+      await show(settingsTab.key,'work',settingsTab.url)
+      assert.equal((await call('browser',{action:'status',key:settingsTab.key})).title,'Extension settings')
+      await call('browser',{action:'close',key:settingsTab.key})
+      await show(created.key,'work',created.url)
       stage('browser extension APIs')
       const extensionContents = webContents.getAllWebContents().find(contents => contents.getURL() === created.url)!
       const api = (source: string) => extensionContents.executeJavaScript(source, true)
@@ -801,6 +829,15 @@ app.whenReady().then(async () => {
       assert.match(await api('chrome.history.search({text:""}).then(()=>"bad",error=>error.message)'),/permission/)
       // Reload restores required manifest permissions, as in Chrome.
       report.browserAPIs=true
+
+      stage('extension preload alias')
+      assert.deepEqual(preloadErrors, [], 'Extension preloads must load without duplicate contextBridge binding errors.')
+      assert.equal(await api('globalThis.browser === globalThis.chrome'), true, 'Extension pages must alias browser to chrome.')
+      assert.equal(await api('globalThis.browser.windows.WINDOW_ID_NONE'), -1, 'browser.windows.WINDOW_ID_NONE must be exposed in extension pages.')
+      const workerPreload = await api('chrome.runtime.sendMessage({ preloadCheck: true })')
+      assert.equal(workerPreload?.browserAliasMatches, true, 'Service workers must alias browser to chrome.')
+      assert.equal(workerPreload?.browserWindowIdNone, -1, 'Service workers must expose browser.windows.WINDOW_ID_NONE.')
+      report.preloadAlias = true
 
       await show('studio:browser:tab-personal', 'personal')
       const personal = await call('extensions', { action: 'list', profileId: 'personal' })

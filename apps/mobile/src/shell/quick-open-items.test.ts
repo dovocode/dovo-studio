@@ -1,9 +1,14 @@
+import type { RuntimeOverview } from '@dovo/protocol'
 import { expect, it } from 'vite-plus/test'
 import {
+  appendTypedCompanionActions,
+  buildCompanionThreadsFromOverviews,
+  buildQuickOpenAiCommands,
   buildQuickOpenProjects,
   buildQuickOpenTerminals,
   buildQuickOpenThreads,
   filterQuickOpenItems,
+  summarizeCompanionFleetStatus,
   type QuickOpenItem,
 } from './quick-open-items'
 
@@ -74,16 +79,162 @@ it('ranks exact and prefix title matches ahead of substring and subtitle matches
   ])
 })
 
-it('filters by scope prefix (# threads, @ projects, $ terminals, > actions/navigation)', () => {
+it('filters by scope prefix (# threads, @ projects, $ terminals, > actions/navigation, ? AI)', () => {
   const items: QuickOpenItem[] = [
     { id: 't1', kind: 'thread', title: 'Fix cache' },
     { id: 'p1', kind: 'project', title: 'dovo-studio' },
     { id: 'term1', kind: 'terminal', title: 'dev server' },
     { id: 'a1', kind: 'action', title: 'New thread' },
     { id: 'n1', kind: 'navigation', title: 'Settings' },
+    { id: 'ai1', kind: 'ai', title: 'Summarize' },
   ]
   expect(filterQuickOpenItems(items, '#').map((i) => i.id)).toEqual(['t1'])
   expect(filterQuickOpenItems(items, '@dovo').map((i) => i.id)).toEqual(['p1'])
   expect(filterQuickOpenItems(items, '$dev').map((i) => i.id)).toEqual(['term1'])
   expect(filterQuickOpenItems(items, '>').map((i) => i.id)).toEqual(['a1', 'n1'])
+  expect(filterQuickOpenItems(items, '?sum').map((i) => i.id)).toEqual(['ai1'])
+})
+
+it('enriches companion threads with live agent status, prioritizes attention, and summarizes fleet state', () => {
+  const now = Date.parse('2026-06-01T12:00:00Z')
+  const overview = {
+    profile: {
+      id: 'r1',
+      name: 'MacBook',
+      connection: {
+        address: 'http://127.0.0.1:51464',
+        token: 'tok',
+        deviceId: 'dev',
+        runtimeId: 'rt-1',
+      },
+    },
+    connected: true,
+    connecting: false,
+    error: '',
+    snapshot: {
+      runtimeId: 'rt-1',
+      revision: 1,
+      quickAiSupported: true,
+      approvals: [{ id: 'ap-1', taskId: 't-needs', title: 'Run tests' }],
+      questions: [],
+      terminals: [],
+      workspace: {
+        repositories: [{ id: 'repo-1', name: 'dovo-studio', path: '/repo' }],
+        agents: [{ id: 'ag-1', name: 'Claude Code', harness: { provider: 'claude' } }],
+        tasks: [
+          {
+            id: 't-idle',
+            title: 'Idle thread',
+            raceId: 'race-1',
+            raceLabel: 'B · Claude',
+            workItem: {
+              kind: 'issue',
+              provider: 'jira',
+              id: 'PAY-418',
+              title: 'Checkout',
+              url: 'https://example.test/work',
+              revision: '1',
+            },
+            repositoryId: 'repo-1',
+            agentId: 'ag-1',
+            status: 'completed',
+            updatedAt: '2026-06-01T11:59:00Z',
+            messages: [],
+            files: [],
+            draft: '',
+          },
+          {
+            id: 't-working',
+            title: 'Working thread',
+            repositoryId: 'repo-1',
+            agentId: 'ag-1',
+            status: 'running',
+            updatedAt: '2026-06-01T11:58:00Z',
+            messages: [],
+            files: [],
+            draft: '',
+          },
+          {
+            id: 't-needs',
+            title: 'Approval thread',
+            repositoryId: 'repo-1',
+            agentId: 'ag-1',
+            status: 'running',
+            updatedAt: '2026-06-01T11:50:00Z',
+            messages: [],
+            files: [],
+            draft: '',
+          },
+          {
+            id: 't-waiting',
+            title: 'Waiting thread',
+            repositoryId: 'repo-1',
+            agentId: 'ag-1',
+            status: 'completed',
+            waitingForFeedback: true,
+            updatedAt: '2026-06-01T11:55:00Z',
+            messages: [],
+            files: [],
+            draft: '',
+          },
+        ],
+      },
+    },
+  } as unknown as RuntimeOverview
+
+  const summary = summarizeCompanionFleetStatus([overview], now)
+  expect(summary).toEqual({
+    needsInput: 1,
+    working: 1,
+    waiting: 1,
+    onlineComputers: 1,
+    totalComputers: 1,
+    quickAiSupportedComputers: 1,
+  })
+
+  const threads = buildCompanionThreadsFromOverviews([overview], now)
+  // Needs input -> Working -> Waiting -> Idle
+  expect(threads.map((item) => item.taskId)).toEqual([
+    't-needs',
+    't-working',
+    't-waiting',
+    't-idle',
+  ])
+  expect(threads[0]?.statusBucket).toBe('needs-input')
+  expect(threads[0]?.statusTone).toBe('warning')
+  expect(threads[0]?.subtitle).toContain('dovo-studio')
+  expect(threads[0]?.subtitle).toContain('Claude Code')
+  expect(threads[0]?.runtimeIdentity).toBe('rt-1')
+  expect(threads[1]?.statusBucket).toBe('working')
+  expect(threads[2]?.statusBucket).toBe('waiting')
+
+  expect(filterQuickOpenItems(threads, 'pay-418').map((i) => i.taskId)).toEqual(['t-idle'])
+  expect(filterQuickOpenItems(threads, 'compare fixes').map((i) => i.taskId)).toEqual(['t-idle'])
+  // Status chip filtering narrows to matching thread bucket.
+  expect(filterQuickOpenItems(threads, '', 'needs-input').map((i) => i.taskId)).toEqual(['t-needs'])
+  expect(filterQuickOpenItems(threads, '', 'working').map((i) => i.taskId)).toEqual(['t-working'])
+  // Status keywords are searchable directly.
+  expect(filterQuickOpenItems(threads, 'working').map((i) => i.taskId)).toEqual(['t-working'])
+})
+
+it('appends explicit Quick AI and new-thread handoff actions for freeform queries only', () => {
+  const base = buildQuickOpenAiCommands()
+  expect(base[0]?.id).toBe('ai:open')
+  expect(base.length).toBeGreaterThan(1)
+
+  const withTyped = appendTypedCompanionActions([], 'Explain why tests failed', {
+    canStartThread: true,
+  })
+  expect(withTyped.map((item) => item.id)).toEqual(['typed:quick-ai', 'typed:new-thread'])
+  expect(withTyped[0]?.aiInstruction).toBe('Explain why tests failed')
+  expect(withTyped[1]?.draftText).toBe('Explain why tests failed')
+
+  // Scoped prefix searches do not append freeform handoff rows.
+  expect(
+    appendTypedCompanionActions([], '#deploy', { canStartThread: true }).map((item) => item.id),
+  ).toEqual([])
+  // Without a computer snapshot, Quick AI still appears (showing connect guidance) while new thread is omitted.
+  expect(
+    appendTypedCompanionActions([], 'Hello', { canStartThread: false }).map((item) => item.id),
+  ).toEqual(['typed:quick-ai'])
 })

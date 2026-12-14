@@ -1,3 +1,7 @@
+import { LauncherLayouts } from './launcher-layouts.js'
+import type { registerThreadWindows } from './thread-window.js'
+import { captureWindow, manageWindow } from './launcher-windows.js'
+import { readSelection, replaceSelection, screenImage } from './launcher-input.js'
 import { DesktopPalette } from './desktop-palette.js'
 import { Schema } from 'effect'
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, screen } from 'electron'
@@ -6,7 +10,8 @@ import {
   paletteRequestSchema,
   mutableArray,
   strictStruct,
-  type PaletteTarget,
+  type LauncherTarget,
+  type LauncherContext,
   runtimeRegistrySchema,
   taskLauncherShortcuts,
   type RuntimeRegistry,
@@ -20,7 +25,11 @@ const popupBackground = () =>
     readWindowColors(app.getPath('userData')) ??
     defaultWindowColors(nativeTheme.shouldUseDarkColors)
   ).background
-export function registerTaskLauncher(rendererPath: string, preload: string) {
+export function registerTaskLauncher(
+  rendererPath: string,
+  preload: string,
+  windows?: ReturnType<typeof registerThreadWindows>,
+) {
   let shortcut = ''
   let popup: BrowserWindow | undefined
   let ready = false
@@ -40,8 +49,19 @@ export function registerTaskLauncher(rendererPath: string, preload: string) {
     if (event.sender !== popup?.webContents)
       throw new Error('Only the task launcher can access this request')
   }
-  let target: PaletteTarget | { prompt: string } = { prompt: '' }
-  const open = (next: PaletteTarget | { prompt: string } = { prompt: '' }) => {
+  let owner: Electron.WebContents | undefined
+  let windowId: Promise<string | undefined> = Promise.resolve(undefined)
+  let selection: { id: string; text: string } | undefined
+  let context: Promise<LauncherContext | undefined> | undefined
+  let ticket = 0
+  let target: LauncherTarget = { prompt: '' }
+  const open = (next: LauncherTarget = { prompt: '' }) => {
+    const current = ++ticket
+    context = undefined
+    palette.setSource('')
+    selection = undefined
+    const capture = !(typeof next === 'object' && 'prompt' in next)
+    windowId = capture ? captureWindow().catch(() => undefined) : Promise.resolve(undefined)
     target = next
     if (!popup || popup.isDestroyed()) {
       ready = false
@@ -67,6 +87,13 @@ export function registerTaskLauncher(rendererPath: string, preload: string) {
       }
       popup.webContents.on('will-navigate', guardNavigation)
       popup.webContents.on('will-redirect', guardNavigation)
+      popup.on('hide', () => {
+        if (owner && !owner.isDestroyed())
+          owner.send('task-launcher:query', { mode: 'hide', text: '', key: '' })
+        selection = undefined
+        context = undefined
+        palette.setSource('')
+      })
       popup.on('close', (event) => {
         if (quitting) return
         event.preventDefault()
@@ -84,10 +111,15 @@ export function registerTaskLauncher(rendererPath: string, preload: string) {
       area.x + Math.max(0, Math.round((area.width - width) / 2)),
       area.y + Math.max(0, Math.round((area.height - height) / 3)),
     )
-    popup.show()
-    popup.focus()
-    if (ready) popup.webContents.send('task-launcher:open')
-    else pending = true
+    const display = () => {
+      if (current !== ticket || !popup || popup.isDestroyed()) return
+      popup.show()
+      popup.focus()
+      if (ready) popup.webContents.send('task-launcher:open')
+      else pending = true
+    }
+    if (capture) void windowId.then(display)
+    else display()
   }
   const palette = new DesktopPalette(open, () => registry)
   app.on('ready', () => palette.start())
@@ -103,16 +135,16 @@ export function registerTaskLauncher(rendererPath: string, preload: string) {
   })
   ipcMain.handle('task-launcher:show-palette', (event, value: unknown) => {
     authorizeMain(event)
-    open(decode(Schema.Literals(['history', 'search', 'settings']), value))
+    open(decode(Schema.Literals(['history', 'search', 'settings', 'ai']), value))
   })
   ipcMain.handle('task-launcher:palette', async (event, value: unknown) => {
     authorizePopup(event)
     const input = decode(paletteRequestSchema, value)
+    const current = ticket
     const result = await palette.request(input)
     if (
-      input.action === 'copy' ||
-      (input.action === 'run' &&
-        !result.settings.commands.some((c) => c.id === input.id && c.kind === 'prompt'))
+      current === ticket &&
+      (input.action === 'copy' || input.action === 'search' || input.action === 'run')
     )
       popup?.hide()
     return result
@@ -120,6 +152,154 @@ export function registerTaskLauncher(rendererPath: string, preload: string) {
   ipcMain.handle('task-launcher:sync', (event, value: unknown) => {
     authorizeMain(event)
     registry = decode(runtimeRegistrySchema, value)
+    owner = event.sender
+  })
+  ipcMain.handle('task-launcher:browse', (event, value: unknown) => {
+    authorizePopup(event)
+    const query = decode(
+      strictStruct({
+        mode: Schema.Literals(['search', 'agents', 'hide', 'messages', 'related']),
+        text: Schema.String,
+        key: Schema.String,
+      }),
+      value,
+    )
+    if (owner && !owner.isDestroyed()) owner.send('task-launcher:query', query)
+  })
+  ipcMain.handle('task-launcher:publish', (event, key: unknown, items: unknown) => {
+    authorizeMain(event)
+    if (event.sender !== owner || !popup?.isVisible()) return
+    const entries = decode(
+      mutableArray(
+        strictStruct({
+          id: Schema.String,
+          title: Schema.String,
+          detail: Schema.String,
+          category: Schema.String,
+          priority: Schema.optional(Schema.Number),
+          reason: Schema.optional(Schema.String),
+          runtimeId: Schema.optional(Schema.String),
+          taskId: Schema.optional(Schema.String),
+          runId: Schema.optional(Schema.String),
+        }),
+      ),
+      items,
+    )
+    popup.webContents.send('task-launcher:entries', { key: decode(Schema.String, key), entries })
+  })
+  ipcMain.handle('task-launcher:run', (event, value: unknown) => {
+    authorizePopup(event)
+    const id = decode(Schema.String, value)
+    if (!owner || owner.isDestroyed()) throw new Error('Reopen Studio first.')
+    owner.send('task-launcher:run', id)
+    const main = BrowserWindow.fromWebContents(owner)
+    popup?.hide()
+    if (main?.isMinimized()) main.restore()
+    main?.show()
+    main?.focus()
+  })
+  ipcMain.handle('task-launcher:window', async (event, value: unknown) => {
+    authorizePopup(event)
+    const action = decode(
+      Schema.Literals(['left', 'right', 'maximize', 'restore', 'next-display']),
+      value,
+    )
+    const current = ticket
+    const id = await windowId
+    if (current !== ticket) return
+    if (!id) throw new Error('Choose a window first. This desktop may not support window controls.')
+    await manageWindow(id, action)
+    if (current === ticket) popup?.hide()
+  })
+  let layouts: LauncherLayouts | undefined
+  ipcMain.handle('task-launcher:layouts', (event, input: unknown) => {
+    authorizePopup(event)
+    if (!windows || !popup?.isVisible()) throw new Error('Open the desktop launcher.')
+    layouts ??= new LauncherLayouts(windows, () => registry)
+    return layouts.request(input)
+  })
+  const nativeTools = async (event: Electron.IpcMainInvokeEvent) => {
+    authorizePopup(event)
+    const current = ticket
+    const tools = await import('./launcher-files.js')
+    if (current !== ticket || !popup?.isVisible()) throw new Error('Reopen the launcher.')
+    return tools
+  }
+  ipcMain.handle('task-launcher:files', async (event, query: unknown) => {
+    const tools = await nativeTools(event)
+    return tools.searchFiles(decode(Schema.String, query))
+  })
+  ipcMain.handle('task-launcher:file', async (event, raw: unknown) => {
+    const tools = await nativeTools(event)
+    const { id, action } = decode(
+      strictStruct({ id: Schema.String, action: Schema.Literals(['preview', 'open', 'reveal']) }),
+      raw,
+    )
+    return tools.fileAction(id, action)
+  })
+  ipcMain.handle('task-launcher:system', async (event, raw: unknown) => {
+    const tools = await nativeTools(event)
+    return tools.systemAction(
+      decode(Schema.Literals(['volume-up', 'volume-down', 'mute', 'display-settings']), raw),
+    )
+  })
+  ipcMain.handle('task-launcher:clips', (event, input: unknown) => {
+    authorizePopup(event)
+    if (!popup?.isVisible()) throw new Error('Open the launcher first.')
+    return palette.savedClips(input)
+  })
+  ipcMain.handle('task-launcher:currency', async (event, value: unknown) => {
+    authorizePopup(event)
+    const { from, to } = decode(strictStruct({ from: Schema.String, to: Schema.String }), value)
+    if (!popup?.isVisible()) throw new Error('Open the launcher first.')
+    const { convertCurrency } = await import('./launcher-rates.js')
+    return convertCurrency(from, to)
+  })
+  ipcMain.handle('task-launcher:context', async (event) => {
+    authorizePopup(event)
+    if (!palette.contextEnabled || !popup?.isVisible()) return
+    const current = ticket
+    const id = await windowId
+    if (!id || ticket !== current || !palette.contextEnabled || !popup?.isVisible()) return
+    context ??= import('./launcher-context.js')
+      .then(({ readApplicationContext }) => readApplicationContext(id))
+      .catch(() => undefined)
+    const result = await context
+    if (current !== ticket || !palette.contextEnabled || !popup?.isVisible()) return
+    palette.setSource(result?.app ?? '')
+    return result
+  })
+  ipcMain.handle('task-launcher:selection', async (event) => {
+    authorizePopup(event)
+    const current = ticket
+    const id = await windowId
+    if (!id) throw new Error('Copy the text and use Attach clipboard on this desktop.')
+    const text = await readSelection(id)
+    if (!text.trim() || text.length > 16000)
+      throw new Error('Select up to 16,000 characters or attach copied text.')
+    if (current !== ticket || !popup?.isVisible()) throw new Error('The active window changed.')
+    selection = { id, text }
+    return text
+  })
+  ipcMain.handle('task-launcher:replace', async (event, value: unknown) => {
+    authorizePopup(event)
+    const { expected, text } = decode(
+      strictStruct({ expected: Schema.String, text: Schema.String }),
+      value,
+    )
+    if (!selection || expected !== selection.text || !text || text.length > 16000)
+      throw new Error('Select the original text again.')
+    const current = ticket
+    const captured = selection
+    selection = undefined
+    await replaceSelection(captured.id, expected, text)
+    if (current === ticket) popup?.hide()
+  })
+  ipcMain.handle('task-launcher:capture', async (event, value: unknown) => {
+    authorizePopup(event)
+    const source = decode(Schema.Literals(['screen', 'clipboard']), value)
+    if (!popup?.isVisible()) throw new Error('Open the launcher first.')
+    return screenImage(popup, source)
   })
   ipcMain.handle('task-launcher:current', (event) => {
     authorizePopup(event)

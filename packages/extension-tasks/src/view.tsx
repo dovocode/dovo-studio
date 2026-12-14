@@ -1841,6 +1841,7 @@ export default function TasksView({
                       ref={setCheckpointReview}
                       appSupported={snapshot.checkpointAppSupported}
                       teamSupported={snapshot.engineeringTeamSupported}
+                      pythonSupported={snapshot.checkpointPythonSupported}
                       diagnosisSupported={snapshot.checkpointDiagnosisSupported}
                       auditSupported={snapshot.checkpointAuditSupported}
                       computers={runtimes}

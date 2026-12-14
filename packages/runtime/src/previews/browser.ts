@@ -29,6 +29,8 @@ import {
   browserWebsiteCustomizationScript,
 } from '@dovo/protocol'
 import { redact } from '../storage/activity.js'
+import type { RemoteBrowserFind } from '@dovo/protocol'
+import { findRemoteText } from './browser-find.js'
 import { browserScript } from './browser-script.js'
 import { browserObservationSchema, readBrowserObservation } from './browser-observation.js'
 import { browserTree, browserLocator } from './browser-targets.js'
@@ -1557,6 +1559,14 @@ export class RemoteBrowsers {
     if (url.protocol !== 'http:' || url.username || url.password)
       throw new HttpError(400, 'Local previews require an HTTP page without credentials.')
     return url.origin
+  }
+  async findText(resourceId: string, request: RemoteBrowserFind) {
+    const session = await this.sessions.get(resourceId)
+    if (!session || session.closing || session.page.isClosed())
+      throw new HttpError(404, 'Browser tab is unavailable.')
+    if (session.page.url() !== request.url)
+      throw new HttpError(409, 'The page changed. Search again.')
+    return findRemoteText(session.cdp, request)
   }
   async selection(resourceId: string) {
     const session = await this.sessions.get(resourceId)

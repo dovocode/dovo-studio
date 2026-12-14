@@ -6,6 +6,7 @@ import { MemoryProtection, MemoryPressureStop } from '../execution/memory-protec
 import { isAbsolute, relative, sep } from 'node:path'
 import {
   taskInputOwner,
+  queuedMessageVersion,
   planModeAgent,
   planModeRequested,
   goalCommand,
@@ -79,7 +80,7 @@ import {
   TurnStoreFailure,
   type CompletedCommand,
 } from '../execution/run-turn.js'
-import { TaskQueue } from './task-queue.js'
+import { TaskQueue, matchesDirectMessage, type DirectMessage } from './task-queue.js'
 import type { UnattendedSpend } from './spend-limit.js'
 import type { Questions } from '../execution/questions.js'
 import type { Activity } from '../../storage/activity.js'
@@ -153,6 +154,7 @@ const userCancellationMessage = 'Cancelled by user'
 
 type Running = {
   waitingForCapacity?: boolean
+  preparingMessage?: DirectMessage
   id: string
   runId: string
   retiring?: boolean
@@ -238,7 +240,7 @@ export class Tasks {
     deviceHubEnabled: () => boolean = () => false,
     private resolveModel: (
       id: string,
-      text?: string,
+      input?: string | DirectMessage,
       signal?: AbortSignal,
     ) => Effect.Effect<void, RuntimeFailure> = () => Effect.void,
     studioTools: () => StudioTools = noStudioTools,
@@ -2052,7 +2054,7 @@ export class Tasks {
                 : undefined,
               undefined,
               false,
-              direct ? messageId : undefined,
+              direct ? { id: messageId } : undefined,
               preparation,
               resumeStoppedChild,
             ).pipe(
@@ -2103,7 +2105,7 @@ export class Tasks {
       text,
       [],
       undefined,
-      false,
+      undefined,
       undefined,
       undefined,
       {
@@ -2127,7 +2129,7 @@ export class Tasks {
         text,
         attachmentIds,
         expectedRunId,
-        false,
+        undefined,
         undefined,
         draft,
       )
@@ -2151,14 +2153,50 @@ export class Tasks {
           text,
           attachmentIds,
           expectedRunId,
-          false,
+          undefined,
           copies,
           draft,
         ),
       ),
     )
   }
-  steerQueuedEffect(id: string, messageId: string, expectedRunId: string) {
+  sendQueuedNowEffect(id: string, messageId: string, expectedVersion: string, runId?: string) {
+    const direct = { id: messageId, expectedVersion }
+    return runtimeOperation(() => {
+      this.requireExecutionOwner(id)
+      const task = this.store.taskSummary(id)
+      const message = task.queue?.find((item) => item.id === messageId)
+      if (!message && this.store.task(id).messages.some((item) => item.id === messageId))
+        return false
+      if (!matchesDirectMessage(direct, message))
+        throw new HttpError(409, 'This queued message changed. Review it before sending.')
+      const current = this.running.get(id)
+      // The input stays visible until checkout preparation finishes. A second tap can
+      // arrive with the new run ID and must not steer the turn with its own prompt.
+      if (current?.preparingMessage?.id === messageId) {
+        if (current.preparingMessage.expectedVersion === expectedVersion) return false
+        throw new HttpError(409, 'This message is already starting.')
+      }
+      if (!runId && (current || task.status === 'running'))
+        throw new HttpError(409, 'A turn started. Review the current turn before sending.')
+      return true
+    }).pipe(
+      Effect.flatMap((start) => {
+        if (!start) return Effect.void
+        if (runId)
+          return this.steerQueuedEffect(id, messageId, runId, expectedVersion).pipe(Effect.asVoid)
+        return this.startEffect(id, true, undefined, undefined, false, direct, 'accepted').pipe(
+          Effect.asVoid,
+        )
+      }),
+    )
+  }
+  steerQueuedEffect(
+    id: string,
+    messageId: string,
+    expectedRunId: string,
+    expectedVersion?: string,
+  ) {
     return runtimeOperation(() => {
       const task = this.store.task(id)
       const queued = task.queue?.find((message) => message.id === messageId)
@@ -2167,6 +2205,8 @@ export class Tasks {
         if (task.messages.some((message) => message.id === messageId)) return undefined
         throw new HttpError(409, 'This message already started or was removed')
       }
+      if (expectedVersion && queuedMessageVersion(queued) !== expectedVersion)
+        throw new HttpError(409, 'This queued message changed. Review it before sending.')
       if (queued.turnSettings)
         throw new HttpError(409, 'Messages with their own model settings must run as a queued turn')
       if (queued.plan)
@@ -2181,7 +2221,7 @@ export class Tasks {
               queued.text,
               queued.attachments?.map((file) => file.id) ?? [],
               expectedRunId,
-              true,
+              expectedVersion ?? queuedMessageVersion(queued),
             )
           : Effect.succeed({ ok: true }),
       ),
@@ -2193,7 +2233,7 @@ export class Tasks {
     text: string,
     attachmentIds: string[] = [],
     expectedRunId?: string,
-    fromQueue = false,
+    queuedVersion?: string,
     copies?: {
       targets: readonly { runtimeId: string; botId: string }[]
       head?: string
@@ -2209,13 +2249,13 @@ export class Tasks {
           throw new HttpError(409, 'This thread is being deleted.')
       }
       if (
-        !fromQueue &&
+        !queuedVersion &&
         this.queue.accepted(id, messageId, text, this.attachments.metadata(id, attachmentIds))
       ) {
         return null
       }
       if (
-        fromQueue &&
+        queuedVersion &&
         expectedRunId &&
         this.store.providerActions.state(`steer:${expectedRunId}:${messageId}`)
       )
@@ -2252,14 +2292,9 @@ export class Tasks {
       if (this.store.taskPlanModeRequested(id))
         throw new HttpError(409, 'The agent is planning read-only. Queue this message instead.')
       const finalizing = task.runPhase === 'finalizing'
-      if (fromQueue) {
+      if (queuedVersion) {
         const queued = task.queue?.find((message) => message.id === messageId)
-        if (
-          !queued ||
-          queued.text !== text ||
-          JSON.stringify(queued.attachments?.map((file) => file.id) ?? []) !==
-            JSON.stringify(attachmentIds)
-        )
+        if (!queued || queuedMessageVersion(queued) !== queuedVersion)
           throw new HttpError(409, 'This queued message changed. Refresh it before steering.')
       }
       const nativeSteer = finalizing ? undefined : run.steer
@@ -2274,7 +2309,7 @@ export class Tasks {
       if (parent && parent.repositoryId !== copies?.repositoryId)
         throw new HttpError(409, 'The source project changed. Send the message again.')
       if (
-        !fromQueue &&
+        !queuedVersion &&
         !this.queue.add(
           id,
           messageId,
@@ -2438,12 +2473,12 @@ export class Tasks {
     admit?: () => boolean,
     continuingRunId?: string,
     retryFailed = false,
-    directMessageId?: string,
+    direct?: DirectMessage,
     preparation: 'ready' | 'accepted' = 'ready',
     resumeStoppedChild?: string | null,
   ): Effect.Effect<{ completion: Effect.Effect<void, RuntimeFailure> }, RuntimeFailure> {
     const task = this.store.taskSummary(id)
-    const savingOnly = task.runPhase === 'finalizing' && pauseQueue && !directMessageId
+    const savingOnly = task.runPhase === 'finalizing' && pauseQueue && !direct
     const before =
       task.pendingHarness && !savingOnly && !continuingRunId && !retryFailed && this.onBeforeStart
     return (before ? runtimeOperation(() => before(id)) : Effect.void).pipe(
@@ -2454,7 +2489,7 @@ export class Tasks {
           admit,
           continuingRunId,
           retryFailed,
-          directMessageId,
+          direct,
           preparation,
           resumeStoppedChild,
         ),
@@ -2467,7 +2502,7 @@ export class Tasks {
     admit?: () => boolean,
     continuingRunId?: string,
     retryFailed = false,
-    directMessageId?: string,
+    direct?: DirectMessage,
     preparation: 'ready' | 'accepted' = 'ready',
     resumeStoppedChild?: string | null,
   ): Effect.Effect<{ completion: Effect.Effect<void, RuntimeFailure> }, RuntimeFailure> {
@@ -2488,12 +2523,13 @@ export class Tasks {
         return Effect.fail(new HttpError(503, 'Runtime is restarting. Try again shortly.'))
       if (admit && !admit()) return Effect.succeed({ completion: Effect.void })
       const next = this.store.taskSummary(id)
+      const directMessageId = direct?.id
       const savingOnly = next.runPhase === 'finalizing' && pauseQueue && !directMessageId
       // Send now selects one accepted message without reordering or resuming held input.
       const firstMessage = directMessageId
         ? next.queue?.find((message) => message.id === directMessageId)
         : nextQueuedMessage(next)
-      if (directMessageId && (!firstMessage || firstMessage.paused))
+      if (direct && !matchesDirectMessage(direct, firstMessage))
         return Effect.fail(new HttpError(409, 'The message changed before it could be sent.'))
       if (
         (next.importedCodexSession || next.importedPiSession) &&
@@ -2542,7 +2578,7 @@ export class Tasks {
         ((!retryFailed || preparationMessageId) && firstMessage?.turnSettings) ||
         (continuingRunId && next.runAttempt?.turnSettings)
           ? Effect.void
-          : this.resolveModel(id, undefined, signal)
+          : this.resolveModel(id, direct, signal)
       return (prepareInWorker ? Effect.void : selectModel()).pipe(
         Effect.flatMap(() =>
           this.nativeSessions.has(id)
@@ -2707,6 +2743,7 @@ export class Tasks {
           let resumeInterruptedTurn = recoveringTurn
           const ready = Effect.runSync(Deferred.make<void, RuntimeFailure>())
           const run: Running = {
+            preparingMessage: direct,
             id: randomUUID(),
             runId:
               continuingRunId ??
@@ -2953,14 +2990,15 @@ export class Tasks {
               }
               run.retiring = false
               const retryingFailedAttempt = firstAttempt && retryFailed && !preparationMessageId
-              const immediateMessageId = firstAttempt
-                ? (directMessageId ?? preparationMessageId)
+              const immediateMessage = firstAttempt
+                ? (direct ?? (preparationMessageId ? { id: preparationMessageId } : undefined))
                 : undefined
               firstAttempt = false
               // A preparation failure has not consumed its input. A provider failure uses
               // existing conversation context and leaves queued follow-ups paused.
               if (!resumeInterruptedTurn && !retryingFailedAttempt)
-                this.queue.take(id, run.runId, run.id, immediateMessageId)
+                this.queue.take(id, run.runId, run.id, immediateMessage)
+              run.preparingMessage = undefined
               this.deliverCompletions()
               resumeInterruptedTurn = false
               const attemptId = run.id

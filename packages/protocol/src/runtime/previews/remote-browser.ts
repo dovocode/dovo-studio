@@ -40,6 +40,24 @@ export const remoteBrowserOpenSchema = mutableStruct({
   profileId: Schema.optional(browserProfileIdSchema),
   url: Schema.optional(maxValue(Schema.String, 4096)),
 })
+export function remoteFindIndex(active: number, direction?: 'next' | 'previous') {
+  if (!direction || !active) return 0
+  return direction === 'next' ? active : active - 2
+}
+export const remoteBrowserFindSchema = mutableStruct({
+  ...remoteBrowserOpenSchema.fields,
+  url: maxValue(minValue(Schema.String, 1), 8192),
+  text: maxValue(Schema.String, 1000),
+  matchCase: Schema.Boolean,
+  index: Schema.Int.check(Schema.isBetween({ minimum: -1, maximum: 500 })),
+})
+export type RemoteBrowserFind = typeof remoteBrowserFindSchema.Type
+const matchCount = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 500 }))
+export const remoteBrowserFindResultSchema = mutableStruct({
+  active: matchCount,
+  total: matchCount,
+  limited: Schema.Boolean,
+})
 export const remoteBrowserCloseSchema = mutableStruct({
   ...remoteBrowserOpenSchema.fields,
   whenIdle: Schema.optional(Schema.Literal(true)),

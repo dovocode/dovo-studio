@@ -4,13 +4,19 @@ const timestamp = Schema.Number.pipe(
   Schema.check(Schema.isFinite()),
   Schema.check(Schema.isGreaterThanOrEqualTo(0)),
 )
+const groupColor = Schema.Literals(['blue', 'green', 'purple', 'orange'])
+export type BrowserTabGroupColor = typeof groupColor.Type
 export const browserTabLifecycleFields = {
+  groupName: Schema.optional(Schema.String.check(Schema.isMaxLength(60))),
+  groupColor: Schema.optional(groupColor),
   keepAwake: Schema.optional(Schema.Boolean),
   lastActiveAt: Schema.optional(timestamp),
   settledAt: Schema.optional(timestamp),
   snoozedUntil: Schema.optional(timestamp),
 }
 export type BrowserTabLifecycle = {
+  groupName?: string
+  groupColor?: BrowserTabGroupColor
   id: string
   url: string
   visitedAt?: number

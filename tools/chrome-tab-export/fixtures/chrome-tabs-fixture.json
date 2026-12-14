@@ -1,0 +1,164 @@
+{
+  "tabGroups": [
+    {
+      "id": 11,
+      "windowId": 1,
+      "title": "Sprint",
+      "color": "red",
+      "collapsed": false
+    },
+    {
+      "id": 12,
+      "windowId": 1,
+      "title": "Design",
+      "color": "pink",
+      "collapsed": false
+    },
+    {
+      "id": 13,
+      "windowId": 2,
+      "title": "LAN Infra",
+      "color": "cyan",
+      "collapsed": false
+    },
+    {
+      "id": 14,
+      "windowId": 2,
+      "title": "",
+      "color": "green",
+      "collapsed": false
+    }
+  ],
+  "tabs": [
+    {
+      "id": 101,
+      "windowId": 1,
+      "index": 0,
+      "pinned": true,
+      "incognito": false,
+      "groupId": -1,
+      "title": "Mail Inbox",
+      "url": "https://mail.example.test/inbox?folder=priority#unread"
+    },
+    {
+      "id": 102,
+      "windowId": 1,
+      "index": 1,
+      "pinned": false,
+      "incognito": false,
+      "groupId": 11,
+      "title": "Issue 42 <img src=x onerror=alert(1)>",
+      "url": "https://linear.example.test/issue/42?access_token=demo_tok_01&view=detail"
+    },
+    {
+      "id": 103,
+      "windowId": 1,
+      "index": 2,
+      "pinned": false,
+      "incognito": false,
+      "groupId": 12,
+      "title": "OAuth Callback",
+      "url": "https://app.example.test/callback#id_token=demo_id_02&state=abc123"
+    },
+    {
+      "id": 104,
+      "windowId": 1,
+      "index": 3,
+      "pinned": false,
+      "incognito": false,
+      "groupId": 11,
+      "title": "Magic Link Review",
+      "url": "https://auth.example.test/magic-link/AbCdEf1234567890XyZwVu987654"
+    },
+    {
+      "id": 105,
+      "windowId": 1,
+      "index": 4,
+      "pinned": false,
+      "incognito": false,
+      "groupId": -1,
+      "title": "Embedded Creds",
+      "url": "https://alice:demo-pass@internal.example.test/admin"
+    },
+    {
+      "id": 106,
+      "windowId": 1,
+      "index": 5,
+      "pinned": false,
+      "incognito": false,
+      "groupId": -1,
+      "title": "Chrome Settings",
+      "url": "chrome://settings/passwords"
+    },
+    {
+      "id": 107,
+      "windowId": 1,
+      "index": 6,
+      "pinned": false,
+      "incognito": false,
+      "groupId": -1,
+      "title": "Extension Popup",
+      "url": "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html"
+    },
+    {
+      "id": 108,
+      "windowId": 1,
+      "index": 7,
+      "pinned": false,
+      "incognito": false,
+      "groupId": -1,
+      "title": "Local File",
+      "url": "file:///Users/demo/notes.pdf"
+    },
+    {
+      "id": 109,
+      "windowId": 1,
+      "index": 8,
+      "pinned": false,
+      "incognito": true,
+      "groupId": -1,
+      "title": "Incognito Window Tab",
+      "url": "https://private.example.test/secret"
+    },
+    {
+      "id": 201,
+      "windowId": 2,
+      "index": 0,
+      "pinned": false,
+      "incognito": false,
+      "groupId": 13,
+      "title": "Tailscale Health",
+      "url": "http://100.64.0.10:3000/health?verbose=1#metrics"
+    },
+    {
+      "id": 202,
+      "windowId": 2,
+      "index": 1,
+      "pinned": false,
+      "incognito": false,
+      "groupId": 14,
+      "title": "LAN Docs",
+      "url": "http://dev.lan:8080/docs#getting-started"
+    },
+    {
+      "id": 203,
+      "windowId": 2,
+      "index": 2,
+      "pinned": false,
+      "incognito": false,
+      "groupId": -1,
+      "title": "Tailscale Health (Duplicate Base)",
+      "url": "http://100.64.0.10:3000/health?verbose=0"
+    },
+    {
+      "id": 204,
+      "windowId": 2,
+      "index": 3,
+      "pinned": false,
+      "incognito": false,
+      "groupId": -1,
+      "title": "Blank",
+      "url": "about:blank"
+    }
+  ]
+}

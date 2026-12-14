@@ -473,6 +473,54 @@ it('discards notifications for archived threads and completion notifications sup
   await completion.dispose()
 })
 
+it.each(['release', 'restart', 'failure'])(
+  'keeps input immediate and releases deferred race alerts on %s',
+  async (mode) => {
+    const f = setup()
+    const finish = f.service.deferRaceCompletions('race')
+    f.store.updateTaskHistory('task', (task) => ({
+      ...task,
+      raceId: 'race',
+      turns: [
+        {
+          id: 'first',
+          assistantId: 'reply',
+          agentId: '',
+          provider: 'codex',
+          model: '',
+          status: 'running',
+          startedAt: '',
+        },
+      ],
+    }))
+    f.input({ id: 'approval', preview: 'Check the change' })
+    await f.service.flush()
+    const kinds = () => f.send.mock.calls.map(([message]) => message.data.kind)
+    expect(kinds()).toEqual(['input'])
+    f.input(undefined)
+    f.store.updateTask('task', (task) => ({
+      ...task,
+      status: mode === 'failure' ? 'failed' : 'review',
+    }))
+    await f.service.flush()
+    expect(kinds()).toEqual(mode === 'failure' ? ['input', 'failed'] : ['input'])
+    if (mode === 'failure') return
+    if (mode === 'restart') {
+      await f.service.dispose()
+      const reopened = new PushNotifications(f.db, f.store, f.devices, () => () => [], {
+        send: f.send,
+      })
+      await reopened.flush()
+      await reopened.dispose()
+    } else {
+      finish()
+      await f.service.flush()
+      await f.service.flush()
+    }
+    expect(kinds()).toEqual(['input', 'done'])
+  },
+)
+
 it('discards an old-turn input even if its question has not been cleared yet', async () => {
   const f = setup()
   const turn = {

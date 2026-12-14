@@ -128,6 +128,15 @@ export function CheckpointReview(props: CheckpointReviewProps & { ref?: Ref<Head
                 onPress={() => props.onSelect(t.taskId)}
               />
             ))}
+            {r.localChecks.map((check) => (
+              <Action
+                key={check.label}
+                secondary
+                disabled={r.busy}
+                onPress={check.run}
+                label={check.label}
+              />
+            ))}
             {r.targets.length > 0 && (
               <>
                 <Text>{r.checkLabel}</Text>

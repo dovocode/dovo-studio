@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import electron from 'vite-plugin-electron/simple'
 import { defineConfig } from 'vite-plus'
 import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { prePaintHydrationScript } from '../../packages/design/dist/pre-paint.js'
 import { writeDesktopBuildStamp } from '../../scripts/packaging/desktop-build-stamp.mjs'
 import { rendererBuildIdentity } from '../../scripts/packaging/renderer-build-identity.mjs'
@@ -36,6 +37,21 @@ export default defineConfig({
     },
     {
       name: 'dovo-desktop-build-stamp',
+      generateBundle() {
+        for (const file of [
+          'manifest.json',
+          'popup.html',
+          'popup.css',
+          'popup.js',
+          'exporter.js',
+        ]) {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'chrome-tab-export/' + file,
+            source: readFileSync(new URL('../../tools/chrome-tab-export/' + file, import.meta.url)),
+          })
+        }
+      },
       apply: 'build',
       closeBundle: {
         order: 'post',

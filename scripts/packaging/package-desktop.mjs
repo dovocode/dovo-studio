@@ -261,7 +261,12 @@ try {
         category: 'public.app-category.developer-tools',
         identity: macSigningIdentity?.replace(/^Developer ID Application:\s*/, '') ?? null,
         hardenedRuntime: true,
-        entitlements: join(root, 'apps/desktop/build/entitlements.mac.plist'),
+        entitlements: process.env.DOVO_MAC_APP_ENTITLEMENTS
+          ? resolve(process.env.DOVO_MAC_APP_ENTITLEMENTS)
+          : join(root, 'apps/desktop/build/entitlements.mac.plist'),
+        ...(process.env.DOVO_MAC_PROVISIONING_PROFILE
+          ? { provisioningProfile: resolve(process.env.DOVO_MAC_PROVISIONING_PROFILE) }
+          : {}),
         entitlementsInherit: join(root, 'apps/desktop/build/entitlements.mac.plist'),
         binaries: [
           'Contents/Resources/dictation/dovo-dictation',

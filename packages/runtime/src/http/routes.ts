@@ -1,3 +1,4 @@
+import { launcherEvidence } from './endpoints/launcher-evidence.js'
 import {
   botWakeupToolInputSchema,
   botRoomMemberSchema,
@@ -16,7 +17,7 @@ import {
 } from '@dovo/protocol'
 import { checkCodeAccess } from '../agent-tools/code-access.js'
 import { visionTool } from '../vision/tool.js'
-import { attachmentOcr } from '../vision/attachment-ocr.js'
+import { attachmentOcr, launcherOcr } from '../vision/attachment-ocr.js'
 import {
   attachmentOcrRequestSchema,
   attachmentIdsSchema,
@@ -165,6 +166,7 @@ import {
   previewTunnelTicketRequestSchema,
   remoteBrowserOpenSchema,
   remoteBrowserCloseSchema,
+  remoteBrowserFindSchema,
   messageObservationsRequestSchema,
   browserElementPointSchema,
   simulatorInputSchema,
@@ -262,6 +264,7 @@ export function route(
   internal = false,
   receipted = false,
   peer?: PeerOrigin,
+  progress?: (text: string) => void,
 ): Effect.Effect<unknown, RuntimeFailure, RuntimeServices> {
   return routeProgram(
     Effect.gen(function* () {
@@ -602,6 +605,52 @@ export function route(
               s.tasks.cancelRestart(lease.id)
             }
           })(),
+        )
+      }
+      if (
+        (path === '/api/desktop/quick-ai' && (method === 'GET' || method === 'POST')) ||
+        (path === '/api/desktop/ocr' && method === 'POST')
+      ) {
+        if (agentDeviceAccess) throw new HttpError(403, 'Quick AI requires a paired human client.')
+        if (method === 'GET') return s.titles.quickAiOptions()
+        const ocr = path === '/api/desktop/ocr'
+        const input = yield* serviceResult(body(request, ocr ? 8 * 1024 * 1024 : 512 * 1024))
+        const controller = new AbortController()
+        const abort = () => controller.abort()
+        request.socket.once('close', abort)
+        try {
+          if (ocr) {
+            const { data } = decode(
+              mutableStruct({ data: minValue(maxValue(Schema.String, 8 * 1024 * 1024), 1) }),
+              input,
+            )
+            return yield* runtimeOperation(() => launcherOcr(data, controller.signal))
+          }
+          return yield* s.titles.quickAiEffect(input, controller.signal, progress)
+        } finally {
+          request.socket.off('close', abort)
+        }
+      }
+      if (method === 'POST' && path === '/api/desktop/evidence') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Project evidence requires a paired human client.')
+        const input = yield* serviceResult(body(request, 16384))
+        return yield* runtimeOperation(() => launcherEvidence(s, input))
+      }
+      if (
+        method === 'POST' &&
+        (path === '/api/browser/transfer' || path === '/api/browser/transfer/check')
+      ) {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Browser transfer requires a paired human client.')
+        if (path === '/api/browser/transfer/check')
+          return s.encryptedBrowserLinks.check(
+            yield* serviceResult(body(request, 1024)),
+            Date.now(),
+          )
+        return s.encryptedBrowserLinks.exchange(
+          yield* serviceResult(body(request, 4_010_000)),
+          Date.now(),
         )
       }
       if (method === 'POST' && path === '/api/desktop/clipboard') {
@@ -2481,14 +2530,14 @@ export function route(
         method === 'POST' &&
         (path === '/api/previews/browser/close' ||
           path === '/api/previews/browser/selection' ||
+          path === '/api/previews/browser/find' ||
           path === '/api/previews/browser/activity')
       ) {
-        const {
-          taskId,
-          tabId,
-          profileId = 'default',
-          whenIdle,
-        } = decode(remoteBrowserCloseSchema, yield* serviceResult(body(request)))
+        const raw = yield* serviceResult(body(request))
+        const search = path.endsWith('/find') ? decode(remoteBrowserFindSchema, raw) : undefined
+        const resource = search ?? decode(remoteBrowserCloseSchema, raw)
+        const { taskId, tabId, profileId = 'default' } = resource
+        const whenIdle = 'whenIdle' in resource ? resource.whenIdle : undefined
         if (taskId !== STUDIO_BROWSER_SCOPE) s.store.taskSummary(taskId)
         const resourceId = JSON.stringify(
           profileId === 'default' ? [taskId, tabId ?? null] : [taskId, tabId ?? null, profileId],
@@ -2497,6 +2546,7 @@ export function route(
           const active = yield* serviceResult(s.browsers.activeMedia(resourceId))
           return yield* serviceResult({ active })
         }
+        if (search) return yield* serviceResult(s.browsers.findText(resourceId, search))
         if (path.endsWith('/selection'))
           return yield* serviceResult(s.browsers.selection(resourceId))
         const closed = yield* serviceResult(s.browsers.close(resourceId, 'requested', whenIdle))

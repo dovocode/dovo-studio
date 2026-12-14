@@ -8,6 +8,7 @@ export type BrowserTab = BrowserTabLifecycle & {
   kind: 'web' | 'remote'
   profileId: string
   runtimeId?: string
+  folder?: string
   favicon?: string
   visitedAt?: number
   pinned?: boolean
@@ -30,6 +31,7 @@ const tabSchema = Schema.Struct({
   kind: Schema.Literals(['web', 'remote']),
   profileId: Schema.String,
   runtimeId: Schema.optional(Schema.String),
+  folder: Schema.optional(Schema.String),
   favicon: Schema.optional(Schema.String),
   visitedAt: Schema.optional(Schema.Number),
   pinned: Schema.optional(Schema.Boolean),
@@ -58,6 +60,8 @@ export type BrowserTabs = {
 const key = 'dovo.shared-browser-tabs.v1'
 export const SHARED_BROWSER_LIBRARY_KEY = 'dovo.shared-browser-library.v1'
 export type BrowserLibraryState = { bookmarks: BrowserTab[]; visits: BrowserTab[] }
+export const bookmarkLimit = 2000
+export const visitLimit = 2000
 const librarySchema = Schema.Struct({
   bookmarks: Schema.Array(tabSchema),
   visits: Schema.Array(tabSchema),
@@ -95,7 +99,11 @@ function validatedTabs(input: unknown): BrowserTabs {
 }
 function validatedLibrary(input: unknown): BrowserLibraryState {
   const result = decodeResult(librarySchema, input)
-  if (!result.success || result.data.bookmarks.length > 100 || result.data.visits.length > 200)
+  if (
+    !result.success ||
+    result.data.bookmarks.length > bookmarkLimit ||
+    result.data.visits.length > visitLimit
+  )
     throw new Error('Saved browser library could not be restored.')
   return {
     bookmarks: result.data.bookmarks.map((tab) => ({ ...tab })),

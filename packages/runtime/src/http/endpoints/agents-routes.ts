@@ -1088,6 +1088,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               'duplicate',
               'remove',
               'restore',
+              'send-now',
               'steer',
               'up',
               'down',
@@ -1102,6 +1103,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             restoreRequestId: Schema.optional(idSchema),
             beforeMessageId: Schema.optional(Schema.NullOr(idSchema)),
             expectedMessageIds: Schema.optional(maxValue(mutableArray(idSchema), 50)),
+            expectedVersion: Schema.optional(maxValue(minValue(Schema.String, 64), 64)),
             text: Schema.optional(maxValue(Schema.String, 120000)),
             expectedText: Schema.optional(maxValue(Schema.String, 120000)),
             plan: Schema.optional(Schema.Boolean),
@@ -1179,6 +1181,15 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             input.messageId,
             input.beforeMessageId,
             input.expectedMessageIds,
+          )
+        } else if (input.action === 'send-now') {
+          if (!input.messageId || !input.expectedVersion)
+            throw new HttpError(400, 'Choose a queued message and its current version.')
+          yield* s.tasks.sendQueuedNowEffect(
+            input.id,
+            input.messageId,
+            input.expectedVersion,
+            input.runId,
           )
         } else if (input.action === 'steer') {
           if (!input.runId)

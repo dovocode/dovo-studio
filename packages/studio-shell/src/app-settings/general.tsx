@@ -87,7 +87,7 @@ export default function GeneralSettings() {
         {taskLauncher && (
           <SettingRow
             label="System command palette"
-            description="Launch apps, quick links and prompts. Set global shortcuts and manage clipboard history on this computer."
+            description="Open Quick AI, apps, links and prompts. Set global shortcuts and manage clipboard history on this computer."
           >
             <Button variant="outline" onClick={() => void taskLauncher.showPalette('settings')}>
               Configure palette

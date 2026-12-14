@@ -1,0 +1,17 @@
+# Use the paired emulator from android-recovery.yaml. Neither link should submit a prompt.
+appId: com.dovo.studio
+---
+- stopApp
+- openLink: dovo://quick-ai?question=Review%20fixture&submit=1
+- extendedWaitUntil:
+    visible: Review fixture
+    timeout: 30000
+- assertVisible:
+    id: Companion tab ai
+- openLink: dovo://search?query=fixture%20search
+- extendedWaitUntil:
+    visible: fixture search
+    timeout: 15000
+- assertVisible:
+    id: Companion tab search
+- back

@@ -163,8 +163,15 @@ const describe = ({ visits: _visits, ...item }: Item): HistoryItem => item
 const historyDirectory = () => join(app.getPath('userData'), 'browser-history')
 
 /** Clear local profile visits without starting extensions in inactive profiles. */
-export function clearBrowserHistories(live: ReadonlyMap<string, { clear(): void }>) {
-  for (const history of live.values()) history.clear()
+export function clearBrowserHistories(
+  live: ReadonlyMap<string, Pick<ReturnType<typeof createBrowserHistory>, 'clear' | 'removeRange'>>,
+  since?: number,
+) {
+  for (const history of live.values()) {
+    if (since === undefined) history.clear()
+    else history.removeRange(since, Number.MAX_SAFE_INTEGER)
+  }
+  const handled = new Set(live.keys())
   const directory = historyDirectory()
   let files
   try {
@@ -178,7 +185,7 @@ export function clearBrowserHistories(live: ReadonlyMap<string, { clear(): void 
     // Damaged originals also hold visits, so Clear history removes them for every profile.
     const damaged = file.name.indexOf(`.json${damagedBrowserStoreSuffix}`)
     if (damaged > 0) {
-      if (Schema.is(browserProfileIdSchema)(file.name.slice(0, damaged)))
+      if (since === undefined && Schema.is(browserProfileIdSchema)(file.name.slice(0, damaged)))
         unlinkSync(join(directory, file.name))
       continue
     }
@@ -189,7 +196,14 @@ export function clearBrowserHistories(live: ReadonlyMap<string, { clear(): void 
       : file.name
     if (!store.endsWith('.json')) continue
     const profileId = store.slice(0, -5)
-    if (!Schema.is(browserProfileIdSchema)(profileId) || live.has(profileId)) continue
+    if (!Schema.is(browserProfileIdSchema)(profileId) || handled.has(profileId)) continue
+    handled.add(profileId)
+    if (since !== undefined) {
+      const history = createBrowserHistory(profileId, () => {})
+      history.removeRange(since, Number.MAX_SAFE_INTEGER)
+      history.dispose()
+      continue
+    }
     unlinkIfPresent(join(directory, `${store}${journalSuffix}`))
     unlinkIfPresent(join(directory, store))
   }

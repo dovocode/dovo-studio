@@ -55,6 +55,7 @@ export function CheckpointComparison({ raceId }: { raceId: string | undefined })
             </p>
           )}
           <div aria-live="polite">
+            {comparison.recommendation && <p>{comparison.recommendation}</p>}
             {comparison.rows.map((row) => (
               <div key={row.id} className="flex flex-wrap gap-x-3 py-0.5 tabular-nums">
                 <span className="min-w-0 flex-1 truncate font-medium" title={row.label}>

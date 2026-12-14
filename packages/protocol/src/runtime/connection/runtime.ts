@@ -426,6 +426,7 @@ export const snapshotSchema = mutableStruct({
   /** Prepared queue restores accept and compare `expectedPlan` and `expectedDraftPlan`. */
   queueTemplatesSupported: Schema.optional(Schema.Literal(true)),
   queueRestorePlanSupported: Schema.optional(Schema.Literal(true)),
+  queueSendNowSupported: Schema.optional(Schema.Literal(true)),
   checkedDraftMoveSupported: Schema.optional(Schema.Literal(true)),
   threadServersSupported: Schema.optional(Schema.Boolean),
   workspaceRoutingSelectionsSupported: Schema.optional(Schema.Literal(true)),
@@ -523,6 +524,9 @@ export const snapshotSchema = mutableStruct({
   browserTakeoverSupported: Schema.optional(Schema.Literal(true)),
   /** Expanded local browser bookmarks and history import alongside cookies. */
   browserHistoryImportSupported: Schema.optional(Schema.Literal(true)),
+  browserTransferSupported: Schema.optional(Schema.Literal(true)),
+  browserBookmarkSyncSupported: Schema.optional(Schema.Literal(true)),
+  browserPinnedTabsSyncSupported: Schema.optional(Schema.Literal(true)),
   /** Cross-project / cross-computer pinnable thread groups. */
   threadGroupsSupported: Schema.optional(Schema.Literal(true)),
   threadGroups: Schema.optional(mutableArray(threadGroupSchema)),
@@ -616,6 +620,10 @@ export const snapshotSchema = mutableStruct({
   /** Background staged attachment uploads & send-while-uploading. */
   stagedAttachmentUploadsSupported: Schema.optional(Schema.Literal(true)),
   encryptedClipboardSupported: Schema.optional(Schema.Literal(true)),
+  quickAiStreamSupported: Schema.optional(Schema.Literal(true)),
+  launcherOcrSupported: Schema.optional(Schema.Literal(true)),
+  quickAiSupported: Schema.optional(Schema.Literal(true)),
+  launcherEvidenceSupported: Schema.optional(Schema.Literal(true)),
   /** Editable/checked parameter values on tool approval cards & smart approval timeout. */
   editableApprovalArgsSupported: Schema.optional(Schema.Literal(true)),
   /** Selective rewind compaction ("Summarize up to/from here") & queued /compact. */
@@ -702,7 +710,9 @@ export const snapshotSchema = mutableStruct({
   botItems: Schema.optional(mutableArray(botItemSchema)),
   /** `/api/tasks/race` and `/api/tasks/race/pick` parallel Best-of-N worktree races. */
   modelRaceSupported: Schema.optional(Schema.Literal(true)),
+  modelRaceAutoComparisonSupported: Schema.optional(Schema.Literal(true)),
   modelRaceComparisonSupported: Schema.optional(Schema.Literal(true)),
+  checkpointPythonSupported: Schema.optional(Schema.Literal(true)),
   checkpointDiagnosisSupported: Schema.optional(Schema.Literal(true)),
   pairedCheckpointCheckSupported: Schema.optional(Schema.Literal(true)),
   engineeringTeamSupported: Schema.optional(Schema.Literal(true)),
@@ -838,6 +848,7 @@ export const snapshotSchema = mutableStruct({
   automationReviewPromptSupported: Schema.optional(Schema.Literal(true)),
   linkedCheckoutTemplatesSupported: Schema.optional(Schema.Literal(true)),
   browserTimezoneSupported: Schema.optional(Schema.Literal(true)),
+  browserFindSupported: Schema.optional(Schema.Literal(true)),
   browserCertificatesSupported: Schema.optional(Schema.Literal(true)),
   browserIdleCloseSupported: Schema.optional(Schema.Literal(true)),
   recentHistorySupported: Schema.optional(Schema.Literal(true)),

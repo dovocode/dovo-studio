@@ -8,6 +8,7 @@ import {
   closeTab,
   recordPage,
   toggleBookmark,
+  toggleDesktopSite,
   togglePinnedTab,
   persistableBrowserState,
   promoteTab,
@@ -16,6 +17,15 @@ import {
   recentTabs,
   visitTab,
   moveBrowserTab,
+  applyTabGroup,
+  ungroupBrowserTabs,
+  removeTabGroup,
+  restoreRemovedTabGroup,
+  duplicateTabIds,
+  partitionGroupedTabs,
+  moveBookmarkFolder,
+  saveProfileTabsAsBookmarks,
+  clearBrowserHistory,
   type BrowserTab,
 } from './browser-state'
 const remote: BrowserTab = {
@@ -287,4 +297,351 @@ it('uses the selected search engine while preserving explicit web and LAN addres
     'http://dev.netbird.local:3000/path',
   )
   expect(browserAddress('example.com/docs', search)).toBe('https://example.com/docs')
+})
+
+it('toggles desktop site reversibly on local tabs, preserves it across navigation and persistence, and ignores remote or private persistence', () => {
+  let state = addTab(initialBrowserState('device'), remote)
+  expect(toggleDesktopSite(state, 'remote')).toBe(state)
+  state = toggleDesktopSite(state, 'device')
+  expect(state.tabs.find((tab) => tab.id === 'device')?.desktopSite).toBe(true)
+  state = recordPage(state, 'device', { url: 'http://192.168.1.10:3000/app', title: 'LAN App' })
+  expect(state.tabs.find((tab) => tab.id === 'device')?.desktopSite).toBe(true)
+  expect(parseBrowserState(JSON.stringify(state))).toEqual(state)
+  const settledFallback = moveBrowserTab(
+    { ...initialBrowserState('device'), tabs: [state.tabs[0]!] },
+    'device',
+    'fresh',
+    undefined,
+    2000,
+  )
+  expect(settledFallback.tabs.find((tab) => tab.id === 'fresh')?.desktopSite).toBeUndefined()
+  state = toggleDesktopSite(state, 'device')
+  expect(state.tabs.find((tab) => tab.id === 'device')?.desktopSite).toBeUndefined()
+  expect(parseBrowserState(JSON.stringify(state))).toEqual(state)
+
+  const privateLocal: BrowserTab = {
+    id: 'priv',
+    kind: 'local',
+    profileId: 'private-11111111-1111-4111-8111-111111111111',
+    url: 'https://private.example/',
+    title: 'Private',
+    visitedAt: 30,
+  }
+  const withPrivate = toggleDesktopSite(addTab(state, privateLocal), 'priv')
+  expect(withPrivate.tabs.find((tab) => tab.id === 'priv')?.desktopSite).toBe(true)
+  const persisted = persistableBrowserState(withPrivate, 'fallback')
+  expect(persisted.tabs.some((tab) => tab.id === 'priv')).toBe(false)
+})
+
+it('groups regular tabs with desktop-compatible fields, removes groups reversibly, and enforces pinned/preview/private/profile boundaries', () => {
+  const localA: BrowserTab = {
+    id: 'local-a',
+    kind: 'local',
+    profileId: 'device',
+    url: 'https://docs.example/guide',
+    title: 'Guide',
+    visitedAt: 100,
+  }
+  const localADup: BrowserTab = { ...localA, id: 'local-a-dup', visitedAt: 110 }
+  const localOtherProfile: BrowserTab = {
+    ...localA,
+    id: 'local-work',
+    profileId: 'work',
+    visitedAt: 120,
+  }
+  const pinnedTab: BrowserTab = {
+    ...localA,
+    id: 'pinned',
+    url: 'https://pinned.example/',
+    pinned: true,
+    visitedAt: 130,
+  }
+  const previewTab: BrowserTab = {
+    ...localA,
+    id: 'preview',
+    url: 'https://preview.example/',
+    previewOf: 'local-a',
+    visitedAt: 140,
+  }
+  const privateTab: BrowserTab = {
+    ...localA,
+    id: 'private',
+    profileId: 'private-11111111-1111-4111-8111-111111111111',
+    url: 'https://private.example/',
+    visitedAt: 150,
+  }
+  let state = {
+    ...initialBrowserState('local-a'),
+    tabs: [localA, localADup, localOtherProfile, remote, pinnedTab, previewTab, privateTab],
+  }
+
+  // Duplicates only match identical URL + computer + profile.
+  expect([...duplicateTabIds(state.tabs)]).toEqual(['local-a-dup'])
+
+  // Attempt to group regular, pinned, preview, and private tabs together.
+  state = applyTabGroup(
+    state,
+    new Set(['local-a', 'remote', 'pinned', 'preview', 'private']),
+    '  Research  ',
+    'purple',
+  )
+  expect(state.tabs.find((t) => t.id === 'local-a')).toMatchObject({
+    kind: 'local',
+    profileId: 'device',
+    groupName: 'Research',
+    groupColor: 'purple',
+  })
+  expect(state.tabs.find((t) => t.id === 'remote')).toMatchObject({
+    kind: 'remote',
+    runtimeId: 'mac',
+    profileId: 'work',
+    groupName: 'Research',
+    groupColor: 'purple',
+  })
+  for (const excludedId of ['pinned', 'preview', 'private']) {
+    const tab = state.tabs.find((t) => t.id === excludedId)
+    expect(tab?.groupName).toBeUndefined()
+    expect(tab?.groupColor).toBeUndefined()
+  }
+
+  // Re-applying the same group name with a new color updates existing group members consistently.
+  state = applyTabGroup(state, new Set(['local-work']), 'Research', 'green')
+  expect(
+    state.tabs.filter((t) => t.groupName === 'Research').map((t) => [t.id, t.groupColor]),
+  ).toEqual([
+    ['local-a', 'green'],
+    ['local-work', 'green'],
+    ['remote', 'green'],
+  ])
+
+  // Partitioning keeps private tabs ungrouped even if tainted, and preserves group order.
+  const taintedPrivate: BrowserTab = { ...privateTab, groupName: 'Research', groupColor: 'green' }
+  const partitioned = partitionGroupedTabs([
+    state.tabs.find((t) => t.id === 'local-a')!,
+    state.tabs.find((t) => t.id === 'remote')!,
+    localADup,
+    taintedPrivate,
+  ])
+  expect(partitioned.namedGroups).toEqual([
+    {
+      name: 'Research',
+      color: 'green',
+      items: [
+        state.tabs.find((t) => t.id === 'local-a')!,
+        state.tabs.find((t) => t.id === 'remote')!,
+      ],
+    },
+  ])
+  expect(partitioned.ungrouped.map((t) => t.id)).toEqual(['local-a-dup', 'private'])
+
+  // Persistence round-trips groupName/groupColor and drops private tabs.
+  const persisted = persistableBrowserState(state, 'fallback')
+  expect(parseBrowserState(JSON.stringify(persisted))).toEqual(persisted)
+  expect(() =>
+    parseBrowserState(
+      JSON.stringify({
+        ...persisted,
+        tabs: [{ ...persisted.tabs[0], groupName: 'x'.repeat(61) }],
+      }),
+    ),
+  ).toThrow(/.+/)
+  expect(() =>
+    parseBrowserState(
+      JSON.stringify({
+        ...persisted,
+        tabs: [{ ...persisted.tabs[0], groupColor: 'red' }],
+      }),
+    ),
+  ).toThrow(/.+/)
+
+  // Reversible group removal keeps all tabs open with original profiles and supports undo.
+  const removed = removeTabGroup(state, 'Research')
+  expect(removed.undo).toEqual({
+    label: 'Research',
+    entries: [
+      { tabId: 'local-a', groupName: 'Research', groupColor: 'green' },
+      { tabId: 'local-work', groupName: 'Research', groupColor: 'green' },
+      { tabId: 'remote', groupName: 'Research', groupColor: 'green' },
+    ],
+  })
+  expect(removed.state.tabs).toHaveLength(state.tabs.length)
+  expect(removed.state.tabs.some((t) => t.groupName === 'Research')).toBe(false)
+  expect(removed.state.tabs.find((t) => t.id === 'remote')).toMatchObject({
+    kind: 'remote',
+    runtimeId: 'mac',
+    profileId: 'work',
+  })
+
+  // If one tab is pinned before undo, restore skips the pinned tab and restores the remaining ones.
+  const withPinnedBeforeUndo = togglePinnedTab(removed.state, 'local-work')
+  const restored = restoreRemovedTabGroup(withPinnedBeforeUndo, removed.undo!)
+  expect(restored.tabs.find((t) => t.id === 'local-a')?.groupName).toBe('Research')
+  expect(restored.tabs.find((t) => t.id === 'remote')?.groupName).toBe('Research')
+  expect(restored.tabs.find((t) => t.id === 'local-work')?.groupName).toBeUndefined()
+
+  // Multi-group ungroup undo puts each tab back into its own original group.
+  const multi = applyTabGroup(restored, new Set(['local-a-dup']), 'Docs', 'orange')
+  const ungroupedBoth = ungroupBrowserTabs(multi, new Set(['local-a', 'local-a-dup']))
+  expect(ungroupedBoth.state.tabs.find((t) => t.id === 'local-a')?.groupName).toBeUndefined()
+  expect(ungroupedBoth.state.tabs.find((t) => t.id === 'local-a-dup')?.groupName).toBeUndefined()
+  const restoredBoth = restoreRemovedTabGroup(ungroupedBoth.state, ungroupedBoth.undo!)
+  expect(restoredBoth.tabs.find((t) => t.id === 'local-a')).toMatchObject({
+    groupName: 'Research',
+    groupColor: 'green',
+  })
+  expect(restoredBoth.tabs.find((t) => t.id === 'local-a-dup')).toMatchObject({
+    groupName: 'Docs',
+    groupColor: 'orange',
+  })
+
+  // Settling the sole grouped tab creates a blank fallback without inheriting the group.
+  const soleGrouped = {
+    ...initialBrowserState('local-a'),
+    tabs: [{ ...localA, groupName: 'Research', groupColor: 'green' as const }],
+  }
+  const settled = moveBrowserTab(soleGrouped, 'local-a', 'fresh', undefined, 5000)
+  expect(settled.tabs.find((t) => t.id === 'fresh')?.groupName).toBeUndefined()
+  expect(settled.tabs.find((t) => t.id === 'fresh')?.groupColor).toBeUndefined()
+})
+
+it('organizes bookmarks into folders and saves open tabs strictly within the active regular profile', () => {
+  const deviceOne: BrowserTab = {
+    id: 'd1',
+    kind: 'local',
+    profileId: 'device',
+    url: 'https://example.com/one',
+    title: 'One',
+    visitedAt: 10,
+    groupName: 'Work',
+    groupColor: 'blue',
+  }
+  const deviceTwo: BrowserTab = {
+    id: 'd2',
+    kind: 'local',
+    profileId: 'device',
+    url: 'https://example.com/two',
+    title: 'Two',
+    visitedAt: 20,
+  }
+  const otherLocalProfile: BrowserTab = {
+    id: 'w1',
+    kind: 'local',
+    profileId: 'work',
+    url: 'https://example.com/one',
+    title: 'One (Work)',
+    visitedAt: 30,
+  }
+  const privateTab: BrowserTab = {
+    id: 'p1',
+    kind: 'local',
+    profileId: 'private-11111111-1111-4111-8111-111111111111',
+    url: 'https://secret.example/',
+    title: 'Secret',
+    visitedAt: 40,
+  }
+  let state = {
+    ...initialBrowserState('d1'),
+    tabs: [deviceOne, deviceTwo, otherLocalProfile, remote, privateTab],
+  }
+
+  // Bookmarking a grouped tab omits tab-only group metadata.
+  state = toggleBookmark(state, deviceOne)
+  state = toggleBookmark(state, otherLocalProfile)
+  expect(state.bookmarks[0]?.groupName).toBeUndefined()
+  expect(state.bookmarks[0]?.groupColor).toBeUndefined()
+
+  // Moving a bookmark updates only the exact computer + profile key and is reversible to root.
+  state = moveBookmarkFolder(state, deviceOne, '  Projects/Dovo  ')
+  expect(state.bookmarks.find((b) => b.profileId === 'device')?.folder).toBe('Projects/Dovo')
+  expect(state.bookmarks.find((b) => b.profileId === 'work')?.folder).toBeUndefined()
+  expect(parseBrowserState(JSON.stringify(persistableBrowserState(state, 'fallback')))).toEqual(
+    persistableBrowserState(state, 'fallback'),
+  )
+  expect(() =>
+    parseBrowserState(
+      JSON.stringify({
+        ...persistableBrowserState(state, 'fallback'),
+        bookmarks: [{ ...deviceOne, folder: 'f'.repeat(257) }],
+      }),
+    ),
+  ).toThrow(/.+/)
+
+  state = moveBookmarkFolder(state, deviceOne, '   ')
+  expect(state.bookmarks.find((b) => b.profileId === 'device')?.folder).toBeUndefined()
+
+  // Save open tabs stays strictly inside deviceOne's profile and skips duplicates.
+  const saved = saveProfileTabsAsBookmarks(state, deviceOne, 'Reading/Queue')
+  expect(saved.added).toBe(1)
+  expect(saved.state.bookmarks.map((b) => [b.url, b.profileId, b.folder])).toEqual([
+    ['https://example.com/one', 'device', undefined],
+    ['https://example.com/one', 'work', undefined],
+    ['https://example.com/two', 'device', 'Reading/Queue'],
+  ])
+  expect(() => saveProfileTabsAsBookmarks(state, privateTab, 'Nope')).toThrow(/regular/)
+})
+
+it('clears browser history by time range while preserving older visits, bookmarks, and closed tabs', () => {
+  const now = 1_700_000_000_000
+  const recent: BrowserTab = {
+    ...remote,
+    id: 'h-recent',
+    url: 'http://localhost:3000/recent',
+    visitedAt: now - 30 * 60_000,
+  }
+  const today: BrowserTab = {
+    ...remote,
+    id: 'h-today',
+    url: 'http://localhost:3000/today',
+    visitedAt: now - 12 * 3600_000,
+  }
+  const older: BrowserTab = {
+    ...remote,
+    id: 'h-older',
+    url: 'http://localhost:3000/older',
+    visitedAt: now - 10 * 86_400_000,
+  }
+  const untimestamped: BrowserTab = {
+    ...remote,
+    id: 'h-zero',
+    url: 'http://localhost:3000/zero',
+    visitedAt: 0,
+  }
+  const state = {
+    ...initialBrowserState('device'),
+    bookmarks: [remote],
+    closed: [recent],
+    history: [recent, today, older, untimestamped],
+  }
+
+  const afterHour = clearBrowserHistory(state, now - 3600_000)
+  expect(afterHour.history.map((h) => h.id)).toEqual(['h-today', 'h-older', 'h-zero'])
+  expect(afterHour.bookmarks).toEqual([remote])
+  expect(afterHour.closed).toEqual([recent])
+
+  const afterDay = clearBrowserHistory(afterHour, now - 24 * 3600_000)
+  expect(afterDay.history.map((h) => h.id)).toEqual(['h-older', 'h-zero'])
+
+  const afterAll = clearBrowserHistory(afterDay)
+  expect(afterAll.history).toEqual([])
+  expect(afterAll.bookmarks).toEqual([remote])
+  expect(afterAll.closed).toEqual([recent])
+  expect(clearBrowserHistory(afterAll)).toBe(afterAll)
+})
+
+it('retains the first address of a blank pin and migrates older mobile pins before navigation', () => {
+  const first = { url: 'https://first.test/', title: 'Home' }
+  const second = { url: 'https://first.test/private', title: 'Private document' }
+  const pinned = togglePinnedTab(initialBrowserState('blank'), 'blank')
+  const visited = recordPage(pinned, 'blank', first)
+  expect(visited.tabs[0].homeUrl).toBe(first.url)
+  for (const state of [
+    visited,
+    parseBrowserState(
+      JSON.stringify(visited, (key, value) => (key === 'homeUrl' ? undefined : value)),
+    ),
+  ]) {
+    const later = recordPage(state, 'blank', second)
+    expect(later.tabs[0]).toMatchObject({ pinned: true, homeUrl: first.url, url: second.url })
+    expect(togglePinnedTab(later, 'blank').tabs[0].homeUrl).toBeUndefined()
+  }
 })

@@ -1,3 +1,5 @@
+import { Schema } from 'effect'
+import { decode } from '@dovo/protocol'
 import { execFile } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -22,7 +24,33 @@ export function regressionIsolationEnabled() {
 
 // No host mounts, credentials, installation, or access to a remote Docker context.
 export const challengeFile = 'dovo-challenge.test.cjs'
-async function testArchive(archive: Buffer, signal: AbortSignal, challengeOnly = false) {
+export function pythonChecksEnabled() {
+  return process.platform === 'linux' && process.env.DOVO_OFFLINE_PYTHON_CHECKS === '1'
+}
+
+const pythonRunner = `
+import contextlib, json, os, sys, unittest
+class Result(unittest.TestResult):
+    def __init__(self):
+        super().__init__()
+        self.names = []
+    def startTest(self, test):
+        super().startTest(test)
+        self.names.append(test.id())
+result = Result()
+with open(os.devnull, 'w') as sink, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+    unittest.defaultTestLoader.discover('.').run(result)
+failed = len(result.failures) + len(result.errors) + len(result.unexpectedSuccesses)
+skipped = len(result.skipped) + len(result.expectedFailures)
+print(json.dumps(dict(names=sorted(result.names),failed=failed,skipped=skipped)))
+sys.exit(0 if result.wasSuccessful() else 1)
+`
+async function testArchive(
+  archive: Buffer,
+  signal: AbortSignal,
+  selection: 'all' | 'challenge' | 'python',
+) {
+  const python = selection === 'python'
   const name = 'dovo-check-' + randomUUID()
   const args = [
     ...docker,
@@ -35,7 +63,7 @@ async function testArchive(archive: Buffer, signal: AbortSignal, challengeOnly =
     '--read-only',
     '--cap-drop=ALL',
     '--security-opt=no-new-privileges',
-    '--user=node',
+    python ? '--user=65534:65534' : '--user=node',
     '--memory=512m',
     '--cpus=1',
     '--pids-limit=64',
@@ -43,15 +71,19 @@ async function testArchive(archive: Buffer, signal: AbortSignal, challengeOnly =
     '/work:rw,mode=1777,size=64m',
     '--workdir=/work',
     '-i',
-    'node:26.13.1-trixie-slim',
+    python ? 'python:3.15-alpine3.24' : 'node:26.13.1-trixie-slim',
     'timeout',
     '-k',
     '1',
     '15',
     'sh',
     '-c',
-    'tar --no-same-owner -xf - && node --test --test-reporter=tap' +
-      (challengeOnly ? ' ' + challengeFile : ''),
+    ...(python
+      ? ['tar -xf - && exec python -I -B -c "$1"', 'test', pythonRunner]
+      : [
+          'tar --no-same-owner -xf - && node --test --test-reporter=tap' +
+            (selection === 'challenge' ? ' ' + challengeFile : ''),
+        ]),
   ]
   const run = exec('docker', args, { signal, timeout: 22000, maxBuffer: 512 * 1024 })
   run.child.stdin?.on('error', () => {}).end(archive)
@@ -73,6 +105,20 @@ async function testArchive(archive: Buffer, signal: AbortSignal, challengeOnly =
   } finally {
     if (run.child.killed)
       await exec('docker', [...docker, 'rm', '-f', name], { timeout: 5000 }).catch(() => {})
+  }
+  if (python) {
+    const { names, failed, skipped } = decode(
+      Schema.Struct({
+        names: Schema.Array(Schema.String),
+        failed: Schema.Int,
+        skipped: Schema.Int,
+      }),
+      JSON.parse(output),
+    )
+    const passed = names.length - failed - skipped
+    if (!names.length || passed < 0 || failed < 0 || skipped < 0 || failed > 0 !== (code !== 0))
+      throw new Error('No comparable Python test result.')
+    return { names: [...names], passed, failed, incomplete: skipped > 0 }
   }
   const failed = Number(/^# fail (\d+)$/m.exec(output)?.[1])
   const passed = Number(/^# pass (\d+)$/m.exec(output)?.[1])
@@ -122,9 +168,9 @@ export async function testGitTree(
   cwd: string,
   tree: string,
   signal: AbortSignal,
-  selection: 'all' | 'challenge' = 'all',
+  selection: 'all' | 'challenge' | 'python' = 'all',
 ) {
-  return testArchive(await archiveGitTree(cwd, tree, signal), signal, selection === 'challenge')
+  return testArchive(await archiveGitTree(cwd, tree, signal), signal, selection)
 }
 /** Compare archived Git trees only. Never check out a candidate into a live workspace. */
 export async function isolateRegression(
@@ -166,7 +212,12 @@ export async function isolateRegression(
     if (!baseline.failed) return 'The offline Node tests did not reproduce a failure.'
     const matches = async (tree: string) => {
       const check = await test(tree)
-      return check.failed === 0 && sameNodeTests(check, baseline)
+      return (
+        !baseline.incomplete &&
+        !check.incomplete &&
+        check.failed === 0 &&
+        sameNodeTests(check, baseline)
+      )
     }
     for (const path of paths) {
       await git('read-tree', after)

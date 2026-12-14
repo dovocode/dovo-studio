@@ -1,4 +1,5 @@
 import { studioContents } from './studio-window.js'
+import { extensionOptionsPage } from './browser-options-page.js'
 import { readLocalSettingsSection } from '@dovo/protocol/local-settings'
 import {
   browserExtensionCommandSchema,
@@ -42,7 +43,26 @@ import {
   webOriginCovered,
 } from './browser-extension-permissions.js'
 import { attachExtensionBrowserAPIs } from './browser-extension-browser-apis.js'
+import {
+  buildExtensionApisPostPreload,
+  buildExtensionApisPrePreload,
+  type ExtensionOmniboxDisposition,
+  type ExtensionOmniboxKeyword,
+  type ExtensionOmniboxSuggestion,
+  type ExtensionSidePanelRequest,
+  type ExtensionTabGroupSummary,
+  type TabGroupColor,
+} from './browser-extension-extended-apis.js'
 import { dismissExtensionPopupOnBlur } from './browser-extension-popup.js'
+
+export type {
+  ExtensionOmniboxDisposition,
+  ExtensionOmniboxKeyword,
+  ExtensionOmniboxSuggestion,
+  ExtensionSidePanelRequest,
+  ExtensionTabGroupSummary,
+  TabGroupColor,
+}
 
 /** Shared-browser profiles never share storage with agent-enabled thread previews. */
 export const workspacePartition = (profileId: string) =>
@@ -78,16 +98,19 @@ const SUPPORTED_PERMISSIONS = new Set([
   'notifications',
   'nativeMessaging',
   'offscreen',
+  'pageCapture',
   'power',
   'readingList',
   'scripting',
   'search',
   'sessions',
+  'sidePanel',
   'storage',
   'system.cpu',
   'system.display',
   'system.memory',
   'system.storage',
+  'tabGroups',
   'tabs',
   'topSites',
   'unlimitedStorage',
@@ -101,22 +124,15 @@ const CAPABILITIES = {
   remoteRuntimes: false,
 } as const
 /**
- * Chromium's native `browser` namespace lacks the APIs electron-chrome-extensions adds to
- * `chrome`. Extensions such as 1Password read `browser.windows`, so point it at `chrome`.
+ * Preload scripts for extension frames and service workers:
+ * - PRE_APIS_PRELOAD runs before electron-chrome-extensions defines & freezes `chrome`,
+ *   exposing new top-level namespaces (`tabGroups`, `sidePanel`, `pageCapture`, `omnibox`).
+ * - ALIAS_PRELOAD runs after electron-chrome-extensions to augment unfrozen namespaces
+ *   (`tabs`, `browsingData`, `sessions`, `management`, `power`, `i18n`) and alias `browser`
+ *   to `chrome` for extensions such as 1Password.
  */
-const ALIAS_PRELOAD = `const { contextBridge } = require('electron')
-if (process.type === 'service-worker' || location.href.startsWith('chrome-extension://'))
-  contextBridge.executeInMainWorld({
-    func: () => {
-      if (globalThis.chrome && globalThis.browser !== globalThis.chrome)
-        Object.defineProperty(globalThis, 'browser', {
-          value: globalThis.chrome,
-          configurable: true,
-          writable: true,
-        })
-    },
-  })
-`
+const PRE_APIS_PRELOAD = buildExtensionApisPrePreload()
+const ALIAS_PRELOAD = buildExtensionApisPostPreload()
 const registrySchema = mutableStruct({
   version: Schema.Literal(1),
   extensions: mutableArray(
@@ -205,6 +221,18 @@ export type ExtensionTabHost = {
   find(window: BrowserWindow, key: string, profileId: string): Electron.WebContents | undefined
   /** The Studio window showing this profile, to parent permission prompts. */
   window(profileId: string): BrowserWindow | undefined
+  /** Optional: render an extension side panel in Studio's browser side-panel UI. */
+  openSidePanel?(request: ExtensionSidePanelRequest): Promise<void> | void
+  /** Optional: reorder a tab in Studio's tab strip after `chrome.tabs.move`. */
+  moveTab?(
+    profileId: string,
+    contents: Electron.WebContents,
+    details: { windowId: number; index: number },
+  ): void
+  /** Optional: suspend/snooze a tab in Studio after `chrome.tabs.discard`. */
+  discardTab?(profileId: string, contents: Electron.WebContents): Promise<void> | void
+  /** Optional: sync Studio tab-strip group badges when `chrome.tabGroups` changes. */
+  onTabGroupsChanged?(profileId: string, groups: ExtensionTabGroupSummary[]): void
 }
 
 const enabled = () => {
@@ -343,7 +371,7 @@ export function createBrowserExtensions(tabs: ExtensionTabHost) {
   let updateTimer: NodeJS.Timeout | undefined
   let updateController = new AbortController()
   let sweeping = false
-  let preloads: Promise<string> | undefined
+  let preloads: Promise<{ pre: string; alias: string }> | undefined
   const profileRoot = (profileId: string) => join(root, 'profiles', profileId)
   const installed = (profileId: string, directory: string) =>
     join(profileRoot(profileId), 'installed', directory)
@@ -353,9 +381,11 @@ export function createBrowserExtensions(tabs: ExtensionTabHost) {
     (preloads ??= (async () => {
       await mkdir(join(runtime, 'dist'), { recursive: true })
       await writeFile(join(runtime, 'dist', 'chrome-extension-api.preload.js'), crxPreload)
+      const pre = join(runtime, 'browser-extension-apis-pre.preload.js')
+      await writeFile(pre, PRE_APIS_PRELOAD)
       const alias = join(runtime, 'browser-alias.preload.js')
       await writeFile(alias, ALIAS_PRELOAD)
-      return alias
+      return { pre, alias }
     })().catch((error: unknown) => {
       preloads = undefined
       throw error
@@ -428,16 +458,27 @@ export function createBrowserExtensions(tabs: ExtensionTabHost) {
     let pending = profiles.get(profileId)
     if (!pending) {
       pending = (async () => {
-        const alias = await writePreloads()
+        const { pre, alias } = await writePreloads()
         await mkdir(join(profileRoot(profileId), 'installed'), { recursive: true })
         const registry = await readRegistry(profileId)
         const browserSession = session.fromPartition(workspacePartition(profileId))
+        for (const type of ['frame', 'service-worker'] as const)
+          browserSession.registerPreloadScript({
+            id: `dovo-extension-apis-pre-${type}`,
+            type,
+            filePath: pre,
+          })
+        let assignTabDetails:
+          | ((details: Record<string, unknown>, contents: Electron.WebContents) => void)
+          | undefined
         const extensions = new ElectronChromeExtensions({
           session: browserSession,
           modulePath: runtime,
           createTab: (details) => tabs.create(profileId, details),
           selectTab: (contents) => tabs.select(profileId, contents),
           removeTab: (contents) => tabs.close(contents),
+          assignTabDetails: (details, contents) =>
+            assignTabDetails?.(details as unknown as Record<string, unknown>, contents),
           createWindow: async () => {
             throw new Error('Dovo does not support extension windows yet.')
           },
@@ -530,7 +571,9 @@ export function createBrowserExtensions(tabs: ExtensionTabHost) {
           session: browserSession,
           profileId,
           window: () => tabs.window(profileId),
+          host: tabs,
         })
+        assignTabDetails = browserAPIs.assignTabDetails
         const profile: Profile = {
           grants,
           native,
@@ -600,6 +643,9 @@ export function createBrowserExtensions(tabs: ExtensionTabHost) {
       ...(title ? { title: title.slice(0, 200) } : {}),
       ...(icon ? { icon } : {}),
       popup: typeof defaultPopup === 'string' && defaultPopup !== '',
+      ...(loaded && manifest && extensionOptionsPage(record.id, manifest)
+        ? { hasOptions: true }
+        : {}),
       unsupportedPermissions: strings(manifest?.permissions)
         .filter((permission) => !SUPPORTED_PERMISSIONS.has(permission))
         .slice(0, 50),
@@ -1136,8 +1182,25 @@ export function createBrowserExtensions(tabs: ExtensionTabHost) {
       }
     },
     selectTab: (profileId: string, contents: Electron.WebContents) => {
-      if (!contents.isDestroyed()) ready.get(profileId)?.extensions.selectTab(contents)
+      if (!contents.isDestroyed()) {
+        const profile = ready.get(profileId)
+        profile?.browserAPIs.selectTab(contents)
+        profile?.extensions.selectTab(contents)
+      }
     },
+    /** Omnibox keyword controller for wiring address-bar suggestions (undefined for private profiles). */
+    omnibox: (profileId: string) =>
+      isPrivateBrowserProfile(profileId) ? undefined : ready.get(profileId)?.browserAPIs.omnibox,
+    /** Current tab groups in this profile (empty for private or unopened profiles). */
+    tabGroups: (profileId: string) =>
+      isPrivateBrowserProfile(profileId)
+        ? []
+        : (ready.get(profileId)?.browserAPIs.tabGroups() ?? []),
+    /** Effective side-panel options for an extension in this profile. */
+    sidePanelOptions: (profileId: string, extensionId: string, tabId?: number) =>
+      isPrivateBrowserProfile(profileId)
+        ? undefined
+        : ready.get(profileId)?.browserAPIs.sidePanelOptions(extensionId, tabId),
     /** Call before closing; the library also forgets tabs whose contents are destroyed. */
     removeTab: (profileId: string, contents: Electron.WebContents) => {
       ready.get(profileId)?.browserAPIs.removeTab(contents)
@@ -1169,11 +1232,29 @@ export function createBrowserExtensions(tabs: ExtensionTabHost) {
         await checkUpdate(profile, record, window)
         return result(profile)
       }
+      if (command.action === 'openOptions') {
+        const manifest = await readManifest(installed(profile.id, record.directory))
+        requireEnabled()
+        if (window.isDestroyed() || !tabs.find(window, command.key, command.profileId))
+          throw new Error('Open a page in this browser profile first.')
+        const current = profile.registry.extensions.find((r) => r.id === record.id)
+        const url = extensionOptionsPage(record.id, manifest)
+        if (
+          !url ||
+          current?.directory !== record.directory ||
+          !current.enabled ||
+          !profile.session.extensions.getExtension(record.id)
+        )
+          throw new Error('This extension has no available settings page.')
+        await tabs.create(profile.id, { url, active: true, windowId: window.id })
+        return
+      }
       if (command.action === 'open') {
         const contents = tabs.find(window, command.key, command.profileId)
         if (!contents) throw new Error('Open a page in this browser profile first.')
         if (!profile.session.extensions.getExtension(record.id))
           throw new Error('Enable this extension before opening it.')
+        if (await profile.browserAPIs.openSidePanelOnActionClick(record.id, contents.id)) return
         const [width, height] = window.getContentSize()
         const zoom = studioContents(window).getZoomFactor()
         const anchor = {

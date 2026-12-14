@@ -36,7 +36,7 @@ cat > $APP/Info.plist <<PLIST
 </dict></plist>
 PLIST
 codesign --force --sign - $APP
-python3 -m http.server $PORT --bind :: --directory $HERE/fixture-site >$WORK/http.log 2>&1 &
+python3 -m http.server $PORT --bind 127.0.0.1 --directory $HERE/fixture-site >$WORK/http.log 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true; echo "Harness logs: $WORK"' EXIT
 sleep 1

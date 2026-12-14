@@ -97,9 +97,10 @@ visits and recently closed tabs by page, computer or profile. Opening a saved pa
 source computer and profile. The library also removes bookmarks, clears history and reopens the last
 closed tab.
 
-**History → Clear history** clears visits saved on this device. On desktop it also clears the visit
-records that extensions can read in every local Browser profile, including inactive profiles.
-Bookmarks, recently closed tabs and browser data on paired computers stay available.
+In **History**, choose the last hour, day, 7 days, 4 weeks or all time before selecting **Clear
+history**. Visits without a timestamp stay until you clear all time. Desktop also clears the
+matching visit records that extensions can read in every local Browser profile, including inactive
+profiles. Bookmarks, recently closed tabs and browser data on paired computers stay available.
 
 In the Browser workspace, Ctrl/Cmd+L focuses the address bar, Ctrl/Cmd+T opens a tab with the
 current tab's computer and profile, Ctrl/Cmd+W closes it, Ctrl/Cmd+Shift+T reopens the last closed
@@ -162,6 +163,297 @@ same size. Reconnecting viewers receive any outstanding JavaScript dialog; disco
 viewer's old dialog. Agent inspection does not expire a session while a human viewer is attached.
 Private desktop preview profiles use memory-only storage, and self-closing pages release their
 native tab entries.
+
+## Search and organize tabs
+
+Type `@tabs`, `@bookmarks` or `@history` followed by a space and a search term in the address bar.
+Use the arrow keys to select a result. Private tabs leave out bookmarks and history. In **Browser
+options → Organize tabs**, select tabs, enter a group name and pick a color. Collapse the group in
+the Browser sidebar or select **Ungroup** to undo it. **Select duplicates** lets you inspect
+repeated pages before deciding what to keep. Unified workspace rows have a separate layout.
+
+On desktop, **Browser options → Browser task manager** lists running local tabs in this window. Two
+tabs with the same PID share a renderer, so count its memory once. Select a row to return to that
+page. You can settle eligible inactive tabs. The check protects pinned tabs, active media and
+detected unsaved inputs. Private tabs stay out of this list.
+
+### Compare two live pages
+
+In the desktop Browser workspace, open two regular web tabs in the same profile. Select the first,
+choose **Browser options → Split view** and select the second. Both pages accept clicks. The toolbar
+controls the right tab. **Swap sides** changes which tab the toolbar controls. **Exit split** keeps
+both tabs open. Switching to another tab also ends the split.
+
+### Search a page on a paired computer
+
+Use **Find on page** or Ctrl/Cmd+F on desktop and web. On a phone, choose **Page actions → Find in
+page**. Type a word and use the arrows to wrap through matches. The computer that owns the live tab
+receives the search terms. Closing Find clears the highlight. Older computers without
+`browserFindSupported` keep their existing navigation controls.
+
+Remote search matches literal text within individual text nodes in the main document. It omits form
+controls, editable regions and hidden content. It stops after 500 matches, 20,000 text nodes or two
+million characters. A plus sign means results may be incomplete. Local Electron tabs also support
+regular expressions and searching frames.
+
+### Organize tabs on a phone
+
+In **Tabs → Organize tabs**, select regular tabs and choose a name and color. Collapse or expand a
+group from the tabs list. **Ungroup** keeps the tabs and offers **Undo ungroup**. Pinned and private
+tabs stay separate. **Bookmarks** lets you filter and move links by folder or save open tabs. In
+**History**, choose the time range before clearing visits. The phone retains up to 100 bookmarks and
+200 visits.
+
+## Transfer bookmarks and tabs
+
+Open **Bookmarks → Manage bookmarks** on desktop or web. Check the destination profile first.
+
+- **Import HTML** previews a Netscape bookmark file of up to 5 MB and 2,000 links. **Export HTML**
+  creates a plaintext file containing full web addresses, titles and folder paths. Keep it private.
+- **Save open tabs** previews links from this computer and profile. Save them to a folder, search by
+  folder name or use **Move** to change a bookmark's folder. Clear the folder field to return to the
+  root.
+- **Open as tabs** adds the reviewed web links in the background. The active page stays selected.
+  Existing tabs with the same address, computer and profile stay in place. If the set would exceed
+  100 tabs, the window stays unchanged. **Save bookmarks** skips existing bookmarks.
+
+The local library holds up to 2,000 bookmarks and 2,000 recent visits across profiles, subject to
+client storage space. Export bookmarks before downgrading an app with a library above the older 100
+bookmark or 200 visit limits. Older clients can reject the larger library.
+
+### Move links between paired computers
+
+1. On the first desktop or web client, open **Manage bookmarks** in a regular profile. Check the
+   computer named under **Encrypted transfer**. Enter a separate passphrase of at least 12
+   characters. Choose **Check transfer**, then send bookmarks or tabs.
+2. On the other client, connect to the same runtime. Choose the receiving profile, check the
+   transfer with the same passphrase and select **Review for import**. Check the domains, especially
+   for localhost and LAN links. They resolve on the receiving computer.
+3. Choose **Open as tabs** or **Save bookmarks**. **Lock** clears the decrypted preview. **Remove
+   transfer** deletes the runtime copy. Previously imported tabs and bookmarks stay put.
+
+On mobile, open a regular device tab and choose **Bookmarks → Encrypted transfer**. Check the
+computer name and enter the same separate passphrase. Search the received links and choose one to
+open in the phone's current profile. If the slot is empty, **Send current page** shares the current
+link. To use the slot again, remove the old copy or choose another passphrase. Leaving the browser
+or putting the app in the background closes the transfer.
+
+Each passphrase identifies one encrypted copy per runtime. A copy expires after seven days. The
+runtime accepts 32 copies, each up to about 2 MB. Refresh before replacing a changed copy. The
+clients derive a key locally with scrypt and encrypt with secretbox. The runtime sees a vault
+identifier, size, version and expiry. Use a strong random passphrase and keep it outside Dovo. Full
+HTTP and HTTPS links can include sensitive query parameters. Private tabs, temporary previews,
+embedded URL credentials, cookies, passwords, browsing history and live form state are excluded.
+This is a manual transfer. Older runtimes without `browserTransferSupported` keep HTML import and
+export.
+
+### Move a browser library into a regular profile
+
+Open **Bookmarks → Manage bookmarks** in the destination profile. Choose **Import Chrome / Dovo**
+for exported HTML, Chrome bookmarks, history JSON or CSV, tabs JSON, or a Dovo backup. Review the
+domains and counts before importing. A Dovo backup contains readable URLs and titles. Keep it
+somewhere private. It can restore grouped and pinned tabs. Login data, cookies, extension storage,
+form entries and navigation stacks stay out of the backup.
+
+On desktop, close Chrome first so recent visits reach disk. **Choose Chrome History or Session
+files** opens a native picker. Select the profile’s `History` or unencrypted `Session_*` and
+`Tabs_*` files. Only the files you select are read. Check the preview and choose **Import
+selected**. Encrypted session files, unflushed database journals and password databases are
+unsupported. Keep review and tab count limits in mind before closing your original profile.
+
+If Chrome can still open the tabs, use **Save Chrome tab export helper** on desktop. Choose a
+destination. In Chrome, open `chrome://extensions`, enable **Developer mode** and choose **Load
+unpacked**. Select the new **Dovo Chrome Tab Export** folder. Open its toolbar action, uncheck tabs
+you want to keep private, and choose **Export JSON**. Import the file in Dovo with **Import Chrome /
+Dovo** and review the preview before selecting **Import selected**. The
+[helper](../tools/chrome-tab-export/README.md) reads open tabs and named groups through Chrome, even
+when the session file is encrypted. It skips incognito tabs and strips queries and fragments by
+default. Page titles and URL paths can still contain private information. Remove the helper in
+Chrome, restore your previous Developer mode setting and delete the export when done.
+
+After building the desktop app and installing Playwright Chromium, run
+`node scripts/check-shared-browser-browser.mjs --chrome-export`. The test exports selected tabs from
+a temporary Chrome for Testing profile and imports the download into Dovo. It checks the pinned URL,
+group name and color.
+
+### Keep bookmarks and named groups in sync on desktop, web and mobile
+
+1. On each client, choose the intended regular profile and connect to the same paired computer. Open
+   **Bookmarks → Encrypted bookmark sync**. Confirm the computer name before continuing.
+2. Enter the same strong, separate passphrase on both clients and select **Start bookmark sync**.
+   Each passphrase identifies one shared library on that computer. Use a different passphrase for
+   every set of profiles you want to keep separate.
+3. Add a bookmark or change its folder. Choose **Sync now** on the first client and then on the
+   second, or wait for the next checks. An open Browser pane checks every 15 seconds.
+4. If both copies changed, choose **Keep local** or **Use synced** for each conflicting URL.
+   **Deleted bookmarks** lets you restore a link locally. Sync again to share the restoration.
+
+The first check merges bookmarks. Later checks propagate edits and deletions. Temporary disconnects
+leave local changes on the client. A changed computer or profile, closing the Browser pane or
+leaving Browser on a phone locks the session. To resume on this device when the profile becomes
+active again, select **Resume automatically in this browser** or **Remember key on this device**
+before starting. The phone uses secure device storage. Desktop and web use a non-exportable wrapping
+key in the Studio origin’s IndexedDB where Web Crypto is available. Use this only on a trusted
+device. Code running in that origin can use the key. Dovo saves a derived key, never the passphrase.
+**Stop sync** forgets this device’s key. **Remove synced copy** deletes the encrypted copy on the
+computer and leaves both local libraries intact. Other running clients stop when they see the copy
+disappear. A fresh session can start a new copy.
+
+Sync uses a separate encryption key from manual transfer. The same seven-day storage limit applies,
+with renewal during active sync. The encrypted copy includes up to 2,000 deleted links for recovery.
+The client checks version and expiry before downloading changed data. Older runtimes without
+`browserBookmarkSyncSupported` keep local bookmarks and any supported manual transfer options.
+Phones sync the selected local profile while Browser is active. A phone holds up to 100 bookmarks.
+Free space before retrying an oversized merge.
+
+For groups, choose **Encrypted tab group sync** separately. Give both clients the same passphrase.
+Groups use a distinct encryption key. Each eligible URL carries a group name and color. A new URL
+can add a background tab, and navigation in that group shares the full new URL. Ungrouping keeps the
+page open. Pins, temporary previews and private profiles are excluded. The same URL cannot represent
+different groups in one copy. Keep sensitive URLs out of shared groups. **Stop group sync** and
+**Remove synced groups** control the local key and paired copy.
+
+### Share pinned tabs across devices and profiles
+
+1. Open a regular tab in each profile you want to use. Pin a page, then browse somewhere else in
+   that tab. Open **Bookmarks → Share pinned tabs**. On a phone you can also use **Tabs**.
+2. To share in one window, choose **Share between profiles here**. To share across devices, select
+   the same paired computer on each device, enter the same separate passphrase of 12 to 512
+   characters and choose **Sync pinned tabs**. Use a strong random passphrase. A different
+   passphrase creates an independent set. Older runtimes without `browserPinnedTabsSyncSupported`
+   still support sharing between profiles in the current window.
+3. The starting profile joins first. Choose **Add** beside another profile to merge its pins. The
+   receiving profile gets the saved home address. An existing matching tab can become pinned.
+   Otherwise a new tab appears without taking focus. Opening it uses that profile’s own sign-in.
+4. Choose **Update pins now** or wait for the next 15-second check. Unpin on either device and check
+   that the other page stays open. Pin it again to share it again. **Leave** disconnects one profile
+   and keeps its local pins. **Stop sharing pins** disconnects this client. **Remove shared pins**
+   deletes the encrypted copy. Other clients stop when they see it disappear.
+
+Only HTTP and HTTPS home addresses are shared. Check query strings and fragments for sensitive
+information first. A localhost address refers to the receiving browser’s computer. Page titles,
+cookies, thread links, groups, private tabs, temporary previews and addresses with embedded
+credentials stay out of the shared set. The 100-tab limit still applies. If a merge would exceed it,
+close some tabs or leave a profile and try again.
+
+The paired computer stores an encrypted copy for seven days, renewed during active sync. It uses a
+separate key from bookmarks and manual transfers. The copy includes hashes of up to 200 recent
+unpins so rejoining with an older tab list does not immediately restore them. While sharing is
+active, local changes survive temporary disconnections. Switching the active computer, closing the
+Browser pane, leaving Browser on mobile or backgrounding the phone locks sharing. Rejoin to resume.
+Local pins remain saved.
+
+## Read and investigate a local page
+
+To trace an issue, first choose **Browser options → Track page errors** in a regular desktop tab.
+Repeat the failing action. Studio groups errors by elapsed second and keeps the latest 20 seconds
+that had errors in memory. Loading a new document or choosing **Stop and clear error timeline**
+discards the timeline. No agent starts automatically.
+
+Open **Browser options → Tab & page actions**.
+
+- **Reader mode** extracts up to 100,000 characters from article blocks. It skips common form,
+  navigation, editable and hidden elements. Review the text because a site can display sensitive
+  information anywhere. Change text size, read aloud when available or save a plain text copy.
+  **Translate** and **Summarize** prepare a thread draft with up to 16,000 characters.
+- **Investigate page** prepares a draft with the site origin, viewport, Chromium version, console
+  counts, failed requests, HTTP error counts and any recorded timeline. It leaves out raw request
+  and console messages. Check the screenshot for personal data. **Remove screenshot** excludes the
+  image. Choosing a thread may upload the attachment to that thread's computer. Sending the draft is
+  separate.
+- To compare a fix, choose **Save for comparison**, close the dialog and repeat the same steps on
+  the changed page. Open **Investigate page** again and select **Compare pixels**. Pink pixels
+  changed. Match the scroll position and viewport first. Both images must have the same size and at
+  most four million pixels. **Add comparison count to draft** adds the count and previous site
+  origin. The saved image stays in memory. Use **Forget saved screenshot** to discard it.
+
+### Replay a check and watch for changes
+
+Choose **Tab & page actions → Replay and monitor** on a regular desktop page. Enter up to 12 paths
+or use recent paths from the tab. Queries, fragments, form values and sign-ins are excluded. Check
+paths for sensitive data before saving. One check per site and profile can be saved locally, loaded
+or deleted. **Replay now** visits these paths in a separate session and optionally checks visible
+text on the final page. The session blocks other origins, non-read requests, downloads and popups. A
+server may still change state on a GET request.
+
+The first successful run creates an in-memory screenshot. Choose **Every 5 min** or **Every 30 min**
+to compare later captures while the tab remains active. **Stop monitoring** ends the schedule.
+Switching tabs, sites or profiles or closing the pane also ends it. The desktop app must stay open.
+**Review investigation draft** lets you inspect the paths, result and available image before
+choosing a thread. For a capture from another device, use **Investigate page → Compare with a PNG
+from another device**. Match the pixel dimensions and stay below four million pixels and 12 MB.
+
+## Sign in and open a separate Chrome profile
+
+When Electron offers a choice of security key accounts for the active top-level website, Studio asks
+which account to use in a native dialog. Check the site and account, then select **Use this
+account**, **Next account** or **Cancel**. Navigation cancels a stale choice. This path requires an
+authenticator supported by the host. On packaged macOS builds, Dovo checks the signed application
+identifier and WebAuthn keychain group for Touch ID. Apple Passwords also requires a provisioning
+profile and a matching `webcredentials:` associated domain. The website must authorize the signed
+application in its Apple app site association file. Platform passkeys can be shared across profiles
+by the OS. Release builders can provide `DOVO_MAC_APP_ENTITLEMENTS` and
+`DOVO_MAC_PROVISIONING_PROFILE` when signing. Verify on a provisioned Mac before rollout. Run
+`node apps/desktop/scripts/check-browser-page-tools-native.mjs` to register a passkey with a
+temporary virtual authenticator in Electron. The test verifies the challenge, origin, user
+verification and ES256 signature. It does not use Apple Passwords or Touch ID.
+
+Choose **Browser options → Fill contact details** in a regular desktop tab. Check the origin, enter
+only the values you want to share and select **Fill visible fields**. Dovo fills one empty visible
+input per matching contact or address autocomplete hint in the main document. It skips password and
+payment hints. The site can read filled values immediately. **Clear card** forgets the temporary
+card. It cannot retract data already shared with the site. Switching tabs or origins also discards
+the card. Filling requires HTTPS or a local development page on localhost, 127.0.0.1 or [::1]. This
+restriction applies only to form filling.
+
+For a regular desktop HTTPS page, choose **Fill payment details once**. Verify the origin, enter
+only the fields you need and select **Fill visible fields once**. The site can read the values
+immediately. Dovo clears the dialog after filling, leaves the form unsubmitted and does not save a
+card or collect its security code. Only visible, empty inputs with matching autocomplete hints in
+the top document qualify. Hosted payment frames are excluded.
+
+For sites that need Google Chrome, select **Open in separate Chrome profile** on an active regular
+desktop tab. Studio passes the full page address to installed Chrome. It uses a dedicated persistent
+Chrome data directory for each Studio profile. Sign in or install extensions there separately. The
+two browsers keep independent cookies and data. Studio does not control this window. Clear its site
+data inside Chrome. Private tabs, file URLs and URLs with embedded credentials are excluded. **Open
+as Chrome app window** opens the same dedicated profile in a standalone window. Closing the window
+ends the session view. This action does not install a web app.
+
+To save a site in Dovo, choose **Web apps → Check this site**. Review the same-origin manifest name
+and start URL, then choose **Install in Dovo**. **Launch** opens the site in a standalone window in
+the profile’s dedicated Chrome directory. **Remove** forgets the entry and keeps the separate Chrome
+data. OS shortcuts, offline support and background delivery depend on the site and external browser.
+
+For a system installation choose **Check this site → Install on computer**. Review the page and
+start URL in the native prompt. Chrome opens the page in a dedicated app profile and adds the site
+to your computer’s launcher. This profile has separate site data from **Install in Dovo** and your
+personal Chrome profile. Chrome may show its first-run dialog. Close running apps for this profile
+before installing or uninstalling. To remove an app, choose **Web apps → Uninstall from computer**
+and confirm. A separately saved Dovo entry stays. The Linux fixture runs with
+`xvfb-run -a node scripts/check-browser-system-app-native.mjs` and an installed Google Chrome. It
+uses a temporary home and skips Chrome’s welcome screen.
+
+## Check downloads and update the browser
+
+Administrators can configure [desktop rules and offline reputation lists](browser-policy.md). These
+can block navigation, downloads or handoff to installed Chrome. Default settings leave LAN and VPN
+HTTP addresses usable. No reputation service receives your browsing URLs.
+
+For a regular download with a verified partial file and a valid server validator, check **Downloads
+→ Resume** after restarting. Nothing resumes automatically. If the file changed, the server no
+longer supports resuming or the download was canceled, use **Retry** to start again. Private
+downloads cannot resume after restart.
+
+Choose **Downloads → Scan file** for a completed download. **Require a local scan before opening
+downloads in Dovo** applies to all profiles on this desktop. Turn it off to return to manual
+scanning. ClamAV or Microsoft Defender must already be installed. If a required scan fails, times
+out or has no available scanner, Dovo blocks direct opening. Threat detections and executable file
+warnings also block direct opening. **Show in folder** locates the file without opening it. A scan
+can miss threats. The scanner follows the operating system's policies.
+
+**Browser options → Studio and browser engine updates** opens application updates. Desktop Chromium
+ships with Studio. Installed Google Chrome has its own update process.
 
 ## Picture-in-Picture and background pages
 
@@ -342,6 +634,11 @@ the last check and any error. A failed check keeps the installed copy. Folder in
 installs with no saved source use manual updates. Install a verified Store link once to enable
 automatic checks for that copy. Reinstalling the link preserves the pin and enabled setting.
 
+To restore settings from another browser, open a regular tab in the destination profile. Choose
+**Extensions → Manage extensions → Extension settings**. This opens the enabled extension’s own
+settings page in that profile when it declares one. Use the extension’s sync or import command if
+available. Studio does not copy private extension storage.
+
 Reinstall older copies that had `nativeMessaging` removed to review and grant that permission. On
 macOS, 1Password also requires the signed Dovo Studio app in **1Password Settings → Browser → Add
 Browser** ([1Password instructions](https://support.1password.com/additional-browsers/)). Dovo never
@@ -409,9 +706,8 @@ not been tested.
 iOS does not support arbitrary-tab video/audio capture through `getDisplayMedia`; Dovo does not
 provide a fake polyfill. Website calls can request camera and microphone access with separate
 approval; this does not enable arbitrary-tab sharing. Mobile **Browser options** explains these
-engine limits without interrupting navigation. Android uses the platform WebView through React
-Native WebView; website tab/audio capture is not advertised or polyfilled and remains unverified on
-an Android device.
+engine limits without interrupting navigation. Android uses the platform WebView. Website tab/audio
+capture is not advertised or polyfilled and remains unverified on an Android device.
 
 ## Comparison reference
 
@@ -419,19 +715,53 @@ Comparison pinned to
 [T3 `03d1a909153d593805a80b4c691eda31ac3f3c46`](https://github.com/pingdotgg/t3code/tree/03d1a909153d593805a80b4c691eda31ac3f3c46/apps/desktop/src/preview):
 `Manager.ts`, `BrowserSession.ts`, `BrowserImport/*` and `PasskeyBridge.ts`. No Chrome extension
 support was found in that implementation. Patterns being adopted cover popup handling, menu
-shortcuts and POST navigation. Cookie import and passkeys were investigated only; neither is
-implemented in Dovo. Dovo’s extension behavior is described separately above; the comparison and
-earlier feasibility spike do not establish third-party extension compatibility.
+shortcuts and POST navigation. The runtime's local Chromium cookie importer skips OS-encrypted
+values and stores eligible plaintext records separately. A stored record alone does not establish a
+live signed-in session. See the security key and extension limits above.
 
 ## Limits and verification
 
-This is a development browsing surface, not a promise of Chrome parity. Saved tabs are local UI
-state, not synchronized browser sessions. Restoring a tab does not promise restoration of forms,
-navigation stacks or a live remote process. Remote interaction depends on connectivity and the
-streamed browser. Selection capture is bounded to 32,000 characters; it is not a page scraper. Copy
-uses the client clipboard permission. Extension support depends on the platform, available APIs and
-reviewed permissions; Chrome parity is not promised. Page-created links open in background tabs with
-the source profile, without changing the active tab, up to the 100-tab workspace cap.
+Studio uses the embedded Electron engine on desktop. Opening a separate installed Chrome window can
+help with site compatibility, but does not change the embedded engine. Use this table to choose
+which flows to try and which still need work.
+
+| Area                    | Available in Studio                                                                                             | Remaining work                                                                                                |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Privacy and downloads   | File checks, local scanning, operator reputation lists and verified restart resume                              | Live scanner validation, automatic feed distribution and independent engine updates                           |
+| Library and recovery    | HTML, Chrome history and session import, open Chrome tab export, Dovo backup, window and closed-tab restoration | Direct encrypted file import, extension data, navigation stacks and form state                                |
+| Sign-in                 | WebAuthn chooser, signed macOS configuration, contact and one-time payment filling                              | Provisioned hardware tests, saved cards and cross-origin payment frames                                       |
+| Navigation              | Scoped suggestions, keyboard navigation, tab groups, desktop split view and duplicate selection                 | Groups in Unified workspace and richer address suggestions                                                    |
+| Device transfer         | Encrypted bookmark, group and pin sharing across profiles and devices                                           | Background phone sync and full session migration                                                              |
+| Extensions              | Additional Manifest V3 APIs, keyword commands, Chrome profile and standalone app windows                        | Full side panel and omnibox UI, cross-window moves and signed-in testing                                      |
+| Mobile                  | Separate profiles on supported Android and iOS, groups, history, sharing and Find                               | Physical Android and iPhone, full Expo bridge validation and temporary Android profiles                       |
+| Performance and reading | Renderer metrics, inactive tabs, Reader, PDF printing and Chrome app installation                               | Translation, PDF annotation, system app tests on Windows and macOS and background push                        |
+| Agent tools             | Reviewed drafts, error timeline, PNG comparison, path replay and active-tab monitoring                          | Full interaction replay, isolated branch comparison, unattended monitoring and issue publishing with approval |
+
+Each window holds up to 100 tabs. Selection capture is bounded to 32,000 characters. Remote
+interaction needs a live connection. Copy uses the client clipboard permission. Background links
+keep the source profile and leave the active tab selected.
+
+### Run the focused checks
+
+Build the protocol, desktop and runtime first. Run the following from the repository root. On Linux,
+use a display or Xvfb with the Chromium sandbox configured. The Chrome handoff test requires an
+installed Google Chrome and creates a disposable profile.
+
+```sh
+pnpm --filter @dovo/protocol build
+pnpm --filter @dovo/desktop build
+pnpm --filter @dovo/runtime build
+pnpm exec vp test packages/studio-core/src/browser-pins.test.ts apps/desktop/electron/browser*.test.ts packages/extension-tasks/src/browser apps/mobile/src/browser packages/protocol/src/runtime/previews packages/runtime/src/http/browser-transfer.test.ts packages/runtime/src/http/browser-find.test.ts packages/runtime/src/http/browser.test.ts --maxWorkers=4
+node --test packages/extension-tasks/src/browser/browser-address-input.browser.mjs scripts/browser/browser-address-selection.test.mjs
+node scripts/check-mobile-shared-browser-browser.mjs
+node apps/desktop/scripts/check-browser-page-tools-native.mjs
+node scripts/check-browser-chrome-native.mjs
+```
+
+The HTTP test exercises paired clients against a temporary runtime. The mobile browser fixture uses
+native adapters. A native phone check should measure unlock time and memory on the device, verify
+that backgrounding locks the transfer and confirm that the receiving device opens only the chosen
+URL.
 
 Run `pnpm exec playwright install chromium`, then `node scripts/check-shared-browser-browser.mjs`.
 The check bundles the real BrowserPane and production DOM selection extractor with two mocked
@@ -491,20 +821,29 @@ choose the device or a paired computer for a new tab; remote tabs retain their c
 profile. **Browser options** holds profile management so those controls do not crowd the page. Use
 the header Back action to return to threads; page Back and Forward control website history.
 
-**Browser extensions are desktop-only.** Mobile does not install or run browser extensions. Android
-uses the existing platform WebView through React Native WebView, with OS-managed browser-engine
-updates. The custom upstream Chromium APK effort has been stopped; its unpublished proof sources and
-build cache are preserved locally, outside the shipped app. No Chromium companion or additional
-browser activity ships with Studio.
+Use **Share page** to review the address in the system share sheet. In supported device tabs, **Find
+in page** moves between matches. See [paired page search](#search-a-page-on-a-paired-computer) for
+remote tabs. Use **Request desktop site** and **Use mobile site** to switch the current tab. Save
+form input first. On Android this recreates the WebView and can reset its back stack. Remote views
+and older iOS bridges omit unsupported controls.
 
-The optional iOS native module provides separate website data profiles on **iOS 17+**. Android and
-older iOS binaries use the RNWebView baseline: one device login session, without separate local
-profiles. Saved named-profile tabs remain blocked on that fallback rather than silently sharing its
-cookies. Localhost means this phone for device tabs and the paired host for remote tabs; explicit
-HTTP stays HTTP. Use **Bookmarks and history** to find or reopen pages. Copy preserves selected
-text; adding a page or selection appends to the chosen thread's **phone draft**, preserves existing
-text and never sends. Review in the composer. If saving fails, the quotation may already be visible
-there: inspect the composer before adding it again.
+**Browser extensions are desktop-only.** Mobile does not install or run browser extensions. Android
+uses the platform WebView with OS-managed browser-engine updates. The custom upstream Chromium APK
+effort has been stopped; its unpublished proof sources and build cache are preserved locally,
+outside the shipped app. No Chromium companion or additional browser activity ships with Studio.
+
+The optional iOS native module supports separate profiles on **iOS 17+**. On Android, **Browser
+options → Tab profile** uses AndroidX WebKit when the installed WebView offers `MULTI_PROFILE`.
+Enter a new local profile ID to open the page with separate cookies and site storage. Change back to
+**device** to return to the original session. Unpin the profile’s tabs before removing a profile.
+Review the deletion warning. This removes its local tabs, bookmarks, history and site data. Copies
+on paired computers remain. Android has no temporary local private profiles. On unsupported engines
+the fallback has one device login session. Saved named-profile tabs remain blocked on that fallback
+rather than silently sharing its cookies. Localhost means this phone for device tabs and the paired
+host for remote tabs; explicit HTTP stays HTTP. Use **Bookmarks and history** to find or reopen
+pages. Copy preserves selected text; adding a page or selection appends to the chosen thread's
+**phone draft**, preserves existing text and never sends. Review in the composer. If saving fails,
+the quotation may already be visible there: inspect the composer before adding it again.
 
 The optional native iOS engine follows the experimental app setting. Switching between Browser and a
 thread detaches its view while retaining live tabs. Fallback and remote WebViews remain mounted
@@ -539,11 +878,21 @@ navigation and exact selection-to-clipboard through the actual JS/native bridge.
 threads reused the live page. Earlier profile-isolation proof preceded this rebuild; the revised
 standalone harness independently verifies profile isolation and persistence.
 
-Physical iPhone behavior, iOS 17–18.3 runtime behavior and Android device browsing remain
-unverified. Device Hub discovery on 26 October found no Android target. Website camera/microphone
-access and arbitrary-tab capture are separate capabilities; see the media limits above. The native
-iOS module's [README](../apps/mobile/modules/dovo-webkit-browser/README.md) documents its API and
-verification commands.
+The Android API 36 emulator ran a release build. The empty address field displayed one placeholder.
+Tapping the counter opened **Browser tabs**. A named group survived the app update and **Ungroup**
+followed by **Undo ungroup** restored the group with its tab still open. To repeat the check, open
+**Browser options → Organize tabs**, name the selected tab group, choose **Group selected** and tap
+the counter. On Android the floating New thread shortcut stays off this screen to leave the counter
+accessible.
+
+The iOS 27 simulator passed 91 checks in the native WebKit harness for profiles, tabs, storage,
+restart and content process recovery. Seven additional checks on the iPhone simulator covered
+desktop and mobile mode, opening and dismissing Find, and rejecting Find on a hidden tab. The
+standalone harness excludes the Expo wrapper. The installed iPhone and physical Android flows need
+verification. Website camera and microphone access and arbitrary-tab capture are separate
+capabilities. See the media limits above. The native iOS module's
+[README](../apps/mobile/modules/dovo-webkit-browser/README.md) documents its API and verification
+commands.
 
 ## Browser usability
 

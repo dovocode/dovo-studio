@@ -1,3 +1,4 @@
+import { browserPinVault, browserGroupVault } from '../packages/protocol/dist/browser-transfer.js'
 import { build } from 'esbuild'
 import { chromium } from './browser/harness.mjs'
 import { fileURLToPath } from 'node:url'
@@ -18,7 +19,7 @@ if(m.type==='visibility')window.parent.postMessage({channel:'fixture',visibility
 });</script></body></html>`
 const built = await build({
   stdin: {
-    contents: `import {createRoot} from 'react-dom/client';import {nativeBrowserOcclusion} from './src/browser/native-browser-layout';window.nativeBrowserOcclusion=nativeBrowserOcclusion;import {BrowserPane,restoredSharedBrowserTabs,sharedBrowserWindowId} from './src/browser/browser-pane.tsx';window.browserWorkspaceTabs={restored:restoredSharedBrowserTabs,windowId:sharedBrowserWindowId};import BrowserView from './src/browser/browser-view.tsx';import {selectedBrowserText} from '@dovo/protocol';window.selectedBrowserText=selectedBrowserText;import {browserAddressSuggestions} from './src/browser/browser-address-input';window.addressSuggestions=browserAddressSuggestions;import {useCallback,useState} from 'react';
+    contents: `import {readArticle} from '../../apps/desktop/electron/browser-reader';window.readArticle=readArticle;import {createRoot} from 'react-dom/client';import {nativeBrowserOcclusion} from './src/browser/native-browser-layout';window.nativeBrowserOcclusion=nativeBrowserOcclusion;import {BrowserPane,restoredSharedBrowserTabs,sharedBrowserWindowId} from './src/browser/browser-pane.tsx';window.browserWorkspaceTabs={restored:restoredSharedBrowserTabs,windowId:sharedBrowserWindowId};import BrowserView from './src/browser/browser-view.tsx';import {selectedBrowserText} from '@dovo/protocol';window.selectedBrowserText=selectedBrowserText;import {browserAddressSuggestions} from './src/browser/browser-address-input';window.addressSuggestions=browserAddressSuggestions;import {useCallback,useState} from 'react';
 // Mirrors the unified workspace: an owner holds the authoritative tab list for a pane that may be hidden.
 import UnifiedWorkspace from './src/unified/workspace-view';
 function ControlledBrowser(){
@@ -135,7 +136,29 @@ const profileCatalogs={runtime:[{id:'default',name:'LAN Default'},{id:'remote-wo
 window.browserInputs=[];window.browserViewports=[];window.remoteVisibility=[];window.addEventListener('message',event=>{if(event.data?.channel==='fixture'){if(event.data.input)window.browserInputs.push(event.data.input);if(event.data.viewport)window.browserViewports.push(event.data.viewport);if(event.data.visibility!==undefined)window.remoteVisibility.push(event.data.visibility)}});
 const remoteTicket=body=>({ok:true,ticket:JSON.stringify({tabId:body.tabId,url:body.url||'about:blank'}),tabId:body.tabId,profileId:body.profileId});
 window.calls=[]; const request=async(path,body)=>{window.calls.push({path,body});if(path.endsWith('/profiles/read'))return {profiles:profileCatalogs.runtime};return remoteTicket(body)};
-const workspaceFocusListeners=new Set();window.focusBrowserWorkspace=()=>{for(const listener of workspaceFocusListeners)listener()};const onBrowserWorkspaceFocus=listener=>{workspaceFocusListeners.add(listener);return ()=>workspaceFocusListeners.delete(listener)};window.contextListeners=new Set();window.contextAction=action=>{for(const listener of window.contextListeners)listener(action)};const nativePages=new Map();window.setNativePage=(key,state)=>nativePages.set(key,state);window.openedLinks=[];window.openedTabLinks=[];window.createdTabs=[];window.closedTabs=[];window.lostTabs=[];window.movedTabs=[];window.detachedTabs=[];window.faviconUpdates=[];const sitePermissions=new Map();const siteRequests=new Map();window.setSiteRequests=(profile,origin,permissions)=>siteRequests.set(profile+':'+origin,permissions);const browser=async(command)=>{if(command.action==='hide')decode(browserCommandSchema,command);if(command.action==='remote-media-sources')decode(browserCommandSchema,command);window.calls.push(command);if(command.action==='find'){decode(browserCommandSchema,command);try{if(command.regex)new RegExp(command.text);return {find:{active:command.text?1:0,total:command.text?3:0}}}catch(error){return {find:{active:0,total:0,error:error.message}}}}if(command.action==='stop-find'){decode(browserCommandSchema,command);return;}if(command.action==='browser-windows')return {windows:[{id:2,title:'Other browser window'}]};if(command.action==='move-tab'){decode(browserCommandSchema,command);if(window.failWindowMove)throw Error('Destination closed');window.transferredTab=command;if(command.tab.pinned&&command.targetWindowId===undefined)window.detachedTabs.push(command.key);return {url:'',back:false,forward:false,detachedTabs:[...window.detachedTabs]};}if(command.action==='site-certificate'){decode(browserCommandSchema,command);return {certificate:nativePages.get(command.key).certificate??{origin:new URL(nativePages.get(command.key).url).origin,protocol:'TLS 1.3',cipher:'AES_128_GCM',chain:[{subject:'CN=Bank test',issuer:'CN=Test CA',serialNumber:'B9',fingerprint256:'AB:CD',validTo:'2030-09-01T00:00:00.000Z'}]}}}if(command.action.includes('site-permission')||command.action==='clear-site-data'){decode(browserCommandSchema,command);const page=nativePages.get(command.key);const origin=new URL(page.url).origin;const key=page.profileId+':'+origin;const permissions=sitePermissions.get(key)||{notifications:'ask',microphone:'ask',camera:'ask','automatic-pip':'block','screen-wake-lock':'allow','clipboard-sanitized-write':'allow'};if(command.action==='set-site-permission')permissions[command.permission]=command.setting;if(command.action==='request-site-permission')permissions[command.permission]='allow';sitePermissions.set(key,permissions);return {sitePermissions:{origin,permissions:{...permissions},requested:siteRequests.get(key)||[]}};}if(command.action==='zoom'){decode(browserCommandSchema,command);window.fixtureZoom=command.direction==='reset'?1:command.direction==='in'?1.25:0.8;return {url:'',back:false,forward:false,zoomFactor:window.fixtureZoom};}if(command.action==='print'||command.action==='save-pdf'){decode(browserCommandSchema,command);return;}if(command.action==='downloads'){decode(browserCommandSchema,command);return {url:'',back:false,forward:false,downloads:window.fixtureDownloads||[]};}if(command.action==='keep-awake'){decode(browserCommandSchema,command);return;}if(command.action==='show')nativePages.set(command.key,{profileId:command.profileId,url:command.url,title:'',back:false,forward:false});if(command.action==='tab-activity'){if(window.holdTabActivity)await new Promise(resolve=>window.finishTabActivity=resolve);return {url:'',back:false,forward:false,protectedKeys:window.protectedKeys||[]};}if(command.action==='set-audio-muted'){decode(browserCommandSchema,command);const state=window.tabActivityStates?.find(item=>item.key===command.key);if(state)state.muted=command.muted;return {url:'',back:false,forward:false,tabStates:structuredClone(window.tabActivityStates||[])}};if(command.action==='status'){const focusedTabKey=window.focusedTabKey;if(command.tabCount!==undefined)window.focusedTabKey=undefined;return {...nativePages.get(command.key),tabStates:structuredClone(window.tabActivityStates||[]),focusedTabKey,openedLinks:window.openedLinks.splice(0),openedTabLinks:window.openedTabLinks.splice(0),createdTabs:window.createdTabs.splice(0),closedTabs:window.closedTabs.splice(0),lostTabs:window.lostTabs.splice(0),movedTabs:window.movedTabs.splice(0),detachedTabs:[...window.detachedTabs],faviconUpdates:window.faviconUpdates.splice(0)}};if(command.action==='hide'){window.lastHideHadFrame=!!document.querySelector('img[aria-hidden][src^="data:image/png"]');}if(command.action==='screenshot'){if(window.holdCapture)await new Promise(resolve=>window.finishCapture=resolve);return {image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='};}if(command.action==='selection')return {url:'http://localhost:3000/',title:'Source page',selection:window.fixtureSelection,back:false,forward:false};};
+const workspaceFocusListeners=new Set();window.focusBrowserWorkspace=()=>{for(const listener of workspaceFocusListeners)listener()};const onBrowserWorkspaceFocus=listener=>{workspaceFocusListeners.add(listener);return ()=>workspaceFocusListeners.delete(listener)};window.contextListeners=new Set();window.contextAction=action=>{for(const listener of window.contextListeners)listener(action)};const nativePages=new Map();window.setNativePage=(key,state)=>nativePages.set(key,state);window.openedLinks=[];window.openedTabLinks=[];window.createdTabs=[];window.closedTabs=[];window.lostTabs=[];window.movedTabs=[];window.detachedTabs=[];window.faviconUpdates=[];const sitePermissions=new Map();const siteRequests=new Map();window.setSiteRequests=(profile,origin,permissions)=>siteRequests.set(profile+':'+origin,permissions);const browser=async(command)=>{if(command.action==='hide')decode(browserCommandSchema,command);if(command.action==='remote-media-sources')decode(browserCommandSchema,command);window.calls.push(command);if(command.action==='find'){decode(browserCommandSchema,command);try{if(command.regex)new RegExp(command.text);return {find:{active:command.text?1:0,total:command.text?3:0}}}catch(error){return {find:{active:0,total:0,error:error.message}}}}if(command.action==='stop-find'){decode(browserCommandSchema,command);return;}if(command.action==='browser-windows')return {windows:[{id:2,title:'Other browser window'}]};if(command.action==='move-tab'){decode(browserCommandSchema,command);if(window.failWindowMove)throw Error('Destination closed');window.transferredTab=command;if(command.tab.pinned&&command.targetWindowId===undefined)window.detachedTabs.push(command.key);return {url:'',back:false,forward:false,detachedTabs:[...window.detachedTabs]};}if(command.action==='site-certificate'){decode(browserCommandSchema,command);return {certificate:nativePages.get(command.key).certificate??{origin:new URL(nativePages.get(command.key).url).origin,protocol:'TLS 1.3',cipher:'AES_128_GCM',chain:[{subject:'CN=Bank test',issuer:'CN=Test CA',serialNumber:'B9',fingerprint256:'AB:CD',validTo:'2030-09-01T00:00:00.000Z'}]}}}if(command.action.includes('site-permission')||command.action==='clear-site-data'){decode(browserCommandSchema,command);const page=nativePages.get(command.key);const origin=new URL(page.url).origin;const key=page.profileId+':'+origin;const permissions=sitePermissions.get(key)||{notifications:'ask',microphone:'ask',camera:'ask','automatic-pip':'block','screen-wake-lock':'allow','clipboard-sanitized-write':'allow'};if(command.action==='set-site-permission')permissions[command.permission]=command.setting;if(command.action==='request-site-permission')permissions[command.permission]='allow';sitePermissions.set(key,permissions);return {sitePermissions:{origin,permissions:{...permissions},requested:siteRequests.get(key)||[]}};}if(command.action==='zoom'){decode(browserCommandSchema,command);window.fixtureZoom=command.direction==='reset'?1:command.direction==='in'?1.25:0.8;return {url:'',back:false,forward:false,zoomFactor:window.fixtureZoom};}if(command.action==='print'||command.action==='save-pdf'){decode(browserCommandSchema,command);return;}if(command.action==='browser-resources'){decode(browserCommandSchema,command);return {resources:[...nativePages.keys()].map(key=>({key,pid:129,workingSetKiB:10240,cpu:1.2}))}}
+if(command.action==='extension-keyword'){window.keyword=decode(browserCommandSchema,command);return}
+if(command.action==='web-apps'){
+decode(browserCommandSchema,command)
+if(window.cancelWebApp && command.operation.endsWith('-system'))return {webApps:window.apps||[],webAppCanceled:true}
+if(command.operation==='install')window.apps=[{url:command.app.url,name:command.app.name}]
+if(command.operation==='install-system')window.apps=[command.app]
+if(command.operation==='remove'||command.operation==='uninstall-system')window.apps=[]
+if(command.operation==='launch')window.launched=command.app
+return {webApps:window.apps||[],candidate:command.operation==='inspect'?{name:'Sample',url:'http://localhost:3000/home',manifestId:'http://localhost:3000/app'}:undefined}
+}
+if(command.action==='fill-payment'){decode(browserCommandSchema,command);return {filledFields:command.fields.length}}
+if(command.action==='fill-contact'){window.contact=decode(browserCommandSchema,command);return {filledFields:command.fields.length}}
+if(command.action==='open-chrome'){window.chromeMode=decode(browserCommandSchema,command).mode;return}
+if(command.action==='browser-reader'){decode(browserCommandSchema,command);return {url:nativePages.get(command.key).url,title:'Dovo guide',article:'Article body from the local page.'}}
+if(command.action==='start-error-tracking'||command.action==='clear-error-tracking'){decode(browserCommandSchema,command);window.trackedErrors=command.action==='start-error-tracking'?3:undefined;return {trackedErrors:window.trackedErrors}}
+if(command.action==='replay-browser'){decode(browserCommandSchema,command);return {url:command.origin,image:window.comparisonImage,health:{errors:0,warnings:0,failedRequests:0,httpErrors:[],chromium:'fixture',width:2,height:1}}}
+if(command.action==='browser-investigation'){decode(browserCommandSchema,command);return {url:nativePages.get(command.key).url,image:window.comparisonImage||'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',health:{timeline:window.trackedErrors?[{second:4,errors:1,failedRequests:2,httpErrors:0}]:undefined,errors:2,warnings:3,failedRequests:1,httpErrors:[{status:404,count:2}],chromium:'156',width:980,height:600}}}
+if(command.action==='downloads'){
+decode(browserCommandSchema,command);
+if(command.operation==='require-scan'||command.operation==='disable-scan')window.requireScan=command.operation==='require-scan';
+if(command.operation==='scan')Object.assign(window.fixtureDownloads.find(item=>item.id===command.id),{danger:'content',malwareScan:{status:'infected',scanner:'clamav',checkedAt:new Date().toISOString()}});
+return {url:'',back:false,forward:false,requireDownloadScan:!!window.requireScan,downloads:window.fixtureDownloads||[]};}if(command.action==='keep-awake'){decode(browserCommandSchema,command);return;}if(command.action==='show')nativePages.set(command.key,{profileId:command.profileId,url:command.url,title:'',back:false,forward:false});if(command.action==='tab-activity'){if(window.holdTabActivity)await new Promise(resolve=>window.finishTabActivity=resolve);return {url:'',back:false,forward:false,protectedKeys:window.protectedKeys||[]};}if(command.action==='set-audio-muted'){decode(browserCommandSchema,command);const state=window.tabActivityStates?.find(item=>item.key===command.key);if(state)state.muted=command.muted;return {url:'',back:false,forward:false,tabStates:structuredClone(window.tabActivityStates||[])}};if(command.action==='status'){const focusedTabKey=window.focusedTabKey;if(command.tabCount!==undefined)window.focusedTabKey=undefined;return {...nativePages.get(command.key),trackedErrors:window.trackedErrors,tabStates:structuredClone(window.tabActivityStates||[]),focusedTabKey,openedLinks:window.openedLinks.splice(0),openedTabLinks:window.openedTabLinks.splice(0),createdTabs:window.createdTabs.splice(0),closedTabs:window.closedTabs.splice(0),lostTabs:window.lostTabs.splice(0),movedTabs:window.movedTabs.splice(0),detachedTabs:[...window.detachedTabs],faviconUpdates:window.faviconUpdates.splice(0)}};if(command.action==='hide'){window.lastHideHadFrame=!!document.querySelector('img[aria-hidden][src^="data:image/png"]');}if(command.action==='screenshot'){if(window.holdCapture)await new Promise(resolve=>window.finishCapture=resolve);return {image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='};}if(command.action==='selection')return {url:'http://localhost:3000/',title:'Source page',selection:window.fixtureSelection,back:false,forward:false};};
 const browserExtensions=async command=>{(window.extensionCalls??=[]).push(command);return {extensions:[],capabilities:{unpackedFolders:true,nativeMessaging:true,chromeWebStore:true,remoteRuntimes:false}}};
 window.fixtureSelection='Keep  spaces\\nSecond line';
 const profile={id:'runtime',name:'LAN runtime',connection:{address:'http://runtime.local',token:'paired-device-token-at-least-20-characters'}};
@@ -147,7 +170,7 @@ const sources=[{profile,name:profile.name,scope:'runtime',connected:true,snapsho
 export const useRuntimeSources=()=>sources;
 const workspace={localRuntimeId:profile.id,activeRuntimeId:profile.id,connection:profile.connection,request,connected:true,snapshot,workspace:snapshot.workspace,runtimes:sources,runtimeRegistry:{profiles:[profile,otherProfile]},
 switchRuntime:async id=>{const owner=sources.find(entry=>entry.profile.id===id);workspace.activeRuntimeId=id;workspace.connection=owner.profile.connection;workspace.snapshot=owner.snapshot;workspace.workspace=owner.snapshot.workspace;window.renderBrowser()},
-readRuntime:async(owner,path,body)=>{window.calls.push({owner:owner.id,path,body});if(path.endsWith('/profiles/read'))return {profiles:profileCatalogs[owner.id]??[]};if(path.endsWith('/profiles/save')){profileCatalogs[owner.id]=body.profiles;return {profiles:body.profiles}};if(path.endsWith('/activity'))return {active:!!window.activeMedia?.includes(body.tabId)};if(path.endsWith('/close')&&body.whenIdle)return await new Promise(resolve=>(window.idleCloseReplies??={})[body.tabId]=resolve);if(path==='/api/workspace'){if(window.conflict)return {outcome:'reconciled',reason:'Draft changed elsewhere',recoveryId:'11223344-1122-4122-8122-112233445566'};otherSnapshot.workspace.tasks[0].draft=body.changes.draft.after;return {outcome:'applied'}};return remoteTicket(body)},
+readRuntime:async(owner,path,body)=>{window.calls.push({owner:owner.id,path,body});if(path==='/api/previews/browser/find')return body.text?{active:body.index===0?1:2,total:2,limited:false}:{active:0,total:0,limited:false};if(path.endsWith('/profiles/read'))return {profiles:profileCatalogs[owner.id]??[]};if(path.endsWith('/profiles/save')){profileCatalogs[owner.id]=body.profiles;return {profiles:body.profiles}};if(path.endsWith('/activity'))return {active:!!window.activeMedia?.includes(body.tabId)};if(path.endsWith('/close')&&body.whenIdle)return await new Promise(resolve=>(window.idleCloseReplies??={})[body.tabId]=resolve);if(path==='/api/workspace'){if(window.conflict)return {outcome:'reconciled',reason:'Draft changed elsewhere',recoveryId:'11223344-1122-4122-8122-112233445566'};otherSnapshot.workspace.tasks[0].draft=body.changes.draft.after;return {outcome:'applied'}};return remoteTicket(body)},
 setWorkspace:update=>{workspace.workspace=typeof update==='function'?update(workspace.workspace):update;workspace.snapshot.workspace=workspace.workspace;window.savedDraft=workspace.workspace.tasks[0].draft;window.renderBrowser()},flush:async()=>{if(window.hangFlush)await new Promise(()=>{});},refreshRuntime:async()=>{},};
 window.fixtureStore=workspace;window.remoteDraft=()=>otherSnapshot.workspace.tasks[0].draft;
 const WorkspaceContext=createContext(null);
@@ -2056,6 +2079,14 @@ try {
       operation,
     )
   }
+  const requireScan = downloadsDialog.getByRole('checkbox', { name: /Require a local scan/ })
+  await requireScan.check()
+  await page.waitForFunction(() => window.requireScan === true)
+  await downloadsDialog.getByRole('button', { name: 'Scan file' }).click()
+  await downloadsDialog.getByText(/Threat detected. Opening blocked/).waitFor()
+  assert.equal(await downloadsDialog.getByRole('button', { name: 'Open', exact: true }).count(), 0)
+  await requireScan.uncheck()
+  await page.waitForFunction(() => window.requireScan === false)
   await page.keyboard.press('Escape')
   await url.focus()
   await url.fill('localhost')
@@ -2370,6 +2401,217 @@ try {
     if ((await more.getAttribute('open')) === null) await more.locator(':scope > summary').click()
     await settings.getByRole('button', { name, exact: true }).click()
   }
+  const showMenu = async () => {
+    const menu = page.getByRole('dialog', { name: 'Browser settings', exact: true })
+    if (!(await menu.isVisible()))
+      await page.getByRole('button', { name: 'Browser options', exact: true }).click()
+    return menu
+  }
+  for (const [name, mode] of [
+    ['Open as Chrome app window', 'app'],
+    ['Open in separate Chrome profile', 'browser'],
+  ]) {
+    await (await showMenu()).getByRole('button', { name, exact: true }).click()
+    await page.waitForFunction((mode) => window.chromeMode === mode, mode)
+    await page
+      .getByRole('dialog', { name: 'Browser settings', exact: true })
+      .waitFor({ state: 'hidden' })
+  }
+  const openContact = async () => {
+    await (await showMenu()).getByRole('button', { name: 'Fill contact details' }).click()
+    return page.getByRole('dialog', { name: 'Fill contact details' })
+  }
+  assert.equal(
+    await (await showMenu()).getByRole('button', { name: 'Fill payment details once' }).count(),
+    0,
+  )
+  await page.keyboard.press('Escape')
+  await url.fill('!docs browser tests')
+  await url.press('Enter')
+  await page.waitForFunction(
+    () => window.keyword?.keyword === 'docs' && window.keyword.text === 'browser tests',
+  )
+  await url.fill('https://checkout.example.test/')
+  await url.press('Enter')
+  await page.waitForFunction(() =>
+    window.calls.some(
+      (call) => call.action === 'show' && call.url === 'https://checkout.example.test/',
+    ),
+  )
+  await page.keyboard.press('Escape')
+  await url.blur()
+  await showMenu()
+  await page.getByRole('button', { name: 'Fill payment details once' }).click()
+  const payment = page.getByRole('dialog', { name: 'Fill payment details' })
+  await payment.getByLabel('Name on card').fill('Browser fixture')
+  await payment.getByRole('button', { name: 'Fill visible fields once' }).click()
+  await payment.getByText(/Filled 1 visible field/).waitFor()
+  assert.equal(await payment.getByLabel('Name on card').inputValue(), '')
+  await page.keyboard.press('Escape')
+  await url.fill('http://localhost:3000/')
+  await url.press('Enter')
+  await url.blur()
+  await (await showMenu()).getByRole('button', { name: 'Web apps', exact: true }).click()
+  const apps = page.getByRole('dialog', { name: 'Web apps', exact: true })
+  const appAction = (name) => apps.getByRole('button', { name, exact: true }).click()
+  await appAction('Check this site')
+  await appAction('Install in Dovo')
+  await appAction('Launch')
+  assert.equal(await page.evaluate(() => window.launched.url), 'http://localhost:3000/home')
+  await appAction('Remove')
+  await apps.getByText('App removed. Chrome data was kept.').waitFor()
+  await appAction('Check this site')
+  await appAction('Install on computer')
+  await apps.getByText('Installed. Open the app from your computer’s app launcher.').waitFor()
+  await page.evaluate(() => {
+    window.cancelWebApp = true
+  })
+  await appAction('Check this site')
+  await appAction('Install on computer')
+  await apps.getByText('Installation canceled.').waitFor()
+  await appAction('Uninstall from computer')
+  await apps.getByText('Uninstall canceled.').waitFor()
+  await page.evaluate(() => {
+    window.cancelWebApp = false
+  })
+  await appAction('Uninstall from computer')
+  await apps.getByText('Uninstalled from this computer.').waitFor()
+  await page.keyboard.press('Escape')
+  const contact = await openContact()
+  await contact.getByLabel('Email').fill('contact@example.test')
+  assert.equal(await page.evaluate(() => window.contact), undefined)
+  await contact.getByRole('button', { name: 'Fill visible fields' }).click()
+  await contact.getByText(/Fields filled: 1/).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.contact.fields), [
+    { field: 'email', value: 'contact@example.test' },
+  ])
+  await contact.getByRole('button', { name: 'Done' }).click()
+  await openContact()
+  assert.equal(await contact.getByLabel('Email').inputValue(), 'contact@example.test')
+  await contact.getByRole('button', { name: 'Clear card' }).click()
+  assert.equal(await contact.getByLabel('Email').inputValue(), '')
+  await contact.getByRole('button', { name: 'Done' }).click()
+  await (await showMenu()).getByRole('button', { name: 'Browser task manager' }).click()
+  const resources = page.getByRole('dialog', { name: 'Browser task manager' })
+  await resources.getByText('PID 129 · 10.0 MB · 1.2% CPU', { exact: true }).first().waitFor()
+  await page.keyboard.press('Escape')
+  await (await showMenu()).getByRole('button', { name: 'Organize tabs' }).click()
+  const organizer = page.getByRole('dialog', { name: 'Organize tabs' })
+  await organizer.getByLabel('Tab group name').fill('Review')
+  await organizer.getByRole('button', { name: 'green group' }).click()
+  await organizer.getByRole('button', { name: 'Group selected (1)' }).click()
+  const group = page.locator('summary').filter({ hasText: 'Review · 1' })
+  await group.click()
+  assert.equal(await group.evaluate((el) => el.parentElement.open), false)
+  await group.click()
+  await (await showMenu()).getByRole('button', { name: 'Organize tabs' }).click()
+  await organizer.getByRole('button', { name: 'Ungroup' }).click()
+  await group.waitFor({ state: 'detached' })
+  await pageAction('Reader mode')
+  const reader = page.getByRole('dialog', { name: 'Reader mode' })
+  await reader.getByText('Article body from the local page.').waitFor()
+  await reader.getByRole('button', { name: 'Larger text' }).click()
+  const articleDownload = page.waitForEvent('download')
+  await reader.getByRole('button', { name: 'Save text offline' }).click()
+  assert.match(
+    readFileSync(await (await articleDownload).path(), 'utf8'),
+    /Article body from the local page/,
+  )
+  await reader.getByRole('textbox', { name: 'Translation language' }).fill('Dutch')
+  await reader.getByRole('button', { name: 'Translate…' }).click()
+  await page.getByText(/Translate the following article into Dutch/).waitFor()
+  await page.keyboard.press('Escape')
+  const tracker = await showMenu()
+  await tracker.getByRole('button', { name: 'Track page errors' }).click()
+  await tracker.getByText(/3 errors tracked/).waitFor()
+  await page.keyboard.press('Escape')
+  const setImage = async (color) => {
+    await page.evaluate((color) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 2
+      canvas.height = 1
+      const context = canvas.getContext('2d')
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      window.comparisonImage = canvas.toDataURL()
+    }, color)
+  }
+  const takeSnapshot = async (color) => {
+    await setImage(color)
+    await pageAction('Investigate page…')
+  }
+  await takeSnapshot('red')
+  const investigation = page.getByRole('dialog', { name: 'Add selection to a thread' })
+  await investigation.getByText(/HTTP errors: 404 × 2/).waitFor()
+  await investigation.getByText(/4s · 1 console · 2 network · 0 HTTP/).waitFor()
+  await investigation.getByRole('button', { name: 'Save for comparison' }).click()
+  await page.keyboard.press('Escape')
+  await takeSnapshot('red')
+  await investigation.getByRole('button', { name: 'Compare pixels' }).click()
+  await investigation.getByText(/0 of 2 pixels changed/).waitFor()
+  await page.keyboard.press('Escape')
+  await takeSnapshot('blue')
+  await investigation.getByRole('button', { name: 'Compare pixels' }).click()
+  await investigation.getByText(/1 of 2 pixels changed/).waitFor()
+  await investigation.getByRole('button', { name: 'Add comparison count to draft' }).click()
+  await investigation.locator('blockquote').filter({ hasText: '1 of 2 pixels changed' }).waitFor()
+  await investigation.getByRole('button', { name: 'Forget saved screenshot' }).click()
+  await investigation.getByRole('button', { name: 'Save for comparison' }).waitFor()
+  const imageData = await page.evaluate(() => window.comparisonImage)
+  await investigation.getByLabel('Comparison screenshot').setInputFiles({
+    name: 'second-device.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(imageData.split(',')[1], 'base64'),
+  })
+  await investigation.getByRole('button', { name: 'Compare pixels' }).click()
+  await investigation
+    .getByText(/0 of 2 pixels changed since the capture of an imported screenshot/)
+    .waitFor()
+  await investigation.getByRole('button', { name: 'Forget saved screenshot' }).click()
+  await investigation.getByRole('button', { name: 'Remove screenshot' }).click()
+  assert.equal(await investigation.getByRole('img').count(), 0)
+  await page.keyboard.press('Escape')
+  await pageAction('Replay and monitor…')
+  const replay = page.getByRole('dialog', { name: 'Replay and monitor' })
+  const replayAction = (name) => replay.getByRole('button', { name, exact: true }).click()
+  await replayAction('Save check')
+  await replay.getByRole('textbox').first().fill('/other')
+  await replayAction('Load check')
+  assert.notEqual(await replay.getByRole('textbox').first().inputValue(), '/other')
+  await replayAction('Replay now')
+  await replay.getByText(/Baseline captured/).waitFor()
+  await setImage('red')
+  await page.evaluate(() => {
+    const schedule = window.setInterval.bind(window)
+    const clear = window.clearInterval.bind(window)
+    window.setInterval = (callback, ms, ...args) => {
+      if (ms !== 300000) return schedule(callback, ms, ...args)
+      window.advanceMonitor = callback
+      return -1001
+    }
+    window.clearInterval = (id) => {
+      if (id === -1001) delete window.advanceMonitor
+      else clear(id)
+    }
+    window.restoreIntervals = () => {
+      window.setInterval = schedule
+      window.clearInterval = clear
+    }
+  })
+  await replayAction('Every 5 min')
+  await page.waitForFunction(() => !!window.advanceMonitor)
+  await page.evaluate(() => window.advanceMonitor())
+  await replay.getByText(/1 of 2 pixels changed/).waitFor()
+  await replayAction('Stop monitoring')
+  await page.waitForFunction(() => !window.advanceMonitor)
+  await page.evaluate(() => window.restoreIntervals())
+  await replayAction('Delete saved check')
+  await replayAction('Review investigation draft')
+  await investigation.locator('blockquote').filter({ hasText: '1 of 2 pixels changed' }).waitFor()
+  await page.keyboard.press('Escape')
+  await (await showMenu()).getByRole('button', { name: 'Stop and clear error timeline' }).click()
+  await tracker.getByRole('button', { name: 'Track page errors' }).waitFor()
+  await page.keyboard.press('Escape')
   await pageAction('Copy selection')
   assert.equal(
     await page.evaluate(() => navigator.clipboard.readText()),
@@ -2458,6 +2700,29 @@ try {
     ),
   )
   await page.getByText('Local address on Mac Studio', { exact: true }).waitFor()
+  const searchRemoteMenu = await showMenu()
+  assert.equal(await searchRemoteMenu.getByRole('button', { name: 'Find on page' }).count(), 0)
+  await page.evaluate(() => {
+    window.fixtureStore.runtimes.find((r) => r.profile.id === 'mac').snapshot.browserFindSupported =
+      true
+    window.renderBrowser()
+  })
+  await searchRemoteMenu.getByRole('button', { name: 'Find on page' }).click()
+  await findField.fill('a+b')
+  const searchRemoteBar = page.getByRole('search', { name: 'Find on page' })
+  await searchRemoteBar.getByText('1/2').waitFor()
+  await searchRemoteBar.getByRole('button', { name: 'Next match' }).click()
+  await searchRemoteBar.getByText('2/2').waitFor()
+  await searchRemoteBar.getByRole('button', { name: 'Close find' }).click()
+  await page.waitForFunction(
+    () => window.calls.findLast((c) => c.path?.endsWith('/browser/find'))?.body.text === '',
+  )
+  assert.equal(
+    await page.evaluate(
+      () => window.calls.findLast((c) => c.path?.endsWith('/browser/find')).owner,
+    ),
+    'mac',
+  )
   await page.getByRole('button', { name: 'Website certificate', exact: true }).click()
   const remoteCertificate = page
     .locator('iframe[title="Host browser"]')
@@ -2835,8 +3100,8 @@ try {
   const bookmarks = library.getByRole('region', { name: 'Bookmarks', exact: true })
   assert.equal(
     await bookmarks.getByRole('button').count(),
-    2,
-    'Bookmark and removal controls remain searchable by source',
+    3,
+    'Bookmark, move and removal controls remain searchable by source',
   )
   await bookmarks.getByRole('button').first().click()
   await library.waitFor({ state: 'hidden' })
@@ -3226,6 +3491,48 @@ try {
     true,
   )
 
+  const splitMenu = await showMenu()
+  await splitMenu.getByText('Split view', { exact: true }).click()
+  await splitMenu
+    .getByRole('button', { name: 'Split with http://localhost:3000/context-image', exact: true })
+    .click()
+  const checkSplit = async (suffix) =>
+    page.waitForFunction((path) => {
+      const current = window.calls.findLast((c) => c.action === 'show')
+      const left = current?.background
+      return (
+        current?.url.endsWith(path) &&
+        left?.split &&
+        left.key !== current.key &&
+        left.bounds.width > 0 &&
+        left.bounds.x + left.bounds.width <= current.bounds.x
+      )
+    }, suffix)
+  await checkSplit('/context-image')
+  await page.getByRole('button', { name: 'Swap sides' }).click()
+  await checkSplit('/new-window')
+  await page.evaluate(async () => {
+    const { background } = window.calls.findLast((c) => c.action === 'show')
+    window.tabActivityStates = [
+      {
+        key: background.key,
+        url: 'http://localhost:3000/context-image#section',
+        title: 'Left page',
+      },
+    ]
+    await window.pollBrowser()
+  })
+  await page.waitForFunction(() =>
+    JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')).tabs.some(
+      (tab) => tab.title === 'Left page' && tab.url.endsWith('/context-image#section'),
+    ),
+  )
+  await page.evaluate(() => {
+    window.tabActivityStates = []
+  })
+  await page.getByRole('button', { name: 'Exit split' }).click()
+  await page.waitForFunction(() => !window.calls.findLast((c) => c.action === 'show')?.background)
+  assert.equal((await selected()).url, 'http://localhost:3000/new-window')
   // Ordinary links still preview the original Chromium child. Nested close returns to
   // its opener and promotion retains the exact key and profile.
   await page.evaluate(async () => {
@@ -3556,13 +3863,33 @@ try {
   await page.getByRole('button', { name: 'History', exact: true }).click()
   const historyDialog = page.getByRole('dialog', { name: 'History', exact: true })
   assert.equal(await historyDialog.getByRole('region', { name: 'Bookmarks' }).count(), 0)
+  await page.evaluate(() => {
+    const key = 'dovo.shared-browser-library.v1'
+    const state = JSON.parse(localStorage.getItem(key))
+    state.visits.push(
+      { ...state.visits[0], url: 'https://old.test/', visitedAt: 1 },
+      { ...state.visits[0], url: 'https://recent.test/', visitedAt: Date.now() },
+    )
+    localStorage.setItem(key, JSON.stringify(state))
+    window.dispatchEvent(new StorageEvent('storage', { key }))
+  })
+  await historyDialog.getByLabel('History time range').click()
+  await page.getByRole('option', { name: 'Last 24 hours', exact: true }).click()
   await historyDialog.getByRole('button', { name: 'Clear history', exact: true }).click()
   await historyDialog.getByText('History cleared.', { exact: true }).waitFor()
   assert.equal(
-    await page.evaluate(() => window.calls.some((call) => call.action === 'clear-history')),
+    await page.evaluate(() =>
+      window.calls.some((call) => call.action === 'clear-history' && call.since > 0),
+    ),
     true,
     'Clear history also clears extension-visible visits on the desktop',
   )
+  const remainingVisits = (await persisted()).visits
+  assert.ok(remainingVisits.some((tab) => tab.url === 'https://old.test/'))
+  assert.ok(!remainingVisits.some((tab) => tab.url === 'https://recent.test/'))
+  await historyDialog.getByLabel('History time range').click()
+  await page.getByRole('option', { name: 'All time', exact: true }).click()
+  await historyDialog.getByRole('button', { name: 'Clear history', exact: true }).click()
   await page.waitForFunction(
     () => JSON.parse(localStorage.getItem('dovo.shared-browser-library.v1')).visits.length === 0,
   )
@@ -3589,6 +3916,9 @@ try {
   for (const key of ['url', 'kind', 'runtimeId', 'profileId'])
     assert.equal(libraryReopened[key], closedSource[key], 'Library reopen source ' + key)
   await pageAction('Pin tab')
+  await page
+    .getByRole('dialog', { name: 'Browser settings', exact: true })
+    .waitFor({ state: 'hidden' })
   const pinnedSource = await selected()
   assert.equal(pinnedSource.pinned, true)
   assert.equal(pinnedSource.homeUrl, pinnedSource.url, 'Pinning captures the current address')
@@ -3615,6 +3945,9 @@ try {
   await page.keyboard.press('Control+w')
   assert.equal((await persisted()).tabs.length, pinnedCount, 'Pinned tabs resist accidental close')
   await pageAction('Unpin tab')
+  await page
+    .getByRole('dialog', { name: 'Browser settings', exact: true })
+    .waitFor({ state: 'hidden' })
   await recent.getByRole('button', { name: /^localhost:3000\/new-window Local/ }).click()
   const beforePrivate = (await persisted()).tabs.length
   await recent.getByRole('button', { name: 'New browser tab options', exact: true }).click()
@@ -3949,7 +4282,7 @@ try {
     localStorage.setItem(
       'dovo.shared-browser-tabs.v1',
       JSON.stringify({
-        tabs: [local],
+        tabs: [local, { ...mac, id: 'mac-pin', pinned: true, homeUrl: 'https://home.example/' }],
         active: local.id,
         closed: [lan, mac, unpaired],
       }),
@@ -3963,6 +4296,44 @@ try {
     )
   })
   await libraryPage.addScriptTag({ content: built.outputFiles[0].text })
+  assert.equal(
+    await libraryPage.evaluate(() => {
+      const article = document.createElement('article')
+      article.innerHTML =
+        '<h1>Guide</h1><p>Visible <b>words</b></p><nav><p>Menu</p></nav><form><p>Form</p></form><p>Notes<textarea>draft</textarea></p><p hidden>Hidden</p><p style="opacity:0">Hidden</p><p contenteditable>Draft</p><p><span aria-hidden="true">Hidden</span></p>'
+      document.body.prepend(article)
+      const result = window.readArticle()
+      article.remove()
+      return result
+    }),
+    'Guide\n\nVisible words',
+  )
+  await libraryPage.evaluate(() => {
+    Object.assign(window.fixtureStore.snapshot, {
+      browserTransferSupported: true,
+      browserBookmarkSyncSupported: true,
+      browserPinnedTabsSyncSupported: true,
+      runtimeId: 'fixture-runtime',
+    })
+    window.fixtureStore.request = async (path, body) => {
+      if (path === '/api/browser/transfer/check') {
+        window.checked = (window.checked || 0) + 1
+        return window.copy ? { version: window.copy.version, expires: window.copy.expires } : null
+      }
+      if (path !== '/api/browser/transfer') throw Error('Unexpected request')
+      window.lastTransfer = JSON.stringify(body)
+      if (body.action === 'remove') window.copy = null
+      if (body.action === 'save') {
+        const data = new TextEncoder().encode(body.box.nonce + body.box.ciphertext)
+        const digest = await crypto.subtle.digest('SHA-256', data)
+        const version = Array.from(new Uint8Array(digest), (n) =>
+          n.toString(16).padStart(2, '0'),
+        ).join('')
+        window.copy = { box: body.box, version, expires: Date.now() + 7 * 86400000 }
+      }
+      return window.copy ?? null
+    }
+  })
   for (const view of ['Bookmarks', 'History']) {
     if (view === 'History')
       await libraryPage.getByRole('button', { name: 'Browser options', exact: true }).click()
@@ -4017,6 +4388,204 @@ try {
     assert.equal(await emptySections.count(), sectionNames.length)
     for (const message of await emptySections.all()) assert.equal(await message.isVisible(), true)
     await libraryPage.keyboard.press('Escape')
+  }
+  await libraryPage.getByRole('button', { name: 'Bookmarks', exact: true }).click()
+  const manager = libraryPage.getByRole('dialog', { name: 'Bookmarks' })
+  await manager.getByText(/Manage bookmarks/).click()
+  const html =
+    '<DL><p><DT><H3>Projects</H3><DL><p><DT><H3>Dovo</H3><DL><p><DT><A HREF="http://vpn.test/app">A &amp; B</A><DT><A HREF="javascript:void(0)">bad</A><DT><A HREF="https://user:pass@example.org/">credentials</A></DL></DL></DL>'
+  for (const count of [1, 0]) {
+    await manager
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'bookmarks.html', mimeType: 'text/html', buffer: Buffer.from(html) })
+    await manager.getByText(/1 web link · 2 unsupported/).waitFor()
+    await manager.getByRole('button', { name: 'Save bookmarks' }).click()
+    await manager.getByText(count === 1 ? 'Added 1 bookmark.' : 'Added 0 bookmarks.').waitFor()
+  }
+  await manager.getByRole('textbox', { name: 'Search bookmarks' }).fill('Projects/Dovo')
+  await manager.getByRole('button', { name: /^A & B/ }).waitFor()
+  const exported = libraryPage.waitForEvent('download')
+  await manager.getByRole('button', { name: 'Export HTML' }).click()
+  const contents = readFileSync(await (await exported).path(), 'utf8')
+  assert.match(contents, /<H3>Projects<\/H3>/)
+  assert.match(contents, /<H3>Dovo<\/H3>/)
+  assert.match(contents, /A &amp; B/)
+  assert.doesNotMatch(contents, /javascript:|credentials|saved page/)
+  await manager.getByRole('button', { name: 'Move bookmark A & B', exact: true }).click()
+  await manager.getByRole('textbox', { name: 'Bookmark folder' }).fill('Reading list')
+  await manager.getByRole('button', { name: 'Save', exact: true }).click()
+  await manager.getByRole('textbox', { name: 'Search bookmarks' }).fill('Reading list')
+  await manager.getByRole('button', { name: /^A & B/ }).waitFor()
+  const checkTransfer = async () => {
+    await manager.getByLabel('Browser transfer passphrase').fill('browser fixture passphrase')
+    await manager.getByRole('button', { name: 'Check transfer' }).click()
+  }
+  await checkTransfer()
+  await manager.getByRole('button', { name: 'Send 1 bookmark' }).click()
+  await manager.getByText('Encrypted copy saved.').waitFor()
+  assert.doesNotMatch(
+    await libraryPage.evaluate(() => window.lastTransfer),
+    /vpn.test|Reading list|passphrase/,
+  )
+  await manager.getByRole('button', { name: 'Lock', exact: true }).click()
+  await checkTransfer()
+  await manager.getByRole('button', { name: 'Review for import' }).click()
+  await manager.getByText(/Reading list .* A & B · vpn.test/).waitFor()
+  await manager.getByRole('button', { name: 'Lock', exact: true }).click()
+  assert.equal(await manager.getByRole('button', { name: 'Save bookmarks' }).count(), 0)
+  await checkTransfer()
+  await manager.getByRole('button', { name: 'Review for import' }).click()
+  for (const status of ['Opened 1 background tab.', 'All pages are already open.']) {
+    await manager.getByRole('button', { name: 'Open as tabs' }).click()
+    await manager.getByText(status, { exact: true }).waitFor()
+    await manager.getByRole('button', { name: 'Review for import' }).click()
+  }
+  await libraryPage.waitForFunction(() => {
+    const state = JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1'))
+    return (
+      state.active === 'active-local' &&
+      state.tabs.filter(
+        (tab) =>
+          tab.url === 'http://vpn.test/app' && tab.kind === 'web' && tab.profileId === 'default',
+      ).length === 1
+    )
+  })
+  await manager.getByRole('button', { name: 'Remove transfer' }).click()
+  await manager.getByText('No saved copy for this passphrase.').waitFor()
+  assert.equal(await manager.getByRole('button', { name: 'Save bookmarks' }).count(), 0)
+  await manager.getByText('Encrypted bookmark sync', { exact: true }).click()
+  await manager.getByLabel('Bookmark sync passphrase').fill('browser fixture passphrase')
+  await manager.getByRole('button', { name: 'Start bookmark sync' }).click()
+  await manager.getByText(/Bookmarks synced/).waitFor()
+  const initialCopy = await libraryPage.evaluate(() => window.copy)
+  assert.doesNotMatch(JSON.stringify(initialCopy), /vpn.test|Reading list|passphrase/)
+  const resync = async () => {
+    const checked = await libraryPage.evaluate(() => window.checked)
+    await manager.getByRole('button', { name: 'Sync now' }).click()
+    await libraryPage.waitForFunction((count) => window.checked > count, checked)
+    await manager.getByText(/Bookmarks synced/).waitFor()
+  }
+  await libraryPage.evaluate(() => {
+    window.fixtureStore.connected = false
+    window.renderBrowser()
+  })
+  await manager.getByText(/Offline. Local changes stay/).waitFor()
+  await libraryPage.evaluate(() => {
+    window.fixtureStore.connected = true
+    window.renderBrowser()
+  })
+  await manager.getByText(/Bookmarks synced/).waitFor()
+  await resync()
+  assert.deepEqual(await libraryPage.evaluate(() => window.copy), initialCopy)
+  await manager.getByRole('button', { name: 'Remove bookmark A & B', exact: true }).click()
+  await manager.getByRole('button', { name: /^A & B/ }).waitFor({ state: 'hidden' })
+  await resync()
+  await manager.getByText('Deleted bookmarks (1)').click()
+  await manager.getByRole('button', { name: 'Restore A & B' }).click()
+  await manager.getByRole('button', { name: /^A & B/ }).waitFor()
+  await resync()
+  await manager.getByRole('button', { name: 'Remove synced copy' }).click()
+  await manager.getByRole('button', { name: 'Start bookmark sync' }).waitFor()
+  assert.equal(await libraryPage.evaluate(() => window.copy), null)
+  await manager.getByLabel('Bookmark sync passphrase').fill('browser fixture passphrase')
+  await manager.getByRole('button', { name: 'Start bookmark sync' }).click()
+  await manager.getByText(/Bookmarks synced/).waitFor()
+  await libraryPage.evaluate(() => {
+    window.copy = null
+  })
+  await manager.getByRole('button', { name: 'Sync now' }).click()
+  await manager.getByText(/encrypted copy was removed or expired/).waitFor()
+  assert.equal(await libraryPage.evaluate(() => window.copy), null)
+  const groupsKey = await browserGroupVault('browser fixture passphrase', 'fixture-runtime')
+  const box = groupsKey.seal({
+    links: [{ url: 'https://group.test/', title: 'purple', folder: 'Planning' }],
+    removed: [],
+  })
+  await libraryPage.evaluate(
+    (box) => window.fixtureStore.request('/api/browser/transfer', { action: 'save', box }),
+    box,
+  )
+  await manager.getByText('Encrypted tab group sync', { exact: true }).click()
+  await manager.getByLabel('Tab group sync passphrase').fill('browser fixture passphrase')
+  await manager.getByRole('button', { name: 'Start tab group sync' }).click()
+  await manager.getByText(/Groups synced/).waitFor()
+  await libraryPage.waitForFunction(() =>
+    JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')).tabs.some(
+      (tab) =>
+        tab.url === 'https://group.test/' &&
+        tab.groupName === 'Planning' &&
+        tab.groupColor === 'purple',
+    ),
+  )
+  await manager.getByRole('button', { name: 'Remove synced groups' }).click()
+  await manager.getByRole('button', { name: 'Start tab group sync' }).waitFor()
+  await manager.getByText('Share pinned tabs', { exact: true }).click()
+  await manager.getByLabel('Pinned tabs passphrase').fill('browser fixture passphrase')
+  await manager.getByRole('button', { name: 'Sync pinned tabs' }).click()
+  await manager.getByText('Shared pins updated · 0').waitFor()
+  await manager.getByRole('button', { name: /^Add · .*remote-work/ }).click()
+  await manager.getByText('Shared pins updated · 1').waitFor()
+  const keyForPins = await browserPinVault('browser fixture passphrase', 'fixture-runtime')
+  const sharedPins = await libraryPage.evaluate(() => window.copy)
+  assert.deepEqual(keyForPins.open(sharedPins), { urls: ['https://home.example/'], removed: [] })
+  assert.doesNotMatch(
+    await libraryPage.evaluate(() => window.lastTransfer),
+    /home.example|passphrase|remote-work/,
+  )
+  await libraryPage.waitForFunction(() => {
+    const state = JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1'))
+    return (
+      state.active === 'active-local' &&
+      state.tabs.some(
+        (tab) => tab.kind === 'web' && tab.pinned && tab.homeUrl === 'https://home.example/',
+      )
+    )
+  })
+  await manager.getByRole('button', { name: 'Update pins now' }).click()
+  await manager.getByText('Shared pins updated · 1').waitFor()
+  await libraryPage.evaluate(
+    (box) => window.fixtureStore.request('/api/browser/transfer', { action: 'save', box }),
+    keyForPins.seal({ urls: [], removed: [] }),
+  )
+  await manager.getByRole('button', { name: 'Update pins now' }).click()
+  await manager.getByText('Shared pins updated · 0').waitFor()
+  await libraryPage.waitForFunction(() => {
+    const { tabs } = JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1'))
+    return (
+      !tabs.some((tab) => tab.pinned) &&
+      tabs.filter((tab) => tab.url === 'https://home.example/').length === 1 &&
+      tabs.some((tab) => tab.id === 'mac-pin' && tab.url === 'http://localhost:3000/mac')
+    )
+  })
+  await manager.getByRole('button', { name: 'Remove shared pins' }).click()
+  await manager.getByText(/Shared pins removed/).waitFor()
+  assert.equal(await libraryPage.evaluate(() => window.copy), null)
+  const downloadBackup = libraryPage.waitForEvent('download')
+  await manager.getByRole('button', { name: 'Export Dovo backup' }).click()
+  const backup = await downloadBackup
+  await manager.getByLabel('Bookmark or browser export file').setInputFiles(await backup.path())
+  await manager.getByRole('button', { name: 'Import selected' }).waitFor()
+  if (process.argv.includes('--chrome-export')) {
+    const { exportFixtureTabs } = await import('./check-chrome-tab-export.mjs')
+    await manager.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await manager
+      .getByLabel('Bookmark or browser export file')
+      .setInputFiles(await exportFixtureTabs())
+    await manager.getByText('Open tabs: 2 tabs · 1 pinned · 1 grouped').waitFor()
+    await manager.getByRole('button', { name: 'Import selected' }).click()
+    await libraryPage.waitForFunction(() => {
+      const { tabs } = JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1'))
+      return (
+        tabs.some((t) => t.url === 'https://migration.test/pin' && t.pinned) &&
+        tabs.some(
+          (t) =>
+            t.url === 'https://migration.test/group' &&
+            t.groupName === 'Release checks' &&
+            t.groupColor === 'green',
+        )
+      )
+    })
+    console.log('Chrome export → Dovo import preserved the pin, group and color.')
   }
   await libraryPage.close()
   await page.evaluate(() => (window.fixtureSelection = 'Remote selection'))

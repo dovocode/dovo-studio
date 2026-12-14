@@ -58,6 +58,8 @@ const mocks = vi.hoisted(() => {
       registerPreloadScript: vi.fn<(...args: unknown[]) => string>(() => 'visibility'),
       unregisterPreloadScript: vi.fn<(...args: unknown[]) => void>(),
       webRequest: {
+        onCompleted: vi.fn<(...args: unknown[]) => void>(),
+        onErrorOccurred: vi.fn<(...args: unknown[]) => void>(),
         onBeforeRequest: vi.fn<(...args: unknown[]) => void>(),
         onBeforeSendHeaders: vi.fn<(listener: typeof requests.headers) => void>((listener) => {
           requests.headers = listener
@@ -155,6 +157,10 @@ const mocks = vi.hoisted(() => {
   }
   return {
     requests,
+    chooseAccount:
+      vi.fn<
+        (window: unknown, options: Electron.MessageBoxOptions) => Promise<{ response: number }>
+      >(),
     searchUrl: vi.fn<(profileId: string, text: string) => string>(
       (_profileId, text) => `http://search.lan/?q=${encodeURIComponent(text)}`,
     ),
@@ -267,6 +273,7 @@ vi.mock('./browser-language.js', () => ({
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => visibilityDirectory },
   Menu: { buildFromTemplate: mocks.menu },
+  dialog: { showMessageBox: mocks.chooseAccount },
   clipboard: { writeText: mocks.clipboard },
   BrowserWindow: { fromWebContents: () => mocks.windowFor ?? mocks.window },
   WebContentsView: class {
@@ -341,6 +348,25 @@ function handler() {
   if (!callback) throw new Error('Missing IPC handler')
   return callback
 }
+it.each(['fill-contact', 'fill-payment'])(
+  'keeps invalid %s values out of IPC errors',
+  async (action) => {
+    const call = handler()
+    const request = call(event, {
+      action,
+      key: 'page',
+      profileId: 'default',
+      url: 'https://checkout.test/',
+      revision: 0,
+      fields: [{ field: 'cc-csc', value: 'fixture-marker' }],
+    })
+    await expect(request).rejects.toThrow(
+      /^Invalid browser request\. Review the fields and try again\.$/,
+    )
+    await expect(request).rejects.not.toHaveProperty('cause')
+    expect(mocks.create).not.toHaveBeenCalled()
+  },
+)
 it('docks DevTools in the native preview', async () => {
   const call = handler()
   await call(event, {
@@ -4674,4 +4700,78 @@ it('reports validated page theme colors through status and clears them across na
       themeColor: '#0d1117',
     })
   })
+})
+
+it('captures page health without logging request URLs and discards a late capture after navigation', async () => {
+  const call = handler()
+  await call(event, workspaceShow)
+  const completed = mocks.contents.session.webRequest.onCompleted.mock.calls[0]?.[0]
+  if (typeof completed !== 'function') throw new Error('Missing response observer')
+  completed({ webContents: mocks.contents, statusCode: 502, url: 'http://private.test/?sensitive' })
+  const command = { action: 'browser-investigation', key: 'shared' }
+  const report = await call(event, command)
+  expect(report).toMatchObject({
+    health: { httpErrors: [{ status: 502, count: 1 }] },
+    image: 'data:image/png;base64,c2NyZWVu',
+  })
+  expect(JSON.stringify(report)).not.toContain('sensitive')
+  mocks.contents.capturePage.mockImplementationOnce(async () => {
+    for (const [name, listener] of mocks.contents.on.mock.calls)
+      if (name === 'did-start-navigation' && typeof listener === 'function')
+        listener({}, 'https://example.com/', false, true)
+    return { isEmpty: () => false, toDataURL: () => '' }
+  })
+  await expect(call(event, command)).rejects.toThrow('changed during capture')
+})
+
+it('lets the active website choose a security key account and cancels after navigation', async () => {
+  const call = handler()
+  await call(event, workspaceShow)
+  const choose = mocks.contents.session.on.mock.calls.find(
+    ([name]) => name === 'select-webauthn-account',
+  )?.[1]
+  if (typeof choose !== 'function') throw new Error('No WebAuthn account chooser')
+  const details = {
+    frame: mocks.contents.mainFrame,
+    relyingPartyId: 'example.com',
+    accounts: [
+      { credentialId: 'secret1', name: 'First' },
+      { credentialId: 'secret2', name: 'Second' },
+    ],
+  }
+  const reply = vi.fn<(id?: string) => void>()
+  mocks.chooseAccount.mockResolvedValueOnce({ response: 2 }).mockResolvedValueOnce({ response: 1 })
+  await choose({}, details, reply)
+  expect(reply.mock.calls).toEqual([['secret2']])
+  expect(mocks.chooseAccount.mock.calls[1]?.[1].detail).toContain('Second')
+  expect(
+    JSON.stringify(mocks.chooseAccount.mock.calls.map(([, options]) => options)),
+  ).not.toContain('secret')
+  await choose({}, { ...details, frame: null }, reply)
+  expect(mocks.chooseAccount).toHaveBeenCalledTimes(2)
+  mocks.chooseAccount.mockImplementationOnce(async () => {
+    for (const [name, listener] of mocks.contents.on.mock.calls)
+      if (name === 'did-start-navigation' && typeof listener === 'function')
+        listener({}, workspaceShow.url, false, true)
+    return { response: 1 }
+  })
+  await choose({}, details, reply)
+  mocks.chooseAccount.mockRejectedValueOnce(new Error('Closed'))
+  await choose({}, details, reply)
+  expect(reply.mock.calls).toEqual([['secret2'], [undefined], [undefined], [undefined]])
+})
+
+it('rejects late Reader text even if a reload keeps the same address', async () => {
+  const call = handler()
+  await call(event, workspaceShow)
+  const command = { action: 'browser-reader', key: workspaceShow.key }
+  mocks.contents.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce('First article')
+  expect(await call(event, command)).toMatchObject({ article: 'First article' })
+  mocks.contents.executeJavaScriptInIsolatedWorld.mockImplementationOnce(async () => {
+    for (const [name, listener] of mocks.contents.on.mock.calls)
+      if (name === 'did-start-navigation' && typeof listener === 'function')
+        listener({}, workspaceShow.url, false, true)
+    return 'Stale content'
+  })
+  await expect(call(event, command)).rejects.toThrow('changed during capture')
 })

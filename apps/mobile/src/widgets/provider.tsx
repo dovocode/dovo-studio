@@ -20,10 +20,12 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
     running: number
     waiting: number
     items: { title: string; status: string; url: string }[]
+    launcher: { online: number; total: number }
   }>({
     running: 0,
     waiting: 0,
     items: [],
+    launcher: { online: 0, total: 0 },
   })
   const rows = useMemo(
     () =>
@@ -55,6 +57,10 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
       status: row.needsInput ? 'Needs input' : 'Working',
       url: `dovo://thread/${encodeURIComponent(row.runtimeId)}/${encodeURIComponent(row.task.id)}`,
     })),
+    launcher: {
+      online: overviews.filter((entry) => entry.connected).length,
+      total: overviews.length,
+    },
   }
   const fingerprint = JSON.stringify(latest.current)
   useEffect(() => {
@@ -63,12 +69,14 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
     // Streaming text does not change the widget. Coalesce bursts of actual status changes.
     let disposed = false
     const timer = setTimeout(() => {
-      void import('./tasks-widget')
-        .then((widget) => {
+      void Promise.all([import('./tasks-widget'), import('./launcher-widget')])
+        .then(([tasksWidget, launcherWidget]) => {
           if (disposed) return
           const now = new Date()
           const updatedLabel = `as of ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-          widget.default.updateSnapshot({ ...latest.current, updatedLabel })
+          const { launcher, ...tasksSnapshot } = latest.current
+          tasksWidget.default.updateSnapshot({ ...tasksSnapshot, updatedLabel })
+          launcherWidget.default.updateSnapshot({ ...launcher, updatedLabel })
           if (!disposed) written.current = fingerprint
         })
         .catch((error: unknown) => console.error('Could not update task widget', error))

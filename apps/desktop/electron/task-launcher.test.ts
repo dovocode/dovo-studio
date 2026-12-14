@@ -13,6 +13,11 @@ const f = vi.hoisted(() => ({
   available: true,
   unregister: vi.fn<(key: string) => void>(),
 }))
+const launch = vi.hoisted(() => vi.fn<() => Promise<void>>())
+vi.mock('./palette-apps', () => ({
+  discoverApplications: async () => [{ id: '/app', name: 'Test' }],
+  launchApplication: launch,
+}))
 vi.mock('./renderer-trust', () => ({
   requireTrustedRenderer: () => {},
   trustedRendererUrl: () => true,
@@ -173,4 +178,24 @@ it('limits history and launch commands to the trusted popup', async () => {
   await expect(
     invoke('palette', { action: 'run', id: '/app', extra: 'bad' }, sender),
   ).rejects.toThrow(/extra|unexpected|Expected/i)
+})
+it('a delayed app launch cannot dismiss a newer palette', async () => {
+  const { invoke, bridge } = fixture()
+  invoke('open')
+  const popup = f.windows[0]!
+  let release!: () => void
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  launch.mockReturnValueOnce(delayed).mockResolvedValueOnce(undefined)
+  const start = () => invoke('palette', { action: 'run', id: '/app' }, popup.webContents)
+  const pending = start()
+  await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce())
+  invoke('open')
+  release()
+  await pending
+  expect(popup.visible).toBe(true)
+  await start()
+  expect(popup.visible).toBe(false)
+  bridge.dispose()
 })

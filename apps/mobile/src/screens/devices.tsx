@@ -1,6 +1,8 @@
 import { DatabaseSpace } from '../runtime/connection/database-space'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { companionCopy } from '../shell/companion-copy'
+import { openQuickOpen } from '../shell/quick-open'
 import { AccountPanel } from '../runtime/connection/account-panel'
 import { ServiceUrlSettings } from '../runtime/connection/service-url-settings'
 import { RuntimeIconSettings } from '../runtime/connection/runtime-icon-settings'
@@ -387,6 +389,37 @@ export default function DevicesScreen() {
           </Text>
           <Text selectable style={styles.muted}>
             <InterfaceText>{'dovo://launch'}</InterfaceText>
+          </Text>
+          <Text style={styles.muted}>
+            {Platform.OS === 'ios'
+              ? companionCopy.shortcutsQuickAiIos
+              : companionCopy.shortcutsQuickAiAndroid}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Action
+              compact
+              variant="outline"
+              label={companionCopy.quickAi}
+              onPress={() => {
+                setShortcuts(false)
+                openQuickOpen('ai')
+              }}
+            />
+            <Action
+              compact
+              variant="outline"
+              label={uiText('Search')}
+              onPress={() => {
+                setShortcuts(false)
+                openQuickOpen('search')
+              }}
+            />
+          </View>
+          <Text selectable style={styles.muted}>
+            {companionCopy.shortcutsQuickAiUrl}
+          </Text>
+          <Text selectable style={styles.muted}>
+            {companionCopy.shortcutsSearchUrl}
           </Text>
           <Text style={styles.text}>
             <InterfaceText>

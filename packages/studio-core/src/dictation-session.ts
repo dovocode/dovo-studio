@@ -214,3 +214,4 @@ export const dictationSession = {
     }
   },
 }
+export { recordDictation, insertDictation } from './dictation-audio'

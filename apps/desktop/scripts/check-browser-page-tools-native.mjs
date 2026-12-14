@@ -14,6 +14,11 @@ const screenshots = fileURLToPath(new URL('../../../work/browser-page-tools/', i
 mkdirSync(screenshots, { recursive: true })
 symlinkSync(join(desktop, 'node_modules'), join(work, 'node_modules'), 'junction')
 mkdirSync(join(work, 'studio'))
+symlinkSync(
+  join(desktop, '../../tools/chrome-tab-export'),
+  join(work, 'studio', 'chrome-tab-export'),
+  'junction',
+)
 writeFileSync(join(work, 'studio', 'index.html'), '<!doctype html><title>Studio</title>')
 writeFileSync(
   join(work, 'studio', 'preload.cjs'),
@@ -25,6 +30,8 @@ writeFileSync(
 import assert from 'node:assert/strict'
 import { app, BrowserWindow, WebContentsView, clipboard, dialog, Menu } from 'electron'
 import { createServer } from 'node:http'
+import {DatabaseSync} from 'node:sqlite'
+import { createHash, createPublicKey, verify } from 'node:crypto'
 import { writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { registerBrowser } from ${JSON.stringify(join(desktop, 'electron/browser.ts'))}
@@ -37,7 +44,11 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const payload = '{"id":900719925474099312345,"html":"<script>window.pwned=true</script>","ok":true,"items":[1,2]}'
 let jsonRequests = 0
 const server = createServer((request,response) => {
-  if (request.url === '/json') {
+  if(request.url==='/manifest.json')response.writeHead(200,{'Content-Type':'application/manifest+json'}).end(JSON.stringify({name:'Sample',start_url:'/start',display:'standalone'}))
+  else if(request.url==='/start-check') response.writeHead(200,{'Set-Cookie':'isolated=1; Path=/'}).end('<p>Start</p>')
+  else if(request.url==='/end-check')response.end(request.headers.cookie==='isolated=1'?'<p>Isolated replay</p>':'<p>Wrong session</p>')
+  else if(request.url==='/missing')response.writeHead(404).end('Missing')
+  else if (request.url === '/json') {
     jsonRequests++
     response.writeHead(200, {'Content-Type':'application/problem+json','Content-Security-Policy':"default-src 'none'; style-src 'none'"}).end(payload)
   } else if (request.url === '/invalid') response.writeHead(200, {'Content-Type':'application/json'}).end('{broken')
@@ -64,6 +75,8 @@ const server = createServer((request,response) => {
 await new Promise<void>(resolve => server.listen(0,'0.0.0.0',resolve))
 const port = (server.address() as {port:number}).port
 const origin = 'http://127.0.0.1:'+port
+process.env.DOVO_BROWSER_POLICY_PATH=join(work,'browser-policy.json')
+writeFileSync(process.env.DOVO_BROWSER_POLICY_PATH,JSON.stringify({version:1,navigation:{urlBlocklist:[origin+'/managed-deny']},chromeLaunch:{blockedProfiles:['restricted']}}))
 await app.whenReady()
 const index = join(work,'studio','index.html')
 writeFileSync(process.env.DOVO_SETTINGS_PATH!,JSON.stringify({app:{browserWorkspaceEnabled:true,browserProfiles:[{id:'default',name:'Default'}]}}))
@@ -85,9 +98,136 @@ try {
   await studio.loadFile(index)
   const call = (command: object) => studio.webContents.executeJavaScript('window.bridge.browser('+JSON.stringify(command)+')')
   await call({action:'show',key:'page',url:origin+'/page',workspaceBrowser:true,bounds:{x:0,y:40,width:1000,height:760}})
+  const history=join(work,'History')
+  const db=new DatabaseSync(history)
+  db.exec("CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT,title TEXT,last_visit_time INTEGER,hidden INTEGER DEFAULT 0); INSERT INTO urls VALUES(1,'https://history.example/path','Example history',13370000000000000,0)")
+  db.close()
+  const originalDialog=dialog.showOpenDialog
+  dialog.showOpenDialog=async()=>({canceled:false,filePaths:[history]})
+  try{
+    const selected=await call({action:'import-chrome',key:'page',profileId:'default'})
+    assert.equal(selected.importedChrome.history[0].url,'https://history.example/path')
+    await assert.rejects(call({action:'import-chrome',key:'page',profileId:'private-00000000-0000-4000-8000-000000000000'}),/regular profile/)
+    const helper={action:'save-chrome-helper',key:'page',profileId:'default'}
+    dialog.showOpenDialog=async()=>({canceled:true,filePaths:[]})
+    assert.equal(await call(helper),undefined)
+    dialog.showOpenDialog=async()=>({canceled:false,filePaths:[work]})
+    const saved=await call(helper)
+    const again=await call(helper)
+    assert.notEqual(saved.chromeHelperFolder,again.chromeHelperFolder)
+    for (const name of ['manifest.json','popup.js','popup.html','popup.css','exporter.js'])
+      assert.deepEqual(readFileSync(join(saved.chromeHelperFolder,name)),readFileSync(join(work,'studio','chrome-tab-export',name)))
+  }finally{dialog.showOpenDialog=originalDialog}
   const view = studio.contentView.children.find(child => child instanceof WebContentsView) as WebContentsView
   const page = view.webContents
   for(let i=0;i<100 && (page.isLoading() || page.mainFrame.framesInSubtree.length < 2);i++) await wait(20)
+  assert.equal((await call({action:'browser-reader',key:'page'})).article,'Hello world world')
+  assert.equal((await call({action:'start-error-tracking',key:'page'})).trackedErrors,0)
+  await page.executeJavaScript('console.error("private console detail")')
+  await page.executeJavaScript("document.head.insertAdjacentHTML('beforeend','<link rel=manifest href=/manifest.json>')")
+  const manage=(operation:string,app?:object)=>call({action:'web-apps',operation,app,key:'page',profileId:'default'})
+  const {candidate}=await manage('inspect')
+  assert.deepEqual(candidate,{name:'Sample',url:origin+'/start',manifestId:origin+'/start'})
+  await assert.rejects(manage('install',{...candidate,url:origin+'/changed'}),/changed/)
+  await assert.rejects(manage('install-system',{...candidate,manifestId:origin+'/other'}),/changed/)
+  const originalMessage=dialog.showMessageBox
+  dialog.showMessageBox=async()=>({response:0,checkboxChecked:false})
+  try {
+    const canceled = await manage('install-system',candidate)
+    assert.equal(canceled.webAppCanceled,true)
+    assert.deepEqual(canceled.webApps,[])
+  }
+  finally {dialog.showMessageBox=originalMessage}
+  assert.equal((await manage('install',candidate)).webApps.length,1)
+  assert.equal((await manage('install',candidate)).webApps.length,1)
+  assert.deepEqual((await manage('list')).webApps,[{name:candidate.name,url:candidate.url}])
+  assert.equal((await manage('remove',{name:candidate.name,url:candidate.url})).webApps.length,0)
+  const workflow={action:'replay-browser',key:'page',profileId:'default',origin,paths:['/start-check','/end-check'],expected:'Isolated replay'}
+  await page.executeJavaScript("document.cookie='existing=1; Path=/'")
+  const replay=await call(workflow)
+  assert.match(replay.image,/^data:image\/png;base64,/)
+  assert.equal(await page.executeJavaScript('document.cookie'),'existing=1')
+  await assert.rejects(call({...workflow,paths:['/end-check']}),/expected text/)
+  await assert.rejects(call({...workflow,paths:['/managed-deny']}),/Could not load/)
+  await assert.rejects(call({...workflow,paths:['/missing']}),/HTTP 404/)
+  await assert.rejects(call({...workflow,paths:['//another.test/']}),/paths on this site/)
+  await assert.rejects(call({...workflow,profileId:'other'}),/regular tab/)
+  const investigation=await call({action:'browser-investigation',key:'page'})
+  assert.ok(investigation.health.timeline.some(sample=>sample.errors>0))
+  assert.ok((await call({action:'status',key:'page'})).trackedErrors>0)
+  assert.ok(!JSON.stringify(investigation.health).includes('private console detail'))
+  await call({action:'clear-error-tracking',key:'page'})
+  assert.equal((await call({action:'status',key:'page'})).trackedErrors,undefined)
+  assert.match(investigation.image,/^data:image\/png;base64,/)
+  assert.equal(investigation.health.chromium,process.versions.chrome)
+  assert.equal(investigation.health.width,view.getBounds().width)
+  await page.executeJavaScript("document.body.insertAdjacentHTML('beforeend','<section id=\"contact\" style=\"position:fixed;inset:0;z-index:999999;background:white\"><input type=password autocomplete=name><input autocomplete=email hidden><input autocomplete=email value=\"existing\"><input autocomplete=email><input autocomplete=tel disabled><input autocomplete=\"shipping address-line1\"><input autocomplete=cc-number></section>')")
+  const contact={action:'fill-contact',key:'page',profileId:'default',url:origin+'/page',revision:(await call({action:'status',key:'page'})).documentRevision,fields:[{field:'name',value:'Example'},{field:'email',value:'mail@example.test'},{field:'tel',value:'1234'},{field:'address-line1',value:'Main Street'}]}
+  await assert.rejects(call({...contact,action:'fill-payment',fields:[{field:'cc-name',value:'Example'}]}),/HTTPS/)
+  await assert.rejects(call({...contact,url:origin+'/stale'}),/review the contact/)
+  await assert.rejects(call({...contact,revision:contact.revision+1}),/review the contact/)
+  await assert.rejects(call({...contact,profileId:'other'}),/review the contact/)
+  await assert.rejects(call({...contact,fields:[{field:'cc-number',value:'0000'}]}))
+  assert.equal((await call(contact)).filledFields,2)
+  assert.deepEqual(await page.executeJavaScript('Array.from(document.querySelectorAll("#contact input"),el=>el.value)'),['','','existing','mail@example.test','','Main Street',''])
+  assert.equal((await call(contact)).filledFields,0)
+  await page.executeJavaScript('document.getElementById("contact").remove()')
+  // The trusted HTTPS fixture exists only inside this temporary Electron session.
+  const checkout='https://checkout.example.test/'
+  page.session.protocol.handle('https',request=>new Response(request.url===checkout?'<form><input autocomplete=cc-name><input autocomplete=cc-csc><input autocomplete=cc-exp value="existing"></form>':'',{headers:{'content-type':'text/html'}}))
+  try{
+    await page.loadURL(checkout)
+    const pageOrigin=await page.executeJavaScriptInIsolatedWorld(1006,[{code:"[window===window.top,isSecureContext,location.href,location.origin]"}])
+    assert.deepEqual(pageOrigin,[true,true,checkout,new URL(checkout).origin])
+    const pay={action:'fill-payment',key:'page',profileId:'default',url:checkout,revision:(await call({action:'status',key:'page'})).documentRevision,fields:[{field:'cc-name',value:'Example'},{field:'cc-exp',value:'12/29'}]}
+    await assert.rejects(call({...pay,revision:pay.revision+1}),/HTTPS/)
+    assert.equal((await call(pay)).filledFields,1)
+    assert.deepEqual(await page.executeJavaScript('Array.from(document.querySelectorAll("input"),el=>el.value)'),['Example','','existing'])
+    assert.equal((await call(pay)).filledFields,0)
+    assert.equal(page.getURL(),checkout)
+    // CDP keeps the test authenticator in memory. Nothing is enrolled with the host's provider.
+    page.focus()
+    const attached=page.debugger.isAttached()
+    if(!attached)page.debugger.attach('1.3')
+    try {
+      await page.debugger.sendCommand('WebAuthn.enable')
+      const {authenticatorId}=await page.debugger.sendCommand('WebAuthn.addVirtualAuthenticator',{
+        options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true},
+      })
+      const proof=await page.executeJavaScript('('+ (async function(){
+        const random=()=>crypto.getRandomValues(new Uint8Array(32))
+        const created=await navigator.credentials.create({publicKey:{
+          rp:{name:'Dovo fixture'},user:{id:random(),name:'test',displayName:'Test'},
+          challenge:random(),pubKeyCredParams:[{type:'public-key',alg:-7}],
+          authenticatorSelection:{residentKey:'required',userVerification:'required'},timeout:10000,
+        }}) as PublicKeyCredential
+        const challenge=random()
+        const used=await navigator.credentials.get({publicKey:{challenge,userVerification:'required',
+          allowCredentials:[{type:'public-key',id:created.rawId}],timeout:10000,
+        }}) as PublicKeyCredential
+        const result=used.response as AuthenticatorAssertionResponse
+        const bytes=(value:ArrayBuffer)=>Array.from(new Uint8Array(value))
+        return {same:created.id===used.id,challenge:Array.from(challenge),client:bytes(result.clientDataJSON),
+          authenticator:bytes(result.authenticatorData),signature:bytes(result.signature),
+          key:bytes((created.response as AuthenticatorAttestationResponse).getPublicKey()!)}
+      }).toString()+')()',true)
+      assert.equal(proof.same,true)
+      const client=JSON.parse(Buffer.from(proof.client).toString())
+      assert.equal(client.origin,new URL(checkout).origin)
+      assert.equal(client.challenge,Buffer.from(proof.challenge).toString('base64url'))
+      assert.equal(client.type,'webauthn.get')
+      const hash=(value:string|Buffer)=>createHash('sha256').update(value).digest()
+      assert.deepEqual(Buffer.from(proof.authenticator).subarray(0,32),hash(new URL(checkout).hostname))
+      assert.equal(proof.authenticator[32]&5,5)
+      assert.ok(verify('sha256',Buffer.concat([Buffer.from(proof.authenticator),hash(Buffer.from(proof.client))]),
+        createPublicKey({key:Buffer.from(proof.key),type:'spki',format:'der'}),Buffer.from(proof.signature)))
+      await page.debugger.sendCommand('WebAuthn.removeVirtualAuthenticator',{authenticatorId})
+    } finally {
+      await page.debugger.sendCommand('WebAuthn.disable')
+      if(!attached)page.debugger.detach()
+    }
+  }finally{page.session.protocol.unhandle('https')}
+  await page.loadURL(origin+'/page')
   // Editing accelerators must follow the focused native page, then return to Studio's thread.
   Menu.setApplicationMenu(Menu.buildFromTemplate([{role:'editMenu'}]))
   const copyModifiers = [process.platform === 'darwin' ? 'meta' : 'control']
@@ -123,6 +263,9 @@ try {
   await call({action:'show',key:'page',url:origin+'/page?again',workspaceBrowser:true,bounds:{x:0,y:40,width:1000,height:760}})
   const privateProfile='private-00000000-0000-4000-8000-000000000008'
   await call({action:'show',key:'private-page',url:origin+'/page',profileId:privateProfile,workspaceBrowser:true,bounds:{x:0,y:40,width:1000,height:760}})
+  await assert.rejects(call({action:'start-error-tracking',key:'private-page'}),/regular website tab/)
+  await assert.rejects(call({action:'browser-reader',key:'private-page'}),/regular website tab/)
+  await assert.rejects(call({action:'browser-investigation',key:'private-page'}),/regular website tab/)
   assert.equal((await call({action:'zoom',key:'private-page',direction:'in'})).zoomFactor,1.1)
   assert.equal(existsSync(join(work,'user-data','browser-zoom',privateProfile+'.json')),false)
   await call({action:'close',key:'private-page'})
@@ -166,6 +309,11 @@ try {
   assert.equal(completed.state,'complete')
   assert.equal(completed.bytesReceived,655360)
   assert.equal(completed.exists,true)
+  assert.equal((await downloads('require-scan')).requireDownloadScan,true)
+  assert.equal((await downloads('list',undefined,'other')).requireDownloadScan,true)
+  const checked=(await downloads('scan',completed.id)).downloads.find(item=>item.id===completed.id)
+  assert.ok(['clean','error','timeout','unavailable'].includes(checked.malwareScan.status))
+  assert.equal((await downloads('disable-scan')).requireDownloadScan,false)
   const find = (text: string, options: object = {}) => call({action:'find',key:'page',text,regex:false,matchCase:false,...options})
   assert.equal((await find('world')).find.total,4)
   assert.equal(await page.executeJavaScript('CSS.highlights.get("dovo-find").size'),3)
@@ -289,6 +437,26 @@ try {
   const live = studio.contentView.children.find(child=>child instanceof WebContentsView && child.webContents.getURL()===origin+'/workspace') as WebContentsView
   const liveId = live.webContents.id
   await live.webContents.executeJavaScript('window.unsentDraft="keep this exact document"')
+  const leftBounds={x:0,y:40,width:480,height:700}
+  const rightBounds={x:500,y:40,width:480,height:700}
+  const splitCommand={action:'show',key:'workspace-right',url:origin+'/right',workspaceBrowser:true,bounds:rightBounds,background:{key:'workspace-live',split:true,bounds:leftBounds}}
+  await call(splitCommand)
+  const right = studio.contentView.children.find(child=>child instanceof WebContentsView && child.webContents.getURL()===origin+'/right') as WebContentsView
+  assert.ok(right.getVisible() && live.getVisible())
+  assert.ok(live.getBounds().x+live.getBounds().width<=right.getBounds().x)
+  for(const page of [live,right]){
+    await page.webContents.executeJavaScript('window.clickCount=0;document.addEventListener("click",event=>{if(event.isTrusted)window.clickCount++},true);true')
+    for(const type of ['mouseDown','mouseUp'] as const)page.webContents.sendInputEvent({type,button:'left',clickCount:1,x:40,y:40})
+    for(let i=0;i<100 && !(await page.webContents.executeJavaScript('window.clickCount'));i++)await wait(20)
+    assert.equal(await page.webContents.executeJavaScript('window.clickCount'),1,'Both sides receive real clicks')
+  }
+  await call({action:'hide',key:'workspace-right',occluded:true,background:splitCommand.background,bounds:rightBounds})
+  await call(splitCommand)
+  assert.deepEqual(studio.contentView.children.slice(-2).map(view=>view===live?'left':view===right?'right':'other'),['left','right'])
+  await call({action:'show',key:'workspace-live',url:origin+'/workspace',workspaceBrowser:true,keepAwake:true,bounds:{x:0,y:40,width:1000,height:760}})
+  assert.equal(right.getVisible(),false)
+  assert.equal(await live.webContents.executeJavaScript('window.unsentDraft'),'keep this exact document')
+  await call({action:'close',key:'workspace-right'})
   const tabs = [
     {key:'workspace-live',tab:{id:'live',url:origin+'/workspace',title:'Pinned app',kind:'web',profileId:'default',pinned:true,homeUrl:origin+'/workspace',keepAwake:true}},
     {key:'workspace-sleeping',tab:{id:'sleeping',url:origin+'/later',title:'Read later',kind:'web',profileId:'default',settledAt:Date.now()}},
@@ -375,7 +543,7 @@ try {
   await slept
   assert.equal(draftPage.isDestroyed(),true,'Explicit sleep still releases an edited page')
   writeFileSync(join(work,'result.json'),JSON.stringify({ok:true}))
-  console.log('Native browser page tools: find, JSON, zoom, print/PDF, downloads, unthrottled PiP guests and incoming WebRTC video pixels across repeated opens and hidden main windows, workspace detach/return and sleep passed.')
+  console.log('Native browser page tools: virtual passkey registration and signature verification, find, JSON, zoom, print/PDF, downloads, unthrottled PiP guests and incoming WebRTC video pixels across repeated opens and hidden main windows, workspace detach/return and sleep passed.')
 } catch(error) {
   writeFileSync(join(work,'result.json'),JSON.stringify({ok:false,error:error instanceof Error?error.stack:String(error)}))
 } finally { await clipboard.writeText(previousClipboard);await bridge.dispose();windows.dispose();studio.destroy();server.close();app.exit() }

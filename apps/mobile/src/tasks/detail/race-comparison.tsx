@@ -46,6 +46,7 @@ export function RaceComparison({ raceId }: { raceId: string }) {
           {comparison.checkedAt && (
             <Text style={styles.muted}>{new Date(comparison.checkedAt).toLocaleString()}</Text>
           )}
+          {comparison.recommendation && <Text>{comparison.recommendation}</Text>}
           {comparison.rows.map((row) => (
             <View key={row.id} style={{ paddingVertical: 4 }}>
               <Text>

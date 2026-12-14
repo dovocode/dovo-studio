@@ -50,6 +50,7 @@ vi.mock('react', async (original) => ({
 }))
 
 vi.mock('@dovo/studio-ui', () => ({
+  Checkbox: () => null,
   ...Object.fromEntries(
     [
       'Dialog',
@@ -151,10 +152,11 @@ it('uses the project default on the next launch after a manual selection is disp
       return () => {}
     },
   }
+  let prefill: { prompt: string } | undefined
   const render = () => {
     slot = 0
     commit = []
-    const tree = TaskLauncherForm({ bridge })
+    const tree = TaskLauncherForm({ bridge, prefill })
     for (const effect of commit) effect()
     return tree
   }
@@ -182,6 +184,19 @@ it('uses the project default on the next launch after a manual selection is disp
     )
     expect(selected).toBe(true)
   })
+  prefill = { prompt: 'a'.repeat(120001) }
+  render()
+  let message: unknown
+  findProps<ComponentProps<typeof ComposerSurface>>(
+    render(),
+    ComposerSurface,
+    ({ onSubmit, error }) => {
+      message = error
+      onSubmit?.({ preventDefault() {} } as Parameters<NonNullable<typeof onSubmit>>[0])
+    },
+  )
+  expect(created).not.toHaveBeenCalled()
+  expect(message).toContain('120,000')
   await send('First thread')
   await vi.waitFor(() => expect(dismiss).toHaveBeenCalledOnce())
   render()

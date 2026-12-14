@@ -50,3 +50,24 @@ it('routes cold and warm thread links through paired-computer resolution', () =>
     )
   }
 })
+
+it('routes cold and warm Quick AI and launcher Search deep links to the workbench', () => {
+  const aiQuery = new URLSearchParams({ question: 'Summarize changes', context: 'diff' }).toString()
+  const searchQuery = new URLSearchParams({ query: 'deploy' }).toString()
+  for (const initial of [true, false]) {
+    for (const path of [
+      'dovo://quick-ai',
+      '/quick-ai',
+      `dovo://quick-ai?${aiQuery}`,
+      `/quick-ai?${aiQuery}`,
+      'dovo://search',
+      '/search',
+      `dovo://search?${searchQuery}`,
+      `/search?${searchQuery}`,
+    ]) {
+      expect(redirectSystemPath({ path, initial })).toBe('/')
+    }
+    expect(redirectSystemPath({ path: 'dovo://quick-ai/sub', initial })).toBe('dovo://quick-ai/sub')
+    expect(redirectSystemPath({ path: 'dovo://search-other', initial })).toBe('dovo://search-other')
+  }
+})

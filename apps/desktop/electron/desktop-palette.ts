@@ -1,9 +1,12 @@
+import { LauncherClipsStore } from './launcher-clips.js'
+import { choicesSchema, recentChoices, predictions, type Choices } from './launcher-learning.js'
 import { app, clipboard, globalShortcut, safeStorage, shell } from 'electron'
 import { randomUUID, createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { Schema } from 'effect'
 import {
+  launcherVariables,
   clipboardExchangeSchema,
   clipboardResultSchema,
   createRuntimeClient,
@@ -15,16 +18,16 @@ import {
   type DesktopPaletteSettings,
   type PaletteRequest,
   type PaletteState,
-  type PaletteTarget,
+  type LauncherTarget,
   type RuntimeRegistry,
 } from '@dovo/protocol'
 import { clipSchema, clipboardVault, deriveClipboardKey, type Clip } from './clipboard-vault.js'
 import { clipboardSource, discoverApplications, launchApplication } from './palette-apps.js'
 
-type Target = PaletteTarget | { prompt: string }
 const day = 86400000
 const storedSchema = strictStruct({
   settings: desktopPaletteSettingsSchema,
+  choices: Schema.optional(choicesSchema),
   locked: Schema.optional(clipboardExchangeSchema),
   local: mutableArray(strictStruct({ ...clipSchema.fields, id: uuidSchema, expires: Schema.Int })),
 })
@@ -38,6 +41,11 @@ const defaults: DesktopPaletteSettings = {
   commands: [],
   appKeys: [],
 }
+export function sensitiveCopy(text: string) {
+  return /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[a-zA-Z0-9_-]{16,}|\bBearer\s+[A-Za-z0-9._~-]{12,}|\b(?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*\S+|^eyJ[\w-]+\.[\w-]+\.[\w-]+$/i.test(
+    text.trim(),
+  )
+}
 export function allowedSource(source: string, excluded: string[]) {
   return (
     source !== '-' &&
@@ -50,6 +58,11 @@ export function webLink(value: string) {
   const url = new URL(value)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
     throw new Error('Use an HTTP or HTTPS link without credentials.')
+  if (
+    value.includes('{query}') &&
+    (value.split('{query}').length !== 2 || !/[?&][^&=?#]+=\{query\}(?:&|$)/.test(url.search))
+  )
+    throw new Error('Use {query} once as a query parameter, for example ?q={query}.')
   return url.href
 }
 export function bindings(settings: DesktopPaletteSettings) {
@@ -68,7 +81,11 @@ export function bindings(settings: DesktopPaletteSettings) {
   }
   add(settings.shortcut, 'search')
   add(settings.historyShortcut, 'history')
+  add(settings.aiShortcut ?? '', 'ai')
+  add(settings.selectionShortcut ?? '', 'selection')
   for (const item of settings.commands) {
+    if (item.workflow && item.kind !== 'ai')
+      throw new Error('Only Quick AI commands support follow-ups.')
     if (item.kind === 'link') webLink(item.value)
     add(item.shortcut, item.id)
   }
@@ -78,12 +95,27 @@ export function bindings(settings: DesktopPaletteSettings) {
 }
 export class DesktopPalette {
   private settings = defaults
+  private choices: Choices = []
+  private source = ''
+  get contextEnabled() {
+    return !!this.settings.appContext
+  }
+  setSource(app: string) {
+    this.source =
+      app && this.settings.appContext ? createHash('sha256').update(app).digest('hex') : ''
+  }
   private local: Clip[] = []
   private shared: Clip[] = []
   private apps: PaletteState['apps'] = []
   private scanned = 0
   private warning = ''
   private file = ''
+  private clips = new LauncherClipsStore()
+  savedClips(input: unknown) {
+    const result = this.clips.request(input, this.settings.days)
+    this.schedule()
+    return result
+  }
   private keys = new Map<string, string>()
   private timer?: NodeJS.Timeout
   private checking = false
@@ -92,6 +124,7 @@ export class DesktopPalette {
   private generation = 0
   private locked?: typeof clipboardExchangeSchema.Type
   private sync?: {
+    session: string
     machine: string
     runtimeId: string
     vault: ReturnType<typeof clipboardVault>
@@ -103,7 +136,7 @@ export class DesktopPalette {
   }
   private targets = new Map<string, string>()
   constructor(
-    private readonly show: (target: Target) => void,
+    private readonly show: (target: LauncherTarget) => void,
     private readonly registry: () => RuntimeRegistry,
   ) {}
   start() {
@@ -112,6 +145,7 @@ export class DesktopPalette {
       (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
     ) {
       this.file = join(app.getPath('userData'), 'desktop-palette.bin')
+      this.clips = new LauncherClipsStore(this.file + '.clips')
       if (existsSync(this.file)) {
         try {
           const saved = decode(
@@ -119,6 +153,7 @@ export class DesktopPalette {
             JSON.parse(safeStorage.decryptString(readFileSync(this.file))),
           )
           this.settings = saved.settings
+          if (this.settings.learn) this.choices = saved.choices ?? []
           this.local = saved.local
           this.locked = saved.locked
           this.prune()
@@ -130,7 +165,15 @@ export class DesktopPalette {
       }
     } else
       this.warning = 'No secure key store. History and settings are temporary for this session.'
+    this.pruneClips()
     this.schedule()
+  }
+  private pruneClips() {
+    try {
+      this.clips.prune(this.settings.days)
+    } catch {
+      this.warning = 'Could not read saved clips. The vault was preserved.'
+    }
   }
   private save() {
     if (!this.file) return
@@ -145,7 +188,12 @@ export class DesktopPalette {
             }
           : this.locked
       const data = safeStorage.encryptString(
-        JSON.stringify({ settings: this.settings, local: this.local, locked }),
+        JSON.stringify({
+          settings: this.settings,
+          local: this.local,
+          locked,
+          choices: this.choices.length ? this.choices : undefined,
+        }),
       )
       writeFileSync(this.file + '.new', data, { mode: 0o600 })
       renameSync(this.file + '.new', this.file)
@@ -156,7 +204,14 @@ export class DesktopPalette {
   }
   private schedule() {
     clearInterval(this.timer)
-    if (!this.settings.capture && !this.sync && !this.local.length && !this.locked) return
+    if (
+      !this.settings.capture &&
+      !this.sync &&
+      !this.local.length &&
+      !this.locked &&
+      !this.clips.active
+    )
+      return
     let last = 0
     this.timer = setInterval(
       () => {
@@ -164,6 +219,7 @@ export class DesktopPalette {
         if (Date.now() - last >= 15000) {
           last = Date.now()
           this.prune()
+          this.pruneClips()
           void this.exchange()
         }
       },
@@ -183,7 +239,8 @@ export class DesktopPalette {
         if (
           !globalShortcut.register(shortcut, () => {
             const id = this.keys.get(shortcut)
-            if (id === 'search' || id === 'history') this.show(id)
+            if (id === 'search' || id === 'history' || id === 'ai') this.show(id)
+            else if (id === 'selection') this.show({ ai: '', selection: true })
             else if (id) void this.run(id).catch(() => this.show('settings'))
           })
         )
@@ -199,6 +256,11 @@ export class DesktopPalette {
   }
   private prune() {
     const now = Date.now()
+    const remaining = recentChoices(this.choices, now)
+    if (remaining.length !== this.choices.length) {
+      this.choices = remaining
+      this.save()
+    }
     const keep = (clip: Clip) => clip.expires > now && clip.created + this.settings.days * day > now
     const local = this.local.filter(keep)
     if (local.length !== this.local.length) {
@@ -235,6 +297,7 @@ export class DesktopPalette {
         !previous ||
         hash === previous ||
         !text.trim() ||
+        (this.settings.skipSensitive !== false && sensitiveCopy(text)) ||
         text.length > 8000 ||
         JSON.stringify(text).length > 30000
       )
@@ -254,7 +317,7 @@ export class DesktopPalette {
         created,
         expires: created + this.settings.days * day,
       }
-      if (this.sync) {
+      if (this.sync && !this.settings.selectiveSync) {
         this.sync.pending = [...this.sync.pending, clip].slice(-100)
         this.save()
         void this.exchange()
@@ -314,9 +377,21 @@ export class DesktopPalette {
     this.apps = await discoverApplications()
     this.scanned = Date.now()
   }
+  private async copy(text: string) {
+    this.generation++
+    this.previous = createHash('sha256').update(text).digest('hex')
+    await clipboard.writeText(text)
+  }
   private async run(id: string) {
     const item = this.settings.commands.find((c) => c.id === id)
-    if (item?.kind === 'link') return shell.openExternal(webLink(item.value))
+    if (item?.kind === 'link') {
+      if (item.value.includes('{query}')) return this.show({ link: id })
+      return shell.openExternal(webLink(item.value))
+    }
+    if (item && launcherVariables(item.value).length) return this.show({ template: item.id })
+    if (item?.kind === 'snippet') return this.copy(item.value)
+    if (item?.kind === 'ai')
+      return this.show({ ai: item.value, ...(item.workflow ? { workflow: item.workflow } : {}) })
     if (item?.kind === 'prompt') {
       this.show({ prompt: item.value })
       return
@@ -338,12 +413,35 @@ export class DesktopPalette {
     await this.scan()
     this.prune()
     switch (input.action) {
+      case 'choose': {
+        if (
+          this.settings.learn &&
+          (this.apps.some((app) => app.id === input.id) ||
+            this.settings.commands.some((c) => c.id === input.id) ||
+            ['ai', 'agents', 'prompt', 'history', 'compare', 'related', 'selection'].includes(
+              input.id,
+            ))
+        ) {
+          const at = Date.now()
+          this.choices = recentChoices(
+            [...this.choices, { id: input.id, source: this.source, at }],
+            at,
+          )
+          this.save()
+        }
+        break
+      }
       case 'save': {
         const next = input.settings
         this.register(next)
         this.generation++
         if (this.settings.capture !== next.capture) this.previous = undefined
+        if (!next.learn) this.choices = []
+        else if (!next.appContext && this.settings.appContext)
+          this.choices = this.choices.map((c) => ({ ...c, source: '' }))
+        if (!next.appContext) this.source = ''
         this.settings = next
+        this.pruneClips()
         this.prune()
         this.save()
         this.schedule()
@@ -364,6 +462,7 @@ export class DesktopPalette {
               'Unlock the original computer and passphrase to finish pending transfers, or clear history.',
             )
           this.sync = {
+            session: randomUUID(),
             machine: input.machine,
             runtimeId,
             vault,
@@ -383,18 +482,48 @@ export class DesktopPalette {
         await this.exchange()
         break
       }
+      case 'share': {
+        const sync = this.sync
+        if (!sync || sync.session !== input.session)
+          throw new Error('Unlock the same clipboard vault and select the copies again.')
+        const shared = new Set([...this.shared, ...sync.pending].map((c) => c.text))
+        const copies = [...new Set(input.ids)].flatMap((id) => {
+          const item = this.local.find((c) => c.id === id)
+          if (
+            !item ||
+            !allowedSource(item.source, this.settings.excluded) ||
+            (this.settings.skipSensitive !== false && sensitiveCopy(item.text))
+          )
+            throw new Error('A selected copy is no longer available for sharing.')
+          if (shared.has(item.text)) return []
+          return [
+            {
+              ...item,
+              id: randomUUID(),
+              expires: Math.min(item.expires, item.created + this.settings.days * day),
+            },
+          ]
+        })
+        if (sync.pending.length + copies.length > 100)
+          throw new Error('Wait for pending transfers before sharing more copies.')
+        sync.pending = [...sync.pending, ...copies]
+        this.save()
+        await this.exchange()
+        break
+      }
       case 'copy': {
         const clip = this.history().find((c) => c.id === input.id)
         if (!clip) throw new Error('Clipboard item expired.')
-        this.generation++
-        this.previous = createHash('sha256').update(clip.text).digest('hex')
-        await clipboard.writeText(clip.text)
+        await this.copy(clip.text)
         break
       }
       case 'clear':
       case 'forget': {
         this.generation++
-        if (input.action === 'clear') this.locked = undefined
+        if (input.action === 'clear') {
+          this.clips.clear()
+          this.locked = undefined
+        }
         const drop = (c: Clip) => input.action === 'clear' || input.id === c.id
         this.local = this.local.filter((c) => !drop(c))
         if (this.sync) {
@@ -409,23 +538,34 @@ export class DesktopPalette {
         this.save()
         break
       }
+      case 'search': {
+        const link = this.settings.commands.find((c) => c.id === input.id)
+        if (link?.kind !== 'link' || !link.value.includes('{query}'))
+          throw new Error('Search link unavailable.')
+        const url = webLink(link.value).replace('{query}', encodeURIComponent(input.query.trim()))
+        await shell.openExternal(url)
+        break
+      }
       case 'run':
         await this.run(input.id)
         break
     }
     return {
       settings: this.settings,
+      predictions: predictions(this.choices, this.source, Date.now()),
       apps: this.apps,
       history: this.history(),
       machines: this.registry()
         .profiles.filter((p) => this.targets.has(p.id))
         .map(({ id, name }) => ({ id, name })),
       canClear: !!(
+        this.clips.active ||
         this.local.length ||
         this.shared.length ||
         this.sync?.pending.length ||
         this.locked
       ),
+      syncSession: this.sync?.session,
       syncId: this.sync?.machine ?? '',
       status: [
         this.warning,

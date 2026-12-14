@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useId, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
   History,
   Star,
@@ -8,6 +8,7 @@ import {
   Globe2,
   LockKeyhole,
   ArrowUpRight,
+  X,
 } from 'lucide-react'
 import { Input } from '@dovo/studio-ui'
 import {
@@ -15,53 +16,42 @@ import {
   browserSearchProviders,
   isBrowserLocalFileUrl,
   type BrowserSearchEngine,
-  isPrivateBrowserProfile,
 } from '@dovo/protocol'
 import { browserAddressIntent, browserPageKey, type BrowserTab } from './shared-browser-tabs'
+import {
+  browserAddressScopeOption,
+  browserAddressSuggestions,
+  parseBrowserAddressInput,
+  type BrowserAddressScope,
+  type BrowserAddressSource,
+} from './browser-address-suggestions'
 
-type Suggestion = { tab: BrowserTab; source: 'Tab' | 'Bookmark' | 'History' }
-export function browserAddressSuggestions(
-  query: string,
-  tabs: BrowserTab[],
-  bookmarks: BrowserTab[],
-  visits: BrowserTab[],
-  profileId: string,
-): Suggestion[] {
-  const privateProfile = isPrivateBrowserProfile(profileId)
-  const seen = new Set<string>()
-  const result: Suggestion[] = []
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const groups = [
-    { items: tabs, source: 'Tab' as const },
-    ...(!privateProfile
-      ? [
-          { items: bookmarks, source: 'Bookmark' as const },
-          { items: visits, source: 'History' as const },
-        ]
-      : []),
-  ]
-  for (const { items, source } of groups) {
-    for (const tab of items) {
-      if (
-        !tab.url ||
-        (!/^https?:\/\//i.test(tab.url) && !isBrowserLocalFileUrl(tab.url)) ||
-        tab.previewOf ||
-        (privateProfile ? tab.profileId !== profileId : isPrivateBrowserProfile(tab.profileId))
-      )
-        continue
-      const key = browserPageKey(tab)
-      if (
-        seen.has(key) ||
-        !terms.every((term) => `${tab.title} ${tab.url}`.toLowerCase().includes(term))
-      )
-        continue
-      seen.add(key)
-      result.push({ tab, source })
-      if (result.length === 8) return result
-    }
-  }
-  return result
+export {
+  browserAddressSuggestions,
+  parseBrowserAddressInput,
+  type BrowserAddressScope,
+  type BrowserAddressScopeOption,
+  type BrowserAddressSource,
+  type BrowserAddressSuggestion,
+  type ParsedBrowserAddress,
+} from './browser-address-suggestions'
+
+function ScopeIcon({ scope, size }: { scope: BrowserAddressScope; size: number }) {
+  if (scope === 'tabs') return <PanelsTopLeft size={size} aria-hidden="true" />
+  if (scope === 'bookmarks') return <Star size={size} aria-hidden="true" />
+  return <History size={size} aria-hidden="true" />
 }
+
+function sourceIcon(source: BrowserAddressSource) {
+  return source === 'Tab' ? PanelsTopLeft : source === 'Bookmark' ? Star : History
+}
+
+function privateScopeUnavailableMessage(scope: BrowserAddressScope): string {
+  return scope === 'bookmarks'
+    ? "Bookmarks aren't available in private browsing."
+    : "History isn't available in private browsing."
+}
+
 export function BrowserAddressInput({
   value,
   onChange,
@@ -103,14 +93,32 @@ export function BrowserAddressInput({
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState(false)
   const [active, setActive] = useState(-1)
-  const suggestions =
-    shared && open && (suggestOnFocus || typed)
+
+  const parsed = shared
+    ? parseBrowserAddressInput(value, profileId)
+    : ({ kind: 'unscoped', query: value } as const)
+  const isScoped = parsed.kind === 'scoped'
+  const isScopePicker = parsed.kind === 'scope-picker'
+  const isScopeActiveOrPicker = parsed.kind !== 'unscoped'
+  const scopeMeta = isScoped ? browserAddressScopeOption(parsed.scope) : undefined
+  const displayValue = isScoped ? parsed.query : value
+
+  const showScopedDropdown = shared && open && isScopeActiveOrPicker
+  const showUnscopedDropdown = shared && open && !isScopeActiveOrPicker && (suggestOnFocus || typed)
+
+  const scopeOptions = showScopedDropdown && isScopePicker ? parsed.options : []
+  const suggestions = showScopedDropdown
+    ? isScoped
+      ? browserAddressSuggestions(value, tabs, bookmarks, visits, profileId)
+      : []
+    : showUnscopedDropdown
       ? browserAddressSuggestions(typed ? value : '', tabs, bookmarks, visits, profileId)
       : []
-  const query = value.trim()
+
+  const query = !isScopeActiveOrPicker ? value.trim() : ''
   let intent: ReturnType<typeof browserAddressIntent> | undefined
   let addressError = ''
-  if (shared && open && typed && query) {
+  if (shared && open && typed && !isScopeActiveOrPicker && query) {
     try {
       intent = browserAddressIntent(query, search)
     } catch (cause) {
@@ -131,8 +139,56 @@ export function BrowserAddressInput({
     }
   }
   const alternative = !!alternativeUrl
-  const last = suggestions.length + (alternative ? 1 : 0) - 1
-  const shown = suggestions.length > 0 || !!intent || !!addressError
+  const lastUnscoped = suggestions.length + (alternative ? 1 : 0) - 1
+
+  let scopedNotice = ''
+  if (showScopedDropdown && isScopePicker && parsed.blockedScope) {
+    scopedNotice = privateScopeUnavailableMessage(parsed.blockedScope)
+  } else if (showScopedDropdown && isScoped && parsed.unavailableInPrivate) {
+    scopedNotice = privateScopeUnavailableMessage(parsed.scope)
+  } else if (showScopedDropdown && isScoped && suggestions.length === 0 && scopeMeta) {
+    const trimmed = parsed.query.trim()
+    scopedNotice = trimmed
+      ? `No matching ${scopeMeta.label.toLowerCase()} for “${trimmed}”`
+      : scopeMeta.emptyLabel
+  }
+
+  const effectiveActive = isScopePicker
+    ? scopeOptions.length > 0
+      ? active >= 0 && active < scopeOptions.length
+        ? active
+        : 0
+      : -1
+    : isScoped
+      ? suggestions.length > 0
+        ? active >= 0 && active < suggestions.length
+          ? active
+          : 0
+        : -1
+      : active >= 0 && active <= lastUnscoped
+        ? active
+        : -1
+
+  const shown = isScopePicker
+    ? showScopedDropdown && (scopeOptions.length > 0 || !!scopedNotice)
+    : isScoped
+      ? showScopedDropdown && (suggestions.length > 0 || !!scopedNotice)
+      : suggestions.length > 0 || !!intent || !!addressError
+
+  const activeDescendant = !shown
+    ? undefined
+    : isScopePicker
+      ? effectiveActive >= 0
+        ? `${id}-scope-${effectiveActive}`
+        : undefined
+      : isScoped
+        ? effectiveActive >= 0
+          ? `${id}-${effectiveActive}`
+          : undefined
+        : effectiveActive >= 0 || intent
+          ? `${id}-${effectiveActive}`
+          : undefined
+
   const submit = (target: string, newTab: boolean) => {
     setOpen(false)
     onEditing(false)
@@ -149,16 +205,89 @@ export function BrowserAddressInput({
     inputRef.current?.blur()
     onChoose(tab, newTab)
   }
+  const activateScope = (scope: BrowserAddressScope) => {
+    onChange(`@${scope} `)
+    setTyped(true)
+    setOpen(true)
+    setActive(0)
+    requestAnimationFrame(() => inputRef.current?.focus())
+  }
+  const exitScope = (remainingQuery: string) => {
+    onChange(remainingQuery)
+    setTyped(true)
+    setOpen(true)
+    setActive(-1)
+    requestAnimationFrame(() => inputRef.current?.focus())
+  }
+
+  const scopedSubmitHandler = useRef<() => boolean>(() => false)
+  useEffect(() => {
+    scopedSubmitHandler.current = () => {
+      if (!shared || !isScopeActiveOrPicker) return false
+      if (isScopePicker) {
+        if (parsed.options.length > 0) {
+          const target =
+            parsed.options[
+              effectiveActive >= 0 && effectiveActive < parsed.options.length ? effectiveActive : 0
+            ]
+          if (target) activateScope(target.scope)
+        } else {
+          setOpen(true)
+          setTyped(true)
+          inputRef.current?.focus()
+        }
+        return true
+      }
+      if (isScoped) {
+        if (
+          open &&
+          !parsed.unavailableInPrivate &&
+          effectiveActive >= 0 &&
+          suggestions[effectiveActive]
+        ) {
+          choose(suggestions[effectiveActive]!.tab, false)
+        } else {
+          setOpen(true)
+          setTyped(true)
+          inputRef.current?.focus()
+        }
+        return true
+      }
+      return true
+    }
+  })
+
+  useEffect(() => {
+    if (!shared) return
+    const form = inputRef.current?.form
+    if (!form) return
+    const interceptScopedSubmit = (event: SubmitEvent) => {
+      if (!scopedSubmitHandler.current()) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.stopImmediatePropagation()
+    }
+    form.addEventListener('submit', interceptScopedSubmit, true)
+    return () => form.removeEventListener('submit', interceptScopedSubmit, true)
+  }, [shared, inputRef])
+
+  const placeholder =
+    isScoped && scopeMeta
+      ? scopeMeta.placeholder
+      : shared
+        ? 'Search or enter address'
+        : 'Enter website address'
+
   return (
     <div className="flex min-w-0 flex-1 items-center self-stretch">
-      {siteInfo && !(open && typed) ? (
+      {isScoped ? null : siteInfo && !(open && typed) && !isScopePicker ? (
         siteInfo
       ) : (
         <span
           className="flex w-9 shrink-0 justify-center text-muted-foreground @max-[380px]/browser:hidden [@media(pointer:coarse)]:w-11"
           aria-hidden="true"
         >
-          {intent?.kind === 'search' ? (
+          {intent?.kind === 'search' || isScopePicker ? (
             <Search size={15} />
           ) : !(open && typed) && /^https:\/\//i.test(value) ? (
             <LockKeyhole size={15} />
@@ -167,6 +296,28 @@ export function BrowserAddressInput({
           )}
         </span>
       )}
+      {isScoped && scopeMeta ? (
+        <span
+          data-address-scope={parsed.scope}
+          className={`ml-1.5 mr-1 inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+            parsed.unavailableInPrivate
+              ? 'border-destructive/30 bg-destructive/10 text-destructive'
+              : 'border-primary/25 bg-primary/10 text-primary'
+          }`}
+        >
+          <ScopeIcon scope={parsed.scope} size={12} />
+          <span>{scopeMeta.label}</span>
+          <button
+            type="button"
+            aria-label={`Exit ${scopeMeta.label} search`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => exitScope(parsed.query)}
+            className="ml-0.5 rounded-full p-0.5 hover:bg-primary/15 focus-visible:outline-none"
+          >
+            <X size={11} aria-hidden="true" />
+          </button>
+        </span>
+      ) : null}
       <Input
         ref={inputRef}
         type="text"
@@ -177,15 +328,15 @@ export function BrowserAddressInput({
         aria-autocomplete={shared ? 'list' : undefined}
         aria-expanded={shared ? shown : undefined}
         aria-controls={shown ? id : undefined}
-        aria-activedescendant={shown && (active >= 0 || intent) ? `${id}-${active}` : undefined}
+        aria-activedescendant={activeDescendant}
         aria-label={label}
         disabled={disabled}
-        value={value}
+        value={displayValue}
         onFocus={(event) => {
           onEditing(true)
           event.currentTarget.select()
-          setTyped(false)
-          setActive(-1)
+          setTyped(isScopeActiveOrPicker)
+          setActive(isScopeActiveOrPicker ? 0 : -1)
           setOpen(true)
         }}
         onBlur={() => {
@@ -193,35 +344,135 @@ export function BrowserAddressInput({
           setOpen(false)
         }}
         onChange={(event) => {
-          onChange(event.target.value)
+          const nextRaw = event.target.value
+          if (isScoped) {
+            const reparsed = parseBrowserAddressInput(nextRaw, profileId)
+            const nextValue = reparsed.kind === 'scoped' ? nextRaw : `@${parsed.scope} ${nextRaw}`
+            onChange(nextValue)
+            setTyped(true)
+            setOpen(true)
+            setActive(0)
+            return
+          }
+          onChange(nextRaw)
           setTyped(true)
           setOpen(true)
-          setActive(-1)
+          const nextParsed = shared ? parseBrowserAddressInput(nextRaw, profileId) : undefined
+          setActive(nextParsed && nextParsed.kind !== 'unscoped' ? 0 : -1)
         }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return
-          if (event.key === 'Escape' && open) {
+
+          if (
+            isScoped &&
+            event.key === 'Backspace' &&
+            event.currentTarget.selectionStart === 0 &&
+            event.currentTarget.selectionEnd === 0
+          ) {
             event.preventDefault()
-            event.stopPropagation()
-            setOpen(false)
-            setActive(-1)
+            exitScope(parsed.query)
+            return
           }
+
+          if (event.key === 'Escape') {
+            if (open) {
+              event.preventDefault()
+              event.stopPropagation()
+              setOpen(false)
+              setActive(isScopeActiveOrPicker ? 0 : -1)
+              return
+            }
+            if (isScoped) {
+              event.preventDefault()
+              event.stopPropagation()
+              exitScope(parsed.query)
+              return
+            }
+          }
+
+          if (shared && isScopePicker && event.key === 'Tab' && scopeOptions.length > 0) {
+            event.preventDefault()
+            const target = scopeOptions[effectiveActive >= 0 ? effectiveActive : 0]
+            if (target) activateScope(target.scope)
+            return
+          }
+
           if (shown && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
             event.preventDefault()
+            if (isScopePicker) {
+              if (scopeOptions.length > 0) {
+                setActive((current) => {
+                  const base = current >= 0 && current < scopeOptions.length ? current : 0
+                  return event.key === 'ArrowDown'
+                    ? (base + 1) % scopeOptions.length
+                    : (base - 1 + scopeOptions.length) % scopeOptions.length
+                })
+              }
+              return
+            }
+            if (isScoped) {
+              if (suggestions.length > 0) {
+                setActive((current) => {
+                  const base = current >= 0 && current < suggestions.length ? current : 0
+                  return event.key === 'ArrowDown'
+                    ? (base + 1) % suggestions.length
+                    : (base - 1 + suggestions.length) % suggestions.length
+                })
+              }
+              return
+            }
             setActive((current) =>
               event.key === 'ArrowDown'
-                ? current >= last
+                ? current >= lastUnscoped
                   ? -1
                   : current + 1
                 : current < 0
-                  ? last
+                  ? lastUnscoped
                   : current - 1,
             )
+            return
           }
+
+          if (event.key === 'Enter' && shared && isScopeActiveOrPicker) {
+            event.preventDefault()
+            event.stopPropagation()
+            if (isScopePicker) {
+              if (!open) {
+                setOpen(true)
+                setTyped(true)
+                return
+              }
+              if (scopeOptions.length > 0) {
+                const target = scopeOptions[effectiveActive >= 0 ? effectiveActive : 0]
+                if (target) activateScope(target.scope)
+              } else {
+                setOpen(true)
+              }
+              return
+            }
+            if (isScoped) {
+              if (!open) {
+                setOpen(true)
+                setTyped(true)
+                return
+              }
+              if (
+                !parsed.unavailableInPrivate &&
+                effectiveActive >= 0 &&
+                suggestions[effectiveActive]
+              ) {
+                choose(suggestions[effectiveActive]!.tab, event.ctrlKey || event.metaKey)
+              } else {
+                setOpen(true)
+              }
+              return
+            }
+          }
+
           if (
             event.key === 'Enter' &&
             intent &&
-            active === -1 &&
+            effectiveActive === -1 &&
             (event.ctrlKey || event.metaKey)
           ) {
             event.preventDefault()
@@ -230,18 +481,23 @@ export function BrowserAddressInput({
             event.key === 'Enter' &&
             shown &&
             alternative &&
-            active === suggestions.length
+            effectiveActive === suggestions.length
           ) {
             event.preventDefault()
             searchInstead(event.ctrlKey || event.metaKey)
-          } else if (event.key === 'Enter' && shown && active >= 0 && suggestions[active]) {
+          } else if (
+            event.key === 'Enter' &&
+            shown &&
+            effectiveActive >= 0 &&
+            suggestions[effectiveActive]
+          ) {
             event.preventDefault()
-            choose(suggestions[active].tab, event.ctrlKey || event.metaKey)
+            choose(suggestions[effectiveActive]!.tab, event.ctrlKey || event.metaKey)
           } else if (event.key === 'Enter') {
             setOpen(false)
           }
         }}
-        placeholder={shared ? 'Search or enter address' : 'Enter website address'}
+        placeholder={placeholder}
         className="h-full min-w-0 border-0 bg-transparent bg-none text-left text-[13px] shadow-none focus-visible:outline-none focus-visible:ring-0 [@media(pointer:coarse)]:text-base"
       />
       {shown && (
@@ -251,15 +507,50 @@ export function BrowserAddressInput({
           aria-label="Address suggestions"
           className="absolute left-0 top-full z-50 mt-2 max-h-[min(28rem,60vh)] w-full overflow-y-auto rounded-2xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
         >
+          {isScopePicker && scopeOptions.length > 0 && (
+            <>
+              <p className="px-3 pb-1 pt-1.5 text-[10px] font-medium text-muted-foreground">
+                Search scopes
+              </p>
+              {scopeOptions.map((option, index) => (
+                <div
+                  key={option.scope}
+                  id={`${id}-scope-${index}`}
+                  role="option"
+                  aria-selected={index === effectiveActive}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onPointerMove={() => setActive(index)}
+                  onClick={() => activateScope(option.scope)}
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs ${index === effectiveActive ? 'bg-accent' : 'hover:bg-accent/50'}`}
+                >
+                  <span className="rounded-lg bg-primary/10 p-1.5 text-primary" aria-hidden="true">
+                    <ScopeIcon scope={option.scope} size={14} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">
+                      {option.actionLabel}{' '}
+                      <span className="font-mono text-[11px] font-normal text-muted-foreground">
+                        {option.keyword}
+                      </span>
+                    </p>
+                    <p className="truncate text-muted-foreground">{option.description}</p>
+                  </div>
+                  <span className="shrink-0 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    Tab
+                  </span>
+                </div>
+              ))}
+            </>
+          )}
           {intent && (
             <div
               id={`${id}--1`}
               role="option"
-              aria-selected={active === -1}
+              aria-selected={effectiveActive === -1}
               onMouseDown={(event) => event.preventDefault()}
               onPointerMove={() => setActive(-1)}
               onClick={(event) => submit(intent.url, event.ctrlKey || event.metaKey)}
-              className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-xs ${active === -1 ? 'bg-accent' : 'hover:bg-accent/50'}`}
+              className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-xs ${effectiveActive === -1 ? 'bg-accent' : 'hover:bg-accent/50'}`}
             >
               <span className="rounded-lg bg-primary/10 p-2 text-primary" aria-hidden="true">
                 {intent.kind === 'search' ? (
@@ -290,19 +581,35 @@ export function BrowserAddressInput({
             </div>
           )}
           {addressError && <p className="px-3 py-2 text-xs text-destructive">{addressError}</p>}
+          {scopedNotice && (
+            <div role="status" className="px-3 py-2.5 text-xs text-muted-foreground">
+              <p
+                className={
+                  isScoped && parsed.unavailableInPrivate ? 'font-medium text-foreground' : ''
+                }
+              >
+                {scopedNotice}
+              </p>
+              {isScoped && (
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Press Backspace to exit {scopeMeta?.label.toLowerCase()} search.
+                </p>
+              )}
+            </div>
+          )}
           {suggestions.length > 0 && (
             <p className="px-3 pb-1 pt-2 text-[10px] font-medium text-muted-foreground">
-              Tabs, bookmarks & history
+              {isScoped && scopeMeta ? scopeMeta.label : 'Tabs, bookmarks & history'}
             </p>
           )}
           {suggestions.map(({ tab, source }, index) => {
-            const Glyph = source === 'Tab' ? PanelsTopLeft : source === 'Bookmark' ? Star : History
+            const Glyph = sourceIcon(source)
             return (
               <div
                 key={browserPageKey(tab)}
                 id={`${id}-${index}`}
                 role="option"
-                aria-selected={index === active}
+                aria-selected={index === effectiveActive}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={(event) => choose(tab, event.ctrlKey || event.metaKey)}
                 onContextMenu={(event) => {
@@ -313,7 +620,7 @@ export function BrowserAddressInput({
                   }
                 }}
                 onPointerMove={() => setActive(index)}
-                className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-xs ${index === active ? 'bg-accent' : 'hover:bg-accent/50'}`}
+                className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-xs ${index === effectiveActive ? 'bg-accent' : 'hover:bg-accent/50'}`}
               >
                 <Glyph size={14} className="shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
@@ -328,11 +635,11 @@ export function BrowserAddressInput({
             <div
               id={`${id}-${suggestions.length}`}
               role="option"
-              aria-selected={active === suggestions.length}
+              aria-selected={effectiveActive === suggestions.length}
               onMouseDown={(event) => event.preventDefault()}
               onPointerMove={() => setActive(suggestions.length)}
               onClick={(event) => searchInstead(event.ctrlKey || event.metaKey)}
-              className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs ${active === suggestions.length ? 'bg-accent' : 'hover:bg-accent/50'}`}
+              className={`flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs ${effectiveActive === suggestions.length ? 'bg-accent' : 'hover:bg-accent/50'}`}
             >
               <Search size={14} className="shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">
