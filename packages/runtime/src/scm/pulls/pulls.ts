@@ -132,37 +132,37 @@ export class PullRequests {
     }
   }
   private async run(cwd: string, args: string[], background = false, input?: string) {
-    if (!this.target) return this.git.github(cwd, args, background, input)
+    if (!this.target)
+      return input === undefined
+        ? this.git.github(cwd, args, background)
+        : this.git.github(cwd, args, background, input)
     this.target.validate?.()
     const credential = await this.target.credential?.(cwd)
     const token = credential?.token
     if (this.target.profile && !token)
       throw new HttpError(401, 'The selected GitHub profile is not signed in on this runtime.')
-    return this.git.githubAccount(
-      args,
-      {
-        timeout: 60000,
-        maxBuffer: 32 * 1024 * 1024,
-      },
-      cwd,
-      token
-        ? {
+    const account = token
+      ? {
+          host: this.target.host,
+          token,
+          onUnauthorized: credential?.onUnauthorized,
+          beforeDispatch: this.target.validate,
+          access: this.target.access ?? {
             host: this.target.host,
-            token,
-            onUnauthorized: credential?.onUnauthorized,
-            beforeDispatch: this.target.validate,
-            access: this.target.access ?? {
-              host: this.target.host,
-              repository: this.target.repository,
-              source: credential?.source,
-              login: this.target.viewerLogin,
-            },
-            ...(this.target.env ? { env: this.target.env } : {}),
-          }
-        : undefined,
-      background,
-      input,
-    )
+            repository: this.target.repository,
+            source: credential?.source,
+            login: this.target.viewerLogin,
+          },
+          ...(this.target.env ? { env: this.target.env } : {}),
+        }
+      : undefined
+    const limits = {
+      timeout: 60000,
+      maxBuffer: 32 * 1024 * 1024,
+    }
+    return input === undefined
+      ? this.git.githubAccount(args, limits, cwd, account, background)
+      : this.git.githubAccount(args, limits, cwd, account, background, input)
   }
   async listArtifacts(
     cwd: string,

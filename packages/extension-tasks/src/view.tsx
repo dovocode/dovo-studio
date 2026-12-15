@@ -655,7 +655,8 @@ export default function TasksView({
         repositoryId: string
         number: number
         returnTo?: 'chat' | 'linked-pulls'
-        tab?: 'overview' | 'changes' | 'checks'
+        tab?: 'overview' | 'changes' | 'checks' | 'artifacts'
+        artifactNumber?: number
         fragment?: string
       }
     >
@@ -675,6 +676,7 @@ export default function TasksView({
         repositoryId: pullTarget.repositoryId!,
         number: pullTarget.number,
         tab: pullTarget.tab,
+        artifactNumber: pullTarget.artifactNumber,
         fragment: pullTarget.fragment,
       },
     }))
@@ -711,7 +713,13 @@ export default function TasksView({
     const key = taskCollectionKey(activeRuntimeId, target.id)
     setPullPreviews((current) => ({
       ...current,
-      [key]: { ...preview, returnTo, tab: link?.tab, fragment: link?.fragment },
+      [key]: {
+        ...preview,
+        returnTo,
+        tab: link?.tab,
+        artifactNumber: link?.artifactNumber,
+        fragment: link?.fragment,
+      },
     }))
     if (target.id !== task?.id) {
       setSelectedId(target.id)
@@ -2212,6 +2220,7 @@ export default function TasksView({
                         repositoryId={pullPreviews[threadKey]!.repositoryId}
                         number={pullPreviews[threadKey]!.number}
                         initialTab={pullPreviews[threadKey]?.tab}
+                        initialArtifactNumber={pullPreviews[threadKey]?.artifactNumber}
                         initialFragment={pullPreviews[threadKey]?.fragment}
                         embedded
                         backLabel={

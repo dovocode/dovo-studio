@@ -39,10 +39,8 @@ function pullLocation(state: unknown): PullLocation | undefined {
   const target = location.pullTarget
   if (!target || typeof target !== 'object' || !('runtimeId' in target) || !('number' in target))
     return
-  const { runtimeId, number, repositoryId, connectionId, url, tab, fragment } = target as Record<
-    string,
-    unknown
-  >
+  const { runtimeId, number, repositoryId, connectionId, url, tab, artifactNumber, fragment } =
+    target as Record<string, unknown>
   const text = (value: unknown, limit: number): value is string =>
     typeof value === 'string' && value.length <= limit
   if (
@@ -55,13 +53,30 @@ function pullLocation(state: unknown): PullLocation | undefined {
     (connectionId !== undefined && !text(connectionId, 200)) ||
     (url !== undefined && (!text(url, 4000) || !/^https?:\/\//i.test(url))) ||
     (fragment !== undefined && !text(fragment, 4000)) ||
-    (tab !== undefined && tab !== 'overview' && tab !== 'changes' && tab !== 'checks')
+    (artifactNumber !== undefined &&
+      (typeof artifactNumber !== 'number' ||
+        !Number.isSafeInteger(artifactNumber) ||
+        artifactNumber < 1)) ||
+    (tab !== undefined &&
+      tab !== 'overview' &&
+      tab !== 'changes' &&
+      tab !== 'checks' &&
+      tab !== 'artifacts')
   )
     return
   return {
     kind: 'pull',
     ownerScope: location.ownerScope,
-    pullTarget: { runtimeId, number, repositoryId, connectionId, url, tab, fragment },
+    pullTarget: {
+      runtimeId,
+      number,
+      repositoryId,
+      connectionId,
+      url,
+      tab,
+      artifactNumber,
+      fragment,
+    },
   }
 }
 function validateSearch(search: Record<string, unknown>): WorkbenchSearch {

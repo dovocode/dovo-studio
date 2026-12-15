@@ -17,7 +17,7 @@ import {
 } from '@dovo/protocol'
 import { formatDateTime, useAppPreferences, useResolvedTheme } from '@dovo/studio-core'
 import { studioThemes } from '@dovo/studio-core/themes'
-import { Badge, Button, ChoicePicker, Input, MessageResponse } from '@dovo/studio-ui'
+import { Badge, Button, Checkbox, ChoicePicker, Input, MessageResponse } from '@dovo/studio-ui'
 import {
   ArrowUpRight,
   Code2,
@@ -530,14 +530,13 @@ export function PullArtifactsPanel({
             </label>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-ink-secondary">
-            <input
-              type="checkbox"
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
+            <Checkbox
               checked={composer.attachHeadCommit}
               disabled={saving}
-              onChange={(event) =>
+              onCheckedChange={(value) =>
                 setComposer((current) =>
-                  current ? { ...current, attachHeadCommit: event.target.checked } : current,
+                  current ? { ...current, attachHeadCommit: value === true } : current,
                 )
               }
             />

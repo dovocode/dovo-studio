@@ -413,7 +413,13 @@ function PullDetailContent({
       render={<aside />}
       value={tab}
       onValueChange={(value) => {
-        if (value === 'overview' || value === 'changes' || value === 'checks' || value === 'review')
+        if (
+          value === 'overview' ||
+          value === 'changes' ||
+          value === 'checks' ||
+          value === 'artifacts' ||
+          value === 'review'
+        )
           selectTab(value)
       }}
       aria-label="Pull request details"
