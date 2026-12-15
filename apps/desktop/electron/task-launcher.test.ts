@@ -16,6 +16,10 @@ const f = vi.hoisted(() => ({
 const launch = vi.hoisted(() => vi.fn<() => Promise<void>>())
 const pasteApp = vi.hoisted(() => vi.fn<() => Promise<void>>(async () => {}))
 const writeClipboardText = vi.hoisted(() => vi.fn<(text: string) => Promise<void>>(async () => {}))
+vi.mock('./launcher-windows', () => ({
+  captureWindow: async () => undefined,
+  manageWindow: async () => false,
+}))
 vi.mock('./palette-apps', () => ({
   discoverApplications: async () => [{ id: '/app', name: 'Test' }],
   launchApplication: launch,

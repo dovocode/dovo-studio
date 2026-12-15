@@ -825,8 +825,13 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
   try {
     const fullChars = JSON.stringify(full.tools).length
     const compactChars = JSON.stringify(compact.tools).length
-    expect(compact.tools.length).toBeLessThanOrEqual(21)
+    expect(compact.tools.length).toBeLessThanOrEqual(25)
     expect(compactChars).toBeLessThan(fullChars * 0.35)
+    const compactNames = compact.tools.map((tool) => tool.name)
+    expect(compactNames).toContain('pipeline_watch')
+    expect(compactNames).toContain('pull_request_watch')
+    expect(compactNames).toContain('devices')
+    expect(compactNames).toContain('studio_discover')
     expect(subagentCompact.tools.length).toBeLessThan(compact.tools.length)
     const subagentNames = subagentCompact.tools.map((tool) => tool.name)
     expect(subagentNames).toContain('code')

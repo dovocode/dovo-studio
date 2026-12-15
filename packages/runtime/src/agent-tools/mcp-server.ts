@@ -228,6 +228,10 @@ const compactCoreTools = new Set([
   'memory_list',
   'memory_read',
   'memory_write',
+  'pipeline_watch',
+  'pull_request_watch',
+  'devices',
+  'studio_discover',
 ])
 const subagentCompactCoreTools = new Set([
   'code',

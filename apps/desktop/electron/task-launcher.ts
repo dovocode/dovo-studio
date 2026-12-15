@@ -68,7 +68,7 @@ export function registerTaskLauncher(
     context = undefined
     palette.setSource('')
     selection = undefined
-    const capture = !(typeof next === 'object' && 'prompt' in next)
+    const capture = typeof next === 'string' && next !== 'dictation'
     windowId = capture ? captureWindow().catch(() => undefined) : Promise.resolve(undefined)
     target = next
     if (!popup || popup.isDestroyed()) {
