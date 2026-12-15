@@ -70,6 +70,57 @@ export function classifyClip(text: string): ClipAnalysis {
   return { kind: 'text', lines, words, chars }
 }
 
+export type ClipTimeGroup = 'Pinned' | 'Today' | 'Yesterday' | 'Earlier'
+
+export function formatClipLabel(kind: ClipKind): string {
+  switch (kind) {
+    case 'color':
+      return 'Color'
+    case 'url':
+      return 'URL'
+    case 'json':
+      return 'JSON'
+    case 'code':
+      return 'Code'
+    case 'text':
+      return 'Text'
+  }
+}
+
+export function clipSummaryTitle(text: string): string {
+  const collapsed = text.trim().replace(/\s+/g, ' ')
+  return collapsed || text
+}
+
+export function clipTimeGroup(timestamp: number, pinned: boolean, now = Date.now()): ClipTimeGroup {
+  if (pinned) return 'Pinned'
+  const current = new Date(now)
+  const startOfToday = new Date(
+    current.getFullYear(),
+    current.getMonth(),
+    current.getDate(),
+  ).getTime()
+  if (timestamp >= startOfToday) return 'Today'
+  const startOfYesterday = new Date(
+    current.getFullYear(),
+    current.getMonth(),
+    current.getDate() - 1,
+  ).getTime()
+  if (timestamp >= startOfYesterday) return 'Yesterday'
+  return 'Earlier'
+}
+
+export function formatClipSize(analysis: Pick<ClipAnalysis, 'chars' | 'words' | 'lines'>): string {
+  const parts = [
+    `${analysis.chars} ${analysis.chars === 1 ? 'char' : 'chars'}`,
+    `${analysis.words} ${analysis.words === 1 ? 'word' : 'words'}`,
+  ]
+  if (analysis.lines > 1) {
+    parts.push(`${analysis.lines} lines`)
+  }
+  return parts.join(' · ')
+}
+
 export function formatRelativeTime(timestamp: number, now = Date.now()): string {
   const diff = Math.max(0, now - timestamp)
   const seconds = Math.floor(diff / 1000)

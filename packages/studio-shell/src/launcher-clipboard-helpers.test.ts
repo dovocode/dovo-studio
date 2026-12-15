@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   classifyClip,
+  clipSummaryTitle,
+  clipTimeGroup,
+  formatClipLabel,
+  formatClipSize,
   formatRelativeTime,
   generateLauncherValue,
 } from './launcher-clipboard-helpers'
@@ -29,6 +33,31 @@ describe('launcher-clipboard-helpers', () => {
       words: 3,
       lines: 1,
     })
+  })
+
+  it('formats clip labels, summaries, sizes, and time groups cleanly', () => {
+    expect(formatClipLabel('json')).toBe('JSON')
+    expect(formatClipLabel('url')).toBe('URL')
+    expect(formatClipLabel('code')).toBe('Code')
+    expect(formatClipLabel('color')).toBe('Color')
+    expect(formatClipLabel('text')).toBe('Text')
+
+    expect(clipSummaryTitle('  export  function\n  run() {\n    return 1\n  }  ')).toBe(
+      'export function run() { return 1 }',
+    )
+    expect(clipSummaryTitle('   ')).toBe('   ')
+
+    expect(formatClipSize({ chars: 1, words: 1, lines: 1 })).toBe('1 char · 1 word')
+    expect(formatClipSize({ chars: 107, words: 1, lines: 1 })).toBe('107 chars · 1 word')
+    expect(formatClipSize({ chars: 140, words: 18, lines: 4 })).toBe(
+      '140 chars · 18 words · 4 lines',
+    )
+
+    const now = new Date(2026, 11, 15, 13, 0, 0).getTime()
+    expect(clipTimeGroup(now - 3 * 86400_000, true, now)).toBe('Pinned')
+    expect(clipTimeGroup(now - 2 * 3600_000, false, now)).toBe('Today')
+    expect(clipTimeGroup(new Date(2026, 11, 14, 18, 0, 0).getTime(), false, now)).toBe('Yesterday')
+    expect(clipTimeGroup(new Date(2026, 11, 12, 10, 0, 0).getTime(), false, now)).toBe('Earlier')
   })
 
   it('formats relative timestamps cleanly', () => {

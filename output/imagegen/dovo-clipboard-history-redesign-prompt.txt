@@ -1,0 +1,18 @@
+A high-fidelity desktop UI design reference for a developer workspace Clipboard History launcher popup in Dovo Studio. Dark graphite palette with quiet layered surfaces (#111316 canvas, #16181d overlay surface, #1c1f26 elevated cards, subtle 1px hairline borders, crisp #3b82f6 blue accent only for active selection rail and focus). Centered floating rounded desktop popup window (approx 620x670 portrait-square proportions) with soft elevation shadow.
+
+Top bar: single clean row with back arrow, search icon, quiet subtle "Clipboard" badge, "Search copied text..." input, and compact right-side controls: quiet "Sync" icon button, settings icon, and close X icon. No bulky disclosure banner below the header.
+
+Second row: compact horizontal filter strip with subtle pills "All 7" (active), "Pinned 1", "Links 2", "Code 2", "Colors 1", "Shared 2" on the left, and a quiet "Select" toggle button on the right.
+
+Main split body divided cleanly by a vertical hairline border (47% left list, 53% right preview pane):
+Left list has quiet section labels "PINNED" and "TODAY". Every row is spotless and scannable with generous breathing room for text: small 24px rounded type icon box on the left (curly braces for JSON, globe/link for URL, code brackets for TypeScript, vibrant #3b82f6 color swatch for color, text lines for prose), clear single-line truncated title in crisp 13px sans/mono typography, and a quiet 11px subtitle below showing app source and relative time ("VS Code · 3m ago", "Arc · 8m ago", "Cursor · 24m ago", "Figma · 1h ago", "Linear · 2h ago"). The first row (JSON object) is selected with a soft tinted fill and a 2px blue left accent bar, plus a tiny subtle pin indicator. No checkboxes, no "Ask" buttons, no "Clipboard" badges cluttering rows.
+
+Right preview pane:
+Top header inside preview showing a quiet "JSON" type pill on the left and clean small "Raw" and "Copy pretty" controls on the right.
+Middle area: recessed rounded dark code surface displaying cleanly formatted monospace JSON with generous padding and legible indentation.
+Below preview: a neat single-row action strip with clean ghost icon+label controls ("Edit", "Quick AI", "Thread", "Transform") and right-aligned quiet icon buttons (Pin, Save snippet, Delete).
+Bottom metadata strip of preview pane: compact 2-column grid with hairline top border showing "Source: VS Code", "Type: JSON", "Size: 107 chars · 1 word", "Copied: 3m ago · Local" in quiet muted labels and crisp right-aligned values.
+
+Bottom footer bar: left side shows "Esc Back" keycap hint and subtle "Clear" button; right side shows clean keyboard hints "Paste ↵", "Copy Alt+↵", "Actions Ctrl+K" with subtle keycaps and hairline dividers.
+
+Calm, precise, minimal production-quality developer tool inspired by Raycast and Linear in Dovo Studio's graphite aesthetic. Crisp legible Inter and JetBrains Mono typography, zero visual clutter, no decorative illustrations, no gradients or glows. This is a generated UI design reference.

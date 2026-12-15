@@ -32,11 +32,23 @@ import {
 } from '@dovo/studio-core/dictation-session'
 import {
   classifyClip,
+  clipSummaryTitle,
+  clipTimeGroup,
   extractCssColor,
   formatRelativeTime,
   generateLauncherValue,
-  type ClipAnalysis,
 } from './launcher-clipboard-helpers'
+import {
+  CLIPBOARD_HISTORY_FILTERS,
+  ClipboardBatchBar,
+  ClipboardFilterBar,
+  ClipboardHistoryRow,
+  ClipboardInspectorPane,
+  ClipboardSyncPanel,
+  ClipboardSyncToggle,
+  type ClipboardHistoryFilter,
+  type ClipboardRowMeta,
+} from './launcher-clipboard-history'
 import { LauncherActionPanel, type LauncherActionItem } from './launcher-action-panel'
 import {
   LAUNCHER_FOOTER_BAR,
@@ -78,7 +90,6 @@ import {
   Mic,
   Monitor,
   PanelRight,
-  Pencil,
   Plus,
   Smile,
   Sparkles,
@@ -567,18 +578,11 @@ type Row = {
   icon?: string
   preview?: string
   primaryLabel?: string
-  clipMeta?: {
-    source: string
-    created: number
-    shared: boolean
-    analysis: ClipAnalysis
-  }
+  clipMeta?: ClipboardRowMeta
   entry?: LauncherEntry
   select: () => void
 }
 
-const HISTORY_FILTERS = ['All', 'Pinned', 'Links', 'Code', 'Colors', 'Shared'] as const
-type HistoryFilter = (typeof HISTORY_FILTERS)[number]
 const PINNED_CLIPS_KEY = 'dovo:launcher:pinned-clips'
 
 function loadPinnedClips(): string[] {
@@ -613,10 +617,7 @@ function HighlightedText({ text, ranges }: { text: string; ranges: readonly [num
   for (const [start, end] of ranges) {
     if (start > cursor) parts.push(<span key={`t-${cursor}`}>{text.slice(cursor, start)}</span>)
     parts.push(
-      <mark
-        key={`m-${start}`}
-        className="rounded-[2px] bg-surface-selection px-0.5 font-semibold text-ink-primary"
-      >
+      <mark key={`m-${start}`} className="bg-transparent font-semibold text-ink-accent">
         {text.slice(start, end)}
       </mark>,
     )
@@ -633,114 +634,6 @@ export function paletteRank(
 ) {
   const result = rankLauncherRow({ id: '', ...row }, query, { fuzzy })
   return result ? -result.score : undefined
-}
-function Sync({
-  state,
-  submit,
-}: {
-  state: PaletteState
-  submit: (request: PaletteRequest) => void
-}) {
-  const [selection, choose] = useState('')
-  const selected = state.machines.find((m) => m.id === selection) ?? state.machines[0]
-  const machine = selected?.id ?? ''
-  const supportsAuto = selected?.autoSync === true
-  const [phrase, set] = useState('')
-  const [manual, setManual] = useState(false)
-  return (
-    <details className="border-b border-border-hairline bg-surface-l1/60 px-4 py-2.5 text-xs">
-      <summary className="cursor-pointer font-medium text-ink-primary">
-        {state.syncId
-          ? 'Automatic encrypted sync · On'
-          : state.settings.selectiveSync
-            ? 'Share selected copies across computers'
-            : 'Sync copies across paired devices'}
-      </summary>
-      <p className="my-2 text-ink-tertiary">
-        {supportsAuto
-          ? 'Paired devices share an encrypted sync key automatically through your computer.'
-          : 'Use the same paired runtime and separate passphrase on each desktop.'}{' '}
-        {state.settings.selectiveSync
-          ? 'Select local copies to share them.'
-          : 'New copies sync automatically.'}
-      </p>
-      {state.syncId ? (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => submit({ action: 'sync', machine: '', passphrase: '' })}
-        >
-          Stop sync
-        </Button>
-      ) : state.machines.length ? (
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {state.machines.length > 1 && (
-              <ChoicePicker value={machine} aria-label="Sync computer" onValueChange={choose}>
-                {state.machines.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </ChoicePicker>
-            )}
-            {supportsAuto && !manual ? (
-              <>
-                <Button
-                  size="sm"
-                  onClick={() => submit({ action: 'sync', machine, passphrase: '' })}
-                >
-                  Turn on automatic sync
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-[11px] text-ink-tertiary"
-                  onClick={() => setManual(true)}
-                >
-                  Use custom passphrase
-                </Button>
-              </>
-            ) : (
-              <>
-                <Input
-                  aria-label="Sync passphrase"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="16+ character passphrase"
-                  className="h-7 flex-1 text-xs"
-                  value={phrase}
-                  onChange={(e) => set(e.target.value)}
-                />
-                <Button
-                  size="sm"
-                  disabled={phrase.trim().length < 16}
-                  onClick={() => {
-                    submit({ action: 'sync', machine, passphrase: phrase })
-                    set('')
-                  }}
-                >
-                  Unlock
-                </Button>
-                {supportsAuto && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-[11px] text-ink-tertiary"
-                    onClick={() => setManual(false)}
-                  >
-                    Use automatic sync
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      ) : (
-        <p className="text-ink-tertiary">Connect an updated Dovo computer to enable sync.</p>
-      )}
-    </details>
-  )
 }
 export function DesktopPaletteView({
   bridge,
@@ -802,10 +695,12 @@ export function DesktopPaletteView({
     return () => clearInterval(id)
   }, [page])
   const [scope, setScope] = useState<SearchScope>('All')
-  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('All')
+  const [historyFilter, setHistoryFilter] = useState<ClipboardHistoryFilter>('All')
   const [pinnedClips, setPinnedClips] = useState<string[]>(loadPinnedClips)
   const [prettyJson, setPrettyJson] = useState(true)
   const [actionsOpen, setActionsOpen] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false)
+  const [selectMode, setSelectMode] = useState(false)
   const togglePinClip = (id: string) => {
     setPinnedClips((current) => {
       const next = current.includes(id)
@@ -842,7 +737,7 @@ export function DesktopPaletteView({
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [studioRows, publish] = useState<LauncherEntry[]>([])
   const [agent, inspect] = useState<LauncherEntry>()
-  const [saveCopy, setSaveCopy] = useState('')
+  const [savedSnippetId, setSavedSnippetId] = useState('')
   const [shareReview, setShareReview] = useState('')
   const [copies, combine] = useState<string[]>([])
   const utilities = useMemo(
@@ -944,6 +839,12 @@ export function DesktopPaletteView({
     select(undefined)
     fail('')
     confirm(false)
+    setSyncOpen(false)
+    setSelectMode(false)
+    combine([])
+    setShareReview('')
+    setEditingClip(undefined)
+    setSavedSnippetId('')
   }
   const [fromHistory, setFromHistory] = useState(false)
   function actions(text = query) {
@@ -1046,7 +947,7 @@ export function DesktopPaletteView({
     return stop
   }, [bridge, page, query, agent])
   const historyCounts = useMemo(() => {
-    const counts: Record<HistoryFilter, number> = {
+    const counts: Record<ClipboardHistoryFilter, number> = {
       All: state?.history.length ?? 0,
       Pinned: 0,
       Links: 0,
@@ -1378,7 +1279,7 @@ export function DesktopPaletteView({
         if (historyFilter === 'Shared' && !item.shared) continue
         rows.push({
           id: item.id,
-          title: item.text,
+          title: clipSummaryTitle(item.text),
           detail: [
             item.source || (item.shared ? 'Shared' : 'Local'),
             formatRelativeTime(item.created, now),
@@ -1387,7 +1288,6 @@ export function DesktopPaletteView({
             .join(' · '),
           kind: 'Clipboard',
           preview: item.text,
-          primaryLabel: 'Copy',
           clipMeta: {
             source: item.source || 'Unknown app',
             created: item.created,
@@ -2151,10 +2051,11 @@ export function DesktopPaletteView({
         label: 'Transform Copy…',
         section: 'ai',
         icon: <Wand2 size={13} />,
-        run: () => actions(row.title),
+        run: () => actions(row.preview ?? row.title),
       })
     }
-    if (page === 'history' && settings && row.title.length <= 4000) {
+    const rawClipText = row.preview ?? row.title
+    if (page === 'history' && settings && rawClipText.length <= 4000) {
       items.push({
         id: 'save-snippet',
         label: 'Save as Snippet',
@@ -2169,7 +2070,7 @@ export function DesktopPaletteView({
                 name: 'Saved copy ' + new Date().toLocaleString(),
                 id: randomUUID(),
                 shortcut: '',
-                value: row.title,
+                value: rawClipText,
               },
             ],
           }),
@@ -2243,6 +2144,11 @@ export function DesktopPaletteView({
     apps: 'Apps',
   }
   const sectionFor = (row: MatchedRow): string | undefined => {
+    if (page === 'history' && !q && row.clipMeta) {
+      const group = clipTimeGroup(row.clipMeta.created, pinnedClips.includes(row.id))
+      if (historyFilter === 'Pinned' && group === 'Pinned') return undefined
+      return group
+    }
     if (page === 'agents' && !q && row.entry) {
       const tone = inferEntryTone(row.entry)
       if (tone === 'attention') return 'Needs input'
@@ -2350,6 +2256,26 @@ export function DesktopPaletteView({
             void dictationSession.cancel()
             input.current?.focus()
             return
+          }
+          if (page === 'history') {
+            if (editingClip) {
+              setEditingClip(undefined)
+              return
+            }
+            if (clearing) {
+              confirm(false)
+              return
+            }
+            if (syncOpen) {
+              setSyncOpen(false)
+              return
+            }
+            if (selectMode || copies.length) {
+              setSelectMode(false)
+              combine([])
+              setShareReview('')
+              return
+            }
           }
           if (page !== 'search') returnToSearch()
           else void bridge.dismiss()
@@ -2477,8 +2403,9 @@ export function DesktopPaletteView({
                   e.preventDefault()
                   if (page === 'history') {
                     const nextIdx =
-                      (HISTORY_FILTERS.indexOf(historyFilter) + 1) % HISTORY_FILTERS.length
-                    setHistoryFilter(HISTORY_FILTERS[nextIdx]!)
+                      (CLIPBOARD_HISTORY_FILTERS.indexOf(historyFilter) + 1) %
+                      CLIPBOARD_HISTORY_FILTERS.length
+                    setHistoryFilter(CLIPBOARD_HISTORY_FILTERS[nextIdx]!)
                   } else {
                     const nextIdx = (SEARCH_SCOPES.indexOf(scope) + 1) % SEARCH_SCOPES.length
                     setScope(SEARCH_SCOPES[nextIdx]!)
@@ -2513,7 +2440,7 @@ export function DesktopPaletteView({
                 if (page === 'history' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault()
                   const chosen = matches[active]
-                  if (chosen) openAi('', chosen.title)
+                  if (chosen) openAi('', chosen.preview ?? chosen.title)
                   return
                 }
                 if (
@@ -2564,6 +2491,13 @@ export function DesktopPaletteView({
                 {formatCountdown(timerMs)}
               </button>
             )}
+            {page === 'history' && state && (
+              <ClipboardSyncToggle
+                active={Boolean(state.syncId)}
+                open={syncOpen}
+                onToggle={() => setSyncOpen((v) => !v)}
+              />
+            )}
             {page === 'snippets' && settings && (
               <Button
                 size="sm"
@@ -2602,14 +2536,18 @@ export function DesktopPaletteView({
               </Button>
             )}
             {page === 'search' && q && (
-              <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
+              <span
+                aria-label={`${matches.length} results`}
+                className="shrink-0 px-1 font-mono text-[11px] tabular-nums text-ink-tertiary"
+              >
                 {matches.length}
-              </Badge>
+              </span>
             )}
             {page === 'search' && (
               <div className="shrink-0">
                 <ChoicePicker
                   aria-label="Filter category"
+                  className="h-7 gap-1 px-2 text-xs"
                   value={scope}
                   onValueChange={(next) => {
                     setScope(next as SearchScope)
@@ -2729,106 +2667,6 @@ export function DesktopPaletteView({
         >
           {state.status}
         </p>
-      )}
-      {page === 'history' && !!copies.length && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-border-hairline bg-surface-l2/40 px-3 py-2">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-6 px-2 text-[11px]"
-            onClick={() => {
-              const joined = copies
-                .flatMap((id) => state?.history.filter((c) => c.id === id).map((c) => c.text) ?? [])
-                .join('\n')
-              void copyTextToClipboard(joined)
-                .then(() => {
-                  combine([])
-                  return bridge.dismiss()
-                })
-                .catch((e) => fail(String(e)))
-            }}
-          >
-            <Copy size={12} /> Copy {copies.length} combined
-          </Button>
-          {copies.length === 2 && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-6 px-2 text-[11px]"
-              onClick={() => {
-                const pair = copies.flatMap(
-                  (id) => state?.history.filter((c) => c.id === id).map((c) => c.text) ?? [],
-                )
-                if (pair.length === 2) {
-                  setDiffSeed({ left: pair[0]!, right: pair[1]! })
-                  setDevToolMode('diff')
-                  combine([])
-                  show('devtools')
-                }
-              }}
-            >
-              Diff 2 copies
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-6 px-2 text-[11px]"
-            onClick={() => {
-              const bullets = copies
-                .flatMap(
-                  (id) => state?.history.filter((c) => c.id === id).map((c) => `- ${c.text}`) ?? [],
-                )
-                .join('\n')
-              appendToFloatingNote(bullets)
-              combine([])
-              navigate('notes')
-            }}
-          >
-            Send to Notes
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-6 px-2 text-[11px]"
-            onClick={() =>
-              actions(
-                copies
-                  .flatMap(
-                    (id) => state?.history.filter((c) => c.id === id).map((c) => c.text) ?? [],
-                  )
-                  .join('\n'),
-              )
-            }
-          >
-            Transform {copies.length}
-          </Button>
-          {session && canShare && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-6 px-2 text-[11px]"
-              onClick={() => {
-                if (shareReview !== shareKey) return setShareReview(shareKey)
-                setShareReview('')
-                void request({ action: 'share', session, ids: copies }, () => combine([]))
-              }}
-            >
-              {shareReview === shareKey ? 'Confirm share' : 'Share selected'}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-6 px-2 text-[11px]"
-            onClick={() => {
-              combine([])
-              setShareReview('')
-            }}
-          >
-            Clear
-          </Button>
-        </div>
       )}
       {aliasEditor && settings && (
         <form
@@ -2963,23 +2801,93 @@ export function DesktopPaletteView({
         </form>
       )}
       {page === 'history' && state && (
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-border-hairline bg-surface-l1/60 px-3 py-1.5">
-          {HISTORY_FILTERS.map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={historyFilter === item}
-              className="studio-filter-chip inline-flex shrink-0 items-center gap-1.5 text-ink-secondary aria-pressed:text-ink-primary"
-              onClick={() => {
-                setHistoryFilter(item)
-                select(undefined)
-              }}
-            >
-              <span>{item}</span>
-              <span className="font-mono text-[10px] opacity-65">{historyCounts[item]}</span>
-            </button>
-          ))}
-        </div>
+        <ClipboardFilterBar
+          filter={historyFilter}
+          counts={historyCounts}
+          selectMode={selectMode}
+          selectedCount={copies.length}
+          onFilterChange={(item) => {
+            setHistoryFilter(item)
+            select(undefined)
+          }}
+          onToggleSelectMode={() => {
+            setSelectMode((activeMode) => {
+              if (activeMode) {
+                combine([])
+                setShareReview('')
+              }
+              return !activeMode
+            })
+          }}
+        />
+      )}
+      {page === 'history' && state && syncOpen && (
+        <ClipboardSyncPanel
+          state={state}
+          submit={(action) => void request(action)}
+          onClose={() => setSyncOpen(false)}
+        />
+      )}
+      {page === 'history' && state && (selectMode || copies.length > 0) && (
+        <ClipboardBatchBar
+          selectedCount={copies.length}
+          canShare={Boolean(session && canShare)}
+          confirmingShare={shareReview === shareKey}
+          onCopyCombined={() => {
+            const joined = copies
+              .flatMap((id) => state.history.filter((c) => c.id === id).map((c) => c.text))
+              .join('\n')
+            void copyTextToClipboard(joined)
+              .then(() => {
+                combine([])
+                setSelectMode(false)
+                return bridge.dismiss()
+              })
+              .catch((e) => fail(String(e)))
+          }}
+          onDiffTwo={() => {
+            const pair = copies.flatMap((id) =>
+              state.history.filter((c) => c.id === id).map((c) => c.text),
+            )
+            if (pair.length === 2) {
+              setDiffSeed({ left: pair[0]!, right: pair[1]! })
+              setDevToolMode('diff')
+              combine([])
+              setSelectMode(false)
+              show('devtools')
+            }
+          }}
+          onSendToNotes={() => {
+            const bullets = copies
+              .flatMap((id) => state.history.filter((c) => c.id === id).map((c) => `- ${c.text}`))
+              .join('\n')
+            appendToFloatingNote(bullets)
+            combine([])
+            setSelectMode(false)
+            navigate('notes')
+          }}
+          onTransform={() =>
+            actions(
+              copies
+                .flatMap((id) => state.history.filter((c) => c.id === id).map((c) => c.text))
+                .join('\n'),
+            )
+          }
+          onShare={() => {
+            if (!session) return
+            if (shareReview !== shareKey) return setShareReview(shareKey)
+            setShareReview('')
+            void request({ action: 'share', session, ids: copies }, () => {
+              combine([])
+              setSelectMode(false)
+            })
+          }}
+          onClear={() => {
+            combine([])
+            setShareReview('')
+            setSelectMode(false)
+          }}
+        />
       )}
       {page === 'search' && !q && (
         <div className="flex items-center gap-1 overflow-x-auto border-b border-border-hairline bg-surface-l1/60 px-3 py-1.5">
@@ -3007,9 +2915,6 @@ export function DesktopPaletteView({
             </button>
           ))}
         </div>
-      )}
-      {page === 'history' && state && (
-        <Sync state={state} submit={(action) => void request(action)} />
       )}
       {page === 'settings' && settings ? (
         <Settings
@@ -3089,7 +2994,11 @@ export function DesktopPaletteView({
               aria-label="Launcher results"
               className={
                 'min-h-0 space-y-0.5 overflow-y-auto overscroll-contain p-2 ' +
-                (splitPreview ? 'w-[46%] border-r border-border-hairline' : 'flex-1')
+                (splitPreview
+                  ? page === 'history'
+                    ? 'w-[45%] border-r border-border-hairline'
+                    : 'w-[46%] border-r border-border-hairline'
+                  : 'flex-1')
               }
             >
               {!matches.length && (
@@ -3123,31 +3032,72 @@ export function DesktopPaletteView({
                     : ''
                 return (
                   <div key={row.id}>
-                    {showSection && (
-                      <div
-                        className={
-                          'flex items-center gap-1.5 px-2.5 pb-1 text-[11px] font-medium text-ink-secondary ' +
-                          (i > 0 ? 'mt-2 border-t border-border-hairline pt-2' : 'pt-1')
-                        }
-                      >
-                        <span
-                          className={`size-1.5 shrink-0 rounded-[var(--radius-pill)] ${sectionDotClass(section)}`}
-                          aria-hidden="true"
-                        />
-                        <span>{section}</span>
-                      </div>
-                    )}
+                    {showSection &&
+                      (page === 'history' ? (
+                        <div
+                          className={
+                            'flex items-center gap-1.5 px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-tertiary ' +
+                            (i > 0 ? 'mt-2.5 pt-1' : 'pt-0.5')
+                          }
+                        >
+                          <span>{section}</span>
+                        </div>
+                      ) : (
+                        <div
+                          className={
+                            'flex items-center gap-1.5 px-2.5 pb-1 text-[11px] font-medium text-ink-secondary ' +
+                            (i > 0 ? 'mt-2 border-t border-border-hairline pt-2' : 'pt-1')
+                          }
+                        >
+                          <span
+                            className={`size-1.5 shrink-0 rounded-[var(--radius-pill)] ${sectionDotClass(section)}`}
+                            aria-hidden="true"
+                          />
+                          <span>{section}</span>
+                        </div>
+                      ))}
                     <div
                       id={paletteOptionId(row.id)}
                       role="option"
                       aria-selected={isSelected}
                       className={
-                        'group flex items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 transition-colors duration-[var(--motion-instant)] ' +
+                        'group flex items-center gap-1.5 rounded-[var(--radius-control)] border transition-colors duration-[var(--motion-instant)] ' +
+                        (page === 'history' ? 'px-2 ' : 'px-2.5 ') +
                         (isSelected ? LAUNCHER_SELECTED_ROW : LAUNCHER_IDLE_ROW) +
                         needsInputRail
                       }
                     >
-                      {page === 'apps' && settings ? (
+                      {page === 'history' && row.clipMeta ? (
+                        <ClipboardHistoryRow
+                          titleNode={
+                            <HighlightedText text={row.title} ranges={row.titleHighlights} />
+                          }
+                          detail={row.detail}
+                          meta={row.clipMeta}
+                          pinned={pinnedClips.includes(row.id)}
+                          selected={isSelected}
+                          selectMode={selectMode}
+                          checked={copies.includes(row.id)}
+                          buttonRef={isSelected ? selected : null}
+                          onSelect={() => {
+                            if (selectedId !== row.id) {
+                              select(row.id)
+                              setSavedSnippetId('')
+                            }
+                          }}
+                          onActivate={() => activate(row)}
+                          onToggleCheck={(checked) => {
+                            setShareReview('')
+                            combine((current) =>
+                              checked
+                                ? current.includes(row.id)
+                                  ? current
+                                  : [...current, row.id]
+                                : current.filter((id) => id !== row.id),
+                            )
+                          }}
+                        />
+                      ) : page === 'apps' && settings ? (
                         <>
                           <LauncherAppIcon
                             src={row.icon}
@@ -3259,159 +3209,118 @@ export function DesktopPaletteView({
                                 </span>
                               )}
                             </span>
-                            {page === 'search' && q && i < 9 && (
-                              <Kbd className="hidden shrink-0 opacity-60 sm:inline-flex">
-                                {mac ? `⌘${i + 1}` : `^${i + 1}`}
-                              </Kbd>
-                            )}
-                            {row.alias && (
-                              <Badge
-                                variant="secondary"
-                                className="shrink-0 px-1.5 py-0 font-mono text-[10px]"
-                              >
-                                {row.alias}
-                              </Badge>
-                            )}
-                            {isThreadRow && row.entry ? (
-                              <LauncherThreadStatus entry={row.entry} />
-                            ) : (
-                              <>
-                                {row.entry?.reason && (
-                                  <Badge
-                                    variant={entryToneStyle?.badgeVariant ?? 'secondary'}
-                                    className="shrink-0 px-1.5 py-0 text-[10px]"
-                                  >
-                                    {row.entry.reason}
-                                  </Badge>
-                                )}
-                                {row.entry ? (
-                                  <Badge
-                                    variant="secondary"
-                                    className="shrink-0 px-1.5 py-0 text-[10px] font-normal"
-                                  >
-                                    {row.entry.category}
-                                  </Badge>
-                                ) : row.key ? (
-                                  <Kbd className="shrink-0">{display(row.key)}</Kbd>
-                                ) : (
-                                  <Badge
-                                    variant="secondary"
-                                    className="shrink-0 px-1.5 py-0 text-[10px] font-normal"
-                                  >
-                                    {row.kind}
-                                  </Badge>
-                                )}
-                              </>
-                            )}
                           </button>
-                          {page === 'history' && settings && row.title.length <= 4000 && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              aria-label="Save as snippet"
-                              onClick={() => {
-                                if (saveCopy !== row.id) {
-                                  setSaveCopy(row.id)
-                                  return
-                                }
-                                setSaveCopy('')
-                                save({
-                                  commands: [
-                                    ...settings.commands,
-                                    {
-                                      kind: 'snippet',
-                                      name: 'Saved copy ' + new Date().toLocaleString(),
-                                      id: randomUUID(),
-                                      shortcut: '',
-                                      value: row.title,
-                                    },
-                                  ],
-                                })
-                              }}
-                            >
-                              {saveCopy === row.id ? 'Keep as snippet' : <Pin size={14} />}
-                            </Button>
-                          )}
-                          {page === 'history' && (
-                            <Checkbox
-                              aria-label="Select copy"
-                              checked={copies.includes(row.id)}
-                              onCheckedChange={(v) => {
-                                setShareReview('')
-                                combine((current) =>
-                                  v ? [...current, row.id] : current.filter((id) => id !== row.id),
-                                )
-                              }}
-                            />
-                          )}
-                          {page === 'search' && !q && row.entry?.reason && (
-                            <Button
-                              aria-label={'Dismiss ' + row.title}
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={() =>
-                                save({
-                                  dismissed: [row.entry!.id, ...(settings?.dismissed ?? [])].slice(
-                                    0,
-                                    100,
-                                  ),
-                                })
-                              }
-                            >
-                              <X size={13} />
-                            </Button>
-                          )}
-                          {page === 'search' &&
-                            !row.entry &&
-                            row.kind !== 'Clipboard' &&
-                            !row.id.startsWith('utility:') &&
-                            settings &&
-                            row.id !== 'currency' &&
-                            row.id !== 'custom' &&
-                            row.id !== 'ask' && (
+                          <div
+                            className="flex shrink-0 items-center gap-1.5"
+                            onMouseMove={() => {
+                              if (selectedId !== row.id) select(row.id)
+                            }}
+                          >
+                            {page === 'search' && !q && row.entry?.reason && (
                               <Button
-                                size="icon-sm"
+                                aria-label={'Dismiss ' + row.title}
                                 variant="ghost"
-                                className={
-                                  pins.includes(row.id)
-                                    ? 'text-ink-accent'
-                                    : 'text-ink-tertiary opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-                                }
-                                aria-label={(pins.includes(row.id) ? 'Unpin ' : 'Pin ') + row.title}
-                                onClick={() => {
+                                size="icon-sm"
+                                className="size-6 text-ink-tertiary hover:text-ink-primary"
+                                onClick={() =>
                                   save({
-                                    pinned: pins.includes(row.id)
-                                      ? pins.filter((id) => id !== row.id)
-                                      : [row.id, ...pins],
+                                    dismissed: [
+                                      row.entry!.id,
+                                      ...(settings?.dismissed ?? []),
+                                    ].slice(0, 100),
                                   })
-                                  select(undefined)
-                                  input.current?.focus()
-                                }}
+                                }
                               >
-                                {pins.includes(row.id) ? <PinOff size={13} /> : <Pin size={13} />}
+                                <X size={13} />
                               </Button>
                             )}
-                          {page === 'history' && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              aria-label="Ask about this copy"
-                              onClick={() => openAi('', row.title)}
+                            {page === 'search' &&
+                              !row.entry &&
+                              row.kind !== 'Clipboard' &&
+                              !row.id.startsWith('utility:') &&
+                              settings &&
+                              row.id !== 'currency' &&
+                              row.id !== 'custom' &&
+                              row.id !== 'ask' && (
+                                <Button
+                                  size="icon-sm"
+                                  variant="ghost"
+                                  className={
+                                    'size-6 ' +
+                                    (pins.includes(row.id)
+                                      ? 'text-ink-accent'
+                                      : 'text-ink-tertiary opacity-0 group-hover:opacity-100 focus-visible:opacity-100')
+                                  }
+                                  aria-label={
+                                    (pins.includes(row.id) ? 'Unpin ' : 'Pin ') + row.title
+                                  }
+                                  onClick={() => {
+                                    save({
+                                      pinned: pins.includes(row.id)
+                                        ? pins.filter((id) => id !== row.id)
+                                        : [row.id, ...pins],
+                                    })
+                                    select(undefined)
+                                    input.current?.focus()
+                                  }}
+                                >
+                                  {pins.includes(row.id) ? (
+                                    <PinOff size={12.5} />
+                                  ) : (
+                                    <Pin size={12.5} />
+                                  )}
+                                </Button>
+                              )}
+                            <span
+                              className="flex shrink-0 cursor-pointer items-center gap-1.5 py-2"
+                              onClick={() => activate(row)}
                             >
-                              <Sparkles size={13} />
-                              Ask
-                            </Button>
-                          )}
-                          {page === 'history' && (
-                            <Button
-                              size="icon-sm"
-                              variant="ghost"
-                              aria-label="Forget copy"
-                              onClick={() => void request({ action: 'forget', id: row.id })}
-                            >
-                              <X size={13} />
-                            </Button>
-                          )}
+                              {page === 'search' && q && i < 9 && (
+                                <Kbd className="hidden shrink-0 opacity-60 sm:inline-flex">
+                                  {mac ? `⌘${i + 1}` : `^${i + 1}`}
+                                </Kbd>
+                              )}
+                              {row.alias && (
+                                <Badge
+                                  variant="secondary"
+                                  className="shrink-0 px-1.5 py-0 font-mono text-[10px]"
+                                >
+                                  {row.alias}
+                                </Badge>
+                              )}
+                              {isThreadRow && row.entry ? (
+                                <LauncherThreadStatus entry={row.entry} />
+                              ) : (
+                                <>
+                                  {row.entry?.reason && (
+                                    <Badge
+                                      variant={entryToneStyle?.badgeVariant ?? 'secondary'}
+                                      className="shrink-0 px-1.5 py-0 text-[10px]"
+                                    >
+                                      {row.entry.reason}
+                                    </Badge>
+                                  )}
+                                  {row.entry ? (
+                                    <span
+                                      data-launcher-kind=""
+                                      className="shrink-0 text-[11px] font-normal text-ink-tertiary"
+                                    >
+                                      {row.entry.category}
+                                    </span>
+                                  ) : row.key ? (
+                                    <Kbd className="shrink-0">{display(row.key)}</Kbd>
+                                  ) : (
+                                    <span
+                                      data-launcher-kind=""
+                                      className="shrink-0 text-[11px] font-normal text-ink-tertiary"
+                                    >
+                                      {row.kind}
+                                    </span>
+                                  )}
+                                </>
+                              )}
+                            </span>
+                          </div>
                         </>
                       )}
                     </div>
@@ -3420,230 +3329,127 @@ export function DesktopPaletteView({
               })}
             </div>
             {splitPreview && (
-              <aside className="flex min-h-0 flex-1 flex-col bg-surface-l1/40">
+              <aside className="flex min-h-0 flex-1 flex-col bg-surface-l1/35">
                 {activeRow ? (
-                  <>
-                    <div className="min-h-0 flex-1 space-y-3 overflow-auto p-4">
-                      {activeRow.clipMeta?.analysis.color && (
-                        <div className="space-y-2">
-                          <div
-                            className="h-16 w-full rounded-[var(--radius-card)] border border-border-default shadow-sm"
-                            style={{ backgroundColor: activeRow.clipMeta.analysis.color }}
-                          />
-                          <div className="flex flex-wrap gap-1.5">
-                            {launcherUtilities(activeRow.clipMeta.analysis.color)
-                              .slice(0, 4)
-                              .map((fmt) => (
-                                <Button
-                                  key={fmt.id}
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-6 px-2 font-mono text-[11px]"
-                                  onClick={() =>
-                                    void copyTextToClipboard(fmt.value)
-                                      .then(() => bridge.dismiss())
-                                      .catch((e) => fail(String(e)))
-                                  }
-                                >
-                                  {fmt.value}
-                                </Button>
-                              ))}
-                          </div>
-                        </div>
+                  page === 'history' && activeRow.clipMeta ? (
+                    <ClipboardInspectorPane
+                      rawText={activeRow.preview ?? activeRow.title}
+                      meta={activeRow.clipMeta}
+                      pinned={pinnedClips.includes(activeRow.id)}
+                      prettyJson={prettyJson}
+                      editingText={editingClip?.id === activeRow.id ? editingClip.text : undefined}
+                      canSaveSnippet={Boolean(
+                        settings && (activeRow.preview ?? activeRow.title).length <= 4000,
                       )}
-                      {activeRow.clipMeta?.analysis.prettyJson && (
-                        <div className="flex items-center justify-between gap-2">
-                          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                            JSON
-                          </Badge>
-                          <div className="flex items-center gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 px-2 text-[11px]"
-                              onClick={() => setPrettyJson((v) => !v)}
-                            >
-                              {prettyJson ? 'Show raw' : 'Prettify'}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-6 px-2 text-[11px]"
-                              onClick={() =>
-                                void copyTextToClipboard(activeRow.clipMeta!.analysis.prettyJson!)
-                                  .then(() => bridge.dismiss())
-                                  .catch((e) => fail(String(e)))
-                              }
-                            >
-                              Copy pretty
-                            </Button>
-                          </div>
-                        </div>
-                      )}
-                      {editingClip?.id === activeRow.id ? (
-                        <div className="space-y-2">
-                          <textarea
-                            autoFocus
-                            aria-label="Edit copy before copying"
-                            className="h-44 w-full resize-none rounded-[var(--radius-inner)] border border-border-focus bg-surface-l0 p-2.5 font-mono text-xs leading-relaxed text-ink-primary focus-visible:outline-none"
-                            value={editingClip.text}
-                            onChange={(e) =>
-                              setEditingClip({ ...editingClip, text: e.target.value })
-                            }
-                          />
-                          <div className="flex items-center gap-1.5">
-                            <Button
-                              size="sm"
-                              className="h-6 px-2.5 text-[11px]"
-                              onClick={() =>
-                                void copyTextToClipboard(editingClip.text)
-                                  .then(() => {
-                                    setEditingClip(undefined)
-                                    return bridge.dismiss()
-                                  })
-                                  .catch((e) => fail(String(e)))
-                              }
-                            >
-                              <Copy size={12} /> Copy edited
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 px-2 text-[11px]"
-                              onClick={() => setEditingClip(undefined)}
-                            >
-                              Cancel
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
+                      savedSnippet={savedSnippetId === activeRow.id}
+                      mac={mac}
+                      onTogglePrettyJson={() => setPrettyJson((v) => !v)}
+                      onCopyText={(value) =>
+                        void copyTextToClipboard(value)
+                          .then(() => bridge.dismiss())
+                          .catch((e) => fail(String(e)))
+                      }
+                      onStartEdit={() =>
+                        setEditingClip({
+                          id: activeRow.id,
+                          text: activeRow.preview ?? activeRow.title,
+                        })
+                      }
+                      onChangeEdit={(text) => setEditingClip({ id: activeRow.id, text })}
+                      onSaveEdit={() => {
+                        if (!editingClip) return
+                        void copyTextToClipboard(editingClip.text)
+                          .then(() => {
+                            setEditingClip(undefined)
+                            return bridge.dismiss()
+                          })
+                          .catch((e) => fail(String(e)))
+                      }}
+                      onCancelEdit={() => setEditingClip(undefined)}
+                      onAskAi={() => openAi('', activeRow.preview ?? activeRow.title)}
+                      onStartThread={() => prompt(activeRow.preview ?? activeRow.title)}
+                      onTransform={() => actions(activeRow.preview ?? activeRow.title)}
+                      onTogglePin={() => togglePinClip(activeRow.id)}
+                      onSaveSnippet={() => {
+                        if (!settings) return
+                        const value = activeRow.preview ?? activeRow.title
+                        void request(
+                          {
+                            action: 'save',
+                            settings: {
+                              ...settings,
+                              commands: [
+                                ...settings.commands,
+                                {
+                                  kind: 'snippet',
+                                  name: 'Saved copy ' + new Date().toLocaleString(),
+                                  id: randomUUID(),
+                                  shortcut: '',
+                                  value,
+                                },
+                              ],
+                            },
+                          },
+                          () => setSavedSnippetId(activeRow.id),
+                        )
+                      }}
+                      onForget={() => void request({ action: 'forget', id: activeRow.id })}
+                    />
+                  ) : (
+                    <>
+                      <div className="min-h-0 flex-1 space-y-3 overflow-auto p-4">
                         <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-ink-primary">
-                          {prettyJson && activeRow.clipMeta?.analysis.prettyJson
-                            ? activeRow.clipMeta.analysis.prettyJson
-                            : (activeRow.preview ?? activeRow.title)}
+                          {activeRow.preview ?? activeRow.title}
                         </pre>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 border-t border-border-hairline bg-surface-l2/30 px-3 py-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-6 px-2 text-[11px]"
-                        onClick={() => activate(activeRow)}
-                      >
-                        <Copy size={12} /> {activeRow.primaryLabel ?? 'Copy'}
-                      </Button>
-                      {page === 'history' && editingClip?.id !== activeRow.id && (
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 border-t border-border-hairline bg-surface-l2/30 px-3 py-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() => activate(activeRow)}
+                        >
+                          <Copy size={12} /> {activeRow.primaryLabel ?? 'Copy'}
+                        </Button>
                         <Button
                           size="sm"
                           variant="ghost"
                           className="h-6 px-2 text-[11px]"
-                          onClick={() =>
-                            setEditingClip({ id: activeRow.id, text: activeRow.title })
-                          }
+                          onClick={() => openAi('', activeRow.preview ?? activeRow.title)}
                         >
-                          <Pencil size={12} /> Edit
+                          <Sparkles size={12} /> Quick AI
                         </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px]"
-                        onClick={() => openAi('', activeRow.preview ?? activeRow.title)}
-                      >
-                        <Sparkles size={12} /> Quick AI
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px]"
-                        onClick={() => prompt(activeRow.preview ?? activeRow.title)}
-                      >
-                        <MessageSquarePlus size={12} /> Thread
-                      </Button>
-                      {page === 'history' && (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => actions(activeRow.title)}
-                          >
-                            <Wand2 size={12} /> Transform
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => togglePinClip(activeRow.id)}
-                          >
-                            {pinnedClips.includes(activeRow.id) ? (
-                              <>
-                                <PinOff size={12} /> Unpin
-                              </>
-                            ) : (
-                              <>
-                                <Pin size={12} /> Pin
-                              </>
-                            )}
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-border-hairline bg-surface-l2/50 px-3.5 py-2.5 text-[11px]">
-                      {activeRow.clipMeta ? (
-                        <>
-                          <span className="text-ink-tertiary">Source</span>
-                          <span className="truncate text-right font-medium text-ink-primary">
-                            {activeRow.clipMeta.source}
-                          </span>
-                          <span className="text-ink-tertiary">Type</span>
-                          <span className="truncate text-right font-medium capitalize text-ink-primary">
-                            {activeRow.clipMeta.analysis.hostname
-                              ? `URL · ${activeRow.clipMeta.analysis.hostname}`
-                              : activeRow.clipMeta.analysis.kind}
-                          </span>
-                          <span className="text-ink-tertiary">Size</span>
-                          <span className="truncate text-right font-medium tabular-nums text-ink-primary">
-                            {activeRow.clipMeta.analysis.chars} chars ·{' '}
-                            {activeRow.clipMeta.analysis.words} words
-                            {activeRow.clipMeta.analysis.lines > 1
-                              ? ` · ${activeRow.clipMeta.analysis.lines} lines`
-                              : ''}
-                          </span>
-                          <span className="text-ink-tertiary">Copied</span>
-                          <span
-                            className="truncate text-right font-medium text-ink-primary"
-                            title={new Date(activeRow.clipMeta.created).toLocaleString()}
-                          >
-                            {formatRelativeTime(activeRow.clipMeta.created)} ·{' '}
-                            {activeRow.clipMeta.shared ? 'Shared' : 'Local'}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-ink-tertiary">
-                            {activeRow.entry ? activeRow.entry.category : activeRow.kind}
-                          </span>
-                          <span className="truncate text-right font-medium text-ink-primary">
-                            {activeRow.title}
-                          </span>
-                          {activeRow.alias && (
-                            <>
-                              <span className="text-ink-tertiary">Alias</span>
-                              <span className="truncate text-right font-mono font-medium text-ink-primary">
-                                {activeRow.alias}
-                              </span>
-                            </>
-                          )}
-                          <span className="text-ink-tertiary">Details</span>
-                          <span className="truncate text-right font-medium text-ink-primary">
-                            {activeRow.detail}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() => prompt(activeRow.preview ?? activeRow.title)}
+                        >
+                          <MessageSquarePlus size={12} /> Thread
+                        </Button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-border-hairline bg-surface-l2/50 px-3.5 py-2.5 text-[11px]">
+                        <span className="text-ink-tertiary">
+                          {activeRow.entry ? activeRow.entry.category : activeRow.kind}
+                        </span>
+                        <span className="truncate text-right font-medium text-ink-primary">
+                          {activeRow.title}
+                        </span>
+                        {activeRow.alias && (
+                          <>
+                            <span className="text-ink-tertiary">Alias</span>
+                            <span className="truncate text-right font-mono font-medium text-ink-primary">
+                              {activeRow.alias}
+                            </span>
+                          </>
+                        )}
+                        <span className="text-ink-tertiary">Details</span>
+                        <span className="truncate text-right font-medium text-ink-primary">
+                          {activeRow.detail}
+                        </span>
+                      </div>
+                    </>
+                  )
                 ) : (
                   <div className="flex flex-1 items-center justify-center p-6 text-xs text-ink-tertiary">
                     Select an item to preview
@@ -3677,26 +3483,44 @@ export function DesktopPaletteView({
                   )}
                 </>
               ) : (
-                <span className="inline-flex items-center gap-1">
-                  <Kbd>Esc</Kbd> Back
-                </span>
+                <>
+                  <span className="inline-flex shrink-0 items-center gap-1">
+                    <Kbd>Esc</Kbd> Back
+                  </span>
+                  {page === 'history' && state?.canClear && (
+                    <>
+                      <span className="h-3.5 w-px shrink-0 bg-border-hairline" aria-hidden="true" />
+                      <button
+                        type="button"
+                        className={
+                          'inline-flex h-5 shrink-0 items-center rounded-[var(--radius-inner)] px-1.5 text-[11px] font-medium transition-colors ' +
+                          (clearing
+                            ? 'bg-status-danger-soft text-status-danger hover:bg-status-danger-soft/80'
+                            : 'text-ink-tertiary hover:bg-control-hover hover:text-ink-primary')
+                        }
+                        onClick={() =>
+                          clearing
+                            ? void request({ action: 'clear' }, () => confirm(false))
+                            : confirm(true)
+                        }
+                      >
+                        {clearing ? 'Confirm clear' : 'Clear history'}
+                      </button>
+                      {clearing && (
+                        <button
+                          type="button"
+                          className="inline-flex h-5 shrink-0 items-center rounded-[var(--radius-inner)] px-1 text-[11px] text-ink-tertiary transition-colors hover:text-ink-primary"
+                          onClick={() => confirm(false)}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </>
+                  )}
+                </>
               )}
             </span>
             <span className="flex shrink-0 items-center gap-2">
-              {page === 'history' && state?.canClear && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() =>
-                    clearing
-                      ? void request({ action: 'clear' }, () => confirm(false))
-                      : confirm(true)
-                  }
-                >
-                  {clearing ? 'Confirm clear' : 'Clear history'}
-                </Button>
-              )}
               {page !== 'apps' && activeRow && (
                 <>
                   <button
