@@ -631,3 +631,16 @@ it('rejects a large MCP tool error before it can look like a successful retained
   expect(answer.result).toHaveLength(4097)
   expect(execute).toHaveBeenCalledTimes(1)
 })
+
+it('guides the agent to tools.search and suggests similar enabled tools when a tool name is missed', async () => {
+  const { code } = await setup()
+  const answer = execution(
+    await code(`
+    try { await tools.dovo.terminal_missing({}); return 'unexpected' }
+    catch (error) { return error.message }
+  `),
+  )
+  expect(answer.result).toContain('tools.search({source:"dovo"|"harness"|"mcp"})')
+  expect(answer.result).toContain('similar:')
+  expect(answer.result).toContain('terminal_run')
+})

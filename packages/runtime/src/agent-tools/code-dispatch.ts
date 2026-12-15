@@ -22,7 +22,7 @@ type CodeTool = Omit<Tool, 'inputSchema'> & {
 export const codeToolDefinition: CodeTool = {
   name: 'code',
   description:
-    'Run isolated async JavaScript. Built-ins: tools.read, tools.edit, tools.bash, tools.grep and tools.ls. Discover enabled schemas with await tools.search({source:"dovo"|"harness"|"mcp",server?,query?}). Call tools.dovo.NAME(args), tools.harness.NAME(args), tools.mcp[SERVER][NAME](args). No host globals, imports or network. Use data(result) for text/structured data. Return or print a full tool result to keep images/audio. Calls retain access, approval and cancellation rules. Inspect state before retrying side effects.',
+    'Run isolated async JavaScript. ALWAYS call await tools.search({source:"dovo"|"harness"|"mcp",server?,query?}) before claiming any tool is missing or disabled—deferred/hidden tools live here via tools.dovo.NAME(args), tools.harness.NAME(args), or tools.mcp[SERVER][NAME](args). Built-ins: tools.read, tools.edit, tools.bash, tools.grep, tools.ls. No host globals, imports or network. Use data(result) for text/structured data; return full tool results to keep images/audio. Calls retain access, approval and cancellation rules. Inspect state before retrying side effects.',
   inputSchema: {
     type: 'object',
     properties: { code: { type: 'string', minLength: 1, maxLength: 100000 } },
@@ -151,7 +151,28 @@ export async function executeCodeTool(options: {
       ) {
         const isBash = call.source === 'harness' && call.name === 'bash'
         const tool = isBash ? bash : tools.find((tool) => tool.name === call.name)
-        if (!tool) throw new Error('Tool is disabled or unavailable in this run')
+        if (!tool) {
+          const tokens = call.name
+            .toLowerCase()
+            .split(/[_-]+/)
+            .filter((token) => token.length >= 2)
+          const nameHits = tools.filter((candidate) => {
+            const lower = candidate.name.toLowerCase()
+            return tokens.some((token) => lower.includes(token))
+          })
+          const descHits =
+            nameHits.length >= 5
+              ? []
+              : tools.filter(
+                  (candidate) =>
+                    !nameHits.includes(candidate) &&
+                    tokens.some((token) => matchesCodeCatalogQuery(token)(candidate)),
+                )
+          const hints = [...nameHits, ...descHits].slice(0, 5).map((candidate) => candidate.name)
+          throw new Error(
+            `Tool "${call.name}" is disabled or unavailable in this run. Search enabled tools with await tools.search({source:"dovo"|"harness"|"mcp"})${hints.length ? ` (similar: ${hints.join(', ')})` : ''}.`,
+          )
+        }
         const args = isBash ? { check: true, ...call.arguments } : (call.arguments ?? {})
         const validation = validator.getValidator(ToolSchema.parse(tool).inputSchema)(args)
         if (!validation.valid)

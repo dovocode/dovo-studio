@@ -3025,7 +3025,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       tool.name === 'code'
         ? {
             ...tool,
-            description: `${tool.description} Additional dovo tools available via tools.search({source:"dovo"}) / tools.dovo.NAME(args): ${deferred.join(', ')}.`,
+            description: `${tool.description} IMPORTANT — these enabled dovo tools are deferred into code mode (call via tools.dovo.NAME(args), inspect schemas via tools.search({source:"dovo"})): ${deferred.join(', ')}.`,
           }
         : tool,
     )

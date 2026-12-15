@@ -128,7 +128,9 @@ it('selects one PR policy and preserves opt-outs, manual merge and remaining wor
   expect(code).toContain('Every call keeps access and approval checks.')
   expect(code).toContain('prefer dovo_task code')
   expect(code).toContain('Direct tool calls and native file/shell tools are also allowed')
+  expect(code).toContain('NEVER assume a tool is missing or disabled')
   expect(code.length).toBeLessThan(700)
+  expect(automatic).toContain('NEVER claim a tool is missing/disabled—ALWAYS run tools.search')
   const vision = automatic.split('\n\n').find((line) => line.startsWith('Local vision:')) ?? ''
   expect(vision.length).toBeLessThan(600)
   expect(automatic.length - code.length - vision.length).toBeLessThan(8300)
