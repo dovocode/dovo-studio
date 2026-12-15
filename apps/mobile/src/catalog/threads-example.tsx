@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import type { NestedThread } from '@dovo/protocol'
 import { NestedThreads } from '../tasks/list/nested-threads'
-import { RuntimeContext } from '../runtime/connection/context'
+import { RuntimeValueProvider } from '../runtime/connection/context'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 import { disconnectedRuntime } from './disconnected-runtime'
@@ -108,7 +108,7 @@ export function ThreadsExample({ disabled = false }: { disabled?: boolean }) {
   const { colors } = useTheme()
   const [acknowledged, setAcknowledged] = useState<string[]>([])
   return (
-    <RuntimeContext.Provider value={disconnectedRuntime}>
+    <RuntimeValueProvider value={disconnectedRuntime}>
       <View style={{ padding: 12, gap: 8 }}>
         <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>
           <InterfaceText>{'Spawned thread activity'}</InterfaceText>
@@ -129,6 +129,6 @@ export function ThreadsExample({ disabled = false }: { disabled?: boolean }) {
           }
         />
       </View>
-    </RuntimeContext.Provider>
+    </RuntimeValueProvider>
   )
 }

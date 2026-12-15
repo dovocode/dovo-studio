@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { createElement, useRef, type ReactNode } from 'react'
 import type { RuntimeOverview } from '@dovo/protocol'
 import type { Runtime } from './context'
 import type * as ProviderModule from './provider'
@@ -139,4 +139,25 @@ export function useRuntimeLiveRef(mod: RuntimeProviderLike): { readonly current:
   const ref = useRef(fallback)
   ref.current = fallback
   return ref
+}
+
+/**
+ * Provides both broad RuntimeContext and fine-grained RuntimeStateContext so nested wrappers
+ * (like TemporaryTaskRuntime) also override useRuntimeSelector/useRuntimeRef, while still
+ * falling back cleanly to RuntimeContext.Provider in minimal test stubs.
+ */
+export function RuntimeValueScope({
+  mod,
+  value,
+  children,
+}: {
+  mod: RuntimeProviderLike
+  value: Runtime
+  children: ReactNode
+}) {
+  const Provider = optionalExport(mod, 'RuntimeValueProvider')
+  if (typeof Provider === 'function') return createElement(Provider, { value, children })
+  const Context = optionalExport(mod, 'RuntimeContext')
+  if (Context) return createElement(Context.Provider, { value }, children)
+  return children
 }

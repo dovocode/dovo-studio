@@ -88,17 +88,12 @@ import { useApplicationState } from '../state/application-state'
 import { nextAppForeground, subscribeAppResume } from '../state/app-active'
 import {
   useCallback,
-  useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import { RegistryContext } from '@effect/atom-react'
-import { Atom } from 'effect/reactivity'
 import { AppState } from 'react-native'
 import {
   beginMobileResumeTiming,
@@ -127,15 +122,14 @@ import {
 import { registryKey, restoreRegistry } from '../state/restore-registry'
 import { saveRecoveredAccountConnection } from './account-recovery'
 import {
-  RuntimeContext as Context,
-  RuntimeStateContext,
+  RuntimeValueProvider,
   sameRuntimeFields,
   useRuntime,
   useRuntimeRef,
   useRuntimeSelector,
 } from './context'
 import type { Runtime } from './context'
-export { RuntimeContext } from './context'
+export { RuntimeContext, RuntimeValueProvider } from './context'
 export { sameRuntimeFields, useRuntime, useRuntimeRef, useRuntimeSelector }
 export type { Runtime } from './context'
 const empty: RuntimeRegistry = {
@@ -170,28 +164,6 @@ export type RuntimeReadEffect = <T extends Schema.Codec<unknown, unknown>>(
   method?: string,
   options?: { defer?: boolean },
 ) => Effect.Effect<T['Type'], Error>
-/** Broad readers keep the context value; selectors subscribe only to the slice they render. */
-export function RuntimeValueProvider({ value, children }: { value: Runtime; children: ReactNode }) {
-  // A rebuilt atom node reads the latest committed value, never a retained first snapshot.
-  const committed = useRef(value)
-  const [atom] = useState(() =>
-    Atom.writable(
-      () => committed.current,
-      (context, next: Runtime) => context.setSelf(next),
-    ),
-  )
-  const registry = useContext(RegistryContext)
-  // Publish after commit, as the conversation selectors do, so render stays free of updates.
-  useLayoutEffect(() => {
-    committed.current = value
-    registry.set(atom, value)
-  }, [registry, atom, value])
-  return (
-    <RuntimeStateContext.Provider value={atom}>
-      <Context.Provider value={value}>{children}</Context.Provider>
-    </RuntimeStateContext.Provider>
-  )
-}
 const initialOverview = (profile: RuntimeProfile): RuntimeOverview => ({
   profile,
   snapshot: null,

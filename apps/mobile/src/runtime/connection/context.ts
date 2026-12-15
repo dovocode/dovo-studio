@@ -1,4 +1,14 @@
-import { createContext, use, useContext, useMemo, useRef } from 'react'
+import {
+  createContext,
+  createElement,
+  use,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import type { Effect, Schema } from 'effect'
 import { Atom } from 'effect/reactivity'
 import { RegistryContext, useAtomValue } from '@effect/atom-react'
@@ -151,6 +161,29 @@ export type Runtime = {
 export const RuntimeContext = createContext<Runtime | null>(null)
 export const RuntimeStateContext = createContext<Atom.Writable<Runtime> | null>(null)
 const emptyRuntimeAtom = Atom.make<unknown>(undefined)
+
+/** Broad readers keep the context value; selectors subscribe only to the slice they render. */
+export function RuntimeValueProvider({ value, children }: { value: Runtime; children: ReactNode }) {
+  // A rebuilt atom node reads the latest committed value, never a retained first snapshot.
+  const committed = useRef(value)
+  const [atom] = useState(() =>
+    Atom.writable(
+      () => committed.current,
+      (context, next: Runtime) => context.setSelf(next),
+    ),
+  )
+  const registry = useContext(RegistryContext)
+  // Publish after commit, as the conversation selectors do, so render stays free of updates.
+  useLayoutEffect(() => {
+    committed.current = value
+    registry.set(atom, value)
+  }, [registry, atom, value])
+  return createElement(
+    RuntimeStateContext.Provider,
+    { value: atom },
+    createElement(RuntimeContext.Provider, { value }, children),
+  )
+}
 
 export function useRuntime() {
   const runtime = useContext(RuntimeContext)

@@ -6,7 +6,7 @@ import { Action } from '../ui/controls/action'
 import { PullRequestIcon } from '../ui/content/pull-request-icon'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
-import { RuntimeContext } from '../runtime/connection/context'
+import { RuntimeValueProvider } from '../runtime/connection/context'
 import { disconnectedRuntime } from './disconnected-runtime'
 import { PullStatus } from '../scm/pulls/detail/pull-status'
 
@@ -155,7 +155,7 @@ export function PullExample({
   const detail = pullDetail(scenario)
 
   return (
-    <RuntimeContext.Provider value={disconnectedRuntime}>
+    <RuntimeValueProvider value={disconnectedRuntime}>
       <View style={[styles.screen, { padding: 16, gap: 16 }]}>
         <View style={{ gap: 6 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -233,6 +233,6 @@ export function PullExample({
           </InterfaceText>
         </Text>
       </View>
-    </RuntimeContext.Provider>
+    </RuntimeValueProvider>
   )
 }

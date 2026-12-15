@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Effect, Schema } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
@@ -8,7 +8,9 @@ import {
   threadStartMessage,
   type Task,
 } from '@dovo/protocol'
-import { RuntimeContext, useRuntime } from '../../runtime/connection/provider'
+import * as runtimeProvider from '../../runtime/connection/provider'
+import { useRuntime } from '../../runtime/connection/provider'
+import { RuntimeValueScope } from '../../runtime/connection/selector'
 
 const taskPatch = Schema.Struct({
   collection: Schema.Literal('tasks'),
@@ -81,7 +83,9 @@ export function TemporaryTaskRuntime({
               path !== '/api/tasks/title' &&
               path !== '/api/tasks/waiting' &&
               path !== '/api/tasks/queue-templates/list' &&
-              path !== '/api/tasks/dictation/cleanup') ||
+              path !== '/api/tasks/dictation/cleanup' &&
+              path !== '/api/tasks/barriers/list' &&
+              path !== '/api/tasks/completion-watch/list') ||
             path.startsWith('/api/attachments/')
           if (needsTask && !committed.current && starting.current)
             await starting.current.catch(() => undefined)
@@ -154,6 +158,8 @@ export function TemporaryTaskRuntime({
           if (
             path !== '/api/tasks/waiting' &&
             path !== '/api/tasks/queue-templates/list' &&
+            path !== '/api/tasks/barriers/list' &&
+            path !== '/api/tasks/completion-watch/list' &&
             committed.current &&
             !notified.current &&
             mounted.current
@@ -192,38 +198,49 @@ export function TemporaryTaskRuntime({
   const visibleTask = committed.current
     ? (runtime.snapshot?.workspace.tasks.find((item) => item.id === task.id) ?? draft)
     : draft
+  const localAttachmentDraft = useCallback(
+    (id: string) =>
+      id === task.id &&
+      !committed.current &&
+      !hosted.current &&
+      !starting.current &&
+      !creation.current
+        ? current.current
+        : undefined,
+    [task.id],
+  )
+  const snapshot = useMemo(
+    () =>
+      runtime.snapshot
+        ? {
+            ...runtime.snapshot,
+            workspace: {
+              ...runtime.snapshot.workspace,
+              tasks: [
+                visibleTask,
+                ...runtime.snapshot.workspace.tasks.filter((item) => item.id !== task.id),
+              ],
+            },
+          }
+        : null,
+    [runtime.snapshot, visibleTask, task.id],
+  )
+  const value = useMemo(
+    () => ({
+      ...runtime,
+      localAttachmentDraft,
+      snapshot,
+      readEffect: requestEffect,
+      readRuntimeEffect: readOnComputer,
+      callEffect: requestEffect,
+      read: request,
+      call: request,
+    }),
+    [runtime, localAttachmentDraft, snapshot, requestEffect, readOnComputer, request],
+  )
   return (
-    <RuntimeContext.Provider
-      value={{
-        ...runtime,
-        localAttachmentDraft: (id) =>
-          id === task.id &&
-          !committed.current &&
-          !hosted.current &&
-          !starting.current &&
-          !creation.current
-            ? current.current
-            : undefined,
-        snapshot: runtime.snapshot
-          ? {
-              ...runtime.snapshot,
-              workspace: {
-                ...runtime.snapshot.workspace,
-                tasks: [
-                  visibleTask,
-                  ...runtime.snapshot.workspace.tasks.filter((item) => item.id !== task.id),
-                ],
-              },
-            }
-          : null,
-        readEffect: requestEffect,
-        readRuntimeEffect: readOnComputer,
-        callEffect: requestEffect,
-        read: request,
-        call: request,
-      }}
-    >
+    <RuntimeValueScope mod={runtimeProvider} value={value}>
       {children(visibleTask, temporary)}
-    </RuntimeContext.Provider>
+    </RuntimeValueScope>
   )
 }
