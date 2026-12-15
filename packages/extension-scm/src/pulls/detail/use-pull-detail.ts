@@ -94,14 +94,15 @@ function readPullSection(
   input: SectionInput & { cacheKey: string; refresh: boolean },
   urlGuard: SourceReadGuard = {},
 ) {
-  const read = (readGuard: SourceReadGuard) =>
-    readPullDetail(
+  const read = (readGuard: SourceReadGuard) => {
+    const resolvedDestination = destination ?? readGuard.expectedDestination
+    return readPullDetail(
       reader?.readCache ?? readCache ?? request,
       JSON.stringify([
         input.cacheKey,
         reader?.scope,
-        reader?.readerIdentity,
-        destination,
+        reader?.readerIdentity ?? readGuard.expectedReaderIdentity,
+        resolvedDestination,
         readGuard,
       ]),
       (knownVersion) =>
@@ -122,12 +123,17 @@ function readPullSection(
         ).pipe(
           Effect.map((value) =>
             !('unchanged' in value) && reader && reader.key !== origin?.key
-              ? { ...value, destination, pull: { ...value.pull, destination } }
+              ? {
+                  ...value,
+                  destination: resolvedDestination,
+                  pull: { ...value.pull, destination: resolvedDestination },
+                }
               : value,
           ),
         ),
       input.refresh,
     )
+  }
   return reader ? guardedSourceRead(reader, read) : read(urlGuard)
 }
 
