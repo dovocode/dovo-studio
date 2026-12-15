@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Search } from 'lucide-react'
 import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import { LAUNCHER_FOOTER_BAR, LAUNCHER_HEADER_BAR } from './launcher-thread-style'
 
 type SymbolEntry = {
   char: string
@@ -170,7 +171,7 @@ export function LauncherEmoji({ back, dismiss }: { back: () => void; dismiss: ()
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2.5">
+      <header className={LAUNCHER_HEADER_BAR}>
         <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
           <ArrowLeft size={15} />
         </Button>
@@ -182,7 +183,7 @@ export function LauncherEmoji({ back, dismiss }: { back: () => void; dismiss: ()
           ref={inputRef}
           aria-label="Search emoji and symbols"
           placeholder="Search emoji, arrows, keyboard symbols…"
-          className="h-8 flex-1 border-none bg-transparent px-0 text-sm text-ink-primary placeholder:text-ink-tertiary shadow-none focus-visible:ring-0"
+          className="h-8 flex-1 border-none bg-transparent px-0 text-sm text-ink-primary placeholder:text-ink-tertiary shadow-none focus-visible:outline-none focus-visible:ring-0"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
@@ -215,12 +216,8 @@ export function LauncherEmoji({ back, dismiss }: { back: () => void; dismiss: ()
           <button
             key={cat}
             type="button"
-            className={
-              'rounded-[var(--radius-inner)] px-2 py-1 text-[11px] font-medium transition-colors ' +
-              (category === cat
-                ? 'bg-surface-l3 text-ink-primary ring-1 ring-inset ring-border-default'
-                : 'text-ink-tertiary hover:bg-control-hover hover:text-ink-primary')
-            }
+            aria-pressed={category === cat}
+            className="studio-filter-chip inline-flex shrink-0 items-center text-ink-secondary aria-pressed:text-ink-primary"
             onClick={() => {
               setCategory(cat)
               setSelectedIndex(0)
@@ -243,10 +240,10 @@ export function LauncherEmoji({ back, dismiss }: { back: () => void; dismiss: ()
                   type="button"
                   title={entry.name}
                   className={
-                    'flex h-14 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-inner)] border transition-colors ' +
+                    'flex h-14 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-control)] border transition-colors ' +
                     (isSelected
-                      ? 'border-border-focus bg-[var(--studio-selected-fill)] text-ink-primary [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]'
-                      : 'border-border-hairline/60 bg-surface-l2/40 text-ink-primary hover:bg-control-hover')
+                      ? 'border-ink-accent/40 bg-surface-selection text-ink-primary shadow-[var(--skin-shadow-elevation-1)]'
+                      : 'border-border-hairline bg-[var(--surface-module-effective)] text-ink-primary hover:bg-control-hover')
                   }
                   onMouseMove={() => setSelectedIndex(i)}
                   onClick={() => pick(entry)}
@@ -261,7 +258,7 @@ export function LauncherEmoji({ back, dismiss }: { back: () => void; dismiss: ()
           </div>
         )}
       </div>
-      <footer className="flex items-center justify-between border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-[11px] text-ink-tertiary">
+      <footer className={LAUNCHER_FOOTER_BAR}>
         <span className="truncate text-ink-secondary">
           {copied
             ? `Copied ${copied}`

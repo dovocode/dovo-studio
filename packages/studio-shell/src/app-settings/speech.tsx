@@ -15,7 +15,7 @@ import {
   randomUUID,
   type DictationStatus,
 } from '@dovo/protocol'
-import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
+import { updateAppPreferences, useAppPreferences, useStudioHost } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { SettingRow, SettingsGroup, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
@@ -28,6 +28,7 @@ export function SpeechSettings() {
   const uiText = useInterfaceText()
 
   const bridge = desktopDictationBridge()
+  const { taskLauncher } = useStudioHost()
   const preferences = useAppPreferences()
   const [status, setStatus] = useState<DictationStatus | null>(null)
   const [error, setError] = useState('')
@@ -207,6 +208,21 @@ export function SpeechSettings() {
             }
           />
         </SettingRow>
+        {taskLauncher && (
+          <SettingRow
+            label="System-wide & launcher dictation"
+            description="Bind a global hotkey to dictate into any app and auto-paste at your cursor, or dictate directly inside the launcher."
+          >
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" onClick={() => void taskLauncher.showPalette('settings')}>
+                Configure hotkey
+              </Button>
+              <Button variant="outline" onClick={() => void taskLauncher.showPalette('dictation')}>
+                Start dictating
+              </Button>
+            </div>
+          </SettingRow>
+        )}
         {status && !(apple ? status.appleSpeech : status.engine) && (
           <p role="alert" className="text-sm text-destructive">
             {apple

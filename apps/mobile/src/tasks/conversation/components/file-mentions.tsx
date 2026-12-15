@@ -14,6 +14,8 @@ import {
   insertAgentMention,
   insertThreadMention,
   insertBotMention,
+  runtimeMentionSuggestions,
+  insertRuntimeMention,
   runtimeComputerName,
   insertModelMention,
   type Agent,
@@ -36,6 +38,7 @@ import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 import { BotAvatar } from '../../../bots/bot-avatar'
 import { HarnessIcon } from '../../../agents/harness-icon'
+import { Icon } from '../../../ui/controls/icon'
 
 const filesSchema = mutableStruct({
   files: mutableArray(Schema.String),
@@ -43,7 +46,17 @@ const filesSchema = mutableStruct({
   truncated: Schema.optional(Schema.Boolean),
 })
 type Suggestion = {
-  kind: 'file' | 'skill' | 'mcp' | 'command' | 'prompt' | 'model' | 'agent' | 'bot' | 'thread'
+  kind:
+    | 'file'
+    | 'skill'
+    | 'mcp'
+    | 'command'
+    | 'prompt'
+    | 'model'
+    | 'agent'
+    | 'bot'
+    | 'thread'
+    | 'runtime'
   avatar?: string
   provider?: Agent['provider']
   iconProvider?: HarnessIconProvider
@@ -92,7 +105,8 @@ export function FileMentions({
   const trigger = mention?.trigger
   const query = mention?.query
   const threadOnly = trigger === '@' && query?.toLowerCase().startsWith('thread:') === true
-  const modelQuery = trigger === '@' && !threadOnly ? query : undefined
+  const runtimeOnly = trigger === '@' && query?.toLowerCase().startsWith('runtime:') === true
+  const modelQuery = trigger === '@' && !threadOnly && !runtimeOnly ? query : undefined
   const {
     call,
     readEffect,
@@ -216,17 +230,42 @@ export function FileMentions({
   })
   if (!mention) return null
   const overviews = mentionOverviews ?? runtimeRef.current.overviews
-  const suggestedResources = threadOnly
-    ? []
-    : resourceSuggestions(resources, mention.trigger, mention.query, undefined, nativeSkills)
+  const suggestedResources =
+    threadOnly || runtimeOnly
+      ? []
+      : resourceSuggestions(resources, mention.trigger, mention.query, undefined, nativeSkills)
+  const runtimeSuggestions: Suggestion[] =
+    mention.trigger === '@' && !threadOnly
+      ? runtimeMentionSuggestions(
+          overviews.map((owner) => {
+            const active = owner.profile.id === activeId
+            return {
+              runtimeId:
+                owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+              name: runtimeComputerName(owner),
+              host: owner.snapshot?.runtimeHost,
+              active,
+              connected: active ? connected : owner.connected,
+              error: owner.error,
+            }
+          }),
+          mention.query,
+        ).map((runtime) => ({
+          kind: 'runtime' as const,
+          value: runtime.reference,
+          name: runtime.name,
+          detail: runtime.detail,
+          muted: runtime.muted,
+        }))
+      : []
   const suggestions: Suggestion[] = [
-    ...(mention.trigger === '@' && !threadOnly && runtimeId
+    ...(mention.trigger === '@' && !threadOnly && !runtimeOnly && runtimeId
       ? agentMentionSuggestions(runtimeId, repositoryId, agents, mention.query).map((agent) => ({
           ...agent,
           value: agent.reference,
         }))
       : []),
-    ...(mention.trigger === '@'
+    ...(mention.trigger === '@' && !runtimeOnly
       ? contextMentionSuggestions(
           overviews.map((owner) => ({
             runtimeId:
@@ -243,6 +282,7 @@ export function FileMentions({
           avatar: bot.avatar,
         }))
       : []),
+    ...runtimeSuggestions,
     ...modelMentions.models.map((model) => modelMentionSuggestion(model, agents)),
     ...(mention.trigger === '#'
       ? promptSuggestions(prompts, mention.query).map((prompt) => ({
@@ -357,10 +397,20 @@ export function FileMentions({
                           })
                         : uiText('Mention {value0} {value1}', {
                             value0: item.kind === 'mcp' ? 'MCP server' : item.kind,
-                            value1: item.kind === 'model' ? label : item.value,
+                            value1:
+                              item.kind === 'model' || item.kind === 'runtime' ? label : item.value,
                           })
             }
             onPress={() => {
+              if (item.kind === 'runtime') {
+                onChange(
+                  insertRuntimeMention(text, mention.start, caret, {
+                    name,
+                    reference: item.value,
+                  }).text,
+                )
+                return
+              }
               if (item.kind === 'thread') {
                 onChange(
                   insertThreadMention(text, mention.start, caret, {
@@ -412,8 +462,12 @@ export function FileMentions({
               <BotAvatar avatar={item.avatar} name={item.name ?? 'Bot'} size={24} />
             )}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              {(item.iconProvider || item.provider) && (
-                <HarnessIcon provider={item.iconProvider ?? item.provider!} size={14} />
+              {item.kind === 'runtime' ? (
+                <Icon name="server" size={14} color={colors.muted} />
+              ) : (
+                (item.iconProvider || item.provider) && (
+                  <HarnessIcon provider={item.iconProvider ?? item.provider!} size={14} />
+                )
               )}
               <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13, flexShrink: 1 }}>
                 {label}

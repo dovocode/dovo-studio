@@ -26,6 +26,7 @@ type Capture = (
   stop: () => void,
   fail: (error: Error) => void,
   feed: (pcm: ArrayBuffer) => void,
+  onLevel?: (level: number) => void,
 ) => Promise<Recorder>
 type Active = {
   state: DictationState
@@ -37,9 +38,17 @@ type Active = {
   accept: (text: string) => boolean
 }
 let active: Active | undefined
+let audioLevel = 0
 const listeners = new Set<() => void>()
+const levelListeners = new Set<() => void>()
 const composers = new Map<string, number>()
 const notify = () => listeners.forEach((listener) => listener())
+const publishLevel = (level: number) => {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0))
+  if (clamped === audioLevel) return
+  audioLevel = clamped
+  levelListeners.forEach((listener) => listener())
+}
 const publish = (session: Active, patch: Partial<DictationState>) => {
   if (active !== session) return
   session.state = { ...session.state, ...patch }
@@ -52,7 +61,14 @@ export const dictationSession = {
       listeners.delete(listener)
     }
   },
+  subscribeLevel: (listener: () => void) => {
+    levelListeners.add(listener)
+    return () => {
+      levelListeners.delete(listener)
+    }
+  },
   read: () => active?.state,
+  readLevel: () => audioLevel,
   readBackground: () => {
     const state = active?.state
     if (state && !state.transient && !composers.has(state.scope)) return state
@@ -69,6 +85,7 @@ export const dictationSession = {
   },
   clear() {
     active = undefined
+    publishLevel(0)
     notify()
   },
   async cancel() {
@@ -77,6 +94,7 @@ export const dictationSession = {
     session.abort.abort()
     session.recorder?.cancel()
     session.unsubscribe?.()
+    publishLevel(0)
     // Keep the session visible if the speech computer cannot confirm cancellation.
     try {
       await session.bridge.cancel(session.state.id)
@@ -91,6 +109,7 @@ export const dictationSession = {
   async finish() {
     const session = active
     if (!session?.recorder || session.state.phase !== 'recording') return
+    publishLevel(0)
     publish(session, { phase: 'transcribing' })
     try {
       await session.recorder.stop()
@@ -202,6 +221,9 @@ export const dictationSession = {
             .catch((error: unknown) =>
               fail(error instanceof Error ? error : new Error(String(error))),
             )
+        },
+        (level) => {
+          if (active === session && !session.abort.signal.aborted) publishLevel(level)
         },
       )
       if (active !== session || session.abort.signal.aborted) {

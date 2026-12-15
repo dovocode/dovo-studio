@@ -2,9 +2,13 @@ import { memo, useMemo } from 'react'
 import {
   composerBotAvatarSignature,
   composerReferenceBots,
+  composerReferenceStudioItems,
+  composerStudioItemsSignature,
   messageReferences,
   parseBotAvatarSignature,
+  parseStudioItemsSignature,
   resolveScopedAgents,
+  runtimeComputerName,
   taskResources,
   threadPullLink,
 } from '@dovo/protocol'
@@ -28,7 +32,7 @@ const selectResources = (value: ReturnType<typeof useRuntime>) => ({
   defaults: value.snapshot?.defaults,
 })
 
-const referenceSigil = /[@$`]/
+const referenceSigil = /[@$`]|(?:studio|runtime):/
 
 function appendLinkParts(value: string, parts: { text: string; url?: string }[]) {
   if (!value.includes('http://') && !value.includes('https://')) {
@@ -102,32 +106,46 @@ const ReferencedUserMessageText = memo(function ReferencedUserMessageText({
   const agentId = useConversationSelector((value) => value.task.agentId)
   const agentOverrides = useConversationSelector((value) => value.task.agentOverrides)
   const harness = useConversationSelector((value) => value.task.harness)
-  const { agents, repositories, defaults, invocation, resourceBot, botAvatarSig } =
+  const hasStudioReference = text.includes('studio:') || text.includes('runtime:')
+  const { agents, repositories, defaults, invocation, resourceBot, botAvatarSig, studioItemsSig } =
     useRuntimeSelector((value) => {
       const invocation = value.snapshot?.botInvocationResourcesSupported ? botMention : undefined
+      const activeOwner = (value.overviews ?? []).find(
+        (owner) => owner.profile.id === value.activeId,
+      )
+      const taskSources = [
+        ...(value.snapshot
+          ? [
+              {
+                runtimeId: value.snapshot.runtimeId ?? value.activeId ?? 'local',
+                name:
+                  activeOwner || value.snapshot.runtimeHost
+                    ? runtimeComputerName({
+                        profile: activeOwner?.profile,
+                        snapshot: value.snapshot ?? activeOwner?.snapshot,
+                      })
+                    : undefined,
+                tasks: value.snapshot.workspace.tasks,
+              },
+            ]
+          : []),
+        ...(value.overviews ?? []).map((owner) => ({
+          runtimeId:
+            owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+          name: runtimeComputerName(owner),
+          tasks: owner.snapshot?.workspace.tasks,
+        })),
+      ]
       return {
         ...selectResources(value),
         invocation,
         resourceBot: invocation?.sourceRuntimeId
           ? value.snapshot?.workspace.tasks.find((task) => task.id === invocation.botId)
           : undefined,
-        botAvatarSig: composerBotAvatarSignature(
-          composerReferenceBots([
-            ...(value.snapshot
-              ? [
-                  {
-                    runtimeId: value.snapshot.runtimeId ?? value.activeId ?? 'local',
-                    tasks: value.snapshot.workspace.tasks,
-                  },
-                ]
-              : []),
-            ...(value.overviews ?? []).map((owner) => ({
-              runtimeId:
-                owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
-              tasks: owner.snapshot?.workspace.tasks,
-            })),
-          ]),
-        ),
+        botAvatarSig: composerBotAvatarSignature(composerReferenceBots(taskSources)),
+        studioItemsSig: hasStudioReference
+          ? composerStudioItemsSignature(composerReferenceStudioItems(taskSources))
+          : '',
       }
     }, sameRuntimeFields)
   const resources = useMemo(
@@ -147,6 +165,7 @@ const ReferencedUserMessageText = memo(function ReferencedUserMessageText({
         agents ?? [],
       ),
       bots: parseBotAvatarSignature(botAvatarSig),
+      studioItems: parseStudioItemsSignature(studioItemsSig),
     }),
     [
       id,
@@ -161,6 +180,7 @@ const ReferencedUserMessageText = memo(function ReferencedUserMessageText({
       defaults,
       resourceBot,
       botAvatarSig,
+      studioItemsSig,
     ],
   )
   const references = useMemo(() => messageReferences(text, resources), [text, resources])

@@ -19,7 +19,16 @@ import { RichFile, TemplateCard } from './rich-file'
 import { memo, lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import { Alert, Platform, View } from 'react-native'
 import { EnrichedMarkdownText, type MarkdownStyle } from 'react-native-enriched-markdown'
-import { resolveMarkdownLink, localMarkdownPath, markdownFileName } from '@dovo/protocol'
+import {
+  composerReferenceStudioItems,
+  composerStudioItemsSignature,
+  localMarkdownPath,
+  markdownFileName,
+  parseStudioItemsSignature,
+  resolveMarkdownLink,
+  runtimeComputerName,
+} from '@dovo/protocol'
+import { formatStudioMarkdown } from './markdown-studio-links'
 import {
   useRuntimeSelector,
   sameRuntimeFields,
@@ -132,6 +141,26 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
         backgroundColor: colors.elevated,
         underline: false,
         fontFamily: monoFont,
+      },
+      '^studio:[^\\s:]+:thread:': {
+        color: colors.text,
+        backgroundColor: colors.selection,
+        underline: false,
+      },
+      '^studio:[^\\s:]+:browser:': {
+        color: colors.accent,
+        backgroundColor: colors.elevated,
+        underline: false,
+      },
+      '^runtime:': {
+        color: colors.success,
+        backgroundColor: colors.elevated,
+        underline: false,
+      },
+      '^(?:studio:|dovo://)': {
+        color: colors.text,
+        backgroundColor: colors.elevated,
+        underline: false,
       },
     },
     strong: {
@@ -268,10 +297,47 @@ function zoomMarkdown(style: MarkdownStyle): MarkdownStyle {
     }),
   ) as MarkdownStyle
 }
-const selectMarkdownConnection = (value: ReturnType<typeof useRuntime>) => ({
-  connection: value.connection,
-  connected: value.connected,
-})
+const selectMarkdownConnection = (
+  value: ReturnType<typeof useRuntime>,
+  includeStudioItems: boolean,
+) => {
+  if (!includeStudioItems) {
+    return {
+      connection: value.connection,
+      connected: value.connected,
+      studioItemsSig: '',
+    }
+  }
+  const activeOwner = (value.overviews ?? []).find((owner) => owner.profile.id === value.activeId)
+  const taskSources = [
+    ...(value.snapshot
+      ? [
+          {
+            runtimeId: value.snapshot.runtimeId ?? value.activeId ?? 'local',
+            name:
+              activeOwner || value.snapshot.runtimeHost
+                ? runtimeComputerName({
+                    profile: activeOwner?.profile,
+                    snapshot: value.snapshot ?? activeOwner?.snapshot,
+                  })
+                : undefined,
+            tasks: value.snapshot.workspace.tasks,
+          },
+        ]
+      : []),
+    ...(value.overviews ?? []).map((owner) => ({
+      runtimeId:
+        owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+      name: runtimeComputerName(owner),
+      tasks: owner.snapshot?.workspace.tasks,
+    })),
+  ]
+  return {
+    connection: value.connection,
+    connected: value.connected,
+    studioItemsSig: composerStudioItemsSignature(composerReferenceStudioItems(taskSources)),
+  }
+}
 
 export const Markdown = memo(function Markdown({
   text,
@@ -301,7 +367,12 @@ export const Markdown = memo(function Markdown({
 }) {
   const uiText = useInterfaceText()
 
-  const { connection, connected } = useRuntimeSelector(selectMarkdownConnection, sameRuntimeFields)
+  const hasStudioReference = text.includes('studio:') || text.includes('runtime:')
+  const { connection, connected, studioItemsSig } = useRuntimeSelector(
+    (value) => selectMarkdownConnection(value, hasStudioReference),
+    sameRuntimeFields,
+  )
+  const studioItems = useMemo(() => parseStudioItemsSignature(studioItemsSig), [studioItemsSig])
   const origin = useLinkOrigin(taskId)
   const navigateAfterSheet = useSheetNavigation()
   const [previewPath, setPreviewPath] = useState<string>()
@@ -505,7 +576,11 @@ export const Markdown = memo(function Markdown({
         ) : (
           <EnrichedMarkdownText
             key={part.offset}
-            markdown={part.text}
+            markdown={
+              hasStudioReference
+                ? formatStudioMarkdown(part.text, studioItems, streaming)
+                : part.text
+            }
             flavor="github"
             markdownStyle={style}
             selectable

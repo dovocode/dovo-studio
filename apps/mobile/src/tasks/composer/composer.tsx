@@ -82,7 +82,11 @@ import {
   resolveScopedAgents,
   composerBotAvatarSignature,
   composerReferenceBots,
+  composerReferenceStudioItems,
+  composerStudioItemsSignature,
   parseBotAvatarSignature,
+  parseStudioItemsSignature,
+  runtimeComputerName,
   worktreeChoicesSchema,
   type WorktreeChoices,
   type Task,
@@ -94,6 +98,7 @@ import type { BackgroundStart } from '../conversation/state/use-actions'
 import { useConversationControls } from '../conversation/state/provider'
 import { Action } from '../../ui/controls/action'
 import { ComposerField } from './composer-field'
+import { DictationWaveform } from './dictation-waveform'
 import { dismissComposerKeyboard } from './native-composer-input'
 import { ComposerActivity } from './composer-activity'
 import { QueueTemplates } from './queue-templates'
@@ -133,6 +138,35 @@ const selectComposerRuntime = (runtime: ReturnType<typeof useRuntime>) => ({
       ...(runtime.overviews ?? []).map((owner) => ({
         runtimeId:
           owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+        tasks: owner.snapshot?.workspace.tasks,
+      })),
+    ]),
+  ),
+  studioItemsSig: composerStudioItemsSignature(
+    composerReferenceStudioItems([
+      ...(runtime.snapshot
+        ? [
+            {
+              runtimeId: runtime.snapshot.runtimeId ?? runtime.activeId ?? 'local',
+              name: (() => {
+                const activeOwner = (runtime.overviews ?? []).find(
+                  (owner) => owner.profile.id === runtime.activeId,
+                )
+                return activeOwner || runtime.snapshot.runtimeHost
+                  ? runtimeComputerName({
+                      profile: activeOwner?.profile,
+                      snapshot: runtime.snapshot ?? activeOwner?.snapshot,
+                    })
+                  : undefined
+              })(),
+              tasks: runtime.snapshot.workspace.tasks,
+            },
+          ]
+        : []),
+      ...(runtime.overviews ?? []).map((owner) => ({
+        runtimeId:
+          owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+        name: runtimeComputerName(owner),
         tasks: owner.snapshot?.workspace.tasks,
       })),
     ]),
@@ -249,10 +283,8 @@ export function Composer({
       })()
     : 'Default'
   const fastMode = isFastServiceTier(serviceTierValue(composerAgent?.serviceTier))
-  const { call, commandCall, activeId, legacyDraftRuntimeId, botAvatarSig } = useRuntimeSelector(
-    selectComposerRuntime,
-    sameRuntimeFields,
-  )
+  const { call, commandCall, activeId, legacyDraftRuntimeId, botAvatarSig, studioItemsSig } =
+    useRuntimeSelector(selectComposerRuntime, sameRuntimeFields)
   const stashRuntimeId = activeId
   const [stagedAttachments, setStagedAttachments] = useState<StagedAttachment[]>([])
   const stagedFiles = useRef(new Map<string, StagedAttachment>())
@@ -403,6 +435,7 @@ export function Composer({
         snapshot?.workspace.agents ?? [],
       ),
       bots: parseBotAvatarSignature(botAvatarSig),
+      studioItems: parseStudioItemsSignature(studioItemsSig),
     }),
     [
       skillNames,
@@ -411,6 +444,7 @@ export function Composer({
       agentRepository,
       snapshot?.workspace.agents,
       botAvatarSig,
+      studioItemsSig,
     ],
   )
   const [draftFocus, setDraftFocus] = useState<string>()
@@ -1503,7 +1537,12 @@ export function Composer({
                 }}
               >
                 {dictation.isRecording && !dictation.isStopping ? (
-                  <Icon name="waveform" size={20} color={colors.accent} />
+                  <DictationWaveform
+                    active
+                    color={colors.accent}
+                    getLevel={dictation.getLevel}
+                    subscribeLevel={dictation.subscribeLevel}
+                  />
                 ) : (
                   <ActivityIndicator size="small" color={colors.muted} />
                 )}

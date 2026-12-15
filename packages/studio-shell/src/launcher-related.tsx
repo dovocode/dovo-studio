@@ -235,7 +235,7 @@ export function LauncherRelated({
                   </div>
                 ) : (
                   <>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-ink-secondary">
                       Search sends your question and {selected.rows.length} checked labels to the
                       selected model via {profile.name}. Open a label to view its thread.
                     </p>
@@ -278,14 +278,14 @@ export function LauncherRelated({
                       )}
                       <button
                         type="button"
-                        className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded-lg p-2 text-left hover:bg-accent"
+                        className="min-w-0 flex-1 whitespace-pre-wrap break-words rounded-[var(--radius-control)] p-2 text-left text-xs text-ink-primary transition-colors hover:bg-control-hover"
                         disabled={busy}
                         onClick={() =>
                           void bridge.studio?.run(row.id).catch((e) => fail(String(e)))
                         }
                       >
                         {row.category} · {row.title.slice(0, 160)}
-                        <span className="block text-xs text-muted-foreground">
+                        <span className="block text-xs text-ink-secondary">
                           {row.detail.slice(0, 115)}
                         </span>
                       </button>

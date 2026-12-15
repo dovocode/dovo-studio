@@ -23,11 +23,16 @@ import {
   parsePdfViewerMessage,
   composerBotAvatarSignature,
   composerReferenceBots,
+  composerReferenceStudioItems,
+  composerStudioItemsSignature,
   parseBotAvatarSignature,
+  parseStudioItemsSignature,
+  runtimeComputerName,
   taskResources,
   resolveScopedAgents,
   type PdfViewState,
 } from '@dovo/protocol'
+import { readSharedBrowserTabs } from '../../browser/shared-browser-tabs'
 import { TaskVisualization } from './task-visualization'
 import { ConversationVisibilityContext } from '../conversation-visibility'
 import { ChatImageFrame, EditChatImage } from '../composer/chat-image-edit-context'
@@ -155,7 +160,9 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
     sameWorkspaceFields,
   )
   const hasIssueLink = /\/(?:issues|browse|_workitems)\//i.test(children)
-  const hasReferenceToken = userMessage && /[@$`]/.test(children)
+  const hasStudioReferenceToken = children.includes('studio:') || children.includes('runtime:')
+  const hasReferenceToken =
+    (userMessage && (/[@$`]/.test(children) || hasStudioReferenceToken)) || hasStudioReferenceToken
   const hasBotMentionToken =
     hasReferenceToken && children.includes('@') && children.includes('studio:')
   const repositoryId = useWorkspaceSelector(
@@ -237,6 +244,53 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
     ),
     Object.is,
   )
+  const studioItemsSig = useWorkspaceSelector(
+    useCallback(
+      (value: ReturnType<typeof useWorkspace>) => {
+        if (!hasStudioReferenceToken) return ''
+        const defaultRuntimeId = value.snapshot?.runtimeId ?? value.connection?.runtimeId ?? 'local'
+        const activeOwner = (value.runtimes ?? []).find(
+          (owner) => owner.profile.id === value.activeRuntimeId,
+        )
+        const tabs = readSharedBrowserTabs('main', { migrateLibrary: false }).state?.tabs ?? []
+        return composerStudioItemsSignature(
+          composerReferenceStudioItems(
+            [
+              {
+                runtimeId: defaultRuntimeId,
+                name:
+                  activeOwner || value.snapshot?.runtimeHost
+                    ? runtimeComputerName({
+                        profile: activeOwner?.profile,
+                        snapshot: value.snapshot ?? activeOwner?.snapshot,
+                      })
+                    : undefined,
+                tasks: value.workspace.tasks,
+              },
+              ...(value.runtimes ?? []).flatMap((owner) =>
+                owner.profile.id !== value.activeRuntimeId
+                  ? [
+                      {
+                        runtimeId:
+                          owner.snapshot?.runtimeId ??
+                          owner.profile.connection.runtimeId ??
+                          owner.profile.id,
+                        name: runtimeComputerName(owner),
+                        tasks: owner.snapshot?.workspace.tasks,
+                      },
+                    ]
+                  : [],
+              ),
+            ],
+            tabs,
+            defaultRuntimeId,
+          ),
+        )
+      },
+      [hasStudioReferenceToken],
+    ),
+    Object.is,
+  )
   const referenceResources = useMemo(() => {
     if (!hasReferenceToken) return undefined
     const { agents = [], repositories = [], defaults, resourceBot } = referenceState
@@ -258,8 +312,9 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
         agents,
       ),
       bots: parseBotAvatarSignature(botAvatarSig),
+      studioItems: parseStudioItemsSignature(studioItemsSig),
     }
-  }, [referenceState, taskId, hasReferenceToken, botAvatarSig])
+  }, [referenceState, taskId, hasReferenceToken, botAvatarSig, studioItemsSig])
   const [error, setError] = useState('')
   const [previewPath, setPreviewPath] = useState<string>()
   const openFile = useCallback(
@@ -370,6 +425,7 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
               localFiles={localFiles}
               previewLink={previewLink}
               referenceResources={referenceResources}
+              studioOnly={!userMessage}
             >
               {markdownWithReferencePrefix(part.text, part.referencePrefix)}
             </MessageResponse>

@@ -17,6 +17,7 @@ import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selec
 import { dictationSession } from '@dovo/studio-core/dictation-session'
 import { useRuntimeDictationBridge } from '@dovo/studio-core/runtime-dictation'
 import { Button, IconButton } from '@dovo/studio-ui'
+import { LiveDictationWaveform } from '@dovo/studio-ui/dictation-waveform'
 import { Mic, Square, LoaderCircle } from 'lucide-react'
 import type { createComposerDraft } from './composer-draft'
 import { recordDictation, insertDictation } from './dictation-audio'
@@ -123,15 +124,20 @@ export function ComposerDictation({
           {state.error}
         </p>
       ) : (
-        <p role="status" className="text-muted-foreground">
-          {state.phase === 'starting'
-            ? 'Preparing microphone…'
-            : state.phase === 'recording'
-              ? 'Recording… Escape cancels.'
-              : state.phase === 'transcribing'
-                ? 'Transcribing…'
-                : 'Review transcript'}
-        </p>
+        <div className="flex items-center gap-2">
+          {state.phase === 'recording' && (
+            <LiveDictationWaveform active size="sm" className="shrink-0" />
+          )}
+          <p role="status" className="text-muted-foreground">
+            {state.phase === 'starting'
+              ? 'Preparing microphone…'
+              : state.phase === 'recording'
+                ? 'Recording… Escape cancels.'
+                : state.phase === 'transcribing'
+                  ? 'Transcribing…'
+                  : 'Review transcript'}
+          </p>
+        </div>
       )}
       {(state.transcript || state.preview) && (
         <textarea

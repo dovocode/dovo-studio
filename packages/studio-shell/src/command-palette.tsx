@@ -98,7 +98,7 @@ const CommandOption = memo(function CommandOption({
       aria-selected={selected}
       onMouseMove={() => select(command.id)}
       variant="ghost"
-      className={`w-full justify-between gap-2 rounded-[var(--radius-inner)] border px-2.5 text-xs ${selected ? 'border-border-focus bg-[var(--studio-selected-fill)] text-ink-primary [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-transparent text-ink-secondary'}`}
+      className={`relative w-full justify-between gap-2 rounded-[var(--radius-control)] border border-transparent px-2.5 text-xs ${selected ? 'bg-surface-selection text-ink-primary before:pointer-events-none before:absolute before:left-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-ink-accent' : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary'}`}
       onClick={() => run(command)}
     >
       <span className="flex min-w-0 items-center gap-2 truncate">
@@ -238,7 +238,7 @@ export function CommandPalette({
         <div className="relative">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary"
           />
           <Input
             className="pl-9"
@@ -303,12 +303,12 @@ export function CommandPalette({
             />
           ))}
           {!filtered.length && (
-            <p className="p-4 text-xs text-muted-foreground">No matching commands.</p>
+            <p className="p-4 text-xs text-ink-tertiary">No matching commands.</p>
           )}
         </div>
         <div
           aria-hidden="true"
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/50 pt-2 text-[0.6875rem] text-muted-foreground"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border-hairline pt-2 text-[0.6875rem] text-ink-tertiary"
         >
           <span>↑ ↓ Navigate</span>
           <span>↵ Run</span>

@@ -128,3 +128,56 @@ it('brands agy acp agent mentions as Antigravity with its own icon', async () =>
     detail: 'Agent · Antigravity',
   })
 })
+
+it('lists paired runtimes for @ handoff mentions, prioritizes online peers, and inserts runtime references', async () => {
+  const { runtimeMentionSuggestions, insertRuntimeMention } = await import('./bot-mentions.js')
+  const sources = [
+    {
+      runtimeId: 'cod-id',
+      name: 'cod',
+      host: 'cod.local',
+      active: true,
+      connected: true,
+    },
+    {
+      runtimeId: 'mac-id',
+      name: 'Mac Studio',
+      host: 'mac-studio-van-dominic',
+      active: false,
+      connected: true,
+    },
+    {
+      runtimeId: 'offline-id',
+      name: 'Laptop',
+      active: false,
+      connected: false,
+      error: 'Connection refused',
+    },
+    // Duplicate entry with same runtimeId is deduplicated, keeping the connected record.
+    {
+      runtimeId: 'mac-id',
+      name: 'Mac Studio',
+      active: false,
+      connected: false,
+      error: 'Stale',
+    },
+  ]
+  const all = runtimeMentionSuggestions(sources, '')
+  expect(all.map((item) => [item.name, item.detail, item.reference, !!item.muted])).toEqual([
+    ['Mac Studio', 'Runtime · mac-studio-van-dominic · Online', 'runtime:mac-id', false],
+    ['cod', 'Runtime · cod.local · This computer', 'runtime:cod-id', false],
+    ['Laptop', 'Runtime · Offline', 'runtime:offline-id', true],
+  ])
+  expect(runtimeMentionSuggestions(sources, 'mac').map((item) => item.name)).toEqual(['Mac Studio'])
+  expect(runtimeMentionSuggestions(sources, 'runtime:cod').map((item) => item.name)).toEqual([
+    'cod',
+  ])
+  expect(runtimeMentionSuggestions(sources, 'runtime:').map((item) => item.name)).toEqual([
+    'Mac Studio',
+    'cod',
+    'Laptop',
+  ])
+  const inserted = insertRuntimeMention('Hand off to @mac', 12, 16, all[0])
+  expect(inserted.text).toBe('Hand off to @Mac Studio (`runtime:mac-id`) ')
+  expect(botMentionTargets(inserted.text)).toEqual([])
+})

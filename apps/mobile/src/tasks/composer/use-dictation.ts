@@ -51,6 +51,7 @@ const driver: DictationDriver | null = native
           native.addListener('error', events.error),
           native.addListener('audioend', events.audioend),
           native.addListener('end', events.end),
+          ...(events.volumechange ? [native.addListener('volumechange', events.volumechange)] : []),
         ]
         return () => subscriptions.forEach((subscription) => subscription.remove())
       },
@@ -85,6 +86,8 @@ export function useDictation() {
   }, [dictation])
   return {
     ...state,
+    getLevel: dictation.getLevel,
+    subscribeLevel: dictation.subscribeLevel,
     start: (callbacks: DictationCallbacks) => dictation.start(callbacks),
     stop: dictation.stop,
     cancel: dictation.cancel,

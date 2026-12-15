@@ -1,3 +1,4 @@
+import { LauncherDictation } from './launcher-dictation'
 import { LauncherWorkflow } from './launcher-workflow'
 import type { AiWorkflow } from '@dovo/protocol'
 import { LauncherLayouts } from './launcher-layouts'
@@ -12,8 +13,23 @@ import { launcherVariables } from '@dovo/protocol'
 import { LauncherAgent } from './launcher-agent'
 import { launcherUtilities } from './launcher-utilities'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import { LiveDictationWaveform } from '@dovo/studio-ui/dictation-waveform'
 import { type LauncherEntry, type LauncherWindowAction } from '@dovo/protocol'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
+import { useAppPreferences } from '@dovo/studio-core'
+import {
+  dictationSession,
+  insertDictation,
+  recordDictation,
+} from '@dovo/studio-core/dictation-session'
 import {
   classifyClip,
   extractCssColor,
@@ -22,6 +38,18 @@ import {
   type ClipAnalysis,
 } from './launcher-clipboard-helpers'
 import { LauncherActionPanel, type LauncherActionItem } from './launcher-action-panel'
+import {
+  LAUNCHER_FOOTER_BAR,
+  LAUNCHER_HEADER_BAR,
+  LAUNCHER_IDLE_ROW,
+  LAUNCHER_MODULE_CARD,
+  LAUNCHER_SELECTED_ROW,
+  LauncherThreadMeta,
+  LauncherThreadStatus,
+  THREAD_TONE_STYLES,
+  inferEntryTone,
+  threadStatusIcon,
+} from './launcher-thread-style'
 import { LauncherDevTools, type DevToolMode } from './launcher-devtools'
 import { LauncherEmoji } from './launcher-emoji'
 import { appendToFloatingNote, LauncherNotes } from './launcher-notes'
@@ -35,20 +63,26 @@ import {
   AppWindow,
   ArrowLeft,
   ArrowRight,
+  Bot,
   Calculator,
   Code2,
   Copy,
+  FileDiff,
+  FolderGit2,
   FolderSearch,
+  GitPullRequest,
   Globe,
   Image,
   LayoutPanelLeft,
   Link2,
+  Mic,
   Monitor,
   PanelRight,
   Pencil,
   Plus,
   Smile,
   Sparkles,
+  Square,
   Pin,
   PinOff,
   ClipboardList,
@@ -60,15 +94,18 @@ import {
   Settings2,
   StickyNote,
   Tag,
+  Terminal,
   Timer,
   Trash2,
   Volume1,
   Volume2,
   VolumeX,
   Wand2,
+  Workflow,
   X,
 } from 'lucide-react'
 import {
+  desktopDictationBridge,
   randomUUID,
   quickAiCommands as aiCommands,
   type DesktopPaletteSettings,
@@ -162,8 +199,8 @@ function Settings({
   const update = (patch: Partial<DesktopPaletteSettings>) => set({ ...settings, ...patch })
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex-1 space-y-4 overflow-auto px-4 py-4 text-xs">
-        <div className="space-y-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3.5">
+      <div className="flex-1 space-y-4 overflow-auto bg-surface-l0/35 px-4 py-4 text-xs">
+        <div className={`space-y-3 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
           <div>
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
               Global shortcuts
@@ -173,31 +210,49 @@ function Settings({
               Backspace clears a shortcut.
             </p>
           </div>
-          {(['shortcut', 'historyShortcut', 'aiShortcut', 'selectionShortcut'] as const).map(
-            (field, index) => {
-              const label = [
-                'Command palette',
-                'Clipboard history',
-                'Quick AI',
-                'Quick AI with selection',
-              ][index]!
-              return (
-                <label
-                  key={field}
-                  className="flex items-center justify-between gap-3 text-xs text-ink-primary"
-                >
-                  {label}
-                  <Hotkey
-                    label={label}
-                    value={settings[field] ?? ''}
-                    change={(value) => update({ [field]: value })}
-                  />
-                </label>
-              )
-            },
-          )}
+          {(
+            [
+              'shortcut',
+              'historyShortcut',
+              'aiShortcut',
+              'selectionShortcut',
+              'dictationShortcut',
+            ] as const
+          ).map((field, index) => {
+            const label = [
+              'Command palette',
+              'Clipboard history',
+              'Quick AI',
+              'Quick AI with selection',
+              'System-wide dictation',
+            ][index]!
+            return (
+              <label
+                key={field}
+                className="flex items-center justify-between gap-3 text-xs text-ink-primary"
+              >
+                {label}
+                <Hotkey
+                  label={label}
+                  value={settings[field] ?? ''}
+                  change={(value) => update({ [field]: value })}
+                />
+              </label>
+            )
+          })}
+          <label className="flex items-center gap-2 pt-1 text-ink-primary">
+            <Checkbox
+              checked={settings.dictationAutoPaste !== false}
+              onCheckedChange={(v) => update({ dictationAutoPaste: v === true })}
+            />
+            Paste dictated text automatically into the active app
+          </label>
+          <p className="pl-6 text-xs text-ink-tertiary">
+            Press your system-wide dictation shortcut from any app to start speaking, and press it
+            again (or Enter) to paste at the cursor. Turn off to review or run AI cleanup first.
+          </p>
         </div>
-        <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3.5">
+        <div className={`space-y-2.5 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
             Ranking & suggestions
           </h3>
@@ -253,7 +308,7 @@ function Settings({
             Skip likely tokens, keys and passwords in new copies
           </label>
         </div>
-        <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3.5">
+        <div className={`space-y-2.5 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
             Links, prompts, AI commands and snippets
           </h3>
@@ -428,7 +483,7 @@ function Settings({
             </div>
           )}
         </div>
-        <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3.5">
+        <div className={`space-y-2.5 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
             Clipboard history
           </h3>
@@ -480,7 +535,7 @@ function Settings({
           </p>
         </div>
       </div>
-      <div className="flex justify-end border-t border-border-hairline bg-surface-l2/60 px-4 py-2.5">
+      <div className="flex justify-end border-t border-border-hairline bg-surface-l1/90 px-4 py-2.5">
         <Button
           size="sm"
           disabled={!!editor}
@@ -804,6 +859,85 @@ export function DesktopPaletteView({
   const input = useRef<HTMLInputElement>(null)
   const selected = useRef<HTMLButtonElement>(null)
   const pending = useRef(false)
+  const appPrefs = useAppPreferences()
+  const speechBridge = useMemo(
+    () => desktopDictationBridge(appPrefs.dictationProvider),
+    [appPrefs.dictationProvider],
+  )
+  const dictationState = useSyncExternalStore(
+    dictationSession.subscribe,
+    dictationSession.read,
+    dictationSession.read,
+  )
+  const searchDictationScope = 'launcher-search'
+  const searchDictationOwn = dictationState?.scope === searchDictationScope
+  const searchDictationRecording = searchDictationOwn && dictationState?.phase === 'recording'
+  const searchDictationBusy =
+    searchDictationOwn &&
+    !!dictationState &&
+    (dictationState.phase === 'starting' ||
+      dictationState.phase === 'recording' ||
+      dictationState.phase === 'transcribing')
+  const queryRef = useRef(query)
+  queryRef.current = query
+  const toggleSearchDictation = useCallback(() => {
+    if (!speechBridge) {
+      navigate('dictation')
+      return
+    }
+    const activeSession = dictationSession.read()
+    if (activeSession?.scope === searchDictationScope && activeSession.phase === 'recording') {
+      void dictationSession.finish()
+      return
+    }
+    if (activeSession?.scope === searchDictationScope && activeSession.phase === 'error') {
+      dictationSession.clear()
+    } else if (activeSession) {
+      return
+    }
+    void dictationSession.start({
+      scope: searchDictationScope,
+      taskId: searchDictationScope,
+      transient: true,
+      title: 'Launcher search',
+      bridge: speechBridge,
+      language: appPrefs.dictationLanguage,
+      capture: recordDictation,
+      accept(text) {
+        const current = queryRef.current
+        const next = current.trim()
+          ? insertDictation(current, text, current.length, current.length)
+          : text.trim()
+        publish([])
+        search(next)
+        select(undefined)
+        setTimeout(() => input.current?.focus(), 0)
+        return true
+      },
+    })
+  }, [speechBridge, appPrefs.dictationLanguage])
+  useEffect(() => {
+    if (page !== 'search' && page !== 'actions') {
+      if (dictationSession.read()?.scope === searchDictationScope) void dictationSession.cancel()
+    }
+  }, [page])
+  useEffect(
+    () => () => {
+      if (dictationSession.read()?.scope === searchDictationScope) void dictationSession.cancel()
+    },
+    [],
+  )
+  useEffect(() => {
+    if (!bridge.studio?.onDictationToggle) return
+    return bridge.studio.onDictationToggle(() => {
+      if (page === 'dictation' || page === 'ai') return
+      if (page === 'search' || page === 'actions') {
+        toggleSearchDictation()
+        return
+      }
+      navigate('dictation')
+    })
+  }, [bridge.studio, page, toggleSearchDictation])
   function navigate(next: typeof page) {
     show(next)
     search('')
@@ -911,6 +1045,25 @@ export function DesktopPaletteView({
       })
     return stop
   }, [bridge, page, query, agent])
+  const historyCounts = useMemo(() => {
+    const counts: Record<HistoryFilter, number> = {
+      All: state?.history.length ?? 0,
+      Pinned: 0,
+      Links: 0,
+      Code: 0,
+      Colors: 0,
+      Shared: 0,
+    }
+    for (const item of state?.history ?? []) {
+      if (pinnedClips.includes(item.id)) counts.Pinned++
+      if (item.shared) counts.Shared++
+      const kind = classifyClip(item.text).kind
+      if (kind === 'url') counts.Links++
+      if (kind === 'code' || kind === 'json') counts.Code++
+      if (kind === 'color') counts.Colors++
+    }
+    return counts
+  }, [state?.history, pinnedClips])
   if (page === 'emoji')
     return <LauncherEmoji back={() => navigate('search')} dismiss={() => void bridge.dismiss()} />
   if (page === 'devtools')
@@ -1002,6 +1155,29 @@ export function DesktopPaletteView({
         delegate={(text) => prompt(text, agentProfile.id, true)}
       />
     )
+  if (page === 'dictation')
+    return (
+      <LauncherDictation
+        bridge={bridge}
+        registry={registry}
+        appContext={context}
+        hotkeyShortcut={
+          state?.settings.dictationShortcut ? display(state.settings.dictationShortcut) : undefined
+        }
+        autoPaste={state?.settings.dictationAutoPaste !== false}
+        onAutoPasteChange={(next) => {
+          if (state?.settings)
+            void request({
+              action: 'save',
+              settings: { ...state.settings, dictationAutoPaste: next },
+            })
+        }}
+        openedDirectly={target === 'dictation'}
+        back={() => navigate('search')}
+        onAskAi={(text) => openAi(text)}
+        onStartThread={(text) => prompt(text)}
+      />
+    )
   if (page === 'ai')
     return (
       <QuickAi
@@ -1048,7 +1224,7 @@ export function DesktopPaletteView({
     }
     return (
       <form
-        className="space-y-4 p-5"
+        className="flex h-full flex-col"
         onKeyDown={(event) => {
           if (event.key === 'Escape') cancel()
         }}
@@ -1057,30 +1233,34 @@ export function DesktopPaletteView({
           if (argument.trim()) void request({ action: 'search', id: linkId, query: argument })
         }}
       >
-        <header className="flex items-center gap-2">
-          <Button type="button" aria-label="Back" variant="ghost" onClick={cancel}>
-            <ArrowLeft size={16} />
+        <header className={LAUNCHER_HEADER_BAR}>
+          <Button type="button" size="icon-sm" aria-label="Back" variant="ghost" onClick={cancel}>
+            <ArrowLeft size={15} />
           </Button>
-          <h2 className="font-medium">{link.name}</h2>
+          <h2 className="truncate text-xs font-semibold tracking-tight text-ink-primary">
+            {link.name}
+          </h2>
         </header>
-        <Input
-          autoFocus
-          aria-label="Search term"
-          placeholder="Search term…"
-          maxLength={1000}
-          value={argument}
-          onChange={(event) => setArgument(event.target.value)}
-        />
-        <p className="break-all text-xs text-muted-foreground">{link.value}</p>
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
-        <Button type="submit" disabled={!argument.trim()}>
-          <ExternalLink size={14} />
-          Open link
-        </Button>
+        <div className="flex-1 space-y-3 bg-surface-l0/35 p-4">
+          <Input
+            autoFocus
+            aria-label="Search term"
+            placeholder="Search term…"
+            maxLength={1000}
+            value={argument}
+            onChange={(event) => setArgument(event.target.value)}
+          />
+          <p className="break-all font-mono text-xs text-ink-secondary">{link.value}</p>
+          {error && (
+            <p role="alert" className="text-xs text-status-danger">
+              {error}
+            </p>
+          )}
+          <Button type="submit" size="sm" disabled={!argument.trim()}>
+            <ExternalLink size={14} />
+            Open link
+          </Button>
+        </div>
       </form>
     )
   }
@@ -1253,6 +1433,22 @@ export function DesktopPaletteView({
           kind: 'AI',
           key: settings.aiShortcut,
           select: () => openAi(),
+        },
+        {
+          id: 'dictation',
+          title: 'Dictate',
+          detail: 'Speak to paste into any app or dictate inside the launcher',
+          kind: 'AI',
+          key: settings.dictationShortcut,
+          aliases: [
+            'Voice Dictation',
+            'Speech to Text',
+            'Microphone',
+            'Speak',
+            'Transcribe',
+            'Dicteren',
+          ],
+          select: () => navigate('dictation'),
         },
         {
           id: 'history',
@@ -1839,25 +2035,6 @@ export function DesktopPaletteView({
   const heroColor = heroRow ? (extractCssColor(heroRow.title) ?? extractCssColor(query)) : undefined
   const splitPreview =
     page === 'history' || page === 'snippets' || (page === 'search' && showDetails)
-  const historyCounts = useMemo(() => {
-    const counts: Record<HistoryFilter, number> = {
-      All: state?.history.length ?? 0,
-      Pinned: 0,
-      Links: 0,
-      Code: 0,
-      Colors: 0,
-      Shared: 0,
-    }
-    for (const item of state?.history ?? []) {
-      if (pinnedClips.includes(item.id)) counts.Pinned++
-      if (item.shared) counts.Shared++
-      const kind = classifyClip(item.text).kind
-      if (kind === 'url') counts.Links++
-      if (kind === 'code' || kind === 'json') counts.Code++
-      if (kind === 'color') counts.Colors++
-    }
-    return counts
-  }, [state?.history, pinnedClips])
   const buildRowActions = (row: MatchedRow | undefined): LauncherActionItem[] => {
     if (!row) return []
     const saveSettings = (patch: Partial<DesktopPaletteSettings>) => {
@@ -2066,6 +2243,14 @@ export function DesktopPaletteView({
     apps: 'Apps',
   }
   const sectionFor = (row: MatchedRow): string | undefined => {
+    if (page === 'agents' && !q && row.entry) {
+      const tone = inferEntryTone(row.entry)
+      if (tone === 'attention') return 'Needs input'
+      if (tone === 'danger') return 'Failed'
+      if (tone === 'active') return 'Working'
+      if (tone === 'success') return 'Ready'
+      return 'Other threads'
+    }
     if (page !== 'search' || q) return undefined
     if (row.pinned) return 'Pinned'
     if (row.entry?.reason) return 'Needs attention'
@@ -2079,6 +2264,14 @@ export function DesktopPaletteView({
       return 'Applications'
     return 'Commands'
   }
+  const sectionDotClass = (section: string) => {
+    if (section === 'Needs attention' || section === 'Needs input') return 'bg-status-warning'
+    if (section === 'Failed') return 'bg-status-danger'
+    if (section === 'Working' || section === 'Pinned' || section === 'Suggested')
+      return 'bg-ink-accent'
+    if (section === 'Ready') return 'bg-status-success'
+    return 'bg-ink-tertiary'
+  }
   const icons = {
     AI: Sparkles,
     Snippet: ClipboardCopy,
@@ -2090,30 +2283,60 @@ export function DesktopPaletteView({
     Link: ExternalLink,
   }
   const iconSpecForRow = (row: Row) => {
-    if (row.id === 'emoji') return { Icon: Smile, tint: 'text-amber-400' }
-    if (row.id === 'notes') return { Icon: StickyNote, tint: 'text-amber-400' }
-    if (row.id === 'devtools' || row.id.startsWith('devtool:'))
-      return { Icon: Code2, tint: 'text-cyan-400' }
-    if (row.id === 'timer') return { Icon: Timer, tint: 'text-rose-400' }
-    if (row.id === 'world-clock') return { Icon: Globe, tint: 'text-sky-400' }
-    if (row.id === 'files') return { Icon: FolderSearch, tint: 'text-blue-400' }
-    if (row.id === 'clips') return { Icon: Image, tint: 'text-violet-400' }
-    if (row.id === 'layouts') return { Icon: LayoutPanelLeft, tint: 'text-indigo-400' }
-    if (row.id === 'snippets') return { Icon: ClipboardCopy, tint: 'text-emerald-400' }
-    if (row.id === 'history') return { Icon: ClipboardList, tint: 'text-teal-400' }
-    if (row.id === 'links') return { Icon: Link2, tint: 'text-sky-400' }
-    if (row.id === 'apps') return { Icon: LayoutGrid, tint: 'text-blue-400' }
-    if (row.id === 'system:volume-up') return { Icon: Volume2, tint: 'text-emerald-400' }
-    if (row.id === 'system:volume-down') return { Icon: Volume1, tint: 'text-emerald-400' }
-    if (row.id === 'system:mute') return { Icon: VolumeX, tint: 'text-amber-400' }
-    if (row.id === 'system:display-settings') return { Icon: Monitor, tint: 'text-sky-400' }
-    if (row.id.startsWith('window:')) return { Icon: AppWindow, tint: 'text-indigo-400' }
-    if (row.id.startsWith('calc:') || row.id.startsWith('util:'))
-      return { Icon: Calculator, tint: 'text-emerald-400' }
+    if (row.entry) {
+      const tone = inferEntryTone(row.entry)
+      const toneText = THREAD_TONE_STYLES[tone].statusText
+      if (row.entry.category === 'Thread')
+        return { Icon: threadStatusIcon(row.entry.status ?? row.entry.reason), tint: toneText }
+      if (row.entry.category === 'Automation') return { Icon: Workflow, tint: toneText }
+      if (row.entry.category === 'Terminal') return { Icon: Terminal, tint: toneText }
+      if (row.entry.category === 'Project' || row.entry.category === 'Project link')
+        return { Icon: FolderGit2, tint: 'text-ink-accent' }
+      if (row.entry.category === 'Pull request')
+        return { Icon: GitPullRequest, tint: 'text-ink-accent' }
+      if (row.entry.category === 'Changed file')
+        return { Icon: FileDiff, tint: 'text-ink-secondary' }
+      if (row.entry.category === 'Computer') return { Icon: Monitor, tint: 'text-ink-accent' }
+      if (
+        row.entry.category === 'Browser tab' ||
+        row.entry.category === 'Bookmark' ||
+        row.entry.category === 'History'
+      )
+        return { Icon: Globe, tint: 'text-status-info' }
+      return { Icon: MessageSquarePlus, tint: toneText }
+    }
+    if (row.id === 'dictation') return { Icon: Mic, tint: 'text-status-danger' }
+    if (row.id === 'agents') return { Icon: Bot, tint: 'text-ink-accent' }
+    if (row.id === 'emoji') return { Icon: Smile, tint: 'text-status-warning' }
+    if (row.id === 'notes') return { Icon: StickyNote, tint: 'text-status-warning' }
+    if (row.id === 'devtools' || row.id.startsWith('dev:') || row.id.startsWith('devtool:'))
+      return { Icon: Code2, tint: 'text-status-info' }
+    if (row.id === 'timer') return { Icon: Timer, tint: 'text-status-warning' }
+    if (row.id === 'world-clock') return { Icon: Globe, tint: 'text-status-info' }
+    if (row.id === 'files') return { Icon: FolderSearch, tint: 'text-ink-accent' }
+    if (row.id === 'clips') return { Icon: Image, tint: 'text-ink-accent' }
+    if (row.id === 'layouts') return { Icon: LayoutPanelLeft, tint: 'text-ink-secondary' }
+    if (row.id === 'snippets') return { Icon: ClipboardCopy, tint: 'text-status-success' }
+    if (row.id === 'history') return { Icon: ClipboardList, tint: 'text-status-info' }
+    if (row.id === 'links') return { Icon: Link2, tint: 'text-status-info' }
+    if (row.id === 'apps') return { Icon: LayoutGrid, tint: 'text-ink-accent' }
+    if (row.id === 'system:volume-up') return { Icon: Volume2, tint: 'text-status-success' }
+    if (row.id === 'system:volume-down') return { Icon: Volume1, tint: 'text-status-success' }
+    if (row.id === 'system:mute') return { Icon: VolumeX, tint: 'text-status-warning' }
+    if (row.id === 'system:display-settings') return { Icon: Monitor, tint: 'text-status-info' }
+    if (row.id.startsWith('window:')) return { Icon: AppWindow, tint: 'text-ink-secondary' }
+    if (
+      row.id.startsWith('calc:') ||
+      row.id.startsWith('util:') ||
+      row.id.startsWith('utility:') ||
+      row.id.startsWith('gen:')
+    )
+      return { Icon: Calculator, tint: 'text-status-success' }
     if (row.kind === 'AI') return { Icon: Sparkles, tint: 'text-ink-accent' }
     if (row.kind === 'Prompt') return { Icon: MessageSquarePlus, tint: 'text-ink-accent' }
-    if (row.kind === 'Link') return { Icon: ExternalLink, tint: 'text-sky-400' }
-    if (row.kind === 'Snippet') return { Icon: ClipboardCopy, tint: 'text-emerald-400' }
+    if (row.kind === 'Link') return { Icon: ExternalLink, tint: 'text-status-info' }
+    if (row.kind === 'Snippet') return { Icon: ClipboardCopy, tint: 'text-status-success' }
+    if (row.kind === 'Clipboard') return { Icon: ClipboardList, tint: 'text-status-info' }
     if (row.kind === 'Settings') return { Icon: Settings2, tint: 'text-ink-secondary' }
     return { Icon: icons[row.kind], tint: '' }
   }
@@ -2123,12 +2346,17 @@ export function DesktopPaletteView({
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault()
+          if (searchDictationBusy || (searchDictationOwn && dictationState?.phase === 'error')) {
+            void dictationSession.cancel()
+            input.current?.focus()
+            return
+          }
           if (page !== 'search') returnToSearch()
           else void bridge.dismiss()
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2.5">
+      <header className={LAUNCHER_HEADER_BAR}>
         {page !== 'search' && (
           <Button size="icon-sm" aria-label="Back" variant="ghost" onClick={returnToSearch}>
             <ArrowLeft size={15} />
@@ -2153,7 +2381,7 @@ export function DesktopPaletteView({
               aria-controls="desktop-palette-options"
               aria-activedescendant={activeRow ? paletteOptionId(activeRow.id) : undefined}
               aria-label={page === 'actions' ? 'Filter actions' : 'Search palette'}
-              className="h-8 flex-1 border-none bg-transparent px-0 text-sm text-ink-primary placeholder:text-ink-tertiary shadow-none focus-visible:ring-0"
+              className="h-8 flex-1 border-none bg-transparent px-0 text-sm text-ink-primary placeholder:text-ink-tertiary shadow-none focus-visible:outline-none focus-visible:ring-0"
               placeholder={
                 page === 'agents'
                   ? 'Search agents and threads…'
@@ -2174,6 +2402,30 @@ export function DesktopPaletteView({
               }}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return
+                if (
+                  (page === 'search' || page === 'actions') &&
+                  (e.ctrlKey || e.metaKey) &&
+                  e.shiftKey &&
+                  !e.altKey &&
+                  e.key.toLowerCase() === 'm' &&
+                  speechBridge
+                ) {
+                  e.preventDefault()
+                  toggleSearchDictation()
+                  return
+                }
+                if (
+                  searchDictationRecording &&
+                  e.key === 'Enter' &&
+                  !e.ctrlKey &&
+                  !e.metaKey &&
+                  !e.altKey &&
+                  !e.shiftKey
+                ) {
+                  e.preventDefault()
+                  void dictationSession.finish()
+                  return
+                }
                 if (page === 'search' && q && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault()
                   if (e.shiftKey) prompt(query, undefined, true)
@@ -2322,6 +2574,33 @@ export function DesktopPaletteView({
                 <Plus size={12} /> New
               </Button>
             )}
+            {(page === 'search' || page === 'actions') && speechBridge && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                className={
+                  searchDictationRecording
+                    ? 'shrink-0 border border-status-danger-border bg-status-danger-soft text-status-danger hover:bg-status-danger-soft'
+                    : 'shrink-0 text-ink-tertiary hover:text-ink-primary'
+                }
+                aria-label={searchDictationRecording ? 'Stop dictating' : 'Dictate into launcher'}
+                title={
+                  searchDictationRecording
+                    ? 'Stop dictating (↵)'
+                    : `Dictate into launcher (${mac ? '⌘⇧M' : 'Ctrl+Shift+M'})`
+                }
+                disabled={
+                  !!dictationState && !searchDictationRecording && dictationState.phase !== 'error'
+                }
+                onClick={toggleSearchDictation}
+              >
+                {searchDictationRecording ? (
+                  <Square size={13} className="animate-pulse" />
+                ) : (
+                  <Mic size={14} />
+                )}
+              </Button>
+            )}
             {page === 'search' && q && (
               <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
                 {matches.length}
@@ -2366,6 +2645,65 @@ export function DesktopPaletteView({
           <X size={15} />
         </Button>
       </header>
+      {searchDictationOwn && (searchDictationBusy || dictationState?.phase === 'error') && (
+        <div
+          role={dictationState?.phase === 'error' ? 'alert' : 'status'}
+          className="flex items-center justify-between gap-2 border-b border-status-danger-border/60 bg-status-danger-soft px-3.5 py-1.5 text-xs"
+        >
+          {dictationState?.phase === 'error' ? (
+            <>
+              <span className="min-w-0 flex-1 truncate text-destructive">
+                {dictationState.error}
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => {
+                    dictationSession.clear()
+                    navigate('dictation')
+                  }}
+                >
+                  Set up dictation
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => dictationSession.clear()}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="flex min-w-0 flex-1 items-center gap-2.5 text-ink-primary">
+                <LiveDictationWaveform
+                  active={searchDictationRecording}
+                  size="sm"
+                  className="shrink-0"
+                />
+                <span className="truncate">
+                  {dictationState?.preview ||
+                    (dictationState?.phase === 'transcribing'
+                      ? 'Transcribing…'
+                      : 'Listening… speak to fill launcher input')}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2 text-[11px] text-ink-tertiary">
+                <span>
+                  Done <Kbd>↵</Kbd>
+                </span>
+                <span>
+                  Cancel <Kbd>Esc</Kbd>
+                </span>
+              </span>
+            </>
+          )}
+        </div>
+      )}
       {page === 'history' && clearing && (
         <p className="border-b border-border-hairline bg-surface-l2/40 px-4 py-2 text-xs text-ink-secondary">
           This also removes local images and text files in Saved clips.
@@ -2630,19 +2968,15 @@ export function DesktopPaletteView({
             <button
               key={item}
               type="button"
-              className={
-                'inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-inner)] px-2 py-1 text-[11px] font-medium transition-colors ' +
-                (historyFilter === item
-                  ? 'bg-surface-l3 text-ink-primary ring-1 ring-inset ring-border-default'
-                  : 'text-ink-tertiary hover:bg-control-hover hover:text-ink-primary')
-              }
+              aria-pressed={historyFilter === item}
+              className="studio-filter-chip inline-flex shrink-0 items-center gap-1.5 text-ink-secondary aria-pressed:text-ink-primary"
               onClick={() => {
                 setHistoryFilter(item)
                 select(undefined)
               }}
             >
               <span>{item}</span>
-              <span className="font-mono text-[10px] opacity-70">{historyCounts[item]}</span>
+              <span className="font-mono text-[10px] opacity-65">{historyCounts[item]}</span>
             </button>
           ))}
         </div>
@@ -2652,6 +2986,7 @@ export function DesktopPaletteView({
           {(
             [
               ['Quick AI', () => openAi()],
+              ['Dictate', () => navigate('dictation')],
               ['Clipboard', () => navigate('history')],
               ['Snippets', () => navigate('snippets')],
               ['Notes', () => navigate('notes')],
@@ -2665,7 +3000,7 @@ export function DesktopPaletteView({
             <button
               key={label}
               type="button"
-              className="shrink-0 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
+              className="shrink-0 rounded-[var(--radius-pill)] border border-border-hairline bg-[var(--surface-module-effective)] px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors duration-[var(--motion-instant)] hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
               onClick={go}
             >
               {label}
@@ -2689,10 +3024,10 @@ export function DesktopPaletteView({
           {heroRow && (
             <div
               className={
-                'mx-2 mt-2 overflow-hidden rounded-[var(--radius-card)] border transition-colors ' +
-                (active === 0
-                  ? 'border-border-focus bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]'
-                  : 'border-border-hairline bg-surface-l2/60')
+                'mx-2.5 mt-2 overflow-hidden transition-colors ' +
+                LAUNCHER_MODULE_CARD +
+                ' ' +
+                (active === 0 ? 'border-ink-accent/40 bg-surface-selection' : '')
               }
             >
               <button
@@ -2779,16 +3114,27 @@ export function DesktopPaletteView({
                 const showSection = section && section !== prevSection
                 const isSelected = i === active
                 const suggestionReason = suggestions.find((s) => s.id === row.id)?.reason
+                const entryTone = row.entry ? inferEntryTone(row.entry) : undefined
+                const entryToneStyle = entryTone ? THREAD_TONE_STYLES[entryTone] : undefined
+                const isThreadRow = row.entry?.category === 'Thread'
+                const needsInputRail =
+                  isThreadRow && entryTone === 'attention' && !isSelected
+                    ? ' before:pointer-events-none before:absolute before:left-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-status-warning'
+                    : ''
                 return (
                   <div key={row.id}>
                     {showSection && (
                       <div
                         className={
-                          'px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary ' +
-                          (i > 0 ? 'pt-2.5' : 'pt-1')
+                          'flex items-center gap-1.5 px-2.5 pb-1 text-[11px] font-medium text-ink-secondary ' +
+                          (i > 0 ? 'mt-2 border-t border-border-hairline pt-2' : 'pt-1')
                         }
                       >
-                        {section}
+                        <span
+                          className={`size-1.5 shrink-0 rounded-[var(--radius-pill)] ${sectionDotClass(section)}`}
+                          aria-hidden="true"
+                        />
+                        <span>{section}</span>
                       </div>
                     )}
                     <div
@@ -2796,10 +3142,9 @@ export function DesktopPaletteView({
                       role="option"
                       aria-selected={isSelected}
                       className={
-                        'group flex items-center gap-1.5 rounded-[var(--radius-inner)] border px-2 transition-colors duration-[var(--motion-instant)] ' +
-                        (isSelected
-                          ? 'border-border-focus bg-[var(--studio-selected-fill)] text-ink-primary [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]'
-                          : 'border-transparent text-ink-secondary hover:bg-control-hover hover:text-ink-primary')
+                        'group flex items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 transition-colors duration-[var(--motion-instant)] ' +
+                        (isSelected ? LAUNCHER_SELECTED_ROW : LAUNCHER_IDLE_ROW) +
+                        needsInputRail
                       }
                     >
                       {page === 'apps' && settings ? (
@@ -2815,7 +3160,7 @@ export function DesktopPaletteView({
                               />
                             }
                           />
-                          <span className="flex-1 truncate py-2.5 text-xs font-medium text-ink-primary">
+                          <span className="flex-1 truncate py-2.5 text-[13px] font-medium text-ink-primary">
                             {row.title}
                           </span>
                           {!hidden && (
@@ -2865,12 +3210,16 @@ export function DesktopPaletteView({
                               fallback={
                                 <span
                                   className={
-                                    'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border ' +
-                                    (isSelected
-                                      ? 'border-border-focus/40 bg-surface-l3 text-ink-primary'
-                                      : row.kind === 'AI'
-                                        ? 'border-border-hairline bg-surface-l2 text-ink-accent'
-                                        : 'border-border-hairline bg-surface-l2/70 text-ink-secondary')
+                                    'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-control)] border ' +
+                                    (entryToneStyle && entryTone !== 'neutral'
+                                      ? isSelected
+                                        ? entryToneStyle.iconBoxSelected
+                                        : entryToneStyle.iconBox
+                                      : isSelected
+                                        ? 'border-border-default bg-surface-l3 text-ink-primary'
+                                        : row.kind === 'AI'
+                                          ? 'border-ink-accent/25 bg-surface-selection/60 text-ink-accent'
+                                          : 'border-border-hairline bg-surface-l2/80 text-ink-secondary')
                                   }
                                 >
                                   {row.clipMeta?.analysis.color ? (
@@ -2882,7 +3231,13 @@ export function DesktopPaletteView({
                                   ) : (
                                     <Icon
                                       size={14}
-                                      className={!isSelected && tint ? tint : undefined}
+                                      className={
+                                        entryToneStyle && entryTone !== 'neutral'
+                                          ? entryTone === 'active'
+                                            ? 'motion-safe:animate-spin [animation-duration:4s]'
+                                            : undefined
+                                          : tint || undefined
+                                      }
                                       aria-hidden="true"
                                     />
                                   )}
@@ -2890,12 +3245,19 @@ export function DesktopPaletteView({
                               }
                             />
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-xs font-medium text-ink-primary">
+                              <span className="block truncate text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-ink-primary">
                                 <HighlightedText text={row.title} ranges={row.titleHighlights} />
                               </span>
-                              <span className="block truncate text-[11px] text-ink-tertiary">
-                                {suggestionReason ?? row.detail}
-                              </span>
+                              {isThreadRow && row.entry ? (
+                                <LauncherThreadMeta
+                                  entry={row.entry}
+                                  fallback={suggestionReason ?? row.detail}
+                                />
+                              ) : (
+                                <span className="block truncate text-[11px] leading-[15px] text-ink-secondary">
+                                  {suggestionReason ?? row.detail}
+                                </span>
+                              )}
                             </span>
                             {page === 'search' && q && i < 9 && (
                               <Kbd className="hidden shrink-0 opacity-60 sm:inline-flex">
@@ -2910,30 +3272,36 @@ export function DesktopPaletteView({
                                 {row.alias}
                               </Badge>
                             )}
-                            {row.entry?.reason && (
-                              <Badge
-                                variant="secondary"
-                                className="shrink-0 px-1.5 py-0 text-[10px]"
-                              >
-                                {row.entry.reason}
-                              </Badge>
-                            )}
-                            {row.entry ? (
-                              <Badge
-                                variant="secondary"
-                                className="shrink-0 px-1.5 py-0 text-[10px] font-normal"
-                              >
-                                {row.entry.category}
-                              </Badge>
-                            ) : row.key ? (
-                              <Kbd className="shrink-0">{display(row.key)}</Kbd>
+                            {isThreadRow && row.entry ? (
+                              <LauncherThreadStatus entry={row.entry} />
                             ) : (
-                              <Badge
-                                variant="secondary"
-                                className="shrink-0 px-1.5 py-0 text-[10px] font-normal"
-                              >
-                                {row.kind}
-                              </Badge>
+                              <>
+                                {row.entry?.reason && (
+                                  <Badge
+                                    variant={entryToneStyle?.badgeVariant ?? 'secondary'}
+                                    className="shrink-0 px-1.5 py-0 text-[10px]"
+                                  >
+                                    {row.entry.reason}
+                                  </Badge>
+                                )}
+                                {row.entry ? (
+                                  <Badge
+                                    variant="secondary"
+                                    className="shrink-0 px-1.5 py-0 text-[10px] font-normal"
+                                  >
+                                    {row.entry.category}
+                                  </Badge>
+                                ) : row.key ? (
+                                  <Kbd className="shrink-0">{display(row.key)}</Kbd>
+                                ) : (
+                                  <Badge
+                                    variant="secondary"
+                                    className="shrink-0 px-1.5 py-0 text-[10px] font-normal"
+                                  >
+                                    {row.kind}
+                                  </Badge>
+                                )}
+                              </>
                             )}
                           </button>
                           {page === 'history' && settings && row.title.length <= 4000 && (
@@ -3284,7 +3652,7 @@ export function DesktopPaletteView({
               </aside>
             )}
           </div>
-          <footer className="flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-[11px] text-ink-tertiary">
+          <footer className={LAUNCHER_FOOTER_BAR}>
             <span className="flex min-w-0 items-center gap-2 truncate">
               {page === 'apps' ? (
                 'Hidden apps stay available here.'

@@ -91,6 +91,7 @@ export function bindings(settings: DesktopPaletteSettings) {
   add(settings.historyShortcut, 'history')
   add(settings.aiShortcut ?? '', 'ai')
   add(settings.selectionShortcut ?? '', 'selection')
+  add(settings.dictationShortcut ?? '', 'dictation')
   for (const item of settings.commands) {
     if (item.workflow && item.kind !== 'ai')
       throw new Error('Only Quick AI commands support follow-ups.')
@@ -281,7 +282,8 @@ export class DesktopPalette {
         if (
           !globalShortcut.register(shortcut, () => {
             const id = this.keys.get(shortcut)
-            if (id === 'search' || id === 'history' || id === 'ai') this.show(id)
+            if (id === 'search' || id === 'history' || id === 'ai' || id === 'dictation')
+              this.show(id)
             else if (id === 'selection') this.show({ ai: '', selection: true })
             else if (id) void this.run(id).catch(() => this.show('settings'))
           })
@@ -430,6 +432,9 @@ export class DesktopPalette {
     if (!force && this.scanned > 0) return Promise.resolve()
     return run
   }
+  async writeClipboard(text: string) {
+    await this.copy(text)
+  }
   private async copy(text: string) {
     this.generation++
     this.previous = clipboardFingerprint(text)
@@ -473,9 +478,16 @@ export class DesktopPalette {
           this.settings.learn &&
           (this.apps.some((app) => app.id === input.id) ||
             this.settings.commands.some((c) => c.id === input.id) ||
-            ['ai', 'agents', 'prompt', 'history', 'compare', 'related', 'selection'].includes(
-              input.id,
-            ))
+            [
+              'ai',
+              'agents',
+              'prompt',
+              'history',
+              'dictation',
+              'compare',
+              'related',
+              'selection',
+            ].includes(input.id))
         ) {
           const at = Date.now()
           this.choices = recentChoices(

@@ -113,9 +113,36 @@ export function catalogRows(
                   : task.waitingForFeedback
                     ? 'Ready for feedback'
                     : undefined
+      const statusMeta: {
+        status: string
+        tone: NonNullable<LauncherEntry['tone']>
+      } = needs.has(task.id)
+        ? { status: 'Needs input', tone: 'attention' }
+        : failedPull || task.status === 'failed'
+          ? { status: 'Failed', tone: 'danger' }
+          : task.queuePaused
+            ? { status: 'Paused', tone: 'attention' }
+            : task.status === 'running'
+              ? { status: 'Working', tone: 'active' }
+              : !connected
+                ? { status: 'Offline', tone: 'neutral' }
+                : (task.raceId && task.status === 'review') ||
+                    task.waitingForFeedback ||
+                    task.status === 'review' ||
+                    task.status === 'done'
+                  ? { status: 'Done', tone: 'success' }
+                  : task.status === 'cancelled'
+                    ? { status: 'Stopped', tone: 'neutral' }
+                    : task.status === 'draft'
+                      ? { status: 'Draft', tone: 'neutral' }
+                      : { status: 'Settled', tone: 'neutral' }
       if (suggestion && !reason) continue
       const title = task.title || 'Untitled thread'
-      const detail = [label, repos.get(task.repositoryId), task.agentName, reason ?? task.status]
+      const projectName = repos.get(task.repositoryId)
+      const branch = task.checkoutBranch || undefined
+      const updatedAt = task.updatedAt || task.createdAt || undefined
+      const changedFiles = task.files.length
+      const detail = [label, projectName, task.agentName, reason ?? task.status]
         .filter(Boolean)
         .join(' · ')
       const run = () => open(runtimeId, 'tasks', task.id)
@@ -136,8 +163,17 @@ export function catalogRows(
             category: 'Thread',
             runtimeId,
             taskId: task.id,
-            runId: task.activeRunId,
-            reason,
+            ...(task.activeRunId ? { runId: task.activeRunId } : {}),
+            ...(reason ? { reason } : {}),
+            status: statusMeta.status,
+            tone: statusMeta.tone,
+            ...(projectName ? { projectName } : {}),
+            ...(branch ? { branch } : {}),
+            computerName: profile.name,
+            ...(task.agentName ? { agentName: task.agentName } : {}),
+            ...(updatedAt ? { updatedAt } : {}),
+            ...(changedFiles > 0 ? { changedFiles } : {}),
+            ...(!connected ? { offline: true } : {}),
             priority,
             run,
           },
@@ -192,7 +228,11 @@ export function catalogRows(
         runtimeId,
         title: flow.name,
         detail: [label, reason].filter(Boolean).join(' · '),
-        reason,
+        ...(reason ? { reason } : {}),
+        status: failed ? 'Failed' : next ? 'Waiting' : 'Settled',
+        tone: failed ? 'danger' : next ? 'active' : 'neutral',
+        computerName: profile.name,
+        ...(!connected ? { offline: true } : {}),
         priority: failed ? 2 : 0,
         run: () => open(runtimeId, 'jobs', failed ? last.id : flow.id),
       })
@@ -229,6 +269,9 @@ export function catalogRows(
             title: terminal.customTitle || terminal.title || 'Terminal',
             detail: label + ' · ' + reason,
             reason,
+            status: 'Failed',
+            tone: 'danger',
+            computerName: profile.name,
             priority: 1,
             run: () =>
               open(

@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import { Button, Input } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import type { LauncherStudio, LauncherClips, LauncherFile } from '@dovo/protocol'
+import { LAUNCHER_HEADER_BAR, LAUNCHER_MODULE_CARD } from './launcher-thread-style'
 
 export function LauncherLibrary({
   studio,
@@ -59,15 +60,15 @@ export function LauncherLibrary({
         if (e.key === 'Escape') close()
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+      <header className={LAUNCHER_HEADER_BAR}>
         <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={close}>
           <ArrowLeft size={15} />
         </Button>
-        <h2 className="text-xs font-semibold tracking-tight text-ink-primary">
+        <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink-primary">
           {saved ? 'Saved clips' : 'Find files on this desktop'}
         </h2>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 bg-surface-l0/35 p-4">
         {error && (
           <p role="alert" className="break-words text-destructive">
             {error}
@@ -138,7 +139,7 @@ export function LauncherLibrary({
             </form>
             {saved && (
               <>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-ink-secondary">
                   Save a region during text extraction in Quick AI, or add a UTF-8 text file.{' '}
                   {clips?.temporary ? 'Session only.' : 'Encrypted on this desktop.'} Clipboard
                   retention applies. Clear history also removes saved clips.
@@ -176,7 +177,7 @@ export function LauncherLibrary({
               {items?.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-2.5"
+                  className={`flex items-center gap-2 p-2.5 ${LAUNCHER_MODULE_CARD}`}
                 >
                   <button
                     className="min-w-0 flex-1 text-left"
@@ -211,10 +212,7 @@ export function LauncherLibrary({
                 </div>
               ))}
               {files?.map((file) => (
-                <div
-                  key={file.id}
-                  className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3"
-                >
+                <div key={file.id} className={`space-y-2 p-3 ${LAUNCHER_MODULE_CARD}`}>
                   <strong className="text-xs font-semibold text-ink-primary">{file.name}</strong>
                   <p className="break-words text-xs text-ink-tertiary">{file.path}</p>
                   <div className="flex gap-2">

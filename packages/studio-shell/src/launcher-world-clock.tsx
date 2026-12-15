@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Copy, Globe, Moon, Plus, RotateCcw, Sun, X } from 'lucide-react'
 import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import { LAUNCHER_FOOTER_BAR, LAUNCHER_HEADER_BAR } from './launcher-thread-style'
 
 export type ClockZone = {
   id: string
@@ -124,7 +125,7 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+      <header className={LAUNCHER_HEADER_BAR}>
         <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
           <ArrowLeft size={15} />
         </Button>
@@ -252,7 +253,7 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
         })}
       </div>
 
-      <footer className="flex items-center justify-between border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-[11px] text-ink-tertiary">
+      <footer className={LAUNCHER_FOOTER_BAR}>
         <span>{copied ? `Copied ${copied}` : `${zones.length} timezones pinned`}</span>
         <span className="inline-flex items-center gap-1">
           <Kbd>Esc</Kbd> Back

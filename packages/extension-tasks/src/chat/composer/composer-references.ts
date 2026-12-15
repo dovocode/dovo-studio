@@ -5,6 +5,8 @@ import {
   composerModelReference,
   composerReferences,
   composerTextReferences,
+  resolveRuntimeReferenceDisplay,
+  resolveStudioReferenceDisplay,
   harnessIconData,
   type HarnessIconProvider,
   composerReferenceIcon,
@@ -31,12 +33,18 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
     if (!block.isTextblock) return true
     // Headings and code blocks deliberately accept text only.
     if (!block.type.contentMatch.matchType(richSchema.nodes.context_reference)) return false
-    if (/(?:studio|agent):/.test(block.textContent)) {
+    if (/(?:studio|agent|runtime):/.test(block.textContent)) {
       let identityRun = ''
       let identityOffsets: number[] = []
       const flushIdentities = () => {
         for (const reference of composerReferences(identityRun, resources).filter(
-          (reference) => reference.kind === 'bot' || reference.kind === 'agent',
+          (reference) =>
+            reference.kind === 'bot' ||
+            reference.kind === 'agent' ||
+            (reference.kind === 'runtime' &&
+              identityRun.slice(reference.start, reference.end).includes('(`runtime:')) ||
+            (reference.kind === 'browser' &&
+              identityRun.slice(reference.start, reference.end).includes('(`studio:')),
         ))
           matches.push({
             ...reference,
@@ -115,6 +123,39 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
             )
             if (node.attrs.avatar !== (avatar ?? null))
               updates.push({ position: start, node, provider: undefined, avatar })
+          } else if (kind === 'runtime') {
+            const raw = node.textContent.trim()
+            if (raw.startsWith('@runtime:')) {
+              const resolved = resolveRuntimeReferenceDisplay(raw.slice(1), resources.studioItems)
+              if (resolved && node.attrs.label !== resolved.label)
+                updates.push({
+                  position: start,
+                  node,
+                  provider: undefined,
+                  label: resolved.label,
+                })
+            }
+          } else if (kind === 'thread' || kind === 'browser' || kind === 'studio') {
+            const raw = node.textContent.trim()
+            if (/^@?studio:/.test(raw)) {
+              const resolved = resolveStudioReferenceDisplay(
+                raw.startsWith('@') ? raw.slice(1) : raw,
+                resources.studioItems,
+                resources.bots,
+              )
+              if (
+                resolved &&
+                (node.attrs.label !== resolved.label ||
+                  node.attrs.avatar !== (resolved.avatar ?? null))
+              )
+                updates.push({
+                  position: start,
+                  node,
+                  provider: undefined,
+                  label: resolved.label,
+                  avatar: resolved.avatar,
+                })
+            }
           }
           return
         }
@@ -137,15 +178,20 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
     tr.setNodeMarkup(position, undefined, {
       ...node.attrs,
       ...(label ? { label } : {}),
-      ...(node.attrs.kind === 'bot' ? { avatar: avatar ?? null } : { provider: provider ?? null }),
+      ...(node.attrs.kind === 'bot' ||
+      node.attrs.kind === 'thread' ||
+      node.attrs.kind === 'browser' ||
+      node.attrs.kind === 'studio'
+        ? { avatar: avatar ?? null }
+        : { provider: provider ?? null }),
     })
-  const identities = matches.filter((match) => match.kind === 'bot' || match.kind === 'agent')
-  const distinct = matches.filter(
-    (match) =>
-      match.kind === 'bot' ||
-      match.kind === 'agent' ||
-      !identities.some((entry) => match.start < entry.end && match.end > entry.start),
-  )
+  const distinct: ComposerReference[] = []
+  for (const match of [...matches].sort(
+    (a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start,
+  )) {
+    if (distinct.some((entry) => match.start < entry.end && match.end > entry.start)) continue
+    distinct.push(match)
+  }
   for (const match of distinct.sort((a, b) => b.start - a.start))
     tr.replaceWith(
       match.start,
@@ -206,7 +252,7 @@ export function referenceNodeView(node: Node) {
   dom.title = node.textContent
   dom.setAttribute('aria-label', `${node.attrs.kind}: ${node.textContent}`)
   const botAvatar =
-    node.attrs.kind === 'bot' &&
+    (node.attrs.kind === 'bot' || node.attrs.kind === 'thread') &&
     typeof node.attrs.avatar === 'string' &&
     composerAvatarBase64(node.attrs.avatar)
       ? node.attrs.avatar
@@ -245,7 +291,10 @@ export function referenceNodeView(node: Node) {
       kind === 'mcp' ||
       kind === 'model' ||
       kind === 'bot' ||
-      kind === 'agent'
+      kind === 'agent' ||
+      kind === 'thread' ||
+      kind === 'browser' ||
+      kind === 'studio'
     ) {
       const key = composerReferenceIcon({ kind, label: String(node.attrs.label) })
       const icon = document.createElement('span')

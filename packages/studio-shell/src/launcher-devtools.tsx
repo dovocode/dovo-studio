@@ -13,6 +13,7 @@ import {
 import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 import { formatRelativeTime } from './launcher-clipboard-helpers'
+import { LAUNCHER_FOOTER_BAR, LAUNCHER_HEADER_BAR } from './launcher-thread-style'
 import { launcherUtilities } from './launcher-utilities'
 
 export type DevToolMode = 'jwt' | 'regex' | 'color' | 'diff' | 'cron' | 'codec'
@@ -269,7 +270,7 @@ export function LauncherDevTools({
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+      <header className={LAUNCHER_HEADER_BAR}>
         <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
           <ArrowLeft size={15} />
         </Button>
@@ -566,9 +567,9 @@ export function LauncherDevTools({
                     className={
                       'whitespace-pre-wrap break-words rounded-[2px] px-1.5 py-0.5 ' +
                       (line.kind === 'add'
-                        ? 'bg-emerald-500/15 text-emerald-400'
+                        ? 'bg-status-success-soft text-status-success'
                         : line.kind === 'remove'
-                          ? 'bg-destructive/15 text-destructive'
+                          ? 'bg-status-danger-soft text-status-danger'
                           : 'text-ink-secondary')
                     }
                   >
@@ -664,7 +665,7 @@ export function LauncherDevTools({
         )}
       </div>
 
-      <footer className="flex items-center justify-between border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-[11px] text-ink-tertiary">
+      <footer className={LAUNCHER_FOOTER_BAR}>
         <span>{copied ? `Copied ${copied}` : 'Local offline developer utility'}</span>
         <span className="inline-flex items-center gap-1">
           <Kbd>Esc</Kbd> Back

@@ -105,3 +105,28 @@ it('stops capture and cancels the speech session when finishing fails', async ()
     error: 'Microphone disconnected',
   })
 })
+
+it('publishes live audio levels while recording and resets to zero on finish or cancel', async () => {
+  const f = fixture()
+  const levels: number[] = []
+  const unsub = dictationSession.subscribeLevel(() => levels.push(dictationSession.readLevel()))
+  let reportLevel: ((level: number) => void) | undefined
+  try {
+    await dictationSession.start({
+      ...f.options,
+      capture: async (_signal, _stop, _fail, _feed, onLevel) => {
+        reportLevel = onLevel
+        return f.recorder
+      },
+    })
+    reportLevel?.(0.65)
+    expect(dictationSession.readLevel()).toBe(0.65)
+    reportLevel?.(1.8)
+    expect(dictationSession.readLevel()).toBe(1)
+    await dictationSession.finish()
+    expect(dictationSession.readLevel()).toBe(0)
+    expect(levels).toEqual([0.65, 1, 0])
+  } finally {
+    unsub()
+  }
+})

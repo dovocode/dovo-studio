@@ -180,6 +180,8 @@ contextBridge.exposeInMainWorld('dovo', {
       currency: (from, to) => ipcRenderer.invoke('task-launcher:currency', { from, to }),
       selection: () => ipcRenderer.invoke('task-launcher:selection'),
       replace: (expected, text) => ipcRenderer.invoke('task-launcher:replace', { expected, text }),
+      pasteText: (text) => ipcRenderer.invoke('task-launcher:paste-text', text),
+      onDictationToggle: (receive) => listen('dictation-toggle', () => receive()),
       window: (action) => ipcRenderer.invoke('task-launcher:window', action),
       capture: (source) => ipcRenderer.invoke('task-launcher:capture', source),
     } satisfies import('@dovo/protocol').LauncherStudio,

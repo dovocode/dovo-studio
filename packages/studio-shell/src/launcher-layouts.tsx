@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button, Input } from '@dovo/studio-ui'
 import type { LauncherStudio, LayoutRequest, LayoutResult } from '@dovo/protocol'
+import { LAUNCHER_HEADER_BAR, LAUNCHER_MODULE_CARD } from './launcher-thread-style'
 
 export function LauncherLayouts({ studio, back }: { studio: LauncherStudio; back: () => void }) {
   const [name, edit] = useState('')
@@ -44,13 +45,15 @@ export function LauncherLayouts({ studio, back }: { studio: LauncherStudio; back
         if (e.key === 'Escape') back()
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+      <header className={LAUNCHER_HEADER_BAR}>
         <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
           <ArrowLeft size={15} />
         </Button>
-        <h2 className="text-xs font-semibold tracking-tight text-ink-primary">Thread layouts</h2>
+        <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink-primary">
+          Thread layouts
+        </h2>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 bg-surface-l0/35 p-4">
         <p className="text-xs leading-relaxed text-ink-secondary">
           Save up to 12 open thread windows. Restore reopens and positions them without closing
           other windows.
@@ -91,10 +94,7 @@ export function LauncherLayouts({ studio, back }: { studio: LauncherStudio; back
         )}
         <div className="min-h-0 flex-1 space-y-2 overflow-auto">
           {data?.layouts.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3"
-            >
+            <div key={item.id} className={`flex items-center gap-2 p-3 ${LAUNCHER_MODULE_CARD}`}>
               <div className="min-w-0 flex-1">
                 <strong className="block truncate text-xs font-semibold text-ink-primary">
                   {item.name}

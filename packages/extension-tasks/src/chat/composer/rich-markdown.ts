@@ -43,14 +43,21 @@ export const richSchema = new Schema({
 
 // Tables are tokenized only so that the parser rejects them instead of flattening them.
 const tokenizer = MarkdownIt('commonmark', { html: false }).enable(['strikethrough', 'table'])
-// A file reference is literal source. Do not interpret __tests__ or other path punctuation
+// A file or studio reference is literal source. Do not interpret __tests__ or ID punctuation
 // as Markdown marks before the reference plugin turns the completed token into a chip.
 tokenizer.inline.ruler.before('text', 'composer_file_reference', (state, silent) => {
   const match =
-    /^([^@\\\n`*_[\]<>!~]*\s)?(@file:(?:"(?:\\.|[^"\\])*"|[^\s"][^\s]*)(?=\s|$)|@[^\s@]+(?=\s))/.exec(
+    /^([^@\\\n`*_[\]<>!~]*\s)?(@file:(?:"(?:\\.|[^"\\])*"|[^\s"][^\s]*)(?=\s|$)|@?studio:[^\s@<>()[\]"`']+(?=[.,;:!?)\]}"']*(?:\s|$))|@runtime:[A-Za-z0-9._%-]+(?=[.,;:!?)\]}"']*(?:\s|$))|@[^\s@]+(?=\s))/.exec(
       state.src.slice(state.pos, state.posMax),
     )
-  if (!match || (!match[2].startsWith('@file:') && !/[\\/]|\.[\w-]+$/.test(match[2].slice(1))))
+  if (
+    !match ||
+    (!match[2].startsWith('@file:') &&
+      !match[2].startsWith('studio:') &&
+      !match[2].startsWith('@studio:') &&
+      !match[2].startsWith('@runtime:') &&
+      !/[\\/]|\.[\w-]+$/.test(match[2].slice(1)))
+  )
     return false
   if (!match[1] && state.pos > 0 && !/\s/.test(state.src[state.pos - 1])) return false
   if (!silent) state.pending += match[0]

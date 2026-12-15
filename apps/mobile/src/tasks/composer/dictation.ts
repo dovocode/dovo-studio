@@ -27,6 +27,7 @@ export type DictationEvents = {
   error: (event: ExpoSpeechRecognitionErrorEvent) => void
   audioend: () => void
   end: () => void
+  volumechange?: (event: { value: number }) => void
 }
 export type DictationDriver = {
   available: () => boolean
@@ -148,7 +149,15 @@ export function createDictation(
   }
   let current: Session | null = null
   let disposed = false
+  let level = 0
   const subscribers = new Set<() => void>()
+  const levelSubscribers = new Set<() => void>()
+  const publishLevel = (next: number) => {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(next) ? next : 0))
+    if (clamped === level) return
+    level = clamped
+    levelSubscribers.forEach((notify) => notify())
+  }
   const update = (patch: Partial<DictationState>) => {
     if (disposed) return
     state = {
@@ -169,6 +178,7 @@ export function createDictation(
     current = null
     session.remove?.()
     if (driver && owners.get(driver) === session) owners.delete(driver)
+    publishLevel(0)
     update({
       isRecording: false,
       isStarting: false,
@@ -368,12 +378,18 @@ export function createDictation(
               )
             },
             audioend: () => {
-              if (current === session)
+              if (current === session) {
+                publishLevel(0)
                 update({
                   isRecording: false,
                   isStarting: false,
                   isStopping: true,
                 })
+              }
+            },
+            volumechange: (event) => {
+              if (disposed || current !== session || session.canceled) return
+              publishLevel(event.value > 0 ? event.value / 10 : 0)
             },
             end: () => finish(session),
           })
@@ -388,6 +404,10 @@ export function createDictation(
             requiresOnDeviceRecognition: state.onDeviceAvailable === true,
             recordingOptions: {
               persist: false,
+            },
+            volumeChangeEventOptions: {
+              enabled: true,
+              intervalMillis: 100,
             },
             iosTaskHint: 'dictation',
           })
@@ -423,10 +443,17 @@ export function createDictation(
         permissionDenied: false,
       }),
     getSnapshot: () => state,
+    getLevel: () => level,
     subscribe: (notify: () => void) => {
       subscribers.add(notify)
       return () => {
         subscribers.delete(notify)
+      }
+    },
+    subscribeLevel: (notify: () => void) => {
+      levelSubscribers.add(notify)
+      return () => {
+        levelSubscribers.delete(notify)
       }
     },
     dispose: () => {

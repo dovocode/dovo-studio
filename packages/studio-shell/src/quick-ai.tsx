@@ -2,6 +2,7 @@ import { LauncherComparison } from './launcher-comparison'
 import { investigationPrompt, suggestedAction } from './launcher-intelligence'
 import { LauncherAnswer } from './launcher-answer'
 import { LauncherVoice } from './launcher-voice'
+import { LAUNCHER_HEADER_BAR, LAUNCHER_MODULE_CARD } from './launcher-thread-style'
 import { LauncherCapture } from './launcher-capture'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -329,14 +330,16 @@ export function QuickAi({
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+      <header className={LAUNCHER_HEADER_BAR}>
         <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
           <ArrowLeft size={15} />
         </Button>
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-accent">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-ink-accent/30 bg-surface-selection text-ink-accent">
           <Sparkles size={13} />
         </span>
-        <h2 className="flex-1 text-xs font-semibold tracking-tight text-ink-primary">Quick AI</h2>
+        <h2 className="flex-1 text-[13px] font-semibold tracking-[-0.01em] text-ink-primary">
+          Quick AI
+        </h2>
         <Button
           size="sm"
           variant="ghost"
@@ -401,10 +404,13 @@ export function QuickAi({
               Saved model unavailable. Choose a model before sending.
             </p>
           )}
-          <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto px-5 py-4 text-sm">
+          <div
+            ref={scroll}
+            className="min-h-0 flex-1 overflow-y-auto bg-surface-l0/35 px-5 py-4 text-sm"
+          >
             {!chat.turns.length && (
               <div className="space-y-4">
-                <p className="text-xs leading-relaxed text-muted-foreground">
+                <p className="text-xs leading-relaxed text-ink-secondary">
                   Ask {profile.name} without starting a thread. Your question, attached text and
                   recent turns go to the selected model. Tools are off.
                 </p>
@@ -434,8 +440,8 @@ export function QuickAi({
                   ))}
                 </div>
                 {!!recent.length && (
-                  <div className="border-t pt-2">
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <div className="border-t border-border-hairline pt-2.5">
+                    <div className="flex items-center justify-between text-xs text-ink-secondary">
                       Recent · this app session
                       <Button
                         size="sm"
@@ -460,7 +466,7 @@ export function QuickAi({
                         <span className="flex-1 truncate text-left">
                           {item.turns[0]?.question || item.question || 'Attached text'}
                         </span>
-                        <span className="text-xs text-muted-foreground">{item.profile.name}</span>
+                        <span className="text-xs text-ink-tertiary">{item.profile.name}</span>
                       </Button>
                     ))}
                   </div>
@@ -469,7 +475,9 @@ export function QuickAi({
             )}
             {chat.turns.map((turn, i) => (
               <div key={i} className="mb-4 space-y-3">
-                <p className="ml-auto w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-3 py-2 text-ink-primary">
+                <p
+                  className={`ml-auto w-fit max-w-[90%] whitespace-pre-wrap break-words px-3 py-2 text-ink-primary ${LAUNCHER_MODULE_CARD}`}
+                >
                   {turn.question}
                 </p>
                 {turn.context && (
@@ -575,9 +583,9 @@ export function QuickAi({
               </div>
             )}
             {busy && (
-              <p role="status" className="py-3 text-xs text-muted-foreground">
+              <p role="status" className="py-3 text-xs text-ink-secondary">
                 {preview ? (
-                  <span className="block whitespace-pre-wrap break-words text-sm text-foreground">
+                  <span className="block whitespace-pre-wrap break-words text-sm text-ink-primary">
                     {preview}
                   </span>
                 ) : (
@@ -586,7 +594,7 @@ export function QuickAi({
               </p>
             )}
           </div>
-          <div className="space-y-2 border-t border-border-hairline bg-surface-l2/60 p-3">
+          <div className="space-y-2 border-t border-border-hairline bg-surface-l1/90 p-3">
             {(problem || error) && (
               <div role="alert" className="flex items-center gap-2 text-xs text-destructive">
                 <span className="flex-1">{problem || error}</span>
@@ -655,6 +663,7 @@ export function QuickAi({
                 <LauncherVoice
                   key={chat.id}
                   disabled={reading}
+                  onDictationToggle={bridge.studio?.onDictationToggle}
                   disarm={() => {
                     automatic.current = false
                   }}
@@ -668,7 +677,7 @@ export function QuickAi({
               <div className="flex items-start gap-1">
                 <textarea
                   disabled={busy || reading}
-                  className="h-20 min-w-0 flex-1 resize-none rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 p-2.5 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                  className="h-20 min-w-0 flex-1 resize-none rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset p-2.5 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
                   aria-label="Attached text"
                   placeholder="Paste or type the text to work on…"
                   value={chat.context}
@@ -689,7 +698,7 @@ export function QuickAi({
               </div>
             )}
             <textarea
-              className="block h-16 w-full resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-3 text-sm text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+              className="block h-16 w-full resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-inset p-3 text-sm text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
               ref={input}
               aria-label="Ask Quick AI"
               placeholder={last ? 'Ask a follow-up…' : 'Ask anything…'}
@@ -704,7 +713,7 @@ export function QuickAi({
               }}
             />
             {full && (
-              <p role="status" className="text-xs text-muted-foreground">
+              <p role="status" className="text-xs text-ink-secondary">
                 20 questions reached. Continue in a thread or start a new chat.
               </p>
             )}

@@ -39,6 +39,9 @@ export type RuntimeSpeechInput = {
   language: string
 }
 
+const emptyLevel = () => 0
+const noopSubscribeLevel = () => () => {}
+
 export function useRuntimeDictation() {
   const [state, setState] = useState<DictationState>({
     locale: '',
@@ -247,5 +250,13 @@ export function useRuntimeDictation() {
       cancelCurrent()
     }
   }, [])
-  return { ...state, start, stop, cancel, clearError: () => update({ error: null }) }
+  return {
+    ...state,
+    getLevel: emptyLevel,
+    subscribeLevel: noopSubscribeLevel,
+    start,
+    stop,
+    cancel,
+    clearError: () => update({ error: null }),
+  }
 }

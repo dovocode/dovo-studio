@@ -19,9 +19,11 @@ import {
   parseSvgDiagram,
   resolveMarkdownLink,
   parseStudioLink,
+  studioNavigationURL,
   localMarkdownURL,
   markdownURLLocalPath,
   messageReferences,
+  studioMessageReferences,
   composerAvatarBase64,
   composerReferenceIcon,
   composerIconMasks,
@@ -71,6 +73,7 @@ export type MessageResponseProps = {
     remoteImage?: (uri: string, alt: string) => ReactNode
   }
   referenceResources?: ComposerReferenceResources
+  studioOnly?: boolean
   previewLink?: (href: string, link: ReactNode) => ReactNode
 }
 
@@ -82,6 +85,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
   fileBaseURL,
   localFiles,
   referenceResources,
+  studioOnly = false,
   previewLink,
 }: MessageResponseProps) {
   const { themePalette, codeTheme, importedCodeThemes } = useAppPreferences(messageCodeThemeKeys)
@@ -93,7 +97,10 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
     while (children.includes(prefix)) prefix += '_/'
     let text = ''
     let offset = 0
-    for (const reference of messageReferences(children, referenceResources)) {
+    const found = studioOnly
+      ? studioMessageReferences(children, referenceResources)
+      : messageReferences(children, referenceResources)
+    for (const reference of found) {
       const href = `${prefix}${chips.size}`
       chips.set(href, { ...reference, source: children.slice(reference.start, reference.end) })
       const label = reference.label.replace(/[\\[\]]/g, '\\$&')
@@ -101,7 +108,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
       offset = reference.end
     }
     return { text: text + children.slice(offset), chips: chips.size ? chips : noReferenceChips }
-  }, [children, referenceResources])
+  }, [children, referenceResources, studioOnly])
   const markdownPlugins = useMemo(
     () => ({
       code: createPierreCodePlugin([
@@ -133,22 +140,39 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
         const reference = props.href && referenced.chips.get(props.href)
         if (reference) return <MessageReference reference={reference} />
         const internal = props.href && parseStudioLink(props.href)
-        if (internal)
+        if (internal) {
+          const iconKey = internal.kind === 'settings' ? 'file-config' : 'thread'
+          const pillKind = internal.kind === 'settings' ? 'studio' : 'thread'
           return (
             <a
               {...props}
-              className="inline-flex max-w-full items-center gap-1 rounded-md border bg-muted/40 px-2 py-1 text-sm text-primary"
+              className="dovo-composer-reference dovo-composer-reference-link"
+              data-reference-kind={pillKind}
               title={
                 internal.kind === 'settings'
                   ? 'Open settings. No value will change.'
                   : 'Open referenced thread'
               }
             >
-              {internal.kind === 'settings'
-                ? `Settings › ${internal.label}${internal.field ? ` › ${internal.field}` : ''}`
-                : props.children}
+              <span
+                className="dovo-composer-reference-icon"
+                data-reference-icon={iconKey}
+                aria-hidden="true"
+                style={{
+                  maskImage: `url("${composerIconMasks[iconKey]}")`,
+                  maskSize: 'contain',
+                  maskRepeat: 'no-repeat',
+                  backgroundColor: 'currentColor',
+                }}
+              />
+              <span className="dovo-composer-reference-label">
+                {internal.kind === 'settings'
+                  ? `Settings › ${internal.label}${internal.field ? ` › ${internal.field}` : ''}`
+                  : props.children}
+              </span>
             </a>
           )
+        }
         const path = props.href ? markdownURLLocalPath(props.href, true) : undefined
         if (path !== undefined && localFiles)
           return (
@@ -245,17 +269,17 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
 
 function MessageReference({ reference }: { reference: ComposerReference & { source: string } }) {
   const botAvatar =
-    reference.kind === 'bot' && composerAvatarBase64(reference.avatar)
+    (reference.kind === 'bot' || reference.kind === 'thread') &&
+    composerAvatarBase64(reference.avatar)
       ? reference.avatar
       : undefined
   const icon = !botAvatar && reference.provider ? harnessIconData[reference.provider] : undefined
-  return (
-    <span
-      className="dovo-composer-reference"
-      data-reference-kind={reference.kind}
-      title={reference.source}
-      aria-label={`${reference.kind}: ${reference.source}`}
-    >
+  const navHref =
+    reference.kind === 'thread' && reference.reference
+      ? studioNavigationURL(reference.reference)
+      : undefined
+  const content = (
+    <>
       {botAvatar ? (
         <img
           src={botAvatar}
@@ -290,6 +314,29 @@ function MessageReference({ reference }: { reference: ComposerReference & { sour
         />
       )}
       <span className="dovo-composer-reference-label">{reference.label}</span>
+    </>
+  )
+  if (navHref) {
+    return (
+      <a
+        href={navHref}
+        className="dovo-composer-reference dovo-composer-reference-link"
+        data-reference-kind={reference.kind}
+        title={reference.source}
+        aria-label={`${reference.kind}: ${reference.source}`}
+      >
+        {content}
+      </a>
+    )
+  }
+  return (
+    <span
+      className="dovo-composer-reference"
+      data-reference-kind={reference.kind}
+      title={reference.source}
+      aria-label={`${reference.kind}: ${reference.source}`}
+    >
+      {content}
     </span>
   )
 }

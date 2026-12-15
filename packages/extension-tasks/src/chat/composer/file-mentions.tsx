@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from 'react'
 import { Schema } from 'effect'
-import { Bot, FileText, Hash, Plug, Settings2, Sparkles, SquareSlash } from 'lucide-react'
+import { Bot, FileText, Hash, Plug, Server, Settings2, Sparkles, SquareSlash } from 'lucide-react'
 import {
   agentMentionSuggestions,
   insertAgentMention,
@@ -16,6 +16,8 @@ import {
   contextMentionSuggestions,
   insertThreadMention,
   insertBotMention,
+  runtimeMentionSuggestions,
+  insertRuntimeMention,
   runtimeComputerName,
   insertModelMention,
   type Agent,
@@ -56,6 +58,7 @@ type IdentityMention = {
   avatar?: string
   provider?: Agent['provider']
   iconProvider?: HarnessIconProvider
+  muted?: boolean
 }
 const sameIdentityMentions = (a: IdentityMention[], b: IdentityMention[]) =>
   a.length === b.length &&
@@ -66,7 +69,8 @@ const sameIdentityMentions = (a: IdentityMention[], b: IdentityMention[]) =>
       item.detail === b[i]?.detail &&
       item.avatar === b[i]?.avatar &&
       item.provider === b[i]?.provider &&
-      item.iconProvider === b[i]?.iconProvider,
+      item.iconProvider === b[i]?.iconProvider &&
+      item.muted === b[i]?.muted,
   )
 
 const emptyModelMentionContext: {
@@ -87,7 +91,17 @@ const filesSchema = mutableStruct({
   truncated: Schema.optional(Schema.Boolean),
 })
 type Suggestion = {
-  kind: 'file' | 'skill' | 'mcp' | 'command' | 'prompt' | 'model' | 'bot' | 'thread' | 'agent'
+  kind:
+    | 'file'
+    | 'skill'
+    | 'mcp'
+    | 'command'
+    | 'prompt'
+    | 'model'
+    | 'bot'
+    | 'thread'
+    | 'agent'
+    | 'runtime'
   avatar?: string
   provider?: Agent['provider']
   iconProvider?: HarnessIconProvider
@@ -108,6 +122,7 @@ const icons = {
   bot: Bot,
   agent: Bot,
   thread: FileText,
+  runtime: Server,
 }
 type MentionKey = {
   key: string
@@ -192,12 +207,14 @@ export function useFileMentions({
   const trigger = mention?.trigger
   const query = mention?.query
   const threadOnly = trigger === '@' && query?.toLowerCase().startsWith('thread:') === true
+  const runtimeOnly = trigger === '@' && query?.toLowerCase().startsWith('runtime:') === true
   const modelQuery =
     visible &&
     connected &&
     modelMentionsSupported &&
     trigger === '@' &&
     !threadOnly &&
+    !runtimeOnly &&
     dismissed !== mention?.start &&
     query &&
     query.trim().length >= 2
@@ -257,7 +274,7 @@ export function useFileMentions({
   )
   const selectBots = useCallback(
     (state: WorkspaceContextValue) =>
-      trigger === '@'
+      trigger === '@' && !runtimeOnly
         ? contextMentionSuggestions(
             [
               {
@@ -285,12 +302,54 @@ export function useFileMentions({
             query ?? '',
           )
         : [],
-    [trigger, query],
+    [trigger, query, runtimeOnly],
   )
   const bots = useWorkspaceSelector(selectBots, sameIdentityMentions)
+  const selectRuntimes = useCallback(
+    (state: WorkspaceContextValue) => {
+      if (trigger !== '@' || threadOnly) return []
+      const owners = state.runtimes ?? []
+      const sources = owners.length
+        ? owners.map((owner) => {
+            const active = owner.profile.id === state.activeRuntimeId
+            const snapshot = active ? (state.snapshot ?? owner.snapshot) : owner.snapshot
+            return {
+              runtimeId:
+                snapshot?.runtimeId ??
+                (active ? state.connection?.runtimeId : undefined) ??
+                owner.profile.connection.runtimeId ??
+                owner.profile.id,
+              name: runtimeComputerName({ profile: owner.profile, snapshot }),
+              host: snapshot?.runtimeHost,
+              active,
+              connected: active ? state.connected : owner.connected,
+              error: active ? state.syncError : owner.error,
+            }
+          })
+        : state.snapshot || state.connection
+          ? [
+              {
+                runtimeId:
+                  state.snapshot?.runtimeId ??
+                  state.connection?.runtimeId ??
+                  state.activeRuntimeId ??
+                  'local',
+                name: runtimeComputerName({ snapshot: state.snapshot }),
+                host: state.snapshot?.runtimeHost,
+                active: true,
+                connected: state.connected,
+                error: state.syncError,
+              },
+            ]
+          : []
+      return runtimeMentionSuggestions(sources, query ?? '')
+    },
+    [trigger, query, threadOnly],
+  )
+  const runtimes = useWorkspaceSelector(selectRuntimes, sameIdentityMentions)
   const selectAgents = useCallback(
     (state: WorkspaceContextValue) => {
-      if (trigger !== '@' || query?.toLowerCase().startsWith('thread:')) return []
+      if (trigger !== '@' || threadOnly || runtimeOnly) return []
       const task = state.workspace.tasks.find((task) => task.id === taskId)
       const repository = task?.bot
         ? undefined
@@ -307,24 +366,27 @@ export function useFileMentions({
         query ?? '',
       )
     },
-    [trigger, query, taskId],
+    [trigger, query, taskId, threadOnly, runtimeOnly],
   )
   const agents = useWorkspaceSelector(selectAgents, sameIdentityMentions)
-  const resourceItems: Suggestion[] = mention
-    ? resourceSuggestions(resources, mention.trigger, mention.query, undefined, nativeSkills)
-        .filter((item) => mention.trigger !== '/' || showSkillsInSlashMenu || item.kind !== 'skill')
-        .map((item) => ({
-          kind: item.kind,
-          value: item.name,
-          detail:
-            item.kind === 'mcp'
-              ? 'MCP server'
-              : item.enabled
-                ? item.description
-                : `Not enabled · added to this message only${item.description ? ` · ${item.description}` : ''}`,
-          muted: !item.enabled,
-        }))
-    : []
+  const resourceItems: Suggestion[] =
+    mention && !threadOnly && !runtimeOnly
+      ? resourceSuggestions(resources, mention.trigger, mention.query, undefined, nativeSkills)
+          .filter(
+            (item) => mention.trigger !== '/' || showSkillsInSlashMenu || item.kind !== 'skill',
+          )
+          .map((item) => ({
+            kind: item.kind,
+            value: item.name,
+            detail:
+              item.kind === 'mcp'
+                ? 'MCP server'
+                : item.enabled
+                  ? item.description
+                  : `Not enabled · added to this message only${item.description ? ` · ${item.description}` : ''}`,
+            muted: !item.enabled,
+          }))
+      : []
   const commandItems: Suggestion[] =
     mention?.trigger === '/'
       ? [
@@ -380,6 +442,13 @@ export function useFileMentions({
       name: bot.name,
       detail: bot.detail,
       avatar: bot.avatar,
+    })),
+    ...runtimes.map((runtime) => ({
+      kind: 'runtime' as const,
+      value: runtime.reference,
+      name: runtime.name,
+      detail: runtime.detail,
+      muted: runtime.muted,
     })),
     ...modelMentions.models.map((model) =>
       modelMentionSuggestion(model, modelMentionContext.agents),
@@ -499,6 +568,16 @@ export function useFileMentions({
       )
       return
     }
+    if (item.kind === 'runtime') {
+      apply(
+        insertRuntimeMention(source, mention.start, caret, {
+          name: item.name ?? 'Runtime',
+          reference: item.value,
+        }),
+        true,
+      )
+      return
+    }
     if (item.kind === 'thread') {
       apply(
         insertThreadMention(source, mention.start, caret, {
@@ -583,7 +662,8 @@ export function useFileMentions({
             : item.kind === 'model' ||
                 item.kind === 'bot' ||
                 item.kind === 'thread' ||
-                item.kind === 'agent'
+                item.kind === 'agent' ||
+                item.kind === 'runtime'
               ? item.name
               : item.kind === 'command'
                 ? `/${item.value}`

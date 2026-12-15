@@ -218,23 +218,26 @@ function Project({ profile, bridge, registry, initial, ask }: Props & { profile:
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
               {hits?.length === 0 && <p>No matches in the available project data.</p>}
               {hits?.map((hit, i) => (
-                <label key={i} className="flex items-start gap-2 rounded-lg border p-3">
+                <label
+                  key={i}
+                  className="flex items-start gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-[var(--surface-module-effective)] p-3"
+                >
                   <Checkbox
                     checked={selected.includes(i)}
                     onCheckedChange={(v) =>
                       select((prev) => (v ? [...prev, i] : prev.filter((n) => n !== i)))
                     }
                   />
-                  <span className="min-w-0 break-words">
+                  <span className="min-w-0 break-words text-xs text-ink-primary">
                     {hit.kind} · {hit.title}
-                    <span className="block whitespace-pre-wrap text-xs text-muted-foreground">
+                    <span className="block whitespace-pre-wrap text-xs text-ink-secondary">
                       {hit.snippet}
                     </span>
                   </span>
                 </label>
               ))}
               {!hits && (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-ink-secondary">
                   Search runs on {profile.name}. Only results you select can enter a prompt. Review
                   them for sensitive information.
                 </p>
@@ -371,7 +374,7 @@ function Review({
               <textarea
                 aria-label="Team objective"
                 placeholder="Objective for the builder and challenger"
-                className="w-full rounded-lg border bg-background p-2"
+                className="w-full rounded-[var(--radius-control)] border border-border-default bg-surface-inset p-2.5 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
                 maxLength={4000}
                 value={review.note}
                 onChange={(e) => {

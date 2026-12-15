@@ -65,7 +65,10 @@ export const nativeReferenceMessagesAvailable =
   !!Input && nativeModule?.supportsReferenceMessages === true
 
 function withIcon(reference: ComposerReference) {
-  const avatar = reference.kind === 'bot' ? composerAvatarBase64(reference.avatar) : undefined
+  const avatar =
+    reference.kind === 'bot' || reference.kind === 'thread'
+      ? composerAvatarBase64(reference.avatar)
+      : undefined
   if (avatar) {
     return {
       ...reference,

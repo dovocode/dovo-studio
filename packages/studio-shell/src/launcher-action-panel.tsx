@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Search } from 'lucide-react'
 import { Input, Kbd } from '@dovo/studio-ui'
+import { LAUNCHER_IDLE_ROW, LAUNCHER_SELECTED_ROW } from './launcher-thread-style'
 
 export type LauncherActionItem = {
   id: string
@@ -68,7 +69,7 @@ export function LauncherActionPanel({
         aria-label={'Actions for ' + title}
         className="studio-menu-surface flex max-h-80 w-72 flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-default bg-[var(--surface-overlay-effective)] text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
       >
-        <div className="border-b border-border-hairline bg-surface-l2/60 px-3 py-1.5">
+        <div className="border-b border-border-hairline bg-surface-l1/90 px-3 py-1.5">
           <p className="truncate text-[11px] font-medium text-ink-secondary">{title}</p>
         </div>
         <div
@@ -92,11 +93,9 @@ export function LauncherActionPanel({
                   role="option"
                   aria-selected={isSelected}
                   className={
-                    'flex w-full items-center gap-2 rounded-[var(--radius-inner)] border px-2 py-1.5 text-left text-xs transition-colors duration-[var(--motion-instant)] ' +
-                    (isSelected
-                      ? 'border-border-focus bg-[var(--studio-selected-fill)] text-ink-primary [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]'
-                      : 'border-transparent text-ink-secondary hover:bg-control-hover hover:text-ink-primary') +
-                    (item.destructive ? ' text-destructive' : '')
+                    'flex w-full items-center gap-2 rounded-[var(--radius-control)] border px-2.5 py-1.5 text-left text-xs transition-colors duration-[var(--motion-instant)] ' +
+                    (isSelected ? LAUNCHER_SELECTED_ROW : LAUNCHER_IDLE_ROW) +
+                    (item.destructive ? ' text-status-danger' : '')
                   }
                   onMouseMove={() => {
                     if (selectedId !== item.id) setSelectedId(item.id)
@@ -114,13 +113,13 @@ export function LauncherActionPanel({
             )
           })}
         </div>
-        <div className="flex items-center gap-1.5 border-t border-border-hairline bg-surface-l2/60 px-2.5 py-1.5">
+        <div className="flex items-center gap-1.5 border-t border-border-hairline bg-surface-l1/90 px-2.5 py-1.5">
           <Search size={13} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
           <Input
             ref={inputRef}
             aria-label="Search for actions"
             placeholder="Search for actions…"
-            className="h-6 flex-1 border-none bg-transparent px-0 text-xs text-ink-primary placeholder:text-ink-tertiary shadow-none focus-visible:ring-0"
+            className="h-6 flex-1 border-none bg-transparent px-0 text-xs text-ink-primary placeholder:text-ink-tertiary shadow-none focus-visible:outline-none focus-visible:ring-0"
             value={filter}
             onChange={(e) => {
               setFilter(e.target.value)

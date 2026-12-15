@@ -432,7 +432,7 @@ export function TaskLauncherForm({
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2.5">
+      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l1/90 px-3.5 py-2.5">
         {back && (
           <Button
             type="button"
@@ -445,14 +445,14 @@ export function TaskLauncherForm({
             <ArrowLeft size={15} />
           </Button>
         )}
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-accent">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-ink-accent/30 bg-surface-selection text-ink-accent">
           <MessageSquarePlus size={13} />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-xs font-semibold tracking-tight text-ink-primary">
+          <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-ink-primary">
             Start a thread
           </h2>
-          <p className="truncate text-[11px] text-ink-tertiary">
+          <p className="truncate text-[11px] text-ink-secondary">
             Choose a project, agent and model, then send to any computer.
           </p>
         </div>
@@ -467,16 +467,16 @@ export function TaskLauncherForm({
           <X size={15} />
         </Button>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-surface-l0/35 p-4">
         {blockedPrefill && (
-          <div className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/60 p-3 text-xs">
+          <div className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-[var(--surface-module-effective)] p-3 text-xs shadow-[var(--skin-shadow-elevation-1)]">
             <p className="text-ink-secondary">
               A send was pending. This text is separate from that message.
             </p>
             <textarea
               aria-label="Waiting draft"
               readOnly
-              className="w-full rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 p-2 text-xs text-ink-primary"
+              className="w-full rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset p-2 text-xs text-ink-primary"
               value={blockedPrefill}
             />
             <div className="flex gap-2">
@@ -497,7 +497,7 @@ export function TaskLauncherForm({
             </div>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/40 px-3 py-2 text-xs text-ink-secondary">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-[var(--surface-module-effective)] px-3 py-2 text-xs text-ink-secondary">
           <label className="flex cursor-pointer items-center gap-2 text-ink-primary">
             <Checkbox
               checked={delegate}
@@ -708,7 +708,7 @@ export function TaskLauncherForm({
           </div>
         )}
       </div>
-      <footer className="flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-[11px] text-ink-tertiary">
+      <footer className="flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l1/90 px-3.5 py-2 text-[11px] text-ink-tertiary">
         <span>{busy ? 'Starting thread…' : loading ? 'Syncing computer…' : 'Ready'}</span>
         <span className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1">

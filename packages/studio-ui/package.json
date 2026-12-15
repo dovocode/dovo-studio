@@ -34,7 +34,8 @@
     "./suggestion": "./src/suggestion.ts",
     "./tabs": "./src/components/ui/tabs.ts",
     "./workspace-row-layout": "./src/workspace-row-layout.tsx",
-    "./terminal-fonts": "./src/terminal-fonts.ts"
+    "./terminal-fonts": "./src/terminal-fonts.ts",
+    "./dictation-waveform": "./src/dictation-waveform.tsx"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

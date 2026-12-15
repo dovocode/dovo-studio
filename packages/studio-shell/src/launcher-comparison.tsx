@@ -95,9 +95,9 @@ function Candidate({
     void send('start')
   }, [])
   return (
-    <article className="min-w-0 space-y-2 rounded-lg border p-2 text-xs">
-      <strong className="block truncate">{label}</strong>
-      <p className="font-mono text-muted-foreground">{revision.slice(0, 10)}</p>
+    <article className="min-w-0 space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-[var(--surface-module-effective)] p-2.5 text-xs">
+      <strong className="block truncate text-ink-primary">{label}</strong>
+      <p className="font-mono text-ink-tertiary">{revision.slice(0, 10)}</p>
       {frame && (
         <>
           <button
@@ -257,7 +257,7 @@ function PreviewPair({
   }, [pair, raceId, reload])
   return (
     <>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-ink-secondary">
         Agents continue when you leave.{' '}
         {canPreview
           ? 'Click an app to interact. Stop releases its preview. Open previews expire after ten minutes.'
@@ -480,7 +480,7 @@ function Setup({
         <p>Update this computer to run two agents. You can still delegate a single task.</p>
       )}
       {ready && !canPreview && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-ink-secondary">
           Side-by-side app previews require a Linux runtime with Docker, checkpoint apps and
           Artifacts enabled. You can still compare agent work.
         </p>
@@ -531,7 +531,7 @@ function Setup({
                 <textarea
                   autoFocus
                   maxLength={31000}
-                  className="w-full rounded-lg border bg-background p-3"
+                  className="w-full rounded-[var(--radius-control)] border border-border-default bg-surface-inset p-3 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
                   rows={4}
                   disabled={busy}
                   aria-label="Shared objective"

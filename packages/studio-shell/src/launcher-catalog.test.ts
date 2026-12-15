@@ -201,3 +201,38 @@ it('ranks an exact result ahead of 100 earlier matches before truncating', () =>
   expect(rows).toHaveLength(100)
   expect(rows[0]?.id).toBe('studio:last')
 })
+
+it('populates structured thread overview metadata and semantic status tones', () => {
+  const runtime = fixture('studio')
+  const task = runtime.snapshot!.workspace.tasks[0]!
+  task.checkoutBranch = 'feat/launcher-polish'
+  task.agentName = 'Codex'
+  task.files = [
+    { path: 'src/app.tsx', before: '', after: 'x', viewed: false },
+    { path: 'src/app.test.tsx', before: '', after: 'y', viewed: false },
+  ]
+  const activeRows = catalogRows({ mode: 'agents', key: '1', text: '' }, [runtime], [], vi.fn())
+  expect(activeRows[0]).toMatchObject({
+    category: 'Thread',
+    status: 'Working',
+    tone: 'active',
+    projectName: 'Project',
+    branch: 'feat/launcher-polish',
+    computerName: runtime.profile.name,
+    agentName: 'Codex',
+    changedFiles: 2,
+  })
+  runtime.snapshot!.approvals.push({
+    id: 'app-1',
+    taskId: task.id,
+    title: 'Run tests',
+    detail: 'pnpm test',
+    createdAt: '2026-12-01T10:01:00Z',
+  })
+  const needsRows = catalogRows({ mode: 'agents', key: '2', text: '' }, [runtime], [], vi.fn())
+  expect(needsRows[0]).toMatchObject({
+    status: 'Needs input',
+    tone: 'attention',
+    reason: 'Waiting for you',
+  })
+})

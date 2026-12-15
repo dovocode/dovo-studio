@@ -19,6 +19,24 @@ export type BotMention = {
   avatar?: string
 }
 
+export type RuntimeMentionSource = {
+  runtimeId: string
+  name: string
+  host?: string
+  active?: boolean
+  connected?: boolean
+  error?: string | null
+}
+
+export type RuntimeMention = {
+  kind: 'runtime'
+  reference: string
+  runtimeId: string
+  name: string
+  detail: string
+  muted?: boolean
+}
+
 /** Public Bot identity only. Sending a mention saves a child copy without dispatching work. */
 export function botMentionSuggestions(
   sources: readonly { runtimeId: string; name: string; tasks: readonly Task[] }[],
@@ -134,4 +152,80 @@ export function insertThreadMention(
 ) {
   const label = thread.name.replace(/[\\[\]]/g, '\\$&').replace(/[\r\n]/g, ' ')
   return insertPrompt(text, start, caret, `[${label}](${thread.reference}) `)
+}
+
+/** Suggest paired computers/runtimes for `@` handoff mentions (`@Mac Studio (\`runtime:<id>\`)`). */
+export function runtimeMentionSuggestions(
+  sources: readonly RuntimeMentionSource[],
+  query: string,
+): RuntimeMention[] {
+  const lowered = query.toLowerCase()
+  const explicit = lowered.startsWith('runtime:')
+  const needle = (explicit ? lowered.slice('runtime:'.length) : lowered).trim()
+  const deduped = new Map<string, RuntimeMentionSource>()
+  for (const source of sources) {
+    const runtimeId = source.runtimeId.trim()
+    const name = source.name.trim()
+    if (!runtimeId || !name) continue
+    const existing = deduped.get(runtimeId)
+    if (
+      !existing ||
+      (!existing.connected && source.connected) ||
+      (!existing.active && source.active)
+    ) {
+      deduped.set(runtimeId, { ...source, runtimeId, name })
+    }
+  }
+  const rank = (source: RuntimeMentionSource) => {
+    if (source.connected && !source.active) return 0
+    if (source.connected && source.active) return 1
+    if (!source.error) return 2
+    return 3
+  }
+  return [...deduped.values()]
+    .filter((source) => {
+      if (!needle) return true
+      const status = source.connected
+        ? source.active
+          ? 'this computer current online'
+          : 'online'
+        : source.error
+          ? 'offline'
+          : 'connecting'
+      return `${source.name} ${source.host ?? ''} ${source.runtimeId} runtime computer ${status}`
+        .toLowerCase()
+        .includes(needle)
+    })
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+    .slice(0, 8)
+    .map((source) => {
+      const host = source.host?.trim()
+      const showHost = !!host && host.toLowerCase() !== source.name.toLowerCase()
+      const status = source.connected
+        ? source.active
+          ? 'This computer'
+          : 'Online'
+        : source.error
+          ? 'Offline'
+          : 'Connecting'
+      const detailParts = ['Runtime', ...(showHost ? [host] : []), status]
+      const muted = !source.connected && !!source.error
+      return {
+        kind: 'runtime' as const,
+        reference: `runtime:${encodeURIComponent(source.runtimeId)}`,
+        runtimeId: source.runtimeId,
+        name: source.name,
+        detail: detailParts.join(' · '),
+        ...(muted ? { muted: true } : {}),
+      }
+    })
+}
+
+export function insertRuntimeMention(
+  text: string,
+  start: number,
+  caret: number,
+  runtime: Pick<RuntimeMention, 'name' | 'reference'>,
+) {
+  return insertPrompt(text, start, caret, `@${runtime.name} (\`${runtime.reference}\`) `)
 }

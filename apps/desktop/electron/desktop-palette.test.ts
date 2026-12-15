@@ -419,3 +419,24 @@ it('skips oversized clipboard payloads without dropping subsequent normal copies
   await copy('normal copy after huge paste')
   expect((await read()).history.map((c) => c.text)).toEqual(['normal copy after huge paste'])
 })
+
+it('registers the system-wide dictation hotkey, persists auto-paste, and suppresses self-capture on writeClipboard', async () => {
+  const { settings } = await read()
+  await palette.request({
+    action: 'save',
+    settings: {
+      ...settings,
+      capture: true,
+      dictationShortcut: 'Alt+D',
+      dictationAutoPaste: false,
+    },
+  })
+  f.key.get('Alt+D')?.()
+  expect(show).toHaveBeenCalledWith('dictation')
+  expect((await read()).settings.dictationAutoPaste).toBe(false)
+
+  await palette.writeClipboard('dictated phrase')
+  expect(f.text).toBe('dictated phrase')
+  await vi.advanceTimersByTimeAsync(700)
+  expect((await read()).history).toEqual([])
+})

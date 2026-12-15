@@ -17,20 +17,38 @@ export type ComposerReferenceBot = {
   avatar?: string
 }
 
+export type ComposerReferenceStudioItem = {
+  reference: string
+  label: string
+  avatar?: string
+}
+
 export type ComposerReferenceResources = {
   skills: readonly { name: string }[]
   mcpServers: readonly { name: string; enabled: boolean }[]
   agents?: readonly (Pick<Agent, 'id'> & Partial<Pick<Agent, 'name'>> & HarnessBrandTarget)[]
   bots?: readonly ComposerReferenceBot[]
+  studioItems?: readonly ComposerReferenceStudioItem[]
 }
 
 export type ComposerReference = {
   start: number
   end: number
-  kind: 'file' | 'model' | 'skill' | 'mcp' | 'bot' | 'agent'
+  kind:
+    | 'file'
+    | 'model'
+    | 'skill'
+    | 'mcp'
+    | 'bot'
+    | 'agent'
+    | 'thread'
+    | 'browser'
+    | 'runtime'
+    | 'studio'
   label: string
   provider?: HarnessIconProvider
   avatar?: string
+  reference?: string
 }
 
 export type ComposerReferenceIcon =
@@ -38,6 +56,10 @@ export type ComposerReferenceIcon =
   | 'skill'
   | 'mcp'
   | 'model'
+  | 'thread'
+  | 'browser'
+  | 'runtime'
+  | 'studio'
 export const composerReferenceIcon = (
   reference: Pick<ComposerReference, 'kind' | 'label'>,
 ): ComposerReferenceIcon =>
@@ -94,6 +116,182 @@ export function parseBotAvatarSignature(signature: string): ComposerReferenceBot
     })
 }
 
+const stripBrowserTabPrefix = (id: string) =>
+  id.replace(/^(?:desktop|workspace|agent-browser):/i, '')
+
+const shortStudioId = (id: string) => {
+  const clean = stripBrowserTabPrefix(id).trim()
+  if (!clean) return id
+  if (clean.length <= 12) return clean
+  return clean.slice(0, 8)
+}
+
+const browserTabFallbackLabel = (url: string | undefined): string => {
+  if (!url) return ''
+  try {
+    const parsed = new URL(url)
+    return parsed.hostname.replace(/^www\./i, '') || url
+  } catch {
+    return ''
+  }
+}
+
+export function composerReferenceStudioItems(
+  sources: readonly {
+    runtimeId: string
+    name?: string
+    tasks?: readonly {
+      id: string
+      title?: string
+      replica?: unknown
+      bot?: { avatar?: string }
+    }[]
+  }[],
+  tabs: readonly {
+    id: string
+    title?: string
+    url?: string
+    kind?: 'web' | 'remote'
+    runtimeId?: string
+    profileId?: string
+  }[] = [],
+  defaultRuntimeId = 'local',
+): ComposerReferenceStudioItem[] {
+  const items: ComposerReferenceStudioItem[] = []
+  const seen = new Set<string>()
+  const push = (item: ComposerReferenceStudioItem) => {
+    if (!item.reference || !item.label || seen.has(item.reference)) return
+    seen.add(item.reference)
+    items.push(item)
+  }
+  for (const source of sources) {
+    if (!source.runtimeId) continue
+    const runtimeName = source.name?.trim()
+    if (runtimeName) {
+      push({
+        reference: `runtime:${encodeURIComponent(source.runtimeId)}`,
+        label: runtimeName,
+      })
+    }
+    if (!source.tasks?.length) continue
+    for (const task of source.tasks) {
+      if (task.replica) continue
+      const title = task.title?.trim()
+      if (!title) continue
+      const avatar = task.bot?.avatar
+      try {
+        push({
+          reference: studioReference(source.runtimeId, 'thread', task.id),
+          label: title,
+          ...(avatar && composerAvatarBase64(avatar) ? { avatar } : {}),
+        })
+      } catch {
+        // Skip invalid runtime IDs.
+      }
+    }
+  }
+  for (const tab of tabs) {
+    if (!tab.id || (tab.profileId && tab.profileId.startsWith('private-'))) continue
+    const label = tab.title?.trim() || browserTabFallbackLabel(tab.url)
+    if (!label) continue
+    const runtime = tab.runtimeId || defaultRuntimeId || 'local'
+    const scopedId = tab.kind === 'web' ? `desktop:${tab.id}` : `workspace:${tab.id}`
+    try {
+      push({
+        reference: studioReference(runtime, 'browser', scopedId),
+        label,
+      })
+    } catch {
+      // Skip invalid runtime IDs.
+    }
+  }
+  return items
+}
+
+export function composerStudioItemsSignature(
+  items: readonly ComposerReferenceStudioItem[],
+): string {
+  if (!items.length) return ''
+  return JSON.stringify(
+    items.map((item) =>
+      item.avatar ? [item.reference, item.label, item.avatar] : [item.reference, item.label],
+    ),
+  )
+}
+
+export function parseStudioItemsSignature(signature: string): ComposerReferenceStudioItem[] {
+  if (!signature) return []
+  try {
+    const parsed: unknown = JSON.parse(signature)
+    if (!Array.isArray(parsed)) return []
+    return parsed.flatMap((entry) =>
+      Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string'
+        ? [
+            {
+              reference: entry[0],
+              label: entry[1],
+              ...(typeof entry[2] === 'string' && composerAvatarBase64(entry[2])
+                ? { avatar: entry[2] }
+                : {}),
+            },
+          ]
+        : [],
+    )
+  } catch {
+    return []
+  }
+}
+
+export function resolveStudioReferenceDisplay(
+  rawReference: string,
+  studioItems?: readonly ComposerReferenceStudioItem[],
+  bots?: ComposerReferenceResources['bots'],
+):
+  | {
+      kind: 'thread' | 'browser' | 'studio'
+      label: string
+      reference: string
+      avatar?: string
+    }
+  | undefined {
+  const parsed = parseStudioReference(rawReference)
+  if (!parsed) return undefined
+  const kind: 'thread' | 'browser' | 'studio' =
+    parsed.kind === 'thread' ? 'thread' : parsed.kind === 'browser' ? 'browser' : 'studio'
+  let match = studioItems?.find((entry) => entry.reference === rawReference)
+  if (!match && studioItems?.length) {
+    const targetCleanId = kind === 'browser' ? stripBrowserTabPrefix(parsed.id) : parsed.id
+    match = studioItems.find((entry) => {
+      const candidate = parseStudioReference(entry.reference)
+      if (!candidate) return false
+      if (kind === 'thread') return candidate.kind === 'thread' && candidate.id === parsed.id
+      if (kind === 'browser')
+        return (
+          candidate.kind === 'browser' &&
+          (candidate.id === parsed.id || stripBrowserTabPrefix(candidate.id) === targetCleanId)
+        )
+      return candidate.id === parsed.id
+    })
+  }
+  const avatar =
+    kind === 'thread'
+      ? ((match?.avatar && composerAvatarBase64(match.avatar) ? match.avatar : undefined) ??
+        composerBotReferenceAvatar(rawReference, bots))
+      : undefined
+  const fallbackLabel =
+    kind === 'thread'
+      ? `Thread · ${shortStudioId(parsed.id)}`
+      : kind === 'browser'
+        ? `Tab · ${shortStudioId(parsed.id)}`
+        : `Studio · ${shortStudioId(parsed.id)}`
+  return {
+    kind,
+    label: match?.label || fallbackLabel,
+    reference: rawReference,
+    ...(avatar ? { avatar } : {}),
+  }
+}
+
 export function composerBotReferenceAvatar(
   reference: string,
   bots: ComposerReferenceResources['bots'],
@@ -125,7 +323,39 @@ export function composerAgentReferenceProvider(
   }
 }
 
-/** Recognize saved mentions even when their agent or Bot is no longer available. */
+const runtimeReferenceToken = /^runtime:([A-Za-z0-9._%-]{1,200})$/
+
+export function resolveRuntimeReferenceDisplay(
+  rawReference: string,
+  studioItems?: readonly ComposerReferenceStudioItem[],
+):
+  | {
+      kind: 'runtime'
+      label: string
+      reference: string
+    }
+  | undefined {
+  const match = runtimeReferenceToken.exec(rawReference)
+  if (!match) return undefined
+  const encodedId = match[1]
+  let decodedId = encodedId
+  try {
+    decodedId = decodeURIComponent(encodedId)
+  } catch {
+    // Keep raw token if percent-encoding is malformed.
+  }
+  const canonical = `runtime:${encodedId}`
+  const found = studioItems?.find(
+    (entry) => entry.reference === canonical || entry.reference === `runtime:${decodedId}`,
+  )
+  return {
+    kind: 'runtime',
+    label: found?.label || `Runtime · ${shortStudioId(decodedId)}`,
+    reference: canonical,
+  }
+}
+
+/** Recognize saved mentions even when their agent, Bot, runtime or browser tab is no longer available. */
 function savedMentionReferences(
   text: string,
   agents: ComposerReferenceResources['agents'],
@@ -133,22 +363,55 @@ function savedMentionReferences(
 ): ComposerReference[] {
   const found: ComposerReference[] = []
   for (const match of maskFileMentions(text).matchAll(
-    /(^|\s)@([^@\n\r`]+?) \(`((?:studio|agent):[^`\s]+)`\)/g,
+    /(^|\s)@([^@\n\r`]+?) \(`((?:studio|agent|runtime):[^`\s]+)`\)/g,
   )) {
-    const kind = scopedAgentReference.test(match[3]) ? 'agent' : 'bot'
-    if ((kind === 'bot' && parseStudioReference(match[3])?.kind !== 'thread') || !match[2].trim())
-      continue
+    const labelText = match[2].trim()
+    if (!labelText) continue
+    const target = match[3]
     const start = match.index! + match[1].length
-    const provider = kind === 'agent' ? composerAgentReferenceProvider(match[3], agents) : undefined
-    const avatar = kind === 'bot' ? composerBotReferenceAvatar(match[3], bots) : undefined
-    found.push({
-      start,
-      end: match.index! + match[0].length,
-      kind,
-      label: `@${match[2]}`,
-      ...(provider ? { provider } : {}),
-      ...(avatar ? { avatar } : {}),
-    })
+    const end = match.index! + match[0].length
+    if (scopedAgentReference.test(target)) {
+      const provider = composerAgentReferenceProvider(target, agents)
+      found.push({
+        start,
+        end,
+        kind: 'agent',
+        label: `@${match[2]}`,
+        ...(provider ? { provider } : {}),
+      })
+      continue
+    }
+    if (runtimeReferenceToken.test(target)) {
+      found.push({
+        start,
+        end,
+        kind: 'runtime',
+        label: labelText,
+        reference: target,
+      })
+      continue
+    }
+    const parsed = parseStudioReference(target)
+    if (parsed?.kind === 'thread') {
+      const avatar = composerBotReferenceAvatar(target, bots)
+      found.push({
+        start,
+        end,
+        kind: 'bot',
+        label: `@${match[2]}`,
+        ...(avatar ? { avatar } : {}),
+      })
+      continue
+    }
+    if (parsed?.kind === 'browser') {
+      found.push({
+        start,
+        end,
+        kind: 'browser',
+        label: labelText,
+        reference: target,
+      })
+    }
   }
   return found
 }
@@ -158,12 +421,17 @@ export function composerTextReferences(
   resources: ComposerReferenceResources,
 ): ComposerReference[] {
   const filename = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
+  const masked = maskFileMentions(text)
   const found: ComposerReference[] = explicitFileMentions(text)
     .filter((file) => file.end < text.length)
     .map(({ start, end, path }) => ({ start, end, kind: 'file', label: filename(path) }))
-  for (const match of maskFileMentions(text).matchAll(/(^|\s)([@$])([^\s@]+)(?=\s)/g)) {
+  for (const match of masked.matchAll(/(^|\s)([@$])([^\s@]+)(?=\s)/g)) {
     const name = match[3]
-    if (match[2] === '@' && name.startsWith('file:')) continue
+    if (
+      match[2] === '@' &&
+      (name.startsWith('file:') || name.startsWith('studio:') || name.startsWith('runtime:'))
+    )
+      continue
     const start = match.index + match[1].length
     const end = match.index + match[0].length
     const kind =
@@ -179,6 +447,50 @@ export function composerTextReferences(
         kind,
         label: kind === 'file' ? filename(name) : name,
       })
+  }
+  if (masked.includes('studio:')) {
+    for (const match of masked.matchAll(
+      /(^|[\s([{"'])(@?studio:[^\s@<>()[\]"`']+)(?=[.,;:!?)\]}"']*\s)/g,
+    )) {
+      const raw = match[2].replace(/[.,;:!?)\]}"']+$/, '')
+      const canonical = raw.startsWith('@') ? raw.slice(1) : raw
+      const resolved = resolveStudioReferenceDisplay(
+        canonical,
+        resources.studioItems,
+        resources.bots,
+      )
+      if (!resolved) continue
+      const start = match.index! + match[1].length
+      const end = start + raw.length
+      if (found.some((item) => start < item.end && end > item.start)) continue
+      found.push({
+        start,
+        end,
+        kind: resolved.kind,
+        label: resolved.label,
+        reference: resolved.reference,
+        ...(resolved.avatar ? { avatar: resolved.avatar } : {}),
+      })
+    }
+  }
+  if (masked.includes('@runtime:')) {
+    for (const match of masked.matchAll(
+      /(^|[\s([{"'])(@runtime:[A-Za-z0-9._%-]+)(?=[.,;:!?)\]}"']*\s)/g,
+    )) {
+      const raw = match[2].replace(/[.,;:!?)\]}"']+$/, '')
+      const resolved = resolveRuntimeReferenceDisplay(raw.slice(1), resources.studioItems)
+      if (!resolved) continue
+      const start = match.index! + match[1].length
+      const end = start + raw.length
+      if (found.some((item) => start < item.end && end > item.start)) continue
+      found.push({
+        start,
+        end,
+        kind: 'runtime',
+        label: resolved.label,
+        reference: resolved.reference,
+      })
+    }
   }
   return found.sort((a, b) => a.start - b.start)
 }
@@ -222,7 +534,7 @@ export function composerReferences(
   text: string,
   resources: ComposerReferenceResources,
 ): ComposerReference[] {
-  if (!/[@$`]/.test(text)) return []
+  if (!/[@$`]|studio:/.test(text)) return []
   const found: ComposerReference[] = []
   const references = composerTextReferences(text, resources)
   const fileRanges = references.filter(
@@ -281,4 +593,16 @@ export function composerReferences(
 /** Sent text has no unfinished caret token. Keep offsets in the unchanged message source. */
 export function messageReferences(text: string, resources: ComposerReferenceResources) {
   return composerReferences(`${text} `, resources)
+}
+
+/** Studio & runtime references only — safe for assistant replies without chipping prose `@file`/`$skill`. */
+export function studioMessageReferences(text: string, resources: ComposerReferenceResources) {
+  if (!text.includes('studio:') && !text.includes('runtime:')) return []
+  return messageReferences(text, resources).filter(
+    (reference) =>
+      reference.kind === 'thread' ||
+      reference.kind === 'browser' ||
+      reference.kind === 'runtime' ||
+      reference.kind === 'studio',
+  )
 }

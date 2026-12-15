@@ -70,10 +70,12 @@ final class ReferenceAttachment: NSTextAttachment {
     let size = CGSize(width: width, height: height)
     image = UIGraphicsImageRenderer(size: size).image { _ in
       background.setFill()
-      UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: kind == "bot" ? height / 2 : 5).fill()
+      let isPill =
+        kind == "bot" || kind == "thread" || kind == "browser" || kind == "runtime" || kind == "studio"
+      UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: isPill ? height / 2 : 5).fill()
       if let glyph {
         let iconRect = CGRect(x: 7, y: (height - 16) / 2, width: 16, height: 16)
-        if kind == "bot" && !iconTemplate {
+        if (kind == "bot" || kind == "thread") && !iconTemplate {
           UIGraphicsGetCurrentContext()?.saveGState()
           UIBezierPath(ovalIn: iconRect).addClip()
           glyph.draw(in: iconRect)

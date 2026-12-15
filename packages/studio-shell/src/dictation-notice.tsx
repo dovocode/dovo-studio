@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { useAppPreferences, useStudioHost } from '@dovo/studio-core'
 import { dictationSession } from '@dovo/studio-core/dictation-session'
 import { Button } from '@dovo/studio-ui'
+import { LiveDictationWaveform } from '@dovo/studio-ui/dictation-waveform'
 export function DictationNotice() {
   const active = useSyncExternalStore(
     dictationSession.subscribe,
@@ -35,7 +36,12 @@ export function DictationNotice() {
       aria-label="Dictation"
       className="fixed bottom-4 right-4 z-50 w-80 space-y-2 rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-lg"
     >
-      <p className="font-medium">Dictation · {session.title}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="truncate font-medium">Dictation · {session.title}</p>
+        {session.phase === 'recording' && (
+          <LiveDictationWaveform active size="sm" className="shrink-0" />
+        )}
+      </div>
       <p role="status" aria-live="polite">
         {session.phase === 'starting'
           ? 'Loading speech model and opening microphone…'

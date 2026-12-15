@@ -236,6 +236,38 @@ try {
     ],
   )
   await desktop.screenshot({ path: '/tmp/dovo-bot-message-chips.png' })
+  const studioSource =
+    'Check @studio:host-a:thread:thread, studio:host-a:browser:desktop:tab-1 and @Mac Studio (`runtime:mac-id`) plus @src/app.ts'
+  await show(studioSource)
+  await desktop.locator('a[data-reference-kind="thread"]').waitFor()
+  assert.equal(await desktop.locator('a[data-reference-kind="thread"]').innerText(), 'Thread')
+  assert.equal(
+    await desktop.locator('a[data-reference-kind="thread"]').getAttribute('href'),
+    'https://dovo-navigation.invalid/?link=studio%3Ahost-a%3Athread%3Athread',
+  )
+  assert.equal(await desktop.locator('[data-reference-kind="browser"]').innerText(), 'Tab · tab-1')
+  assert.equal(await desktop.locator('[data-reference-kind="runtime"]').innerText(), 'Mac Studio')
+  assert.deepEqual(await page.locator('#assistant .dovo-composer-reference').allTextContents(), [
+    'Thread',
+    'Tab · tab-1',
+    'Mac Studio',
+  ])
+  assert.equal(await page.locator('#assistant [data-reference-kind="file"]').count(), 0)
+  await page.waitForFunction(
+    (expected) => window.messageNativeProps.text === expected,
+    studioSource,
+  )
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.messageNativeProps.references.map(({ kind, label }) => [kind, label]),
+    ),
+    [
+      ['thread', 'Thread'],
+      ['browser', 'Tab · tab-1'],
+      ['runtime', 'Mac Studio'],
+      ['file', 'app.ts'],
+    ],
+  )
   assert.deepEqual(referenceRequests, [])
   assert.deepEqual(errors, [])
   console.log(

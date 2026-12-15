@@ -285,6 +285,32 @@ describe('native dictation lifecycle', () => {
     expect(missing.getSnapshot().available).toBe(false)
     expect(missing.getSnapshot().error).toContain('latest app build')
   })
+
+  it('publishes normalized volumechange levels for the waveform and resets on end', async () => {
+    const f = fixture()
+    const levels: number[] = []
+    const unsub = f.dictation.subscribeLevel(() => levels.push(f.dictation.getLevel()))
+    try {
+      await f.dictation.start(f.callbacks)
+      expect(f.driver.start).toHaveBeenCalledWith(
+        expect.objectContaining({
+          volumeChangeEventOptions: { enabled: true, intervalMillis: 100 },
+        }),
+      )
+      f.events().volumechange?.({ value: 6 })
+      expect(f.dictation.getLevel()).toBe(0.6)
+      f.events().volumechange?.({ value: -1 })
+      expect(f.dictation.getLevel()).toBe(0)
+      f.events().volumechange?.({ value: 12 })
+      expect(f.dictation.getLevel()).toBe(1)
+      f.events().audioend()
+      expect(f.dictation.getLevel()).toBe(0)
+      f.events().end()
+      expect(levels).toEqual([0.6, 0, 1, 0])
+    } finally {
+      unsub()
+    }
+  })
 })
 
 it.each([false, true])(

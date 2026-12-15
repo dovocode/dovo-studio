@@ -110,7 +110,9 @@ class ReferenceSpan(private val title: String, private val background: Int, priv
     val color = paint.color
     val width = width(paint)
     paint.color = background
-    val radius = if (kind == "bot") (paint.descent() - paint.ascent() + 4 * density) / 2 else 5 * density
+    val isPill =
+      kind == "bot" || kind == "thread" || kind == "browser" || kind == "runtime" || kind == "studio"
+    val radius = if (isPill) (paint.descent() - paint.ascent() + 4 * density) / 2 else 5 * density
     canvas.drawRoundRect(RectF(x, y + paint.ascent() - 2 * density, x + width, y + paint.descent() + 2 * density), radius, radius, paint)
     paint.color = foreground
     glyph?.let { image ->
@@ -118,7 +120,7 @@ class ReferenceSpan(private val title: String, private val background: Int, priv
       if (iconTemplate) iconPaint.colorFilter = PorterDuffColorFilter(foreground, PorterDuff.Mode.SRC_IN)
       val iconTop = y + (paint.ascent() + paint.descent() - 16 * density) / 2
       val iconRect = RectF(x + 7 * density, iconTop, x + 23 * density, iconTop + 16 * density)
-      if (kind == "bot" && !iconTemplate) {
+      if ((kind == "bot" || kind == "thread") && !iconTemplate) {
         canvas.save()
         canvas.clipPath(Path().apply { addOval(iconRect, Path.Direction.CW) })
         canvas.drawBitmap(image, null, iconRect, iconPaint)

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Task } from '@dovo/protocol'
 import { useTaskConversation } from '../conversation/state/provider'
 import { Icon } from '../../ui/controls/icon'
+import { DictationWaveform } from './dictation-waveform'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 
@@ -77,6 +78,14 @@ export function CarComposer({ task, onType }: { task: Task; onType: () => void }
       >
         {finishing ? (
           <ActivityIndicator color={colors.text} />
+        ) : dictation.isRecording ? (
+          <DictationWaveform
+            active
+            size="lg"
+            color={colors.onAccent}
+            getLevel={dictation.getLevel}
+            subscribeLevel={dictation.subscribeLevel}
+          />
         ) : (
           <Icon
             name={listening ? 'waveform' : 'microphone'}

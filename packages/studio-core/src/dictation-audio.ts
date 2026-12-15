@@ -7,6 +7,7 @@ export async function recordDictation(
   onLimit: () => void,
   onFailure: (error: Error) => void,
   onAudio: (pcm: ArrayBuffer) => void,
+  onLevel?: (level: number) => void,
 ) {
   signal.throwIfAborted()
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -86,9 +87,15 @@ export async function recordDictation(
       if (count <= 0) return
       const pcm = new ArrayBuffer(count * 2)
       const view = new DataView(pcm)
+      let sumSquares = 0
       for (let i = 0; i < count; i++) {
         const value = Math.max(-1, Math.min(1, event.data[i]))
+        sumSquares += value * value
         view.setInt16(i * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true)
+      }
+      if (onLevel) {
+        const rms = Math.sqrt(sumSquares / count)
+        onLevel(Math.min(1, rms * 4.5))
       }
       onAudio(pcm)
       length += count

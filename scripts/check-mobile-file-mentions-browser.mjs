@@ -44,6 +44,11 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       contents: 'export const BotAvatar=()=>null;',
     },
     {
+      path: '../../../ui/controls/icon',
+      importer: mobile,
+      contents: "import React from 'react';export const Icon=({name})=><span data-icon={name}/>;",
+    },
+    {
       path: 'react-native',
       contents: `import React from 'react';export const View=({children,style})=><div style={{display:'flex',...style}}>{children}</div>;export const ScrollView=({children,accessibilityLabel})=><div aria-label={accessibilityLabel}>{children}</div>;export const Pressable=({children,accessibilityLabel,onPress})=><button aria-label={accessibilityLabel} onClick={onPress}>{children}</button>;`,
     },
@@ -498,6 +503,25 @@ try {
   assert.equal(
     await page.evaluate(() => window.runtime.text),
     '[Release notes](dovo://thread?runtimeId=linux&threadId=notes) ',
+  )
+  await update({ text: '@lin' })
+  const linuxRuntime = page.getByRole('button', { name: 'Mention runtime linux', exact: true })
+  await linuxRuntime.waitFor()
+  await linuxRuntime.click()
+  assert.equal(await page.evaluate(() => window.runtime.text), '@linux (`runtime:linux`) ')
+  await update({ text: '@runtime:' })
+  await linuxRuntime.waitFor()
+  assert.equal(await bots.count(), 0)
+  assert.equal(await agent.count(), 0)
+  assert.equal(
+    await page.evaluate(() =>
+      window.requests.some(
+        (request) =>
+          request.path === '/api/agents/model-mentions' &&
+          request.input.query.startsWith('runtime:'),
+      ),
+    ),
+    false,
   )
   await update({ text: '@file' })
   await page.waitForFunction(() =>

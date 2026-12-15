@@ -98,36 +98,104 @@
   .dovo-composer-reference {
     display: inline-flex;
     align-items: baseline;
-    gap: 0.3em;
+    gap: 0.35em;
     max-width: 100%;
-    padding: 0.1em 0.4em;
+    padding: 0.1em 0.45em;
     border: 1px solid var(--border-default);
     border-radius: var(--dovo-radius-sm);
     background: var(--surface-l3-raised);
+    color: var(--ink-primary);
     font-size: 0.92em;
+    line-height: 1.35;
     vertical-align: baseline;
     overflow-wrap: anywhere;
     user-select: all;
+    text-decoration: none;
+    transition:
+      background-color var(--motion-instant) var(--ease-tactile),
+      border-color var(--motion-instant) var(--ease-tactile),
+      color var(--motion-instant) var(--ease-tactile);
   }
-  .dovo-composer-reference[data-reference-kind='bot'] {
+  .dovo-composer-reference[data-reference-kind='bot'],
+  .dovo-composer-reference[data-reference-kind='thread'],
+  .dovo-composer-reference[data-reference-kind='browser'],
+  .dovo-composer-reference[data-reference-kind='runtime'],
+  .dovo-composer-reference[data-reference-kind='studio'] {
     align-items: center;
-    max-width: min(100%, 18em);
+    max-width: min(100%, 24em);
     border-radius: var(--radius-pill);
-    padding-inline: 0.55em;
+    padding: 0.12em 0.6em 0.12em 0.45em;
     font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    vertical-align: -0.18em;
   }
-  .dovo-composer-reference[data-reference-kind='bot'] .dovo-composer-reference-label {
+  .dovo-composer-reference[data-reference-kind='bot'] {
+    max-width: min(100%, 18em);
+  }
+  .dovo-composer-reference[data-reference-kind='thread'] {
+    border-color: color-mix(in oklch, var(--ink-accent) 28%, var(--border-default));
+    background: color-mix(in oklch, var(--surface-selection) 75%, var(--surface-l2-module));
+    color: var(--ink-primary);
+  }
+  .dovo-composer-reference[data-reference-kind='thread'] .dovo-composer-reference-icon {
+    color: var(--ink-accent);
+  }
+  .dovo-composer-reference[data-reference-kind='browser'] {
+    border-color: var(--status-info-border);
+    background: var(--status-info-surface-soft);
+    color: var(--ink-primary);
+  }
+  .dovo-composer-reference[data-reference-kind='browser'] .dovo-composer-reference-icon {
+    color: var(--status-info-ink);
+  }
+  .dovo-composer-reference[data-reference-kind='runtime'] {
+    border-color: var(--status-success-border);
+    background: var(--status-success-surface-soft);
+    color: var(--ink-primary);
+  }
+  .dovo-composer-reference[data-reference-kind='runtime'] .dovo-composer-reference-icon {
+    color: var(--status-success-ink);
+  }
+  .dovo-composer-reference[data-reference-kind='studio'] {
+    border-color: var(--border-default);
+    background: var(--surface-l3-raised);
+    color: var(--ink-primary);
+  }
+  .dovo-composer-reference[data-reference-kind='studio'] .dovo-composer-reference-icon {
+    color: var(--ink-secondary);
+  }
+  a.dovo-composer-reference.dovo-composer-reference-link {
+    cursor: pointer;
+    user-select: text;
+    text-decoration: none;
+  }
+  a.dovo-composer-reference.dovo-composer-reference-link:hover {
+    text-decoration: none;
+    border-color: color-mix(in oklch, var(--ink-accent) 52%, var(--border-default));
+    background: var(--surface-selection);
+  }
+  a.dovo-composer-reference.dovo-composer-reference-link[data-reference-kind='studio']:hover {
+    border-color: var(--border-strong);
+    background: var(--control-bg-hover);
+  }
+  .dovo-composer-reference:is(
+      [data-reference-kind='bot'],
+      [data-reference-kind='thread'],
+      [data-reference-kind='browser'],
+      [data-reference-kind='runtime'],
+      [data-reference-kind='studio']
+    )
+    .dovo-composer-reference-label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .dovo-composer-reference-icon {
     display: inline-block;
-    width: 1em;
-    height: 1em;
+    width: 0.95em;
+    height: 0.95em;
     flex-shrink: 0;
     align-self: center;
   }

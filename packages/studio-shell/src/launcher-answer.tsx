@@ -40,19 +40,28 @@ function render(node: SharedMarkdownNode, index: number): ReactNode {
       )
     case 'blockquote':
       return (
-        <blockquote key={index} className="border-l-2 pl-3">
+        <blockquote
+          key={index}
+          className="border-l-2 border-border-default pl-3 text-ink-secondary"
+        >
           {content}
         </blockquote>
       )
     case 'code':
       return (
-        <pre key={index} className="overflow-auto rounded-lg bg-muted p-3 text-xs">
+        <pre
+          key={index}
+          className="overflow-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-3 font-mono text-xs text-ink-primary"
+        >
           <code>{node.value}</code>
         </pre>
       )
     case 'inlineCode':
       return (
-        <code key={index} className="rounded bg-muted px-1">
+        <code
+          key={index}
+          className="rounded-[var(--radius-xs)] border border-border-hairline bg-surface-inset px-1 font-mono text-[0.9em]"
+        >
           {node.value}
         </code>
       )
@@ -76,7 +85,7 @@ function render(node: SharedMarkdownNode, index: number): ReactNode {
       return <tr key={index}>{content}</tr>
     case 'tableCell':
       return (
-        <td key={index} className="border px-2 py-1">
+        <td key={index} className="border border-border-hairline px-2 py-1">
           {content}
         </td>
       )

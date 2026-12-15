@@ -3,6 +3,7 @@ import { ArrowLeft, Copy, MessageSquarePlus, Plus, Sparkles, Trash2, X } from 'l
 import { Badge, Button, Kbd } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { randomUUID } from '@dovo/protocol'
+import { LAUNCHER_FOOTER_BAR, LAUNCHER_HEADER_BAR } from './launcher-thread-style'
 
 type NoteItem = {
   id: string
@@ -128,7 +129,7 @@ export function LauncherNotes({
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+      <header className={LAUNCHER_HEADER_BAR}>
         <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
           <ArrowLeft size={15} />
         </Button>
@@ -205,7 +206,7 @@ export function LauncherNotes({
           }}
         />
       </div>
-      <footer className="flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-[11px] text-ink-tertiary">
+      <footer className={LAUNCHER_FOOTER_BAR}>
         <span>
           {words} {words === 1 ? 'word' : 'words'} · {chars} chars
         </span>

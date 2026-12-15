@@ -5,10 +5,14 @@ import {
   composerModelReference,
   composerReferenceBots,
   composerReferenceIcon,
+  composerReferenceStudioItems,
   composerReferences,
+  composerStudioItemsSignature,
   composerTextReferences,
   messageReferences,
   parseBotAvatarSignature,
+  parseStudioItemsSignature,
+  studioMessageReferences,
 } from './composer-references'
 import type { ResourceSettings } from '../../shared/resources'
 import { resolveScopedAgents } from '../../runtime/connection/scoped-settings'
@@ -291,4 +295,117 @@ it('attaches validated Bot avatars to Bot mention chips and round-trips avatar s
   })
   expect(missingAvatarChip?.kind).toBe('bot')
   expect(missingAvatarChip?.avatar).toBeUndefined()
+})
+
+it('resolves @studio: and studio: pills for threads, browser tabs, and fallbacks with distinct icons', () => {
+  const webpAvatar = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA='
+  const studioItems = composerReferenceStudioItems(
+    [
+      {
+        runtimeId: 'host-a',
+        tasks: [
+          { id: '2e854a49-4cc2-4a5a-97d8-f40b971dc227', title: 'Fix Device Hub tunnel' },
+          { id: 'dory', title: 'Dory', bot: { avatar: webpAvatar } },
+        ],
+      },
+    ],
+    [
+      {
+        id: 'tab-1',
+        title: 'Medium — Stories',
+        url: 'https://medium.com/story',
+        kind: 'web',
+        runtimeId: 'host-a',
+        profileId: 'default',
+      },
+      {
+        id: 'tab-2',
+        title: '',
+        url: 'https://www.github.com/dovocode/dovo-studio',
+        kind: 'remote',
+        runtimeId: 'host-a',
+        profileId: 'default',
+      },
+      {
+        id: 'priv-1',
+        title: 'Secret',
+        url: 'https://private.example',
+        kind: 'web',
+        runtimeId: 'host-a',
+        profileId: 'private-123',
+      },
+    ],
+  )
+  expect(parseStudioItemsSignature(composerStudioItemsSignature(studioItems))).toEqual(studioItems)
+  expect(studioItems.some((item) => item.label === 'Secret')).toBe(false)
+
+  const ctx = { ...resources, studioItems }
+  const text =
+    'Check @studio:host-a:thread:2e854a49-4cc2-4a5a-97d8-f40b971dc227, studio:host-a:browser:desktop:tab-1 and @studio:host-a:browser:tab-2. Also studio:other:thread:99998888-1111-2222-3333-444455556666 and @studio:host-a:thread:dory'
+  const refs = messageReferences(text, ctx)
+  expect(refs.map((r) => [r.kind, r.label, r.reference, text.slice(r.start, r.end)])).toEqual([
+    [
+      'thread',
+      'Fix Device Hub tunnel',
+      'studio:host-a:thread:2e854a49-4cc2-4a5a-97d8-f40b971dc227',
+      '@studio:host-a:thread:2e854a49-4cc2-4a5a-97d8-f40b971dc227',
+    ],
+    [
+      'browser',
+      'Medium — Stories',
+      'studio:host-a:browser:desktop:tab-1',
+      'studio:host-a:browser:desktop:tab-1',
+    ],
+    ['browser', 'github.com', 'studio:host-a:browser:tab-2', '@studio:host-a:browser:tab-2'],
+    [
+      'thread',
+      'Thread · 99998888',
+      'studio:other:thread:99998888-1111-2222-3333-444455556666',
+      'studio:other:thread:99998888-1111-2222-3333-444455556666',
+    ],
+    ['thread', 'Dory', 'studio:host-a:thread:dory', '@studio:host-a:thread:dory'],
+  ])
+  expect(refs[4]?.avatar).toBe(webpAvatar)
+
+  // Saved browser mention format renders as a browser pill, never as a bot mention.
+  const [savedBrowser] = messageReferences(
+    'Open @Docs Tab (`studio:host-a:browser:desktop:tab-9`)',
+    ctx,
+  )
+  expect(savedBrowser).toMatchObject({
+    kind: 'browser',
+    label: 'Docs Tab',
+    reference: 'studio:host-a:browser:desktop:tab-9',
+  })
+
+  // studioMessageReferences isolates assistant replies from composer @file/$skill/@mcp/model chips.
+  const assistantText =
+    'Read @src/app.ts with $review and check @studio:host-a:thread:2e854a49-4cc2-4a5a-97d8-f40b971dc227'
+  expect(studioMessageReferences(assistantText, ctx).map((r) => [r.kind, r.label])).toEqual([
+    ['thread', 'Fix Device Hub tunnel'],
+  ])
+  expect(composerReferenceIcon({ kind: 'thread', label: 'Fix' })).toBe('thread')
+  expect(composerReferenceIcon({ kind: 'browser', label: 'Medium' })).toBe('browser')
+  expect(composerReferenceIcon({ kind: 'runtime', label: 'Mac Studio' })).toBe('runtime')
+  expect(composerReferenceIcon({ kind: 'studio', label: 'Studio' })).toBe('studio')
+})
+
+it('parses saved and @runtime: handoff mentions as runtime pills while ignoring bare prose runtime tags', () => {
+  const studioItems = composerReferenceStudioItems([
+    { runtimeId: 'mac-id', name: 'Mac Studio', tasks: [] },
+  ])
+  const ctx = { ...resources, studioItems }
+  const text =
+    'Hand off to @Mac Studio (`runtime:mac-id`) or @runtime:mac-id and @runtime:deadbeef-1234-5678, keeping Docker runtime:latest untouched.'
+  const refs = messageReferences(text, ctx)
+  expect(refs.map((r) => [r.kind, r.label, r.reference, text.slice(r.start, r.end)])).toEqual([
+    ['runtime', 'Mac Studio', 'runtime:mac-id', '@Mac Studio (`runtime:mac-id`)'],
+    ['runtime', 'Mac Studio', 'runtime:mac-id', '@runtime:mac-id'],
+    ['runtime', 'Runtime · deadbeef', 'runtime:deadbeef-1234-5678', '@runtime:deadbeef-1234-5678'],
+  ])
+  expect(studioMessageReferences(text, ctx).map((r) => [r.kind, r.label])).toEqual([
+    ['runtime', 'Mac Studio'],
+    ['runtime', 'Mac Studio'],
+    ['runtime', 'Runtime · deadbeef'],
+  ])
 })

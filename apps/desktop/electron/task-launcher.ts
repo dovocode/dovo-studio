@@ -8,6 +8,8 @@ import { Schema } from 'effect'
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, screen } from 'electron'
 import {
   decode,
+  maxValue,
+  minValue,
   paletteRequestSchema,
   mutableArray,
   strictStruct,
@@ -57,6 +59,11 @@ export function registerTaskLauncher(
   let ticket = 0
   let target: LauncherTarget = { prompt: '' }
   const open = (next: LauncherTarget = { prompt: '' }) => {
+    if (next === 'dictation' && popup && !popup.isDestroyed() && popup.isVisible()) {
+      popup.focus()
+      if (ready) popup.webContents.send('task-launcher:dictation-toggle')
+      return
+    }
     const current = ++ticket
     context = undefined
     palette.setSource('')
@@ -146,7 +153,7 @@ export function registerTaskLauncher(
   })
   ipcMain.handle('task-launcher:show-palette', (event, value: unknown) => {
     authorizeMain(event)
-    open(decode(Schema.Literals(['history', 'search', 'settings', 'ai']), value))
+    open(decode(Schema.Literals(['history', 'search', 'settings', 'ai', 'dictation']), value))
   })
   ipcMain.handle('task-launcher:palette', async (event, value: unknown) => {
     authorizePopup(event)
@@ -197,6 +204,17 @@ export function registerTaskLauncher(
           runtimeId: Schema.optional(Schema.String),
           taskId: Schema.optional(Schema.String),
           runId: Schema.optional(Schema.String),
+          status: Schema.optional(Schema.String),
+          tone: Schema.optional(
+            Schema.Literals(['neutral', 'active', 'attention', 'success', 'danger']),
+          ),
+          projectName: Schema.optional(Schema.String),
+          branch: Schema.optional(Schema.String),
+          computerName: Schema.optional(Schema.String),
+          agentName: Schema.optional(Schema.String),
+          updatedAt: Schema.optional(Schema.String),
+          changedFiles: Schema.optional(Schema.Number),
+          offline: Schema.optional(Schema.Boolean),
         }),
       ),
       items,
@@ -310,6 +328,16 @@ export function registerTaskLauncher(
     selection = undefined
     await replaceSelection(captured.id, expected, text)
     if (current === ticket) popup?.hide()
+  })
+  ipcMain.handle('task-launcher:paste-text', async (event, value: unknown) => {
+    authorizePopup(event)
+    const text = decode(maxValue(minValue(Schema.String, 1), 100_000), value)
+    const current = ticket
+    await palette.writeClipboard(text)
+    if (current === ticket) {
+      popup?.hide()
+      await pasteToActiveApplication()
+    }
   })
   ipcMain.handle('task-launcher:capture', async (event, value: unknown) => {
     authorizePopup(event)

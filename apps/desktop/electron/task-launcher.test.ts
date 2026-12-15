@@ -14,10 +14,12 @@ const f = vi.hoisted(() => ({
   unregister: vi.fn<(key: string) => void>(),
 }))
 const launch = vi.hoisted(() => vi.fn<() => Promise<void>>())
+const pasteApp = vi.hoisted(() => vi.fn<() => Promise<void>>(async () => {}))
+const writeClipboardText = vi.hoisted(() => vi.fn<(text: string) => Promise<void>>(async () => {}))
 vi.mock('./palette-apps', () => ({
   discoverApplications: async () => [{ id: '/app', name: 'Test' }],
   launchApplication: launch,
-  pasteToActiveApplication: async () => {},
+  pasteToActiveApplication: pasteApp,
 }))
 vi.mock('./renderer-trust', () => ({
   requireTrustedRenderer: () => {},
@@ -25,6 +27,10 @@ vi.mock('./renderer-trust', () => ({
 }))
 vi.mock('electron', () => ({
   app: { on: () => {}, getPath: () => tmpdir() },
+  clipboard: {
+    writeText: writeClipboardText,
+    readText: async () => '',
+  },
   nativeTheme: { shouldUseDarkColors: true },
   screen: {
     getCursorScreenPoint: () => ({ x: 0, y: 0 }),
@@ -58,6 +64,9 @@ vi.mock('electron', () => ({
     }
     isDestroyed() {
       return this.destroyed
+    }
+    isVisible() {
+      return this.visible
     }
     getSize() {
       return [620, 670]
@@ -198,5 +207,31 @@ it('a delayed app launch cannot dismiss a newer palette', async () => {
   expect(popup.visible).toBe(true)
   await start()
   expect(popup.visible).toBe(false)
+  bridge.dispose()
+})
+
+it('opens system-wide dictation, toggles when pressed again while visible, and pastes dictated text', async () => {
+  const { invoke, bridge } = fixture()
+  invoke('show-palette', 'dictation')
+  const popup = f.windows[0]!
+  await vi.waitFor(() => expect(popup.visible).toBe(true))
+  expect(invoke('target', undefined, popup.webContents)).toBe('dictation')
+  invoke('ready', undefined, popup.webContents)
+  expect(popup.webContents.send).toHaveBeenCalledWith('task-launcher:open')
+  popup.webContents.send.mockClear()
+
+  // Triggering dictation while the popup is already visible toggles instead of remounting.
+  invoke('show-palette', 'dictation')
+  expect(popup.webContents.send).toHaveBeenCalledExactlyOnceWith('task-launcher:dictation-toggle')
+
+  // Rejects non-popup callers and empty text.
+  await expect(invoke('paste-text', 'hello')).rejects.toThrow('Only the task launcher')
+  await expect(invoke('paste-text', '', popup.webContents)).rejects.toThrow(/Expected|least/i)
+
+  // Valid dictated text writes clipboard, hides popup, and triggers OS paste.
+  await invoke('paste-text', 'Hello from voice', popup.webContents)
+  expect(writeClipboardText).toHaveBeenCalledWith('Hello from voice')
+  expect(popup.visible).toBe(false)
+  expect(pasteApp).toHaveBeenCalledOnce()
   bridge.dispose()
 })

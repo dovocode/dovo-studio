@@ -14,6 +14,7 @@ export const taskLauncherShortcuts = [
   '',
 ] as const
 export type TaskLauncherShortcut = (typeof taskLauncherShortcuts)[number]
+export type LauncherEntryTone = 'neutral' | 'active' | 'attention' | 'success' | 'danger'
 export type LauncherEntry = {
   id: string
   title: string
@@ -24,6 +25,15 @@ export type LauncherEntry = {
   taskId?: string
   runId?: string
   reason?: string
+  status?: string
+  tone?: LauncherEntryTone
+  projectName?: string
+  branch?: string
+  computerName?: string
+  agentName?: string
+  updatedAt?: string
+  changedFiles?: number
+  offline?: boolean
 }
 export type LauncherQuery = {
   mode: 'search' | 'agents' | 'hide' | 'messages' | 'related'
@@ -60,6 +70,8 @@ export type LauncherStudio = {
   currency: (from: string, to: string) => Promise<LauncherRate>
   selection: () => Promise<string>
   replace: (expected: string, text: string) => Promise<void>
+  pasteText?: (text: string) => Promise<void>
+  onDictationToggle?: (receive: () => void) => () => void
   window: (action: LauncherWindowAction) => Promise<void>
   capture: (source: 'screen' | 'clipboard') => Promise<string>
 }

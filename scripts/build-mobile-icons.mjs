@@ -54,6 +54,10 @@ const referenceGlyphs = {
   skill: 'Sparkles',
   mcp: 'Plug',
   model: 'Bot',
+  thread: 'MessageSquare',
+  browser: 'Globe',
+  runtime: 'Server',
+  studio: 'Link2',
 }
 const referenceImages = {}
 const referenceMasks = {}

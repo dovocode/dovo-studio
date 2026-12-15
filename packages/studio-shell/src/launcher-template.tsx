@@ -53,7 +53,7 @@ export function LauncherTemplate({
         if (e.key === 'Escape') cancel()
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l1/90 px-3.5 py-2.5">
         <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={cancel}>
           <ArrowLeft size={15} />
         </Button>

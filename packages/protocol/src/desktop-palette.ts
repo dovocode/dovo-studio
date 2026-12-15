@@ -56,6 +56,8 @@ export const desktopPaletteSettingsSchema = strictStruct({
   suggestions: Schema.optional(Schema.Boolean),
   dismissed: Schema.optional(maxValue(mutableArray(Schema.String), 100)),
   selectionShortcut: Schema.optional(binding),
+  dictationShortcut: Schema.optional(binding),
+  dictationAutoPaste: Schema.optional(Schema.Boolean),
   skipSensitive: Schema.optional(Schema.Boolean),
   aiTab: Schema.optional(Schema.Boolean),
   aiShortcut: Schema.optional(binding),
@@ -76,7 +78,7 @@ export const desktopPaletteSettingsSchema = strictStruct({
   ),
 })
 export type DesktopPaletteSettings = typeof desktopPaletteSettingsSchema.Type
-export type PaletteTarget = 'search' | 'settings' | 'history' | 'ai'
+export type PaletteTarget = 'search' | 'settings' | 'history' | 'ai' | 'dictation'
 export type LauncherTarget =
   | PaletteTarget
   | { prompt: string; runtimeId?: string; delegate?: boolean }

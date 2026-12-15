@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Pause, Play, RotateCcw, Timer } from 'lucide-react'
 import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
+import { LAUNCHER_FOOTER_BAR, LAUNCHER_HEADER_BAR } from './launcher-thread-style'
 
 type TimerState = {
   label: string
@@ -84,7 +85,7 @@ export function LauncherTimer({ back }: { back: () => void }) {
         }
       }}
     >
-      <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+      <header className={LAUNCHER_HEADER_BAR}>
         <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
           <ArrowLeft size={15} />
         </Button>
@@ -178,7 +179,7 @@ export function LauncherTimer({ back }: { back: () => void }) {
         </form>
       </div>
 
-      <footer className="flex items-center justify-between border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-[11px] text-ink-tertiary">
+      <footer className={LAUNCHER_FOOTER_BAR}>
         <span>Keeps running when you hide the launcher</span>
         <span className="inline-flex items-center gap-1">
           <Kbd>Esc</Kbd> Back

@@ -100,11 +100,16 @@ import {
   REVIEW_PROMPT,
   composerBotAvatarSignature,
   composerReferenceBots,
+  composerReferenceStudioItems,
+  composerStudioItemsSignature,
   contextMeter,
   parseBotAvatarSignature,
+  parseStudioItemsSignature,
+  runtimeComputerName,
   taskResources,
   resolveScopedAgents,
 } from '@dovo/protocol'
+import { readSharedBrowserTabs } from '../../browser/shared-browser-tabs'
 import { ContextMeter } from '../thread/context-meter'
 import {
   ArrowUp,
@@ -167,6 +172,52 @@ const selectComposerBotAvatarSig = (
       ),
     ]),
   )
+
+const selectComposerStudioItemsSig = (
+  state: Pick<
+    WorkspaceContextValue,
+    'workspace' | 'snapshot' | 'connection' | 'runtimes' | 'activeRuntimeId'
+  >,
+) => {
+  const defaultRuntimeId = state.snapshot?.runtimeId ?? state.connection?.runtimeId ?? 'local'
+  const activeOwner = (state.runtimes ?? []).find(
+    (owner) => owner.profile.id === state.activeRuntimeId,
+  )
+  const tabs = readSharedBrowserTabs('main', { migrateLibrary: false }).state?.tabs ?? []
+  return composerStudioItemsSignature(
+    composerReferenceStudioItems(
+      [
+        {
+          runtimeId: defaultRuntimeId,
+          name:
+            activeOwner || state.snapshot?.runtimeHost
+              ? runtimeComputerName({
+                  profile: activeOwner?.profile,
+                  snapshot: state.snapshot ?? activeOwner?.snapshot,
+                })
+              : undefined,
+          tasks: state.workspace.tasks,
+        },
+        ...(state.runtimes ?? []).flatMap((owner) =>
+          owner.profile.id !== state.activeRuntimeId
+            ? [
+                {
+                  runtimeId:
+                    owner.snapshot?.runtimeId ??
+                    owner.profile.connection.runtimeId ??
+                    owner.profile.id,
+                  name: runtimeComputerName(owner),
+                  tasks: owner.snapshot?.workspace.tasks,
+                },
+              ]
+            : [],
+        ),
+      ],
+      tabs,
+      defaultRuntimeId,
+    ),
+  )
+}
 
 // Generated context last inserted per runtime, thread and key, so a remount still replaces it.
 const generatedInserts = new Map<string, string>()
@@ -673,6 +724,7 @@ export function Composer({
       })
   }
   const botAvatarSig = useWorkspaceSelector(selectComposerBotAvatarSig, Object.is)
+  const studioItemsSig = useWorkspaceSelector(selectComposerStudioItemsSig, Object.is)
   const resources = useMemo(
     () => ({
       ...taskResources(
@@ -696,6 +748,7 @@ export function Composer({
         workspace.agents,
       ),
       bots: parseBotAvatarSignature(botAvatarSig),
+      studioItems: parseStudioItemsSignature(studioItemsSig),
     }),
     [
       task.id,
@@ -711,6 +764,7 @@ export function Composer({
       workspace.repositories,
       snapshot?.defaults,
       botAvatarSig,
+      studioItemsSig,
     ],
   )
   const [managingPrompts, setManagingPrompts] = useState(false)
