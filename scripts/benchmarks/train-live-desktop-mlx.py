@@ -324,7 +324,8 @@ def evaluate_mlx(
 
 
 def write_lora_yaml(args, mlx_data_dir: Path, adapter_dir: Path, cfg_path: Path) -> None:
-    scale = args.scale if args.scale is not None else float(args.rank * 2)
+    # mlx-lm applies `scale` directly (`y + scale * z`, NOT `alpha / rank`), so 2.0 == standard alpha=2*r.
+    scale = args.scale if args.scale is not None else 2.0
     lines = [
         f'model: "{args.model}"',
         "train: true",
