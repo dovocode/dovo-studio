@@ -72,6 +72,8 @@ function useSection(input: Input, section: Section) {
   const depthScope = JSON.stringify([cacheKey, overview?.destination, overview?.issue.url])
   const previousDepthScope = useRef({ key: depthScope, readCache })
   const token = useRef(refreshToken)
+  const loadRef = useRef(load)
+  loadRef.current = load
   const currentValue = state.scope === key ? state.value : undefined
   useEffect(() => {
     if (
@@ -152,7 +154,7 @@ function useSection(input: Input, section: Section) {
         force = false
         const nextCursor = cursor
         cursor = undefined
-        let value = await load(section, nextCursor, refresh, revision)
+        let value = await loadRef.current(section, nextCursor, refresh, revision)
         if (stopped) return
         if (nextCursor && currentValue) {
           if (!matchingIssueSection(currentValue, value)) {
@@ -184,7 +186,7 @@ function useSection(input: Input, section: Section) {
             pages < wanted &&
             matchingIssueSection(overview, value)
           ) {
-            const next = await load(section, value.next, refresh, revision)
+            const next = await loadRef.current(section, value.next, refresh, revision)
             if (stopped) return
             if (!matchingIssueSection(value, next)) {
               await publish(next, 1)
@@ -242,7 +244,7 @@ function useSection(input: Input, section: Section) {
       subscription.remove()
       void polling.stop()
     }
-  }, [key, cacheKey, readCache, enabled, load, refreshToken, state.tick])
+  }, [key, cacheKey, readCache, enabled, refreshToken, state.tick])
   return {
     detail: currentValue,
     ready: matchingIssueSection(overview, currentValue),

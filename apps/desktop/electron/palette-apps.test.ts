@@ -2,7 +2,11 @@ import { expect, it, vi } from 'vite-plus/test'
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discoverApplications, nativeFileIconSize } from './palette-apps.js'
+import {
+  discoverApplications,
+  nativeFileIconSize,
+  pasteToActiveApplication,
+} from './palette-apps.js'
 vi.mock('electron', () => ({ shell: {}, app: {} }))
 it('discovers Mac bundles, nested Windows shortcuts and visible Linux applications only', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'dovo-apps-'))
@@ -129,4 +133,25 @@ it('resolves Linux .desktop localized names, keywords aliases, and icon data URL
 it('avoids Electron getFileIcon size "large" on macOS where IconLoader::ReadIcon traps', () => {
   expect(nativeFileIconSize('darwin')).toBe('normal')
   expect(nativeFileIconSize('win32')).toBe('large')
+})
+
+it('pastes directly into a focused Dovo Studio window via webContents.paste without deactivating the app', async () => {
+  const restore = vi.fn<() => void>()
+  const focus = vi.fn<() => void>()
+  const paste = vi.fn<() => void>()
+  const deactivateApp = vi.fn<() => void>()
+  await pasteToActiveApplication({
+    dovoWindow: {
+      isDestroyed: () => false,
+      isMinimized: () => true,
+      restore,
+      focus,
+      webContents: { isDestroyed: () => false, paste },
+    },
+    deactivateApp,
+  })
+  expect(restore).toHaveBeenCalledOnce()
+  expect(focus).toHaveBeenCalledOnce()
+  expect(paste).toHaveBeenCalledOnce()
+  expect(deactivateApp).not.toHaveBeenCalled()
 })

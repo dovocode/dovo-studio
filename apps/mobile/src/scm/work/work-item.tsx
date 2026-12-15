@@ -165,6 +165,11 @@ function WorkItemContent({
   })
   const [options, setOptions] = useApplicationState<ForgeWorkOptions | undefined>(undefined)
   const [revision, reload] = useApplicationState(0)
+  const [sectionRevision, reloadSections] = useApplicationState(0)
+  const refreshAll = useCallback(() => {
+    reload((value) => value + 1)
+    reloadSections((value) => value + 1)
+  }, [reload, reloadSections])
   const [issueOverview, setIssue, issueRef] = useApplicationState<ForgeIssueDetail | undefined>(
     undefined,
   )
@@ -195,7 +200,7 @@ function WorkItemContent({
     cacheKey: detailKey,
     readCache,
     enabled: mode === 'pipelines' && connected && focused,
-    refreshToken: revision,
+    refreshToken: sectionRevision,
     load: loadPipelineSection,
     refreshOverview: () => reload((value) => value + 1),
   })
@@ -224,7 +229,7 @@ function WorkItemContent({
     cacheKey: detailKey,
     readCache,
     enabled: !!jiraSourceId && mode === 'issues' && connected && focused,
-    refreshToken: revision,
+    refreshToken: sectionRevision,
     load: loadIssueDiscussion,
     refreshOverview: () => reload((value) => value + 1),
   })
@@ -605,7 +610,7 @@ function WorkItemContent({
         Effect.ensuring(
           nativeEffect(() => {
             pending.current = false
-            reload((value) => value + 1)
+            refreshAll()
           }).pipe(Effect.orDie),
         ),
       ),
@@ -775,7 +780,7 @@ function WorkItemContent({
     {
       label: uiText('Refresh details'),
       disabled: !connected || busy,
-      onPress: () => reload((value) => value + 1),
+      onPress: refreshAll,
     },
   ]
   return (
@@ -820,7 +825,7 @@ function WorkItemContent({
         refreshControl={
           <RefreshControl
             refreshing={busy}
-            onRefresh={() => reload((value) => value + 1)}
+            onRefresh={refreshAll}
             enabled={connected}
             tintColor={colors.muted}
           />
@@ -851,7 +856,7 @@ function WorkItemContent({
                       setIssue(undefined)
                       setPipeline(undefined)
                       setOptions(undefined)
-                      reload((value) => value + 1)
+                      refreshAll()
                     }),
                   ),
                   Effect.catch((error) => Effect.sync(() => setError(error.message))),

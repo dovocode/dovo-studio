@@ -71,6 +71,52 @@ export function useWorkSources(
       }),
     [readers, origins, destinations],
   )
+  // Keep request workers alive across presentation-only project updates and initial identity
+  // verification completing for the same scope (sourceReadGuard already awaits discovery).
+  const targets = useRef(sources)
+  const sourcesChanged =
+    targets.current.length !== sources.length ||
+    sources.some((source, index) => {
+      const previous = targets.current[index]
+      if (
+        !previous ||
+        source.key !== previous.key ||
+        source.scope !== previous.scope ||
+        source.readCache !== previous.readCache ||
+        source.reader.key !== previous.reader.key ||
+        source.reader.scope !== previous.reader.scope ||
+        source.reader.connected !== previous.reader.connected ||
+        source.reader.readCache !== previous.reader.readCache
+      )
+        return true
+      const identityChanged =
+        previous.reader.readerIdentity !== undefined &&
+        source.reader.readerIdentity !== previous.reader.readerIdentity
+      const destinationChanged =
+        previous.destination !== undefined && source.destination !== previous.destination
+      return identityChanged || destinationChanged
+    })
+  if (sourcesChanged) {
+    targets.current = sources
+  } else {
+    targets.current = targets.current.map((previous, index) => {
+      const next = sources[index]!
+      const nextIdentity = previous.reader.readerIdentity ?? next.reader.readerIdentity
+      const nextDestination = previous.destination ?? next.destination
+      if (
+        nextIdentity === previous.reader.readerIdentity &&
+        nextDestination === previous.destination
+      )
+        return previous
+      return {
+        ...previous,
+        destination: nextDestination,
+        reader: { ...previous.reader, readerIdentity: nextIdentity },
+      }
+    })
+  }
+  const readSources = targets.current
+  const unavailableKey = JSON.stringify([...unavailable].sort())
   const [stored, setStored, pagesRef] = useApplicationState<Record<string, WorkSourcePage>>({})
   const generation = useRef(0)
   const moreRef = useRef<(key: string) => Promise<void>>(async () => {})
@@ -80,6 +126,8 @@ export function useWorkSources(
   const [revision, setRevision] = useApplicationState(0)
   const forceNext = useRef(false)
   useEffect(() => {
+    const sources = readSources
+    const unavailable = new Set<string>(JSON.parse(unavailableKey))
     const current = ++generation.current
     const semaphore = Effect.runSync(Semaphore.make(1))
     const commands = clientTaskScope()
@@ -328,7 +376,7 @@ export function useWorkSources(
       void polling.stop()
       void commands.stop()
     }
-  }, [sources, unavailable, mode, revision, search, state, collection])
+  }, [readSources, unavailableKey, mode, revision, search, state, collection])
   const refresh = () => {
     forceNext.current = true
     setRevision((value) => value + 1)

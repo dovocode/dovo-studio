@@ -54,10 +54,14 @@ export function registerTaskLauncher(
   }
   let owner: Electron.WebContents | undefined
   let windowId: Promise<string | undefined> = Promise.resolve(undefined)
+  let previousDovoWindow: BrowserWindow | undefined
   let selection: { id: string; text: string } | undefined
   let context: Promise<LauncherContext | undefined> | undefined
   let ticket = 0
   let target: LauncherTarget = { prompt: '' }
+  const deactivateApp = () => {
+    if (process.platform === 'darwin' && typeof app.hide === 'function') app.hide()
+  }
   const open = (next: LauncherTarget = { prompt: '' }) => {
     const isPaletteTarget = typeof target !== 'object' || !('prompt' in target)
     if (
@@ -73,12 +77,29 @@ export function registerTaskLauncher(
       popup.webContents.send('task-launcher:dictation-toggle')
       return
     }
+    const wasActivePopup = Boolean(
+      popup &&
+      !popup.isDestroyed() &&
+      popup.isVisible() &&
+      (typeof popup.isFocused === 'function' ? popup.isFocused() : true),
+    )
     const current = ++ticket
     context = undefined
     palette.setSource('')
     selection = undefined
-    const capture = typeof next === 'string' && next !== 'dictation'
-    windowId = capture ? captureWindow().catch(() => undefined) : Promise.resolve(undefined)
+    const wantsSelection =
+      typeof next === 'object' && 'selection' in next && Boolean(next.selection)
+    const capture =
+      !wasActivePopup && ((typeof next === 'string' && next !== 'dictation') || wantsSelection)
+    if (!wasActivePopup) {
+      const focused =
+        typeof BrowserWindow.getFocusedWindow === 'function'
+          ? BrowserWindow.getFocusedWindow()
+          : null
+      previousDovoWindow =
+        focused && focused !== popup && !focused.isDestroyed() ? focused : undefined
+      windowId = capture ? captureWindow().catch(() => undefined) : Promise.resolve(undefined)
+    }
     target = next
     if (!popup || popup.isDestroyed()) {
       ready = false
@@ -176,8 +197,18 @@ export function registerTaskLauncher(
         input.action === 'search' ||
         input.action === 'run')
     ) {
-      popup?.hide()
-      if (input.action === 'paste') void pasteToActiveApplication()
+      const targetDovo = previousDovoWindow
+      const targetWindow = input.action === 'paste' ? await windowId : undefined
+      if (current === ticket) {
+        popup?.hide()
+        if (input.action === 'paste') {
+          await pasteToActiveApplication({
+            windowId: targetWindow,
+            dovoWindow: targetDovo,
+            deactivateApp,
+          })
+        }
+      }
     }
     return result
   })
@@ -350,9 +381,15 @@ export function registerTaskLauncher(
     const text = decode(maxValue(minValue(Schema.String, 1), 100_000), value)
     const current = ticket
     await palette.writeClipboard(text)
+    const targetDovo = previousDovoWindow
+    const targetWindow = await windowId
     if (current === ticket) {
       popup?.hide()
-      await pasteToActiveApplication()
+      await pasteToActiveApplication({
+        windowId: targetWindow,
+        dovoWindow: targetDovo,
+        deactivateApp,
+      })
     }
   })
   ipcMain.handle('task-launcher:capture', async (event, value: unknown) => {

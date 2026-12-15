@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Effect } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
-import { resolveRuntimeTarget, type RuntimeProfile } from '@dovo/protocol'
+import { resolveRuntimeTarget, sameRuntimeConnection, type RuntimeProfile } from '@dovo/protocol'
 import { createWorkspace } from './seed'
 import { isActiveRuntime } from '../runtime/ownership'
 import { WorkspaceValueProvider } from './selector'
@@ -29,9 +29,12 @@ export function WorkspaceScope({
   const { readRuntimeEffect, refreshRuntime, runtimeReadCache, setWorkspace } = root
   const { id, name, connection } = profile
   const owner = useMemo(() => ({ id, name, connection }), [id, name, connection])
-  // Renames keep the transport. New hosts/credentials get a separate holder, so old
-  // asynchronous callers cannot start sending requests to the replacement owner.
-  const currentOwner = useMemo(() => ({ current: owner }), [id, connection])
+  // Renames and route-list updates keep the transport. New hosts/credentials get a separate holder,
+  // so old asynchronous callers cannot start sending requests to the replacement owner.
+  const currentOwner = useMemo(
+    () => ({ current: owner }),
+    [id, connection.address, connection.token],
+  )
   useLayoutEffect(() => {
     currentOwner.current = owner
   }, [owner, currentOwner])
@@ -62,7 +65,10 @@ export function WorkspaceScope({
   )
   const active = isActiveRuntime(owner, root.activeRuntimeId, root.connection)
   // A hidden view can finish earlier work. Check the current host before optimistic writes.
-  const access = useMemo(() => ({ current: { active: false, setWorkspace } }), [id, connection])
+  const access = useMemo(
+    () => ({ current: { active: false, setWorkspace } }),
+    [id, connection.address, connection.token],
+  )
   useLayoutEffect(() => {
     access.current = { active: active && !!entry, setWorkspace }
     return () => {
@@ -113,7 +119,8 @@ export function WorkspaceScope({
   )
   const retained = useRef({ owner, value: contextValue })
   const sameOwner =
-    retained.current.owner.id === id && retained.current.owner.connection === connection
+    retained.current.owner.id === id &&
+    sameRuntimeConnection(retained.current.owner.connection, connection)
   const visibleValue = suspended && sameOwner ? retained.current.value : contextValue
   useLayoutEffect(() => {
     if (!suspended || !sameOwner) retained.current = { owner, value: contextValue }

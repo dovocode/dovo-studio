@@ -15,10 +15,15 @@ const f = vi.hoisted(() => ({
   unregister: vi.fn<(key: string) => void>(),
 }))
 const launch = vi.hoisted(() => vi.fn<() => Promise<void>>())
-const pasteApp = vi.hoisted(() => vi.fn<() => Promise<void>>(async () => {}))
+const pasteApp = vi.hoisted(() => vi.fn<(target?: unknown) => Promise<void>>(async () => {}))
+const captureWindowMock = vi.hoisted(() =>
+  vi.fn<() => Promise<string | undefined>>(async () => undefined),
+)
+const focusedWindowRef = vi.hoisted(() => ({ current: null as unknown }))
+const appHide = vi.hoisted(() => vi.fn<() => void>())
 const writeClipboardText = vi.hoisted(() => vi.fn<(text: string) => Promise<void>>(async () => {}))
 vi.mock('./launcher-windows', () => ({
-  captureWindow: async () => undefined,
+  captureWindow: captureWindowMock,
   manageWindow: async () => false,
 }))
 vi.mock('./palette-apps', () => ({
@@ -31,7 +36,7 @@ vi.mock('./renderer-trust', () => ({
   trustedRendererUrl: () => true,
 }))
 vi.mock('electron', () => ({
-  app: { on: () => {}, getPath: () => tmpdir() },
+  app: { on: () => {}, getPath: () => tmpdir(), hide: appHide },
   clipboard: {
     writeText: writeClipboardText,
     readText: async () => '',
@@ -56,6 +61,9 @@ vi.mock('electron', () => ({
     unregister: f.unregister,
   },
   BrowserWindow: class {
+    static getFocusedWindow() {
+      return focusedWindowRef.current
+    }
     visible = false
     focused = false
     destroyed = false
@@ -111,6 +119,9 @@ beforeEach(() => {
   f.callbacks.clear()
   f.windows.splice(0)
   f.available = true
+  focusedWindowRef.current = null
+  captureWindowMock.mockReset()
+  captureWindowMock.mockResolvedValue(undefined)
   vi.clearAllMocks()
 })
 function fixture() {
@@ -273,5 +284,60 @@ it('opens system-wide dictation, toggles when pressed again while visible, and p
   popup.destroyed = true
   expect(() => invoke('open')).not.toThrow()
   expect(f.windows.at(-1)?.visible).toBe(true)
+  bridge.dispose()
+})
+
+it('passes the captured external window or focused Dovo window to direct clipboard paste', async () => {
+  const { invoke, bridge } = fixture()
+  captureWindowMock.mockResolvedValueOnce('dovo-win:v1:external-token')
+
+  // 1. Open clipboard history from an external app (no focused Dovo window).
+  invoke('show-palette', 'history')
+  const popup = f.windows[0]!
+  await vi.waitFor(() => expect(popup.visible).toBe(true))
+  await invoke('paste-text', 'from external app', popup.webContents)
+  expect(popup.visible).toBe(false)
+  expect(pasteApp).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      windowId: 'dovo-win:v1:external-token',
+      dovoWindow: undefined,
+      deactivateApp: expect.any(Function),
+    }),
+  )
+
+  // 2. Open clipboard history while a Dovo Studio window is focused.
+  const mainWindow = {
+    isDestroyed: () => false,
+    isMinimized: () => false,
+    restore: vi.fn<() => void>(),
+    focus: vi.fn<() => void>(),
+    webContents: { isDestroyed: () => false, paste: vi.fn<() => void>() },
+  }
+  focusedWindowRef.current = mainWindow
+  captureWindowMock.mockResolvedValueOnce('dovo-win:v1:dovo-token')
+  invoke('show-palette', 'history')
+  await vi.waitFor(() => expect(popup.visible).toBe(true))
+  await invoke('paste-text', 'into dovo studio', popup.webContents)
+  expect(popup.visible).toBe(false)
+  expect(pasteApp).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      windowId: 'dovo-win:v1:dovo-token',
+      dovoWindow: mainWindow,
+    }),
+  )
+
+  // 3. Switching from an active Search popup to Dictation keeps the originally captured windowId.
+  focusedWindowRef.current = null
+  captureWindowMock.mockResolvedValueOnce('dovo-win:v1:browser-token')
+  invoke('show-palette', 'search')
+  await vi.waitFor(() => expect(popup.visible).toBe(true))
+  invoke('show-palette', 'dictation')
+  await invoke('paste-text', 'dictated after search', popup.webContents)
+  expect(pasteApp).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      windowId: 'dovo-win:v1:browser-token',
+      dovoWindow: undefined,
+    }),
+  )
   bridge.dispose()
 })

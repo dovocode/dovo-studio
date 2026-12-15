@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { Schema } from 'effect'
 import {
   forgeSourceIdentitySchema,
@@ -14,22 +14,28 @@ export function useVerifiedRead(target: {
   jiraSourceId?: string
   connectionId?: string
 }) {
-  const { request, scope } = useSelectedWorkspace((store) => {
-    const repository = store.workspace.repositories.find(
-      (entry) => entry.id === target.repositoryId,
-    )
-    const jira = store.workspace.jiraSources?.find((entry) => entry.id === target.jiraSourceId)
-    return {
-      request: store.request,
-      scope: JSON.stringify([
-        store.activeRuntimeId,
-        store.connection,
-        target,
-        repository?.forge,
-        jira ? [jira.id, jira.site, jira.project] : undefined,
-      ]),
-    }
-  })
+  const selectVerifiedWorkspace = useCallback(
+    (store: Parameters<Parameters<typeof useSelectedWorkspace>[0]>[0]) => {
+      const repository = store.workspace.repositories.find(
+        (entry) => entry.id === target.repositoryId,
+      )
+      const jira = store.workspace.jiraSources?.find((entry) => entry.id === target.jiraSourceId)
+      return {
+        request: store.request,
+        scope: JSON.stringify([
+          store.activeRuntimeId,
+          store.connection,
+          target.repositoryId,
+          target.jiraSourceId,
+          target.connectionId,
+          repository?.forge,
+          jira ? [jira.id, jira.site, jira.project] : undefined,
+        ]),
+      }
+    },
+    [target.repositoryId, target.jiraSourceId, target.connectionId],
+  )
+  const { request, scope } = useSelectedWorkspace(selectVerifiedWorkspace)
   const pin = useRef<{ scope: string; lookup?: Promise<ForgeSourceIdentity | undefined> }>({
     scope,
   })

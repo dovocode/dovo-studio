@@ -36,12 +36,16 @@ export function usePullPipelineRuns({
   sha: string
   active?: boolean
 }) {
-  const { connected, request, readCache, repository } = useSelectedWorkspace((store) => ({
-    connected: store.connected,
-    request: store.request,
-    readCache: store.readCache,
-    repository: store.workspace.repositories.find((repo) => repo.id === repositoryId),
-  }))
+  const selectWorkspace = useCallback(
+    (store: Parameters<Parameters<typeof useSelectedWorkspace>[0]>[0]) => ({
+      connected: store.connected,
+      request: store.request,
+      readCache: store.readCache,
+      repository: store.workspace.repositories.find((repo) => repo.id === repositoryId),
+    }),
+    [repositoryId],
+  )
+  const { connected, request, readCache, repository } = useSelectedWorkspace(selectWorkspace)
   const readRequest = useVerifiedRead({ repositoryId })
   const ownerKey = usePullStateKey(repositoryId, 0)
   const cacheKey = JSON.stringify([

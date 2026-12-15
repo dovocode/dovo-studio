@@ -174,6 +174,47 @@ function usePullSection(
   const requestedRefresh = useRef(false)
   const savedDetail = useRef<{ key: string; value: Detail } | null>(null)
   const wasConnected = useRef(readConnected)
+  // Initial identity verification completes for the same scope after guardedSourceRead() already
+  // awaited it; keep the active section read instead of cancelling and restarting all 6 pollers.
+  const readerTarget = useRef<{
+    key?: string
+    scope?: string
+    connected?: boolean
+    readCache?: typeof readCache
+    readerIdentity?: string
+    destination?: string
+    version: number
+  }>({ version: 0 })
+  const prevTarget = readerTarget.current
+  const transportChanged =
+    prevTarget.key !== reader?.key ||
+    prevTarget.scope !== reader?.scope ||
+    prevTarget.connected !== reader?.connected ||
+    prevTarget.readCache !== reader?.readCache
+  const verifiedChanged =
+    !transportChanged &&
+    ((prevTarget.readerIdentity !== undefined &&
+      prevTarget.readerIdentity !== reader?.readerIdentity) ||
+      (prevTarget.destination !== undefined && prevTarget.destination !== destination))
+  if (transportChanged || verifiedChanged) {
+    readerTarget.current = {
+      key: reader?.key,
+      scope: reader?.scope,
+      connected: reader?.connected,
+      readCache: reader?.readCache,
+      readerIdentity: reader?.readerIdentity,
+      destination,
+      version: prevTarget.version + 1,
+    }
+  } else {
+    if (prevTarget.readerIdentity === undefined && reader?.readerIdentity !== undefined)
+      prevTarget.readerIdentity = reader.readerIdentity
+    if (prevTarget.destination === undefined && destination !== undefined)
+      prevTarget.destination = destination
+  }
+  const readerVersion = readerTarget.current.version
+  const latestRead = useRef({ origin, reader, destination, request })
+  latestRead.current = { origin, reader, destination, request }
   const setError = (error: string) => setState((current) => ({ ...current, error }))
   useEffect(() => {
     urlIdentity.current = undefined
@@ -234,11 +275,17 @@ function usePullSection(
           ? current
           : { ...current, busy, refreshing }
       })
+      const {
+        origin: currentOrigin,
+        reader: currentReader,
+        destination: currentDestination,
+        request: currentRequest,
+      } = latestRead.current
       // Only the first read of a PR URL needs a lookup. Later reads send the pinned account, and
       // the runtime rejects them if it changed; the pin itself never moves to another account.
       const identity =
-        !reader && !origin && repositoryId.startsWith('http') && !urlIdentity.current
-          ? yield* request(
+        !currentReader && !currentOrigin && repositoryId.startsWith('http') && !urlIdentity.current
+          ? yield* currentRequest(
               '/api/scm/source/identity',
               { repositoryId, connectionId },
               forgeSourceIdentitySchema,
@@ -253,8 +300,8 @@ function usePullSection(
       if (identity && !stopped && !urlIdentity.current) urlIdentity.current = identity
       const pinned = urlIdentity.current ?? identity
       yield* readPullSection(
-        { origin, reader, destination },
-        { requestEffect: request, readCache },
+        { origin: currentOrigin, reader: currentReader, destination: currentDestination },
+        { requestEffect: currentRequest, readCache },
         { repositoryId, number, connectionId, section, revision, cacheKey, refresh },
         pinned
           ? {
@@ -264,7 +311,7 @@ function usePullSection(
           : {},
       ).pipe(
         Effect.mapError((error) =>
-          !reader && pinned && error instanceof RuntimeRequestError && error.status === 409
+          !currentReader && pinned && error instanceof RuntimeRequestError && error.status === 409
             ? new RuntimeRequestError({
                 kind: 'request',
                 status: 409,
@@ -370,9 +417,7 @@ function usePullSection(
     cacheKey,
     legacyCacheKey,
     readConnected,
-    reader,
-    destination,
-    request,
+    readerVersion,
     readCache,
     state.revision,
   ])

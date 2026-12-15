@@ -2007,7 +2007,11 @@ export function DesktopPaletteView({
         section: 'clipboard',
         shortcut: mac ? '⌥↵' : 'Alt+↵',
         icon: <Copy size={13} />,
-        run: () => void request({ action: 'copy', id: row.id }),
+        run: () =>
+          void request({
+            action: 'copy',
+            id: row.id.startsWith('clip:') ? row.id.slice(5) : row.id,
+          }),
       })
     } else {
       items.push({
@@ -2547,7 +2551,10 @@ export function DesktopPaletteView({
                   const chosen = matches[active]
                   if (chosen && (page === 'history' || chosen.kind === 'Clipboard')) {
                     e.preventDefault()
-                    void request({ action: 'copy', id: chosen.id })
+                    void request({
+                      action: 'copy',
+                      id: chosen.id.startsWith('clip:') ? chosen.id.slice(5) : chosen.id,
+                    })
                     return
                   }
                 }
@@ -3718,7 +3725,14 @@ export function DesktopPaletteView({
                       <button
                         type="button"
                         className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary"
-                        onClick={() => void request({ action: 'copy', id: activeRow.id })}
+                        onClick={() =>
+                          void request({
+                            action: 'copy',
+                            id: activeRow.id.startsWith('clip:')
+                              ? activeRow.id.slice(5)
+                              : activeRow.id,
+                          })
+                        }
                       >
                         <span>Copy</span>
                         <Kbd>{mac ? '⌥↵' : 'Alt+↵'}</Kbd>

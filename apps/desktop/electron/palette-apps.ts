@@ -3,7 +3,8 @@ import { promisify } from 'node:util'
 import { homedir } from 'node:os'
 import { join, basename, extname, isAbsolute } from 'node:path'
 import { readdir, readFile } from 'node:fs/promises'
-import { app as electronApp, shell } from 'electron'
+import { app as electronApp, type BrowserWindow, shell } from 'electron'
+import { decodeWindowIdentity, verifyLinuxIdentity } from './launcher-windows.js'
 
 const run = promisify(execFile)
 const windowsMenu = 'Microsoft/Windows/Start Menu/Programs'
@@ -828,20 +829,243 @@ export async function launchApplication(id: string) {
   }
 }
 
-export async function pasteToActiveApplication() {
-  // Let the OS restore focus to the previous window after hiding the launcher.
-  await new Promise((resolve) => setTimeout(resolve, 90))
+export type PasteTarget = {
+  windowId?: string
+  dovoWindow?: Pick<BrowserWindow, 'isDestroyed' | 'isMinimized' | 'restore' | 'focus'> & {
+    webContents: Pick<Electron.WebContents, 'isDestroyed' | 'paste'>
+  }
+  deactivateApp?: () => void
+}
+
+const DARWIN_PASTE_SCRIPT = `
+ObjC.import('AppKit')
+ObjC.import('CoreGraphics')
+
+function unwrapStr(value) {
+  if (!value || (typeof value.isNil === 'function' && value.isNil())) return ''
+  return String(ObjC.unwrap(value) || '')
+}
+
+function frontmostPid() {
+  const front = $.NSWorkspace.sharedWorkspace.frontmostApplication
+  if (!front || front.isNil()) return 0
+  return Number(front.processIdentifier) || 0
+}
+
+function postCommandV() {
+  const mask = $.kCGEventFlagMaskCommand !== undefined ? $.kCGEventFlagMaskCommand : 0x00100000
+  const tap = $.kCGHIDEventTap !== undefined ? $.kCGHIDEventTap : 0
+  const down = $.CGEventCreateKeyboardEvent(null, 9, true)
+  $.CGEventSetFlags(down, mask)
+  const up = $.CGEventCreateKeyboardEvent(null, 9, false)
+  $.CGEventSetFlags(up, mask)
+  $.CGEventPost(tap, down)
+  $.CGEventPost(tap, up)
+}
+
+function run(argv) {
+  const req = JSON.parse(argv[0])
+  const target = req.target
+  const selfPid = Number(req.selfPid) || 0
+  const allowSelf = Boolean(req.allowSelf)
+
+  if (target && target.pid && target.pid !== selfPid) {
+    const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(target.pid)
+    if (app && !app.isNil() && !app.terminated) {
+      const bundleId = unwrapStr(app.bundleIdentifier)
+      const launchDate = app.launchDate
+      const launchTimeMs =
+        launchDate && !launchDate.isNil() ? Math.round(launchDate.timeIntervalSince1970 * 1000) : 0
+      const bundleMatches = !target.bundleId || bundleId === target.bundleId
+      const launchMatches =
+        !target.launchTimeMs || !launchTimeMs || Math.abs(launchTimeMs - target.launchTimeMs) <= 2000
+      if (bundleMatches && launchMatches) {
+        if (app.hidden) app.unhide()
+        app.activateWithOptions(2)
+        if (frontmostPid() !== target.pid) {
+          try {
+            const se = Application('System Events')
+            const procs = se.processes.whose({ unixId: target.pid })()
+            if (procs && procs.length) procs[0].frontmost = true
+          } catch {}
+        }
+        for (let i = 0; i < 20; i++) {
+          if (frontmostPid() === target.pid) break
+          delay(0.015)
+        }
+      }
+    }
+  } else if (!allowSelf && selfPid) {
+    for (let i = 0; i < 25; i++) {
+      if (frontmostPid() !== selfPid) break
+      delay(0.015)
+    }
+  }
+
+  if (!allowSelf && selfPid && frontmostPid() === selfPid) {
+    return JSON.stringify({ ok: false, reason: 'still-self' })
+  }
+
+  delay(0.04)
+  try {
+    const se = Application('System Events')
+    se.keystroke('v', { using: ['command down'] })
+    return JSON.stringify({ ok: true, method: 'system-events' })
+  } catch {
+    try {
+      postCommandV()
+      return JSON.stringify({ ok: true, method: 'cgevent' })
+    } catch {
+      return JSON.stringify({ ok: false, reason: 'failed' })
+    }
+  }
+}
+`
+
+const WIN32_FOCUS_AND_PASTE_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace DovoPasteFocus {
+  public static class Native {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+    public static string GetClassName(IntPtr hwnd) {
+      StringBuilder sb = new StringBuilder(256);
+      int len = GetClassNameW(hwnd, sb, sb.Capacity);
+      return len > 0 ? sb.ToString(0, len) : "";
+    }
+  }
+}
+"@
+$req = $env:DOVO_PASTE_TARGET | ConvertFrom-Json
+if ($req -and $req.hwnd) {
+  $hwnd = [IntPtr][Convert]::ToInt64($req.hwnd, 16)
+  if ($hwnd -ne [IntPtr]::Zero -and [DovoPasteFocus.Native]::IsWindow($hwnd) -and [DovoPasteFocus.Native]::IsWindowVisible($hwnd)) {
+    [uint32]$pid = 0
+    [void][DovoPasteFocus.Native]::GetWindowThreadProcessId($hwnd, [ref]$pid)
+    $cls = [DovoPasteFocus.Native]::GetClassName($hwnd)
+    $startOk = $true
+    if ($req.startTicks) {
+      try {
+        $ticks = [System.Diagnostics.Process]::GetProcessById([int]$pid).StartTime.ToUniversalTime().Ticks.ToString()
+        if ($ticks -and $ticks -ne $req.startTicks) { $startOk = $false }
+      } catch { $startOk = $false }
+    }
+    if ($pid -eq [uint32]$req.pid -and $startOk -and (-not $req.className -or $cls -eq $req.className)) {
+      if ([DovoPasteFocus.Native]::GetForegroundWindow() -ne $hwnd) {
+        [void][DovoPasteFocus.Native]::SetForegroundWindow($hwnd)
+        for ($i = 0; $i -lt 20; $i++) {
+          if ([DovoPasteFocus.Native]::GetForegroundWindow() -eq $hwnd) { break }
+          Start-Sleep -Milliseconds 15
+        }
+      }
+    }
+  }
+}
+Start-Sleep -Milliseconds 40
+[System.Windows.Forms.SendKeys]::SendWait('^v')
+`
+
+async function runDarwinPaste(payload: {
+  target: {
+    pid: number
+    bundleId: string
+    launchTimeMs: number
+  } | null
+  selfPid: number
+  allowSelf: boolean
+}): Promise<{ ok: boolean; reason?: string }> {
+  const { stdout } = await run(
+    '/usr/bin/osascript',
+    ['-l', 'JavaScript', '-e', DARWIN_PASTE_SCRIPT, '--', JSON.stringify(payload)],
+    { timeout: 3000, windowsHide: true },
+  )
+  try {
+    const parsed: unknown = JSON.parse(stdout.trim())
+    if (parsed && typeof parsed === 'object') {
+      const record = parsed as Record<string, unknown>
+      return {
+        ok: Boolean(record.ok),
+        reason: typeof record.reason === 'string' ? record.reason : undefined,
+      }
+    }
+  } catch {}
+  return { ok: false, reason: 'failed' }
+}
+
+export async function pasteToActiveApplication(target?: PasteTarget) {
+  const dovoWindow = target?.dovoWindow
+  if (dovoWindow && !dovoWindow.isDestroyed() && !dovoWindow.webContents.isDestroyed()) {
+    try {
+      if (dovoWindow.isMinimized()) dovoWindow.restore()
+      dovoWindow.focus()
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      if (!dovoWindow.isDestroyed() && !dovoWindow.webContents.isDestroyed()) {
+        dovoWindow.webContents.paste()
+      }
+      return
+    } catch {
+      // Fall through to OS-level paste if direct Electron paste fails.
+    }
+  }
+
+  const identity = target?.windowId ? decodeWindowIdentity(target.windowId) : null
+  const isSelfTarget = identity !== null && identity.pid === process.pid
   const options = { timeout: 2500, windowsHide: true }
+
   try {
     if (process.platform === 'darwin') {
-      await run(
-        '/usr/bin/osascript',
-        ['-e', 'tell application "System Events" to keystroke "v" using command down'],
-        options,
-      )
+      const darwinTarget =
+        identity?.platform === 'darwin' && identity.pid !== process.pid
+          ? {
+              pid: identity.pid,
+              bundleId: identity.bundleId,
+              launchTimeMs: identity.launchTimeMs,
+            }
+          : null
+      if (!darwinTarget && !isSelfTarget) {
+        target?.deactivateApp?.()
+      }
+      const first = await runDarwinPaste({
+        target: darwinTarget,
+        selfPid: process.pid,
+        allowSelf: isSelfTarget,
+      })
+      if (!first.ok && first.reason === 'still-self' && target?.deactivateApp) {
+        target.deactivateApp()
+        await runDarwinPaste({
+          target: darwinTarget,
+          selfPid: process.pid,
+          allowSelf: false,
+        })
+      }
       return
     }
+
     if (process.platform === 'win32') {
+      const winTarget =
+        identity?.platform === 'win32' && identity.pid !== process.pid ? identity : null
+      if (winTarget) {
+        await run(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', WIN32_FOCUS_AND_PASTE_SCRIPT],
+          {
+            ...options,
+            timeout: 3500,
+            env: { ...process.env, DOVO_PASTE_TARGET: JSON.stringify(winTarget) },
+          },
+        )
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, 90))
       await run(
         'powershell.exe',
         [
@@ -854,7 +1078,9 @@ export async function pasteToActiveApplication() {
       )
       return
     }
+
     if (process.env.WAYLAND_DISPLAY) {
+      await new Promise((resolve) => setTimeout(resolve, 90))
       try {
         await run('wtype', ['-M', 'ctrl', '-k', 'v', '-m', 'ctrl'], options)
       } catch {
@@ -862,6 +1088,19 @@ export async function pasteToActiveApplication() {
       }
       return
     }
+
+    if (identity?.platform === 'linux') {
+      try {
+        await verifyLinuxIdentity(identity)
+        await run('xdotool', ['windowactivate', '--sync', identity.wid], options)
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 90))
+      }
+      await run('xdotool', ['key', '--clearmodifiers', 'ctrl+v'], options)
+      return
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 90))
     await run('xdotool', ['key', '--clearmodifiers', 'ctrl+v'], options)
   } catch {
     // The text is already on the clipboard; degrade gracefully if automation is unavailable.

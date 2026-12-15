@@ -209,8 +209,8 @@ export function WorkContent({
       prevTarget.destination = destination
   }
   const readerVersion = readerTarget.current.version
-  const latestReader = useRef({ reader, destination, originKey: origin?.key })
-  latestReader.current = { reader, destination, originKey: origin?.key }
+  const latestReader = useRef({ reader, destination, originKey: origin?.key, request })
+  latestReader.current = { reader, destination, originKey: origin?.key, request }
   const keys = workDetailCacheKeys(
     {
       repository: workspace.repositories.find((repo) => repo.id === repositoryId),
@@ -228,7 +228,7 @@ export function WorkContent({
       refresh: boolean,
       revision: string,
     ) => {
-      const { reader, destination, originKey } = latestReader.current
+      const { reader, destination, originKey, request } = latestReader.current
       const guard = reader ? await Effect.runPromise(sourceReadGuard(reader)) : undefined
       const value = await (reader?.request ?? request)(
         '/api/scm/work/pipelines/detail',
@@ -252,7 +252,7 @@ export function WorkContent({
         ? { ...value, destination, run: { ...value.run, destination } }
         : value
     },
-    [readerVersion, request, target, selected, initialSelected, initialSourceURL],
+    [readerVersion, target, selected, initialSelected, initialSourceURL],
   )
   const pipelineSections = usePipelineSections({
     overview:
@@ -272,7 +272,7 @@ export function WorkContent({
       refresh: boolean,
       revision: string,
     ) => {
-      const { reader, destination, originKey } = latestReader.current
+      const { reader, destination, originKey, request } = latestReader.current
       const guard = reader ? await Effect.runPromise(sourceReadGuard(reader)) : undefined
       const value = await jiraPromiseReader(
         reader?.readCache ?? readCache ?? request,
@@ -300,16 +300,7 @@ export function WorkContent({
         ? { ...value, destination, issue: { ...value.issue, destination } }
         : value
     },
-    [
-      readerVersion,
-      readCache,
-      detailKey,
-      request,
-      target,
-      selected,
-      initialSelected,
-      initialSourceURL,
-    ],
+    [readerVersion, readCache, detailKey, target, selected, initialSelected, initialSourceURL],
   )
   const discussion = useIssueDiscussion({
     overview:
@@ -319,7 +310,7 @@ export function WorkContent({
     cacheKey: detailKey,
     readCache,
     enabled: !!jiraSourceId && mode === 'issues' && !!selected && readConnected,
-    refreshToken: revision,
+    refreshToken: sectionRevision,
     load: loadIssueDiscussion,
     refreshOverview: () => reload((value) => value + 1),
   })
@@ -344,7 +335,7 @@ export function WorkContent({
       Effect.tryPromise({
         try: async () => {
           if (document.visibilityState !== 'visible') return
-          const { reader, destination, originKey } = latestReader.current
+          const { reader, destination, originKey, request } = latestReader.current
           const guard = reader ? await Effect.runPromise(sourceReadGuard(reader)) : undefined
           const value = await jiraPromiseReader(
             reader?.readCache ?? readCache ?? request,
@@ -392,7 +383,6 @@ export function WorkContent({
     selected,
     readConnected,
     readerVersion,
-    request,
     target,
     readCache,
     optionsKey,
@@ -410,12 +400,19 @@ export function WorkContent({
     let liveFinished = false
     let force = revision > consumedRevision.current
     pending.current = false
-    setStale(true)
-    setBusy(true)
-    setError('')
     const sameSource =
       cacheScope.current.detailKey === detailKey && cacheScope.current.readCache === readCache
     cacheScope.current = { detailKey, readCache }
+    const hasLoadedDetail =
+      sameSource &&
+      (mode === 'pipelines'
+        ? pipelineRef.current?.run.id === selected
+        : issueRef.current?.issue.id === selected)
+    if (!hasLoadedDetail || force) {
+      setStale(true)
+      setBusy(true)
+    }
+    setError('')
     setIssue((value) => {
       if (sameSource && value?.issue.id === selected) return value
       if (initialIssue && selected === initialIssue.id)
@@ -469,7 +466,7 @@ export function WorkContent({
       try {
         if (!current() || !readConnected || document.visibilityState !== 'visible') return
         attempted = true
-        const { reader, destination, originKey } = latestReader.current
+        const { reader, destination, originKey, request } = latestReader.current
         const readGuard = reader ? await Effect.runPromise(sourceReadGuard(reader)) : undefined
         if (!current()) return
         const readRequest = jiraPromiseReader(
@@ -690,7 +687,6 @@ export function WorkContent({
     connected,
     readConnected,
     readerVersion,
-    request,
     target,
     mode,
     selected,
