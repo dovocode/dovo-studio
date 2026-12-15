@@ -75,6 +75,7 @@ vi.mock('electron', () => ({
       return this.visible
     }
     isFocused() {
+      if (this.destroyed) throw new TypeError('Object has been destroyed')
       return this.focused
     }
     getSize() {
@@ -268,5 +269,9 @@ it('opens system-wide dictation, toggles when pressed again while visible, and p
   invoke('show-palette', 'dictation')
   expect(invoke('target', undefined, popup.webContents)).toBe('dictation')
   expect(popup.webContents.send).toHaveBeenCalledWith('task-launcher:open')
+  // Opening after the previous popup was destroyed recreates it cleanly without throwing.
+  popup.destroyed = true
+  expect(() => invoke('open')).not.toThrow()
+  expect(f.windows.at(-1)?.visible).toBe(true)
   bridge.dispose()
 })

@@ -60,7 +60,6 @@ export function registerTaskLauncher(
   let target: LauncherTarget = { prompt: '' }
   const open = (next: LauncherTarget = { prompt: '' }) => {
     const isPaletteTarget = typeof target !== 'object' || !('prompt' in target)
-    const isFocused = typeof popup?.isFocused === 'function' ? popup.isFocused() : true
     if (
       next === 'dictation' &&
       popup &&
@@ -68,7 +67,7 @@ export function registerTaskLauncher(
       popup.isVisible() &&
       ready &&
       isPaletteTarget &&
-      (target === 'dictation' || isFocused)
+      (target === 'dictation' || (typeof popup.isFocused === 'function' ? popup.isFocused() : true))
     ) {
       popup.focus()
       popup.webContents.send('task-launcher:dictation-toggle')
