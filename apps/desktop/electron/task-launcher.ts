@@ -28,6 +28,24 @@ const popupBackground = () =>
     readWindowColors(app.getPath('userData')) ??
     defaultWindowColors(nativeTheme.shouldUseDarkColors)
   ).background
+/** Guards Electron BrowserWindow queries so destroyed popups are never inspected. */
+export function isActiveLauncherPopup(
+  popup:
+    | {
+        isDestroyed(): boolean
+        isVisible(): boolean
+        isFocused?: () => boolean
+      }
+    | undefined,
+): boolean {
+  return Boolean(
+    popup &&
+    !popup.isDestroyed() &&
+    popup.isVisible() &&
+    (typeof popup.isFocused === 'function' ? popup.isFocused() : true),
+  )
+}
+
 export function registerTaskLauncher(
   rendererPath: string,
   preload: string,
@@ -77,12 +95,7 @@ export function registerTaskLauncher(
       popup.webContents.send('task-launcher:dictation-toggle')
       return
     }
-    const wasActivePopup = Boolean(
-      popup &&
-      !popup.isDestroyed() &&
-      popup.isVisible() &&
-      (typeof popup.isFocused === 'function' ? popup.isFocused() : true),
-    )
+    const wasActivePopup = isActiveLauncherPopup(popup)
     const current = ++ticket
     context = undefined
     palette.setSource('')

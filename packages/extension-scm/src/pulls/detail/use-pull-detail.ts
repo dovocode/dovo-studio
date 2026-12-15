@@ -85,6 +85,23 @@ function pullSectionKeys(
   }
 }
 
+/** Canonical shared read key so pre-discovery and post-discovery callers share one in-flight read. */
+export function pullSectionSharedCacheKey(
+  cacheKey: string,
+  scope: string | undefined,
+  readerIdentity: string | undefined,
+  destination: string | undefined,
+  readGuard: SourceReadGuard,
+) {
+  return JSON.stringify([
+    cacheKey,
+    scope,
+    readerIdentity ?? readGuard.expectedReaderIdentity,
+    destination ?? readGuard.expectedDestination,
+    readGuard,
+  ])
+}
+
 /** One shared, conditional section read. A source reader reuses its live-verified account and
  * destination; the runtime rejects the read if either changed. Readers of the same section,
  * including intent prefetch, share the in-flight request and its live baseline. */
@@ -98,13 +115,13 @@ function readPullSection(
     const resolvedDestination = destination ?? readGuard.expectedDestination
     return readPullDetail(
       reader?.readCache ?? readCache ?? request,
-      JSON.stringify([
+      pullSectionSharedCacheKey(
         input.cacheKey,
         reader?.scope,
-        reader?.readerIdentity ?? readGuard.expectedReaderIdentity,
+        reader?.readerIdentity,
         resolvedDestination,
         readGuard,
-      ]),
+      ),
       (knownVersion) =>
         (reader?.requestEffect ?? request)(
           '/api/scm/pulls/detail',

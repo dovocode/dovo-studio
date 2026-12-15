@@ -10,7 +10,7 @@ import {
   selectedRuntimeRoute,
   type RuntimeRoute,
 } from './routes.js'
-import { decode, mutableStruct } from '../../shared/schema.js'
+import { decode, mutableStruct, ValidationError } from '../../shared/schema.js'
 import { setRuntimeSnapshotTag } from '../../shared/client.js'
 import { seedRuntimeSnapshotCache } from '../cache/snapshot-memory-cache.js'
 import {
@@ -233,6 +233,14 @@ export function retryRuntimeSync(connection: RuntimeConnection) {
   registrations.get(key(connection))?.live?.retry()
 }
 /** One stream owned by the selected runtime; existing HTTP mutation/outbox semantics stay intact. */
+/**
+ * A validation failure on the initial baseline means this client cannot decode the
+ * runtime's snapshot. Surface it instead of silently looping on "Connecting...".
+ */
+export function baselineDecodeErrorMessage(online: boolean, error: unknown): string | null {
+  if (online || !(error instanceof ValidationError)) return null
+  return error.message || 'Incompatible runtime snapshot'
+}
 export function startRuntimeSync(
   connection: RuntimeConnection,
   options: {
@@ -1021,7 +1029,9 @@ export function startRuntimeSync(
             publishedAt = Date.now()
             publish(frame.type === 'delta' && !becameOnline)
           }
-        } catch {
+        } catch (error) {
+          const message = baselineDecodeErrorMessage(online, error)
+          if (message) options.onError?.(message)
           // Never guess through a gap. Reopen with an empty cursor to request a complete baseline.
           closeSocket()
           resetBaseline()

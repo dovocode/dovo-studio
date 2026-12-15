@@ -1001,6 +1001,21 @@ async function runDarwinPaste(payload: {
   return { ok: false, reason: 'failed' }
 }
 
+export type DirectPasteMode = 'dovo-webcontents' | 'os-paste' | 'deactivate-then-retry' | 'skip'
+
+/** Decides how direct paste dispatches without ever sending an OS Cmd+V while Dovo is frontmost. */
+export function resolveDirectPasteMode(input: {
+  hasLiveDovoWindow: boolean
+  externalTarget: boolean
+  frontmostIsSelf: boolean
+  allowSelf: boolean
+}): DirectPasteMode {
+  if (input.hasLiveDovoWindow) return 'dovo-webcontents'
+  if (input.frontmostIsSelf && !input.allowSelf) return 'deactivate-then-retry'
+  if (input.externalTarget || input.allowSelf) return 'os-paste'
+  return 'skip'
+}
+
 export async function pasteToActiveApplication(target?: PasteTarget) {
   const dovoWindow = target?.dovoWindow
   if (dovoWindow && !dovoWindow.isDestroyed() && !dovoWindow.webContents.isDestroyed()) {

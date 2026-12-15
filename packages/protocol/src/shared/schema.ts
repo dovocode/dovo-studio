@@ -33,7 +33,25 @@ export function decode<S extends Schema.Codec<unknown, unknown>>(
   return result.data
 }
 export function decodeResult<S extends Schema.Codec<unknown, unknown>>(schema: S, input: unknown) {
-  const result = Schema.decodeUnknownResult(schema, { errors: 'all' })(input)
+  let result: Result.Result<S['Type'], Schema.SchemaError>
+  try {
+    result = Schema.decodeUnknownResult(schema, { errors: 'all' })(input)
+  } catch (thrown) {
+    const rootCause =
+      thrown instanceof Error && thrown.cause instanceof Error ? thrown.cause : thrown
+    const message =
+      rootCause instanceof Error && rootCause.message.trim()
+        ? rootCause.message
+        : 'Schema decode failed'
+    const issue = new SchemaIssue.InvalidValue({ message })
+    return {
+      success: false as const,
+      error: new ValidationError({
+        cause: new Schema.SchemaError(issue),
+        issues: [{ path: [], message }],
+      }),
+    }
+  }
   return Result.isSuccess(result)
     ? { success: true as const, data: result.success }
     : {

@@ -28,6 +28,49 @@ import {
   type WorkSourcePage,
 } from './work-source-page'
 
+export type WorkSourceTargetIdentity = {
+  key: string
+  scope: string
+  readCache?: unknown
+  destination?: string
+  reader: {
+    key: string
+    scope: string
+    connected: boolean
+    readCache?: unknown
+    readerIdentity?: string
+  }
+}
+
+/** Keep request workers alive across presentation-only project updates and initial identity
+ * verification completing for the same scope (sourceReadGuard already awaits discovery). */
+export function workSourceTargetsChanged(
+  previousList: readonly WorkSourceTargetIdentity[],
+  nextList: readonly WorkSourceTargetIdentity[],
+): boolean {
+  if (previousList.length !== nextList.length) return true
+  return nextList.some((source, index) => {
+    const previous = previousList[index]
+    if (
+      !previous ||
+      source.key !== previous.key ||
+      source.scope !== previous.scope ||
+      source.readCache !== previous.readCache ||
+      source.reader.key !== previous.reader.key ||
+      source.reader.scope !== previous.reader.scope ||
+      source.reader.connected !== previous.reader.connected ||
+      source.reader.readCache !== previous.reader.readCache
+    )
+      return true
+    const identityChanged =
+      previous.reader.readerIdentity !== undefined &&
+      source.reader.readerIdentity !== previous.reader.readerIdentity
+    const destinationChanged =
+      previous.destination !== undefined && source.destination !== previous.destination
+    return identityChanged || destinationChanged
+  })
+}
+
 export function useWorkSources(
   mode: 'issues' | 'pipelines',
   search = '',
@@ -74,29 +117,7 @@ export function useWorkSources(
   // Keep request workers alive across presentation-only project updates and initial identity
   // verification completing for the same scope (sourceReadGuard already awaits discovery).
   const targets = useRef({ version: 0, list: sources })
-  const sourcesChanged =
-    targets.current.list.length !== sources.length ||
-    sources.some((source, index) => {
-      const previous = targets.current.list[index]
-      if (
-        !previous ||
-        source.key !== previous.key ||
-        source.scope !== previous.scope ||
-        source.readCache !== previous.readCache ||
-        source.reader.key !== previous.reader.key ||
-        source.reader.scope !== previous.reader.scope ||
-        source.reader.connected !== previous.reader.connected ||
-        source.reader.readCache !== previous.reader.readCache
-      )
-        return true
-      const identityChanged =
-        previous.reader.readerIdentity !== undefined &&
-        source.reader.readerIdentity !== previous.reader.readerIdentity
-      const destinationChanged =
-        previous.destination !== undefined && source.destination !== previous.destination
-      return identityChanged || destinationChanged
-    })
-  if (sourcesChanged) {
+  if (workSourceTargetsChanged(targets.current.list, sources)) {
     targets.current = { version: targets.current.version + 1, list: sources }
   } else {
     targets.current.list = sources

@@ -1,0 +1,5 @@
+{"pasteMode":"dovo-webcontents","input":{"visible":true,"hasLiveDovo":true,"frontmostIsSelf":true,"focused":true,"externalTarget":true,"existsPopup":true,"destroyed":false,"allowSelf":false},"activePopup":true}
+{"pasteMode":"deactivate-then-retry","input":{"visible":true,"hasLiveDovo":false,"frontmostIsSelf":true,"focused":true,"externalTarget":true,"existsPopup":true,"destroyed":true,"allowSelf":false},"activePopup":false}
+{"pasteMode":"os-paste","input":{"visible":false,"hasLiveDovo":false,"frontmostIsSelf":false,"focused":true,"externalTarget":true,"existsPopup":true,"destroyed":false,"allowSelf":false},"activePopup":false}
+{"pasteMode":"skip","input":{"visible":false,"hasLiveDovo":false,"frontmostIsSelf":false,"focused":false,"externalTarget":false,"existsPopup":false,"destroyed":false,"allowSelf":false},"activePopup":false}
+{"pasteMode":"os-paste","input":{"visible":true,"hasLiveDovo":false,"frontmostIsSelf":true,"focused":false,"externalTarget":false,"existsPopup":true,"destroyed":false,"allowSelf":true},"activePopup":false}

@@ -1,0 +1,7 @@
+{"validationError":false,"surfacesBaselineError":false,"nextState":"live","input":{"online":false,"decode":"ok","current":"connecting"}}
+{"validationError":true,"surfacesBaselineError":true,"nextState":"errored","input":{"online":false,"decode":"schemaError","current":"connecting"}}
+{"validationError":true,"surfacesBaselineError":true,"nextState":"errored","input":{"online":false,"decode":"filterThrow","current":"connecting"}}
+{"validationError":true,"surfacesBaselineError":false,"nextState":"live","input":{"online":true,"decode":"schemaError","current":"live"}}
+{"validationError":true,"surfacesBaselineError":false,"nextState":"live","input":{"online":true,"decode":"filterThrow","current":"live"}}
+{"validationError":false,"surfacesBaselineError":false,"nextState":"live","input":{"online":false,"decode":"ok","current":"errored"}}
+{"validationError":true,"surfacesBaselineError":true,"nextState":"errored","input":{"online":false,"decode":"filterThrow","current":"errored"}}

@@ -48,3 +48,6 @@ check_cases ExternalTrustGate.lean external-trust-gate-cases.jsonl
 check_cases RepoTrustAndWorkspaces.lean repo-trust-cases.jsonl
 check_cases SessionHibernation.lean session-hibernation-cases.jsonl
 check_cases ChatTerminalHandoff.lean chat-terminal-handoff-cases.jsonl
+check_cases LiveSyncDecode.lean live-sync-decode-cases.jsonl
+check_cases TaskLauncher.lean task-launcher-cases.jsonl
+check_cases MobileThread.lean mobile-thread-cases.jsonl

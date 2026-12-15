@@ -1752,6 +1752,14 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     const live = startRuntimeSync(profile.connection, {
       active: () => networkAvailable.current,
       onWake: () => wakeFallback(),
+      onError: (message) => {
+        if (stopped) return
+        updateEntry(profile, (previous) => ({
+          ...previous,
+          connected: false,
+          error: message,
+        }))
+      },
       onStatus: (status) => {
         connecting = status === 'connecting'
         wakeFallback()
