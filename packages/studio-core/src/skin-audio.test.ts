@@ -1,4 +1,4 @@
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import {
   defaultStudioSkinAudio,
   defaultStudioSkinAudioVolume,
@@ -191,6 +191,8 @@ it('schedules Web Audio synthesis cleanly and deduplicates back-to-back non-prev
 
   const prev = (globalThis as { AudioContext?: unknown }).AudioContext
   ;(globalThis as { AudioContext?: unknown }).AudioContext = FakeAudioContext
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-15T12:00:00.000Z'))
   try {
     expect(playSkinSound('activate', { pack: 'warcraft', volume: 0.7 })).toBe(true)
     expect(oscCount).toBeGreaterThan(5)
@@ -203,6 +205,7 @@ it('schedules Web Audio synthesis cleanly and deduplicates back-to-back non-prev
     // Muted volume schedules nothing.
     expect(playSkinSound('done', { pack: 'gta-6', volume: 0, minIntervalMs: 0 })).toBe(false)
   } finally {
+    vi.useRealTimers()
     if (prev === undefined) delete (globalThis as { AudioContext?: unknown }).AudioContext
     else (globalThis as { AudioContext?: unknown }).AudioContext = prev
   }

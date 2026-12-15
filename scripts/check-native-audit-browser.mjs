@@ -81,6 +81,7 @@ const mocks = {
   './use-pull-detail': `export const usePullDetail=()=>({sections:Object.fromEntries(['overview','status','discussion','changes','checks','stack'].map(key=>[key,{ready:true,detail:window.detail,refresh:()=>{}}])),detail:window.detail,error:'',setError:()=>{},refresh:()=>{},invalidate:()=>{},busy:false,refreshing:false});`,
   '../list/pull-menu': `export const PullMenu=({onStartTask,onOpen})=><><button onClick={()=>onStartTask('new-branch')}>Start PR task</button><button onClick={onOpen}>Open on server</button></>;`,
   './pull-status': `export const PullStatus=()=>null;export const Signal=({signal})=><span>{signal?.label}</span>;export const PullCommentLabel=()=>null;`,
+  './pull-artifacts': `export const MobilePullArtifacts=()=>null;`,
   '../../review/use-file-review': `export const useFileReview=()=>({progress:{files:[],groups:[]},ready:false,setViewed(){},reload(){}});`,
   '../../review/organize-review': `export const MobileOrganizeReview=()=>null;`,
   '../../review/file-review': `export const MobileFileReview=({files,selected,onSelect})=><select aria-label="Changed file" value={selected} onChange={e=>onSelect(e.target.value)}>{files.map(f=><option key={f.path} value={f.path}>{f.path}</option>)}</select>;`,
