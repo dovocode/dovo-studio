@@ -73,11 +73,11 @@ export function useWorkSources(
   )
   // Keep request workers alive across presentation-only project updates and initial identity
   // verification completing for the same scope (sourceReadGuard already awaits discovery).
-  const targets = useRef(sources)
+  const targets = useRef({ version: 0, list: sources })
   const sourcesChanged =
-    targets.current.length !== sources.length ||
+    targets.current.list.length !== sources.length ||
     sources.some((source, index) => {
-      const previous = targets.current[index]
+      const previous = targets.current.list[index]
       if (
         !previous ||
         source.key !== previous.key ||
@@ -97,25 +97,11 @@ export function useWorkSources(
       return identityChanged || destinationChanged
     })
   if (sourcesChanged) {
-    targets.current = sources
+    targets.current = { version: targets.current.version + 1, list: sources }
   } else {
-    targets.current = targets.current.map((previous, index) => {
-      const next = sources[index]!
-      const nextIdentity = previous.reader.readerIdentity ?? next.reader.readerIdentity
-      const nextDestination = previous.destination ?? next.destination
-      if (
-        nextIdentity === previous.reader.readerIdentity &&
-        nextDestination === previous.destination
-      )
-        return previous
-      return {
-        ...previous,
-        destination: nextDestination,
-        reader: { ...previous.reader, readerIdentity: nextIdentity },
-      }
-    })
+    targets.current.list = sources
   }
-  const readSources = targets.current
+  const targetsVersion = targets.current.version
   const unavailableKey = JSON.stringify([...unavailable].sort())
   const [stored, setStored, pagesRef] = useApplicationState<Record<string, WorkSourcePage>>({})
   const generation = useRef(0)
@@ -126,7 +112,7 @@ export function useWorkSources(
   const [revision, setRevision] = useApplicationState(0)
   const forceNext = useRef(false)
   useEffect(() => {
-    const sources = readSources
+    const sources = targets.current.list
     const unavailable = new Set<string>(JSON.parse(unavailableKey))
     const current = ++generation.current
     const semaphore = Effect.runSync(Semaphore.make(1))
@@ -376,7 +362,7 @@ export function useWorkSources(
       void polling.stop()
       void commands.stop()
     }
-  }, [readSources, unavailableKey, mode, revision, search, state, collection])
+  }, [targetsVersion, unavailableKey, mode, revision, search, state, collection])
   const refresh = () => {
     forceNext.current = true
     setRevision((value) => value + 1)
