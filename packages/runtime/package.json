@@ -47,6 +47,12 @@
       "development": "./src/speech/dictation-engine.ts",
       "import": "./dist/speech/dictation-engine.js",
       "default": "./dist/speech/dictation-engine.js"
+    },
+    "./live-desktop": {
+      "types": "./src/live-desktop/index.ts",
+      "development": "./src/live-desktop/index.ts",
+      "import": "./dist/live-desktop/index.js",
+      "default": "./dist/live-desktop/index.js"
     }
   },
   "scripts": {

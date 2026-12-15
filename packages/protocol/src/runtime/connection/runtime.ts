@@ -843,6 +843,8 @@ export const snapshotSchema = mutableStruct({
   attachmentDraftCompareSupported: Schema.optional(Schema.Boolean),
   automationRestoreSupported: Schema.optional(Schema.Literal(true)),
   automationStepInputsSupported: Schema.optional(Schema.Literal(true)),
+  /** Local European-multilingual Live Desktop reflex router, safety middleware, and grounding packs. */
+  liveDesktopReflexSupported: Schema.optional(Schema.Literal(true)),
   automationStepResultsSupported: Schema.optional(Schema.Literal(true)),
   automationStartupRetrySupported: Schema.optional(Schema.Literal(true)),
   automationConcurrencySupported: Schema.optional(Schema.Literal(true)),

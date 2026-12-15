@@ -903,6 +903,7 @@ export function runtimeSnapshot(
       freezeProfilesSupported: true,
       runtimeTimingsSupported: true,
       taskEvidenceSupported: true,
+      liveDesktopReflexSupported: true,
       mcpActionReceiptsSupported: true,
       runAuditSupported: true,
       automationRunLookupSupported: true,
