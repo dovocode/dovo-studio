@@ -68,16 +68,29 @@ export const browserLinkDomainSchema = Schema.String.pipe(
   Schema.check(Schema.isMaxLength(2048)),
   Schema.check(Schema.makeFilter((value) => normalizeBrowserLinkDomain(value) === value)),
 )
+// Hermes on iOS/Android does not implement Intl.Segmenter; fall back to a Unicode emoji cluster check.
+const singleEmojiFallbackPattern =
+  /^(?:\p{Regional_Indicator}{1,2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}[\u{E0020}-\u{E007E}]+\u{E007F}|\p{Extended_Pictographic}(?:\uFE0E|\uFE0F|\p{Emoji_Modifier})*(?:\u200D(?:\p{Extended_Pictographic}|[\u2640\u2642\u2695\u2696\u2708\u26A7])(?:\uFE0E|\uFE0F|\p{Emoji_Modifier})*)*)$/u
+
+function isSingleEmoji(value: string): boolean {
+  const Segmenter = (Intl as { Segmenter?: typeof Intl.Segmenter }).Segmenter
+  if (typeof Segmenter === 'function') {
+    try {
+      return (
+        [...new Segmenter(undefined, { granularity: 'grapheme' }).segment(value)].length === 1 &&
+        /\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u.test(value)
+      )
+    } catch {
+      // Fall through to the pure-RegExp check if the runtime's Intl.Segmenter fails.
+    }
+  }
+  return singleEmojiFallbackPattern.test(value)
+}
+
 /** One displayable emoji, including flags, skin tones and joined sequences. */
 export const browserProfileEmojiSchema = Schema.String.pipe(
   Schema.check(Schema.isMaxLength(32)),
-  Schema.check(
-    Schema.makeFilter(
-      (value) =>
-        [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value)].length ===
-          1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u.test(value),
-    ),
-  ),
+  Schema.check(Schema.makeFilter(isSingleEmoji)),
 )
 export const browserProfileSchema = mutableStruct({
   timezone: Schema.optional(

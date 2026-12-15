@@ -1,5 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 import { decodeResult } from '../../shared/schema.js'
+import { snapshotSchema } from '../connection/runtime.js'
 import {
   browserProfilesSchema,
   browserProfileEmojiSchema,
@@ -32,6 +33,60 @@ it('preserves profile emojis and accepts a single emoji grapheme', () => {
   }
   for (const value of ['', 'work', '1', 'ab', '💼🏠', ' 💼', '\n💼'])
     expect(decodeResult(browserProfileEmojiSchema, value).success).toBe(false)
+})
+
+it('decodes profile emojis and snapshots without throwing when Intl.Segmenter is unavailable (Hermes)', () => {
+  const originalSegmenter = Intl.Segmenter
+  Object.defineProperty(Intl, 'Segmenter', {
+    value: undefined,
+    configurable: true,
+    writable: true,
+  })
+  try {
+    for (const emoji of ['💼', '👩🏽‍💻', '🇳🇱', '1️⃣', '👨‍👩‍👧‍👦', '🤦🏽‍♂️', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', '❤️‍🔥']) {
+      expect(decodeResult(browserProfileEmojiSchema, emoji).success).toBe(true)
+    }
+    for (const value of ['', 'work', '1', 'ab', '💼🏠', ' 💼', '\n💼', '🇳🇱🇺🇸']) {
+      expect(decodeResult(browserProfileEmojiSchema, value).success).toBe(false)
+    }
+    const snapshot = decodeResult(snapshotSchema, {
+      revision: 1,
+      owner: true,
+      workspace: {
+        version: 1,
+        runtimeAddress: '',
+        repositories: [],
+        tasks: [],
+        agents: [],
+        automations: [],
+      },
+      approvals: [],
+      questions: [],
+      terminals: [],
+      runs: [],
+      devices: [],
+      pendingDevices: [],
+      defaults: {
+        sharedBrowserProfiles: {
+          entries: [
+            {
+              id: 'work',
+              profile: { id: 'work', name: 'Work', emoji: '💼' },
+              updatedAt: 1,
+              changeId: 'c1',
+            },
+          ],
+        },
+      },
+    })
+    expect(snapshot.success).toBe(true)
+  } finally {
+    Object.defineProperty(Intl, 'Segmenter', {
+      value: originalSegmenter,
+      configurable: true,
+      writable: true,
+    })
+  }
 })
 
 it('defaults to English, validates BCP47 and preserves locale/base preferences', () => {
