@@ -8,7 +8,7 @@ import { Alert } from 'react-native'
 import { randomUUID, digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto'
 import type { PendingQueueRestore } from '../../draft/storage'
 import { nativeEffect } from '../../../runtime/state/native-effect'
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { Schema, Effect } from 'effect'
 import {
   conversationPageSchema,
@@ -30,6 +30,7 @@ import {
   canChangeTaskCheckout,
   type Task,
   visiblePendingMessage,
+  isPendingMessageReconciledBySnapshot,
   mergePendingMessages,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../../../runtime/connection/provider'
@@ -184,8 +185,22 @@ export function useConversationActions(task: Task, visible = true) {
     task.id,
   ])
   const [localPending, setLocalPending] = useApplicationState<
-    (MobilePendingSend & { scope: string })[]
+    (MobilePendingSend & { scope: string; seenInJournal?: boolean })[]
   >([])
+  const hasAcceptedLocalPending = localPending.some(
+    (item) => item.scope === pendingScope && item.acceptedAtRevision !== undefined,
+  )
+  const selectAcceptedSnapshot = useCallback(
+    (runtime: Runtime) =>
+      hasAcceptedLocalPending
+        ? {
+            revision: runtime.snapshot?.revision,
+            runtimeInstanceId: runtime.snapshot?.runtimeInstanceId,
+          }
+        : undefined,
+    [hasAcceptedLocalPending],
+  )
+  const acceptedSnapshot = useSelectedRuntime(runtimeProvider, selectAcceptedSnapshot)
   const setPendingMessage = (
     update: MobilePendingSend | ((message: MobilePendingSend | null) => MobilePendingSend | null),
   ) => {
@@ -476,23 +491,37 @@ export function useConversationActions(task: Task, visible = true) {
           next.push(item)
           continue
         }
+        const inJournal = savedJournalIds.has(item.message.id)
         if (
           !visiblePendingMessage(task, item) ||
-          (item.state === 'saved' && !savedJournalIds.has(item.message.id))
+          isPendingMessageReconciledBySnapshot(item, acceptedSnapshot) ||
+          (item.seenInJournal && !inJournal)
         ) {
           changed = true
           continue
         }
-        if (item.state === 'sending' && acceptedJournalIds.has(item.message.id)) {
+        const nextState =
+          item.state === 'sending' && acceptedJournalIds.has(item.message.id) ? 'saved' : item.state
+        const seenInJournal = item.seenInJournal || inJournal
+        if (nextState !== item.state || seenInJournal !== item.seenInJournal) {
           changed = true
-          next.push({ ...item, state: 'saved' })
+          next.push({ ...item, state: nextState, seenInJournal })
           continue
         }
         next.push(item)
       }
       return changed ? next : items
     })
-  }, [task.id, task.messages, task.queue, task.consumedMessageIds, pendingScope, savedPending])
+  }, [
+    task.id,
+    task.messages,
+    task.queue,
+    task.consumedMessageIds,
+    pendingScope,
+    savedPending,
+    acceptedSnapshot?.revision,
+    acceptedSnapshot?.runtimeInstanceId,
+  ])
   const threadAgent = resolveTaskAgent(task, agents ?? [])
   const agent =
     threadAgent && snapshot?.persistentTurnModelsSupported
@@ -951,9 +980,19 @@ export function useConversationActions(task: Task, visible = true) {
           Effect.tap((result) =>
             Effect.sync(() => {
               messageAcknowledged = !result.pending
-              if (result.pending || (result.revision !== undefined && result.runtimeInstanceId))
+              if (result.pending)
                 setPendingMessage((pending) =>
                   pending?.message.id === attempt.id ? { ...pending, state: 'saved' } : pending,
+                )
+              else if (result.revision !== undefined && result.runtimeInstanceId)
+                setPendingMessage((pending) =>
+                  pending?.message.id === attempt.id
+                    ? {
+                        ...pending,
+                        acceptedAtRevision: result.revision,
+                        runtimeInstanceId: result.runtimeInstanceId,
+                      }
+                    : pending,
                 )
             }),
           ),

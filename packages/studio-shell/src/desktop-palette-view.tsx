@@ -83,6 +83,29 @@ const mac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac
 const display = (key: string) =>
   key.replace('CommandOrControl', mac ? '⌘' : 'Ctrl').replace('Alt', mac ? '⌥' : 'Alt')
 type Command = DesktopPaletteSettings['commands'][number]
+function LauncherAppIcon({
+  src,
+  className,
+  fallback,
+}: {
+  src?: string
+  className: string
+  fallback: ReactNode
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | undefined>()
+  if (!src || failedSrc === src) return <>{fallback}</>
+  return (
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      decoding="async"
+      className={className}
+      aria-hidden="true"
+      onError={() => setFailedSrc(src)}
+    />
+  )
+}
 function Hotkey({
   label,
   value,
@@ -2781,20 +2804,17 @@ export function DesktopPaletteView({
                     >
                       {page === 'apps' && settings ? (
                         <>
-                          {row.icon ? (
-                            <img
-                              src={row.icon}
-                              alt=""
-                              className="size-5 shrink-0 rounded-[5px] object-contain"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <Icon
-                              size={15}
-                              className="shrink-0 text-ink-secondary"
-                              aria-hidden="true"
-                            />
-                          )}
+                          <LauncherAppIcon
+                            src={row.icon}
+                            className="size-6 shrink-0 object-contain"
+                            fallback={
+                              <Icon
+                                size={15}
+                                className="shrink-0 text-ink-secondary"
+                                aria-hidden="true"
+                              />
+                            }
+                          />
                           <span className="flex-1 truncate py-2.5 text-xs font-medium text-ink-primary">
                             {row.title}
                           </span>
@@ -2839,41 +2859,36 @@ export function DesktopPaletteView({
                             onClick={() => activate(row)}
                             onFocus={() => select(row.id)}
                           >
-                            {row.icon ? (
-                              <span className="flex size-7 shrink-0 items-center justify-center">
-                                <img
-                                  src={row.icon}
-                                  alt=""
-                                  className="size-6 rounded-[6px] object-contain"
-                                  aria-hidden="true"
-                                />
-                              </span>
-                            ) : (
-                              <span
-                                className={
-                                  'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border ' +
-                                  (isSelected
-                                    ? 'border-border-focus/40 bg-surface-l3 text-ink-primary'
-                                    : row.kind === 'AI'
-                                      ? 'border-border-hairline bg-surface-l2 text-ink-accent'
-                                      : 'border-border-hairline bg-surface-l2/70 text-ink-secondary')
-                                }
-                              >
-                                {row.clipMeta?.analysis.color ? (
-                                  <span
-                                    className="size-4 rounded-[3px] border border-border-default"
-                                    style={{ backgroundColor: row.clipMeta.analysis.color }}
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <Icon
-                                    size={14}
-                                    className={!isSelected && tint ? tint : undefined}
-                                    aria-hidden="true"
-                                  />
-                                )}
-                              </span>
-                            )}
+                            <LauncherAppIcon
+                              src={row.icon}
+                              className="size-7 shrink-0 object-contain"
+                              fallback={
+                                <span
+                                  className={
+                                    'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border ' +
+                                    (isSelected
+                                      ? 'border-border-focus/40 bg-surface-l3 text-ink-primary'
+                                      : row.kind === 'AI'
+                                        ? 'border-border-hairline bg-surface-l2 text-ink-accent'
+                                        : 'border-border-hairline bg-surface-l2/70 text-ink-secondary')
+                                  }
+                                >
+                                  {row.clipMeta?.analysis.color ? (
+                                    <span
+                                      className="size-4 rounded-[3px] border border-border-default"
+                                      style={{ backgroundColor: row.clipMeta.analysis.color }}
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <Icon
+                                      size={14}
+                                      className={!isSelected && tint ? tint : undefined}
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                </span>
+                              }
+                            />
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-xs font-medium text-ink-primary">
                                 <HighlightedText text={row.title} ranges={row.titleHighlights} />

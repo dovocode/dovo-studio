@@ -1277,7 +1277,11 @@ export function Composer({
           onPending({ ...pending, state: 'saved' })
           setAwaitingQueuedSubmission(null)
         } else if (result.revision !== undefined && result.runtimeInstanceId) {
-          onPending({ ...pending, state: 'saved' })
+          onPending({
+            ...pending,
+            acceptedAtRevision: result.revision,
+            runtimeInstanceId: result.runtimeInstanceId,
+          })
         }
         acknowledged = !result.pending
         if (mode === 'stage' && !result.pending) {

@@ -4,6 +4,7 @@ import { taskSchema } from '../../workspace'
 import {
   visiblePendingMessage,
   visiblePendingMessages,
+  isPendingMessageReconciledBySnapshot,
   mergePendingMessages,
   savedPendingMessages,
   pendingMessageDestination,
@@ -365,4 +366,21 @@ it('hides pending and staged messages already listed in consumedMessageIds on pa
   expect(
     visiblePendingMessages(task, bulk).some((item) => item.message.id === 'older-queued'),
   ).toBe(false)
+})
+
+it('reconciles directly accepted pending messages once the same runtime instance reaches their revision', () => {
+  const accepted = { acceptedAtRevision: 12, runtimeInstanceId: 'inst-1' }
+  expect(isPendingMessageReconciledBySnapshot(accepted, null)).toBe(false)
+  expect(
+    isPendingMessageReconciledBySnapshot(accepted, { revision: 11, runtimeInstanceId: 'inst-1' }),
+  ).toBe(false)
+  expect(
+    isPendingMessageReconciledBySnapshot(accepted, { revision: 15, runtimeInstanceId: 'inst-2' }),
+  ).toBe(false)
+  expect(
+    isPendingMessageReconciledBySnapshot(accepted, { revision: 12, runtimeInstanceId: 'inst-1' }),
+  ).toBe(true)
+  expect(
+    isPendingMessageReconciledBySnapshot(accepted, { revision: 20, runtimeInstanceId: 'inst-1' }),
+  ).toBe(true)
 })

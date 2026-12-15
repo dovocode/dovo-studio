@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { browserWebLink } from '../../browser-transfer.js'
+import { browserWebLink } from '../../browser-web-link.js'
 import { maxValue, minValue, mutableArray, mutableStruct } from '../../shared/schema.js'
 
 const MAX_ACTIVE_PINS = 100

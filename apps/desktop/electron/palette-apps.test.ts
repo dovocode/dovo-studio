@@ -62,9 +62,22 @@ it('uses macOS Info.plist display names, localized InfoPlist.strings and multili
       '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleDisplayName</key><string>Visual Studio Code</string></dict></plist>',
     )
 
+    // 3. Apple Silicon iOS app wrapped in WrappedBundle (no Contents/Info.plist)
+    const iosWrappedApp = join(folder, 'iOSCompanion.app')
+    await mkdir(join(iosWrappedApp, 'WrappedBundle', 'nl.lproj'), { recursive: true })
+    await writeFile(
+      join(iosWrappedApp, 'WrappedBundle', 'Info.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleDisplayName</key><string>Pocket Notes</string></dict></plist>',
+    )
+    await writeFile(
+      join(iosWrappedApp, 'WrappedBundle', 'nl.lproj', 'InfoPlist.strings'),
+      '"CFBundleDisplayName" = "Zaknotities";\n',
+    )
+
     const discovered = await discoverApplications('darwin', [folder], 'nl-NL')
     const settings = discovered.find((app) => app.id === settingsApp)
     const vscode = discovered.find((app) => app.id === customApp)
+    const iosWrapped = discovered.find((app) => app.id === iosWrappedApp)
 
     expect(settings?.name).toBe('Systeeminstellingen')
     expect(settings?.aliases).toEqual(
@@ -72,6 +85,8 @@ it('uses macOS Info.plist display names, localized InfoPlist.strings and multili
     )
     expect(vscode?.name).toBe('Visual Studio Code')
     expect(vscode?.aliases).toEqual(expect.arrayContaining(['Code', 'VS Code']))
+    expect(iosWrapped?.name).toBe('Zaknotities')
+    expect(iosWrapped?.aliases).toEqual(expect.arrayContaining(['iOSCompanion', 'Pocket Notes']))
   } finally {
     await rm(folder, { recursive: true, force: true })
   }

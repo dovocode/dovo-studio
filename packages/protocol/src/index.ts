@@ -235,6 +235,7 @@ export {
 export {
   visiblePendingMessage,
   visiblePendingMessages,
+  isPendingMessageReconciledBySnapshot,
   mergePendingMessages,
   pendingMessageDestination,
   startingConversationMessage,

@@ -17,6 +17,7 @@ import {
   taskPreparation,
   providerStartupLabel,
   mergePendingMessages,
+  isPendingMessageReconciledBySnapshot,
   pendingMessageQueue,
   startingConversationMessage,
   type PendingMessage,
@@ -244,7 +245,12 @@ export function TaskConversation({
   const viewerClientId = useRef(`desk-${randomUUID()}`)
   const [followRequest, setFollowRequest] = useState(0)
   const followLatest = useCallback(() => setFollowRequest((revision) => revision + 1), [])
-  const [pending, setPending] = useApplicationState<(PendingMessage & { scope: string })[]>([])
+  const [pending, setPending] = useApplicationState<
+    (PendingMessage & { scope: string; seenInJournal?: boolean })[]
+  >([])
+  const hasAcceptedLocalPending = pending.some(
+    (item) => item.taskId === task.id && item.acceptedAtRevision !== undefined,
+  )
   const selectConversationWorkspace = useCallback(
     (store: WorkspaceContextValue) => {
       const tasks = store.workspace?.tasks ?? []
@@ -294,6 +300,10 @@ export function TaskConversation({
           : undefined,
         botJobBotTitle: botJobBotId ? tasks.find((t) => t.id === botJobBotId)?.title : undefined,
         snapshotActiveSessionGrants: store.snapshot?.activeSessionGrants,
+        snapshotRevision: hasAcceptedLocalPending ? store.snapshot?.revision : undefined,
+        snapshotRuntimeInstanceId: hasAcceptedLocalPending
+          ? store.snapshot?.runtimeInstanceId
+          : undefined,
       }
     },
     [
@@ -303,6 +313,7 @@ export function TaskConversation({
       task.checkoutBranch,
       task.groupedParent?.threadId,
       task.botJob?.botId,
+      hasAcceptedLocalPending,
     ],
   )
   const {
@@ -329,6 +340,8 @@ export function TaskConversation({
     groupedParentTitle,
     botJobBotTitle,
     snapshotActiveSessionGrants,
+    snapshotRevision,
+    snapshotRuntimeInstanceId,
   } = useSelectedWorkspace(selectConversationWorkspace)
   const activeSessionGrants = useMemo(
     () => (snapshotActiveSessionGrants ?? []).filter((g) => g.taskId === task.id),
@@ -522,6 +535,10 @@ export function TaskConversation({
     const acceptedJournalIds = new Set(
       savedPending.filter((item) => item.state === 'accepted').map((item) => item.message.id),
     )
+    const snapshotCursor =
+      snapshotRevision !== undefined && snapshotRuntimeInstanceId
+        ? { revision: snapshotRevision, runtimeInstanceId: snapshotRuntimeInstanceId }
+        : undefined
     setPending((items) => {
       if (!items.length) return items
       const accepted = new Set([
@@ -536,23 +553,37 @@ export function TaskConversation({
           next.push(item)
           continue
         }
+        const inJournal = savedJournalIds.has(item.message.id)
         if (
           accepted.has(item.message.id) ||
-          (item.state === 'saved' && !savedJournalIds.has(item.message.id))
+          isPendingMessageReconciledBySnapshot(item, snapshotCursor) ||
+          (item.seenInJournal && !inJournal)
         ) {
           changed = true
           continue
         }
-        if (item.state === 'sending' && acceptedJournalIds.has(item.message.id)) {
+        const nextState =
+          item.state === 'sending' && acceptedJournalIds.has(item.message.id) ? 'saved' : item.state
+        const seenInJournal = item.seenInJournal || inJournal
+        if (nextState !== item.state || seenInJournal !== item.seenInJournal) {
           changed = true
-          next.push({ ...item, state: 'saved' })
+          next.push({ ...item, state: nextState, seenInJournal })
           continue
         }
         next.push(item)
       }
       return changed ? next : items
     })
-  }, [id, messages, queue, task.consumedMessageIds, pendingScope, savedPending])
+  }, [
+    id,
+    messages,
+    queue,
+    task.consumedMessageIds,
+    pendingScope,
+    savedPending,
+    snapshotRevision,
+    snapshotRuntimeInstanceId,
+  ])
   const threadPending = useMemo(() => {
     const filtered = visiblePending.filter((item) => item.destination !== 'queue')
     return filtered.length ? filtered : EMPTY_THREAD_PENDING

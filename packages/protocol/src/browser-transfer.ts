@@ -2,6 +2,7 @@ import { Schema } from 'effect'
 import { scryptAsync } from '@noble/hashes/scrypt.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import { browserLinkSchema, browserWebLink, type BrowserLink } from './browser-web-link.js'
 import { decode, maxValue, mutableArray, strictStruct } from './shared/schema.js'
 import {
   decryptSharing,
@@ -10,19 +11,14 @@ import {
   sharingKeySchema,
 } from './conversation/encrypted-sharing.js'
 
-const link = strictStruct({
-  title: maxValue(Schema.String, 300),
-  url: maxValue(Schema.String, 4096),
-  folder: Schema.optional(maxValue(Schema.String, 256)),
-})
 const browserLinks = strictStruct({
   kind: Schema.Literals(['tabs', 'bookmarks']),
-  links: maxValue(mutableArray(link), 2000),
+  links: maxValue(mutableArray(browserLinkSchema), 2000),
 })
 
 const bookmarkReplica = strictStruct({
-  links: maxValue(mutableArray(link), 2000),
-  removed: maxValue(mutableArray(link), 2000),
+  links: maxValue(mutableArray(browserLinkSchema), 2000),
+  removed: maxValue(mutableArray(browserLinkSchema), 2000),
 })
 export type BookmarkReplica = typeof bookmarkReplica.Type
 export const browserTransferCheck = strictStruct({ vault: sharingKeySchema })
@@ -32,24 +28,7 @@ export const browserTransferInfo = Schema.NullOr(
 )
 
 export type BrowserLinks = typeof browserLinks.Type
-export type BrowserLink = BrowserLinks['links'][number]
-
-export function browserWebLink(link: BrowserLink): BrowserLink | undefined {
-  if (!/^https?:\/\//i.test(link.url) || link.url.length > 4096) return
-  let url: URL
-  try {
-    url = new URL(link.url)
-  } catch {
-    return
-  }
-  if (url.username || url.password || url.href.length > 4096) return
-  const folder = link.folder?.trim().slice(0, 256)
-  return {
-    url: url.href,
-    title: link.title.trim().slice(0, 300) || url.hostname,
-    ...(folder ? { folder } : {}),
-  }
-}
+export { browserWebLink, type BrowserLink }
 
 export const browserTransferRequest = Schema.Union([
   strictStruct({ action: Schema.Literal('read'), vault: sharingKeySchema }),

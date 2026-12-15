@@ -230,7 +230,8 @@ const out = {}
 for (const p of paths) {
   try {
     const dn = ObjC.unwrap(fm.displayNameAtPath(p)) || ''
-    const b = $.NSBundle.bundleWithPath(p)
+    const wrapped = p + '/WrappedBundle'
+    const b = (fm.fileExistsAtPath(wrapped) ? $.NSBundle.bundleWithPath(wrapped) : null) || $.NSBundle.bundleWithPath(p)
     const info = b ? b.infoDictionary : null
     const bdn = info ? (ObjC.unwrap(info.objectForKey('CFBundleDisplayName')) || '') : ''
     const bn = info ? (ObjC.unwrap(info.objectForKey('CFBundleName')) || '') : ''
@@ -274,15 +275,21 @@ async function readMacBundleMetadataFromDisk(
   locale?: string,
 ): Promise<BundleMetadata> {
   const result: BundleMetadata = {}
-  const plist = await readFile(join(bundlePath, 'Contents', 'Info.plist'), 'utf8').catch(() => '')
+  const plist =
+    (await readFile(join(bundlePath, 'Contents', 'Info.plist'), 'utf8').catch(() => '')) ||
+    (await readFile(join(bundlePath, 'WrappedBundle', 'Info.plist'), 'utf8').catch(() => ''))
   if (plist && plist.includes('<plist')) {
     result.bundleDisplayName = parseXmlPlistKey(plist, 'CFBundleDisplayName')
     result.bundleName = parseXmlPlistKey(plist, 'CFBundleName')
   }
   for (const candidate of localeCandidates(locale)) {
-    const buf = await readFile(
-      join(bundlePath, 'Contents', 'Resources', `${candidate}.lproj`, 'InfoPlist.strings'),
-    ).catch(() => undefined)
+    const buf =
+      (await readFile(
+        join(bundlePath, 'Contents', 'Resources', `${candidate}.lproj`, 'InfoPlist.strings'),
+      ).catch(() => undefined)) ??
+      (await readFile(
+        join(bundlePath, 'WrappedBundle', `${candidate}.lproj`, 'InfoPlist.strings'),
+      ).catch(() => undefined))
     if (!buf) continue
     const text = decodeStringsBuffer(buf)
     const localized =
@@ -337,9 +344,9 @@ async function getLinuxIconIndex(): Promise<Map<string, string>> {
     '/usr/share/icons',
   ]
   const subdirs = [
-    'hicolor/48x48/apps',
     'hicolor/64x64/apps',
     'hicolor/128x128/apps',
+    'hicolor/48x48/apps',
     'hicolor/32x32/apps',
     'hicolor/scalable/apps',
   ]
@@ -406,15 +413,206 @@ async function resolveLinuxIcon(
   return resolved
 }
 
+const MAC_APP_ICON_SCRIPT = `ObjC.import('AppKit')
+const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile
+const text = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)) || '[]'
+const paths = JSON.parse(text)
+const ws = $.NSWorkspace.sharedWorkspace
+const size = 64
+const fullRect = $.NSMakeRect(0, 0, size, size)
+const zeroRect = $.NSZeroRect
+const emptyProps = $.NSDictionary.dictionary
+const pngType = $.NSBitmapImageFileTypePNG !== undefined ? $.NSBitmapImageFileTypePNG : 4
+
+function makeRep() {
+  const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+    null,
+    size,
+    size,
+    8,
+    4,
+    true,
+    false,
+    $.NSCalibratedRGBColorSpace,
+    0,
+    0,
+  )
+  rep.setSize($.NSMakeSize(size, size))
+  return rep
+}
+
+function alphaAt(rep, x, y) {
+  try {
+    const color = rep.colorAtXY(x, y)
+    return color && !color.isNil() ? Number(color.alphaComponent) : 0
+  } catch {
+    return 0
+  }
+}
+
+function isOpaque(rep, x, y) {
+  return alphaAt(rep, x, y) > 0.85
+}
+
+function renderNormalized(img, clipRadius) {
+  const inset = 5.5
+  const inner = size - inset * 2
+  const innerRect = $.NSMakeRect(inset, inset, inner, inner)
+  const iconRep = makeRep()
+  $.NSGraphicsContext.saveGraphicsState()
+  const ictx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(iconRep)
+  $.NSGraphicsContext.setCurrentContext(ictx)
+  ictx.shouldAntialias = true
+  ictx.imageInterpolation = $.NSImageInterpolationHigh
+  if (clipRadius > 0) {
+    $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius(innerRect, clipRadius, clipRadius).addClip()
+  }
+  img.drawInRectFromRectOperationFraction(innerRect, zeroRect, $.NSCompositingOperationSourceOver, 1.0)
+  ictx.flushGraphics()
+  $.NSGraphicsContext.restoreGraphicsState()
+
+  const maskedImg = $.NSImage.alloc.initWithSize($.NSMakeSize(size, size))
+  maskedImg.addRepresentation(iconRep)
+
+  const finalRep = makeRep()
+  $.NSGraphicsContext.saveGraphicsState()
+  const sctx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(finalRep)
+  $.NSGraphicsContext.setCurrentContext(sctx)
+  sctx.shouldAntialias = true
+  sctx.imageInterpolation = $.NSImageInterpolationHigh
+  const shadow = $.NSShadow.alloc.init
+  shadow.shadowOffset = $.NSMakeSize(0, -1.25)
+  shadow.shadowBlurRadius = 2.5
+  shadow.shadowColor = $.NSColor.colorWithCalibratedWhiteAlpha(0, 0.26)
+  shadow.set()
+  maskedImg.drawInRectFromRectOperationFraction(fullRect, zeroRect, $.NSCompositingOperationSourceOver, 1.0)
+  sctx.flushGraphics()
+  $.NSGraphicsContext.restoreGraphicsState()
+  return finalRep
+}
+
+const out = {}
+for (const p of paths) {
+  try {
+    const img = ws.iconForFile(p)
+    if (!img || img.isNil()) continue
+    img.setSize($.NSMakeSize(size, size))
+    let rep = makeRep()
+    $.NSGraphicsContext.saveGraphicsState()
+    const ctx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep)
+    $.NSGraphicsContext.setCurrentContext(ctx)
+    ctx.shouldAntialias = true
+    ctx.imageInterpolation = $.NSImageInterpolationHigh
+    img.drawInRectFromRectOperationFraction(fullRect, zeroRect, $.NSCompositingOperationSourceOver, 1.0)
+    ctx.flushGraphics()
+    $.NSGraphicsContext.restoreGraphicsState()
+
+    const fullBleedSquare =
+      isOpaque(rep, 1, 1) &&
+      isOpaque(rep, size - 2, 1) &&
+      isOpaque(rep, 1, size - 2) &&
+      isOpaque(rep, size - 2, size - 2)
+    const fullBleedEdges =
+      !fullBleedSquare &&
+      isOpaque(rep, 18, 1) &&
+      isOpaque(rep, size - 19, 1) &&
+      isOpaque(rep, 18, size - 2) &&
+      isOpaque(rep, size - 19, size - 2) &&
+      isOpaque(rep, 1, 18) &&
+      isOpaque(rep, 1, size - 19) &&
+      isOpaque(rep, size - 2, 18) &&
+      isOpaque(rep, size - 2, size - 19)
+
+    if (fullBleedSquare || fullBleedEdges) {
+      const inner = size - 11
+      rep = renderNormalized(img, fullBleedSquare ? inner * 0.225 : 0)
+    }
+
+    const png = rep.representationUsingTypeProperties(pngType, emptyProps)
+    if (!png || png.isNil()) continue
+    const b64 = ObjC.unwrap(png.base64EncodedStringWithOptions(0))
+    if (b64) out[p] = 'data:image/png;base64,' + b64
+  } catch {}
+}
+JSON.stringify(out)`
+
+async function readMacAppIconsChunk(paths: string[]): Promise<Record<string, string>> {
+  if (process.platform !== 'darwin' || !paths.length) return {}
+  return new Promise((resolve) => {
+    const child = spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_APP_ICON_SCRIPT], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
+    let stdout = ''
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM')
+      resolve({})
+    }, 10_000)
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8')
+    })
+    child.on('error', () => {
+      clearTimeout(timer)
+      resolve({})
+    })
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      if (code !== 0) return resolve({})
+      try {
+        const parsed: unknown = JSON.parse(stdout.trim())
+        if (!parsed || typeof parsed !== 'object') return resolve({})
+        const icons: Record<string, string> = {}
+        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+          if (typeof value === 'string' && value.startsWith('data:image/')) {
+            icons[key] = value
+          }
+        }
+        resolve(icons)
+      } catch {
+        resolve({})
+      }
+    })
+    child.stdin?.end(JSON.stringify(paths))
+  })
+}
+
+async function readMacAppIconsBatch(paths: string[]): Promise<Record<string, string>> {
+  if (process.platform !== 'darwin' || !paths.length) return {}
+  const uncached = paths.filter((path) => !iconCache.has(path))
+  const chunks: string[][] = []
+  for (let index = 0; index < uncached.length; index += 40) {
+    chunks.push(uncached.slice(index, index + 40))
+  }
+  const chunkResults = await mapLimited(chunks, 2, (chunk) => readMacAppIconsChunk(chunk))
+  const result: Record<string, string> = {}
+  for (const map of chunkResults) {
+    for (const [path, url] of Object.entries(map)) {
+      iconCache.set(path, url)
+      result[path] = url
+    }
+  }
+  for (const path of paths) {
+    const cached = iconCache.get(path)
+    if (cached) result[path] = cached
+  }
+  return result
+}
+
 async function resolveNativeFileIcon(filePath: string): Promise<string | undefined> {
   if (iconCache.has(filePath)) return iconCache.get(filePath) ?? undefined
   let resolved: string | undefined
   if (electronApp && typeof electronApp.getFileIcon === 'function') {
     try {
-      const image = await electronApp.getFileIcon(filePath, { size: 'normal' })
+      const image = await electronApp.getFileIcon(filePath, { size: 'large' })
       if (image && !image.isEmpty()) {
+        const size = typeof image.getSize === 'function' ? image.getSize() : undefined
         const resized =
-          typeof image.resize === 'function' ? image.resize({ width: 32, height: 32 }) : image
+          typeof image.resize === 'function' && size && (size.width > 64 || size.height > 64)
+            ? image.resize(
+                size.width >= size.height
+                  ? { width: 64, quality: 'best' }
+                  : { height: 64, quality: 'best' },
+              )
+            : image
         const url = resized.toDataURL()
         if (url.startsWith('data:image/')) resolved = url
       }
@@ -536,9 +734,15 @@ export async function discoverApplications(
   for (const folder of roots) await visit(folder, 0)
 
   if (platform === 'darwin') {
-    const batch = locale
-      ? {}
-      : await readMacBundleMetadataBatch(rawEntries.map((entry) => entry.id))
+    const entryIds = rawEntries.map((entry) => entry.id)
+    const [batch, macIcons] = await Promise.all([
+      locale
+        ? Promise.resolve<Record<string, BundleMetadata>>({})
+        : readMacBundleMetadataBatch(entryIds),
+      process.platform === 'darwin'
+        ? readMacAppIconsBatch(entryIds)
+        : Promise.resolve<Record<string, string>>({}),
+    ])
     const resolved = await mapLimited(rawEntries, 8, async (entry) => {
       const nativeMeta = batch[entry.id]
       const diskMeta =
@@ -555,7 +759,9 @@ export async function discoverApplications(
       ).trim()
       const name = niceName || entry.rawName
       const aliases = buildMacAppAliases(entry.rawName, name, meta)
-      const icon = process.platform === 'darwin' ? await resolveNativeFileIcon(entry.id) : undefined
+      const icon =
+        macIcons[entry.id] ??
+        (process.platform === 'darwin' ? await resolveNativeFileIcon(entry.id) : undefined)
       return {
         id: entry.id,
         name,

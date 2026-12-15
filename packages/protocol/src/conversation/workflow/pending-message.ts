@@ -8,6 +8,21 @@ export type PendingMessage = {
   message: Task['messages'][number]
   state: 'sending' | 'saved' | 'failed' | 'accepted'
   destination?: 'thread' | 'queue'
+  acceptedAtRevision?: number
+  runtimeInstanceId?: string
+}
+
+export function isPendingMessageReconciledBySnapshot(
+  item: Pick<PendingMessage, 'acceptedAtRevision' | 'runtimeInstanceId'>,
+  snapshot?: { revision?: number; runtimeInstanceId?: string } | null,
+) {
+  return (
+    item.acceptedAtRevision !== undefined &&
+    !!item.runtimeInstanceId &&
+    snapshot?.revision !== undefined &&
+    snapshot.runtimeInstanceId === item.runtimeInstanceId &&
+    snapshot.revision >= item.acceptedAtRevision
+  )
 }
 
 function isMessageDeliveredInTask(
