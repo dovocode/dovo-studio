@@ -10,7 +10,6 @@ import {
   type RuntimeSnapshot,
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
-import { runtimeComputerName } from '@dovo/protocol'
 import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import {
   changeTaskAutoProject,
@@ -56,37 +55,20 @@ type ComposerProjectSlice = {
 }
 
 function selectComposerProjectWorkspace(store: WorkspaceContextValue): ComposerProjectSlice {
-  const active = store.runtimes.find((entry) => entry.profile.id === store.activeRuntimeId)
-  const sources: ComposerProjectSource[] = [
-    {
-      runtimeId: store.activeRuntimeId,
-      name: active ? runtimeComputerName(active) : (store.snapshot?.runtimeHost ?? 'This computer'),
-      online: store.connected,
-      repositories: store.workspace.repositories,
-      defaults: store.snapshot?.defaults,
-      runtimeIcon: store.snapshot?.runtimeIcon,
-    },
-    ...store.runtimes.flatMap((entry) =>
-      entry.profile.id === store.activeRuntimeId || !entry.snapshot
-        ? []
-        : [
-            {
-              runtimeId: entry.profile.id,
-              name: runtimeComputerName(entry),
-              online: entry.connected,
-              repositories: entry.snapshot.workspace.repositories,
-              defaults: entry.snapshot.defaults,
-              runtimeIcon: entry.snapshot.runtimeIcon,
-            },
-          ],
-    ),
-  ]
+  const sources: ComposerProjectSource[] = taskSources(store).map((source) => ({
+    runtimeId: source.runtimeId,
+    name: source.name,
+    online: source.online,
+    repositories: source.workspace.repositories,
+    defaults: source.snapshot?.defaults,
+    runtimeIcon: source.snapshot?.runtimeIcon,
+  }))
   return {
     activeRuntimeId: store.activeRuntimeId,
     connected: store.connected,
     autoAvailable: store.snapshot?.autoProjectSelectionEnabled === true,
     repositories: store.workspace.repositories,
-    runtimeRegistryProfiles: store.runtimeRegistry.profiles,
+    runtimeRegistryProfiles: store.runtimeRegistry?.profiles ?? [],
     sources,
   }
 }

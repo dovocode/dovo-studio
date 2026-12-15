@@ -11,6 +11,7 @@ function optionalExport<K extends keyof typeof studioCore>(
 const sameFields = optionalExport('sameWorkspaceFields')
 const workspaceSelector = optionalExport('useWorkspaceSelector')
 const workspaceRef = optionalExport('useWorkspaceRef')
+const workspaceHook = optionalExport('useWorkspace')
 
 const shallowFieldsEqual: <T>(a: T, b: T) => boolean =
   typeof sameFields === 'function' ? (sameFields as <T>(a: T, b: T) => boolean) : Object.is
@@ -21,14 +22,13 @@ export const useSelectedWorkspace: <T>(
   equals?: (a: T, b: T) => boolean,
 ) => T =
   typeof workspaceSelector === 'function'
-    ? (select, equals = shallowFieldsEqual) =>
-        workspaceSelector(select, equals, studioCore.useWorkspace)
+    ? (select, equals = shallowFieldsEqual) => workspaceSelector(select, equals, workspaceHook)
     : (select) => select(studioCore.useWorkspace())
 
 /** Live workspace ref without subscribing to streaming re-renders; falls back cleanly for legacy test mocks. */
 export const useWorkspaceLiveRef: () => { readonly current: WorkspaceContextValue } =
   typeof workspaceRef === 'function'
-    ? () => workspaceRef(studioCore.useWorkspace)
+    ? () => workspaceRef(workspaceHook)
     : () => {
         const value = studioCore.useWorkspace()
         const ref = useRef(value)

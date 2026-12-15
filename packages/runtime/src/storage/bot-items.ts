@@ -181,7 +181,6 @@ export class BotItemStore {
   }
 
   get(id: string): BotItem | undefined {
-    if (this.byIdCache) return this.byIdCache.get(id)
     return this.parseRow(this.getByIdStmt.get(id))
   }
 

@@ -45,11 +45,11 @@ export function RunControls({
     editableApprovalArgsSupported,
   } = useSelectedWorkspace((store: WorkspaceContextValue) => {
     const snap = store.snapshot
-    const tasks = snap?.workspace.tasks ?? []
-    const visibleApprovals = snap?.approvals.length
+    const tasks = snap?.workspace?.tasks ?? []
+    const visibleApprovals = snap?.approvals?.length
       ? snap.approvals.filter((approval) => taskInputVisible(tasks, task.id, approval))
       : []
-    const activeProfile = store.runtimes.find(
+    const activeProfile = (store.runtimes ?? []).find(
       (entry) => entry.profile.id === store.activeRuntimeId,
     )?.profile
     return {

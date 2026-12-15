@@ -68,7 +68,7 @@ export class AccountInternet {
   private error = ''
   private readonly privateKey: Uint8Array
   readonly publicKey: string
-  private cachedOrigin?: string
+  private readonly originStmt: Database.Statement
   private readonly containsStmt: Database.Statement
   private cachedStatus?: {
     enabled: boolean
@@ -88,12 +88,7 @@ export class AccountInternet {
     }
   }
   get origin(): string {
-    if (this.cachedOrigin !== undefined) return this.cachedOrigin
-    const row = decode(
-      Schema.Struct({ origin: Schema.String }),
-      this.db.prepare('SELECT origin FROM account_service_settings WHERE id=1').get(),
-    )
-    this.cachedOrigin = row.origin
+    const row = decode(Schema.Struct({ origin: Schema.String }), this.originStmt.get())
     return row.origin
   }
   private setOrigin(origin?: string) {
@@ -105,7 +100,6 @@ export class AccountInternet {
         'Disable Dovo Connect and finish pending setup before changing its URL',
       )
     this.db.prepare('UPDATE account_service_settings SET origin=? WHERE id=1').run(origin)
-    this.cachedOrigin = origin
   }
   constructor(
     private readonly db: Database.Database,
@@ -150,6 +144,7 @@ export class AccountInternet {
       db.prepare("DELETE FROM account_internet_devices WHERE answer='{}'").run()
     }
     if (saved.state) this.state = decode(stateSchema, JSON.parse(saved.state))
+    this.originStmt = db.prepare('SELECT origin FROM account_service_settings WHERE id=1')
     this.containsStmt = db.prepare('SELECT request FROM account_internet_devices WHERE device=?')
   }
   status() {
