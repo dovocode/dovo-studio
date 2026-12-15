@@ -69,9 +69,15 @@ function useSection(input: Input, section: Section) {
   const depth = useRef(1)
   const token = useRef(refreshToken)
   const currentValue = state.scope === key ? state.value : undefined
+  const latestValue = useRef<ForgePipelineDetail | undefined>(currentValue)
+  latestValue.current = currentValue
+  const mountedScope = useRef({ key, readCache })
   useEffect(() => {
+    if (mountedScope.current.key === key && mountedScope.current.readCache === readCache) return
+    mountedScope.current = { key, readCache }
     depth.current = 1
     moreNext.current = undefined
+    latestValue.current = undefined
     setState((current) => ({
       ...current,
       scope: key,
@@ -85,7 +91,7 @@ function useSection(input: Input, section: Section) {
     let stopped = false
     let hydrated = false
     let hydrationError = ''
-    setState((current) => ({ ...current, cacheError: '' }))
+    setState((current) => (current.cacheError ? { ...current, cacheError: '' } : current))
     const invalidated = token.current !== refreshToken
     if (invalidated) {
       forceNext.current = true
@@ -104,6 +110,7 @@ function useSection(input: Input, section: Section) {
     const loadSection = async () => {
       const publish = async (value: ForgePipelineDetail, pages: number) => {
         if (stopped) return
+        latestValue.current = value
         setState((current) => ({ ...current, value, error: value.refreshError ?? '' }))
         if (matchingPipelineSection(overview, value)) {
           depth.current = pages
@@ -139,6 +146,7 @@ function useSection(input: Input, section: Section) {
               matchingPipelineSection(overview, saved.value)
             ) {
               depth.current = saved.value.loadedPages ?? 1
+              if (!latestValue.current) latestValue.current = { ...saved.value, stale: true }
               setState((current) => ({
                 ...current,
                 value: current.value ?? { ...saved.value, stale: true },
@@ -153,21 +161,36 @@ function useSection(input: Input, section: Section) {
           }
         }
         if (!enabled || !overview || !(AppState.currentState === 'active')) return
-        setState((current) => ({ ...current, busy: true }))
         const refresh = force
         force = false
         const nextCursor = cursor
         cursor = undefined
+        const existing = latestValue.current
+        const alreadyFresh =
+          matchingPipelineSection(overview, existing) && !existing?.stale && !existing?.refreshError
+        // Workflow dependency graphs for a commit SHA do not change once loaded cleanly.
+        if (section === 'graph' && alreadyFresh && !refresh && !nextCursor) return
+        const showBusy = !matchingPipelineSection(overview, existing) || refresh || !!nextCursor
+        if (showBusy) setState((current) => ({ ...current, busy: true }))
         let value = await load(section, nextCursor, refresh, revision)
         if (stopped) return
-        if (nextCursor && currentValue) {
-          if (!matchingPipelineSection(currentValue, value)) {
+        if (
+          !refresh &&
+          !nextCursor &&
+          value.stale &&
+          !value.refreshError &&
+          alreadyFresh &&
+          matchingPipelineSection(existing, value)
+        )
+          return
+        if (nextCursor && existing) {
+          if (!matchingPipelineSection(existing, value)) {
             await publish(value, 1)
             throw new Error(
               'The pipeline attempt changed. Refresh its overview before loading more jobs.',
             )
           }
-          value = { ...value, jobs: appendUniqueRows(currentValue.jobs, value.jobs) }
+          value = { ...value, jobs: appendUniqueRows(existing.jobs, value.jobs) }
           await publish(value, Math.min(500, depth.current + 1))
         } else {
           const wanted = section === 'jobs' ? depth.current : 1
@@ -270,11 +293,22 @@ export function usePipelineSections(input: Input) {
       ])
     : ''
   const lastDiscovered = useRef('')
+  const lastDriftRefresh = useRef(0)
+  const driftOnly =
+    !!discovered &&
+    !!input.overview &&
+    discovered.run.attempt === undefined &&
+    input.overview.run.attempt === undefined &&
+    discovered.run.sha === input.overview.run.sha &&
+    discovered.destination === input.overview.destination &&
+    discovered.run.url === input.overview.run.url
   useEffect(() => {
-    if (discoveredKey && lastDiscovered.current !== discoveredKey) {
-      lastDiscovered.current = discoveredKey
-      refresh.current()
-    }
-  }, [discoveredKey])
+    if (!discoveredKey || lastDiscovered.current === discoveredKey) return
+    const now = Date.now()
+    if (driftOnly && now - lastDriftRefresh.current < 15_000) return
+    lastDiscovered.current = discoveredKey
+    if (driftOnly) lastDriftRefresh.current = now
+    refresh.current()
+  }, [discoveredKey, driftOnly])
   return { jobs, graph, detail: combinePipelineSections(input.overview, jobs.detail, graph.detail) }
 }

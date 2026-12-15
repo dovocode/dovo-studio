@@ -1,4 +1,9 @@
-import { forgePipelineComparisonSchema, pipelineRevision, pipelineSignal } from '@dovo/protocol'
+import {
+  forgePipelineComparisonSchema,
+  matchingPipelineSection,
+  pipelineRevision,
+  pipelineSignal,
+} from '@dovo/protocol'
 import { PipelineComparison } from './pipeline-comparison'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { jiraPromiseReader } from '@dovo/studio-core/jira-reads'
@@ -111,7 +116,14 @@ export function WorkContent({
         : undefined,
   )
   const [pipelineOverview, setPipeline] = useApplicationState<PipelineDetail | undefined>(undefined)
+  const pipelineRef = useRef<PipelineDetail | undefined>(pipelineOverview)
+  pipelineRef.current = pipelineOverview
   const [revision, reload] = useApplicationState(0)
+  const [sectionRevision, reloadSections] = useApplicationState(0)
+  const refreshAll = useCallback(() => {
+    reload((value) => value + 1)
+    reloadSections((value) => value + 1)
+  }, [reload, reloadSections])
   const [error, setError, errorRef] = useApplicationState('')
   const [message, setMessage] = useApplicationState('')
   const [busy, setBusy] = useApplicationState(false)
@@ -150,7 +162,7 @@ export function WorkContent({
       source.runtimeId === activeRuntimeId &&
       (jiraSourceId ? source.jira?.id === jiraSourceId : source.repository?.id === repositoryId),
   )
-  const { reader, destination } = useDetailReader(
+  const { reader, destination, readerIdentity } = useDetailReader(
     origin,
     sources,
     JSON.stringify([mode, selected]),
@@ -159,6 +171,46 @@ export function WorkContent({
     active,
   )
   const readConnected = active && (reader?.connected ?? (!origin && connected))
+  // Initial identity verification completes for the same scope after sourceReadGuard() already
+  // awaited it; keep the active read instead of cancelling and flickering back to a loading state.
+  const readerTarget = useRef<{
+    key?: string
+    scope?: string
+    connected?: boolean
+    readCache?: typeof readCache
+    readerIdentity?: string
+    destination?: string
+    version: number
+  }>({ version: 0 })
+  const prevTarget = readerTarget.current
+  const transportChanged =
+    prevTarget.key !== reader?.key ||
+    prevTarget.scope !== reader?.scope ||
+    prevTarget.connected !== reader?.connected ||
+    prevTarget.readCache !== reader?.readCache
+  const verifiedChanged =
+    !transportChanged &&
+    ((prevTarget.readerIdentity !== undefined && prevTarget.readerIdentity !== readerIdentity) ||
+      (prevTarget.destination !== undefined && prevTarget.destination !== destination))
+  if (transportChanged || verifiedChanged) {
+    readerTarget.current = {
+      key: reader?.key,
+      scope: reader?.scope,
+      connected: reader?.connected,
+      readCache: reader?.readCache,
+      readerIdentity,
+      destination,
+      version: prevTarget.version + 1,
+    }
+  } else {
+    if (prevTarget.readerIdentity === undefined && readerIdentity !== undefined)
+      prevTarget.readerIdentity = readerIdentity
+    if (prevTarget.destination === undefined && destination !== undefined)
+      prevTarget.destination = destination
+  }
+  const readerVersion = readerTarget.current.version
+  const latestReader = useRef({ reader, destination, originKey: origin?.key })
+  latestReader.current = { reader, destination, originKey: origin?.key }
   const keys = workDetailCacheKeys(
     {
       repository: workspace.repositories.find((repo) => repo.id === repositoryId),
@@ -176,6 +228,7 @@ export function WorkContent({
       refresh: boolean,
       revision: string,
     ) => {
+      const { reader, destination, originKey } = latestReader.current
       const guard = reader ? await Effect.runPromise(sourceReadGuard(reader)) : undefined
       const value = await (reader?.request ?? request)(
         '/api/scm/work/pipelines/detail',
@@ -195,20 +248,11 @@ export function WorkContent({
       })
       if (selected === initialSelected && initialSourceURL && value.run.url !== initialSourceURL)
         throw new Error('This pipeline source changed. Open the original source below.')
-      return reader && reader.key !== origin?.key
+      return reader && reader.key !== originKey
         ? { ...value, destination, run: { ...value.run, destination } }
         : value
     },
-    [
-      reader,
-      request,
-      target,
-      selected,
-      initialSelected,
-      initialSourceURL,
-      destination,
-      origin?.key,
-    ],
+    [readerVersion, request, target, selected, initialSelected, initialSourceURL],
   )
   const pipelineSections = usePipelineSections({
     overview:
@@ -216,7 +260,7 @@ export function WorkContent({
     cacheKey: detailKey,
     readCache,
     enabled: mode === 'pipelines' && !!selected && readConnected,
-    refreshToken: revision,
+    refreshToken: sectionRevision,
     load: loadPipelineSection,
     refreshOverview: () => reload((value) => value + 1),
   })
@@ -228,6 +272,7 @@ export function WorkContent({
       refresh: boolean,
       revision: string,
     ) => {
+      const { reader, destination, originKey } = latestReader.current
       const guard = reader ? await Effect.runPromise(sourceReadGuard(reader)) : undefined
       const value = await jiraPromiseReader(
         reader?.readCache ?? readCache ?? request,
@@ -251,12 +296,12 @@ export function WorkContent({
       })
       if (selected === initialSelected && initialSourceURL && value.issue.url !== initialSourceURL)
         throw new Error('This issue source changed. Open the original source below.')
-      return reader && reader.key !== origin?.key
+      return reader && reader.key !== originKey
         ? { ...value, destination, issue: { ...value.issue, destination } }
         : value
     },
     [
-      reader,
+      readerVersion,
       readCache,
       detailKey,
       request,
@@ -264,8 +309,6 @@ export function WorkContent({
       selected,
       initialSelected,
       initialSourceURL,
-      destination,
-      origin?.key,
     ],
   )
   const discussion = useIssueDiscussion({
@@ -301,6 +344,7 @@ export function WorkContent({
       Effect.tryPromise({
         try: async () => {
           if (document.visibilityState !== 'visible') return
+          const { reader, destination, originKey } = latestReader.current
           const guard = reader ? await Effect.runPromise(sourceReadGuard(reader)) : undefined
           const value = await jiraPromiseReader(
             reader?.readCache ?? readCache ?? request,
@@ -319,7 +363,7 @@ export function WorkContent({
           if (stopped) return
           force = false
           consumedOptions.current = { revision, optionsRevision }
-          const options = reader && reader.key !== origin?.key ? { ...value, destination } : value
+          const options = reader && reader.key !== originKey ? { ...value, destination } : value
           const unchanged = value === lastOptions
           if (!unchanged) setOptions(options)
           setWorkOptionsError('')
@@ -329,8 +373,9 @@ export function WorkContent({
         catch: (error) => (error instanceof Error ? error : new Error(String(error))),
       }),
       {
-        interval: () => (jiraSourceId ? (optionsErrorRef.current ? 60_000 : 300_000) : 30_000),
+        interval: () => (optionsErrorRef.current ? 60_000 : 300_000),
         onError: (error) => {
+          const { reader } = latestReader.current
           if (reader) void Effect.runPromise(recheckSourceReader(reader, error))
           if (!stopped) setWorkOptionsError(error.message)
         },
@@ -346,11 +391,9 @@ export function WorkContent({
     mode,
     selected,
     readConnected,
-    reader,
+    readerVersion,
     request,
     target,
-    destination,
-    origin?.key,
     readCache,
     optionsKey,
     revision,
@@ -426,6 +469,7 @@ export function WorkContent({
       try {
         if (!current() || !readConnected || document.visibilityState !== 'visible') return
         attempted = true
+        const { reader, destination, originKey } = latestReader.current
         const readGuard = reader ? await Effect.runPromise(sourceReadGuard(reader)) : undefined
         if (!current()) return
         const readRequest = jiraPromiseReader(
@@ -455,13 +499,26 @@ export function WorkContent({
             setPipeline(undefined)
             throw new Error('This pipeline source changed. Open the original source below.')
           }
-          if (reader && reader.key !== origin?.key)
+          if (reader && reader.key !== originKey)
             data = { ...data, destination, run: { ...data.run, destination } }
           liveDetail = true
-          setPipeline(data)
-          setStale(!!data.stale || !!data.refreshError)
+          const existing = pipelineRef.current
+          const keepFresh =
+            !refresh &&
+            data.stale &&
+            !data.refreshError &&
+            existing &&
+            !existing.stale &&
+            !existing.refreshError &&
+            matchingPipelineSection(existing, data)
+          if (!keepFresh) {
+            setPipeline(data)
+            setStale(!!data.stale || !!data.refreshError)
+          } else {
+            setStale(false)
+          }
           setError(data.refreshError ?? '')
-          await save(detailKey, { ...data, overviewOnly: true })
+          if (!keepFresh) await save(detailKey, { ...data, overviewOnly: true })
           return
         }
         if (jiraSourceId && mode === 'issues' && selected) {
@@ -481,7 +538,7 @@ export function WorkContent({
           }
           const unchanged = data === lastIssue || data === issueRef.current
           const raw = data
-          if (reader && reader.key !== origin?.key)
+          if (reader && reader.key !== originKey)
             data = { ...data, destination, issue: { ...data.issue, destination } }
           liveDetail = true
           if (!unchanged) setIssue(data)
@@ -502,7 +559,7 @@ export function WorkContent({
         )
         if (!current()) return
         const opts =
-          reader && reader.key !== origin?.key ? { ...loadedOptions, destination } : loadedOptions
+          reader && reader.key !== originKey ? { ...loadedOptions, destination } : loadedOptions
         setOptions(opts)
         if (!(mode === 'issues' ? opts.issues : opts.pipelines)) {
           setRows([])
@@ -552,7 +609,7 @@ export function WorkContent({
                 pages++
               }
               loadedDetailPages.current = pages
-              if (reader && reader.key !== origin?.key)
+              if (reader && reader.key !== originKey)
                 data = { ...data, destination, issue: { ...data.issue, destination } }
               liveDetail = true
               setIssue(data)
@@ -592,6 +649,7 @@ export function WorkContent({
         }
         if (selected) await save(optionsKey, opts)
       } catch (error) {
+        const { reader } = latestReader.current
         if (reader) void Effect.runPromise(recheckSourceReader(reader, error))
         if (current()) {
           setStale(true)
@@ -631,8 +689,7 @@ export function WorkContent({
   }, [
     connected,
     readConnected,
-    reader,
-    destination,
+    readerVersion,
     request,
     target,
     mode,
@@ -658,7 +715,7 @@ export function WorkContent({
     } catch {
       setMessage(message + ' Offline details could not be cleared.')
     }
-    reload((v) => v + 1)
+    refreshAll()
     onChanged?.()
   }
   const moreDetail = async () => {
@@ -730,7 +787,7 @@ export function WorkContent({
         variant="ghost"
         className="h-7 gap-1.5 text-xs"
         disabled={!readConnected || busy}
-        onClick={() => reload((v) => v + 1)}
+        onClick={refreshAll}
       >
         <RefreshCw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} /> {uiText('Refresh')}
       </Button>
@@ -956,7 +1013,7 @@ export function WorkContent({
                     variant="ghost"
                     className="h-7 shrink-0 px-2 text-xs text-status-error hover:bg-status-error/15"
                     disabled={busy}
-                    onClick={() => reload((v) => v + 1)}
+                    onClick={refreshAll}
                   >
                     {uiText('Retry')}
                   </Button>

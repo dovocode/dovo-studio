@@ -73,17 +73,18 @@ export function webLink(value: string) {
     throw new Error('Use {query} once as a query parameter, for example ?q={query}.')
   return url.href
 }
+const functionKey = /^F(?:[1-9]|1[0-9]|2[0-4])$/
 export function bindings(settings: DesktopPaletteSettings) {
   const keys = new Map<string, string>()
   const add = (shortcut: string, id: string) => {
     if (!shortcut) return
     if (
-      !/^(?:CommandOrControl\+)?(?:Alt\+)?(?:Shift\+)?(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-9]|2[0-4]))$/.test(
+      !/^(?:CommandOrControl\+)?(?:Control\+)?(?:Alt\+)?(?:Shift\+)?(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-9]|2[0-4]))$/.test(
         shortcut,
       ) ||
-      !/^(CommandOrControl|Alt)\+/.test(shortcut)
+      (!functionKey.test(shortcut) && !/^(CommandOrControl|Control|Alt)\+/.test(shortcut))
     )
-      throw new Error('Choose a shortcut with Command/Ctrl or Alt.')
+      throw new Error('Choose a function key or a shortcut with Command/Ctrl or Alt.')
     if (keys.has(shortcut)) throw new Error('Two actions use the same shortcut.')
     keys.set(shortcut, id)
   }
@@ -183,7 +184,7 @@ export class DesktopPalette {
           this.local = saved.local
           this.locked = saved.locked
           this.prune()
-          this.register(this.settings)
+          this.register(this.settings, true)
         } catch (error) {
           this.warning =
             error instanceof Error ? error.message : 'Cannot load launcher preferences.'
@@ -273,30 +274,48 @@ export class DesktopPalette {
         })
     }
   }
-  private register(settings: DesktopPaletteSettings) {
+  private register(settings: DesktopPaletteSettings, allowPartial = false) {
     const next = bindings(settings)
     const added: string[] = []
+    const registered = new Map<string, string>()
+    const unavailable: string[] = []
     try {
-      for (const shortcut of next.keys()) {
-        if (this.keys.has(shortcut)) continue
+      for (const [shortcut, id] of next.entries()) {
+        if (this.keys.has(shortcut)) {
+          registered.set(shortcut, id)
+          continue
+        }
         if (
           !globalShortcut.register(shortcut, () => {
-            const id = this.keys.get(shortcut)
-            if (id === 'search' || id === 'history' || id === 'ai' || id === 'dictation')
-              this.show(id)
-            else if (id === 'selection') this.show({ ai: '', selection: true })
-            else if (id) void this.run(id).catch(() => this.show('settings'))
+            const action = this.keys.get(shortcut)
+            if (
+              action === 'search' ||
+              action === 'history' ||
+              action === 'ai' ||
+              action === 'dictation'
+            )
+              this.show(action)
+            else if (action === 'selection') this.show({ ai: '', selection: true })
+            else if (action) void this.run(action).catch(() => this.show('settings'))
           })
-        )
+        ) {
+          if (allowPartial) {
+            unavailable.push(shortcut)
+            continue
+          }
           throw new Error('Shortcut unavailable: ' + shortcut)
+        }
         added.push(shortcut)
+        registered.set(shortcut, id)
       }
     } catch (error) {
       for (const key of added) globalShortcut.unregister(key)
       throw error
     }
-    for (const key of this.keys.keys()) if (!next.has(key)) globalShortcut.unregister(key)
-    this.keys = next
+    for (const key of this.keys.keys()) if (!registered.has(key)) globalShortcut.unregister(key)
+    this.keys = registered
+    if (unavailable.length) this.warning = 'Shortcut unavailable: ' + unavailable.join(', ')
+    else if (this.warning.startsWith('Shortcut unavailable:')) this.warning = ''
   }
   private prune() {
     const now = Date.now()

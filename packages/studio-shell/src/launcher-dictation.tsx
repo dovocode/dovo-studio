@@ -252,6 +252,10 @@ export function LauncherDictation({
     if (!bridge.studio?.onDictationToggle) return
     return bridge.studio.onDictationToggle(() => {
       const current = dictationSession.read()
+      if (current?.scope === SCOPE && current.phase === 'starting') {
+        void dictationSession.cancel()
+        return
+      }
       if (current?.scope === SCOPE && current.phase === 'recording') {
         finishRecording(autoPasteRef.current ? 'paste' : 'review')
         return

@@ -30,6 +30,7 @@ const rememberLive = (scope: string, identity: ForgeSourceIdentity | undefined) 
 // Keep the last verified account/destination for continuity, but do not use a
 // failed discovery as evidence that this transport is available for reading.
 const failedDiscovery = new Set<string>()
+const inFlightDiscovery = new Map<string, Promise<ForgeSourceIdentity | undefined>>()
 const assignments = new Map<
   string,
   {
@@ -90,63 +91,97 @@ const identityCacheKey = (source: Source) =>
 /** Discovery never promotes an unknown account to a verified reader. Older runtimes
  * may still serve their own data, but cannot qualify for transparent handoff. */
 function discoverSourceIdentity(source: Source) {
-  return source
-    .requestEffect(
-      '/api/scm/source/identity',
-      sourceIdentityInput(source),
-      forgeSourceIdentitySchema,
-    )
-    .pipe(
-      Effect.tap((identity) =>
-        Effect.try({
-          try: () => {
-            rememberIdentity(source.scope, identity)
-            rememberLive(source.scope, identity)
-          },
-          catch: (cause) =>
-            cause instanceof RuntimeRequestError
-              ? cause
-              : new RuntimeRequestError({
-                  kind: 'request',
-                  message: 'Could not verify integration identity',
-                  cause,
-                }),
-        }),
-      ),
-      Effect.tap((identity) =>
-        source.readCache.writeEffect(identityCacheKey(source), identity).pipe(
-          // Live verification remains valid if this device cannot retain it for the next launch.
-          Effect.catch(() => Effect.logWarning('Could not save the verified integration identity')),
+  return Effect.suspend(() => {
+    const existing = inFlightDiscovery.get(source.scope)
+    if (existing) {
+      return Effect.tryPromise({
+        try: () => existing,
+        catch: (cause) =>
+          cause instanceof RuntimeRequestError
+            ? cause
+            : new RuntimeRequestError({
+                kind: 'request',
+                message: cause instanceof Error ? cause.message : String(cause),
+                cause,
+              }),
+      })
+    }
+    const run = source
+      .requestEffect(
+        '/api/scm/source/identity',
+        sourceIdentityInput(source),
+        forgeSourceIdentitySchema,
+      )
+      .pipe(
+        Effect.tap((identity) =>
+          Effect.try({
+            try: () => {
+              rememberIdentity(source.scope, identity)
+              rememberLive(source.scope, identity)
+            },
+            catch: (cause) =>
+              cause instanceof RuntimeRequestError
+                ? cause
+                : new RuntimeRequestError({
+                    kind: 'request',
+                    message: 'Could not verify integration identity',
+                    cause,
+                  }),
+          }),
         ),
-      ),
-      Effect.catch((error) =>
-        Effect.gen(function* () {
-          if (error instanceof RuntimeRequestError && [404, 405].includes(error.status ?? 0)) {
-            const removed = identities.delete(source.scope)
-            const recovered = failedDiscovery.delete(source.scope)
-            rememberLive(source.scope, undefined)
-            if (removed || recovered) publish()
-            yield* source.readCache
-              .removeEffect(identityCacheKey(source))
-              .pipe(
-                Effect.catch(() =>
-                  Effect.logWarning('Could not clear the saved integration identity'),
-                ),
-              )
-            return undefined
-          }
-          liveIdentities.delete(source.scope)
-          const changed = !failedDiscovery.has(source.scope)
-          failedDiscovery.add(source.scope)
-          while (failedDiscovery.size > 256) {
-            const oldest = failedDiscovery.values().next().value
-            if (oldest !== undefined) failedDiscovery.delete(oldest)
-          }
-          if (changed) publish()
-          return yield* Effect.fail(error)
-        }),
-      ),
-    )
+        Effect.tap((identity) =>
+          source.readCache.writeEffect(identityCacheKey(source), identity).pipe(
+            // Live verification remains valid if this device cannot retain it for the next launch.
+            Effect.catch(() =>
+              Effect.logWarning('Could not save the verified integration identity'),
+            ),
+          ),
+        ),
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            if (error instanceof RuntimeRequestError && [404, 405].includes(error.status ?? 0)) {
+              const removed = identities.delete(source.scope)
+              const recovered = failedDiscovery.delete(source.scope)
+              rememberLive(source.scope, undefined)
+              if (removed || recovered) publish()
+              yield* source.readCache
+                .removeEffect(identityCacheKey(source))
+                .pipe(
+                  Effect.catch(() =>
+                    Effect.logWarning('Could not clear the saved integration identity'),
+                  ),
+                )
+              return undefined
+            }
+            liveIdentities.delete(source.scope)
+            const changed = !failedDiscovery.has(source.scope)
+            failedDiscovery.add(source.scope)
+            while (failedDiscovery.size > 256) {
+              const oldest = failedDiscovery.values().next().value
+              if (oldest !== undefined) failedDiscovery.delete(oldest)
+            }
+            if (changed) publish()
+            return yield* Effect.fail(error)
+          }),
+        ),
+      )
+    const promise = Effect.runPromise(run).finally(() => {
+      if (inFlightDiscovery.get(source.scope) === promise) inFlightDiscovery.delete(source.scope)
+    })
+    void promise.catch(() => undefined)
+    inFlightDiscovery.set(source.scope, promise)
+    return Effect.tryPromise({
+      try: () => promise,
+      catch: (cause) =>
+        cause instanceof RuntimeRequestError
+          ? cause
+          : new RuntimeRequestError({
+              kind: 'request',
+              message: cause instanceof Error ? cause.message : String(cause),
+              cause,
+            }),
+    })
+  })
 }
 
 /** The user's explicit source choice accepts the newly verified account for this
@@ -154,6 +189,7 @@ function discoverSourceIdentity(source: Source) {
 export function chooseSourceReader(source: Source, namespace: string, remote: string) {
   // An explicit choice can accept a changed source; automatic discovery cannot.
   return Effect.suspend(() => {
+    inFlightDiscovery.delete(source.scope)
     identities.delete(source.scope)
     liveIdentities.delete(source.scope)
     return discoverSourceIdentity(source)
@@ -227,6 +263,7 @@ export function recheckSourceReader(source: Source, error: unknown) {
   return Effect.suspend(() => {
     // Live discovery already shows another account; the pinned reader has its answer.
     if (liveIdentities.has(source.scope) && !liveSourceReadGuard(source)) return Effect.void
+    inFlightDiscovery.delete(source.scope)
     liveIdentities.delete(source.scope)
     return discoverSourceIdentity(source).pipe(Effect.asVoid)
   }).pipe(Effect.ignore)
@@ -421,7 +458,7 @@ export function useDetailReader<T extends Source>(
   // objects but must not cancel a pending PR/pipeline read. Scope includes the pairing and project
   // binding; account, availability, destination and cache changes still replace the target.
   return useMemo(
-    () => ({ reader, destination }),
+    () => ({ reader, destination, readerIdentity: reader?.readerIdentity }),
     [
       namespace,
       reader?.key,

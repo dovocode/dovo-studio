@@ -6,6 +6,7 @@ const f = vi.hoisted(() => ({
   windows: [] as Array<{
     options: Electron.BrowserWindowConstructorOptions
     visible: boolean
+    focused: boolean
     destroyed: boolean
     callbacks: Map<string, (event: Electron.Event) => void>
     webContents: { getURL: () => string; send: ReturnType<typeof vi.fn<(channel: string) => void>> }
@@ -56,6 +57,7 @@ vi.mock('electron', () => ({
   },
   BrowserWindow: class {
     visible = false
+    focused = false
     destroyed = false
     webContents = {
       getURL: () => 'file:///app/index.html#task-launcher',
@@ -72,6 +74,9 @@ vi.mock('electron', () => ({
     isVisible() {
       return this.visible
     }
+    isFocused() {
+      return this.focused
+    }
     getSize() {
       return [620, 670]
     }
@@ -87,9 +92,12 @@ vi.mock('electron', () => ({
     show() {
       this.visible = true
     }
-    focus() {}
+    focus() {
+      this.focused = true
+    }
     hide() {
       this.visible = false
+      this.focused = false
     }
     destroy() {
       this.destroyed = true
@@ -237,5 +245,28 @@ it('opens system-wide dictation, toggles when pressed again while visible, and p
   expect(writeClipboardText).toHaveBeenCalledWith('Hello from voice')
   expect(popup.visible).toBe(false)
   expect(pasteApp).toHaveBeenCalledOnce()
+
+  // Triggering dictation while Quick Task is visible switches to dictation instead of dropping toggle.
+  invoke('open')
+  expect(popup.visible).toBe(true)
+  popup.webContents.send.mockClear()
+  invoke('show-palette', 'dictation')
+  expect(invoke('target', undefined, popup.webContents)).toBe('dictation')
+  expect(popup.webContents.send).toHaveBeenCalledWith('task-launcher:open')
+
+  // Triggering dictation while dictation is open & unfocused still toggles stop/paste.
+  popup.focused = false
+  popup.webContents.send.mockClear()
+  invoke('show-palette', 'dictation')
+  expect(popup.webContents.send).toHaveBeenCalledExactlyOnceWith('task-launcher:dictation-toggle')
+
+  // Triggering dictation while Search is open & unfocused opens system-wide dictation directly.
+  invoke('show-palette', 'search')
+  await vi.waitFor(() => expect(invoke('target', undefined, popup.webContents)).toBe('search'))
+  popup.focused = false
+  popup.webContents.send.mockClear()
+  invoke('show-palette', 'dictation')
+  expect(invoke('target', undefined, popup.webContents)).toBe('dictation')
+  expect(popup.webContents.send).toHaveBeenCalledWith('task-launcher:open')
   bridge.dispose()
 })

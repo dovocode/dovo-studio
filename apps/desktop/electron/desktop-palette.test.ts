@@ -440,3 +440,36 @@ it('registers the system-wide dictation hotkey, persists auto-paste, and suppres
   await vi.advanceTimersByTimeAsync(700)
   expect((await read()).history).toEqual([])
 })
+
+it('accepts Control+ and standalone F-key dictation shortcuts and keeps them registered on startup if another shortcut is unavailable', async () => {
+  const { settings } = await read()
+  for (const shortcut of ['Control+Space', 'Control+Alt+D', 'CommandOrControl+Control+D', 'F5']) {
+    await palette.request({
+      action: 'save',
+      settings: { ...settings, dictationShortcut: shortcut },
+    })
+    show.mockClear()
+    f.key.get(shortcut)?.()
+    expect(show).toHaveBeenCalledWith('dictation')
+  }
+  await expect(
+    palette.request({ action: 'save', settings: { ...settings, dictationShortcut: 'Shift+D' } }),
+  ).rejects.toThrow(/function key|Command\/Ctrl or Alt/i)
+
+  // Persist a settings file where an earlier shortcut is unavailable ('Alt+G') on next startup.
+  const { writeFileSync } = await import('node:fs')
+  writeFileSync(
+    join(f.path, 'desktop-palette.bin'),
+    JSON.stringify({
+      settings: { ...settings, shortcut: 'Alt+G', dictationShortcut: 'Control+D' },
+      local: [],
+    }),
+  )
+  palette.dispose()
+  f.key.clear()
+  show.mockClear()
+  palette = start()
+  f.key.get('Control+D')?.()
+  expect(show).toHaveBeenCalledWith('dictation')
+  expect((await read()).status).toContain('Shortcut unavailable: Alt+G')
+})

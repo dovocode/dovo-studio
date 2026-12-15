@@ -59,9 +59,19 @@ export function registerTaskLauncher(
   let ticket = 0
   let target: LauncherTarget = { prompt: '' }
   const open = (next: LauncherTarget = { prompt: '' }) => {
-    if (next === 'dictation' && popup && !popup.isDestroyed() && popup.isVisible()) {
+    const isPaletteTarget = typeof target !== 'object' || !('prompt' in target)
+    const isFocused = typeof popup?.isFocused === 'function' ? popup.isFocused() : true
+    if (
+      next === 'dictation' &&
+      popup &&
+      !popup.isDestroyed() &&
+      popup.isVisible() &&
+      ready &&
+      isPaletteTarget &&
+      (target === 'dictation' || isFocused)
+    ) {
       popup.focus()
-      if (ready) popup.webContents.send('task-launcher:dictation-toggle')
+      popup.webContents.send('task-launcher:dictation-toggle')
       return
     }
     const current = ++ticket
@@ -215,6 +225,13 @@ export function registerTaskLauncher(
           updatedAt: Schema.optional(Schema.String),
           changedFiles: Schema.optional(Schema.Number),
           offline: Schema.optional(Schema.Boolean),
+          queueCount: Schema.optional(Schema.Number),
+          queuePaused: Schema.optional(Schema.Boolean),
+          canStop: Schema.optional(Schema.Boolean),
+          approvalId: Schema.optional(Schema.String),
+          approvalTitle: Schema.optional(Schema.String),
+          approvalCanApprove: Schema.optional(Schema.Boolean),
+          pendingQuestions: Schema.optional(Schema.Number),
         }),
       ),
       items,

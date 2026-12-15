@@ -51,6 +51,11 @@ import {
 } from './launcher-clipboard-history'
 import { LauncherActionPanel, type LauncherActionItem } from './launcher-action-panel'
 import {
+  LauncherThreadOptionsBar,
+  buildThreadInlineOptions,
+  threadEntryContext,
+} from './launcher-thread-options'
+import {
   LAUNCHER_FOOTER_BAR,
   LAUNCHER_HEADER_BAR,
   LAUNCHER_IDLE_ROW,
@@ -79,6 +84,7 @@ import {
   Calculator,
   Code2,
   Copy,
+  Eye,
   FileDiff,
   FolderGit2,
   FolderSearch,
@@ -129,7 +135,10 @@ import {
 
 const mac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
 const display = (key: string) =>
-  key.replace('CommandOrControl', mac ? '⌘' : 'Ctrl').replace('Alt', mac ? '⌥' : 'Alt')
+  key
+    .replace('CommandOrControl', mac ? '⌘' : 'Ctrl')
+    .replace('Control', mac ? '⌃' : 'Ctrl')
+    .replace('Alt', mac ? '⌥' : 'Alt')
 type Command = DesktopPaletteSettings['commands'][number]
 function LauncherAppIcon({
   src,
@@ -166,6 +175,7 @@ function Hotkey({
   return (
     <Input
       aria-label={label}
+      data-hotkey-input="true"
       className="w-44 text-center text-xs"
       readOnly
       placeholder="Press shortcut"
@@ -175,14 +185,22 @@ function Hotkey({
         e.preventDefault()
         if (e.key === 'Backspace' || e.key === 'Delete') return change('')
         const key = e.code.replace(/^(Key|Digit)/, '')
+        const isFunctionKey = /^F([1-9]|1\d|2[0-4])$/.test(key)
         if (
-          !(e.ctrlKey || e.metaKey || e.altKey) ||
-          !/^([A-Z0-9]|Space|F([1-9]|1\d|2[0-4]))$/.test(key)
+          (!isFunctionKey && !(e.ctrlKey || e.metaKey || e.altKey)) ||
+          (!isFunctionKey && !/^([A-Z0-9]|Space)$/.test(key))
         )
           return
         change(
           [
-            e.metaKey || e.ctrlKey ? 'CommandOrControl' : '',
+            mac
+              ? e.metaKey
+                ? 'CommandOrControl'
+                : ''
+              : e.metaKey || e.ctrlKey
+                ? 'CommandOrControl'
+                : '',
+            mac && e.ctrlKey ? 'Control' : '',
             e.altKey ? 'Alt' : '',
             e.shiftKey ? 'Shift' : '',
             key,
@@ -217,8 +235,8 @@ function Settings({
               Global shortcuts
             </h3>
             <p className="mt-1 text-xs text-ink-tertiary">
-              Press {mac ? '⌘' : 'Ctrl'} or Alt with a letter, number, Space or function key.
-              Backspace clears a shortcut.
+              Press a function key, or {mac ? '⌘, ⌃ or ⌥' : 'Ctrl or Alt'} with a letter, number,
+              Space or function key. Backspace clears a shortcut.
             </p>
           </div>
           {(
@@ -752,7 +770,18 @@ export function DesktopPaletteView({
   const [error, fail] = useState('')
   const [clearing, confirm] = useState(false)
   const input = useRef<HTMLInputElement>(null)
-  const selected = useRef<HTMLButtonElement>(null)
+  const selected = useRef<HTMLDivElement>(null)
+  const lastPointer = useRef({ x: -1, y: -1 })
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clearHoverTimer = useCallback(() => {
+    if (hoverTimer.current) {
+      clearTimeout(hoverTimer.current)
+      hoverTimer.current = null
+    }
+  }, [])
+  useEffect(() => clearHoverTimer, [clearHoverTimer])
+  const [studioRefreshTick, setStudioRefreshTick] = useState(0)
+  const studioBrowseScope = useRef('')
   const pending = useRef(false)
   const appPrefs = useAppPreferences()
   const speechBridge = useMemo(
@@ -825,14 +854,22 @@ export function DesktopPaletteView({
   useEffect(() => {
     if (!bridge.studio?.onDictationToggle) return
     return bridge.studio.onDictationToggle(() => {
+      if (
+        page === 'settings' &&
+        document.activeElement?.getAttribute('data-hotkey-input') === 'true'
+      )
+        return
       if (page === 'dictation' || page === 'ai') return
-      if (page === 'search' || page === 'actions') {
+      if (!agent && !templateId && !linkId && (page === 'search' || page === 'actions')) {
         toggleSearchDictation()
         return
       }
+      inspect(undefined)
+      configure(undefined)
+      chooseLink(undefined)
       navigate('dictation')
     })
-  }, [bridge.studio, page, toggleSearchDictation])
+  }, [bridge.studio, page, agent, templateId, linkId, toggleSearchDictation])
   function navigate(next: typeof page) {
     show(next)
     search('')
@@ -930,8 +967,12 @@ export function DesktopPaletteView({
     if (!bridge.studio || agent || page === 'related') return
     const key = randomUUID()
     const mode = page === 'agents' || page === 'search' || page === 'messages' ? page : 'hide'
-    publish([])
-    setLoadingMessages(mode === 'messages')
+    const scopeKey = JSON.stringify([mode, query])
+    if (studioBrowseScope.current !== scopeKey) {
+      studioBrowseScope.current = scopeKey
+      publish([])
+      setLoadingMessages(mode === 'messages')
+    }
     const stop = bridge.studio.onEntries((result) => {
       if (result.key === key) {
         publish(result.entries)
@@ -945,7 +986,7 @@ export function DesktopPaletteView({
         setLoadingMessages(false)
       })
     return stop
-  }, [bridge, page, query, agent])
+  }, [bridge, page, query, agent, studioRefreshTick])
   const historyCounts = useMemo(() => {
     const counts: Record<ClipboardHistoryFilter, number> = {
       All: state?.history.length ?? 0,
@@ -1258,8 +1299,7 @@ export function DesktopPaletteView({
           key: entry.category,
           entry,
           select: () => {
-            if (entry.taskId && (page === 'agents' || suggestion)) inspect(entry)
-            else void bridge.studio?.run(entry.id).catch((e) => fail(String(e)))
+            void bridge.studio?.run(entry.id).catch((e) => fail(String(e)))
           },
         })
       }
@@ -1666,6 +1706,7 @@ export function DesktopPaletteView({
   const predictionMap = new Map(learned.map((item) => [item.id, item]))
   const suggestions = page === 'search' && !q ? learned.slice(0, 3) : []
   function activate(row: Row) {
+    clearHoverTimer()
     if (
       page === 'search' &&
       settings?.learn &&
@@ -1981,6 +2022,32 @@ export function DesktopPaletteView({
             .catch((e) => fail(String(e))),
       })
     }
+    if (row.entry?.category === 'Thread' && row.entry.taskId) {
+      const entry = row.entry
+      const profile = registry.profiles.find((p) => p.id === entry.runtimeId)
+      if (profile) {
+        items.push({
+          id: 'inspect-thread',
+          label: 'Inspect Thread Overview',
+          section: 'primary',
+          icon: <Eye size={13} />,
+          run: () => inspect(entry),
+        })
+      }
+      if (entry.runtimeId && bridge.studio?.thread) {
+        items.push({
+          id: 'pop-out-thread',
+          label: 'Pop Out Thread Window',
+          section: 'view',
+          icon: <ExternalLink size={13} />,
+          run: () =>
+            void bridge.studio
+              ?.thread({ runtimeId: entry.runtimeId!, taskId: entry.taskId!, title: entry.title })
+              .then(() => bridge.dismiss())
+              .catch((e) => fail(String(e))),
+        })
+      }
+    }
     if (page === 'history' || row.preview || q) {
       items.push({
         id: 'ask-ai',
@@ -2026,6 +2093,32 @@ export function DesktopPaletteView({
           input.current?.focus()
         },
       })
+    }
+    if (row.entry?.category === 'Thread' && row.entry.taskId) {
+      const entry = row.entry
+      const profile = registry.profiles.find((p) => p.id === entry.runtimeId)
+      if (profile) {
+        items.push({
+          id: 'inspect-thread',
+          label: 'Inspect Thread Overview',
+          section: 'primary',
+          icon: <Eye size={13} />,
+          run: () => inspect(entry),
+        })
+      }
+      if (entry.runtimeId && bridge.studio?.thread) {
+        items.push({
+          id: 'pop-out-thread',
+          label: 'Pop Out Thread Window',
+          section: 'view',
+          icon: <ExternalLink size={13} />,
+          run: () =>
+            void bridge.studio
+              ?.thread({ runtimeId: entry.runtimeId!, taskId: entry.taskId!, title: entry.title })
+              .then(() => bridge.dismiss())
+              .catch((e) => fail(String(e))),
+        })
+      }
     }
     if (page === 'history' || row.preview || q) {
       items.push({
@@ -2465,6 +2558,7 @@ export function DesktopPaletteView({
                   e.key === 'End'
                 ) {
                   e.preventDefault()
+                  clearHoverTimer()
                   const next =
                     e.key === 'Home'
                       ? 0
@@ -3026,12 +3120,48 @@ export function DesktopPaletteView({
                 const entryTone = row.entry ? inferEntryTone(row.entry) : undefined
                 const entryToneStyle = entryTone ? THREAD_TONE_STYLES[entryTone] : undefined
                 const isThreadRow = row.entry?.category === 'Thread'
+                const entryProfile = row.entry?.runtimeId
+                  ? registry.profiles.find((p) => p.id === row.entry?.runtimeId)
+                  : undefined
+                const inlineOptions = isSelected
+                  ? buildThreadInlineOptions(row.entry, {
+                      hasProfile: Boolean(entryProfile),
+                      canPopOut: Boolean(bridge.studio?.thread),
+                    })
+                  : []
+                const hasInlineOptions = inlineOptions.length > 0
                 const needsInputRail =
                   isThreadRow && entryTone === 'attention' && !isSelected
                     ? ' before:pointer-events-none before:absolute before:left-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-status-warning'
                     : ''
+                const activeRowProfile = activeRow?.entry?.runtimeId
+                  ? registry.profiles.find((p) => p.id === activeRow.entry?.runtimeId)
+                  : undefined
+                const activeHasInlineOptions =
+                  buildThreadInlineOptions(activeRow?.entry, {
+                    hasProfile: Boolean(activeRowProfile),
+                    canPopOut: Boolean(bridge.studio?.thread),
+                  }).length > 0
+                const hoverSelect = (e: React.MouseEvent) => {
+                  if (lastPointer.current.x === e.clientX && lastPointer.current.y === e.clientY)
+                    return
+                  lastPointer.current = { x: e.clientX, y: e.clientY }
+                  if (selectedId === row.id || i === active) {
+                    clearHoverTimer()
+                    return
+                  }
+                  clearHoverTimer()
+                  if (i > active && activeHasInlineOptions) {
+                    hoverTimer.current = setTimeout(() => {
+                      hoverTimer.current = null
+                      select(row.id)
+                    }, 120)
+                  } else {
+                    select(row.id)
+                  }
+                }
                 return (
-                  <div key={row.id}>
+                  <div key={row.id} onMouseLeave={clearHoverTimer}>
                     {showSection &&
                       (page === 'history' ? (
                         <div
@@ -3057,14 +3187,17 @@ export function DesktopPaletteView({
                         </div>
                       ))}
                     <div
+                      ref={isSelected ? selected : null}
                       id={paletteOptionId(row.id)}
                       role="option"
                       aria-selected={isSelected}
                       className={
-                        'group flex items-center gap-1.5 rounded-[var(--radius-control)] border transition-colors duration-[var(--motion-instant)] ' +
-                        (page === 'history' ? 'px-2 ' : 'px-2.5 ') +
-                        (isSelected ? LAUNCHER_SELECTED_ROW : LAUNCHER_IDLE_ROW) +
-                        needsInputRail
+                        hasInlineOptions
+                          ? 'group flex flex-col rounded-[var(--radius-control)] border border-transparent bg-surface-selection text-ink-primary transition-colors duration-[var(--motion-instant)]'
+                          : 'group flex items-center gap-1.5 rounded-[var(--radius-control)] border transition-colors duration-[var(--motion-instant)] ' +
+                            (page === 'history' ? 'px-2 ' : 'px-2.5 ') +
+                            (isSelected ? LAUNCHER_SELECTED_ROW : LAUNCHER_IDLE_ROW) +
+                            needsInputRail
                       }
                     >
                       {page === 'history' && row.clipMeta ? (
@@ -3078,7 +3211,7 @@ export function DesktopPaletteView({
                           selected={isSelected}
                           selectMode={selectMode}
                           checked={copies.includes(row.id)}
-                          buttonRef={isSelected ? selected : null}
+                          buttonRef={null}
                           onSelect={() => {
                             if (selectedId !== row.id) {
                               select(row.id)
@@ -3144,183 +3277,224 @@ export function DesktopPaletteView({
                         </>
                       ) : (
                         <>
-                          <button
-                            type="button"
-                            ref={isSelected ? selected : null}
-                            className="flex min-w-0 flex-1 items-center gap-2.5 py-2 text-left outline-none"
-                            onMouseMove={() => {
-                              if (selectedId !== row.id) select(row.id)
-                            }}
-                            onClick={() => activate(row)}
-                            onFocus={() => select(row.id)}
-                          >
-                            <LauncherAppIcon
-                              src={row.icon}
-                              className="size-7 shrink-0 object-contain"
-                              fallback={
-                                <span
-                                  className={
-                                    'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-control)] border ' +
-                                    (entryToneStyle && entryTone !== 'neutral'
-                                      ? isSelected
-                                        ? entryToneStyle.iconBoxSelected
-                                        : entryToneStyle.iconBox
-                                      : isSelected
-                                        ? 'border-border-default bg-surface-l3 text-ink-primary'
-                                        : row.kind === 'AI'
-                                          ? 'border-ink-accent/25 bg-surface-selection/60 text-ink-accent'
-                                          : 'border-border-hairline bg-surface-l2/80 text-ink-secondary')
-                                  }
-                                >
-                                  {row.clipMeta?.analysis.color ? (
-                                    <span
-                                      className="size-4 rounded-[3px] border border-border-default"
-                                      style={{ backgroundColor: row.clipMeta.analysis.color }}
-                                      aria-hidden="true"
-                                    />
-                                  ) : (
-                                    <Icon
-                                      size={14}
-                                      className={
-                                        entryToneStyle && entryTone !== 'neutral'
-                                          ? entryTone === 'active'
-                                            ? 'motion-safe:animate-spin [animation-duration:4s]'
-                                            : undefined
-                                          : tint || undefined
-                                      }
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                </span>
-                              }
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-ink-primary">
-                                <HighlightedText text={row.title} ranges={row.titleHighlights} />
-                              </span>
-                              {isThreadRow && row.entry ? (
-                                <LauncherThreadMeta
-                                  entry={row.entry}
-                                  fallback={suggestionReason ?? row.detail}
-                                />
-                              ) : (
-                                <span className="block truncate text-[11px] leading-[15px] text-ink-secondary">
-                                  {suggestionReason ?? row.detail}
-                                </span>
-                              )}
-                            </span>
-                          </button>
                           <div
-                            className="flex shrink-0 items-center gap-1.5"
-                            onMouseMove={() => {
-                              if (selectedId !== row.id) select(row.id)
-                            }}
+                            className={
+                              hasInlineOptions
+                                ? 'relative flex w-full items-center gap-1.5 px-2.5 before:pointer-events-none before:absolute before:left-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-ink-accent'
+                                : 'flex w-full items-center gap-1.5'
+                            }
                           >
-                            {page === 'search' && !q && row.entry?.reason && (
-                              <Button
-                                aria-label={'Dismiss ' + row.title}
-                                variant="ghost"
-                                size="icon-sm"
-                                className="size-6 text-ink-tertiary hover:text-ink-primary"
-                                onClick={() =>
-                                  save({
-                                    dismissed: [
-                                      row.entry!.id,
-                                      ...(settings?.dismissed ?? []),
-                                    ].slice(0, 100),
-                                  })
+                            <button
+                              type="button"
+                              className="flex min-w-0 flex-1 items-center gap-2.5 py-2 text-left outline-none"
+                              onMouseMove={hoverSelect}
+                              onClick={() => activate(row)}
+                              onFocus={(e) => {
+                                if (e.currentTarget.matches(':focus-visible')) select(row.id)
+                              }}
+                            >
+                              <LauncherAppIcon
+                                src={row.icon}
+                                className="size-7 shrink-0 object-contain"
+                                fallback={
+                                  <span
+                                    className={
+                                      'flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-control)] border ' +
+                                      (entryToneStyle && entryTone !== 'neutral'
+                                        ? isSelected
+                                          ? entryToneStyle.iconBoxSelected
+                                          : entryToneStyle.iconBox
+                                        : isSelected
+                                          ? 'border-border-default bg-surface-l3 text-ink-primary'
+                                          : row.kind === 'AI'
+                                            ? 'border-ink-accent/25 bg-surface-selection/60 text-ink-accent'
+                                            : 'border-border-hairline bg-surface-l2/80 text-ink-secondary')
+                                    }
+                                  >
+                                    {row.clipMeta?.analysis.color ? (
+                                      <span
+                                        className="size-4 rounded-[3px] border border-border-default"
+                                        style={{ backgroundColor: row.clipMeta.analysis.color }}
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <Icon
+                                        size={14}
+                                        className={
+                                          entryToneStyle && entryTone !== 'neutral'
+                                            ? entryTone === 'active'
+                                              ? 'motion-safe:animate-spin [animation-duration:4s]'
+                                              : undefined
+                                            : tint || undefined
+                                        }
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                  </span>
                                 }
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-ink-primary">
+                                  <HighlightedText text={row.title} ranges={row.titleHighlights} />
+                                </span>
+                                {isThreadRow && row.entry ? (
+                                  <LauncherThreadMeta
+                                    entry={row.entry}
+                                    fallback={suggestionReason ?? row.detail}
+                                  />
+                                ) : (
+                                  <span className="block truncate text-[11px] leading-[15px] text-ink-secondary">
+                                    {suggestionReason ?? row.detail}
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                            <div
+                              className="flex shrink-0 items-center gap-1.5"
+                              onMouseMove={hoverSelect}
+                            >
+                              <span
+                                className="flex shrink-0 cursor-pointer items-center gap-1.5 py-2"
+                                onClick={() => activate(row)}
                               >
-                                <X size={13} />
-                              </Button>
-                            )}
-                            {page === 'search' &&
-                              !row.entry &&
-                              row.kind !== 'Clipboard' &&
-                              !row.id.startsWith('utility:') &&
-                              settings &&
-                              row.id !== 'currency' &&
-                              row.id !== 'custom' &&
-                              row.id !== 'ask' && (
+                                {page === 'search' && q && i < 9 && (
+                                  <Kbd className="hidden shrink-0 opacity-60 sm:inline-flex">
+                                    {mac ? `⌘${i + 1}` : `^${i + 1}`}
+                                  </Kbd>
+                                )}
+                                {row.alias && (
+                                  <Badge
+                                    variant="secondary"
+                                    className="shrink-0 px-1.5 py-0 font-mono text-[10px]"
+                                  >
+                                    {row.alias}
+                                  </Badge>
+                                )}
+                                {isThreadRow && row.entry ? (
+                                  <LauncherThreadStatus entry={row.entry} />
+                                ) : (
+                                  <>
+                                    {row.entry?.reason && (
+                                      <Badge
+                                        variant={entryToneStyle?.badgeVariant ?? 'secondary'}
+                                        className="shrink-0 px-1.5 py-0 text-[10px]"
+                                      >
+                                        {row.entry.reason}
+                                      </Badge>
+                                    )}
+                                    {row.entry ? (
+                                      <span
+                                        data-launcher-kind=""
+                                        className="shrink-0 text-[11px] font-normal text-ink-tertiary"
+                                      >
+                                        {row.entry.category}
+                                      </span>
+                                    ) : row.key ? (
+                                      <Kbd className="shrink-0">{display(row.key)}</Kbd>
+                                    ) : (
+                                      <span
+                                        data-launcher-kind=""
+                                        className="shrink-0 text-[11px] font-normal text-ink-tertiary"
+                                      >
+                                        {row.kind}
+                                      </span>
+                                    )}
+                                  </>
+                                )}
+                              </span>
+                              {page === 'search' && !q && row.entry?.reason && (
                                 <Button
-                                  size="icon-sm"
+                                  aria-label={'Dismiss ' + row.title}
                                   variant="ghost"
-                                  className={
-                                    'size-6 ' +
-                                    (pins.includes(row.id)
-                                      ? 'text-ink-accent'
-                                      : 'text-ink-tertiary opacity-0 group-hover:opacity-100 focus-visible:opacity-100')
-                                  }
-                                  aria-label={
-                                    (pins.includes(row.id) ? 'Unpin ' : 'Pin ') + row.title
-                                  }
-                                  onClick={() => {
+                                  size="icon-sm"
+                                  className="size-6 text-ink-tertiary hover:text-ink-primary"
+                                  onClick={() =>
                                     save({
-                                      pinned: pins.includes(row.id)
-                                        ? pins.filter((id) => id !== row.id)
-                                        : [row.id, ...pins],
+                                      dismissed: [
+                                        row.entry!.id,
+                                        ...(settings?.dismissed ?? []),
+                                      ].slice(0, 100),
                                     })
-                                    select(undefined)
-                                    input.current?.focus()
-                                  }}
+                                  }
                                 >
-                                  {pins.includes(row.id) ? (
-                                    <PinOff size={12.5} />
-                                  ) : (
-                                    <Pin size={12.5} />
-                                  )}
+                                  <X size={13} />
                                 </Button>
                               )}
-                            <span
-                              className="flex shrink-0 cursor-pointer items-center gap-1.5 py-2"
-                              onClick={() => activate(row)}
-                            >
-                              {page === 'search' && q && i < 9 && (
-                                <Kbd className="hidden shrink-0 opacity-60 sm:inline-flex">
-                                  {mac ? `⌘${i + 1}` : `^${i + 1}`}
-                                </Kbd>
-                              )}
-                              {row.alias && (
-                                <Badge
-                                  variant="secondary"
-                                  className="shrink-0 px-1.5 py-0 font-mono text-[10px]"
-                                >
-                                  {row.alias}
-                                </Badge>
-                              )}
-                              {isThreadRow && row.entry ? (
-                                <LauncherThreadStatus entry={row.entry} />
-                              ) : (
-                                <>
-                                  {row.entry?.reason && (
-                                    <Badge
-                                      variant={entryToneStyle?.badgeVariant ?? 'secondary'}
-                                      className="shrink-0 px-1.5 py-0 text-[10px]"
-                                    >
-                                      {row.entry.reason}
-                                    </Badge>
-                                  )}
-                                  {row.entry ? (
-                                    <span
-                                      data-launcher-kind=""
-                                      className="shrink-0 text-[11px] font-normal text-ink-tertiary"
-                                    >
-                                      {row.entry.category}
-                                    </span>
-                                  ) : row.key ? (
-                                    <Kbd className="shrink-0">{display(row.key)}</Kbd>
-                                  ) : (
-                                    <span
-                                      data-launcher-kind=""
-                                      className="shrink-0 text-[11px] font-normal text-ink-tertiary"
-                                    >
-                                      {row.kind}
-                                    </span>
-                                  )}
-                                </>
-                              )}
-                            </span>
+                              {page === 'search' &&
+                                !row.entry &&
+                                row.kind !== 'Clipboard' &&
+                                !row.id.startsWith('utility:') &&
+                                settings &&
+                                row.id !== 'currency' &&
+                                row.id !== 'custom' &&
+                                row.id !== 'ask' && (
+                                  <Button
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    className={
+                                      'size-6 ' +
+                                      (pins.includes(row.id)
+                                        ? 'text-ink-accent'
+                                        : 'text-ink-tertiary opacity-0 group-hover:opacity-100 focus-visible:opacity-100')
+                                    }
+                                    aria-label={
+                                      (pins.includes(row.id) ? 'Unpin ' : 'Pin ') + row.title
+                                    }
+                                    onClick={() => {
+                                      save({
+                                        pinned: pins.includes(row.id)
+                                          ? pins.filter((id) => id !== row.id)
+                                          : [row.id, ...pins],
+                                      })
+                                      select(undefined)
+                                      input.current?.focus()
+                                    }}
+                                  >
+                                    {pins.includes(row.id) ? (
+                                      <PinOff size={12.5} />
+                                    ) : (
+                                      <Pin size={12.5} />
+                                    )}
+                                  </Button>
+                                )}
+                            </div>
                           </div>
+                          {hasInlineOptions && row.entry && (
+                            <LauncherThreadOptionsBar
+                              entry={row.entry}
+                              options={inlineOptions}
+                              profile={entryProfile}
+                              bridge={bridge}
+                              onInspect={(targetEntry) => inspect(targetEntry)}
+                              onAskAi={(targetEntry, targetProfile) => {
+                                origin.current = page === 'agents' ? 'agents' : 'search'
+                                setSeed({
+                                  runtimeId: targetProfile.id,
+                                  context: threadEntryContext(targetEntry, targetProfile.name),
+                                  question:
+                                    'What should I check next based on this thread summary?',
+                                })
+                                show('ai')
+                              }}
+                              onDelegate={(targetEntry, targetProfile) =>
+                                prompt(
+                                  'Investigate this thread on ' +
+                                    targetProfile.name +
+                                    ': ' +
+                                    targetEntry.title +
+                                    ' (' +
+                                    targetEntry.taskId +
+                                    '). Reproduce the issue and verify a fix. Do not publish changes.',
+                                  targetProfile.id,
+                                  true,
+                                )
+                              }
+                              onRefresh={() => {
+                                setStudioRefreshTick((v) => v + 1)
+                                input.current?.focus()
+                              }}
+                            />
+                          )}
                         </>
                       )}
                     </div>

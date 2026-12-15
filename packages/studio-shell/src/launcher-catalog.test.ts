@@ -234,5 +234,18 @@ it('populates structured thread overview metadata and semantic status tones', ()
     status: 'Needs input',
     tone: 'attention',
     reason: 'Waiting for you',
+    approvalId: 'app-1',
+    approvalTitle: 'Run tests',
+    approvalCanApprove: true,
+  })
+  task.activeRunId = 'run-123'
+  task.queuePaused = true
+  task.queue = [{ id: 'q1', role: 'user', text: 'Next step', createdAt: '2026-12-01T10:02:00Z' }]
+  const queuedRows = catalogRows({ mode: 'agents', key: '3', text: '' }, [runtime], [], vi.fn())
+  expect(queuedRows[0]).toMatchObject({
+    canStop: true,
+    runId: 'run-123',
+    queuePaused: true,
+    queueCount: 1,
   })
 })

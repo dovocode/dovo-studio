@@ -34,6 +34,13 @@ export type LauncherEntry = {
   updatedAt?: string
   changedFiles?: number
   offline?: boolean
+  queueCount?: number
+  queuePaused?: boolean
+  canStop?: boolean
+  approvalId?: string
+  approvalTitle?: string
+  approvalCanApprove?: boolean
+  pendingQuestions?: number
 }
 export type LauncherQuery = {
   mode: 'search' | 'agents' | 'hide' | 'messages' | 'related'

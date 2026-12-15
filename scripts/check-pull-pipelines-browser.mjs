@@ -36,7 +36,7 @@ if(path.endsWith('/options'))return {provider:'github',pipelines:true,issues:fal
 if(path.endsWith('/pipelines/list')&&input.sha!==run.sha)return {items:[{...run,id:'unrelated',title:'Another commit build',sha:'b'.repeat(40)}]};
 if(path.endsWith('/pipelines/list'))return window.listPages?(input.cursor?{items:[{...run,id:'older-run',number:'0',title:'Older PR build'}]}:{items:[run],next:'older'}):{items:[run]};
 if(path.endsWith('/pipelines/compare')){const before={...run,id:'successful-run',number:'0',attempt:2,url:'https://github.com/team/project/actions/runs/20'};const failing={...job,id:'windows',name:'Test (windows)',status:'failure',url:run.url+'/job/9',steps:[{id:'test',number:4,name:'Windows tests',status:'failure'}]};const passing={...failing,id:'old-windows',status:'success',url:before.url+'/job/10',steps:[{...failing.steps[0],status:'success'}]};return {current:{run,jobs:[job,failing]},baseline:{run:before,jobs:[job,passing]}}}
-if(path.endsWith('/pipelines/detail'))return {run:{...run},jobs:input.section==='jobs'?(input.cursor?[{...job,id:'job-2',name:'Publish job',status:'failure',steps:[{id:'step-2',number:1,name:'Upload artifact',status:'failure'}]}]:[job]):[],next:input.section==='jobs'&&!input.cursor?'2':undefined,graph:input.section==='graph'?[{id:'build',name:'Build job',needs:[],jobIds:[]},{id:'publish',name:'Publish job',needs:['build'],jobIds:[]}]:undefined};
+if(path.endsWith('/pipelines/detail')){const nextRun={...run};if(window.driftUpdatedAt&&input.section==='jobs'){window.driftCount=(window.driftCount??0)+1;nextRun.updatedAt='2026-10-14T10:00:'+String(window.driftCount).padStart(2,'0')+'Z';}return {run:nextRun,stale:window.staleBackground&&!input.refresh?true:undefined,jobs:input.section==='jobs'?(input.cursor?[{...job,id:'job-2',name:'Publish job',status:'failure',steps:[{id:'step-2',number:1,name:'Upload artifact',status:'failure'}]}]:[job]):[],next:input.section==='jobs'&&!input.cursor?'2':undefined,graph:input.section==='graph'?[{id:'build',name:'Build job',needs:[],jobIds:[]},{id:'publish',name:'Publish job',needs:['build'],jobIds:[]}]:undefined};}
 throw new Error('Unexpected request '+path);
 }};
 const saved=window.saved=new Map();window.store.readCache={read:async(key,schema)=>{if(window.cacheFailure==='read')throw new Error('Offline storage unavailable');const row=saved.get(key);return row?{...row,value:decode(schema,row.value)}:null},write:async(key,value)=>{if(window.cacheFailure==='write')throw new Error('Offline storage full');saved.set(key,{value:structuredClone(value),cachedAt:'2026-10-14'})},remove:async key=>{if(window.cacheFailure==='remove')throw new Error('Offline storage locked');saved.delete(key)}};
@@ -538,6 +538,7 @@ try {
   )
   await paged.close()
   await page.evaluate(() => {
+    window.reads.length = 0
     window.dialog = true
     window.mobile = false
     window.mount()
@@ -549,6 +550,92 @@ try {
     .getByRole('group', { name: 'Build job step progress', exact: true })
     .first()
     .waitFor()
+  // Initial preview load deduplicates identity checks and fetches each section once.
+  const initialDialogReads = await page.evaluate(() => ({
+    identity: window.reads.filter((r) => r.path === '/api/scm/source/identity').length,
+    options: window.reads.filter((r) => r.path.endsWith('/options')).length,
+    overview: window.reads.filter(
+      (r) => r.path.endsWith('/pipelines/detail') && r.input.section === 'overview',
+    ).length,
+    jobs: window.reads.filter(
+      (r) => r.path.endsWith('/pipelines/detail') && r.input.section === 'jobs',
+    ).length,
+    graph: window.reads.filter(
+      (r) => r.path.endsWith('/pipelines/detail') && r.input.section === 'graph',
+    ).length,
+  }))
+  assert.ok(
+    initialDialogReads.identity <= 1,
+    `Duplicate identity reads: ${initialDialogReads.identity}`,
+  )
+  assert.equal(initialDialogReads.options, 1, 'Preview should fetch options once')
+  assert.equal(initialDialogReads.overview, 1, 'Preview should fetch overview once')
+  assert.equal(initialDialogReads.jobs, 1, 'Preview should fetch jobs once')
+  assert.equal(initialDialogReads.graph, 1, 'Preview should fetch graph once')
+
+  // Background poll returning stale cached data must not flash stale banners or re-poll clean workflow graph.
+  await page.evaluate(() => {
+    window.staleBackground = true
+  })
+  await page.clock.runFor(31010)
+  await page.waitForFunction(
+    (before) =>
+      window.reads.filter((r) => r.path.endsWith('/pipelines/detail') && r.input.section === 'jobs')
+        .length > before,
+    initialDialogReads.jobs,
+  )
+  const afterStalePoll = await page.evaluate(() => ({
+    graph: window.reads.filter(
+      (r) => r.path.endsWith('/pipelines/detail') && r.input.section === 'graph',
+    ).length,
+    options: window.reads.filter((r) => r.path.endsWith('/options')).length,
+  }))
+  assert.equal(
+    afterStalePoll.graph,
+    initialDialogReads.graph,
+    'Clean workflow graph should not re-poll on background ticks',
+  )
+  assert.equal(
+    afterStalePoll.options,
+    initialDialogReads.options,
+    'Non-Jira work options should not re-poll every 30s',
+  )
+  assert.equal(
+    await dialog.getByText(/showing cached data/i).count(),
+    0,
+    'Background stale poll should not downgrade a fresh preview',
+  )
+
+  // Attempt-less active run with advancing updatedAt must not spin overview in an infinite loop.
+  await page.evaluate(() => {
+    window.staleBackground = false
+    window.run.attempt = undefined
+    window.driftUpdatedAt = true
+    window.driftCount = 0
+  })
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await page.waitForFunction(() => window.driftCount >= 1)
+  const overviewAfterFirstDrift = await page.evaluate(
+    () =>
+      window.reads.filter(
+        (r) => r.path.endsWith('/pipelines/detail') && r.input.section === 'overview',
+      ).length,
+  )
+  await page.clock.runFor(5000)
+  const overviewAfterShortWait = await page.evaluate(
+    () =>
+      window.reads.filter(
+        (r) => r.path.endsWith('/pipelines/detail') && r.input.section === 'overview',
+      ).length,
+  )
+  assert.ok(
+    overviewAfterShortWait - overviewAfterFirstDrift <= 1,
+    `Attempt-less updatedAt drift spun overview reads (${overviewAfterFirstDrift} -> ${overviewAfterShortWait})`,
+  )
+  await page.evaluate(() => {
+    window.driftUpdatedAt = false
+    window.run.attempt = 2
+  })
   await page.screenshot({ path: screenshots + '/dialog-dark.png', fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(

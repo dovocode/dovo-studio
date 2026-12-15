@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStudioHost, type StudioCommand } from '@dovo/studio-core'
 import { useWorkspaceLiveRef } from './workspace-selector'
 import {
+  approvalActions,
   automationDryRunDefaults,
   type Automation,
   launcherWorkLinks,
@@ -142,6 +143,11 @@ export function catalogRows(
       const branch = task.checkoutBranch || undefined
       const updatedAt = task.updatedAt || task.createdAt || undefined
       const changedFiles = task.files.length
+      const taskApprovals = snapshot.approvals.filter((a) => a.taskId === task.id)
+      const firstApproval = taskApprovals[0]
+      const pendingQuestions = snapshot.questions.filter((q) => q.taskId === task.id).length
+      const queueCount = task.queue?.length ?? 0
+      const canStop = task.status === 'running' && Boolean(task.activeRunId)
       const detail = [label, projectName, task.agentName, reason ?? task.status]
         .filter(Boolean)
         .join(' · ')
@@ -174,6 +180,19 @@ export function catalogRows(
             ...(updatedAt ? { updatedAt } : {}),
             ...(changedFiles > 0 ? { changedFiles } : {}),
             ...(!connected ? { offline: true } : {}),
+            ...(queueCount > 0 ? { queueCount } : {}),
+            ...(task.queuePaused ? { queuePaused: true } : {}),
+            ...(canStop ? { canStop: true } : {}),
+            ...(firstApproval
+              ? {
+                  approvalId: firstApproval.id,
+                  approvalTitle: firstApproval.title,
+                  approvalCanApprove: approvalActions(firstApproval).some(
+                    (action) => action.decision === 'approve',
+                  ),
+                }
+              : {}),
+            ...(pendingQuestions > 0 ? { pendingQuestions } : {}),
             priority,
             run,
           },
