@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vite-plus/test'
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discoverApplications } from './palette-apps.js'
+import { discoverApplications, nativeFileIconSize } from './palette-apps.js'
 vi.mock('electron', () => ({ shell: {}, app: {} }))
 it('discovers Mac bundles, nested Windows shortcuts and visible Linux applications only', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'dovo-apps-'))
@@ -21,8 +21,13 @@ it('discovers Mac bundles, nested Windows shortcuts and visible Linux applicatio
       '[Desktop Entry]\nType=Application\nNoDisplay=true\nName=Hidden',
     )
     await writeFile(join(folder, 'link.desktop'), '[Desktop Entry]\nType=Link\nName=Link')
+    const macIconMatcher = expect.stringMatching(/^data:image\/png;base64,/)
     expect(await discoverApplications('darwin', [folder])).toEqual([
-      { id: join(nested, 'Test.app'), name: 'Test' },
+      {
+        id: join(nested, 'Test.app'),
+        name: 'Test',
+        ...(process.platform === 'darwin' ? { icon: macIconMatcher } : {}),
+      },
     ])
     expect(await discoverApplications('win32', [folder])).toEqual([
       { id: join(nested, 'Start.lnk'), name: 'Start' },
@@ -119,4 +124,9 @@ it('resolves Linux .desktop localized names, keywords aliases, and icon data URL
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
+})
+
+it('avoids Electron getFileIcon size "large" on macOS where IconLoader::ReadIcon traps', () => {
+  expect(nativeFileIconSize('darwin')).toBe('normal')
+  expect(nativeFileIconSize('win32')).toBe('large')
 })

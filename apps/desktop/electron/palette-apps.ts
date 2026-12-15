@@ -459,23 +459,23 @@ function renderNormalized(img, clipRadius) {
   const inner = size - inset * 2
   const innerRect = $.NSMakeRect(inset, inset, inner, inner)
   const iconRep = makeRep()
-  $.NSGraphicsContext.saveGraphicsState()
+  $.NSGraphicsContext.saveGraphicsState
   const ictx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(iconRep)
   $.NSGraphicsContext.setCurrentContext(ictx)
   ictx.shouldAntialias = true
   ictx.imageInterpolation = $.NSImageInterpolationHigh
   if (clipRadius > 0) {
-    $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius(innerRect, clipRadius, clipRadius).addClip()
+    $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius(innerRect, clipRadius, clipRadius).addClip
   }
   img.drawInRectFromRectOperationFraction(innerRect, zeroRect, $.NSCompositingOperationSourceOver, 1.0)
-  ictx.flushGraphics()
-  $.NSGraphicsContext.restoreGraphicsState()
+  ictx.flushGraphics
+  $.NSGraphicsContext.restoreGraphicsState
 
   const maskedImg = $.NSImage.alloc.initWithSize($.NSMakeSize(size, size))
   maskedImg.addRepresentation(iconRep)
 
   const finalRep = makeRep()
-  $.NSGraphicsContext.saveGraphicsState()
+  $.NSGraphicsContext.saveGraphicsState
   const sctx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(finalRep)
   $.NSGraphicsContext.setCurrentContext(sctx)
   sctx.shouldAntialias = true
@@ -484,10 +484,10 @@ function renderNormalized(img, clipRadius) {
   shadow.shadowOffset = $.NSMakeSize(0, -1.25)
   shadow.shadowBlurRadius = 2.5
   shadow.shadowColor = $.NSColor.colorWithCalibratedWhiteAlpha(0, 0.26)
-  shadow.set()
+  shadow.set
   maskedImg.drawInRectFromRectOperationFraction(fullRect, zeroRect, $.NSCompositingOperationSourceOver, 1.0)
-  sctx.flushGraphics()
-  $.NSGraphicsContext.restoreGraphicsState()
+  sctx.flushGraphics
+  $.NSGraphicsContext.restoreGraphicsState
   return finalRep
 }
 
@@ -498,14 +498,14 @@ for (const p of paths) {
     if (!img || img.isNil()) continue
     img.setSize($.NSMakeSize(size, size))
     let rep = makeRep()
-    $.NSGraphicsContext.saveGraphicsState()
+    $.NSGraphicsContext.saveGraphicsState
     const ctx = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep)
     $.NSGraphicsContext.setCurrentContext(ctx)
     ctx.shouldAntialias = true
     ctx.imageInterpolation = $.NSImageInterpolationHigh
     img.drawInRectFromRectOperationFraction(fullRect, zeroRect, $.NSCompositingOperationSourceOver, 1.0)
-    ctx.flushGraphics()
-    $.NSGraphicsContext.restoreGraphicsState()
+    ctx.flushGraphics
+    $.NSGraphicsContext.restoreGraphicsState
 
     const fullBleedSquare =
       isOpaque(rep, 1, 1) &&
@@ -597,12 +597,19 @@ async function readMacAppIconsBatch(paths: string[]): Promise<Record<string, str
   return result
 }
 
+export function nativeFileIconSize(
+  platform: NodeJS.Platform = process.platform,
+): 'normal' | 'large' {
+  // Chromium's chrome/browser/icon_loader_mac.mm only handles SMALL, NORMAL, and ALL; LARGE hits NOTREACHED().
+  return platform === 'darwin' ? 'normal' : 'large'
+}
+
 async function resolveNativeFileIcon(filePath: string): Promise<string | undefined> {
   if (iconCache.has(filePath)) return iconCache.get(filePath) ?? undefined
   let resolved: string | undefined
   if (electronApp && typeof electronApp.getFileIcon === 'function') {
     try {
-      const image = await electronApp.getFileIcon(filePath, { size: 'large' })
+      const image = await electronApp.getFileIcon(filePath, { size: nativeFileIconSize() })
       if (image && !image.isEmpty()) {
         const size = typeof image.getSize === 'function' ? image.getSize() : undefined
         const resized =
