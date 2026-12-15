@@ -17,6 +17,8 @@ export interface FilePreviewOptions {
   patchOnly?: boolean
   /** Optional native diff provider (e.g. `git diff`) for two immutable UTF-8 blob hashes. */
   nativePatch?: (beforeHash: string, afterHash: string) => Promise<string | undefined>
+  /** Optional native diff provider for a validated working-tree file against a Git baseline. */
+  nativeWorkingPatch?: () => Promise<string | undefined>
 }
 
 type DecodedSide = {
@@ -132,6 +134,24 @@ export async function createFilePreview(
     return { preview: { kind: 'binary', size: file.size, truncated: false } }
   }
 
+  // Start native Git blob diffs concurrently with blob decoding when both sides are eligible.
+  const canPrestartNative =
+    Boolean(options?.nativePatch) &&
+    (includePatch || patchOnlyEligible) &&
+    metadata.before !== undefined &&
+    metadata.after !== undefined &&
+    metadata.before.hash !== 'working' &&
+    metadata.after.hash !== 'working' &&
+    metadata.before.mode !== '160000' &&
+    metadata.after.mode !== '160000' &&
+    !imagePath &&
+    metadata.before.size <= textReadLimit &&
+    metadata.after.size <= textReadLimit
+  const prestartedNative =
+    canPrestartNative && options?.nativePatch && metadata.before && metadata.after
+      ? options.nativePatch(metadata.before.hash, metadata.after.hash).catch(() => undefined)
+      : undefined
+
   const [beforeDecoded, afterDecoded] = await Promise.all([
     side(metadata.before),
     side(metadata.after),
@@ -144,18 +164,25 @@ export async function createFilePreview(
   const shouldComputePatch = completeText && (includePatch || patchOnlyEligible)
   let patch: string | undefined
   if (shouldComputePatch) {
+    const bothUtf8 = beforeDecoded?.encoding === 'utf-8' && afterDecoded?.encoding === 'utf-8'
     const canNative =
       Boolean(options?.nativePatch) &&
       metadata.before !== undefined &&
       metadata.after !== undefined &&
       metadata.before.hash !== 'working' &&
       metadata.after.hash !== 'working' &&
-      beforeDecoded?.encoding === 'utf-8' &&
-      afterDecoded?.encoding === 'utf-8'
+      bothUtf8
     if (canNative && options?.nativePatch && metadata.before && metadata.after) {
-      const raw = await options
-        .nativePatch(metadata.before.hash, metadata.after.hash)
-        .catch(() => undefined)
+      const raw = await (prestartedNative ??
+        options.nativePatch(metadata.before.hash, metadata.after.hash).catch(() => undefined))
+      if (raw !== undefined) patch = normalizeNativePatch(path, raw)
+    } else if (
+      options?.nativeWorkingPatch &&
+      metadata.before !== undefined &&
+      metadata.after !== undefined &&
+      bothUtf8
+    ) {
+      const raw = await options.nativeWorkingPatch().catch(() => undefined)
       if (raw !== undefined) patch = normalizeNativePatch(path, raw)
     }
     if (patch === undefined) {

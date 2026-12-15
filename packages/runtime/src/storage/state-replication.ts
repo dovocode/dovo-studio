@@ -18,15 +18,23 @@ import {
   updateSharedSettingsEntry,
   emptySharedOrganizations,
   sharedOrganizationsSchema,
+  emptySharedPinnedTabs,
+  sharedPinnedTabsSchema,
+  emptySharedBrowserProfiles,
+  sharedBrowserProfilesSchema,
+  diffBrowserProfilesToShared,
+  projectSharedBrowserProfiles,
+  type SharedBrowserProfiles,
   type ScopedSettingsValue,
   type SharedSettingsEntry,
   type RuntimeConnection,
 } from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
 import { Schema } from 'effect'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { RuntimeDefaults } from './runtime-defaults.js'
+import type { RuntimePreferences } from './runtime-preferences.js'
 import type { RetrievalPeers } from '../retrieval/peers.js'
 import { validateSharedEntry } from './shared-settings-validation.js'
 import { HttpError } from '../errors.js'
@@ -40,11 +48,21 @@ const organizationExchangeSchema = Schema.Struct({
   targetRuntimeId: Schema.optional(Schema.String),
   organizations: sharedOrganizationsSchema,
 })
+const pinnedTabsExchangeSchema = Schema.Struct({
+  targetRuntimeId: Schema.optional(Schema.String),
+  pinnedTabs: sharedPinnedTabsSchema,
+})
+const browserProfilesExchangeSchema = Schema.Struct({
+  targetRuntimeId: Schema.optional(Schema.String),
+  browserProfiles: sharedBrowserProfilesSchema,
+})
 type Session = {
   name: string
   runtimeId: string
   error: string | null
   organizationError?: string
+  pinnedTabsError?: string
+  browserProfilesError?: string
   connected: boolean
   lastSuccess: string | null
   connection: ReturnType<typeof startReplication<ScopedSettingsValue>>
@@ -68,6 +86,7 @@ export class SharedStateReplication {
     private defaults: RuntimeDefaults,
     private runtimeId: string,
     private peers: RetrievalPeers,
+    private preferences?: RuntimePreferences,
   ) {
     this.ready = Promise.resolve().then(() =>
       DurableState.open({
@@ -127,6 +146,7 @@ export class SharedStateReplication {
     const state = await this.ready
     await this.capture(state)
     this.publish(state)
+    this.syncLocalBrowserProfiles()
     await this.refresh()
     if (this.stopped || this.timer) return
     this.timer = setInterval(() => {
@@ -183,7 +203,13 @@ export class SharedStateReplication {
             const result = await runClientEffect(
               client.requestEffect(
                 '/api/state/exchange',
-                { ...request, targetRuntimeId: peer.connection.runtimeId, organizationSync: true },
+                {
+                  ...request,
+                  targetRuntimeId: peer.connection.runtimeId,
+                  organizationSync: true,
+                  pinnedTabsSync: true,
+                  browserProfilesSync: true,
+                },
                 Schema.Unknown,
                 {
                   method: 'POST',
@@ -197,6 +223,8 @@ export class SharedStateReplication {
               Schema.Struct({
                 batch: Schema.Struct({ source: Schema.String }),
                 organizationRevision: Schema.optional(Schema.String),
+                pinnedTabsRevision: Schema.optional(Schema.String),
+                browserProfilesRevision: Schema.optional(Schema.String),
               }),
               result,
             )
@@ -233,6 +261,55 @@ export class SharedStateReplication {
             } catch (cause) {
               session.organizationError = cause instanceof Error ? cause.message : String(cause)
             }
+            try {
+              const local = this.pinnedTabsState()
+              if (identity.pinnedTabsRevision && identity.pinnedTabsRevision !== local.revision) {
+                const response = await runClientEffect(
+                  client.requestEffect(
+                    '/api/state/pinned-tabs',
+                    {
+                      targetRuntimeId: peer.connection.runtimeId,
+                      pinnedTabs: local.pinnedTabs,
+                    },
+                    Schema.Struct({ pinnedTabs: sharedPinnedTabsSchema }),
+                    { method: 'POST', timeoutMs: 15000 },
+                  ),
+                  signal,
+                )
+                if (!signal.aborted && this.authorized(peer))
+                  this.defaults.mergePinnedTabs(response.pinnedTabs)
+              }
+              session.pinnedTabsError = undefined
+            } catch (cause) {
+              session.pinnedTabsError = cause instanceof Error ? cause.message : String(cause)
+            }
+            try {
+              const local = this.browserProfilesState()
+              if (
+                identity.browserProfilesRevision &&
+                identity.browserProfilesRevision !== local.revision
+              ) {
+                const response = await runClientEffect(
+                  client.requestEffect(
+                    '/api/state/browser-profiles',
+                    {
+                      targetRuntimeId: peer.connection.runtimeId,
+                      browserProfiles: local.browserProfiles,
+                    },
+                    Schema.Struct({ browserProfiles: sharedBrowserProfilesSchema }),
+                    { method: 'POST', timeoutMs: 15000 },
+                  ),
+                  signal,
+                )
+                if (!signal.aborted && this.authorized(peer)) {
+                  const merged = this.defaults.mergeBrowserProfiles(response.browserProfiles)
+                  this.applyBrowserProfiles(merged)
+                }
+              }
+              session.browserProfilesError = undefined
+            } catch (cause) {
+              session.browserProfilesError = cause instanceof Error ? cause.message : String(cause)
+            }
             return result
           },
           onError: (error) => {
@@ -263,6 +340,8 @@ export class SharedStateReplication {
       Schema.Struct({
         targetRuntimeId: Schema.optional(Schema.String),
         organizationSync: Schema.optional(Schema.Boolean),
+        pinnedTabsSync: Schema.optional(Schema.Boolean),
+        browserProfilesSync: Schema.optional(Schema.Boolean),
       }),
       input,
     )
@@ -272,20 +351,74 @@ export class SharedStateReplication {
     await this.capture(state)
     const response = await state.exchange(input)
     this.publish(state)
-    return target.organizationSync
-      ? { ...response, organizationRevision: this.organizationState().revision }
-      : response
+    return {
+      ...response,
+      ...(target.organizationSync
+        ? { organizationRevision: this.organizationState().revision }
+        : {}),
+      ...(target.pinnedTabsSync ? { pinnedTabsRevision: this.pinnedTabsState().revision } : {}),
+      ...(target.browserProfilesSync
+        ? { browserProfilesRevision: this.browserProfilesState().revision }
+        : {}),
+    }
   }
   private organizationState() {
     const organizations = this.defaults.get().sharedOrganizations ?? emptySharedOrganizations()
     const revision = createHash('sha256').update(JSON.stringify(organizations)).digest('hex')
     return { organizations, revision }
   }
+  private pinnedTabsState() {
+    const pinnedTabs = this.defaults.get().sharedPinnedTabs ?? emptySharedPinnedTabs()
+    const revision = createHash('sha256').update(JSON.stringify(pinnedTabs)).digest('hex')
+    return { pinnedTabs, revision }
+  }
+  private browserProfilesState() {
+    const browserProfiles =
+      this.defaults.get().sharedBrowserProfiles ?? emptySharedBrowserProfiles()
+    const revision = createHash('sha256').update(JSON.stringify(browserProfiles)).digest('hex')
+    return { browserProfiles, revision }
+  }
+  private applyBrowserProfiles(shared: SharedBrowserProfiles) {
+    if (!this.preferences || !shared.entries.length) return
+    const current = this.preferences.get().browserProfiles
+    const projected = projectSharedBrowserProfiles(current, shared)
+    if (JSON.stringify(projected) !== JSON.stringify(current)) {
+      this.preferences.save({ browserProfiles: projected })
+    }
+  }
+  private syncLocalBrowserProfiles() {
+    if (!this.preferences) return
+    const current = this.preferences.get().browserProfiles
+    const stored = this.defaults.get().sharedBrowserProfiles ?? emptySharedBrowserProfiles()
+    const diff = diffBrowserProfilesToShared({
+      before: null,
+      after: current,
+      shared: stored,
+      now: Date.now(),
+      createChangeId: randomUUID,
+    })
+    const merged = diff.changed ? this.defaults.mergeBrowserProfiles(diff.shared) : stored
+    this.applyBrowserProfiles(merged)
+  }
   exchangeOrganizations(raw: unknown) {
     const input = decode(organizationExchangeSchema, raw)
     if (input.targetRuntimeId && input.targetRuntimeId !== this.runtimeId)
       throw new HttpError(409, 'This state exchange targets a different runtime')
     return { organizations: this.defaults.mergeOrganizations(input.organizations) }
+  }
+  exchangePinnedTabs(raw: unknown) {
+    const input = decode(pinnedTabsExchangeSchema, raw)
+    if (input.targetRuntimeId && input.targetRuntimeId !== this.runtimeId)
+      throw new HttpError(409, 'This state exchange targets a different runtime')
+    return { pinnedTabs: this.defaults.mergePinnedTabs(input.pinnedTabs) }
+  }
+  exchangeBrowserProfiles(raw: unknown) {
+    const input = decode(browserProfilesExchangeSchema, raw)
+    if (input.targetRuntimeId && input.targetRuntimeId !== this.runtimeId)
+      throw new HttpError(409, 'This state exchange targets a different runtime')
+    const merged = this.defaults.mergeBrowserProfiles(input.browserProfiles)
+    this.applyBrowserProfiles(merged)
+    return { browserProfiles: merged }
   }
   async history(key: string) {
     if (this.failure) throw new HttpError(503, this.failure)
@@ -346,7 +479,12 @@ export class SharedStateReplication {
         runtimeId: session.runtimeId,
         name: session.name,
         connected: session.connected,
-        error: session.error ?? session.organizationError ?? null,
+        error:
+          session.error ??
+          session.organizationError ??
+          session.pinnedTabsError ??
+          session.browserProfilesError ??
+          null,
         lastSuccess: session.lastSuccess,
       })),
     }

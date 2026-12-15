@@ -178,3 +178,31 @@ it('uses native blob patches when available and normalizes path headers', async 
   expect(result.before?.text).toBeUndefined()
   expect(result.after?.text).toBeUndefined()
 })
+
+it('uses nativeWorkingPatch for working UTF-8 diffs and falls back cleanly when unavailable', async () => {
+  const before = Buffer.from('a\n'.repeat(40000))
+  const after = Buffer.from('a\n'.repeat(39999) + 'b\n')
+  const metadata = {
+    before: { hash: '1111111', size: before.length, mode: '100644' },
+    after: { hash: 'working', size: after.length, mode: '100644' },
+  }
+  const read = async (hash: string, limit: number) =>
+    (hash === '1111111' ? before : after).subarray(0, limit)
+  let called = 0
+  const native = await createFilePreview('src/work.ts', metadata, read, false, false, {
+    patchOnly: true,
+    nativeWorkingPatch: async () => {
+      called++
+      return 'diff --git a/src/work.ts b/src/work.ts\n--- a/src/work.ts\n+++ b/src/work.ts\n@@ -39999,2 +39999,2 @@\n a\n-a\n+b\n'
+    },
+  })
+  expect(called).toBe(1)
+  expect(native.patch).toBe(
+    '--- a/src/work.ts\n+++ b/src/work.ts\n@@ -39999,2 +39999,2 @@\n a\n-a\n+b\n',
+  )
+  const fallback = await createFilePreview('src/work.ts', metadata, read, false, false, {
+    patchOnly: true,
+    nativeWorkingPatch: async () => undefined,
+  })
+  expect(fallback.patch).toContain('-a\n+b\n')
+})

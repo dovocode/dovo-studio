@@ -30,7 +30,11 @@ export function BrowserPinSharing({
     return (
       <Action
         secondary
-        label={pins.active ? uiText('Share pinned tabs · On') : uiText('Share pinned tabs')}
+        label={
+          pins.active || pins.autoActive
+            ? uiText('Share pinned tabs · On')
+            : uiText('Share pinned tabs')
+        }
         onPress={() => setExpanded(true)}
       />
     )
@@ -41,6 +45,20 @@ export function BrowserPinSharing({
           'Share full home URLs, including query strings, and unpins between selected profiles. Pages stay open and sign-ins stay separate.',
         )}
       </Text>
+      {pins.autoSupported && !pins.active && (
+        <View style={{ gap: 8 }}>
+          <Text style={styles.text}>
+            {pins.autoEnabled
+              ? `${uiText('Automatic')} · ${pins.autoCount}`
+              : uiText('Share pinned tabs')}
+          </Text>
+          <Action
+            secondary={pins.autoEnabled}
+            label={pins.autoEnabled ? uiText('Turn off') : uiText('Automatic')}
+            onPress={() => pins.setAutoEnabled(!pins.autoEnabled)}
+          />
+        </View>
+      )}
       {!pins.active ? (
         <>
           <Text style={styles.text}>

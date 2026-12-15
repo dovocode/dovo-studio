@@ -1,3 +1,4 @@
+import { createTwoFilesPatch, diffLines, FILE_HEADERS_ONLY } from 'diff'
 import { Schema } from 'effect'
 import { mutableStruct } from '../../shared/schema.js'
 import type { ChangedFile, Task, TaskTurn } from '../../workspace.js'
@@ -187,4 +188,233 @@ export function checkpointRestoreNotice(turns: readonly TaskTurn[], turnId: stri
   if (turns[index]?.checkpoint?.sharedCheckout) return sharedCheckoutCheckpointNotice
   if (turns.slice(index + 1).some((turn) => turn.checkpoint?.sharedCheckout))
     return 'Restoring this turn could overwrite changes from other threads.'
+}
+
+function countTextLines(text: string): number {
+  if (!text.length) return 0
+  let lines = 1
+  const end = text.length - 1
+  for (let i = 0; i < end; i++) {
+    if (text.charCodeAt(i) === 10) lines++
+  }
+  return lines
+}
+
+function trimSharedLineEdges(before: string, after: string, contextLines: number) {
+  const minLen = Math.min(before.length, after.length)
+  let firstDiff = 0
+  while (firstDiff < minLen && before.charCodeAt(firstDiff) === after.charCodeAt(firstDiff)) {
+    firstDiff++
+  }
+  const prefixEnd = firstDiff > 0 ? before.lastIndexOf('\n', firstDiff - 1) + 1 : 0
+  let sliceStart = prefixEnd
+  let keptPrefix = 0
+  while (sliceStart > 0 && keptPrefix < contextLines) {
+    const prevNl = before.lastIndexOf('\n', sliceStart - 2)
+    sliceStart = prevNl >= 0 ? prevNl + 1 : 0
+    keptPrefix++
+  }
+  let lineOffset = 0
+  if (sliceStart > 0) {
+    for (let idx = 0; idx < sliceStart; idx++) {
+      if (before.charCodeAt(idx) === 10) lineOffset++
+    }
+  }
+  let beforeEnd = before.length
+  let afterEnd = after.length
+  while (
+    beforeEnd > prefixEnd &&
+    afterEnd > prefixEnd &&
+    before.charCodeAt(beforeEnd - 1) === after.charCodeAt(afterEnd - 1)
+  ) {
+    beforeEnd--
+    afterEnd--
+  }
+  let suffixStartBefore = before.length
+  let suffixStartAfter = after.length
+  if (beforeEnd < before.length) {
+    const startsOnLineBoundary =
+      (beforeEnd === prefixEnd || before.charCodeAt(beforeEnd - 1) === 10) &&
+      (afterEnd === prefixEnd || after.charCodeAt(afterEnd - 1) === 10)
+    if (startsOnLineBoundary) {
+      suffixStartBefore = beforeEnd
+      suffixStartAfter = afterEnd
+    } else {
+      const nextNl = before.indexOf('\n', beforeEnd)
+      if (nextNl >= 0) {
+        const advance = nextNl + 1 - beforeEnd
+        suffixStartBefore = beforeEnd + advance
+        suffixStartAfter = afterEnd + advance
+      }
+    }
+  }
+  let sliceEndBefore = before.length
+  let sliceEndAfter = after.length
+  if (suffixStartBefore < before.length) {
+    if (contextLines === 0) {
+      sliceEndBefore = suffixStartBefore
+      sliceEndAfter = suffixStartAfter
+    } else {
+      let cursor = suffixStartBefore
+      let keptSuffix = 0
+      while (cursor < before.length && keptSuffix < contextLines) {
+        const nl = before.indexOf('\n', cursor)
+        if (nl < 0) {
+          cursor = before.length
+          break
+        }
+        cursor = nl + 1
+        keptSuffix++
+      }
+      if (keptSuffix === contextLines && cursor < before.length) {
+        const delta = cursor - suffixStartBefore
+        sliceEndBefore = suffixStartBefore + delta
+        sliceEndAfter = suffixStartAfter + delta
+      }
+    }
+  }
+  return {
+    before:
+      sliceStart === 0 && sliceEndBefore === before.length
+        ? before
+        : before.slice(sliceStart, sliceEndBefore),
+    after:
+      sliceStart === 0 && sliceEndAfter === after.length
+        ? after
+        : after.slice(sliceStart, sliceEndAfter),
+    lineOffset,
+  }
+}
+
+/** Fast added/deleted line counts without building full diff/hunk AST structures. */
+export function countLineChanges(
+  before: string,
+  after: string,
+): {
+  additions: number
+  deletions: number
+} {
+  if (before === after) return { additions: 0, deletions: 0 }
+  if (!before.length) return { additions: countTextLines(after), deletions: 0 }
+  if (!after.length) return { additions: 0, deletions: countTextLines(before) }
+  const trimmed =
+    before.length + after.length > 16384
+      ? trimSharedLineEdges(before, after, 0)
+      : { before, after, lineOffset: 0 }
+  if (!trimmed.before.length) return { additions: countTextLines(trimmed.after), deletions: 0 }
+  if (!trimmed.after.length) return { additions: 0, deletions: countTextLines(trimmed.before) }
+  let additions = 0
+  let deletions = 0
+  for (const change of diffLines(trimmed.before, trimmed.after)) {
+    if (change.added) additions += change.count
+    else if (change.removed) deletions += change.count
+  }
+  return { additions, deletions }
+}
+
+/** Generate a unified patch while skipping unchanged leading and trailing lines. */
+export function createTrimmedUnifiedPatch(
+  path: string,
+  before: string,
+  after: string,
+  options?: { context?: number; timeout?: number },
+): string {
+  const context = options?.context ?? 4
+  if (before === after) {
+    return createTwoFilesPatch(path, path, '', '', undefined, undefined, {
+      context,
+      headerOptions: FILE_HEADERS_ONLY,
+    })
+  }
+  const trimmed =
+    before.length + after.length > 4096
+      ? trimSharedLineEdges(before, after, context)
+      : { before, after, lineOffset: 0 }
+  const patch = createTwoFilesPatch(
+    path,
+    path,
+    trimmed.before,
+    trimmed.after,
+    undefined,
+    undefined,
+    {
+      context,
+      headerOptions: FILE_HEADERS_ONLY,
+      ...(options?.timeout !== undefined ? { timeout: options.timeout } : {}),
+    },
+  )
+  if (trimmed.lineOffset === 0) return patch
+  return patch.replace(
+    /^@@ -(\d+)(,\d+)? \+(\d+)(,\d+)? @@/gm,
+    (
+      _match,
+      oldStart: string,
+      oldCount: string | undefined,
+      newStart: string,
+      newCount: string | undefined,
+    ) =>
+      `@@ -${Number(oldStart) + trimmed.lineOffset}${oldCount ?? ''} +${Number(newStart) + trimmed.lineOffset}${newCount ?? ''} @@`,
+  )
+}
+
+export interface MemoryFilePreviewCache {
+  get(key: string): FilePreview | undefined
+  set(key: string, preview: FilePreview): void
+  clear(): void
+}
+
+function estimateClientPreviewBytes(preview: FilePreview): number {
+  return (
+    (preview.before?.text?.length ?? 0) +
+    (preview.before?.image?.length ?? 0) +
+    (preview.after?.text?.length ?? 0) +
+    (preview.after?.image?.length ?? 0) +
+    (preview.patch?.length ?? 0) +
+    256
+  )
+}
+
+export function canCacheFilePreview(preview: FilePreview, full: boolean): boolean {
+  if (full && (preview.before?.truncated || preview.after?.truncated)) return false
+  return true
+}
+
+/** Bounded in-memory LRU cache for immutable/revision-keyed file previews on clients. */
+export function createMemoryFilePreviewCache(
+  maxEntries = 48,
+  maxBytes = 8 * 1024 * 1024,
+  maxEntryBytes = 2 * 1024 * 1024,
+): MemoryFilePreviewCache {
+  const entries = new Map<string, { preview: FilePreview; bytes: number }>()
+  let totalBytes = 0
+  return {
+    get(key: string) {
+      const hit = entries.get(key)
+      if (!hit) return undefined
+      entries.delete(key)
+      entries.set(key, hit)
+      return hit.preview
+    },
+    set(key: string, preview: FilePreview) {
+      const bytes = estimateClientPreviewBytes(preview)
+      if (bytes > maxEntryBytes) return
+      const existing = entries.get(key)
+      if (existing) {
+        totalBytes -= existing.bytes
+        entries.delete(key)
+      }
+      entries.set(key, { preview, bytes })
+      totalBytes += bytes
+      while (entries.size > maxEntries || totalBytes > maxBytes) {
+        const oldest = entries.entries().next().value
+        if (!oldest) break
+        entries.delete(oldest[0])
+        totalBytes -= oldest[1].bytes
+      }
+    },
+    clear() {
+      entries.clear()
+      totalBytes = 0
+    },
+  }
 }

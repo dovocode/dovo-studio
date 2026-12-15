@@ -260,6 +260,13 @@ export default function GeneralScreen() {
           }
         />
         <SettingsSwitchRow
+          label={`${uiText('Browser profile')} · ${uiText('Automatic')}`}
+          value={preferences.autoSyncBrowserProfiles}
+          onValueChange={(autoSyncBrowserProfiles) =>
+            updateMobilePreferences({ autoSyncBrowserProfiles })
+          }
+        />
+        <SettingsSwitchRow
           label={uiText('Enable Terminal workspace')}
           value={preferences.terminalWorkspaceEnabled}
           onValueChange={(terminalWorkspaceEnabled) =>

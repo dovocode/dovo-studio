@@ -27,6 +27,7 @@ import { useCachedTask } from '@dovo/studio-core'
 import {
   nativeAgentKey as nativeThreadKey,
   nativeFailureKey,
+  prepareRuntimeTask,
   watchRuntimeTask,
 } from '@dovo/protocol'
 import type { ArtifactReference, Subagent, Task } from '@dovo/protocol'
@@ -956,6 +957,8 @@ export default function TasksView({
       return
     const attempt = ++selectAttempt.current
     setError('')
+    if (entry.source.online && entry.source.connection)
+      prepareRuntimeTask(entry.source.connection, entry.task.id)
     try {
       const runtimeId = entry.source.runtimeId
       const remote = !!runtimeId && runtimeId !== activeRuntimeId

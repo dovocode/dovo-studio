@@ -8,6 +8,8 @@ import { Schema } from 'effect'
 import {
   AUTO_HIGHLIGHT_DIFF_LIMIT,
   canAutoHighlightPreview,
+  canCacheFilePreview,
+  createMemoryFilePreviewCache,
   filePreviewLabel,
   filePreviewIdentity,
   filePreviewMaxSideSize,
@@ -21,6 +23,8 @@ import {
 } from '@dovo/protocol'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
+
+const previewMemoryCache = createMemoryFilePreviewCache()
 
 function selectSavedFilePreviewWorkspace(store: WorkspaceContextValue) {
   return {
@@ -147,6 +151,12 @@ export function SavedFilePreview({
     filePreviewIdentity(file.preview),
     file.workingRevision,
   ])
+  const cacheableInMemory = !checkpointKey && (!working || Boolean(file.workingRevision))
+  const memoryCacheKey = JSON.stringify([scope, full, patchOnly])
+  const cachedMemoryPreview = useMemo(
+    () => (cacheableInMemory && attempt === 0 ? previewMemoryCache.get(memoryCacheKey) : undefined),
+    [cacheableInMemory, memoryCacheKey, attempt],
+  )
   const key = JSON.stringify([scope, full, patchOnly, attempt])
   const [result, setResult] = useState<{
     key: string
@@ -156,7 +166,11 @@ export function SavedFilePreview({
   } | null>(null)
   const [compact, setCompact] = useState<{ scope: string; preview: FilePreview } | null>(null)
   const current =
-    result?.key === key && (!checkpointKey || result.cache === readCache) ? result : null
+    result?.key === key && (!checkpointKey || result.cache === readCache)
+      ? result
+      : cachedMemoryPreview
+        ? { key, cache: readCache, preview: cachedMemoryPreview, error: '' }
+        : null
   const preview =
     current?.preview ?? ((full || patchOnly) && compact?.scope === scope ? compact.preview : null)
   const completeText =
@@ -275,6 +289,23 @@ export function SavedFilePreview({
   useEffect(() => {
     let active = true
     if (!taskId && !repositoryId) return
+    if (cachedMemoryPreview) {
+      if (!full && !patchOnly && !checkpointKey) setCompact({ scope, preview: cachedMemoryPreview })
+      if (
+        supportsFastPatch &&
+        !forcedCompact &&
+        !full &&
+        !patchOnly &&
+        !checkpointKey &&
+        [cachedMemoryPreview.before, cachedMemoryPreview.after].some(
+          (side) => side?.kind === 'text' && side.truncated,
+        ) &&
+        filePreviewMaxSideSize(cachedMemoryPreview) <= AUTO_HIGHLIGHT_DIFF_LIMIT
+      ) {
+        setAutoUpgradeKey(ownerKey)
+      }
+      return
+    }
     const { endpoint, input } = buildRequest({ full, patchOnly })
     const load = () =>
       active ? request(endpoint, input, filePreviewSchema) : Promise.resolve(null)
@@ -284,6 +315,9 @@ export function SavedFilePreview({
     void pending.then(
       (loaded) => {
         if (!active) return
+        if (loaded && cacheableInMemory && canCacheFilePreview(loaded, full)) {
+          previewMemoryCache.set(memoryCacheKey, loaded)
+        }
         if (!full && !patchOnly && loaded && !checkpointKey) setCompact({ scope, preview: loaded })
         // Deferred/side-thread previews may not include sizes in metadata; on runtimes that
         // support fast patch previews, auto-upgrade once the compact response reports <= 2 MB.
@@ -316,6 +350,8 @@ export function SavedFilePreview({
     }
   }, [
     buildRequest,
+    cacheableInMemory,
+    cachedMemoryPreview,
     request,
     readCache,
     connected,
@@ -323,9 +359,11 @@ export function SavedFilePreview({
     taskId,
     repositoryId,
     key,
+    memoryCacheKey,
     scope,
     full,
     patchOnly,
+    supportsFastPatch,
     forcedCompact,
     ownerKey,
   ])

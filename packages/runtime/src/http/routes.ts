@@ -163,6 +163,9 @@ import { minValue, maxValue, decode } from '@dovo/protocol'
 import {
   previewActionSchema,
   browserProfilesSaveSchema,
+  diffBrowserProfilesToShared,
+  emptySharedBrowserProfiles,
+  randomUUID,
   previewTunnelTicketRequestSchema,
   remoteBrowserOpenSchema,
   remoteBrowserCloseSchema,
@@ -956,6 +959,18 @@ export function route(
         const input = yield* serviceResult(body(request, STATE_MAX_EXCHANGE_BYTES))
         return s.stateReplication.exchangeOrganizations(input)
       }
+      if (method === 'POST' && path === '/api/state/pinned-tabs') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Shared pinned tabs require a paired human client')
+        const input = yield* serviceResult(body(request, STATE_MAX_EXCHANGE_BYTES))
+        return s.stateReplication.exchangePinnedTabs(input)
+      }
+      if (method === 'POST' && path === '/api/state/browser-profiles') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Shared browser profiles require a paired human client')
+        const input = yield* serviceResult(body(request, STATE_MAX_EXCHANGE_BYTES))
+        return s.stateReplication.exchangeBrowserProfiles(input)
+      }
       if (method === 'POST' && path === '/api/state/exchange') {
         const input = yield* serviceResult(body(request, STATE_MAX_EXCHANGE_BYTES))
         return yield* serviceResult(
@@ -1157,6 +1172,7 @@ export function route(
             const present =
               task &&
               (task.queue?.some((message) => message.id === messageId) ||
+                task.consumedMessageIds?.includes(messageId) ||
                 s.store.taskMessage(taskId, messageId))
             if (present) return { taskId, messageId, state: 'present' }
             const removed = task
@@ -2398,12 +2414,19 @@ export function route(
           browserProfilesSaveSchema,
           yield* serviceResult(body(request)),
         )
-        if (
-          expected &&
-          JSON.stringify(expected) !== JSON.stringify(s.preferences.get().browserProfiles)
-        )
+        const previousProfiles = s.preferences.get().browserProfiles
+        if (expected && JSON.stringify(expected) !== JSON.stringify(previousProfiles))
           throw new HttpError(409, 'Browser profiles changed. Refresh the profiles and save again.')
         s.preferences.save({ browserProfiles: profiles })
+        const currentShared = s.defaults.get().sharedBrowserProfiles ?? emptySharedBrowserProfiles()
+        const diff = diffBrowserProfilesToShared({
+          before: previousProfiles,
+          after: profiles,
+          shared: currentShared,
+          now: Date.now(),
+          createChangeId: randomUUID,
+        })
+        if (diff.changed) s.defaults.mergeBrowserProfiles(diff.shared)
         const status = yield* serviceResult(s.browsers.applyProfiles())
         return yield* serviceResult({ profiles: s.preferences.get().browserProfiles, ...status })
       }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, type ReactNode } from 'react'
 import {
   DEFAULT_VIRTUAL_FILE_METRICS,
   getFiletypeFromFileName,
+  parseDiffFromFile,
   parsePatchFiles,
   type FileDiffContentsLoader,
   type FileDiffMetadata,
@@ -24,6 +25,8 @@ const diffMetrics = { ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight: 22 }
 const VIRTUALIZE_DIFF_LINES = 1000
 const VIRTUALIZE_DIFF_CHARS = 64 * 1024
 const WORKER_DIFF_CHARS = 24 * 1024
+const INLINE_PARSE_DIFF_CHARS = 16 * 1024
+const preloadedHighlighterLangs = new Set<string>()
 
 function fastFingerprint(text: string): string {
   let hash = 2166136261
@@ -54,7 +57,8 @@ export function HighlightedCodeExcerpt({
   label: string
 }) {
   const diffs = useDiffOptions()
-  const [ready, setReady] = useApplicationState(false)
+  const language = getFiletypeFromFileName(path)
+  const [ready, setReady] = useApplicationState(() => preloadedHighlighterLangs.has(language))
   const [error, setError] = useApplicationState('')
   const file = useMemo(
     () => ({
@@ -74,10 +78,11 @@ export function HighlightedCodeExcerpt({
   )
   useEffect(() => {
     let active = true
-    setReady(false)
+    if (!preloadedHighlighterLangs.has(language)) setReady(false)
     setError('')
-    void preloadStudioHighlighter(getFiletypeFromFileName(path))
+    void preloadStudioHighlighter(language)
       .then(() => {
+        preloadedHighlighterLangs.add(language)
         if (active) setReady(true)
       })
       .catch((cause: unknown) => {
@@ -86,7 +91,7 @@ export function HighlightedCodeExcerpt({
     return () => {
       active = false
     }
-  }, [path])
+  }, [language])
   if (error || !ready) {
     return (
       <pre
@@ -121,7 +126,8 @@ export function CheckpointDiff({
   loadFullFiles?: () => Promise<{ before: string; after: string }>
   headerActions?: ReactNode
 }) {
-  const [ready, setReady] = useApplicationState(false)
+  const language = getFiletypeFromFileName(file.path)
+  const [ready, setReady] = useApplicationState(() => preloadedHighlighterLangs.has(language))
   const [error, setError] = useApplicationState('')
   const [attempt, setAttempt] = useApplicationState(0)
   const diffs = useDiffOptions()
@@ -157,8 +163,29 @@ export function CheckpointDiff({
     }
   }, [patchMode, patch, file.path, beforeSize, afterSize])
 
+  const inlineParseEligible =
+    !patchMode &&
+    file.before !== file.after &&
+    file.before.length + file.after.length <= INLINE_PARSE_DIFF_CHARS
+  const inlineFullDiff = useMemo<FileDiffMetadata | null>(() => {
+    if (!inlineParseEligible) return null
+    try {
+      const parsedInline = parseDiffFromFile(
+        { name: file.path, contents: file.before },
+        { name: file.path, contents: file.after },
+      )
+      return {
+        ...parsedInline,
+        cacheKey: `checkpoint-full:${file.path}:${fastFingerprint(file.before)}:${fastFingerprint(file.after)}`,
+      }
+    } catch {
+      return null
+    }
+  }, [inlineParseEligible, file.path, file.before, file.after])
+
   const current =
     !patchMode &&
+    !inlineParseEligible &&
     parsed?.path === file.path &&
     parsed.before === file.before &&
     parsed.after === file.after
@@ -166,6 +193,7 @@ export function CheckpointDiff({
       : null
 
   const fullDiff = useMemo<FileDiffMetadata | null>(() => {
+    if (inlineParseEligible) return inlineFullDiff
     if (!current?.diff) return null
     return {
       ...current.diff,
@@ -173,10 +201,14 @@ export function CheckpointDiff({
         current.diff.cacheKey ??
         `checkpoint-full:${file.path}:${fastFingerprint(file.before)}:${fastFingerprint(file.after)}`,
     }
-  }, [current?.diff, file.path, file.before, file.after])
+  }, [inlineParseEligible, inlineFullDiff, current?.diff, file.path, file.before, file.after])
 
   const diff = patchMode ? (patchResult?.diff ?? null) : fullDiff
-  const parseError = patchMode ? Boolean(patchResult?.error) : Boolean(current?.error)
+  const parseError = patchMode
+    ? Boolean(patchResult?.error)
+    : inlineParseEligible
+      ? !inlineFullDiff
+      : Boolean(current?.error)
   const noTextChanges = patchMode ? patch.trim().length === 0 : file.before === file.after
   const diffChars = patchMode ? patch.length : file.before.length + file.after.length
   const diffLines = useMemo(
@@ -193,12 +225,12 @@ export function CheckpointDiff({
   const sizes = sizeSummary(beforeSize, afterSize)
 
   useEffect(() => {
-    if (patchMode || file.before === file.after) return
+    if (patchMode || inlineParseEligible || file.before === file.after) return
     const input = { path: file.path, before: file.before, after: file.after }
     return parseSavedFileDiff(input, (result) =>
       setParsed({ ...input, diff: result, error: !result }),
     )
-  }, [patchMode, file.path, file.before, file.after])
+  }, [patchMode, inlineParseEligible, file.path, file.before, file.after])
 
   const stats = useMemo(
     () =>
@@ -214,10 +246,11 @@ export function CheckpointDiff({
 
   useEffect(() => {
     let active = true
-    setReady(false)
+    if (!preloadedHighlighterLangs.has(language)) setReady(false)
     setError('')
-    void preloadStudioHighlighter(getFiletypeFromFileName(file.path), { offThread })
+    void preloadStudioHighlighter(language, { offThread })
       .then(() => {
+        preloadedHighlighterLangs.add(language)
         if (active) setReady(true)
       })
       .catch((cause: unknown) => {
@@ -226,7 +259,7 @@ export function CheckpointDiff({
     return () => {
       active = false
     }
-  }, [file.path, attempt, offThread])
+  }, [file.path, language, attempt, offThread])
 
   const loadDiffFiles = useMemo<FileDiffContentsLoader | undefined>(() => {
     if (!loadFullFiles) return undefined

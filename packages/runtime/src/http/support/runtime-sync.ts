@@ -149,14 +149,21 @@ class RuntimeSync {
     string,
     {
       signature: string
+      stateSignature: string
       checked: number
       pending: Promise<RuntimeSnapshot>
       resolved?: RuntimeSnapshot
     }
   >()
-  private lastOwnerSnapshot?: { signature: string; checked: number; snapshot: RuntimeSnapshot }
+  private lastOwnerSnapshot?: {
+    signature: string
+    stateSignature: string
+    checked: number
+    snapshot: RuntimeSnapshot
+  }
   private inflightBase?: {
     signature: string
+    stateSignature: string
     checked: number
     hasDetailTasks: boolean
     pending: Promise<RuntimeSnapshot>
@@ -386,6 +393,7 @@ class RuntimeSync {
           this.services.devices.authenticate(token)
           const input = request.input
           if (input.type === 'watch') {
+            let switchedView = false
             if (taskUpdates && input.tasks) {
               const nextView = this.view(
                 token,
@@ -400,6 +408,24 @@ class RuntimeSync {
                 collectionUpdates,
               )
               if (nextView !== current) {
+                // If the client only lags the current view by contiguous replayable deltas,
+                // catch it up first so we can send a small `selection` delta instead of a full
+                // baseline snapshot over an external link.
+                if (
+                  input.selectionDelta &&
+                  client.ready &&
+                  client.sequence < current.sequence &&
+                  this.writable(client)
+                ) {
+                  const replay = current.history.filter((item) => item.sequence > client.sequence)
+                  if (replay[0]?.sequence === client.sequence + 1) {
+                    for (const item of replay) {
+                      if (!this.writable(client)) break
+                      this.send(client, item.wire)
+                      client.sequence = item.sequence
+                    }
+                  }
+                }
                 // The view's current snapshot is a valid predecessor only when
                 // this client was sent that exact cursor. A lagging client rebases.
                 const previous =
@@ -438,6 +464,7 @@ class RuntimeSync {
                   )
                   client.sequence = resume.sequence
                   this.catchUp(current, client)
+                  switchedView = true
                 } else if (current.snapshot && current.tag) {
                   this.send(
                     client,
@@ -470,6 +497,7 @@ class RuntimeSync {
                     ),
                   )
                   client.sequence = current.sequence
+                  switchedView = true
                 }
                 client.ready = true
               }
@@ -509,8 +537,21 @@ class RuntimeSync {
                 client,
                 JSON.stringify({ type: 'watch-ack', watchId: input.watchId } satisfies SyncFrame),
               )
-            if (client.ready && this.writable(client)) this.flushClientActivity(current, client)
-            else this.wake()
+            if (switchedView && client.ready && client.scopes.size) {
+              // Yield so the selection/snapshot frame containing thread messages begins
+              // compressing and flushing to TCP before synchronous SQLite activity reads run.
+              const activeView = current
+              setImmediate(() => {
+                if (this.controller.signal.aborted || !activeView.clients.has(client)) return
+                if (client.ready && this.writable(client))
+                  this.flushClientActivity(activeView, client)
+                else this.wake()
+              })
+            } else if (client.ready && this.writable(client)) {
+              this.flushClientActivity(current, client)
+            } else {
+              this.wake()
+            }
             return
           }
           if (client.resuming) return
@@ -723,18 +764,21 @@ class RuntimeSync {
       client.sequence = view.sequence
     }
   }
-  private refresh(view: View, signature?: string): Promise<void> {
+  private refresh(
+    view: View,
+    signatures?: { signature: string; stateSignature: string },
+  ): Promise<void> {
     if (view.pending) return view.pending
-    const pending = this.build(view, signature ?? this.signature()).finally(() => {
+    const next = signatures ?? this.signatures()
+    const pending = this.build(view, next.signature, next.stateSignature).finally(() => {
       if (view.pending === pending) view.pending = undefined
     })
     view.pending = pending
     return pending
   }
-  private signature() {
+  private stateSignature() {
     const s = this.services
     return JSON.stringify([
-      s.store.version(),
       s.approvals.revision,
       s.questions.revision,
       s.secureInputs.revision,
@@ -761,7 +805,14 @@ class RuntimeSync {
       s.sessionLifecycle.revision,
     ])
   }
-  private async build(view: View, signature: string) {
+  private signatures() {
+    const stateSignature = this.stateSignature()
+    return {
+      signature: `${this.services.store.version()}:${stateSignature}`,
+      stateSignature,
+    }
+  }
+  private async build(view: View, signature: string, stateSignature: string) {
     const s = this.services
     if (signature === view.signature && Date.now() - view.checked < 15000) return
     // Share the expensive workspace projection/hash across desktop and phone, but filter
@@ -779,18 +830,16 @@ class RuntimeSync {
       if (view.taskIds) {
         if (
           this.lastOwnerSnapshot &&
-          this.lastOwnerSnapshot.signature === signature &&
-          now - this.lastOwnerSnapshot.checked < 15000 &&
-          this.lastOwnerSnapshot.snapshot.revision === s.store.version()
+          this.lastOwnerSnapshot.stateSignature === stateSignature &&
+          now - this.lastOwnerSnapshot.checked < 15000
         ) {
           reusableBase = this.lastOwnerSnapshot.snapshot
         } else {
           for (const sibling of this.projections.values()) {
             if (
-              sibling.signature === signature &&
+              sibling.stateSignature === stateSignature &&
               now - sibling.checked < 15000 &&
-              sibling.resolved &&
-              sibling.resolved.revision === s.store.version()
+              sibling.resolved
             ) {
               reusableBase = sibling.resolved
               break
@@ -799,7 +848,7 @@ class RuntimeSync {
           if (
             !reusableBase &&
             this.inflightBase &&
-            this.inflightBase.signature === signature &&
+            this.inflightBase.stateSignature === stateSignature &&
             now - this.inflightBase.checked < 15000 &&
             (!this.inflightBase.hasDetailTasks || view.taskIds.length > 0)
           ) {
@@ -813,7 +862,7 @@ class RuntimeSync {
         if (!base && pendingBase) {
           try {
             const candidate = await pendingBase
-            if (!this.controller.signal.aborted && candidate.revision === s.store.version()) {
+            if (!this.controller.signal.aborted && this.stateSignature() === stateSignature) {
               base = candidate
             }
           } catch {
@@ -848,11 +897,13 @@ class RuntimeSync {
       })()
       const nextProjection: {
         signature: string
+        stateSignature: string
         checked: number
         pending: Promise<RuntimeSnapshot>
         resolved?: RuntimeSnapshot
       } = {
         signature,
+        stateSignature,
         checked: now,
         pending,
       }
@@ -861,6 +912,7 @@ class RuntimeSync {
       if (isBaseBuild) {
         const inflight = {
           signature,
+          stateSignature,
           checked: now,
           hasDetailTasks: (view.taskIds?.length ?? 0) > 0,
           pending,
@@ -873,7 +925,12 @@ class RuntimeSync {
       nextProjection.pending.then(
         (resolved) => {
           nextProjection.resolved = resolved
-          this.lastOwnerSnapshot = { signature, checked: now, snapshot: resolved }
+          this.lastOwnerSnapshot = {
+            signature,
+            stateSignature,
+            checked: now,
+            snapshot: resolved,
+          }
         },
         () => {
           if (this.projections.get(key) === nextProjection) this.projections.delete(key)
@@ -952,7 +1009,7 @@ class RuntimeSync {
   }
   private tick() {
     if (this.controller.signal.aborted) return
-    const signature = this.signature()
+    const signatures = this.signatures()
     for (const view of this.views.values()) {
       if (!view.clients.size) continue
       try {
@@ -970,7 +1027,7 @@ class RuntimeSync {
         view.publishAgain = true
         continue
       }
-      view.publishing = this.publish(view, signature).finally(() => {
+      view.publishing = this.publish(view, signatures).finally(() => {
         view.publishing = undefined
         if (!view.publishAgain) return
         view.publishAgain = false
@@ -1044,7 +1101,7 @@ class RuntimeSync {
       client.activityVersions.set(scope, revision)
     }
   }
-  private async publish(view: View, signature: string) {
+  private async publish(view: View, signatures: { signature: string; stateSignature: string }) {
     try {
       this.services.devices.authenticate(view.token)
     } catch {
@@ -1055,7 +1112,7 @@ class RuntimeSync {
     // tick builds one delta from the last published state to the latest workspace.
     if (![...view.clients].some((client) => client.ready && this.writable(client))) return
     try {
-      await this.refresh(view, signature)
+      await this.refresh(view, signatures)
       if (this.controller.signal.aborted) return
       for (const client of view.clients) {
         if (!client.ready || !this.writable(client)) continue

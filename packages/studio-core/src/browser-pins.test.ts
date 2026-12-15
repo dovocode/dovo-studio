@@ -1,5 +1,12 @@
+import { emptySharedPinnedTabs } from '@dovo/protocol'
 import { expect, it } from 'vite-plus/test'
-import { observePins, pinProfile, reconcilePins, type PinTab } from './browser-pins'
+import {
+  observePins,
+  pinProfile,
+  reconcileAutoPinnedTabs,
+  reconcilePins,
+  type PinTab,
+} from './browser-pins'
 
 const homeUrl = 'https://home.test/'
 const work: PinTab = {
@@ -112,4 +119,92 @@ it('rejects invalid addresses and full destinations before applying partial chan
       1,
     ),
   ).toThrow(/invalid web/)
+})
+
+it('automatically reconciles local pinned tabs across machines without resurrecting tombstones or leaking private tabs', () => {
+  let seq = 0
+  const nextId = () => `chg-${++seq}`
+  const profileNames: Record<string, string> = { work: 'Milence', default: 'Default' }
+  const makeLocal = (url: string, profileName?: string): PinTab => ({
+    kind: 'web',
+    profileId: profileName === 'Milence' ? 'work' : 'default',
+    id: `auto-${url}`,
+    url,
+    homeUrl: url,
+    pinned: true,
+  })
+  const privatePin: PinTab = {
+    kind: 'web',
+    profileId: 'private-00000000-0000-4000-8000-000000000001',
+    id: 'priv',
+    url: 'https://secret.test/',
+    homeUrl: 'https://secret.test/',
+    pinned: true,
+  }
+
+  // Machine A starts with a pinned tab in Milence + a private pin.
+  const machineA = reconcileAutoPinnedTabs({
+    tabs: [work, privatePin],
+    localKind: 'web',
+    previous: null,
+    shared: emptySharedPinnedTabs(),
+    profileNameOf: (id) => (id === 'default' ? undefined : profileNames[id]),
+    create: makeLocal,
+    now: 100,
+    createChangeId: nextId,
+  })
+  expect(machineA.sharedChanged).toBe(true)
+  expect(machineA.tabsChanged).toBe(false)
+  expect(machineA.shared.entries).toEqual([
+    {
+      url: homeUrl,
+      pinned: true,
+      profileName: 'Milence',
+      updatedAt: 100,
+      changeId: 'chg-1',
+    },
+  ])
+
+  // Machine B (empty local tabs) automatically receives the pin in its matching Milence profile.
+  const machineB = reconcileAutoPinnedTabs({
+    tabs: [],
+    localKind: 'web',
+    previous: null,
+    shared: machineA.shared,
+    profileNameOf: (id) => (id === 'default' ? undefined : profileNames[id]),
+    create: makeLocal,
+    now: 110,
+    createChangeId: nextId,
+  })
+  expect(machineB.tabsChanged).toBe(true)
+  expect(machineB.tabs).toEqual([makeLocal(homeUrl, 'Milence')])
+
+  // Machine B explicitly unpins it -> propagates tombstone.
+  const unpinnedOnB = reconcileAutoPinnedTabs({
+    tabs: [{ ...machineB.tabs[0]!, pinned: false, homeUrl: undefined }],
+    localKind: 'web',
+    previous: machineB.observed,
+    shared: machineB.shared,
+    profileNameOf: (id) => (id === 'default' ? undefined : profileNames[id]),
+    create: makeLocal,
+    now: 120,
+    createChangeId: nextId,
+  })
+  expect(unpinnedOnB.sharedChanged).toBe(true)
+  expect(unpinnedOnB.shared.entries[0]?.pinned).toBe(false)
+
+  // Stale Machine A restarts with `previous: null` still holding `work` pinned -> respects tombstone!
+  const staleRestartA = reconcileAutoPinnedTabs({
+    tabs: [work],
+    localKind: 'web',
+    previous: null,
+    shared: unpinnedOnB.shared,
+    profileNameOf: (id) => (id === 'default' ? undefined : profileNames[id]),
+    create: makeLocal,
+    now: 130,
+    createChangeId: nextId,
+  })
+  expect(staleRestartA.sharedChanged).toBe(false)
+  expect(staleRestartA.tabsChanged).toBe(true)
+  expect(staleRestartA.tabs[0]?.pinned).toBe(false)
 })

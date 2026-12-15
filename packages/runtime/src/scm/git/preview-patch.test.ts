@@ -1,3 +1,4 @@
+import { applyPatch } from 'diff'
 import { expect, it, vi } from 'vite-plus/test'
 import { previewPatch } from './preview-patch.js'
 
@@ -41,4 +42,22 @@ it('resolves queued jobs with undefined when worker creation fails', async () =>
   } finally {
     process.execArgv.pop()
   }
+})
+
+it('preserves exact hunk line numbers and applyability after trimming large unchanged edges', async () => {
+  const lines = Array.from({ length: 400 }, (_, i) => `export const entry_${i} = ${i};`)
+  const before = `${lines.join('\n')}\n`
+  const middleEdited = [...lines]
+  middleEdited[200] = 'export const entry_200 = 999;'
+  middleEdited.splice(201, 0, 'export const addedLine = true;')
+  const afterMiddle = `${middleEdited.join('\n')}\n`
+  const patchMiddle = await previewPatch('src/big.ts', before, afterMiddle)
+  expect(patchMiddle).toContain('@@ -197,9 +197,10 @@')
+  expect(applyPatch(before, patchMiddle!)).toBe(afterMiddle)
+
+  // Missing trailing newline on the changed side must not lose the no-newline marker.
+  const withoutTrailingNewline = before.slice(0, -1)
+  const patchNewline = await previewPatch('src/big.ts', before, withoutTrailingNewline)
+  expect(patchNewline).toContain('\\ No newline at end of file')
+  expect(applyPatch(before, patchNewline!)).toBe(withoutTrailingNewline)
 })

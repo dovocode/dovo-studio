@@ -31,7 +31,7 @@ import {
 import { NewTask } from '../tasks/creation/new-task'
 import { CreationTarget } from '../runtime/connection/creation-target'
 import { TaskListViewProvider } from '../tasks/list/task-list-view'
-import { responses, prepareRuntimeTask } from '@dovo/protocol'
+import { responses, prepareRuntimeTask, runtimeSyncOnline } from '@dovo/protocol'
 import { NavigationContext, type StudioNavigation, type WorkTarget } from './navigation'
 import {
   createContext,
@@ -243,6 +243,7 @@ function WorkbenchSafeArea({
 
 export function WorkbenchScene({ tab, sidebar = false }: { tab: Tab | 'scm'; sidebar?: boolean }) {
   const context = useContext(SceneContext)
+  const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const focused = useIsFocused()
   const pathname = usePathname()
   const navigation = context?.navigations[tab === 'scm' ? 'tasks' : tab]
@@ -255,12 +256,23 @@ export function WorkbenchScene({ tab, sidebar = false }: { tab: Tab | 'scm'; sid
             navigate: (view: string, id?: string, runtimeId?: string) => {
               if (sidebar && pathname !== '/' && view === 'tasks' && id && runtimeId) {
                 Keyboard.dismiss()
+                const live = runtimeRef.current
+                const profile = live.profiles.find((entry) => entry.id === runtimeId)
+                if (profile) {
+                  prepareRuntimeTask(profile.connection, id)
+                  if (
+                    !live.recovering &&
+                    runtimeId !== live.activeId &&
+                    !runtimeSyncOnline(profile.connection)
+                  )
+                    void live.refreshRuntime(profile).catch(() => undefined)
+                }
                 router.replace(taskHref(runtimeId, id))
               } else navigation.navigate(view, id, runtimeId)
             },
           }
         : null,
-    [navigation, focused, sidebar, pathname],
+    [navigation, focused, sidebar, pathname, runtimeRef],
   )
   if (!context || !navValue) return null
   return (
@@ -559,8 +571,18 @@ export function Workbench() {
       Keyboard.dismiss()
       if (view === 'tasks' && id) {
         const host = runtimeId
-        const profile = runtime.profiles.find((profile) => profile.id === host)
-        if (profile) prepareRuntimeTask(profile.connection, id)
+        const live = runtimeRef.current
+        const profile = live.profiles.find((profile) => profile.id === host)
+        if (profile) {
+          prepareRuntimeTask(profile.connection, id)
+          if (
+            !live.recovering &&
+            host &&
+            host !== live.activeId &&
+            !runtimeSyncOnline(profile.connection)
+          )
+            void live.refreshRuntime(profile).catch(() => undefined)
+        }
         if (host)
           router.navigate(taskHref(host, id), {
             withAnchor: true,
@@ -591,7 +613,7 @@ export function Workbench() {
                   : 'tasks'
       router.navigate(routes[tab])
     },
-    [runtime.profiles],
+    [runtimeRef],
   )
   const navigations = useMemo(() => {
     const value = (tab: Tab) => ({

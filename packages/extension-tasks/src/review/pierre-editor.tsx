@@ -66,10 +66,11 @@ export function PierreEditor({
   const taskId = task.id
   const [ready, setReady] = useApplicationState(false)
   const [loadError, setLoadError] = useApplicationState<Error | null>(null)
+  const offThread = file.before.length + file.after.length > 24 * 1024
   useEffect(() => {
     let cancelled = false
     // Prepare syntax resources before mounting the imperative diff renderer.
-    preloadStudioHighlighter(getFiletypeFromFileName(file.path))
+    preloadStudioHighlighter(getFiletypeFromFileName(file.path), { offThread })
       .then(() => {
         if (!cancelled) setReady(true)
       })
@@ -79,7 +80,7 @@ export function PierreEditor({
     return () => {
       cancelled = true
     }
-  }, [file.path])
+  }, [file.path, offThread])
   const [selection, setSelection] = useApplicationState<{
     start: number
     end: number

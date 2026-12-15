@@ -83,6 +83,8 @@ export function sameBrowserOverview(a: RuntimeOverview, b: RuntimeOverview): boo
     a.snapshot?.browserTransferSupported === b.snapshot?.browserTransferSupported &&
     a.snapshot?.browserBookmarkSyncSupported === b.snapshot?.browserBookmarkSyncSupported &&
     a.snapshot?.browserPinnedTabsSyncSupported === b.snapshot?.browserPinnedTabsSyncSupported &&
+    a.snapshot?.sharedPinnedTabsSupported === b.snapshot?.sharedPinnedTabsSupported &&
+    a.snapshot?.sharedBrowserProfilesSupported === b.snapshot?.sharedBrowserProfilesSupported &&
     a.snapshot?.deviceSyncKeySupported === b.snapshot?.deviceSyncKeySupported
   )
 }

@@ -33,6 +33,7 @@ class AndroidBrowserEngineTest {
     override var desktopSite: Boolean = initialDesktopSite
     var destroyed: Boolean = false
     var selectionValue: String = ""
+    var mediaPlaying: Boolean = false
     var findMatches: Pair<Int, Int> = 1 to 2
 
     init {
@@ -70,7 +71,11 @@ class AndroidBrowserEngineTest {
 
     override fun evaluateJavaScript(script: String, callback: (String?) -> Unit) {
       events.add("eval:$profileName")
-      callback(selectionValue)
+      if (script.contains("HTMLMediaElement")) {
+        callback(if (mediaPlaying) "true" else "false")
+      } else {
+        callback(selectionValue)
+      }
     }
 
     override fun findInPage(query: String, callback: (active: Int, total: Int) -> Unit) {
@@ -379,5 +384,29 @@ class AndroidBrowserEngineTest {
     engine.setEnabled(false)
     assertTrue((tab.webView as RecordingWebView).destroyed)
     assertEquals(0, closedEvents.size)
+  }
+
+  @Test
+  fun reportsOnlyTabsWithPlayingMedia() {
+    val backend = FakeBackend(multiProfileSupported = true)
+    val engine = newEngine(backend)
+    engine.setEnabled(true)
+
+    val idleTab = engine.openTab("idle-tab", "device", "https://example.com")
+    val playingTab = engine.openTab("media-tab", "device", "https://video.example")
+    (idleTab.webView as RecordingWebView).mediaPlaying = false
+    (playingTab.webView as RecordingWebView).mediaPlaying = true
+
+    var reported: List<String>? = null
+    engine.activeMediaTabIds { ids -> reported = ids }
+    assertEquals(listOf("media-tab"), reported)
+
+    (playingTab.webView as RecordingWebView).mediaPlaying = false
+    engine.activeMediaTabIds { ids -> reported = ids }
+    assertEquals(emptyList<String>(), reported)
+
+    engine.setEnabled(false)
+    engine.activeMediaTabIds { ids -> reported = ids }
+    assertEquals(emptyList<String>(), reported)
   }
 }

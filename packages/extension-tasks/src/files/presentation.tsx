@@ -1,4 +1,4 @@
-import { parseDiffFromFile } from '@pierre/diffs'
+import { countLineChanges } from '@dovo/protocol'
 import type { ChangedFile } from '@dovo/studio-core'
 const statsCache = new WeakMap<
   ChangedFile,
@@ -22,15 +22,8 @@ export function fileStats(file: ChangedFile) {
     const { additions = 0, deletions = 0 } = file.preview.savedCheckpoint ?? {}
     return { path: file.path, additions, deletions }
   }
-  const diff = parseDiffFromFile(
-    { name: file.path, contents: file.before },
-    { name: file.path, contents: file.after },
-  )
-  const stats = {
-    path: file.path,
-    additions: diff.hunks.reduce((n, h) => n + h.additionLines, 0),
-    deletions: diff.hunks.reduce((n, h) => n + h.deletionLines, 0),
-  }
+  const { additions, deletions } = countLineChanges(file.before, file.after)
+  const stats = { path: file.path, additions, deletions }
   statsCache.set(file, { path: file.path, before: file.before, after: file.after, stats })
   return stats
 }

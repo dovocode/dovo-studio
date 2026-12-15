@@ -1357,6 +1357,109 @@ it('retires post-restart present observations when the detailed paginated snapsh
   expect(f.queue.pendingMessages(connection, pagedTask)).toEqual([])
 })
 
+it('retires receipts on oversized threads stripped from disk cache and when checked.revision advances post-restart', async () => {
+  const taskId = 'huge-thread'
+  const oldReceipt = { revision: 12, runtimeInstanceId: 'before-restart' }
+  const sameReceipt = { revision: 40, runtimeInstanceId: 'after-restart' }
+  const f = fixture([
+    {
+      id: 'post-restart-historical',
+      path: '/api/tasks/message',
+      method: 'POST',
+      input: {
+        id: taskId,
+        messageId: 'post-restart-historical',
+        text: 'Older staged prompt',
+        queueOnly: true,
+      },
+      messageReceipt: oldReceipt,
+    },
+    {
+      id: 'same-instance-deleted',
+      path: '/api/tasks/message',
+      method: 'POST',
+      input: {
+        id: taskId,
+        messageId: 'same-instance-deleted',
+        text: 'Removed from queue',
+        queueOnly: true,
+      },
+      messageReceipt: sameReceipt,
+    },
+    {
+      id: 'still-live-in-latest',
+      path: '/api/tasks/message',
+      method: 'POST',
+      input: {
+        id: taskId,
+        messageId: 'still-live-in-latest',
+        text: 'Still in live latest page',
+      },
+      messageReceipt: sameReceipt,
+    },
+    {
+      id: 'timed-out-but-consumed',
+      path: '/api/tasks/message',
+      method: 'POST',
+      input: {
+        id: taskId,
+        messageId: 'timed-out-but-consumed',
+        text: 'Timed out on client but already consumed on host',
+        queueOnly: true,
+      },
+      blocked: true,
+    },
+  ])
+  const liveTask = decode(taskSchema, {
+    id: taskId,
+    title: 'Huge long thread',
+    repositoryId: 'repo',
+    agentId: '',
+    status: 'review',
+    createdAt: '',
+    messages: [{ id: 'still-live-in-latest', role: 'user', text: 'Still in live latest page' }],
+    historyBefore: 'still-live-in-latest',
+    consumedMessageIds: ['timed-out-but-consumed'],
+    queue: [],
+    files: [],
+    draft: '',
+    example: false,
+  })
+  // boundedSnapshotCache dropped huge-thread from cached.detailTaskIds and emptied cached.messages,
+  // while keeping consumedMessageIds and queue intact.
+  const boundedCached = {
+    revision: 50,
+    runtimeInstanceId: 'after-restart',
+    detailTaskIds: [] as string[],
+    messageObservationsSupported: true as const,
+    workspace: { tasks: [{ ...liveTask, messages: [], historyBefore: undefined }] },
+  }
+  const authoritativeLive = {
+    revision: 50,
+    runtimeInstanceId: 'after-restart',
+    detailTaskIds: [taskId],
+    messageObservationsSupported: true as const,
+    workspace: { tasks: [liveTask] },
+  }
+  const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+    // Concurrent writes on other threads advanced checked.revision past snapshot.revision (50 -> 54).
+    Response.json({
+      runtimeInstanceId: 'after-restart',
+      revision: 54,
+      messages: [{ taskId, messageId: 'post-restart-historical', state: 'present' }],
+    }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  await run(f.queue.restoreEffect(connection))
+  expect(f.queue.hasReconcilableMessageReceipts(connection, authoritativeLive)).toBe(true)
+
+  await run(f.queue.messagesCachedEffect(connection, boundedCached, authoritativeLive))
+  // All three completed/removed/consumed ghosts are retired from disk immediately, while the
+  // message still present in liveTask.messages waits until it is actually cached on disk.
+  expect(f.stored().map((item) => item.id)).toEqual(['still-live-in-latest'])
+  expect(f.queue.pendingMessages(connection, liveTask, authoritativeLive)).toEqual([])
+})
+
 it('keeps a saved send when a removal response arrives after a newer runtime snapshot', async () => {
   const receipt = { revision: 12, runtimeInstanceId: 'original' }
   const f = fixture([

@@ -153,7 +153,24 @@ class DovoWebKitBrowserModule : Module() {
     }
 
     AsyncFunction("getActiveMediaTabIds") { promise: Promise ->
-      runOnMain(promise) { emptyList<String>() }
+      runAsyncOnMain(promise) { resolve, _ ->
+        val currentEngine = engine()
+        var settled = false
+        val timeout = Runnable {
+          if (!settled) {
+            settled = true
+            resolve(currentEngine.openTabIds())
+          }
+        }
+        mainHandler.postDelayed(timeout, 2000L)
+        currentEngine.activeMediaTabIds { ids ->
+          if (!settled) {
+            settled = true
+            mainHandler.removeCallbacks(timeout)
+            resolve(ids)
+          }
+        }
+      }
     }
 
     AsyncFunction("ensureProfile") { profileId: String, promise: Promise ->

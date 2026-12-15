@@ -13,7 +13,10 @@ export function registerRuntimeSync(
   recover?: (connection: RuntimeConnection) => Promise<RuntimeConnection | null>,
   onResumeWake?: () => void,
 ) {
-  const connections = new RuntimeConnections(undefined, undefined, recover)
+  const connections = new RuntimeConnections(undefined, undefined, recover, {
+    idlePoolMs: 120_000,
+    initialPollDelayMs: 250,
+  })
   const listening = new WeakSet<WebContents>()
   const owners = new Map<WebContents, Set<string>>()
   ipcMain.handle('runtime:sync-watch', (event, value: unknown) => {

@@ -5,6 +5,7 @@ export function recentSnapshot(
   profile: RuntimeProfile,
   overview: RuntimeOverview | undefined,
   now = Date.now(),
+  maxAgeMs = 15_000,
 ) {
   if (!overview?.connected || !overview.snapshot || !overview.lastSeen) return null
   if (
@@ -13,5 +14,5 @@ export function recentSnapshot(
   )
     return null
   const age = now - Date.parse(overview.lastSeen)
-  return age >= 0 && age < 15_000 ? overview.snapshot : null
+  return age >= 0 && age < maxAgeMs ? overview.snapshot : null
 }

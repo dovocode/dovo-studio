@@ -21,6 +21,7 @@ import {
   generatedTitleSchema,
   snapshotSchema,
   taskSchema,
+  threadStartResultSchema,
   taskDraftIdentity,
   stoppedChildVersion,
   RuntimeRequestError,
@@ -463,6 +464,7 @@ export function useConversationActions(task: Task, visible = true) {
     pendingMessage?.state,
   ])
   useEffect(() => {
+    const savedJournalIds = new Set(savedPending.map((item) => item.message.id))
     const acceptedJournalIds = new Set(
       savedPending.filter((item) => item.state === 'accepted').map((item) => item.message.id),
     )
@@ -474,7 +476,10 @@ export function useConversationActions(task: Task, visible = true) {
           next.push(item)
           continue
         }
-        if (!visiblePendingMessage(task, item)) {
+        if (
+          !visiblePendingMessage(task, item) ||
+          (item.state === 'saved' && !savedJournalIds.has(item.message.id))
+        ) {
           changed = true
           continue
         }
@@ -487,7 +492,7 @@ export function useConversationActions(task: Task, visible = true) {
       }
       return changed ? next : items
     })
-  }, [task.id, task.messages, task.queue, pendingScope, savedPending])
+  }, [task.id, task.messages, task.queue, task.consumedMessageIds, pendingScope, savedPending])
   const threadAgent = resolveTaskAgent(task, agents ?? [])
   const agent =
     threadAgent && snapshot?.persistentTurnModelsSupported
@@ -923,24 +928,30 @@ export function useConversationActions(task: Task, visible = true) {
             ? callEffect(
                 '/api/tasks/steer',
                 { ...basePayload, runId: attempt.runId },
-                responses.ok,
+                threadStartResultSchema,
                 undefined,
                 { defer: deferSend },
               ).pipe(
                 Effect.catchIf(isFinishedTurnSteerError, () =>
-                  callEffect('/api/tasks/message', basePayload, responses.ok, undefined, {
-                    defer: deferSend,
-                  }),
+                  callEffect(
+                    '/api/tasks/message',
+                    basePayload,
+                    threadStartResultSchema,
+                    undefined,
+                    {
+                      defer: deferSend,
+                    },
+                  ),
                 ),
               )
-            : callEffect('/api/tasks/message', basePayload, responses.ok, undefined, {
+            : callEffect('/api/tasks/message', basePayload, threadStartResultSchema, undefined, {
                 defer: deferSend,
               })
         const request = sendRequest.pipe(
           Effect.tap((result) =>
             Effect.sync(() => {
               messageAcknowledged = !result.pending
-              if (result.pending)
+              if (result.pending || (result.revision !== undefined && result.runtimeInstanceId))
                 setPendingMessage((pending) =>
                   pending?.message.id === attempt.id ? { ...pending, state: 'saved' } : pending,
                 )

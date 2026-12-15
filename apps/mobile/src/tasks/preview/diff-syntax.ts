@@ -1,4 +1,4 @@
-import { parsePatch } from 'diff'
+import { parsePatch, type StructuredPatch } from 'diff'
 import type { ThemedToken } from '@shikijs/types'
 import {
   fileLanguage,
@@ -8,6 +8,17 @@ import {
 import { diffRows, fileDiffRows, type DiffRow } from './diff-lines'
 
 export type HighlightedDiffRow = DiffRow & { spans?: ThemedToken[] }
+
+export function parsedDiffLanguages(
+  files: readonly StructuredPatch[],
+  path?: string,
+  previousPath?: string,
+) {
+  return files.flatMap((file) => [
+    fileLanguage(previousPath ?? path ?? file.oldFileName),
+    fileLanguage(path ?? file.newFileName),
+  ])
+}
 
 function rowTokens(tokens: ThemedToken[] | undefined, text: string) {
   if (!tokens) return undefined
@@ -24,10 +35,7 @@ function rowTokens(tokens: ThemedToken[] | undefined, text: string) {
 /** Resolve grammar names from patch headers as well as explicit rename paths. */
 export function diffLanguages(patch: string, path?: string, previousPath?: string) {
   try {
-    return parsePatch(patch).flatMap((file) => [
-      fileLanguage(previousPath ?? path ?? file.oldFileName),
-      fileLanguage(path ?? file.newFileName),
-    ])
+    return parsedDiffLanguages(parsePatch(patch), path, previousPath)
   } catch {
     return []
   }
@@ -40,15 +48,20 @@ export function highlightedDiffRows(
   previousPath?: string,
   tokenize?: SyntaxTokenize,
   source?: { before?: string; after?: string },
+  preParsed?: readonly StructuredPatch[],
 ): HighlightedDiffRow[] {
   if (!tokenize) return diffRows(patch)
   // Keep large/generated patches readable without blocking the native JS thread with a tokenizer.
   let budget = 128 * 1024
-  let files: ReturnType<typeof parsePatch>
-  try {
-    files = parsePatch(patch)
-  } catch {
-    return diffRows(patch)
+  let files: readonly StructuredPatch[]
+  if (preParsed) {
+    files = preParsed
+  } else {
+    try {
+      files = parsePatch(patch)
+    } catch {
+      return diffRows(patch)
+    }
   }
   const rows = files.flatMap((file) => {
     const result: HighlightedDiffRow[] = fileDiffRows(file)

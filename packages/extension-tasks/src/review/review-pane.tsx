@@ -122,14 +122,15 @@ function PrimaryReviewPane({
   const [requestedTab, setTab] = useApplicationState<ReviewTab>(initialTab)
   const [fileBarActions, setFileBarActions] = useState<HTMLDivElement | null>(null)
   const tab = codeReviewsEnabled ? requestedTab : 'diff'
-  const codeReview = useTaskReview(
-    task.id,
-    JSON.stringify([
-      task.status,
-      task.files.map((file) => [file.path, changedFileFingerprint(file)]),
-    ]),
-    !task.example,
+  const codeReviewVersion = useMemo(
+    () =>
+      JSON.stringify([
+        task.status,
+        task.files.map((file) => [file.path, changedFileFingerprint(file)]),
+      ]),
+    [task.status, task.files],
   )
+  const codeReview = useTaskReview(task.id, codeReviewVersion, !task.example)
   const [contextPreview, setContextPreview] = useApplicationState<{
     path: string
     line: number

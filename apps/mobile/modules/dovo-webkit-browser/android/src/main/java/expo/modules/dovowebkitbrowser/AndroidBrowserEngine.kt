@@ -214,6 +214,31 @@ class AndroidBrowserTab(
     }
   }
 
+  fun hasActiveMedia(callback: (Boolean) -> Unit) {
+    if (closed) {
+      callback(false)
+      return
+    }
+    val script = """
+      (() => {
+        const roots = [document];
+        while (roots.length) {
+          const root = roots.pop();
+          for (const el of root.querySelectorAll('audio,video')) {
+            if (el instanceof HTMLMediaElement && !el.paused && !el.ended) return 'true';
+          }
+          for (const node of root.querySelectorAll('*')) {
+            if (node.shadowRoot) roots.push(node.shadowRoot);
+          }
+        }
+        return 'false';
+      })()
+    """.trimIndent()
+    webView.evaluateJavaScript(script) { value ->
+      callback(value == "true")
+    }
+  }
+
   fun close() {
     if (closed) return
     closed = true
@@ -466,6 +491,35 @@ class AndroidBrowserEngine(
           "reason" to reason,
         ),
       )
+    }
+  }
+
+  fun openTabIds(): List<String> =
+    if (!enabled) emptyList() else tabs.filter { !it.closed }.map { it.id }
+
+  fun activeMediaTabIds(callback: (List<String>) -> Unit) {
+    if (!enabled) {
+      callback(emptyList())
+      return
+    }
+    val snapshot = tabs.filter { !it.closed }
+    if (snapshot.isEmpty()) {
+      callback(emptyList())
+      return
+    }
+    val active = LinkedHashSet<String>()
+    var remaining = snapshot.size
+    var finished = false
+    for (tab in snapshot) {
+      tab.hasActiveMedia { playing ->
+        if (finished) return@hasActiveMedia
+        if (playing) active.add(tab.id)
+        remaining -= 1
+        if (remaining == 0) {
+          finished = true
+          callback(snapshot.map { it.id }.filter { active.contains(it) })
+        }
+      }
     }
   }
 

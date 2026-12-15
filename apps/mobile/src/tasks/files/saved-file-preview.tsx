@@ -2,11 +2,13 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { DiffView } from '../preview/diff-view'
 import { useEffect, useMemo, useState } from 'react'
 import { Image, Pressable, ScrollView, View } from 'react-native'
-import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff'
 import {
   AUTO_HIGHLIGHT_DIFF_LIMIT,
   canAutoHighlightPreview,
+  canCacheFilePreview,
   changedFileFingerprint,
+  createMemoryFilePreviewCache,
+  createTrimmedUnifiedPatch,
   filePreviewIdentity,
   filePreviewLabel,
   filePreviewMaxSideSize,
@@ -19,6 +21,8 @@ import {
   type FilePreview,
   type ChangedFile,
 } from '@dovo/protocol'
+
+const previewMemoryCache = createMemoryFilePreviewCache()
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
@@ -121,6 +125,12 @@ export function SavedFilePreview({
     filePreviewIdentity(file.preview),
     file.workingRevision,
   ])
+  const cacheableInMemory = !checkpointKey && (!working || Boolean(file.workingRevision))
+  const memoryCacheKey = JSON.stringify([scope, full, patchOnly])
+  const cachedMemoryPreview = useMemo(
+    () => (cacheableInMemory && attempt === 0 ? previewMemoryCache.get(memoryCacheKey) : undefined),
+    [cacheableInMemory, memoryCacheKey, attempt],
+  )
   const key = JSON.stringify([scope, full, patchOnly, attempt])
   const [result, setResult] = useState<{
     key: string
@@ -130,7 +140,11 @@ export function SavedFilePreview({
   } | null>(null)
   const [compact, setCompact] = useState<{ scope: string; preview: FilePreview } | null>(null)
   const current =
-    result?.key === key && (!checkpointKey || result.cache === readCache) ? result : null
+    result?.key === key && (!checkpointKey || result.cache === readCache)
+      ? result
+      : cachedMemoryPreview
+        ? { key, cache: readCache, preview: cachedMemoryPreview, error: '' }
+        : null
   const preview =
     current?.preview ?? ((full || patchOnly) && compact?.scope === scope ? compact.preview : null)
   const completeText =
@@ -158,6 +172,23 @@ export function SavedFilePreview({
   const error = current?.error ?? ''
   useEffect(() => {
     let active = true
+    if (cachedMemoryPreview) {
+      if (!full && !patchOnly && !checkpointKey) setCompact({ scope, preview: cachedMemoryPreview })
+      if (
+        supportsFastPatch &&
+        !forcedCompact &&
+        !full &&
+        !patchOnly &&
+        !checkpointKey &&
+        [cachedMemoryPreview.before, cachedMemoryPreview.after].some(
+          (side) => side?.kind === 'text' && side.truncated,
+        ) &&
+        filePreviewMaxSideSize(cachedMemoryPreview) <= AUTO_HIGHLIGHT_DIFF_LIMIT
+      ) {
+        setAutoUpgradeKey(ownerKey)
+      }
+      return
+    }
     const load = async () => {
       if (!active) return null
       return read(
@@ -197,6 +228,9 @@ export function SavedFilePreview({
     void pending.then(
       (loaded) => {
         if (!active) return
+        if (loaded && cacheableInMemory && canCacheFilePreview(loaded, full)) {
+          previewMemoryCache.set(memoryCacheKey, loaded)
+        }
         if (!full && !patchOnly && loaded && !checkpointKey) setCompact({ scope, preview: loaded })
         if (
           supportsFastPatch &&
@@ -228,6 +262,8 @@ export function SavedFilePreview({
   }, [
     read,
     readCache,
+    cacheableInMemory,
+    cachedMemoryPreview,
     connected,
     checkpointFingerprint,
     checkpointKey,
@@ -238,6 +274,7 @@ export function SavedFilePreview({
     working,
     path,
     key,
+    memoryCacheKey,
     scope,
     full,
     patchOnly,
@@ -251,18 +288,7 @@ export function SavedFilePreview({
     if (!hasFullText || !diff) return undefined
     if (!checkpointKey && !sideThreadSnapshot) return undefined
     // Older cached checkpoints or older side-thread endpoints have both text sides without a patch.
-    return createTwoFilesPatch(
-      diff.path,
-      diff.path,
-      diff.before,
-      diff.after,
-      undefined,
-      undefined,
-      {
-        headerOptions: FILE_HEADERS_ONLY,
-        timeout: 250,
-      },
-    )
+    return createTrimmedUnifiedPatch(diff.path, diff.before, diff.after, { timeout: 250 })
   }, [preview?.patch, hasFullText, checkpointKey, sideThreadSnapshot, diff])
   const lowerPath = file.path.toLowerCase()
   const isDelimited = lowerPath.endsWith('.csv') || lowerPath.endsWith('.tsv')

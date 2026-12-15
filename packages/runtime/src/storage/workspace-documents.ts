@@ -89,6 +89,9 @@ const corrupt = () =>
     'The workspace history manifest is invalid. Restore the runtime database from a backup.',
   )
 
+const MAX_TASK_FILES_CACHE_BYTES = 16 * 1024 * 1024
+const MAX_TASK_FILES_CACHE_ENTRIES = 32
+
 /** Version 3 storage keeps one metadata row per task and a small workspace shell that lists task
  * order. A task update rewrites only that task's row; histories remain in `conversation_items`.
  * Rows hold history counts, and `workspace_task_histories` holds each task's bounded history
@@ -99,6 +102,11 @@ export class WorkspaceDocuments {
   private readonly serializedFiles = new WeakMap<TaskSummary['files'], string>()
   private readonly serializedHistories = new WeakMap<TaskSummary['history'], string>()
   private readonly tasksWithExternalFiles = new Set<string>()
+  private readonly taskFilesCache = new Map<
+    string,
+    { files: TaskSummary['files']; bytes: number }
+  >()
+  private taskFilesCacheBytes = 0
   private upsertTaskStmt?: Database.Statement
   private upsertHistoryStmt?: Database.Statement
   private upsertTaskFilesStmt?: Database.Statement
@@ -186,14 +194,42 @@ export class WorkspaceDocuments {
       if (typeof row.task_id === 'string') this.tasksWithExternalFiles.add(row.task_id)
     }
   }
+  private deleteTaskFilesCache(taskId: string) {
+    const existing = this.taskFilesCache.get(taskId)
+    if (!existing) return
+    this.taskFilesCache.delete(taskId)
+    this.taskFilesCacheBytes = Math.max(0, this.taskFilesCacheBytes - existing.bytes)
+  }
+  private rememberTaskFiles(taskId: string, files: TaskSummary['files'], bytes: number) {
+    this.deleteTaskFilesCache(taskId)
+    if (bytes > MAX_TASK_FILES_CACHE_BYTES) return
+    this.taskFilesCache.set(taskId, { files, bytes })
+    this.taskFilesCacheBytes += bytes
+    while (
+      this.taskFilesCache.size > MAX_TASK_FILES_CACHE_ENTRIES ||
+      this.taskFilesCacheBytes > MAX_TASK_FILES_CACHE_BYTES
+    ) {
+      const oldest = this.taskFilesCache.keys().next().value
+      if (oldest === undefined || oldest === taskId) break
+      this.deleteTaskFilesCache(oldest)
+    }
+  }
   taskFiles(taskId: string): TaskSummary['files'] | undefined {
+    const cached = this.taskFilesCache.get(taskId)
+    if (cached) {
+      this.taskFilesCache.delete(taskId)
+      this.taskFilesCache.set(taskId, cached)
+      return cached.files
+    }
     const stmt = (this.readTaskFilesStmt ??= this.db.prepare(
       'SELECT value FROM workspace_task_files WHERE task_id = ?',
     ))
     const row = decode(valueSchema, stmt.get(taskId))
     if (!row) return undefined
     const parsed = decodeResult(filesSchema, JSON.parse(row.value))
-    return parsed.success ? parsed.data : undefined
+    if (!parsed.success) return undefined
+    this.rememberTaskFiles(taskId, parsed.data, Buffer.byteLength(row.value))
+    return parsed.data
   }
   preserveUnreadableTasks(stored: StoredWorkspace | undefined, tasks: readonly { id: string }[]) {
     if (!stored) return
@@ -456,6 +492,8 @@ export class WorkspaceDocuments {
       const keep = new Set(this.unreadableTaskIds)
       for (const id of this.tasksWithExternalFiles)
         if (!keep.has(id)) this.tasksWithExternalFiles.delete(id)
+      for (const id of [...this.taskFilesCache.keys()])
+        if (!keep.has(id)) this.deleteTaskFilesCache(id)
     }
     for (const [id, row] of this.recoveredTasks)
       this.db
@@ -496,13 +534,17 @@ export class WorkspaceDocuments {
       if (historyChanged) upsertHistory.run(task.id, this.serializeHistory(task.history))
       if (inactive) {
         if (hasBodies) {
-          upsertTaskFiles.run(task.id, JSON.stringify(task.files))
+          const serialized = JSON.stringify(task.files)
+          upsertTaskFiles.run(task.id, serialized)
           this.tasksWithExternalFiles.add(task.id)
+          this.rememberTaskFiles(task.id, task.files, Buffer.byteLength(serialized))
         } else if (task.files.length === 0 && this.tasksWithExternalFiles.delete(task.id)) {
           deleteTaskFiles.run(task.id)
+          this.deleteTaskFilesCache(task.id)
         }
       } else if (this.tasksWithExternalFiles.delete(task.id)) {
         deleteTaskFiles.run(task.id)
+        this.deleteTaskFilesCache(task.id)
       }
       if (!full && old && !historyChanged) {
         const prior = this.serializeTask(
@@ -531,7 +573,10 @@ export class WorkspaceDocuments {
         if (!retained.has(id)) {
           deleteTask.run(id)
           deleteHistory.run(id)
-          if (this.tasksWithExternalFiles.delete(id)) deleteTaskFiles.run(id)
+          if (this.tasksWithExternalFiles.delete(id)) {
+            deleteTaskFiles.run(id)
+            this.deleteTaskFilesCache(id)
+          }
         }
     }
     let shellChanged = full || this.recoveredTasks.size > 0 || !sameTaskOrder

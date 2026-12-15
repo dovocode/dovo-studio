@@ -6,12 +6,111 @@ const MAX_ACTIVE = 2
 const MAX_QUEUED = 8
 const IDLE_MS = 30_000
 const JOB_TIMEOUT_MS = 2_500
+const CONTEXT_LINES = 4
+const TRIM_THRESHOLD = 4096
 
 type PatchJob = {
   path: string
   before: string
   after: string
+  lineOffset: number
   resolve: (patch: string | undefined) => void
+}
+
+function trimCommonContext(before: string, after: string) {
+  if (before.length + after.length <= TRIM_THRESHOLD) {
+    return { before, after, lineOffset: 0 }
+  }
+  const minLen = Math.min(before.length, after.length)
+  let firstDiff = 0
+  while (firstDiff < minLen && before.charCodeAt(firstDiff) === after.charCodeAt(firstDiff)) {
+    firstDiff++
+  }
+  const prefixEnd = firstDiff > 0 ? before.lastIndexOf('\n', firstDiff - 1) + 1 : 0
+  let sliceStart = prefixEnd
+  let keptPrefix = 0
+  while (sliceStart > 0 && keptPrefix < CONTEXT_LINES) {
+    const prevNl = before.lastIndexOf('\n', sliceStart - 2)
+    sliceStart = prevNl >= 0 ? prevNl + 1 : 0
+    keptPrefix++
+  }
+  let lineOffset = 0
+  if (sliceStart > 0) {
+    for (let idx = 0; idx < sliceStart; idx++) {
+      if (before.charCodeAt(idx) === 10) lineOffset++
+    }
+  }
+  let beforeEnd = before.length
+  let afterEnd = after.length
+  while (
+    beforeEnd > prefixEnd &&
+    afterEnd > prefixEnd &&
+    before.charCodeAt(beforeEnd - 1) === after.charCodeAt(afterEnd - 1)
+  ) {
+    beforeEnd--
+    afterEnd--
+  }
+  let suffixStartBefore = before.length
+  let suffixStartAfter = after.length
+  if (beforeEnd < before.length) {
+    const startsOnLineBoundary =
+      (beforeEnd === prefixEnd || before.charCodeAt(beforeEnd - 1) === 10) &&
+      (afterEnd === prefixEnd || after.charCodeAt(afterEnd - 1) === 10)
+    if (startsOnLineBoundary) {
+      suffixStartBefore = beforeEnd
+      suffixStartAfter = afterEnd
+    } else {
+      const nextNl = before.indexOf('\n', beforeEnd)
+      if (nextNl >= 0) {
+        const advance = nextNl + 1 - beforeEnd
+        suffixStartBefore = beforeEnd + advance
+        suffixStartAfter = afterEnd + advance
+      }
+    }
+  }
+  let sliceEndBefore = before.length
+  let sliceEndAfter = after.length
+  if (suffixStartBefore < before.length) {
+    let cursor = suffixStartBefore
+    let keptSuffix = 0
+    while (cursor < before.length && keptSuffix < CONTEXT_LINES) {
+      const nl = before.indexOf('\n', cursor)
+      if (nl < 0) {
+        cursor = before.length
+        break
+      }
+      cursor = nl + 1
+      keptSuffix++
+    }
+    if (keptSuffix === CONTEXT_LINES && cursor < before.length) {
+      const delta = cursor - suffixStartBefore
+      sliceEndBefore = suffixStartBefore + delta
+      sliceEndAfter = suffixStartAfter + delta
+    }
+  }
+  if (sliceStart === 0 && sliceEndBefore === before.length) {
+    return { before, after, lineOffset: 0 }
+  }
+  return {
+    before: before.slice(sliceStart, sliceEndBefore),
+    after: after.slice(sliceStart, sliceEndAfter),
+    lineOffset,
+  }
+}
+
+function shiftPatchLineNumbers(patch: string, lineOffset: number): string {
+  if (lineOffset === 0) return patch
+  return patch.replace(
+    /^@@ -(\d+)(,\d+)? \+(\d+)(,\d+)? @@/gm,
+    (
+      _match,
+      oldStart: string,
+      oldCount: string | undefined,
+      newStart: string,
+      newCount: string | undefined,
+    ) =>
+      `@@ -${Number(oldStart) + lineOffset}${oldCount ?? ''} +${Number(newStart) + lineOffset}${newCount ?? ''} @@`,
+  )
 }
 
 type WorkerSlot = {
@@ -152,7 +251,12 @@ function runOnSlot(slot: WorkerSlot, job: PatchJob) {
     if (!message || typeof message !== 'object') return
     const payload = message as { id?: number; patch?: unknown }
     if (payload.id !== id) return
-    finish(typeof payload.patch === 'string' ? payload.patch : undefined, false)
+    finish(
+      typeof payload.patch === 'string'
+        ? shiftPatchLineNumbers(payload.patch, job.lineOffset)
+        : undefined,
+      false,
+    )
   }
   const onError = () => finish(undefined, true)
   const onExit = () => finish(undefined, true)
@@ -173,8 +277,15 @@ export async function previewPatch(path: string, before: string, after: string) 
   if (before.length === 0) return singleSideUnifiedPatch(path, after, 'added')
   if (after.length === 0) return singleSideUnifiedPatch(path, before, 'deleted')
   if (queue.length >= MAX_QUEUED) return undefined
+  const trimmed = trimCommonContext(before, after)
   return new Promise<string | undefined>((resolve) => {
-    queue.push({ path, before, after, resolve })
+    queue.push({
+      path,
+      before: trimmed.before,
+      after: trimmed.after,
+      lineOffset: trimmed.lineOffset,
+      resolve,
+    })
     dispatchNext()
   })
 }

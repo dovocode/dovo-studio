@@ -35,6 +35,17 @@ const projections = new WeakMap<
   Services,
   { source: WeakRef<Workspace>; workspace: WeakRef<Workspace> }
 >()
+const snapshotStoredWorkspace = new WeakMap<
+  RuntimeSnapshot,
+  {
+    repositories: Workspace['repositories']
+    agents: Workspace['agents']
+    automations: Workspace['automations']
+    jiraSources: Workspace['jiraSources']
+    version: Workspace['version']
+    runtimeAddress: Workspace['runtimeAddress']
+  }
+>()
 function sameRepository(
   a: Workspace['repositories'][number],
   b: Workspace['repositories'][number],
@@ -967,6 +978,8 @@ export function runtimeSnapshot(
       projectOrganizationSupported: true,
       organizationSettingsSupported: true,
       sharedOrganizationsSupported: true,
+      sharedPinnedTabsSupported: true,
+      sharedBrowserProfilesSupported: true,
       projectWorktreeTransfersSupported: true,
       threadHandoffsSupported: true,
       messageForkSupported: true,
@@ -1002,13 +1015,23 @@ export function runtimeSnapshot(
       pendingDevices,
       owner: device.owner,
     }
+    snapshotStoredWorkspace.set(snapshot, {
+      repositories: localWorkspace.repositories,
+      agents: localWorkspace.agents,
+      automations: localWorkspace.automations,
+      jiraSources: localWorkspace.jiraSources,
+      version: localWorkspace.version,
+      runtimeAddress: localWorkspace.runtimeAddress,
+    })
     return yield* serviceResult(snapshot)
   })
 }
 
 /**
- * Reproject an existing owner snapshot at the same store revision for a different `taskIds`
- * selection without redoing repository icon/git enrichment, defaults decoding, or device/job lists.
+ * Reproject an existing owner snapshot for a different `taskIds` selection (even after
+ * task-only `store.version()` streaming updates) without redoing repository icon/git enrichment,
+ * defaults decoding, or device/job lists. Falls back to a full snapshot if any non-task
+ * workspace collection changed.
  */
 export function reprojectRuntimeSnapshot(
   s: Services,
@@ -1021,7 +1044,19 @@ export function reprojectRuntimeSnapshot(
   return Effect.gen(function* () {
     // Preserve scratch workspace async projection boundary (used by slow-navigation ordering tests).
     yield* serviceResult(s.scratch.available())
-    if (s.store.version() !== base.revision) {
+    const revision = s.store.version()
+    const rawWorkspace = s.store.publicWorkspace()
+    const baseStored = snapshotStoredWorkspace.get(base)
+    const canReuseBase =
+      revision === base.revision ||
+      (!!baseStored &&
+        baseStored.repositories === rawWorkspace.repositories &&
+        baseStored.agents === rawWorkspace.agents &&
+        baseStored.automations === rawWorkspace.automations &&
+        baseStored.jiraSources === rawWorkspace.jiraSources &&
+        baseStored.version === rawWorkspace.version &&
+        baseStored.runtimeAddress === rawWorkspace.runtimeAddress)
+    if (!canReuseBase) {
       return yield* runtimeSnapshot(
         s,
         { id: 'owner', owner: true },
@@ -1033,7 +1068,7 @@ export function reprojectRuntimeSnapshot(
       )
     }
     const localWorkspace = snapshotWorkspace(
-      s.store.publicWorkspace(),
+      rawWorkspace,
       {
         publicTask: (id) => s.store.publicTask(id),
         publicCompleteTasks: (reuse) => s.store.publicCompleteTasks(reuse),
@@ -1071,16 +1106,13 @@ export function reprojectRuntimeSnapshot(
       withArtifactCount(task, artifactCounts.get(task.id) ?? 0),
     )
     const { olderSettled: _olderSettled, detailTaskIds: _detailTaskIds, ...rest } = base
-    return {
+    const reprojected: RuntimeSnapshot = {
       ...rest,
-      detailTaskIds: [...taskIds],
+      revision,
+      detailTaskIds: stableDetailTaskIds(s, taskIds),
       ...(page && settledLimit !== undefined
         ? {
-            olderSettled: {
-              limit: settledLimit,
-              omitted: page.omitted,
-              threadKeys: page.threadKeys,
-            },
+            olderSettled: stableOlderSettled(s, settledLimit, page.omitted, page.threadKeys),
           }
         : {}),
       workspace: {
@@ -1088,5 +1120,7 @@ export function reprojectRuntimeSnapshot(
         tasks: nextTasks,
       },
     }
+    if (baseStored) snapshotStoredWorkspace.set(reprojected, baseStored)
+    return reprojected
   })
 }

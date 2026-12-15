@@ -743,6 +743,39 @@ function BrowserContent({
     update: setTabs,
     check: (vault, schema) => request('/api/browser/transfer/check', { vault }, schema),
     exchange: (body, schema) => request('/api/browser/transfer', body, schema),
+    autoSync: {
+      supported:
+        snapshot?.sharedPinnedTabsSupported === true ||
+        runtimes.some((entry) => entry.snapshot?.sharedPinnedTabsSupported === true),
+      enabled: preferences.autoSyncPinnedTabs ?? true,
+      localKind: 'web',
+      shared: preferences.sharedPinnedTabs ?? { entries: [] },
+      profileNameOf: (id) =>
+        id === 'default' ? undefined : profiles.find((profile) => profile.id === id)?.name,
+      create: (url, profileName) => {
+        const matchedProfile = profileName
+          ? profiles.find(
+              (profile) =>
+                !isPrivateBrowserProfile(profile.id) &&
+                profile.name.trim().toLowerCase() === profileName.trim().toLowerCase(),
+            )?.id
+          : undefined
+        const resolvedProfileId =
+          matchedProfile ?? browserLinkProfile(url, routingProfiles.current, 'default') ?? 'default'
+        return {
+          kind: 'web',
+          profileId: resolvedProfileId,
+          id: randomUUID(),
+          url,
+          homeUrl: url,
+          pinned: true,
+          title: new URL(url).hostname,
+          visitedAt: Date.now(),
+        }
+      },
+      publish: (sharedPinnedTabs) => updateAppPreferences({ sharedPinnedTabs }),
+      setEnabled: (autoSyncPinnedTabs) => updateAppPreferences({ autoSyncPinnedTabs }),
+    },
   })
   const selectedRuntime = selectedTab.runtimeId
     ? runtimes.find((entry) => entry.profile.id === selectedTab.runtimeId)
@@ -2573,6 +2606,18 @@ function BrowserContent({
           candidates.filter((tab) => tab.kind !== 'remote' || !planned.closeIds.includes(tab.id)),
         )
         if (stopped) return
+        const refreshedIds = new Set(
+          candidates
+            .filter(
+              (tab) =>
+                tab.settledAt === undefined &&
+                !planned.closeIds.includes(tab.id) &&
+                !tab.keepAwake &&
+                !(tab.kind === 'web' && browserTabKeepsAwake(tab)) &&
+                protectedIds.has(tab.id),
+            )
+            .map((tab) => tab.id),
+        )
         const remoteClosures = currentTabs.current.filter(
           (tab) =>
             tab.kind === 'remote' &&
@@ -2614,14 +2659,21 @@ function BrowserContent({
           )
             protectedIds.add(tab.id)
         const result = cleanBrowserTabs(current, settings, activeTabRef.current, now, protectedIds)
+        const nextTabs = refreshedIds.size
+          ? result.tabs.map((tab) =>
+              refreshedIds.has(tab.id) && tab.settledAt === undefined
+                ? { ...tab, lastActiveAt: now }
+                : tab,
+            )
+          : result.tabs
         if (
-          result.tabs.length === current.length &&
-          result.tabs.every((tab, index) => tab === current[index])
+          nextTabs.length === current.length &&
+          nextTabs.every((tab, index) => tab === current[index])
         )
           return
         const closing = current.filter((tab) => result.closeIds.includes(tab.id))
-        currentTabs.current = result.tabs
-        setTabs(result.tabs)
+        currentTabs.current = nextTabs
+        setTabs(nextTabs)
         const restorable = closing.filter(restorableTab)
         if (restorable.length) setClosed((previous) => [...restorable, ...previous].slice(0, 20))
         for (const tab of closing.filter((item) => item.kind === 'web'))

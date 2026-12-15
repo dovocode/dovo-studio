@@ -57,7 +57,11 @@ import {
   stoppedChildVersion,
   RuntimeRequestError,
 } from '@dovo/protocol'
-import { pendingMessageDestination, type PendingMessage } from '@dovo/protocol'
+import {
+  pendingMessageDestination,
+  threadStartResultSchema,
+  type PendingMessage,
+} from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { playSkinSound, resolveSkinSoundPack } from '@dovo/studio-core/skin-audio'
 import {
@@ -1263,15 +1267,17 @@ export function Composer({
           ? request(
               '/api/tasks/steer',
               { ...basePayload, runId: attempt.current.runId },
-              responses.ok,
+              threadStartResultSchema,
             ).catch((cause: unknown) => {
               if (!isFinishedTurnSteerError(cause)) throw cause
-              return request('/api/tasks/message', basePayload, responses.ok)
+              return request('/api/tasks/message', basePayload, threadStartResultSchema)
             })
-          : request('/api/tasks/message', basePayload, responses.ok))
+          : request('/api/tasks/message', basePayload, threadStartResultSchema))
         if (result.pending) {
           onPending({ ...pending, state: 'saved' })
           setAwaitingQueuedSubmission(null)
+        } else if (result.revision !== undefined && result.runtimeInstanceId) {
+          onPending({ ...pending, state: 'saved' })
         }
         acknowledged = !result.pending
         if (mode === 'stage' && !result.pending) {

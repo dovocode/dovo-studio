@@ -5,23 +5,26 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Text } from '../../ui/content/text'
 import { Switch } from '../../ui/controls/switch'
 import { useTheme } from '../../ui/theme'
+import { parsePatch, type StructuredPatch } from 'diff'
 import type { ReviewDiffProps } from './diff-lines'
 import {
-  diffLanguages,
   highlightDiffRowSlice,
   highlightedDiffRows,
+  parsedDiffLanguages,
   type HighlightedDiffRow,
 } from './diff-syntax'
 import { fileLanguage, type SyntaxTokenize } from '../../ui/content/syntax-highlighter'
 import { diffContentWidth } from './diff-layout'
-import { diffRows } from './diff-lines'
+import { fileDiffRows } from './diff-lines'
 import { useSyntax } from '../../ui/content/use-syntax'
 import { SyntaxText } from '../../ui/content/syntax-text'
 import { parseUnifiedHunks } from '@dovo/protocol'
 import { carZoom, useCarMode } from '../../runtime/preferences/app-preferences'
 
 const monospace = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
-const EAGER_HIGHLIGHT_PATCH_LIMIT = 128 * 1024
+const EAGER_HIGHLIGHT_PATCH_LIMIT = 16 * 1024
+const EAGER_HIGHLIGHT_ROW_LIMIT = 200
+const EAGER_HIGHLIGHT_SOURCE_LIMIT = 24 * 1024
 const LAZY_HIGHLIGHT_CHUNK_ROWS = 100
 const LAZY_HIGHLIGHT_CACHE_CHUNKS = 64
 const DIFF_LINE_HEIGHT = 20
@@ -67,13 +70,32 @@ export function DiffView({
   const insets = useSafeAreaInsets()
   const [localWrap, setWrap] = useState(false)
   const wrap = wrapLines ?? localWrap
-  const plainRows = useMemo(() => diffRows(patch), [patch])
-  const parsedHunks = useMemo(() => parseUnifiedHunks(patch), [patch])
-  const languages = useMemo(
-    () => diffLanguages(patch, path, previousPath),
-    [patch, path, previousPath],
+  const parsedPatch = useMemo<{ files?: StructuredPatch[]; rows: HighlightedDiffRow[] }>(() => {
+    try {
+      const files = parsePatch(patch)
+      const rows = files.flatMap(fileDiffRows)
+      if (rows.length) return { files, rows }
+    } catch {
+      // Keep malformed/provider-limited patches readable as raw text.
+    }
+    return { rows: patch.split('\n').map((text) => ({ text, kind: 'header' as const })) }
+  }, [patch])
+  const plainRows = parsedPatch.rows
+  const parsedHunks = useMemo(
+    () => (onDiscardHunk ? parseUnifiedHunks(patch) : []),
+    [onDiscardHunk, patch],
   )
-  const useChunkedHighlight = patch.length > EAGER_HIGHLIGHT_PATCH_LIMIT
+  const languages = useMemo(
+    () =>
+      parsedPatch.files
+        ? parsedDiffLanguages(parsedPatch.files, path, previousPath)
+        : [fileLanguage(previousPath ?? path), fileLanguage(path)],
+    [parsedPatch.files, path, previousPath],
+  )
+  const useChunkedHighlight =
+    patch.length > EAGER_HIGHLIGHT_PATCH_LIMIT ||
+    plainRows.length > EAGER_HIGHLIGHT_ROW_LIMIT ||
+    (before?.length ?? 0) + (after?.length ?? 0) > EAGER_HIGHLIGHT_SOURCE_LIMIT
   const oldLanguage = useMemo(() => fileLanguage(previousPath ?? path), [previousPath, path])
   const newLanguage = useMemo(() => fileLanguage(path), [path])
   const highlight = useCallback(
@@ -81,20 +103,28 @@ export function DiffView({
       useChunkedHighlight
         ? { rows: undefined, tokenize }
         : {
-            rows: highlightedDiffRows(patch, path, previousPath, tokenize, { before, after }),
+            rows: highlightedDiffRows(
+              patch,
+              path,
+              previousPath,
+              tokenize,
+              { before, after },
+              parsedPatch.files,
+            ),
             tokenize,
           },
-    [useChunkedHighlight, patch, path, previousPath, before, after],
+    [useChunkedHighlight, patch, path, previousPath, before, after, parsedPatch.files],
   )
   const syntax = useSyntax(languages, highlight)
   const chunkCache = useRef<{
     key: string
+    patch: string
     chunks: Map<number, (HighlightedDiffRow['spans'] | undefined)[]>
-  }>({ key: '', chunks: new Map() })
+  }>({ key: '', patch: '', chunks: new Map() })
   const lazyTokenize = useChunkedHighlight ? syntax?.value?.tokenize : undefined
-  const chunkCacheKey = `${patch.length}:${oldLanguage ?? ''}:${newLanguage ?? ''}:${syntaxTheme.name}`
-  if (chunkCache.current.key !== chunkCacheKey) {
-    chunkCache.current = { key: chunkCacheKey, chunks: new Map() }
+  const chunkCacheKey = `${oldLanguage ?? ''}:${newLanguage ?? ''}:${syntaxTheme.name}:${path ?? ''}:${previousPath ?? ''}`
+  if (chunkCache.current.key !== chunkCacheKey || chunkCache.current.patch !== patch) {
+    chunkCache.current = { key: chunkCacheKey, patch, chunks: new Map() }
   }
   const getRowSpans = useCallback(
     (item: HighlightedDiffRow, index: number) => {
@@ -126,11 +156,11 @@ export function DiffView({
   const contentWidth = useMemo(
     () =>
       diffContentWidth(
-        rows.map((row) => row.text),
+        plainRows.map((row) => row.text),
         width,
         textScale,
       ),
-    [rows, width, textScale],
+    [plainRows, width, textScale],
   )
   const listRef = useRef<FlatList<HighlightedDiffRow>>(null)
   useEffect(() => {

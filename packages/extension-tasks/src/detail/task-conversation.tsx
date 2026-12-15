@@ -518,12 +518,17 @@ export function TaskConversation({
     [id, messages, queue, pending, savedPending, task, pendingScope],
   )
   useEffect(() => {
+    const savedJournalIds = new Set(savedPending.map((item) => item.message.id))
     const acceptedJournalIds = new Set(
       savedPending.filter((item) => item.state === 'accepted').map((item) => item.message.id),
     )
     setPending((items) => {
       if (!items.length) return items
-      const accepted = new Set([...messages, ...(queue ?? [])].map((item) => item.id))
+      const accepted = new Set([
+        ...messages.map((item) => item.id),
+        ...(queue ?? []).map((item) => item.id),
+        ...(task.consumedMessageIds ?? []),
+      ])
       let changed = false
       const next: typeof items = []
       for (const item of items) {
@@ -531,7 +536,10 @@ export function TaskConversation({
           next.push(item)
           continue
         }
-        if (accepted.has(item.message.id)) {
+        if (
+          accepted.has(item.message.id) ||
+          (item.state === 'saved' && !savedJournalIds.has(item.message.id))
+        ) {
           changed = true
           continue
         }
@@ -544,7 +552,7 @@ export function TaskConversation({
       }
       return changed ? next : items
     })
-  }, [id, messages, queue, pendingScope, savedPending])
+  }, [id, messages, queue, task.consumedMessageIds, pendingScope, savedPending])
   const threadPending = useMemo(() => {
     const filtered = visiblePending.filter((item) => item.destination !== 'queue')
     return filtered.length ? filtered : EMPTY_THREAD_PENDING

@@ -17,7 +17,10 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
     <details className="studio-browser-disclosure space-y-2 px-3 py-2 text-xs">
       <summary className="flex cursor-pointer items-center gap-2 font-medium text-ink-primary">
         <Pin size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-        <span className="flex-1 truncate">Share pinned tabs{pins.active ? ' · On' : ''}</span>
+        <span className="flex-1 truncate">
+          Share pinned tabs
+          {pins.active ? ' · On' : pins.autoActive ? ' · Auto' : ''}
+        </span>
         <ChevronDown
           size={13}
           className="studio-browser-disclosure-chevron shrink-0 text-ink-tertiary"
@@ -28,6 +31,29 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
         Share full home URLs, including query strings, and unpins between selected profiles. Pages
         stay open and sign-ins stay separate.
       </p>
+      {pins.autoSupported && !pins.active && (
+        <div className="space-y-1.5 rounded-lg border border-border-subtle/70 bg-surface-primary/60 p-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium text-ink-primary">
+              {pins.autoEnabled
+                ? `Automatic sync across your machines · ${pins.autoCount}`
+                : 'Automatic cross-machine sync · Off'}
+            </span>
+            <Button
+              size="sm"
+              variant={pins.autoEnabled ? 'outline' : 'default'}
+              onClick={() => pins.setAutoEnabled(!pins.autoEnabled)}
+            >
+              {pins.autoEnabled ? 'Turn off' : 'Turn on'}
+            </Button>
+          </div>
+          <p className="text-[11px] text-ink-tertiary">
+            {pins.autoEnabled
+              ? 'Pinned tabs and unpins stay synced across all paired computers and phones. Private profiles are never shared.'
+              : 'Local pinned tabs stay on this machine only until turned back on.'}
+          </p>
+        </div>
+      )}
       {!pins.active ? (
         <>
           <p>Start with {pins.label}. Open a tab in each other profile you want to add.</p>

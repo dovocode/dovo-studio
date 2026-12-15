@@ -909,6 +909,8 @@ export const snapshotSchema = mutableStruct({
   projectOrganizationSupported: Schema.optional(Schema.Literal(true)),
   organizationSettingsSupported: Schema.optional(Schema.Literal(true)),
   sharedOrganizationsSupported: Schema.optional(Schema.Literal(true)),
+  sharedPinnedTabsSupported: Schema.optional(Schema.Literal(true)),
+  sharedBrowserProfilesSupported: Schema.optional(Schema.Literal(true)),
   projectWorktreeTransfersSupported: Schema.optional(Schema.Boolean),
   projectTransfers: Schema.optional(mutableArray(projectTransferSchema)),
   taskBehaviorSupported: Schema.optional(Schema.Boolean),

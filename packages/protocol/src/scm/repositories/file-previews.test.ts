@@ -1,8 +1,13 @@
+import { applyPatch, diffLines } from 'diff'
 import { expect, it } from 'vite-plus/test'
 import {
   AUTO_HIGHLIGHT_DIFF_LIMIT,
   canAutoHighlightPreview,
+  canCacheFilePreview,
   checkpointFiles,
+  countLineChanges,
+  createMemoryFilePreviewCache,
+  createTrimmedUnifiedPatch,
   filePreviewLabel,
   filePreviewMaxSideSize,
   undoBackupTurn,
@@ -100,4 +105,77 @@ it('prioritizes durable pending undo recovery over newer completed turns', () =>
       newer,
     ])?.id,
   ).toBe('pending')
+})
+
+it('counts line changes accurately across edge cases and large files', () => {
+  const large = Array.from({ length: 600 }, (_, i) => `export const line_${i} = ${i};\n`).join('')
+  const largeEdited = large.replace(
+    'export const line_300 = 300;\n',
+    'export const line_300 = 999;\nexport const extra = 1;\n',
+  )
+  const pairs: [string, string][] = [
+    ['', ''],
+    ['same\n', 'same\n'],
+    ['', 'one\ntwo\n'],
+    ['', 'one\ntwo'],
+    ['one\ntwo\n', ''],
+    ['a\nb\nc\n', 'a\nc\n'],
+    ['b\nc\n', 'c\n'],
+    ['xb\nc\n', 'b\nc\n'],
+    ['a\nb\n', 'a\nb'],
+    ['a\nb', 'a\nb\nc'],
+    ['a\r\nb\r\n', 'a\r\nc\r\n'],
+    [large, largeEdited],
+  ]
+  for (const [before, after] of pairs) {
+    const expected = diffLines(before, after).reduce(
+      (sum, part) => ({
+        additions: sum.additions + (part.added ? part.count : 0),
+        deletions: sum.deletions + (part.removed ? part.count : 0),
+      }),
+      { additions: 0, deletions: 0 },
+    )
+    expect(countLineChanges(before, after)).toEqual(expected)
+  }
+})
+
+it('produces exact applyable unified patches when trimming large shared prefixes and suffixes', () => {
+  const baseLines = Array.from({ length: 300 }, (_, i) => `const value_${i} = ${i};`)
+  const before = `${baseLines.join('\n')}\n`
+  const afterLines = [...baseLines]
+  afterLines[150] = 'const value_150 = 999;'
+  afterLines.splice(151, 0, 'const inserted = true;')
+  const after = `${afterLines.join('\n')}\n`
+  const patch = createTrimmedUnifiedPatch('src/example.ts', before, after)
+  expect(patch).toContain('@@ -147,9 +147,10 @@')
+  expect(applyPatch(before, patch)).toBe(after)
+
+  const noTrailingBefore = baseLines.join('\n')
+  const noTrailingAfter = afterLines.join('\n')
+  const noTrailingPatch = createTrimmedUnifiedPatch(
+    'src/example.ts',
+    noTrailingBefore,
+    noTrailingAfter,
+  )
+  expect(applyPatch(noTrailingBefore, noTrailingPatch)).toBe(noTrailingAfter)
+})
+
+it('bounds in-memory file preview cache entries and skips truncated full-diff fallbacks', () => {
+  const cache = createMemoryFilePreviewCache(2, 4096, 2048)
+  const a = { before: { kind: 'text' as const, size: 10, text: 'a', truncated: false } }
+  const b = { before: { kind: 'text' as const, size: 10, text: 'b', truncated: false } }
+  const c = { before: { kind: 'text' as const, size: 10, text: 'c', truncated: false } }
+  cache.set('a', a)
+  cache.set('b', b)
+  expect(cache.get('a')).toBe(a)
+  cache.set('c', c)
+  expect(cache.get('b')).toBeUndefined()
+  expect(cache.get('a')).toBe(a)
+  expect(cache.get('c')).toBe(c)
+
+  const truncatedFallback = {
+    before: { kind: 'text' as const, size: 100, text: 'prefix', truncated: true },
+  }
+  expect(canCacheFilePreview(truncatedFallback, true)).toBe(false)
+  expect(canCacheFilePreview(truncatedFallback, false)).toBe(true)
 })

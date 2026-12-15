@@ -30,11 +30,11 @@ import { useMemo, useEffect, useState, useRef } from 'react'
 import { Alert, Pressable, ScrollView, View } from 'react-native'
 import { Icon } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
-import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff'
 import {
   buildSingleHunkPatch,
-  buildUnifiedHunksFromTexts,
+  createTrimmedUnifiedPatch,
   hunkStageResponseSchema,
+  parseUnifiedHunks,
   responses,
   type Task,
 } from '@dovo/protocol'
@@ -152,14 +152,15 @@ export function TaskReview({
   }, [read, connected, task.id, checkoutId, commit, commitKey, commitRetry])
   const [requestedTab, setTab] = useState<ReviewTab>(initialTab)
   const tab = codeReviewsEnabled ? requestedTab : 'diff'
-  const codeReview = useTaskReview(
-    task.id,
-    JSON.stringify([
-      task.status,
-      task.files.map((file) => [file.path, changedFileFingerprint(file)]),
-    ]),
-    !task.example,
+  const taskFilesVersion = useMemo(
+    () => JSON.stringify(task.files.map((file) => [file.path, changedFileFingerprint(file)])),
+    [task.files],
   )
+  const codeReviewVersion = useMemo(
+    () => JSON.stringify([task.status, taskFilesVersion]),
+    [task.status, taskFilesVersion],
+  )
+  const codeReview = useTaskReview(task.id, codeReviewVersion, !task.example)
   const [scope, setScope] = useState<'working' | 'branch'>('working')
   const [branchDiff, setBranchDiff] = useState<typeof responses.branchDiff.Type>()
   const [branchError, setBranchError] = useState('')
@@ -188,7 +189,7 @@ export function TaskReview({
     return () => {
       active = false
     }
-  }, [scope, connected, call, task.id, task.repositoryId, task.files, lazyCheckout])
+  }, [scope, connected, call, task.id, task.repositoryId, taskFilesVersion, lazyCheckout])
   const [since, setSince] = useState<{ id: string; files: Task['files'] } | null>(null)
   const [contextPreview, setContextPreview] = useState<{
     path: string
@@ -356,16 +357,20 @@ export function TaskReview({
   )
   const patch = useMemo(
     () =>
-      file && !file.preview
-        ? createTwoFilesPatch(file.path, file.path, file.before, file.after, undefined, undefined, {
-            headerOptions: FILE_HEADERS_ONLY,
-          })
-        : '',
+      file && !file.preview ? createTrimmedUnifiedPatch(file.path, file.before, file.after) : '',
     [file?.path, file?.preview, file?.before, file?.after],
   )
+  const canStageHunks =
+    hunkStagingSupported &&
+    !commit &&
+    !checkpoint &&
+    !checkoutId &&
+    !since &&
+    scope === 'working' &&
+    Boolean(file && !file.preview)
   const hunks = useMemo(
-    () => (file && !file.preview ? buildUnifiedHunksFromTexts(file.before, file.after) : []),
-    [file?.path, file?.preview, file?.before, file?.after],
+    () => (canStageHunks && patch ? parseUnifiedHunks(patch) : []),
+    [canStageHunks, patch],
   )
   const stageHunk = (index: number, mode: 'stage' | 'unstage') => {
     const hunk = hunks[index]

@@ -110,6 +110,18 @@ function TaskRowView({
       prepareRuntimeTask(conn, task.id)
     }, 80)
   }
+  const prefetchNow = (event: { button?: number }) => {
+    if (
+      (event.button !== undefined && event.button !== 0) ||
+      selected ||
+      disabled ||
+      !owner.online ||
+      !owner.connection
+    )
+      return
+    cancelPrefetch()
+    prepareRuntimeTask(owner.connection, task.id)
+  }
   useEffect(() => cancelPrefetch, [])
   const activeTerminals = terminals + taskBackgroundTerminalCount(task)
   const terminalIndicator = activeTerminals > 0 && (
@@ -531,6 +543,7 @@ function TaskRowView({
                 )
               }}
               onClick={onSelect}
+              onPointerDown={prefetchNow}
               onMouseEnter={schedulePrefetch}
               onMouseLeave={cancelPrefetch}
               onFocus={schedulePrefetch}

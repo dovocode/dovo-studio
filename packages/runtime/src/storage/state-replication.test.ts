@@ -20,6 +20,8 @@ import {
   snapshotSchema,
   updateSharedSettingsEntry,
   emptySharedOrganizations,
+  emptySharedPinnedTabs,
+  emptySharedBrowserProfiles,
 } from '@dovo/protocol'
 import { backupRuntimeDatabase } from './backup.js'
 import { restoreRuntimeBackup } from './backups.js'
@@ -271,7 +273,32 @@ it('syncs directly in both directions over authenticated HTTP and removes revoke
       ...emptySharedOrganizations(),
       names: [{ id: 'platform', name: 'Platform', updatedAt: 100, changeId: 'create' }],
     }
+    const sharedPinned = {
+      ...emptySharedPinnedTabs(),
+      entries: [
+        {
+          url: 'https://github.com/dovocode/dovo-studio',
+          pinned: true,
+          profileName: 'Work',
+          updatedAt: 100,
+          changeId: 'pin-create',
+        },
+      ],
+    }
+    const sharedProfiles = {
+      ...emptySharedBrowserProfiles(),
+      entries: [
+        {
+          id: 'milence',
+          profile: { id: 'milence', name: 'Milence', emoji: '💼' },
+          updatedAt: 100,
+          changeId: 'profile-create',
+        },
+      ],
+    }
     b.runtime.services.defaults.mergeOrganizations(sharedOrganization)
+    b.runtime.services.defaults.mergePinnedTabs(sharedPinned)
+    b.runtime.services.defaults.mergeBrowserProfiles(sharedProfiles)
     const before = global(b)
     pair(a, b, false)
     await a.runtime.services.stateReplication.refresh()
@@ -282,6 +309,15 @@ it('syncs directly in both directions over authenticated HTTP and removes revoke
     await expect
       .poll(() => a.runtime.services.defaults.get().sharedOrganizations)
       .toEqual(sharedOrganization)
+    await expect
+      .poll(() => a.runtime.services.defaults.get().sharedPinnedTabs)
+      .toEqual(sharedPinned)
+    await expect
+      .poll(() => a.runtime.services.defaults.get().sharedBrowserProfiles)
+      .toEqual(sharedProfiles)
+    await expect
+      .poll(() => a.runtime.services.preferences.get().browserProfiles)
+      .toContainEqual({ id: 'milence', name: 'Milence', emoji: '💼' })
     expect(
       (await b.runtime.services.stateReplication.history('global')).map(
         (entry) => entry.value?.taskDefaults?.setupCommand,

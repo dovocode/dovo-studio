@@ -5,6 +5,10 @@ import {
   runtimeHasCustomName,
   mergeSharedSettings,
   SharedStateSynchronization,
+  diffBrowserProfilesToShared,
+  projectSharedBrowserProfiles,
+  emptySharedBrowserProfiles,
+  type BrowserProfile,
   randomUUID,
   writeRuntimeSnapshotCache,
   RuntimeMutations,
@@ -145,6 +149,10 @@ export function WorkspaceProvider({
     backgroundActivity,
     sharedScopedSettings,
     sharedOrganizations,
+    sharedPinnedTabs,
+    sharedBrowserProfiles,
+    autoSyncBrowserProfiles,
+    browserProfiles,
     globalAgentPresets,
     retiredGlobalAgentPresets,
     globalModelPreferences,
@@ -629,7 +637,11 @@ export function WorkspaceProvider({
                     cached.workspace.tasks,
                     cached,
                   )
-                  yield* mutations.messagesCachedEffect(entry.profile.connection, cached)
+                  yield* mutations.messagesCachedEffect(
+                    entry.profile.connection,
+                    cached,
+                    entrySnapshot,
+                  )
                 }
               }),
             )
@@ -873,9 +885,16 @@ export function WorkspaceProvider({
                 )
               outbox = oldOutbox ?? outbox
             }
+            const switchMaxAgeMs =
+              readAppPreferences().backgroundActivity === 'reduced' ? 180_000 : 60_000
             const cached =
               !proof && !replacing
-                ? recentSnapshot(profile, overviewsRef.current[profile.id])
+                ? recentSnapshot(
+                    profile,
+                    overviewsRef.current[profile.id],
+                    Date.now(),
+                    selectSaved ? switchMaxAgeMs : 15_000,
+                  )
                 : null
             let offlineError: string | null = null
             const value =
@@ -955,14 +974,15 @@ export function WorkspaceProvider({
                     catch: connectionError,
                   })
                 : profile.connection
-            yield* Effect.tryPromise({
-              try: () =>
-                writeWorkspaceDocument(
-                  `${storageKey}.before-connection`,
-                  encodeWorkspace(current.current),
-                ),
-              catch: connectionError,
-            }).pipe(Effect.uninterruptible)
+            if (!(selectSaved && connectionRef.current))
+              yield* Effect.tryPromise({
+                try: () =>
+                  writeWorkspaceDocument(
+                    `${storageKey}.before-connection`,
+                    encodeWorkspace(current.current),
+                  ),
+                catch: connectionError,
+              }).pipe(Effect.uninterruptible)
             if (attempt !== connecting.current || !accepts())
               return yield* Effect.fail(
                 new Error('The workspace changed while connecting. Try again after it syncs.'),
@@ -2371,6 +2391,11 @@ export function WorkspaceProvider({
       readShared: () => readAppPreferences().sharedScopedSettings,
       readOrganizations: () => readAppPreferences().sharedOrganizations,
       publishOrganizations: (sharedOrganizations) => updateAppPreferences({ sharedOrganizations }),
+      readPinnedTabs: () => readAppPreferences().sharedPinnedTabs,
+      publishPinnedTabs: (sharedPinnedTabs) => updateAppPreferences({ sharedPinnedTabs }),
+      readBrowserProfiles: () => readAppPreferences().sharedBrowserProfiles,
+      publishBrowserProfiles: (sharedBrowserProfiles) =>
+        updateAppPreferences({ sharedBrowserProfiles }),
       publish: (shared) =>
         updateAppPreferences({
           sharedScopedSettings: mergeSharedSettings(
@@ -2414,7 +2439,48 @@ export function WorkspaceProvider({
       visibleRuntimes,
       ready && (inputPreview || document.visibilityState === 'visible'),
     )
-  }, [visibleRuntimes, sharedScopedSettings, sharedOrganizations, ready, inputPreview])
+  }, [
+    visibleRuntimes,
+    sharedScopedSettings,
+    sharedOrganizations,
+    sharedPinnedTabs,
+    sharedBrowserProfiles,
+    ready,
+    inputPreview,
+  ])
+  const observedBrowserProfiles = useRef<BrowserProfile[] | null>(null)
+  const sharedBrowserProfilesSupported = visibleRuntimes.some(
+    (entry) => entry.snapshot?.sharedBrowserProfilesSupported === true,
+  )
+  useEffect(() => {
+    if (!ready || !autoSyncBrowserProfiles || !sharedBrowserProfilesSupported) {
+      observedBrowserProfiles.current = null
+      return
+    }
+    const currentShared = sharedBrowserProfiles ?? emptySharedBrowserProfiles()
+    const diff = diffBrowserProfilesToShared({
+      before: observedBrowserProfiles.current,
+      after: browserProfiles,
+      shared: currentShared,
+      now: Date.now(),
+      createChangeId: randomUUID,
+    })
+    const projected = projectSharedBrowserProfiles(browserProfiles, diff.shared)
+    observedBrowserProfiles.current = projected
+    const profilesChanged = JSON.stringify(projected) !== JSON.stringify(browserProfiles)
+    if (diff.changed || profilesChanged) {
+      updateAppPreferences({
+        ...(diff.changed ? { sharedBrowserProfiles: diff.shared } : {}),
+        ...(profilesChanged ? { browserProfiles: projected } : {}),
+      })
+    }
+  }, [
+    ready,
+    autoSyncBrowserProfiles,
+    sharedBrowserProfilesSupported,
+    browserProfiles,
+    sharedBrowserProfiles,
+  ])
   const readCache = useMemo(
     () =>
       connection
@@ -2439,7 +2505,7 @@ export function WorkspaceProvider({
         : (snapshot ?? undefined)
       return mutations.pendingMessages(target, task, targetSnapshot)
     },
-    [connection, mutations, snapshot],
+    [connection, mutations, snapshot, overviews, mutationVersion],
   )
   const localRuntimeId =
     runtimeRegistry.profiles.find((profile) => profile.connection.token === localOwnerToken.current)

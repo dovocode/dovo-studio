@@ -13,6 +13,8 @@ import {
 import { titleGenerationSettingsSchema } from '../../tasks/title-generation.js'
 import { resolveScopedSettings } from './scoped-settings.js'
 import { sharedOrganizationsSchema } from './shared-organizations.js'
+import { sharedPinnedTabsSchema } from './shared-pinned-tabs.js'
+import { sharedBrowserProfilesSchema } from './shared-browser-profiles.js'
 import { resolveDefaultPermissionPolicy } from '../../auth/permission-policy.js'
 import { resolveProviderAccess } from '../../auth/access.js'
 
@@ -23,6 +25,8 @@ export const modelPreferencesSchema = Schema.Record(
 export const runtimeDefaultsSchema = mutableStruct({
   scopedSettings: Schema.optional(scopedSettingsSchema),
   sharedOrganizations: Schema.optional(sharedOrganizationsSchema),
+  sharedPinnedTabs: Schema.optional(sharedPinnedTabsSchema),
+  sharedBrowserProfiles: Schema.optional(sharedBrowserProfilesSchema),
   organizations: Schema.optional(
     Schema.Record(
       Schema.String,

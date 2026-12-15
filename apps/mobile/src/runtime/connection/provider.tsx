@@ -11,6 +11,10 @@ import {
   runtimeHasCustomName,
   mergeSharedSettings,
   SharedStateSynchronization,
+  diffBrowserProfilesToShared,
+  projectSharedBrowserProfiles,
+  emptySharedBrowserProfiles,
+  type BrowserProfile,
   writeRuntimeSnapshotCache,
   releaseRecentRuntimeThreads,
   hydrateOfflineOverview,
@@ -549,7 +553,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
             cached.workspace.tasks,
             cached,
           )
-          yield* mutations.messagesCachedEffect(entry.profile.connection, cached)
+          yield* mutations.messagesCachedEffect(entry.profile.connection, cached, entry.snapshot)
         }
         const latest = entryRef.current[id]
         if (latest?.snapshot === entry.snapshot && latest.pulls === entry.pulls)
@@ -776,13 +780,21 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     [storageLock, persistRegistryEffect],
   )
   const snapshotPending = useRef(
-    new Map<string, { connection: RuntimeConnection; effect: Effect.Effect<void, Error> }>(),
+    new Map<
+      string,
+      { connection: RuntimeConnection; path: string; effect: Effect.Effect<void, Error> }
+    >(),
   )
   const refreshProfileEffect = useCallback(
     (profile: RuntimeProfile) =>
       Effect.suspend(() => {
+        const path = runtimeSnapshotPath(profile.connection)
         const pending = snapshotPending.current.get(profile.id)
-        if (pending && sameRuntimeConnection(pending.connection, profile.connection))
+        if (
+          pending &&
+          pending.path === path &&
+          sameRuntimeConnection(pending.connection, profile.connection)
+        )
           return pending.effect
         const workspaceCheckpoint = mutations.workspaceRefreshCheckpoint(profile.connection)
         const version = (sequence.current.get(profile.id) ?? 0) + 1
@@ -790,7 +802,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         const shared = Effect.runSync(
           Effect.cached(
             createRuntimeClient(profile.connection)
-              .requestEffect(runtimeSnapshotPath(profile.connection), undefined, snapshotSchema, {
+              .requestEffect(path, undefined, snapshotSchema, {
                 method: 'GET',
                 timeoutMs: 10000,
               })
@@ -848,7 +860,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
               ),
           ),
         )
-        snapshotPending.current.set(profile.id, { connection: profile.connection, effect: shared })
+        snapshotPending.current.set(profile.id, {
+          connection: profile.connection,
+          path,
+          effect: shared,
+        })
         return shared
       }),
     [updateEntry, mutations],
@@ -2010,6 +2026,10 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   const {
     sharedScopedSettings,
     sharedOrganizations,
+    sharedPinnedTabs,
+    sharedBrowserProfiles,
+    autoSyncBrowserProfiles,
+    browserProfiles,
     globalAgentPresets,
     retiredGlobalAgentPresets,
     globalModelPreferences,
@@ -2121,6 +2141,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       readOrganizations: () => readMobilePreferences().sharedOrganizations,
       publishOrganizations: (sharedOrganizations) =>
         updateMobilePreferences({ sharedOrganizations }),
+      readPinnedTabs: () => readMobilePreferences().sharedPinnedTabs,
+      publishPinnedTabs: (sharedPinnedTabs) => updateMobilePreferences({ sharedPinnedTabs }),
+      readBrowserProfiles: () => readMobilePreferences().sharedBrowserProfiles,
+      publishBrowserProfiles: (sharedBrowserProfiles) =>
+        updateMobilePreferences({ sharedBrowserProfiles }),
       publish: (shared) =>
         updateMobilePreferences({
           sharedScopedSettings: mergeSharedSettings(
@@ -2146,11 +2171,52 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   }, [computerRefresh, setSettingsSyncError])
   useEffect(() => {
     sharedStateSync.current?.update(overviews, ready && appForeground)
-  }, [overviews, sharedScopedSettings, sharedOrganizations, ready, appForeground])
+  }, [
+    overviews,
+    sharedScopedSettings,
+    sharedOrganizations,
+    sharedPinnedTabs,
+    sharedBrowserProfiles,
+    ready,
+    appForeground,
+  ])
+  const observedBrowserProfiles = useRef<BrowserProfile[] | null>(null)
+  const sharedBrowserProfilesSupported = overviews.some(
+    (entry) => entry.snapshot?.sharedBrowserProfilesSupported === true,
+  )
+  useEffect(() => {
+    if (!ready || !autoSyncBrowserProfiles || !sharedBrowserProfilesSupported) {
+      observedBrowserProfiles.current = null
+      return
+    }
+    const currentShared = sharedBrowserProfiles ?? emptySharedBrowserProfiles()
+    const diff = diffBrowserProfilesToShared({
+      before: observedBrowserProfiles.current,
+      after: browserProfiles,
+      shared: currentShared,
+      now: Date.now(),
+      createChangeId: randomUUID,
+    })
+    const projected = projectSharedBrowserProfiles(browserProfiles, diff.shared)
+    observedBrowserProfiles.current = projected
+    const profilesChanged = JSON.stringify(projected) !== JSON.stringify(browserProfiles)
+    if (diff.changed || profilesChanged) {
+      updateMobilePreferences({
+        ...(diff.changed ? { sharedBrowserProfiles: diff.shared } : {}),
+        ...(profilesChanged ? { browserProfiles: projected } : {}),
+      })
+    }
+  }, [
+    ready,
+    autoSyncBrowserProfiles,
+    sharedBrowserProfilesSupported,
+    browserProfiles,
+    sharedBrowserProfiles,
+  ])
   const pendingMessages = useCallback(
     (task: Task) =>
       connection ? mutations.pendingMessages(connection, task, active?.snapshot ?? undefined) : [],
-    [connection, mutations, active?.snapshot],
+    [connection, mutations, active?.snapshot, mutationVersion],
   )
   const pendingMessagesFor = useCallback(
     (owner: RuntimeProfile, task: Task) => {
@@ -2161,7 +2227,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           : undefined
       return mutations.pendingMessages(owner.connection, task, ownerSnapshot)
     },
-    [mutations],
+    [mutations, entries, mutationVersion],
   )
   const mutationStatus = useCallback(
     (owner: RuntimeProfile) => mutations.status(owner.connection),

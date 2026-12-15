@@ -1651,6 +1651,76 @@ it('defers sleeping during live media and releases the page after activity ends'
   expect(mocks.contents.close).toHaveBeenCalledOnce()
 })
 
+it('prevents background throttling, sleep, and eviction while media is playing even when muted', async () => {
+  vi.useFakeTimers()
+  const call = handler()
+  await call(event, workspaceShow)
+  const started = listener('media-started-playing')
+  const paused = listener('media-paused')
+  if (typeof started !== 'function' || typeof paused !== 'function')
+    throw new Error('Missing native media playback listeners')
+  started()
+  expect(mocks.contents.setBackgroundThrottling).toHaveBeenLastCalledWith(false)
+  await call(event, { action: 'set-audio-muted', key: 'shared', muted: true })
+  expect(mocks.contents.setBackgroundThrottling).toHaveBeenLastCalledWith(false)
+  await call(event, { action: 'hide', key: 'shared' })
+  expect(mocks.contents.setBackgroundThrottling).toHaveBeenLastCalledWith(false)
+  expect(await call(event, { action: 'tab-activity', key: 'activity' })).toHaveProperty(
+    'protectedKeys',
+    ['shared'],
+  )
+  await vi.advanceTimersByTimeAsync(6 * 60_000)
+  expect(mocks.contents.close).not.toHaveBeenCalled()
+  // Brief track transition or buffering pause keeps the background tab alive within the grace window.
+  paused()
+  expect(mocks.contents.setBackgroundThrottling).toHaveBeenLastCalledWith(true)
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(mocks.contents.close).not.toHaveBeenCalled()
+  started()
+  expect(mocks.contents.setBackgroundThrottling).toHaveBeenLastCalledWith(false)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(mocks.contents.close).not.toHaveBeenCalled()
+  // Sustained pause past the grace window allows the background sweep to reclaim the tab.
+  paused()
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(mocks.contents.close).toHaveBeenCalledOnce()
+})
+
+it('keeps a tab awake via per-frame media tracking when a second element pauses and defers sleep until playback ends', async () => {
+  vi.useFakeTimers()
+  const call = handler()
+  await call(event, workspaceShow)
+  const tabMedia = mocks.contents.ipc.on.mock.calls.find(
+    ([name]) => name === 'browser:tab-media',
+  )?.[1]
+  const started = listener('media-started-playing')
+  const paused = listener('media-paused')
+  if (
+    typeof tabMedia !== 'function' ||
+    typeof started !== 'function' ||
+    typeof paused !== 'function'
+  )
+    throw new Error('Missing media activity listeners')
+  started()
+  tabMedia({ senderFrame: mocks.contents.mainFrame }, true)
+  // Another element on the page pauses, firing Chromium's media-paused while the primary media keeps playing.
+  paused()
+  await call(event, { action: 'hide', key: 'shared' })
+  await call(event, { action: 'sleep', key: 'shared' })
+  expect(mocks.contents.setBackgroundThrottling).toHaveBeenLastCalledWith(false)
+  expect(await call(event, { action: 'tab-activity', key: 'activity' })).toHaveProperty(
+    'protectedKeys',
+    ['shared'],
+  )
+  await vi.advanceTimersByTimeAsync(6 * 60_000)
+  expect(mocks.contents.close).not.toHaveBeenCalled()
+  // Once all frames report media stopped, the deferred sleep releases the page on the next sweep.
+  tabMedia({ senderFrame: mocks.contents.mainFrame }, false)
+  expect(mocks.contents.setBackgroundThrottling).toHaveBeenLastCalledWith(true)
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(mocks.contents.close).toHaveBeenCalledOnce()
+})
+
 it('throttles sleeping private tabs without deleting their in-memory sign-in data', async () => {
   vi.useFakeTimers()
   const call = handler()

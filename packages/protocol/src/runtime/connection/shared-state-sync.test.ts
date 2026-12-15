@@ -16,6 +16,16 @@ import {
   sharedOrganizationsSchema,
   mergeSharedOrganizations,
 } from './shared-organizations.js'
+import {
+  emptySharedPinnedTabs,
+  sharedPinnedTabsSchema,
+  mergeSharedPinnedTabs,
+} from './shared-pinned-tabs.js'
+import {
+  emptySharedBrowserProfiles,
+  sharedBrowserProfilesSchema,
+  mergeSharedBrowserProfiles,
+} from './shared-browser-profiles.js'
 import { Schema } from 'effect'
 
 const controllers: SharedStateSynchronization[] = []
@@ -203,6 +213,123 @@ it('carries organizations to a second supporting computer after the first goes o
   expect(request.mock.calls.filter((call) => call[1] === '/api/state/organizations')).toHaveLength(
     1,
   )
+})
+
+it('synchronizes shared pinned tabs across runtimes that advertise support and skips older runtimes', async () => {
+  vi.useFakeTimers()
+  const source = target('source')
+  const destination = target('destination')
+  const older = target('older')
+  const peers = new Map(
+    await Promise.all(
+      ['source', 'destination', 'older'].map(async (id) => [id, await peer(id)] as const),
+    ),
+  )
+  const shared = {
+    entries: [
+      {
+        url: 'https://github.com/dovocode/dovo-studio',
+        pinned: true,
+        profileName: 'Work',
+        updatedAt: 10,
+        changeId: 'pin-1',
+      },
+    ],
+  }
+  source.snapshot!.sharedPinnedTabsSupported = true
+  source.snapshot!.defaults!.sharedPinnedTabs = shared
+  destination.snapshot!.sharedPinnedTabsSupported = true
+  const exchangeSchema = Schema.Struct({ pinnedTabs: sharedPinnedTabsSchema })
+  const request = vi.fn<SharedStateSyncOptions['request']>(async (profile, path, input) => {
+    const id = profile.connection.runtimeId!
+    if (path === '/api/state/exchange') return peers.get(id)!.exchange(input)
+    expect(path).toBe('/api/state/pinned-tabs')
+    expect(id).toBe('destination')
+    const result = decode(exchangeSchema, input)
+    destination.snapshot!.defaults!.sharedPinnedTabs = result.pinnedTabs
+    return result
+  })
+  let stored = emptySharedPinnedTabs()
+  const sync = new SharedStateSynchronization({
+    storage: memory(),
+    createReplicaId: () => 'app:pinned-tabs-test',
+    readShared: () => [],
+    publish: () => {},
+    readPinnedTabs: () => stored,
+    publishPinnedTabs: (next) => {
+      stored = mergeSharedPinnedTabs(stored, next)
+    },
+    request,
+    error: () => {},
+    intervalMs: null,
+  })
+  controllers.push(sync)
+  sync.update([source], true)
+  await flush()
+  expect(stored).toEqual(shared)
+  sync.update([{ ...source, connected: false }, destination, older], true)
+  await flush()
+  expect(destination.snapshot!.defaults!.sharedPinnedTabs).toEqual(shared)
+  expect(request.mock.calls.filter((call) => call[1] === '/api/state/pinned-tabs')).toHaveLength(1)
+})
+
+it('synchronizes shared browser profile definitions across runtimes that advertise support and skips older runtimes', async () => {
+  vi.useFakeTimers()
+  const source = target('source')
+  const destination = target('destination')
+  const older = target('older')
+  const peers = new Map(
+    await Promise.all(
+      ['source', 'destination', 'older'].map(async (id) => [id, await peer(id)] as const),
+    ),
+  )
+  const shared = {
+    entries: [
+      {
+        id: 'milence',
+        profile: { id: 'milence', name: 'Milence', emoji: '💼' },
+        updatedAt: 10,
+        changeId: 'profile-1',
+      },
+    ],
+  }
+  source.snapshot!.sharedBrowserProfilesSupported = true
+  source.snapshot!.defaults!.sharedBrowserProfiles = shared
+  destination.snapshot!.sharedBrowserProfilesSupported = true
+  const exchangeSchema = Schema.Struct({ browserProfiles: sharedBrowserProfilesSchema })
+  const request = vi.fn<SharedStateSyncOptions['request']>(async (profile, path, input) => {
+    const id = profile.connection.runtimeId!
+    if (path === '/api/state/exchange') return peers.get(id)!.exchange(input)
+    expect(path).toBe('/api/state/browser-profiles')
+    expect(id).toBe('destination')
+    const result = decode(exchangeSchema, input)
+    destination.snapshot!.defaults!.sharedBrowserProfiles = result.browserProfiles
+    return result
+  })
+  let stored = emptySharedBrowserProfiles()
+  const sync = new SharedStateSynchronization({
+    storage: memory(),
+    createReplicaId: () => 'app:browser-profiles-test',
+    readShared: () => [],
+    publish: () => {},
+    readBrowserProfiles: () => stored,
+    publishBrowserProfiles: (next) => {
+      stored = mergeSharedBrowserProfiles(stored, next)
+    },
+    request,
+    error: () => {},
+    intervalMs: null,
+  })
+  controllers.push(sync)
+  sync.update([source], true)
+  await flush()
+  expect(stored).toEqual(shared)
+  sync.update([{ ...source, connected: false }, destination, older], true)
+  await flush()
+  expect(destination.snapshot!.defaults!.sharedBrowserProfiles).toEqual(shared)
+  expect(
+    request.mock.calls.filter((call) => call[1] === '/api/state/browser-profiles'),
+  ).toHaveLength(1)
 })
 
 it('retries an unchanged edit after an offline failure without another form save', async () => {

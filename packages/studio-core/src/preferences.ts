@@ -25,6 +25,10 @@ import {
   sharedSettingsSchema,
   sharedOrganizationsSchema,
   emptySharedOrganizations,
+  sharedPinnedTabsSchema,
+  emptySharedPinnedTabs,
+  sharedBrowserProfilesSchema,
+  emptySharedBrowserProfiles,
 } from '@dovo/protocol'
 import { useMemo, useSyncExternalStore } from 'react'
 import { Schema } from 'effect'
@@ -63,6 +67,10 @@ const schema = mutableStruct({
   ...serviceUrlsSchema.fields,
   sharedScopedSettings: sharedSettingsSchema,
   sharedOrganizations: sharedOrganizationsSchema,
+  sharedPinnedTabs: sharedPinnedTabsSchema,
+  autoSyncPinnedTabs: Schema.Boolean,
+  sharedBrowserProfiles: sharedBrowserProfilesSchema,
+  autoSyncBrowserProfiles: Schema.Boolean,
   globalModelPreferencesUpdatedAt: Schema.Number,
   globalModelPreferences: Schema.NullOr(modelPreferencesSchema),
   globalAgentPresets: mutableArray(agentPresetSchema),
@@ -217,6 +225,10 @@ export const defaultAppPreferences: AppPreferences = {
   artifactsOrigin: '',
   sharedScopedSettings: [],
   sharedOrganizations: emptySharedOrganizations(),
+  sharedPinnedTabs: emptySharedPinnedTabs(),
+  autoSyncPinnedTabs: true,
+  sharedBrowserProfiles: emptySharedBrowserProfiles(),
+  autoSyncBrowserProfiles: true,
   globalModelPreferencesUpdatedAt: 0,
   globalModelPreferences: null,
   globalAgentPresets: [],

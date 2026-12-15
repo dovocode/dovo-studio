@@ -10,8 +10,19 @@ export type PendingMessage = {
   destination?: 'thread' | 'queue'
 }
 
+function isMessageDeliveredInTask(
+  task: Pick<Task, 'messages' | 'queue'> & Partial<Pick<Task, 'consumedMessageIds'>>,
+  messageId: string,
+) {
+  return (
+    task.messages.some((message) => message.id === messageId) ||
+    !!task.consumedMessageIds?.includes(messageId)
+  )
+}
+
 export function visiblePendingMessages(
-  task: Pick<Task, 'id' | 'messages' | 'queue'> & Partial<Pick<Task, 'status'>>,
+  task: Pick<Task, 'id' | 'messages' | 'queue'> &
+    Partial<Pick<Task, 'status' | 'consumedMessageIds'>>,
   pending: readonly PendingMessage[],
 ) {
   let lookups = 0
@@ -34,6 +45,7 @@ export function visiblePendingMessages(
       for (const message of task.queue ?? []) if (message.steering) candidates.add(message.id)
     const delivered = new Set<string>()
     for (const message of task.messages) if (candidates.has(message.id)) delivered.add(message.id)
+    for (const id of task.consumedMessageIds ?? []) if (candidates.has(id)) delivered.add(id)
     const queued = new Set((task.queue ?? []).map((message) => message.id))
     const byId = new Map<string, PendingMessage>()
     for (const item of pending)
@@ -54,7 +66,7 @@ export function visiblePendingMessages(
     if (
       message.steering &&
       task.status === 'running' &&
-      !task.messages.some((item) => item.id === message.id)
+      !isMessageDeliveredInTask(task, message.id)
     )
       byId.set(message.id, { taskId: task.id, message, state: 'sending', destination: 'thread' })
   }
@@ -125,11 +137,11 @@ export function savedPendingMessages(task: Task, journal: MutationOutbox): Pendi
 
 /** Presentation only: never persist an unacknowledged message into the workspace. */
 export function visiblePendingMessage(
-  task: Pick<Task, 'id' | 'messages' | 'queue'>,
+  task: Pick<Task, 'id' | 'messages' | 'queue'> & Partial<Pick<Task, 'consumedMessageIds'>>,
   pending: PendingMessage | null,
 ) {
   return pending?.taskId === task.id &&
-    !task.messages.some((message) => message.id === pending.message.id) &&
+    !isMessageDeliveredInTask(task, pending.message.id) &&
     !task.queue?.some((message) => message.id === pending.message.id)
     ? pending
     : null
@@ -145,11 +157,15 @@ export function pendingMessageDestination(
     : 'thread'
 }
 export function pendingMessageQueue(
-  task: Pick<Task, 'id' | 'messages' | 'queue'> & Partial<Pick<Task, 'status'>>,
+  task: Pick<Task, 'id' | 'messages' | 'queue'> &
+    Partial<Pick<Task, 'status' | 'consumedMessageIds'>>,
   pending: PendingMessage | readonly PendingMessage[] | null,
 ): NonNullable<Task['queue']> {
   // History events can arrive before the next queue snapshot during a steering handoff.
-  const delivered = new Set(task.messages.map((message) => message.id))
+  const delivered = new Set([
+    ...task.messages.map((message) => message.id),
+    ...(task.consumedMessageIds ?? []),
+  ])
   const queue = (task.queue ?? []).filter(
     (message) => !delivered.has(message.id) && !(message.steering && task.status === 'running'),
   )

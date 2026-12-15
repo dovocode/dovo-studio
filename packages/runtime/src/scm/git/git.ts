@@ -37,7 +37,7 @@ import { GitBlobReader } from './cat-file-batch.js'
 import { detectInstalledOpeners, type InstalledOpener } from './installed-openers.js'
 import { folderOpenCommand, launchDesktop } from './open-folder.js'
 import type { RepositoryOpenTarget } from '@dovo/protocol'
-import type { FilePreviewMetadata } from '@dovo/protocol'
+import type { FilePreview, FilePreviewMetadata } from '@dovo/protocol'
 import { GithubBudget } from './github-budget.js'
 import type { GithubResponseInfo } from './github-rate-limit.js'
 import {
@@ -145,6 +145,33 @@ const MAX_WORKING_STAT_FILES = 2000
 const WORKING_STAT_CONCURRENCY = 12
 const INLINE_PREVIEW_CONCURRENCY = 8
 const MAX_CHANGED_FILE_CACHE = 2048
+const MAX_BLOB_PREVIEW_CACHE = 64
+const MAX_BLOB_PREVIEW_BYTES = 12 * 1024 * 1024
+const MAX_BLOB_PREVIEW_ENTRY_BYTES = 3 * 1024 * 1024
+const MAX_TREE_ENTRY_CACHE = 512
+const IMMUTABLE_HEX_OBJECT = /^[a-f0-9]{40,64}$/i
+
+function estimatePreviewBytes(preview: FilePreview): number {
+  return (
+    (preview.before?.text?.length ?? 0) +
+    (preview.before?.image?.length ?? 0) +
+    (preview.after?.text?.length ?? 0) +
+    (preview.after?.image?.length ?? 0) +
+    (preview.patch?.length ?? 0) +
+    256
+  )
+}
+
+function validateWorkingRelativePath(name: string) {
+  if (
+    !name ||
+    name.includes('\\') ||
+    name.includes('\0') ||
+    name.split('/').some((part) => part === '.git' || part === '..') ||
+    ['.', '..'].includes(name)
+  )
+    throw new HttpError(400, 'Invalid file path')
+}
 
 async function mapConcurrent<T, R>(
   items: readonly T[],
@@ -189,8 +216,67 @@ export class GitService {
   >()
   private branchComparisons = new Map<
     string,
-    { paths: Set<string>; before: string; after: string }
+    {
+      paths: Set<string>
+      sides: Map<string, Pick<FilePreviewMetadata, 'before' | 'after'>>
+      before: string
+      after: string
+    }
   >()
+  private blobPreviewCache = new Map<string, { preview: FilePreview; bytes: number }>()
+  private blobPreviewCacheBytes = 0
+  private pendingBlobPreviews = new Map<string, Promise<FilePreview>>()
+  private treeEntryCache = new Map<string, NonNullable<FilePreviewMetadata['before']> | null>()
+  private getCachedBlobPreview(key: string): FilePreview | undefined {
+    const cached = this.blobPreviewCache.get(key)
+    if (!cached) return undefined
+    this.blobPreviewCache.delete(key)
+    this.blobPreviewCache.set(key, cached)
+    return cached.preview
+  }
+  private rememberBlobPreview(key: string, preview: FilePreview) {
+    const bytes = estimatePreviewBytes(preview)
+    if (bytes > MAX_BLOB_PREVIEW_ENTRY_BYTES) return
+    const existing = this.blobPreviewCache.get(key)
+    if (existing) {
+      this.blobPreviewCacheBytes -= existing.bytes
+      this.blobPreviewCache.delete(key)
+    }
+    this.blobPreviewCache.set(key, { preview, bytes })
+    this.blobPreviewCacheBytes += bytes
+    while (
+      this.blobPreviewCache.size > MAX_BLOB_PREVIEW_CACHE ||
+      this.blobPreviewCacheBytes > MAX_BLOB_PREVIEW_BYTES
+    ) {
+      const oldest = this.blobPreviewCache.entries().next().value
+      if (!oldest) break
+      this.blobPreviewCache.delete(oldest[0])
+      this.blobPreviewCacheBytes -= oldest[1].bytes
+    }
+  }
+  private async cachedTreeFile(
+    cwd: string,
+    tree: string,
+    path: string,
+  ): Promise<NonNullable<FilePreviewMetadata['before']> | undefined> {
+    if (!IMMUTABLE_HEX_OBJECT.test(tree)) {
+      return (await this.treeFiles(cwd, tree, [path])).get(path)
+    }
+    const key = `${cwd}\0${tree}\0${path}`
+    const cached = this.treeEntryCache.get(key)
+    if (cached !== undefined) {
+      this.treeEntryCache.delete(key)
+      this.treeEntryCache.set(key, cached)
+      return cached ?? undefined
+    }
+    const found = (await this.treeFiles(cwd, tree, [path])).get(path)
+    this.treeEntryCache.set(key, found ?? null)
+    if (this.treeEntryCache.size > MAX_TREE_ENTRY_CACHE) {
+      const oldest = this.treeEntryCache.keys().next().value
+      if (oldest !== undefined) this.treeEntryCache.delete(oldest)
+    }
+    return found
+  }
   private sharedReaders = new Map<string, { until: number; value: Promise<string> }>()
   async retrievalReader(account: GithubAccount) {
     const key = createHash('sha256')
@@ -2305,15 +2391,8 @@ export class GitService {
     parentRealpaths?: Map<string, Promise<string>>,
   ) {
     // Validate the parent without following the leaf: symlink targets are previewed as text.
+    validateWorkingRelativePath(name)
     const parent = dirname(name)
-    if (
-      !name ||
-      name.includes('\\') ||
-      name.includes('\0') ||
-      name.split('/').some((part) => part === '.git' || part === '..') ||
-      ['.', '..'].includes(name)
-    )
-      throw new HttpError(400, 'Invalid file path')
     const resolveParent = () => {
       if (!parentRealpaths) return safeFile(root, parent)
       let cached = parentRealpaths.get(parent)
@@ -2361,21 +2440,35 @@ export class GitService {
       this.blobPrefix(root, hash, limit),
     patchOnly = false,
     parentRealpaths?: Map<string, Promise<string>>,
+    workingBaseline?: 'HEAD' | 'index',
   ) {
     // Validate the requested working path before passing it to any Git command.
-    const after = metadata ? undefined : await this.workingFile(root, name, parentRealpaths)
-    const sides = metadata ?? {
-      before: (
-        await this.treeFiles(root, 'HEAD', [name]).catch(async (error) => {
+    if (!metadata) validateWorkingRelativePath(name)
+    let sides: Pick<FilePreviewMetadata, 'before' | 'after'>
+    if (metadata) {
+      sides = metadata
+    } else {
+      const [headFiles, after] = await Promise.all([
+        this.treeFiles(root, 'HEAD', [name]).catch(async (error) => {
           if ((await this.command(root, ['rev-list', '--all', '--count'])).trim() === '0')
             return new Map<string, NonNullable<FilePreviewMetadata['before']>>()
           throw error
-        })
-      ).get(name),
-      after,
+        }),
+        this.workingFile(root, name, parentRealpaths),
+      ])
+      sides = { before: headFiles.get(name), after }
     }
     if (!sides.before && !sides.after)
       throw new HttpError(404, 'File is unavailable in the working checkout.')
+    const baseline = workingBaseline ?? (metadata ? undefined : 'HEAD')
+    let validatedWorking: { file: string; size: number; mtimeMs: number } | undefined
+    const canNativeWorking =
+      Boolean(baseline) &&
+      sides.before !== undefined &&
+      sides.after?.hash === 'working' &&
+      sides.after.mode !== '120000' &&
+      sides.after.mode !== '160000' &&
+      sides.before.size + sides.after.size > 128 * 1024
     return createFilePreview(
       name,
       sides,
@@ -2413,6 +2506,7 @@ export class GitService {
               409,
               'The file changed while loading its diff. Reload and try again.',
             )
+          validatedWorking = { file, size: info.size, mtimeMs: info.mtimeMs }
           return bytes.subarray(0, offset)
         } finally {
           await handle.close()
@@ -2423,6 +2517,40 @@ export class GitService {
       {
         patchOnly,
         nativePatch: (beforeHash, afterHash) => this.nativeBlobPatch(root, beforeHash, afterHash),
+        ...(canNativeWorking
+          ? {
+              nativeWorkingPatch: async () => {
+                if (!validatedWorking) return undefined
+                const args = [
+                  '--literal-pathspecs',
+                  'diff',
+                  '--no-color',
+                  '--no-ext-diff',
+                  '--no-textconv',
+                  '--text',
+                  '--histogram',
+                  '-U4',
+                  ...(baseline === 'HEAD' ? ['HEAD'] : []),
+                  '--',
+                  name,
+                ]
+                const raw = await this.readCommand(root, args, {
+                  timeout: 5_000,
+                  maxBuffer: 12 * 1024 * 1024,
+                }).catch(() => undefined)
+                if (raw === undefined) return undefined
+                const afterStat = await lstat(validatedWorking.file).catch(() => undefined)
+                if (
+                  !afterStat ||
+                  afterStat.isSymbolicLink() ||
+                  afterStat.size !== validatedWorking.size ||
+                  afterStat.mtimeMs !== validatedWorking.mtimeMs
+                )
+                  return undefined
+                return raw
+              },
+            }
+          : {}),
       },
     )
   }
@@ -2497,6 +2625,8 @@ export class GitService {
             true,
             undefined,
             patchOnly,
+            undefined,
+            'index',
           )
     const [currentEntries, currentHead] = await Promise.all([indexEntries(), head()])
     if (entries !== currentEntries || revision !== currentHead)
@@ -3022,28 +3152,59 @@ export class GitService {
     full = false,
     includePatch = false,
     patchOnly = false,
+    knownSides?: Pick<FilePreviewMetadata, 'before' | 'after'>,
   ) {
-    const sides = await Promise.all(
-      [before, after].map(async (tree) =>
-        tree
-          ? this.treeFiles(cwd, tree, [path])
-          : new Map<string, NonNullable<FilePreviewMetadata['before']>>(),
-      ),
-    )
-    const old = sides[0].get(path),
-      next = sides[1].get(path)
+    let old: NonNullable<FilePreviewMetadata['before']> | undefined
+    let next: NonNullable<FilePreviewMetadata['after']> | undefined
+    if (knownSides) {
+      old = knownSides.before
+      next = knownSides.after
+    } else {
+      ;[old, next] = await Promise.all([
+        before ? this.cachedTreeFile(cwd, before, path) : Promise.resolve(undefined),
+        this.cachedTreeFile(cwd, after, path),
+      ])
+    }
     if (!old && !next) throw new HttpError(404, 'This file is not in the saved snapshots.')
-    return createFilePreview(
+    const cacheKey = JSON.stringify([
+      cwd,
       path,
-      { before: old, after: next },
-      (hash, limit) => this.blobPrefix(cwd, hash, limit),
+      old?.hash ?? '',
+      old?.mode ?? '',
+      old?.size ?? -1,
+      next?.hash ?? '',
+      next?.mode ?? '',
+      next?.size ?? -1,
       full,
       includePatch,
-      {
-        patchOnly,
-        nativePatch: (beforeHash, afterHash) => this.nativeBlobPatch(cwd, beforeHash, afterHash),
-      },
-    )
+      patchOnly,
+    ])
+    const cached = this.getCachedBlobPreview(cacheKey)
+    if (cached) return cached
+    let pending = this.pendingBlobPreviews.get(cacheKey)
+    if (!pending) {
+      pending = createFilePreview(
+        path,
+        { before: old, after: next },
+        (hash, limit) => this.blobPrefix(cwd, hash, limit),
+        full,
+        includePatch,
+        {
+          patchOnly,
+          nativePatch: (beforeHash, afterHash) => this.nativeBlobPatch(cwd, beforeHash, afterHash),
+        },
+      )
+        .then((preview) => {
+          this.rememberBlobPreview(cacheKey, preview)
+          return preview
+        })
+        .finally(() => {
+          if (this.pendingBlobPreviews.get(cacheKey) === pending)
+            this.pendingBlobPreviews.delete(cacheKey)
+        })
+      this.pendingBlobPreviews.set(cacheKey, pending)
+    }
+    return pending
   }
   private async nativeBlobPatch(
     cwd: string,
@@ -3133,12 +3294,13 @@ export class GitService {
     const key = JSON.stringify([cwd, recorded])
     let pending = this.pendingBranchSnapshots.get(key)
     if (!pending) {
-      pending = this.branchTrees(cwd, recorded)
-        .then(async ({ before, base }) => ({
-          before,
-          base,
-          after: await this.snapshot(cwd, 'refs/dovo/reviews/branch-preview'),
-        }))
+      pending = Promise.all([this.branchTrees(cwd, recorded), this.workingTreeId(cwd)])
+        .then(async ([{ before, base }, tree]) => {
+          const ref = 'refs/dovo/reviews/branch-preview'
+          assertSafeGitRef(ref)
+          await this.command(cwd, ['update-ref', ref, tree])
+          return { before, base, after: tree }
+        })
         .finally(() => this.pendingBranchSnapshots.delete(key))
       this.pendingBranchSnapshots.set(key, pending)
     }
@@ -3164,9 +3326,16 @@ export class GitService {
     const comparison = createHash('sha256')
       .update(JSON.stringify([cwd, taskId, result.before, result.after]))
       .digest('hex')
+    const sides = new Map<string, Pick<FilePreviewMetadata, 'before' | 'after'>>()
+    for (const file of result.files) {
+      if (file.preview && (file.preview.before || file.preview.after)) {
+        sides.set(file.path, { before: file.preview.before, after: file.preview.after })
+      }
+    }
     this.branchComparisons.delete(comparison)
     this.branchComparisons.set(comparison, {
       paths: new Set(result.files.map((file) => file.path)),
+      sides,
       before: result.before,
       after: result.after,
     })
@@ -3195,14 +3364,28 @@ export class GitService {
       throw new HttpError(409, 'This branch comparison expired. Reload its changes.')
     if (!saved.paths.has(path))
       throw new HttpError(404, 'This file is not in the branch comparison.')
-    return this.checkpointFilePreview(cwd, saved.before, saved.after, path, full, patch, patchOnly)
+    return this.checkpointFilePreview(
+      cwd,
+      saved.before,
+      saved.after,
+      path,
+      full,
+      patch,
+      patchOnly,
+      saved.sides.get(path),
+    )
   }
   /** A recorded base applies only while its branch is checked out: its ref first, then the
    * commit the branch started from once that ref is deleted. Otherwise the default branch is
    * used. The checked-out branch is never its own base: comparing it finds no changes. */
   async branchTrees(cwd: string, recorded?: BranchBase) {
-    const head = (await this.command(cwd, ['rev-parse', '--verify', 'HEAD'])).trim()
-    const current = (await this.command(cwd, ['symbolic-ref', '-q', 'HEAD']).catch(() => '')).trim()
+    const [headRaw, currentRaw, originHeadRaw] = await Promise.all([
+      this.command(cwd, ['rev-parse', '--verify', 'HEAD']),
+      this.command(cwd, ['symbolic-ref', '-q', 'HEAD']).catch(() => ''),
+      this.command(cwd, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD']).catch(() => ''),
+    ])
+    const head = headRaw.trim()
+    const current = currentRaw.trim()
     const commit = async (ref: string) =>
       (
         await this.command(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).catch(
@@ -3221,13 +3404,8 @@ export class GitService {
         if (before) return { before, after: head, base }
       }
     }
-    const originHead = await this.command(cwd, [
-      'symbolic-ref',
-      '-q',
-      'refs/remotes/origin/HEAD',
-    ]).catch(() => '')
     const candidates = [
-      originHead.trim(),
+      originHeadRaw.trim(),
       'refs/remotes/origin/main',
       'refs/remotes/origin/master',
       'refs/heads/main',

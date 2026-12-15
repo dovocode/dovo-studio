@@ -218,6 +218,18 @@ type MessageSnapshot = Pick<
   workspace: Pick<RuntimeSnapshot['workspace'], 'tasks'>
 }
 
+function taskContainsMessage(
+  task: Pick<Task, 'messages' | 'queue' | 'consumedMessageIds'> | undefined,
+  messageId: string,
+) {
+  return !!(
+    task &&
+    (task.messages.some((message) => message.id === messageId) ||
+      task.queue?.some((message) => message.id === messageId) ||
+      task.consumedMessageIds?.includes(messageId))
+  )
+}
+
 function receiptAccountedBySnapshot(
   receipt: { revision: number; runtimeInstanceId: string },
   taskId: string,
@@ -225,10 +237,7 @@ function receiptAccountedBySnapshot(
   snapshot: MessageSnapshot,
 ): boolean {
   const task = snapshot.workspace.tasks.find((entry) => entry.id === taskId)
-  if (
-    task?.messages.some((message) => message.id === messageId) ||
-    task?.queue?.some((message) => message.id === messageId)
-  ) {
+  if (taskContainsMessage(task, messageId)) {
     return true
   }
   if (
@@ -244,6 +253,25 @@ function receiptAccountedBySnapshot(
     return !snapshot.detailTaskIds || snapshot.detailTaskIds.includes(taskId)
   }
   return !snapshot.olderSettled?.omitted
+}
+
+/** When disk caching drops a huge thread's detail, still retire receipts whose message is already
+ * absent from the live authoritative latest page and queue (nothing remains to cache for it). */
+function authoritativeSnapshotAccountsForAbsentMessage(
+  receipt: { revision: number; runtimeInstanceId: string },
+  taskId: string,
+  messageId: string,
+  snapshot: MessageSnapshot | undefined,
+): boolean {
+  if (!snapshot) return false
+  const task = snapshot.workspace.tasks.find((entry) => entry.id === taskId)
+  if (
+    task?.messages.some((message) => message.id === messageId) ||
+    task?.queue?.some((message) => message.id === messageId)
+  ) {
+    return false
+  }
+  return receiptAccountedBySnapshot(receipt, taskId, messageId, snapshot)
 }
 
 const awaitingCache = (state: State, item: MutationOutbox[number]) =>
@@ -854,10 +882,18 @@ export class RuntimeMutations {
   ): boolean {
     const state = this.state(connection)
     for (const item of state.pending) {
+      if (item.retainUntilCached) continue
+      const input =
+        item.path === '/api/tasks/message' || item.path === '/api/tasks/steer'
+          ? decodeResult(taskMessageSchema, item.input)
+          : undefined
+      if (!input?.success) continue
       const receipt = item.messageReceipt
-      if (!receipt) continue
-      const input = decodeResult(taskMessageSchema, item.input)
-      if (!input.success) continue
+      if (!receipt) {
+        const task = snapshot.workspace.tasks.find((entry) => entry.id === input.data.id)
+        if (taskContainsMessage(task, input.data.messageId)) return true
+        continue
+      }
       if (receiptAccountedBySnapshot(receipt, input.data.id, input.data.messageId, snapshot))
         return true
       if (
@@ -884,9 +920,7 @@ export class RuntimeMutations {
       const taskId = typeof input.id === 'string' ? input.id : ''
       const messageId = typeof input.messageId === 'string' ? input.messageId : ''
       const task = tasks.find((entry) => entry.id === taskId)
-      const present =
-        !!task &&
-        [...task.messages, ...(task.queue ?? [])].some((message) => message.id === messageId)
+      const present = taskContainsMessage(task, messageId)
       const cursor = state.confirmedMessageCursors.get(item.id)
       const accounted =
         present ||
@@ -1156,12 +1190,7 @@ export class RuntimeMutations {
               if (task) {
                 if (item.path !== '/api/tasks/message') return true
                 const message = decodeResult(taskMessageSchema, item.input)
-                return (
-                  message.success &&
-                  [...task.messages, ...(task.queue ?? [])].some(
-                    (saved) => saved.id === message.data.messageId,
-                  )
-                )
+                return message.success && taskContainsMessage(task, message.data.messageId)
               }
               const ack = state.creationCursors.get(item.id)
               // An absent row proves deletion only after the acknowledgement's cursor.
@@ -1208,6 +1237,7 @@ export class RuntimeMutations {
     > & {
       workspace: Pick<RuntimeSnapshot['workspace'], 'tasks'>
     },
+    authoritativeSnapshot?: MessageSnapshot,
   ) {
     const state = this.state(connection)
     const currentConnection = () =>
@@ -1225,12 +1255,30 @@ export class RuntimeMutations {
         if (!currentConnection()) return { generation, previousInstance }
         const cached = new Set<string>()
         for (const item of state.pending) {
-          const receipt = item.messageReceipt
-          if (!receipt) continue
-          const input = decodeResult(taskMessageSchema, item.input)
-          if (!input.success) continue
+          if (item.retainUntilCached) continue
+          const input =
+            item.path === '/api/tasks/message' || item.path === '/api/tasks/steer'
+              ? decodeResult(taskMessageSchema, item.input)
+              : undefined
+          if (!input?.success) continue
           const { id, messageId } = input.data
-          if (receiptAccountedBySnapshot(receipt, id, messageId, snapshot)) {
+          const receipt = item.messageReceipt
+          if (!receipt) {
+            // A timed-out or blocked send whose exact messageId is already durably present in the
+            // cached snapshot (messages, queue, or consumedMessageIds) has already been delivered.
+            const task = snapshot.workspace.tasks.find((entry) => entry.id === id)
+            if (taskContainsMessage(task, messageId)) cached.add(item.id)
+            continue
+          }
+          if (
+            receiptAccountedBySnapshot(receipt, id, messageId, snapshot) ||
+            authoritativeSnapshotAccountsForAbsentMessage(
+              receipt,
+              id,
+              messageId,
+              authoritativeSnapshot,
+            )
+          ) {
             cached.add(item.id)
             continue
           }
@@ -1243,6 +1291,10 @@ export class RuntimeMutations {
           yield* this.save(connection, state, (pending) =>
             pending.filter((item) => !cached.has(item.id)),
           )
+          if (
+            !state.pending.some((entry) => !attachmentUpload(entry) && !awaitingCache(state, entry))
+          )
+            state.error = null
           for (const id of cached) yield* this.acknowledge(connection, state, id)
         }
         return { generation, previousInstance }
@@ -1301,20 +1353,28 @@ export class RuntimeMutations {
                 )
                   return [item]
                 if (observed.state === 'present') {
+                  // The message existed before this runtime instance started, so it already existed
+                  // at `snapshot.revision` even if unrelated writes advanced `checked.revision`.
                   const nextReceipt = {
-                    revision: checked.revision,
+                    revision: snapshot.revision,
                     runtimeInstanceId: checked.runtimeInstanceId,
                   }
                   const task = snapshot.workspace.tasks.find(
                     (entry) => entry.id === observed.taskId,
                   )
                   if (
-                    task &&
-                    receiptAccountedBySnapshot(
+                    (task &&
+                      receiptAccountedBySnapshot(
+                        nextReceipt,
+                        observed.taskId,
+                        observed.messageId,
+                        snapshot,
+                      )) ||
+                    authoritativeSnapshotAccountsForAbsentMessage(
                       nextReceipt,
                       observed.taskId,
                       observed.messageId,
-                      snapshot,
+                      authoritativeSnapshot,
                     )
                   ) {
                     removed.add(item.id)

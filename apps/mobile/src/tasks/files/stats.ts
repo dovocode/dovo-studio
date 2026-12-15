@@ -1,5 +1,4 @@
-import { diffLines } from 'diff'
-import type { ChangedFile } from '@dovo/protocol'
+import { countLineChanges, type ChangedFile } from '@dovo/protocol'
 const statsCache = new WeakMap<
   ChangedFile,
   { before: string; after: string; stats: { additions: number; deletions: number } }
@@ -12,13 +11,7 @@ export function fileStats(file: ChangedFile) {
     const { additions = 0, deletions = 0 } = file.preview.savedCheckpoint ?? {}
     return { additions, deletions }
   }
-  const stats = diffLines(file.before, file.after).reduce(
-    (sum, change) => ({
-      additions: sum.additions + (change.added ? change.count : 0),
-      deletions: sum.deletions + (change.removed ? change.count : 0),
-    }),
-    { additions: 0, deletions: 0 },
-  )
+  const stats = countLineChanges(file.before, file.after)
   statsCache.set(file, { before: file.before, after: file.after, stats })
   return stats
 }

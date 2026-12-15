@@ -4,6 +4,44 @@ import { HttpError } from '../../errors.js'
 import { ProcessError } from '../../process.js'
 
 const PAGE_SIZE = 40
+const MAX_CACHED_COMMITS = 256
+const MAX_CACHED_ANCESTORS = 512
+
+type CommitCache = {
+  /** Immutable commit header metadata (only cached once parent tree is confirmed present). */
+  commits: Map<string, { parent?: string }>
+  /** Verified (cwd + head + sha) ancestor pairs. */
+  ancestors: Set<string>
+}
+
+const caches = new WeakMap<GitService, CommitCache>()
+
+function commitCache(git: GitService): CommitCache {
+  let cache = caches.get(git)
+  if (!cache) {
+    cache = { commits: new Map(), ancestors: new Set() }
+    caches.set(git, cache)
+  }
+  return cache
+}
+
+function rememberCommit(cache: CommitCache, key: string, value: { parent?: string }) {
+  cache.commits.delete(key)
+  cache.commits.set(key, value)
+  if (cache.commits.size > MAX_CACHED_COMMITS) {
+    const oldest = cache.commits.keys().next().value
+    if (oldest !== undefined) cache.commits.delete(oldest)
+  }
+}
+
+function rememberAncestor(cache: CommitCache, key: string) {
+  cache.ancestors.delete(key)
+  cache.ancestors.add(key)
+  if (cache.ancestors.size > MAX_CACHED_ANCESTORS) {
+    const oldest = cache.ancestors.values().next().value
+    if (oldest !== undefined) cache.ancestors.delete(oldest)
+  }
+}
 
 /** History and previews are pinned to immutable commits; none of these reads prepare a checkout. */
 export class LocalCommits {
@@ -50,22 +88,50 @@ export class LocalCommits {
   }
   async resolve(cwd: string, sha: string) {
     decode(commitShaSchema, sha)
+    const cache = commitCache(this.git)
+    const commitKey = `${cwd}\0${sha}`
     try {
-      const type = (
-        await this.git.readCommand(cwd, ['cat-file', '-t', sha], {
+      const cachedCommit = cache.commits.get(commitKey)
+      const [headRaw, typeRaw] = await Promise.all([
+        this.git.readCommand(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD'], {
           timeout: 5_000,
           maxBuffer: 1024,
-        })
-      ).trim()
-      if (type !== 'commit')
+        }),
+        cachedCommit
+          ? Promise.resolve('commit')
+          : this.git.readCommand(cwd, ['cat-file', '-t', sha], {
+              timeout: 5_000,
+              maxBuffer: 1024,
+            }),
+      ])
+      if (typeRaw.trim() !== 'commit')
         throw new HttpError(404, 'Choose a commit from this checkout’s history.')
-      await this.git.command(cwd, ['merge-base', '--is-ancestor', sha, 'HEAD'])
+      const head = headRaw.trim()
+      const ancestorKey = `${cwd}\0${head}\0${sha}`
+      const ancestorKnown = sha === head || cache.ancestors.has(ancestorKey)
+      if (cachedCommit && ancestorKnown) {
+        rememberCommit(cache, commitKey, cachedCommit)
+        return { sha, parent: cachedCommit.parent }
+      }
+      const ensureAncestor = async () => {
+        if (ancestorKnown) return
+        await this.git.command(cwd, ['merge-base', '--is-ancestor', sha, head])
+        rememberAncestor(cache, ancestorKey)
+      }
+      if (cachedCommit) {
+        await ensureAncestor()
+        rememberCommit(cache, commitKey, cachedCommit)
+        return { sha, parent: cachedCommit.parent }
+      }
+      const [raw] = await Promise.all([
+        this.git.readCommand(cwd, ['cat-file', '-p', sha], {
+          timeout: 5_000,
+          maxBuffer: 1024 * 1024,
+        }),
+        ensureAncestor(),
+      ])
       // Revision walking conceals missing parents at shallow boundaries. Read the immutable
       // header so an incomplete checkout can never be presented as an all-added root commit.
-      const raw = await this.git.readCommand(cwd, ['cat-file', '-p', sha], {
-        timeout: 5_000,
-        maxBuffer: 1024 * 1024,
-      })
       const parent = raw
         .slice(0, raw.indexOf('\n\n'))
         .split('\n')
@@ -87,6 +153,7 @@ export class LocalCommits {
           throw error
         }
       }
+      rememberCommit(cache, commitKey, { parent })
       return { sha, parent }
     } catch (error) {
       if (error instanceof ProcessError && (error.code === 1 || error.code === 128))

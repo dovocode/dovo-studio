@@ -1,12 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
+  activeSharedPinnedTabs,
   browserPinVault,
   browserTransferInfo,
   browserTransferResult,
+  emptySharedPinnedTabs,
+  randomUUID,
   type browserTransferRequest,
   type BrowserPinnedHomes,
+  type SharedPinnedTabs,
 } from '@dovo/protocol'
-import { observePins, pinProfile, reconcilePins, type PinTab } from './browser-pins'
+import {
+  observePins,
+  pinProfile,
+  reconcileAutoPinnedTabs,
+  reconcilePins,
+  type PinTab,
+} from './browser-pins'
 
 type Session = {
   key?: Awaited<ReturnType<typeof browserPinVault>>
@@ -14,6 +24,17 @@ type Session = {
   homes: BrowserPinnedHomes
   version?: string
   previous: ReturnType<typeof observePins>
+}
+
+type AutoSyncOptions<T extends PinTab> = {
+  supported: boolean
+  enabled: boolean
+  localKind: 'web' | 'local'
+  shared: SharedPinnedTabs
+  profileNameOf?: (profileId: string) => string | undefined
+  create: (url: string, profileName?: string) => T
+  publish: (shared: SharedPinnedTabs) => void
+  setEnabled: (enabled: boolean) => void
 }
 
 type Options<T extends PinTab> = {
@@ -34,6 +55,7 @@ type Options<T extends PinTab> = {
     body: typeof browserTransferRequest.Type,
     schema: typeof browserTransferResult,
   ) => Promise<typeof browserTransferResult.Type>
+  autoSync?: AutoSyncOptions<T>
 }
 
 export type PinControls = ReturnType<typeof useBrowserPinSync>
@@ -45,6 +67,7 @@ export function useBrowserPinSync<T extends PinTab>(options: Options<T>) {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const observed = useRef(false)
+  const autoObserved = useRef<Map<string, string> | null>(null)
   const pending = useRef<object | undefined>(undefined)
   const latest = useRef(options)
   const profile = pinProfile(target)
@@ -211,6 +234,44 @@ export function useBrowserPinSync<T extends PinTab>(options: Options<T>) {
     return () => clearInterval(timer)
   }, [session?.profiles, signature, connected, runtimeId, retry])
 
+  const autoSync = options.autoSync
+  const autoShared = autoSync?.shared ?? emptySharedPinnedTabs()
+  const autoActive = !!(enabled && !session && autoSync?.supported && autoSync.enabled)
+  const autoLocalSignature =
+    autoActive && autoSync
+      ? JSON.stringify(
+          tabs.flatMap((tab) => {
+            if (tab.kind !== autoSync.localKind || tab.detached || !pinProfile(tab)) return []
+            return [[tab.id, tab.profileId, !!tab.pinned, tab.pinned ? tab.homeUrl || tab.url : '']]
+          }),
+        )
+      : ''
+  const autoSharedSignature = autoActive && autoSync ? JSON.stringify(autoShared) : ''
+  useEffect(() => {
+    if (!autoActive) {
+      autoObserved.current = null
+      return
+    }
+    const current = latest.current
+    const auto = current.autoSync
+    if (!auto || !auto.supported || !auto.enabled) return
+    const currentTabs = current.tabs
+    const result = reconcileAutoPinnedTabs({
+      tabs: currentTabs,
+      localKind: auto.localKind,
+      previous: autoObserved.current,
+      shared: auto.shared ?? emptySharedPinnedTabs(),
+      profileNameOf: auto.profileNameOf,
+      create: auto.create,
+      now: Date.now(),
+      createChangeId: randomUUID,
+    })
+    autoObserved.current = result.observed
+    if (result.sharedChanged) auto.publish(result.shared)
+    if (result.tabsChanged)
+      current.update((previousTabs) => (previousTabs === currentTabs ? result.tabs : previousTabs))
+  }, [autoActive, autoLocalSignature, autoSharedSignature])
+
   function remove() {
     const vault = session?.key?.vault
     const previous = session?.version
@@ -224,6 +285,11 @@ export function useBrowserPinSync<T extends PinTab>(options: Options<T>) {
     visible: !!profile && available.has(profile),
     label: profile && available.get(profile),
     active: !!session,
+    autoSupported: !!autoSync?.supported,
+    autoEnabled: !!autoSync?.enabled,
+    autoActive,
+    autoCount: autoSync ? activeSharedPinnedTabs(autoShared).length : 0,
+    setAutoEnabled: (next: boolean) => autoSync?.setEnabled(next),
     encrypted: !!session?.key,
     canSync: !!runtimeId && connected,
     canRemove: !!session?.version && connected,

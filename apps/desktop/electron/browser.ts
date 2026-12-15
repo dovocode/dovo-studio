@@ -163,6 +163,8 @@ type Entry = {
   restoreFocus?: boolean
   keepAwake?: boolean
   sleeping?: boolean
+  mediaActive?: boolean
+  mediaEndedAt?: number
   videoPictureInPicture?: boolean
   fullscreenBounds?: Electron.Rectangle
   fullscreenWindowWasFullscreen?: boolean
@@ -173,6 +175,8 @@ const MAX_OPENED_LINKS = 20
 const MAX_POPUPS = 2
 const MAX_EXTENSION_TAB_EVENTS = 20
 const SELECTION_TIMEOUT = 3000
+/** Short grace period after media stops so track switches and buffering do not evict the page. */
+const MEDIA_EVICTION_GRACE_MS = 15_000
 function setBoundsIfChanged(view: WebContentsView, bounds: Electron.Rectangle) {
   const previous = view.getBounds()
   if (
@@ -552,6 +556,29 @@ export function registerBrowser(
     entry.workspace &&
     !entry.sleeping &&
     (entry.keepAwake ?? browserDefaultKeepAwake(entry.contents.getURL() || entry.url))
+  const audioContents = (entry: Entry) =>
+    [entry.contents, entry.documentPipContents].filter(
+      (contents): contents is Electron.WebContents => !!contents && !contents.isDestroyed(),
+    )
+  const hasActiveMedia = (entry: Entry) => {
+    if (!entry.workspace || entry.contents.isDestroyed()) return false
+    const state = entry.activity?.()
+    const pip =
+      entry.documentPipContents && !entry.documentPipContents.isDestroyed()
+        ? entry.pipActivity?.()
+        : undefined
+    return (
+      !!state?.mediaPlaying ||
+      !!state?.camera ||
+      !!state?.microphone ||
+      !!state?.screenSharing ||
+      !!pip?.mediaPlaying ||
+      !!pip?.camera ||
+      !!pip?.microphone ||
+      !!pip?.screenSharing ||
+      audioContents(entry).some((contents) => media.keepAlive(contents))
+    )
+  }
   const agentConnected = (entry: Entry) =>
     !!cdp?.connected(JSON.stringify([entry.windowId, entry.key]))
   const syncBackgroundThrottling = (entry: Entry) => {
@@ -563,9 +590,17 @@ export function registerBrowser(
           entry.videoPictureInPicture ||
           entry.documentPip ||
           entry.stopFrames ||
-          (entry.workspace && media.keepAlive(entry.contents))
+          hasActiveMedia(entry)
         ),
       )
+  }
+  const syncMediaActivity = (entry: Entry) => {
+    const active = hasActiveMedia(entry)
+    if (active) entry.mediaEndedAt = undefined
+    else if (entry.mediaActive && !entry.foreground && !entry.sleeping)
+      entry.mediaEndedAt = Date.now()
+    entry.mediaActive = active
+    syncBackgroundThrottling(entry)
   }
   const setVisible = (entry: Entry, visible: boolean, occluded = false) => {
     const changed = entry.view.getVisible() !== visible
@@ -635,10 +670,6 @@ export function registerBrowser(
         : []
     })
   }
-  const audioContents = (entry: Entry) =>
-    [entry.contents, entry.documentPipContents].filter(
-      (contents): contents is Electron.WebContents => !!contents && !contents.isDestroyed(),
-    )
   const tabStates = (windowId: number): BrowserTabState[] =>
     [...views.values()].flatMap((entry) => {
       if (
@@ -774,8 +805,10 @@ export function registerBrowser(
       })
     },
     activityChanged: (contents) => {
-      const entry = [...views.values()].find((item) => item.contents.id === contents.id)
-      if (entry) syncBackgroundThrottling(entry)
+      const entry = [...views.values()].find(
+        (item) => item.contents.id === contents.id || item.documentPipContents?.id === contents.id,
+      )
+      if (entry) syncMediaActivity(entry)
     },
     notificationInView: (contents) => {
       const entry = [...views.values()].find((item) => item.contents.id === contents.id)
@@ -824,7 +857,7 @@ export function registerBrowser(
         keepsAwake(entry) ||
         entry.videoPictureInPicture ||
         entry.documentPip ||
-        media.keepAlive(contents) ||
+        hasActiveMedia(entry) ||
         cdp?.connected(JSON.stringify([entry.windowId, entry.key]))
       )
         throw new Error('This tab is in use.')
@@ -959,6 +992,7 @@ export function registerBrowser(
     clearPrivateProfile(entry.profileId, entry.browserSession)
   }
   const prune = () => {
+    const now = Date.now()
     const inactive = [...views].filter(
       ([key, entry]) =>
         entry.inactiveAt !== undefined &&
@@ -969,7 +1003,10 @@ export function registerBrowser(
         (!entry.formEdited || entry.sleeping) &&
         !entry.videoPictureInPicture &&
         !entry.documentPip &&
-        !(entry.workspace && media.keepAlive(entry.view.webContents)),
+        !hasActiveMedia(entry) &&
+        (entry.sleeping ||
+          entry.mediaEndedAt === undefined ||
+          now - entry.mediaEndedAt >= MEDIA_EVICTION_GRACE_MS),
     )
     inactive.sort((a, b) => a[1].inactiveAt! - b[1].inactiveAt!)
     const counts = new Map<number, number>()
@@ -979,7 +1016,7 @@ export function registerBrowser(
       if (
         !entry.sleeping &&
         (counts.get(entry.windowId) ?? 0) <= 4 &&
-        Date.now() - entry.inactiveAt! < 5 * 60_000
+        now - entry.inactiveAt! < 5 * 60_000
       )
         continue
       releaseView(key, true)
@@ -1181,7 +1218,9 @@ export function registerBrowser(
     if (workspace) {
       if (!isPrivateBrowserProfile(profileId))
         healthByPage.set(created.contents, pageHealth(created.contents))
-      created.activity = createBrowserTabActivity(view.webContents)
+      created.activity = createBrowserTabActivity(view.webContents, () =>
+        syncMediaActivity(created),
+      )
       created.certificate = observeBrowserCertificate(view.webContents)
     }
     created.find = createBrowserFind(view.webContents)
@@ -1315,7 +1354,7 @@ export function registerBrowser(
       if (hasNonZeroSafeAreaInsets(created.safeAreaInsets))
         void applySafeAreaInsets(created, created.safeAreaInsets)
     })
-    view.webContents.on('audio-state-changed', () => syncBackgroundThrottling(created))
+    view.webContents.on('audio-state-changed', () => syncMediaActivity(created))
     view.webContents.on('did-navigate', () => {
       created.formEdited = false
       created.rendererLost = false
@@ -1677,7 +1716,8 @@ export function registerBrowser(
       if (documentPip) {
         created.documentPip = popup
         created.documentPipContents = contents
-        created.pipActivity = createBrowserTabActivity(contents)
+        created.pipActivity = createBrowserTabActivity(contents, () => syncMediaActivity(created))
+        contents.on('audio-state-changed', () => syncMediaActivity(created))
         contents.setAudioMuted(view.webContents.isAudioMuted())
         const keepOnTop = () => {
           if (!popup.isDestroyed()) popup.setAlwaysOnTop(true, 'floating')
@@ -1719,7 +1759,7 @@ export function registerBrowser(
           created.documentPip = undefined
           created.documentPipContents = undefined
           created.pipActivity = undefined
-          if (!view.webContents.isDestroyed()) syncBackgroundThrottling(created)
+          if (!view.webContents.isDestroyed()) syncMediaActivity(created)
         }
       })
       httpOnly(contents, undefined, (targetUrl) => {
@@ -2906,7 +2946,11 @@ export function registerBrowser(
         if (wasOverlay && overlay && wasForeground && !wasFullscreen && !command.preserveFocus)
           return
         setVisible(entry, !!overlay, command.occluded)
-        if (!entry.foreground) entry.inactiveAt ??= Date.now()
+        if (!entry.foreground) {
+          entry.inactiveAt ??= Date.now()
+          entry.mediaActive = hasActiveMedia(entry)
+          if (entry.mediaActive) entry.mediaEndedAt = undefined
+        }
         prune()
       }
       return
@@ -2982,13 +3026,18 @@ export function registerBrowser(
         }
         entry = views.get(viewKey)
       }
-      if (entry) entry.inactiveAt = undefined
+      if (entry) {
+        entry.inactiveAt = undefined
+        entry.mediaEndedAt = undefined
+      }
       for (const [key, other] of views) {
         if (other.windowId !== window.id || other === entry || other === retained) continue
         exitFullscreen(other)
         other.restoreFocus = false
         setVisible(other, false)
         other.inactiveAt ??= Date.now()
+        other.mediaActive = hasActiveMedia(other)
+        if (other.mediaActive) other.mediaEndedAt = undefined
         if (other.taskId === command.taskId && !command.agentAccess && !workspace) {
           other.agentAccess = false
           cdp?.remove(key)
@@ -3179,12 +3228,16 @@ export function registerBrowser(
     }
     if (command.action === 'tab-activity') {
       const snapshot = media.snapshot(window.id)
+      const now = Date.now()
       const protectedKeys = [...views.values()]
         .filter(
           (entry) =>
             entry.windowId === window.id &&
             entry.workspace &&
-            (media.keepAlive(entry.view.webContents) ||
+            (hasActiveMedia(entry) ||
+              (!entry.sleeping &&
+                entry.mediaEndedAt !== undefined &&
+                now - entry.mediaEndedAt < MEDIA_EVICTION_GRACE_MS) ||
               keepsAwake(entry) ||
               (entry.formEdited && !entry.sleeping) ||
               entry.videoPictureInPicture ||
@@ -3356,6 +3409,7 @@ export function registerBrowser(
     if (command.action === 'set-audio-muted') {
       if (!entry.workspace) throw new Error('Only Browser workspace tabs can be muted.')
       for (const contents of audioContents(entry)) contents.setAudioMuted(command.muted)
+      syncMediaActivity(entry)
       return { url: '', back: false, forward: false, tabStates: tabStates(window.id) }
     }
     const navigation = entry.view.webContents.navigationHistory

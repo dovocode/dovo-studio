@@ -20,6 +20,8 @@ import { requireImportedPiSession } from '../providers/pi/session-import.js'
 import { waitForOpenCodeIdle } from '../providers/opencode/opencode-activity.js'
 import { realpath } from 'node:fs/promises'
 import {
+  type ChangedFile,
+  type TaskTurn,
   type TurnSettings,
   type MessageDraft,
   noStudioTools,
@@ -842,6 +844,55 @@ export class Tasks {
       return { ok: true }
     })
   }
+  private readonly savedCheckpointPreviewCache = new Map<
+    string,
+    { preview: FilePreview; bytes: number }
+  >()
+  private savedCheckpointPreviewBytes = 0
+  private readonly recentCheckpointTurns = new Map<string, NonNullable<TaskTurn['checkpoint']>>()
+
+  private getSavedCheckpointPreview(key: string): FilePreview | undefined {
+    const cached = this.savedCheckpointPreviewCache.get(key)
+    if (!cached) return undefined
+    this.savedCheckpointPreviewCache.delete(key)
+    this.savedCheckpointPreviewCache.set(key, cached)
+    return cached.preview
+  }
+
+  private rememberSavedCheckpointPreview(key: string, preview: FilePreview) {
+    const bytes =
+      (preview.before?.text?.length ?? 0) +
+      (preview.after?.text?.length ?? 0) +
+      (preview.patch?.length ?? 0) +
+      256
+    if (bytes > 2 * 1024 * 1024) return
+    const existing = this.savedCheckpointPreviewCache.get(key)
+    if (existing) {
+      this.savedCheckpointPreviewBytes -= existing.bytes
+      this.savedCheckpointPreviewCache.delete(key)
+    }
+    this.savedCheckpointPreviewCache.set(key, { preview, bytes })
+    this.savedCheckpointPreviewBytes += bytes
+    while (
+      this.savedCheckpointPreviewCache.size > 32 ||
+      this.savedCheckpointPreviewBytes > 6 * 1024 * 1024
+    ) {
+      const oldest = this.savedCheckpointPreviewCache.entries().next().value
+      if (!oldest) break
+      this.savedCheckpointPreviewCache.delete(oldest[0])
+      this.savedCheckpointPreviewBytes -= oldest[1].bytes
+    }
+  }
+
+  private rememberCheckpointTurn(key: string, checkpoint: NonNullable<TaskTurn['checkpoint']>) {
+    this.recentCheckpointTurns.delete(key)
+    this.recentCheckpointTurns.set(key, checkpoint)
+    if (this.recentCheckpointTurns.size > 4) {
+      const oldest = this.recentCheckpointTurns.keys().next().value
+      if (oldest !== undefined) this.recentCheckpointTurns.delete(oldest)
+    }
+  }
+
   async filePreview(
     id: string,
     path: string,
@@ -853,24 +904,63 @@ export class Tasks {
     checkpointFingerprint?: string,
     patchOnly = false,
   ): Promise<FilePreview> {
+    const withPatch = Boolean(includePatch || patchOnly)
+    const turnCacheKey = turnId ? `${id}\0${turnId}` : undefined
+    if (checkpointFingerprint !== undefined) {
+      if (!turnId) throw new HttpError(400, 'A saved turn is required for this preview.')
+      this.store.taskSummary(id)
+      const previewCacheKey = `${id}\0${turnId}\0${checkoutId ?? ''}\0${path}\0${checkpointFingerprint}\0${withPatch ? 1 : 0}`
+      const cachedPreview = this.getSavedCheckpointPreview(previewCacheKey)
+      if (cachedPreview) return cachedPreview
+      const readCheckpoint = (saved: TaskTurn['checkpoint']) => {
+        const linked = checkoutId
+          ? saved?.linked?.find((item) => item.checkoutId === checkoutId)
+          : undefined
+        if (checkoutId && !linked) return { linkedMissing: true as const, checkpoint: undefined }
+        return { linkedMissing: false as const, checkpoint: checkoutId ? linked : saved }
+      }
+      // Check the short-lived turn cache first; a matching SHA-256 fingerprint proves authenticity.
+      let file: ChangedFile | undefined
+      const cachedTurn = turnCacheKey ? this.recentCheckpointTurns.get(turnCacheKey) : undefined
+      if (cachedTurn) {
+        const candidate = readCheckpoint(cachedTurn).checkpoint
+        const match = candidate?.after
+          ? candidate.files.find((entry) => entry.path === path)
+          : undefined
+        if (match && !match.preview && changedFileFingerprint(match) === checkpointFingerprint) {
+          file = match
+        }
+      }
+      if (!file) {
+        const saved = this.store.taskTurn(id, turnId)?.checkpoint
+        if (saved && turnCacheKey) this.rememberCheckpointTurn(turnCacheKey, saved)
+        const resolved = readCheckpoint(saved)
+        if (resolved.linkedMissing) throw new HttpError(404, 'Linked checkpoint not found')
+        const checkpoint = resolved.checkpoint
+        if (!checkpoint?.after) throw new HttpError(404, 'This turn has no saved snapshot.')
+        const match = checkpoint.files.find((entry) => entry.path === path)
+        if (!match || match.preview || changedFileFingerprint(match) !== checkpointFingerprint)
+          throw new HttpError(
+            409,
+            'This checkpoint changed. Reopen the diff to get the saved file.',
+          )
+        file = match
+      }
+      const { before, after } = file
+      const preview: FilePreview = {
+        ...savedCheckpointTextPreview(file),
+        ...(withPatch ? { patch: await previewPatch(path, before, after) } : {}),
+      }
+      this.rememberSavedCheckpointPreview(previewCacheKey, preview)
+      return preview
+    }
     const saved = turnId ? this.store.taskTurn(id, turnId)?.checkpoint : undefined
+    if (saved && turnCacheKey) this.rememberCheckpointTurn(turnCacheKey, saved)
     const linked = checkoutId
       ? saved?.linked?.find((item) => item.checkoutId === checkoutId)
       : undefined
     if (checkoutId && turnId && !linked) throw new HttpError(404, 'Linked checkpoint not found')
     const checkpoint = checkoutId ? linked : saved
-    if (checkpointFingerprint !== undefined) {
-      if (!turnId) throw new HttpError(400, 'A saved turn is required for this preview.')
-      if (!checkpoint?.after) throw new HttpError(404, 'This turn has no saved snapshot.')
-      const file = checkpoint.files.find((entry) => entry.path === path)
-      if (!file || file.preview || changedFileFingerprint(file) !== checkpointFingerprint)
-        throw new HttpError(409, 'This checkpoint changed. Reopen the diff to get the saved file.')
-      const { before, after } = file
-      return {
-        ...savedCheckpointTextPreview(file),
-        ...(includePatch || patchOnly ? { patch: await previewPatch(path, before, after) } : {}),
-      }
-    }
     const cwd = linked
       ? await this.checkouts.linked.checkpointDirectory(linked)
       : await this.checkouts.selectedDirectory(id, checkoutId)

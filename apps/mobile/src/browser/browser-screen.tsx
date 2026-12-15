@@ -179,6 +179,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       a.refreshRuntime === b.refreshRuntime &&
       a.snapshot?.runtimeId === b.snapshot?.runtimeId &&
       a.snapshot?.browserPinnedTabsSyncSupported === b.snapshot?.browserPinnedTabsSyncSupported &&
+      a.snapshot?.sharedPinnedTabsSupported === b.snapshot?.sharedPinnedTabsSupported &&
+      a.snapshot?.sharedBrowserProfilesSupported === b.snapshot?.sharedBrowserProfilesSupported &&
       a.snapshot?.browserTransferSupported === b.snapshot?.browserTransferSupported &&
       a.snapshot?.deviceSyncKeySupported === b.snapshot?.deviceSyncKeySupported &&
       sameArrayBy(a.overviews, b.overviews, sameBrowserOverview),
@@ -1157,6 +1159,17 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           candidates.filter((tab) => tab.kind !== 'remote' || !plan.closeIds.includes(tab.id)),
         )
         if (stopped) return
+        const refreshedIds = new Set(
+          candidates
+            .filter(
+              (tab) =>
+                tab.settledAt === undefined &&
+                !plan.closeIds.includes(tab.id) &&
+                !tab.keepAwake &&
+                protectedIds.has(tab.id),
+            )
+            .map((tab) => tab.id),
+        )
         const remoteClosures = current.current.tabs.filter(
           (tab) =>
             tab.kind === 'remote' &&
@@ -1206,16 +1219,23 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           now,
           protectedIds,
         )
+        const nextTabs = refreshedIds.size
+          ? result.tabs.map((tab) =>
+              refreshedIds.has(tab.id) && tab.settledAt === undefined
+                ? { ...tab, lastActiveAt: now }
+                : tab,
+            )
+          : result.tabs
         if (
-          result.tabs.length === currentState.tabs.length &&
-          result.tabs.every((tab, index) => tab === currentState.tabs[index])
+          nextTabs.length === currentState.tabs.length &&
+          nextTabs.every((tab, index) => tab === currentState.tabs[index])
         )
           return
         const closing = currentState.tabs.filter((tab) => result.closeIds.includes(tab.id))
         const restorable = closing.filter((tab) => !isPrivateBrowserProfile(tab.profileId))
         change((state) => ({
           ...state,
-          tabs: result.tabs,
+          tabs: nextTabs,
           closed: [...restorable, ...state.closed].slice(0, 20),
         }))
         for (const tab of closing.filter((item) => item.kind === 'local'))
@@ -1416,6 +1436,40 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       runtime.readRuntime(runtime.profile!, '/api/browser/transfer/check', { vault }, schema),
     exchange: (body, schema) =>
       runtime.readRuntime(runtime.profile!, '/api/browser/transfer', body, schema),
+    autoSync: {
+      supported:
+        runtime.snapshot?.sharedPinnedTabsSupported === true ||
+        runtime.overviews.some((entry) => entry.snapshot?.sharedPinnedTabsSupported === true),
+      enabled: preferences.autoSyncPinnedTabs ?? true,
+      localKind: 'local',
+      shared: preferences.sharedPinnedTabs ?? { entries: [] },
+      profileNameOf: (id) =>
+        id === 'device' || id === 'default'
+          ? undefined
+          : preferences.browserProfiles.find((profile) => profile.id === id)?.name,
+      create: (url, profileName) => {
+        const matchedProfile =
+          profileName && localProfileCapability.supportsSeparateProfiles
+            ? preferences.browserProfiles.find(
+                (profile) =>
+                  !isPrivateBrowserProfile(profile.id) &&
+                  profile.name.trim().toLowerCase() === profileName.trim().toLowerCase(),
+              )?.id
+            : undefined
+        return {
+          kind: 'local',
+          profileId: matchedProfile ?? 'device',
+          id: randomUUID(),
+          url,
+          homeUrl: url,
+          pinned: true,
+          title: new URL(url).hostname,
+          visitedAt: Date.now(),
+        }
+      },
+      publish: (sharedPinnedTabs) => updateMobilePreferences({ sharedPinnedTabs }),
+      setEnabled: (autoSyncPinnedTabs) => updateMobilePreferences({ autoSyncPinnedTabs }),
+    },
   })
   const matches = (tab: BrowserTab) =>
     `${tab.title} ${tab.url} ${describe(tab)} ${tab.groupName ?? ''} ${tab.folder ?? ''}`

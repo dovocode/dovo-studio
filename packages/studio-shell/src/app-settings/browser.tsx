@@ -758,8 +758,18 @@ export default function BrowserSettings() {
         <SettingsGroup
           title="Local browser profiles"
           saveRequired
-          description="Edit a profile, then choose Save to apply its changes. Used by regular tabs on this desktop. Domain rules also handle links sent from other apps when Dovo is chosen as their browser. Rules preserve private tabs and sign-in popup sessions."
+          description="Edit a profile, then choose Save to apply its changes. Profile definitions sync automatically across your paired machines while cookies, sign-ins and browsing data stay local on each device. Domain rules also handle links sent from other apps when Dovo is chosen as their browser. Rules preserve private tabs and sign-in popup sessions."
         >
+          <SettingRow
+            label="Sync browser profiles across machines"
+            description="Automatically share profile names, icons, search engines, domain rules and site customizations across paired computers and phones. Cookies and logins are never shared."
+          >
+            <Toggle
+              label="Sync browser profiles across machines"
+              checked={preferences.autoSyncBrowserProfiles}
+              onChange={(checked) => updateAppPreferences({ autoSyncBrowserProfiles: checked })}
+            />
+          </SettingRow>
           <div className="space-y-3 p-4">
             <Profiles
               profiles={preferences.browserProfiles}
@@ -775,7 +785,7 @@ export default function BrowserSettings() {
       <SettingsGroup
         title="Remote browser profiles"
         saveRequired={runtime?.connected === true}
-        description="Used by remote tabs. Profile names and saved logins stay on the selected computer."
+        description="Used by remote tabs. Profile definitions sync across paired machines; cookies and saved logins stay on each computer."
       >
         <div className="space-y-3 p-4">
           {runtime ? (

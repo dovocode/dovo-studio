@@ -386,3 +386,55 @@ it('reads distinct UTF-8 blobs in path order using one batch process', async () 
     'binary',
   )
 })
+
+it('caches immutable branch comparison previews and skips redundant ls-tree lookups', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  let lsTreeCalls = 0
+  let diffCalls = 0
+  const git = new GitService(undefined, (_cwd, args, result) => {
+    if (!result && args.includes('ls-tree')) lsTreeCalls++
+    if (!result && args.includes('diff')) diffCalls++
+  })
+  await git.command(f.directory, ['branch', '-M', 'main'])
+  await git.command(f.directory, ['checkout', '-b', 'preview-cache'])
+  const baseLines = Array.from({ length: 1200 }, (_, i) => `export const row_${i} = ${i}\n`).join(
+    '',
+  )
+  await writeFile(join(f.directory, 'big.ts'), baseLines)
+  await git.command(f.directory, ['add', 'big.ts'])
+  await git.command(f.directory, ['commit', '-m', 'Add big file'])
+  await git.command(f.directory, ['branch', '-f', 'main', 'HEAD'])
+  await writeFile(
+    join(f.directory, 'big.ts'),
+    baseLines.replace('export const row_600 = 600', 'export const row_600 = 999'),
+  )
+  const branch = await git.reviewBranchChangesFiles(f.directory, { ref: 'refs/heads/main' }, true)
+  const comparison = git.rememberBranchComparison(f.directory, 'task-cache', branch)
+  lsTreeCalls = 0
+  diffCalls = 0
+  const first = await git.branchComparisonPreview(
+    f.directory,
+    'task-cache',
+    comparison,
+    'big.ts',
+    false,
+    false,
+    true,
+  )
+  expect(first.patch).toContain('+export const row_600 = 999')
+  expect(lsTreeCalls).toBe(0)
+  const afterFirstDiffCalls = diffCalls
+  const second = await git.branchComparisonPreview(
+    f.directory,
+    'task-cache',
+    comparison,
+    'big.ts',
+    false,
+    false,
+    true,
+  )
+  expect(second).toEqual(first)
+  expect(lsTreeCalls).toBe(0)
+  expect(diffCalls).toBe(afterFirstDiffCalls)
+})

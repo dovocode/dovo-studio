@@ -814,3 +814,57 @@ it('repairs a persistently lagging renderer cursor on a second refresh while all
   expect(events).toHaveLength(afterDelta + 1)
   expect(events.at(-1)?.type).toBe('snapshot')
 })
+
+it('keeps live pools warm during idlePoolMs across computer switches and defers initial HTTP fallback during initialPollDelayMs', async () => {
+  vi.useFakeTimers()
+  try {
+    const f = fixture()
+    const manager = new RuntimeConnections(f.start, f.read, undefined, {
+      idlePoolMs: 30_000,
+      initialPollDelayMs: 250,
+    })
+    const eventsA: DesktopSyncEvent[] = []
+    const connA = { address: 'http://paired.lan:8787', token: 'paired-device-token-1234567890' }
+    const connB = { address: 'http://second.lan:8787', token: 'second-device-token-1234567890' }
+    manager.subscribe(
+      'main',
+      { id: 'main', connection: connA, tasks: ['thread'], scopes: [], detailScopes: [] },
+      (event) => eventsA.push(event),
+    )
+    // Initial HTTP fallback is deferred while the WebSocket handshakes within initialPollDelayMs.
+    expect(f.read).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(f.read).not.toHaveBeenCalled()
+    f.online.add(connA.address)
+    f.options.get(connA.address)!.onStatus?.('live')
+    f.options.get(connA.address)!.onSnapshot(f.snapshot(['thread']))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(f.read).not.toHaveBeenCalled()
+
+    // Switching to another computer keeps connA warm instead of stopping its socket immediately.
+    manager.subscribe(
+      'main',
+      { id: 'main', connection: connB, tasks: ['other'], scopes: [], detailScopes: [] },
+      () => {},
+    )
+    expect(f.stopped).toEqual([])
+    expect(f.start).toHaveBeenCalledTimes(2)
+    // If connB never goes live within initialPollDelayMs, HTTP fallback kicks in cleanly.
+    await vi.advanceTimersByTimeAsync(250)
+    expect(f.read).toHaveBeenCalledTimes(1)
+
+    // Switching back to connA within idlePoolMs reuses the warm live stream (no third start!).
+    manager.subscribe(
+      'main',
+      { id: 'main', connection: connA, tasks: ['thread'], scopes: [], detailScopes: [] },
+      (event) => eventsA.push(event),
+    )
+    expect(f.start).toHaveBeenCalledTimes(2)
+
+    // Disposing tears down active and idle pools cleanly.
+    manager.dispose()
+    expect(f.stopped).toContain(connA.address)
+  } finally {
+    vi.useRealTimers()
+  }
+})

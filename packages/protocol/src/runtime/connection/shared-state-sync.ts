@@ -28,6 +28,18 @@ import {
   type SharedOrganizations,
 } from './shared-organizations.js'
 import {
+  emptySharedPinnedTabs,
+  mergeSharedPinnedTabs,
+  sharedPinnedTabsSchema,
+  type SharedPinnedTabs,
+} from './shared-pinned-tabs.js'
+import {
+  emptySharedBrowserProfiles,
+  mergeSharedBrowserProfiles,
+  sharedBrowserProfilesSchema,
+  type SharedBrowserProfiles,
+} from './shared-browser-profiles.js'
+import {
   mergeSharedSettings,
   pendingSharedSettings,
   sharedSettingsSyncSchema,
@@ -41,8 +53,12 @@ type Session = {
   known: SharedSettingsEntry[]
   error: string
   organizationError?: string
+  pinnedTabsError?: string
+  browserProfilesError?: string
   fingerprint: string
   organizationExchange?: string
+  pinnedTabsExchange?: string
+  browserProfilesExchange?: string
   /** Remote settings revision applied from the legacy endpoint. */
   received?: string
   worker?: Worker
@@ -54,6 +70,10 @@ export interface SharedStateSyncOptions {
   publish(shared: SharedSettingsEntry[]): void
   readOrganizations?(): SharedOrganizations
   publishOrganizations?(organizations: SharedOrganizations): void
+  readPinnedTabs?(): SharedPinnedTabs
+  publishPinnedTabs?(pinnedTabs: SharedPinnedTabs): void
+  readBrowserProfiles?(): SharedBrowserProfiles
+  publishBrowserProfiles?(profiles: SharedBrowserProfiles): void
   request(
     profile: RuntimeProfile,
     path: string,
@@ -82,6 +102,22 @@ const organizationExchangeKey = (target: Target, local: SharedOrganizations) =>
   JSON.stringify([
     target.profile.connection.runtimeId ?? target.snapshot?.runtimeId,
     organizationSnapshot(target),
+    local,
+  ])
+const pinnedTabsSnapshot = (target: Target) =>
+  target.snapshot?.defaults?.sharedPinnedTabs ?? emptySharedPinnedTabs()
+const pinnedTabsExchangeKey = (target: Target, local: SharedPinnedTabs) =>
+  JSON.stringify([
+    target.profile.connection.runtimeId ?? target.snapshot?.runtimeId,
+    pinnedTabsSnapshot(target),
+    local,
+  ])
+const browserProfilesSnapshot = (target: Target) =>
+  target.snapshot?.defaults?.sharedBrowserProfiles ?? emptySharedBrowserProfiles()
+const browserProfilesExchangeKey = (target: Target, local: SharedBrowserProfiles) =>
+  JSON.stringify([
+    target.profile.connection.runtimeId ?? target.snapshot?.runtimeId,
+    browserProfilesSnapshot(target),
     local,
   ])
 
@@ -134,6 +170,8 @@ export class SharedStateSynchronization {
       active,
       this.options.readShared(),
       this.options.readOrganizations?.(),
+      this.options.readPinnedTabs?.(),
+      this.options.readBrowserProfiles?.(),
       targets
         .map((target) =>
           JSON.stringify([
@@ -143,6 +181,10 @@ export class SharedStateSynchronization {
             target.snapshot?.settingsScopesSupported,
             target.snapshot?.sharedOrganizationsSupported,
             target.snapshot?.defaults?.sharedOrganizations,
+            target.snapshot?.sharedPinnedTabsSupported,
+            target.snapshot?.defaults?.sharedPinnedTabs,
+            target.snapshot?.sharedBrowserProfilesSupported,
+            target.snapshot?.defaults?.sharedBrowserProfiles,
             target.snapshot?.defaults?.scopedSettings?.shared ?? [],
           ]),
         )
@@ -226,6 +268,14 @@ export class SharedStateSynchronization {
             this.options.readOrganizations &&
             previous.organizationExchange !==
               organizationExchangeKey(target, this.options.readOrganizations())) ||
+          (target.snapshot.sharedPinnedTabsSupported &&
+            this.options.readPinnedTabs &&
+            previous.pinnedTabsExchange !==
+              pinnedTabsExchangeKey(target, this.options.readPinnedTabs())) ||
+          (target.snapshot.sharedBrowserProfilesSupported &&
+            this.options.readBrowserProfiles &&
+            previous.browserProfilesExchange !==
+              browserProfilesExchangeKey(target, this.options.readBrowserProfiles())) ||
           (previous.received !== undefined && previous.received !== remoteRevision(target))
         )
           previous.worker?.retry()
@@ -310,6 +360,99 @@ export class SharedStateSynchronization {
           session.organizationError = `${session.target.profile.name}: ${message}`
         }
       }
+      const syncPinnedTabs = async (signal: AbortSignal) => {
+        const { profile, snapshot } = session.target
+        if (
+          !this.options.readPinnedTabs ||
+          !this.options.publishPinnedTabs ||
+          !snapshot?.sharedPinnedTabsSupported
+        )
+          return
+        const remote = pinnedTabsSnapshot(session.target)
+        const local = this.options.readPinnedTabs()
+        let merged = mergeSharedPinnedTabs(local, remote)
+        const expected = profile.connection.runtimeId ?? snapshot.runtimeId
+        if (pinnedTabsExchangeKey(session.target, local) === session.pinnedTabsExchange) return
+        const send = JSON.stringify(merged) !== JSON.stringify(remote)
+        if (send) {
+          const result = await this.options.request(
+            profile,
+            '/api/state/pinned-tabs',
+            {
+              targetRuntimeId: expected,
+              pinnedTabs: merged,
+            },
+            signal,
+          )
+          if (signal.aborted || !valid()) return
+          const received = decode(Schema.Struct({ pinnedTabs: sharedPinnedTabsSchema }), result)
+          merged = mergeSharedPinnedTabs(this.options.readPinnedTabs(), received.pinnedTabs)
+        }
+        session.pinnedTabsExchange = JSON.stringify([expected, remote, merged])
+        if (JSON.stringify(merged) !== JSON.stringify(this.options.readPinnedTabs()))
+          this.options.publishPinnedTabs(merged)
+        if (send && valid()) await this.options.refreshed?.(profile)
+      }
+      const exchangePinnedTabs = async (signal: AbortSignal) => {
+        try {
+          await syncPinnedTabs(signal)
+          session.pinnedTabsError = ''
+        } catch (cause) {
+          if (signal.aborted || !valid()) return
+          const message = cause instanceof Error ? cause.message : String(cause)
+          session.pinnedTabsError = `${session.target.profile.name}: ${message}`
+        }
+      }
+      const syncBrowserProfiles = async (signal: AbortSignal) => {
+        const { profile, snapshot } = session.target
+        if (
+          !this.options.readBrowserProfiles ||
+          !this.options.publishBrowserProfiles ||
+          !snapshot?.sharedBrowserProfilesSupported
+        )
+          return
+        const remote = browserProfilesSnapshot(session.target)
+        const local = this.options.readBrowserProfiles()
+        let merged = mergeSharedBrowserProfiles(local, remote)
+        const expected = profile.connection.runtimeId ?? snapshot.runtimeId
+        if (browserProfilesExchangeKey(session.target, local) === session.browserProfilesExchange)
+          return
+        const send = JSON.stringify(merged) !== JSON.stringify(remote)
+        if (send) {
+          const result = await this.options.request(
+            profile,
+            '/api/state/browser-profiles',
+            {
+              targetRuntimeId: expected,
+              browserProfiles: merged,
+            },
+            signal,
+          )
+          if (signal.aborted || !valid()) return
+          const received = decode(
+            Schema.Struct({ browserProfiles: sharedBrowserProfilesSchema }),
+            result,
+          )
+          merged = mergeSharedBrowserProfiles(
+            this.options.readBrowserProfiles(),
+            received.browserProfiles,
+          )
+        }
+        session.browserProfilesExchange = JSON.stringify([expected, remote, merged])
+        if (JSON.stringify(merged) !== JSON.stringify(this.options.readBrowserProfiles()))
+          this.options.publishBrowserProfiles(merged)
+        if (send && valid()) await this.options.refreshed?.(profile)
+      }
+      const exchangeBrowserProfiles = async (signal: AbortSignal) => {
+        try {
+          await syncBrowserProfiles(signal)
+          session.browserProfilesError = ''
+        } catch (cause) {
+          if (signal.aborted || !valid()) return
+          const message = cause instanceof Error ? cause.message : String(cause)
+          session.browserProfilesError = `${session.target.profile.name}: ${message}`
+        }
+      }
       if (target.snapshot.stateReplicationVersion === 1) {
         const worker = startReplication({
           state,
@@ -336,6 +479,8 @@ export class SharedStateSynchronization {
             if (expected && !isRuntimeStateSource(response.batch.source, expected))
               throw new Error('Shared state reached a different runtime')
             await exchangeOrganizations(signal)
+            await exchangePinnedTabs(signal)
+            await exchangeBrowserProfiles(signal)
             return result
           },
         })
@@ -348,6 +493,8 @@ export class SharedStateSynchronization {
               await state.refresh()
               await prepare()
               await exchangeOrganizations(signal)
+              await exchangePinnedTabs(signal)
+              await exchangeBrowserProfiles(signal)
               const remote = remoteRevision(session.target)
               const pending = pendingSharedSettings(
                 sharedValue(state),
@@ -409,7 +556,13 @@ export class SharedStateSynchronization {
       this.options.error(
         this.fatal ||
           [...this.sessions.values()]
-            .map((session) => session.error || session.organizationError)
+            .map(
+              (session) =>
+                session.error ||
+                session.organizationError ||
+                session.pinnedTabsError ||
+                session.browserProfilesError,
+            )
             .filter(Boolean)
             .join('\n'),
       )

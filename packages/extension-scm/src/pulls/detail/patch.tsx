@@ -29,6 +29,7 @@ import { emptyPullLineDraft, type PullLineDraft, type PullLineSelection } from '
 
 const diffMetrics = { ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight: 22 }
 const WORKER_PATCH_CHARS = 24 * 1024
+const preloadedPullLangs = new Set<string>()
 
 function patchCacheKey(path: string, patch: string) {
   let hash = 2166136261
@@ -257,17 +258,21 @@ export function PullPatch({
   const offThread = (draftFile.patch?.length ?? 0) > WORKER_PATCH_CHARS
   useEffect(() => {
     let stopped = false
-    setReady(false)
     setError('')
-    if (binary) return
-    const languages = new Set([
-      getFiletypeFromFileName(draftFile.path),
-      getFiletypeFromFileName(draftFile.previousPath ?? draftFile.path),
-    ])
-    void Promise.all(
-      [...languages].map((language) => preloadStudioHighlighter(language, { offThread })),
-    )
+    if (binary) {
+      setReady(false)
+      return
+    }
+    const languages = [
+      ...new Set([
+        getFiletypeFromFileName(draftFile.path),
+        getFiletypeFromFileName(draftFile.previousPath ?? draftFile.path),
+      ]),
+    ]
+    if (!languages.every((language) => preloadedPullLangs.has(language))) setReady(false)
+    void Promise.all(languages.map((language) => preloadStudioHighlighter(language, { offThread })))
       .then(() => {
+        for (const language of languages) preloadedPullLangs.add(language)
         if (!stopped) setReady(true)
       })
       .catch((e) => {

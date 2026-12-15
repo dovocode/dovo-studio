@@ -19,9 +19,15 @@ import {
 import { serviceUrlsSchema } from '@dovo/protocol'
 import {
   emptySharedOrganizations,
+  emptySharedPinnedTabs,
+  emptySharedBrowserProfiles,
   mergeSharedOrganizations,
+  mergeSharedPinnedTabs,
+  mergeSharedBrowserProfiles,
   mergeSharedSettings,
   sharedOrganizationsSchema,
+  sharedPinnedTabsSchema,
+  sharedBrowserProfilesSchema,
   sharedSettingsSchema,
 } from '@dovo/protocol'
 import { nerdFontFamily, terminalFontSizeSchema } from '@dovo/studio-core/fonts'
@@ -79,6 +85,10 @@ const schema = mutableStruct({
   importedCodeThemes: importedCodeThemesSchema,
   sharedScopedSettings: sharedSettingsSchema,
   sharedOrganizations: sharedOrganizationsSchema,
+  sharedPinnedTabs: sharedPinnedTabsSchema,
+  autoSyncPinnedTabs: Schema.Boolean,
+  sharedBrowserProfiles: sharedBrowserProfilesSchema,
+  autoSyncBrowserProfiles: Schema.Boolean,
   globalModelPreferencesUpdatedAt: Schema.Number,
   globalModelPreferences: Schema.NullOr(modelPreferencesSchema),
   globalAgentPresets: mutableArray(agentPresetSchema),
@@ -168,6 +178,10 @@ const defaults: MobilePreferences = {
   uiTextSize: 16,
   sharedScopedSettings: [],
   sharedOrganizations: emptySharedOrganizations(),
+  sharedPinnedTabs: emptySharedPinnedTabs(),
+  autoSyncPinnedTabs: true,
+  sharedBrowserProfiles: emptySharedBrowserProfiles(),
+  autoSyncBrowserProfiles: true,
   globalModelPreferencesUpdatedAt: 0,
   globalModelPreferences: null,
   globalAgentPresets: [],
@@ -311,6 +325,14 @@ export function loadMobilePreferences(): Promise<void> {
             sharedOrganizations: mergeSharedOrganizations(
               restored.sharedOrganizations,
               edits.sharedOrganizations ?? emptySharedOrganizations(),
+            ),
+            sharedPinnedTabs: mergeSharedPinnedTabs(
+              restored.sharedPinnedTabs,
+              edits.sharedPinnedTabs ?? emptySharedPinnedTabs(),
+            ),
+            sharedBrowserProfiles: mergeSharedBrowserProfiles(
+              restored.sharedBrowserProfiles,
+              edits.sharedBrowserProfiles ?? emptySharedBrowserProfiles(),
             ),
           }
         : restored

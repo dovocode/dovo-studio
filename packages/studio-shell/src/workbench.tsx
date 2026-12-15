@@ -606,8 +606,14 @@ function WorkbenchContent({
         previous.target.viewId === 'tasks' &&
         previous.runtimeId &&
         previous.runtimeId !== currentRuntime.current
-      )
+      ) {
+        const previousProfile = currentProfiles.current.find(
+          (entry) => entry.id === previous.runtimeId,
+        )
+        if (previousProfile && previous.target.entityId)
+          prepareRuntimeTask(previousProfile.connection, previous.target.entityId)
         await switchRuntime(previous.runtimeId)
+      }
       if (!mounted.current || attempt !== navigationAttempt.current) return true
       history.current.pop()
       settingsNavigation.current.target = previous.target
@@ -764,6 +770,8 @@ function WorkbenchContent({
       }
       const runtimeId = profile?.id ?? null
       try {
+        if (profile && destination.threadId)
+          prepareRuntimeTask(profile.connection, destination.threadId)
         if (runtimeId !== currentRuntime.current) {
           if (!runtimeId) throw new Error('The parent computer is no longer available')
           await switchRuntime(runtimeId)

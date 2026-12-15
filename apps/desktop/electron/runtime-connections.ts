@@ -43,6 +43,8 @@ type Pool = {
   streamVersion: number
   activities: Map<string, Extract<DesktopSyncEvent, { type: 'activity' }>>
   timer?: ReturnType<typeof setTimeout>
+  idleTimer?: ReturnType<typeof setTimeout>
+  idleSince?: number
   request?: AbortController
   pollFailures: number
   nextPollAt: number
@@ -52,10 +54,21 @@ type Pool = {
 }
 const key = (connection: RuntimeConnection) =>
   JSON.stringify([connection.address, connection.token])
+const MAX_IDLE_POOLS = 4
+export type RuntimeConnectionsOptions = {
+  /** Keep live WebSocket pools warm briefly after their last window unsubscribes so switching
+   * back across computers reuses the open socket instead of re-handshaking. */
+  idlePoolMs?: number
+  /** Wait briefly before starting a competing HTTP fallback snapshot when a fresh WebSocket
+   * pool connects. Status failures and wakes still trigger immediate HTTP fallback. */
+  initialPollDelayMs?: number
+}
 /** The Electron process owns one stream and fallback poller per paired runtime. */
 export class RuntimeConnections {
   private pools = new Map<string, Pool>()
   private subscriptions = new Map<string, Pool>()
+  private readonly idlePoolMs: number
+  private readonly initialPollDelayMs: number
   constructor(
     private start = startRuntimeSync,
     private request: (
@@ -69,7 +82,11 @@ export class RuntimeConnections {
         signal,
       }),
     private recover?: (connection: RuntimeConnection) => Promise<RuntimeConnection | null>,
-  ) {}
+    options: RuntimeConnectionsOptions = {},
+  ) {
+    this.idlePoolMs = Math.max(0, options.idlePoolMs ?? 0)
+    this.initialPollDelayMs = Math.max(0, options.initialPollDelayMs ?? 0)
+  }
   subscribe(id: string, input: DesktopSyncSubscription, publish: Subscriber['publish']) {
     const poolKey = key(input.connection)
     let pool = this.pools.get(poolKey)
@@ -101,6 +118,10 @@ export class RuntimeConnections {
         streamVersion: 0,
       }
       this.pools.set(poolKey, pool)
+    } else if (pool.idleTimer) {
+      clearTimeout(pool.idleTimer)
+      pool.idleTimer = undefined
+      pool.idleSince = undefined
     }
     const old = pool.subscribers.get(id)
     // The stream retains this object, so reconcile optional route metadata in place.
@@ -163,14 +184,28 @@ export class RuntimeConnections {
             clearTimeout(owner.timer)
             owner.timer = undefined
           }
-          if (status !== 'live') owner.reachable = false
+          if (status !== 'live') {
+            owner.reachable = false
+            if (!owner.subscribers.size) {
+              this.closePool(owner)
+              return
+            }
+          }
           this.broadcast(owner, { type: 'status', status, online: status === 'live' })
           this.poll(owner, false)
         },
         onStreamRoute: (route) => this.broadcast(owner, { type: 'stream-route', route }),
         onWake: () => this.poll(owner, false),
       })
-      this.poll(pool, true)
+      if (this.initialPollDelayMs > 0) {
+        pool.timer = setTimeout(() => {
+          pool.timer = undefined
+          this.poll(pool, true)
+        }, this.initialPollDelayMs)
+        pool.timer.unref?.()
+      } else {
+        this.poll(pool, true)
+      }
     }
     publish({ type: 'status', status: pool.status, online: pool.live.online() })
     const route = activeRuntimeStreamRoute(pool.connection)
@@ -189,7 +224,8 @@ export class RuntimeConnections {
     if (
       old &&
       (JSON.stringify(old.input.tasks) !== JSON.stringify(input.tasks) ||
-        old.input.settledLimit !== input.settledLimit)
+        old.input.settledLimit !== input.settledLimit) &&
+      !(this.initialPollDelayMs > 0 && pool.timer && !pool.snapshot)
     )
       this.poll(pool, true)
   }
@@ -501,6 +537,34 @@ export class RuntimeConnections {
       pool.live?.retry()
     }
   }
+  private closePool(pool: Pool) {
+    if (pool.stopped) return
+    pool.stopped = true
+    clearTimeout(pool.timer)
+    pool.timer = undefined
+    clearTimeout(pool.idleTimer)
+    pool.idleTimer = undefined
+    pool.idleSince = undefined
+    pool.request?.abort()
+    pool.live?.stop()
+    pool.settled?.stop()
+    for (const stop of pool.tasks.values()) stop()
+    for (const item of pool.scopes.values()) item.stop()
+    pool.tasks.clear()
+    pool.scopes.clear()
+    pool.activities.clear()
+    const poolKey = key(pool.connection)
+    if (this.pools.get(poolKey) === pool) this.pools.delete(poolKey)
+  }
+  private trimIdlePools() {
+    const idle = [...this.pools.values()]
+      .filter((entry) => !entry.subscribers.size && entry.idleSince !== undefined)
+      .sort((a, b) => (a.idleSince ?? 0) - (b.idleSince ?? 0))
+    while (idle.length > MAX_IDLE_POOLS) {
+      const oldest = idle.shift()
+      if (oldest) this.closePool(oldest)
+    }
+  }
   unsubscribe(id: string) {
     const pool = this.subscriptions.get(id)
     if (!pool) return
@@ -510,16 +574,24 @@ export class RuntimeConnections {
       this.watch(pool)
       return
     }
-    pool.stopped = true
-    clearTimeout(pool.timer)
-    pool.request?.abort()
-    pool.live?.stop()
-    pool.settled?.stop()
-    for (const stop of pool.tasks.values()) stop()
-    for (const item of pool.scopes.values()) item.stop()
-    this.pools.delete(key(pool.connection))
+    if (this.idlePoolMs > 0 && !pool.stopped && !pool.unauthorized && pool.live?.online()) {
+      clearTimeout(pool.timer)
+      pool.timer = undefined
+      pool.request?.abort()
+      // Drop watched thread details and activity scopes while idle so the server stops
+      // streaming detail payloads, while keeping the authenticated WebSocket warm.
+      this.watch(pool)
+      pool.idleSince = Date.now()
+      clearTimeout(pool.idleTimer)
+      pool.idleTimer = setTimeout(() => this.closePool(pool), this.idlePoolMs)
+      pool.idleTimer.unref?.()
+      this.trimIdlePools()
+      return
+    }
+    this.closePool(pool)
   }
   dispose() {
-    for (const id of this.subscriptions.keys()) this.unsubscribe(id)
+    for (const id of [...this.subscriptions.keys()]) this.unsubscribe(id)
+    for (const pool of [...this.pools.values()]) this.closePool(pool)
   }
 }

@@ -1,7 +1,12 @@
 import { beforeAll, expect, it } from 'vite-plus/test'
 import { createOnigurumaEngine } from '@shikijs/engine-oniguruma'
-import { createTwoFilesPatch } from 'diff'
-import { highlightedDiffRows, highlightDiffRowSlice, diffLanguages } from './diff-syntax'
+import { createTwoFilesPatch, parsePatch } from 'diff'
+import {
+  highlightedDiffRows,
+  highlightDiffRowSlice,
+  diffLanguages,
+  parsedDiffLanguages,
+} from './diff-syntax'
 import { diffRows } from './diff-lines'
 import { createSyntaxHighlighter, type SyntaxTokenize } from '../../ui/content/syntax-highlighter'
 import { syntaxTestTheme } from '../../ui/content/syntax-test-fixture'
@@ -156,5 +161,14 @@ it('highlights viewport slices of large diffs up to 2 MB without starving lines 
   expect(slice[10]).toBeUndefined()
   expect(slice[11]).toEqual(
     expect.arrayContaining([expect.objectContaining({ content: 'export', color: '#CC66FF' })]),
+  )
+})
+
+it('reuses a pre-parsed patch without changing languages or highlighted rows', () => {
+  const patch = '--- a/app.ts\n+++ b/app.ts\n@@ -1 +1 @@\n-const before = 1;\n+const after = 2;\n'
+  const parsed = parsePatch(patch)
+  expect(parsedDiffLanguages(parsed)).toEqual(diffLanguages(patch))
+  expect(highlightedDiffRows(patch, undefined, undefined, tokenize, undefined, parsed)).toEqual(
+    highlightedDiffRows(patch, undefined, undefined, tokenize),
   )
 })

@@ -7,6 +7,7 @@ const idle = (): Devices => ({ camera: false, microphone: false, screenSharing: 
 export function installBrowserTabActivity(
   report: (state: { camera: boolean; microphone: boolean; screenSharing: boolean }) => void,
   badge: (value: number | 'unread' | null) => void,
+  media: (playing: boolean) => void,
 ) {
   if (window === window.top && window.isSecureContext) {
     const set = navigator.setAppBadge?.bind(navigator)
@@ -30,9 +31,90 @@ export function installBrowserTabActivity(
       },
     })
   }
-  if (!navigator.mediaDevices || typeof MediaStreamTrack === 'undefined') return
   const apply = Reflect.apply
   const then = Promise.prototype.then
+  // Track HTML media playback in both HTTPS and plain HTTP (LAN/VPN) pages,
+  // including muted videos, Shadow DOM players, and detached Audio() instances.
+  if (typeof HTMLMediaElement !== 'undefined') {
+    const mediaProto = HTMLMediaElement.prototype
+    const pausedGetter = Object.getOwnPropertyDescriptor(mediaProto, 'paused')?.get
+    const endedGetter = Object.getOwnPropertyDescriptor(mediaProto, 'ended')?.get
+    const nativePlay = mediaProto.play
+    if (pausedGetter && endedGetter) {
+      const playingMedia = new Set<HTMLMediaElement>()
+      const watchedMedia = new WeakSet<HTMLMediaElement>()
+      let mediaTimer: ReturnType<typeof setInterval> | undefined
+      let previousMedia = false
+      const isMediaPlaying = (element: HTMLMediaElement) => {
+        try {
+          return !apply(pausedGetter, element, []) && !apply(endedGetter, element, [])
+        } catch {
+          return false
+        }
+      }
+      const updateMedia = () => {
+        for (const element of playingMedia) {
+          if (!isMediaPlaying(element)) playingMedia.delete(element)
+        }
+        const active = playingMedia.size > 0
+        if (active !== previousMedia) {
+          previousMedia = active
+          media(active)
+        }
+        if (!playingMedia.size && mediaTimer) {
+          clearInterval(mediaTimer)
+          mediaTimer = undefined
+        }
+      }
+      const trackMedia = (element: HTMLMediaElement) => {
+        if (!watchedMedia.has(element)) {
+          watchedMedia.add(element)
+          for (const type of ['pause', 'ended', 'emptied', 'abort'] as const)
+            element.addEventListener(type, updateMedia)
+        }
+        if (isMediaPlaying(element)) {
+          playingMedia.add(element)
+          mediaTimer ??= setInterval(updateMedia, 1000)
+        }
+        updateMedia()
+      }
+      const onMediaEvent = (event: Event) => {
+        if (event.target instanceof HTMLMediaElement) trackMedia(event.target)
+      }
+      window.addEventListener('play', onMediaEvent, true)
+      window.addEventListener('playing', onMediaEvent, true)
+      window.addEventListener('pause', updateMedia, true)
+      window.addEventListener('ended', updateMedia, true)
+      if (typeof nativePlay === 'function') {
+        Object.defineProperty(mediaProto, 'play', {
+          configurable: true,
+          writable: true,
+          value: function (this: HTMLMediaElement, ...args: unknown[]) {
+            const result = apply(nativePlay, this, args)
+            if (this instanceof HTMLMediaElement) {
+              trackMedia(this)
+              if (result && typeof (result as Promise<unknown>).then === 'function') {
+                void apply(then, result as Promise<unknown>, [
+                  () => trackMedia(this),
+                  () => updateMedia(),
+                ])
+              }
+            }
+            return result
+          },
+        })
+      }
+      window.addEventListener('pagehide', () => {
+        if (mediaTimer) {
+          clearInterval(mediaTimer)
+          mediaTimer = undefined
+        }
+        playingMedia.clear()
+        updateMedia()
+      })
+    }
+  }
+  if (!navigator.mediaDevices || typeof MediaStreamTrack === 'undefined') return
   const getTracks = MediaStream.prototype.getTracks
   const prototype = MediaStreamTrack.prototype
   const ready = Object.getOwnPropertyDescriptor(prototype, 'readyState')!.get!
@@ -133,14 +215,18 @@ contextBridge.executeInMainWorld({
   args: [
     state => ipcRenderer.send('browser:tab-devices', state),
     value => ipcRenderer.send('browser:tab-badge', value),
+    playing => ipcRenderer.send('browser:tab-media', playing),
   ],
 })
 `
 
 /** Per-frame reports are snapshots, independent of permission grants and selected tab. */
-export function createBrowserTabActivity(contents: Electron.WebContents) {
+export function createBrowserTabActivity(contents: Electron.WebContents, onChange?: () => void) {
   const frames = new Map<Electron.WebFrameMain, Devices>()
+  const mediaFrames = new Map<Electron.WebFrameMain, boolean>()
   let badge: number | 'unread' | undefined
+  let nativeMediaPlaying = false
+  const notify = () => onChange?.()
   contents.ipc.on('browser:tab-badge', (event, value: unknown) => {
     if (event.senderFrame !== contents.mainFrame) return
     if (value === null) badge = undefined
@@ -168,12 +254,50 @@ export function createBrowserTabActivity(contents: Electron.WebContents) {
       typeof screenSharing !== 'boolean'
     )
       return
+    const previous = frames.get(frame)
     frames.set(frame, { camera, microphone, screenSharing })
+    if (
+      !previous ||
+      previous.camera !== camera ||
+      previous.microphone !== microphone ||
+      previous.screenSharing !== screenSharing
+    )
+      notify()
   })
-  contents.on('did-navigate', () => {
+  contents.ipc.on('browser:tab-media', (event, value: unknown) => {
+    const frame = event.senderFrame
+    if (
+      !frame ||
+      (frame !== contents.mainFrame && !contents.mainFrame.framesInSubtree.includes(frame)) ||
+      typeof value !== 'boolean'
+    )
+      return
+    const previous = mediaFrames.get(frame) === true
+    if (previous === value) return
+    if (value) mediaFrames.set(frame, true)
+    else mediaFrames.delete(frame)
+    notify()
+  })
+  contents.on('media-started-playing', () => {
+    if (nativeMediaPlaying) return
+    nativeMediaPlaying = true
+    notify()
+  })
+  contents.on('media-paused', () => {
+    if (!nativeMediaPlaying) return
+    nativeMediaPlaying = false
+    notify()
+  })
+  const reset = () => {
+    const hadActivity = frames.size > 0 || mediaFrames.size > 0 || nativeMediaPlaying
     frames.clear()
+    mediaFrames.clear()
     badge = undefined
-  })
+    nativeMediaPlaying = false
+    if (hadActivity) notify()
+  }
+  contents.on('did-navigate', reset)
+  contents.on('render-process-gone', reset)
   return () => {
     const state = idle()
     for (const [frame, devices] of frames) {
@@ -185,6 +309,14 @@ export function createBrowserTabActivity(contents: Electron.WebContents) {
       state.microphone ||= devices.microphone
       state.screenSharing ||= devices.screenSharing
     }
-    return { ...state, badge: badge ?? browserTabBadge(contents.getTitle()) }
+    let mediaPlaying = nativeMediaPlaying
+    for (const [frame, playing] of mediaFrames) {
+      if (frame.detached) {
+        mediaFrames.delete(frame)
+        continue
+      }
+      mediaPlaying ||= playing
+    }
+    return { ...state, mediaPlaying, badge: badge ?? browserTabBadge(contents.getTitle()) }
   }
 }

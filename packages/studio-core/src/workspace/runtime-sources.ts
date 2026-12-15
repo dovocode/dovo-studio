@@ -78,6 +78,8 @@ function sameRuntimeSource(left: RuntimeSource, right: RuntimeSource): boolean {
     ls.projectOrganizationSupported === rs.projectOrganizationSupported &&
     ls.organizationSettingsSupported === rs.organizationSettingsSupported &&
     ls.sharedOrganizationsSupported === rs.sharedOrganizationsSupported &&
+    ls.sharedPinnedTabsSupported === rs.sharedPinnedTabsSupported &&
+    ls.sharedBrowserProfilesSupported === rs.sharedBrowserProfilesSupported &&
     ls.taskBehaviorSupported === rs.taskBehaviorSupported &&
     ls.scopedAgentsSupported === rs.scopedAgentsSupported &&
     ls.harnessInstructionsSupported === rs.harnessInstructionsSupported &&

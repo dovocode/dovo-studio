@@ -198,6 +198,58 @@ export function studioSessionIdentity(
   return { kind: 'thread', private: false }
 }
 const idleMs = 5 * 60 * 1000
+/** Runs before page scripts in every remote browser frame to track detached/Shadow DOM `.play()` media. */
+function observeRemoteBrowserMedia() {
+  if (typeof HTMLMediaElement === 'undefined') return
+  const key = Symbol.for('dovo.browser.playingMedia')
+  if (Reflect.get(window, key) instanceof Set) return
+  const mediaProto = HTMLMediaElement.prototype
+  const pausedGetter = Object.getOwnPropertyDescriptor(mediaProto, 'paused')?.get
+  const endedGetter = Object.getOwnPropertyDescriptor(mediaProto, 'ended')?.get
+  const nativePlay = mediaProto.play
+  if (!pausedGetter || !endedGetter) return
+  const apply = Reflect.apply
+  const then = Promise.prototype.then
+  const playing = new Set<HTMLMediaElement>()
+  const watched = new WeakSet<HTMLMediaElement>()
+  Object.defineProperty(window, key, { value: playing, configurable: true })
+  const active = (element: HTMLMediaElement) => {
+    try {
+      return !apply(pausedGetter, element, []) && !apply(endedGetter, element, [])
+    } catch {
+      return false
+    }
+  }
+  const prune = () => {
+    for (const element of playing) if (!active(element)) playing.delete(element)
+  }
+  const track = (element: HTMLMediaElement) => {
+    if (!watched.has(element)) {
+      watched.add(element)
+      for (const type of ['pause', 'ended', 'emptied', 'abort'] as const)
+        element.addEventListener(type, prune)
+    }
+    if (active(element)) playing.add(element)
+    else playing.delete(element)
+  }
+  if (typeof nativePlay === 'function') {
+    Object.defineProperty(mediaProto, 'play', {
+      configurable: true,
+      writable: true,
+      value: function (this: HTMLMediaElement, ...args: unknown[]) {
+        const result = apply(nativePlay, this, args)
+        if (this instanceof HTMLMediaElement) {
+          track(this)
+          if (result && typeof (result as Promise<unknown>).then === 'function') {
+            void apply(then, result as Promise<unknown>, [() => track(this), prune])
+          }
+        }
+        return result
+      },
+    })
+  }
+  window.addEventListener('pagehide', () => playing.clear())
+}
 export class RemoteBrowsers {
   async activeMedia(resourceId: string) {
     const pending = this.sessions.get(resourceId)
@@ -207,18 +259,32 @@ export class RemoteBrowsers {
       return await Promise.race([
         pending.then(async (session) => {
           const playing = await Promise.all(
-            session.page
-              .frames()
-              .map((frame) =>
-                frame
-                  .evaluate(() =>
-                    Array.from(document.querySelectorAll('audio,video')).some(
-                      (element) =>
-                        element instanceof HTMLMediaElement && !element.paused && !element.ended,
-                    ),
-                  )
-                  .catch(() => true),
-              ),
+            session.page.frames().map((frame) =>
+              frame
+                .evaluate(() => {
+                  const tracked = Reflect.get(window, Symbol.for('dovo.browser.playingMedia'))
+                  if (tracked instanceof Set) {
+                    for (const element of tracked) {
+                      if (element instanceof HTMLMediaElement && !element.paused && !element.ended)
+                        return true
+                      tracked.delete(element)
+                    }
+                  }
+                  const roots: Array<Document | ShadowRoot> = [document]
+                  while (roots.length) {
+                    const root = roots.pop()!
+                    for (const element of root.querySelectorAll('audio,video')) {
+                      if (element instanceof HTMLMediaElement && !element.paused && !element.ended)
+                        return true
+                    }
+                    for (const node of root.querySelectorAll('*')) {
+                      if (node.shadowRoot) roots.push(node.shadowRoot)
+                    }
+                  }
+                  return false
+                })
+                .catch(() => true),
+            ),
           )
           return playing.some(Boolean)
         }),
@@ -837,6 +903,14 @@ export class RemoteBrowsers {
         void faviconLoader.load(parsed.data.url, parsed.data.icons)
       })
       page.once('close', () => faviconLoader.reset())
+      await page.addInitScript(observeRemoteBrowserMedia)
+      if (existingPage) {
+        try {
+          await page.evaluate(observeRemoteBrowserMedia)
+        } catch (error) {
+          if (!errorMessage(error).includes('Execution context was destroyed')) throw error
+        }
+      }
       await page.addInitScript(observeBrowserFavicons)
       if (existingPage) {
         try {

@@ -2039,12 +2039,16 @@ it('deduplicates concurrent full runtimeSnapshot builds across views with distin
     releaseFirst = resolve
   })
   const origAvailable = runtime.services.scratch.available.bind(runtime.services.scratch)
+  let holdFirst = false
   let availableCalls = 0
   const availableSpy = vi
     .spyOn(runtime.services.scratch, 'available')
     .mockImplementation(async () => {
       availableCalls++
-      if (availableCalls === 1) await firstHold
+      if (holdFirst) {
+        holdFirst = false
+        await firstHold
+      }
       return origAvailable()
     })
   const devicesSpy = vi.spyOn(runtime.services.devices, 'list')
@@ -2054,7 +2058,23 @@ it('deduplicates concurrent full runtimeSnapshot builds across views with distin
     devicesSpy.mockRestore()
   })
 
-  runtime.services.store.updateTask('task', (t) => ({ ...t, title: 'Stampede Check' }))
+  // Task-only updates reuse lastOwnerSnapshot across all 3 views (0 full runtimeSnapshot builds).
+  runtime.services.store.updateTask('task', (t) => ({ ...t, title: 'Reproject Check' }))
+  await Promise.all([a.wait('delta'), b.wait('delta'), c.wait('delta')])
+  expect(devicesSpy).toHaveBeenCalledTimes(0)
+  a.frames.length = 0
+  b.frames.length = 0
+  c.frames.length = 0
+  availableCalls = 0
+  holdFirst = true
+
+  // A non-task state change visible to all devices invalidates stateSignature; inflightBase
+  // deduplicates the 3 views into a single full runtimeSnapshot() build while the other 2 reproject.
+  const currentPrefs = runtime.services.preferences.get()
+  runtime.services.preferences.save({
+    ...currentPrefs,
+    enableCodeReviews: !currentPrefs.enableCodeReviews,
+  })
   await expect.poll(() => availableCalls).toBeGreaterThanOrEqual(1)
   // Give the tick loop time to dispatch all 3 views for the same revision while the base build is in flight.
   await new Promise((resolve) => setTimeout(resolve, 60))
@@ -2133,4 +2153,72 @@ it('delivers heartbeats independently while a client is backed up or a slow refr
   expect(stalledHb.sequence).toBe(latestSeq)
   releaseRefresh()
   await client.wait('delta')
+})
+
+it('catches up a slightly lagging client via replay before sending a selection delta on thread switch', async () => {
+  const { runtime, open } = await setup()
+  runtime.services.store.update((workspace) => ({
+    ...workspace,
+    tasks: [
+      ...workspace.tasks,
+      {
+        id: 'other',
+        title: 'Other thread',
+        repositoryId: workspace.tasks[0]!.repositoryId,
+        agentId: '',
+        status: 'done',
+        createdAt: '2026-12-10T10:00:00.000Z',
+        draft: '',
+        example: false,
+        files: [],
+        messages: [{ id: 'other-msg', role: 'assistant', text: 'Hello from other thread' }],
+      },
+    ],
+  }))
+  const buffers = new Map<WebSocket, number>()
+  const serverSockets = new Set<WebSocket>()
+  const bufferedSpy = vi
+    .spyOn(WebSocket.prototype, 'bufferedAmount', 'get')
+    .mockImplementation(function (this: WebSocket) {
+      serverSockets.add(this)
+      return buffers.get(this) ?? 0
+    })
+  cleanup.push(() => bufferedSpy.mockRestore())
+
+  // Two clients share the initial view so client A can advance view.sequence while client B lags.
+  const fast = await open(token, 5, ['task'], true, true)
+  fast.socket.send(JSON.stringify({ type: 'resume' }))
+  await fast.wait('snapshot')
+  await fast.wait('heartbeat')
+  const fastSocket = [...serverSockets][0]!
+
+  const lagging = await open(token, 5, ['task'], true, true)
+  lagging.socket.send(JSON.stringify({ type: 'resume' }))
+  await lagging.wait('snapshot')
+  await lagging.wait('heartbeat')
+  const laggingSocket = [...serverSockets].find((s) => s !== fastSocket)!
+  lagging.frames.length = 0
+
+  // Backpressure laggingSocket while fast advances the shared view by 1 delta.
+  buffers.set(laggingSocket, 128 * 1024)
+  runtime.services.store.updateTask('task', (t) => ({ ...t, title: 'Updated while lagging' }))
+  await fast.wait('delta')
+  expect(lagging.frames.filter((f) => f.type === 'delta')).toHaveLength(0)
+
+  // Drain laggingSocket and switch to 'other': server should replay the 1 missed delta and send
+  // a compact `selection` frame instead of falling back to a full `snapshot` baseline.
+  buffers.set(laggingSocket, 0)
+  lagging.socket.send(
+    JSON.stringify({
+      type: 'watch',
+      tasks: ['other'],
+      selectionDelta: true,
+      scopes: ['other'],
+      watchId: 1,
+    }),
+  )
+  const selection = await lagging.wait('selection')
+  expect(selection.type).toBe('selection')
+  expect(lagging.frames.filter((f) => f.type === 'snapshot')).toHaveLength(0)
+  expect(lagging.frames.some((f) => f.type === 'delta')).toBe(true)
 })

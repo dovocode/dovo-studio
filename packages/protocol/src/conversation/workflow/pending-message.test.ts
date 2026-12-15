@@ -318,3 +318,51 @@ it('restores Send now previews into the conversation without expanding the pause
   expect(pending).toMatchObject([{ destination: 'thread', message: { id: 'direct' } }])
   expect(pendingMessageQueue(task, pending).map((message) => message.id)).toEqual(['held'])
 })
+
+it('hides pending and staged messages already listed in consumedMessageIds on paginated threads', () => {
+  const task = decode(taskSchema, {
+    id: 't',
+    title: 'Long thread',
+    repositoryId: 'r',
+    agentId: '',
+    status: 'review',
+    createdAt: '',
+    messages: [{ id: 'recent', role: 'user', text: 'Latest turn' }],
+    historyBefore: 'recent',
+    consumedMessageIds: ['older-queued', 'recent'],
+    queue: [],
+    files: [],
+    draft: '',
+    example: false,
+  })
+  const stale: PendingMessage = {
+    taskId: 't',
+    state: 'accepted',
+    destination: 'queue',
+    message: { id: 'older-queued', role: 'user', text: 'Continue' },
+  }
+  expect(visiblePendingMessage(task, stale)).toBeNull()
+  expect(visiblePendingMessages(task, [stale])).toEqual([])
+  expect(pendingMessageQueue(task, [stale])).toEqual([])
+  expect(
+    savedPendingMessages(task, [
+      {
+        id: 'mut-1',
+        path: '/api/tasks/message',
+        method: 'POST',
+        input: { id: 't', messageId: 'older-queued', text: 'Continue', queueOnly: true },
+        messageReceipt: { revision: 5, runtimeInstanceId: 'old-instance' },
+      },
+    ]),
+  ).toEqual([])
+  // Also verify the batched (>= 20 items) fast path filters consumedMessageIds identically.
+  const bulk: PendingMessage[] = Array.from({ length: 20 }, (_, index) => ({
+    taskId: 't',
+    state: 'saved',
+    destination: 'queue',
+    message: { id: index === 0 ? 'older-queued' : `unsent-${index}`, role: 'user', text: 'Next' },
+  }))
+  expect(
+    visiblePendingMessages(task, bulk).some((item) => item.message.id === 'older-queued'),
+  ).toBe(false)
+})
