@@ -22,7 +22,8 @@ export type LinkTarget = {
       number: number
       url: string
       navigationUrl: string
-      tab: 'overview' | 'changes' | 'checks'
+      tab: 'overview' | 'changes' | 'checks' | 'artifacts'
+      artifactNumber?: number
       fragment: string
     }
   | { kind: 'issue' | 'pipeline'; repositoryId: string; itemId: string; url: string }

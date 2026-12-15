@@ -44,11 +44,20 @@ import {
 } from '../../../retrieval/pulls.js'
 import {
   pullActionResultSchema,
+  pullArtifactDetailResponseSchema,
+  pullArtifactMutationResponseSchema,
+  pullArtifactsListResponseSchema,
   pullDetailSchema,
   pullRevisionComparisonSchema,
+  type PullArtifactDeleteInput,
+  type PullArtifactDetailInput,
+  type PullArtifactsListInput,
+  type PullArtifactUpdateInput,
+  type PullArtifactUpsertInput,
   type pullRevisionComparisonInputSchema,
   pullPageSchema,
   pullStackSchema,
+  responses,
 } from '@dovo/protocol'
 export class ForgePullRequests {
   communication?: PullCommunication
@@ -183,6 +192,41 @@ export class ForgePullRequests {
         if (scope.provider !== 'github')
           throw new HttpError(400, 'Revision comparison is available for GitHub pull requests.')
         return github().compareRevisions(cwd, operation)
+      case 'artifacts-list':
+        if (scope.provider !== 'github')
+          throw new HttpError(
+            400,
+            'Pull request artifacts are supported only for GitHub pull requests.',
+          )
+        return github().listArtifacts(cwd, operation)
+      case 'artifact-detail':
+        if (scope.provider !== 'github')
+          throw new HttpError(
+            400,
+            'Pull request artifacts are supported only for GitHub pull requests.',
+          )
+        return github().getArtifact(cwd, operation)
+      case 'artifact-upsert':
+        if (scope.provider !== 'github')
+          throw new HttpError(
+            400,
+            'Pull request artifacts are supported only for GitHub pull requests.',
+          )
+        return github().upsertArtifact(cwd, operation)
+      case 'artifact-update':
+        if (scope.provider !== 'github')
+          throw new HttpError(
+            400,
+            'Pull request artifacts are supported only for GitHub pull requests.',
+          )
+        return github().updateArtifact(cwd, operation)
+      case 'artifact-delete':
+        if (scope.provider !== 'github')
+          throw new HttpError(
+            400,
+            'Pull request artifacts are supported only for GitHub pull requests.',
+          )
+        return github().deleteArtifact(cwd, operation)
       case 'file': {
         const source = adapter()
         if (!source?.file)
@@ -1015,6 +1059,77 @@ export class ForgePullRequests {
       scope,
       { kind: 'compare-revisions', ...input },
       pullRevisionComparisonSchema,
+    )
+    scope.validate()
+    return result
+  }
+  async listArtifactsInContext(cwd: string, input: PullArtifactsListInput, scope: SourceContext) {
+    scope.validate()
+    const result = await this.operation(
+      cwd,
+      scope,
+      { kind: 'artifacts-list', ...input },
+      pullArtifactsListResponseSchema,
+    )
+    scope.validate()
+    return {
+      ...result,
+      destination: scope.destination,
+      readerIdentity: scope.readerIdentity,
+    }
+  }
+  async getArtifactInContext(cwd: string, input: PullArtifactDetailInput, scope: SourceContext) {
+    scope.validate()
+    const result = await this.operation(
+      cwd,
+      scope,
+      { kind: 'artifact-detail', ...input },
+      pullArtifactDetailResponseSchema,
+    )
+    scope.validate()
+    return {
+      ...result,
+      destination: scope.destination,
+      readerIdentity: scope.readerIdentity,
+    }
+  }
+  async upsertArtifactInContext(cwd: string, input: PullArtifactUpsertInput, scope: SourceContext) {
+    scope.validate()
+    const result = await this.operation(
+      cwd,
+      scope,
+      { kind: 'artifact-upsert', ...input },
+      pullArtifactMutationResponseSchema,
+    )
+    scope.validate()
+    return {
+      ...result,
+      destination: scope.destination,
+      readerIdentity: scope.readerIdentity,
+    }
+  }
+  async updateArtifactInContext(cwd: string, input: PullArtifactUpdateInput, scope: SourceContext) {
+    scope.validate()
+    const result = await this.operation(
+      cwd,
+      scope,
+      { kind: 'artifact-update', ...input },
+      pullArtifactMutationResponseSchema,
+    )
+    scope.validate()
+    return {
+      ...result,
+      destination: scope.destination,
+      readerIdentity: scope.readerIdentity,
+    }
+  }
+  async deleteArtifactInContext(cwd: string, input: PullArtifactDeleteInput, scope: SourceContext) {
+    scope.validate()
+    const result = await this.operation(
+      cwd,
+      scope,
+      { kind: 'artifact-delete', ...input },
+      responses.ok,
     )
     scope.validate()
     return result

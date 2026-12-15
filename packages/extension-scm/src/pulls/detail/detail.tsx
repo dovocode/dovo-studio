@@ -51,11 +51,13 @@ import {
   CircleAlert,
   FileDiff,
   GitBranch,
+  Layers,
   ListChecks,
   MessageSquare,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react'
+import { PullArtifactsPanel } from './artifacts'
 import { PullComments } from './comments'
 import { PullChanges } from './changes'
 import { PullStatus, Signal } from './status'
@@ -67,7 +69,7 @@ import { PullAskAgent } from './ask-agent'
 import { PullPipelineRunsContent, usePullPipelineRuns } from './pipeline-runs'
 import { pipelineSignal } from '@dovo/protocol'
 import { createPullStateCache, useRetainedPullState, usePullStateKey } from '../retained-state'
-type PullTab = 'overview' | 'changes' | 'checks' | 'review'
+type PullTab = 'overview' | 'changes' | 'checks' | 'artifacts' | 'review'
 const tabCache = createPullStateCache<PullTab>(50)
 const scrollCache = createPullStateCache<Record<PullTab, number>>(50)
 type PullDetailProps = {
@@ -81,6 +83,7 @@ type PullDetailProps = {
   onSelect?: (number: number) => void
   onTabChange?: (tab: Exclude<PullTab, 'review'>) => void
   initialTab?: PullTab
+  initialArtifactNumber?: number
   configureInitialReview?: boolean
   initialReviewRun?: () => boolean
   onInitialReviewOpened?: () => void
@@ -128,6 +131,7 @@ function PullDetailContent({
   onTabChange,
   embedded = false,
   initialTab,
+  initialArtifactNumber,
   configureInitialReview,
   initialReviewRun,
   onInitialReviewOpened,
@@ -142,6 +146,7 @@ function PullDetailContent({
     repository,
     activeRuntimeId,
     githubPullRevisionComparisonSupported,
+    githubPullArtifactsSupported,
     codeReviewsEnabled,
   } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
     connected: store.connected,
@@ -149,6 +154,7 @@ function PullDetailContent({
     activeRuntimeId: store.activeRuntimeId,
     githubPullRevisionComparisonSupported:
       store.snapshot?.githubPullRevisionComparisonSupported === true,
+    githubPullArtifactsSupported: store.snapshot?.githubPullArtifactsSupported === true,
     codeReviewsEnabled: Boolean(store.snapshot?.codeReviewsEnabled),
   }))
   const changed = () => {
@@ -161,8 +167,18 @@ function PullDetailContent({
   const [starting, setStarting] = useApplicationState(false)
   const stateKey = usePullStateKey(repositoryId, number, connectionId)
   const [tab, setTab] = useRetainedPullState(tabCache, stateKey, initialTab ?? 'overview')
-  const { detail, error, busy, readConnected, refresh, invalidate, sections, compareRevisions } =
-    usePullDetail(repositoryId, number, connectionId, { tab, discussionInOverview: true })
+  const {
+    detail,
+    error,
+    busy,
+    readConnected,
+    refresh,
+    invalidate,
+    sections,
+    compareRevisions,
+    artifacts,
+  } = usePullDetail(repositoryId, number, connectionId, { tab, discussionInOverview: true })
+  const artifactsEnabled = detail?.pull.provider === 'github' && githubPullArtifactsSupported
   const discussionScope = JSON.stringify([stateKey, detail?.pull.connectionId])
   const pipelineRuns = usePullPipelineRuns({
     repositoryId,
@@ -261,14 +277,16 @@ function PullDetailContent({
 
   const content = useRef<HTMLDivElement>(null)
   const scrollPositions = useRef(
-    scrollCache.read(stateKey) ?? { overview: 0, changes: 0, checks: 0, review: 0 },
+    scrollCache.read(stateKey) ?? { overview: 0, changes: 0, checks: 0, artifacts: 0, review: 0 },
   )
   // Hide the previous panel in the same commit so it cannot shift the restored scroll position.
   useLayoutEffect(() => {
-    if (content.current) content.current.scrollTop = scrollPositions.current[tab]
+    if (content.current) content.current.scrollTop = scrollPositions.current[tab] ?? 0
   }, [tab, !!detail])
   const [changesOpened, setChangesOpened] = useApplicationState(tab === 'changes')
   const [checksOpened, setChecksOpened] = useApplicationState(tab === 'checks')
+  const [artifactsOpened, setArtifactsOpened] = useApplicationState(tab === 'artifacts')
+  const [artifactsCount, setArtifactsCount] = useApplicationState<number | undefined>(undefined)
   const [reviewConfigurationRequest, setReviewConfigurationRequest] = useApplicationState(0)
   const [rowReviewRun, setRowReviewRun] = useState<(() => boolean) | undefined>()
   const runReview = useRef<(() => void) | null>(null)
@@ -281,7 +299,8 @@ function PullDetailContent({
   }>({ running: false, findings: 0, stale: false, hasReport: false, canRun: false })
   useEffect(() => {
     if (tab === 'review' && !codeReviewsEnabled) setTab('overview')
-  }, [tab, codeReviewsEnabled])
+    if (tab === 'artifacts' && detail && !artifactsEnabled) setTab('overview')
+  }, [tab, codeReviewsEnabled, detail, artifactsEnabled])
   const [objectiveBaseline, setObjectiveBaseline] = useApplicationState<
     { headSha: string; expectedDestination?: string } | undefined
   >(undefined)
@@ -305,6 +324,7 @@ function PullDetailContent({
     if (updateNavigation && value !== tab && value !== 'review') onTabChange?.(value)
     if (value === 'changes') setChangesOpened(true)
     if (value === 'checks') setChecksOpened(true)
+    if (value === 'artifacts') setArtifactsOpened(true)
   }
   const [summaryFragment, setSummaryFragment] = useApplicationState('')
   const [summaryTarget, setSummaryTarget] = useApplicationState<string | null>(null)
@@ -629,9 +649,19 @@ function PullDetailContent({
                         count: sections.checks.ready ? detail.checks.length : undefined,
                         icon: ListChecks,
                       },
+                      {
+                        id: 'artifacts',
+                        label: 'Artifacts',
+                        count: artifactsCount,
+                        icon: Layers,
+                      },
                     ] as const
                   )
-                    .filter((item) => item.id !== 'review' || codeReviewsEnabled)
+                    .filter(
+                      (item) =>
+                        (item.id !== 'review' || codeReviewsEnabled) &&
+                        (item.id !== 'artifacts' || artifactsEnabled),
+                    )
                     .map((item) => (
                       <TabsTab
                         key={item.id}
@@ -1238,6 +1268,27 @@ function PullDetailContent({
                   )}
                 </div>
               </TabsPanel>
+              {artifactsEnabled && (
+                <TabsPanel
+                  value="artifacts"
+                  keepMounted
+                  render={<section />}
+                  id="pr-panel-artifacts"
+                  aria-labelledby="pr-tab-artifacts"
+                  hidden={tab !== 'artifacts'}
+                >
+                  {artifactsOpened && (
+                    <PullArtifactsPanel
+                      detail={detail}
+                      api={artifacts}
+                      active={tab === 'artifacts'}
+                      readConnected={readConnected}
+                      initialArtifactNumber={initialArtifactNumber}
+                      onCountChange={setArtifactsCount}
+                    />
+                  )}
+                </TabsPanel>
+              )}
             </div>
           </div>
           {asking && (

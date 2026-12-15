@@ -51,7 +51,8 @@ export interface StudioPullTarget {
   repositoryId?: string
   number: number
   url?: string
-  tab?: 'overview' | 'changes' | 'checks'
+  tab?: 'overview' | 'changes' | 'checks' | 'artifacts'
+  artifactNumber?: number
   fragment?: string
   connectionId?: string
 }

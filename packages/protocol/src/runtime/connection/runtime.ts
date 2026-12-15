@@ -742,6 +742,7 @@ export const snapshotSchema = mutableStruct({
   studioDataSourcesSupported: Schema.optional(Schema.Literal(true)),
   studioSourcePoliciesSupported: Schema.optional(Schema.Literal(true)),
   githubPullRevisionComparisonSupported: Schema.optional(Schema.Literal(true)),
+  githubPullArtifactsSupported: Schema.optional(Schema.Literal(true)),
   githubPipelineComparisonSupported: Schema.optional(Schema.Literal(true)),
   dashboardSaveReceiptsSupported: Schema.optional(Schema.Literal(true)),
   dashboardsSupported: Schema.optional(Schema.Literal(true)),

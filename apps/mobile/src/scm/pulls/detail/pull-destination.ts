@@ -1,6 +1,6 @@
 import type { PullDetail } from '@dovo/protocol'
 
-export type PullTab = 'overview' | 'changes' | 'discussion' | 'checks'
+export type PullTab = 'overview' | 'changes' | 'discussion' | 'checks' | 'artifacts'
 export function pullFragment(commentUrl: string) {
   try {
     return new URL(commentUrl).hash

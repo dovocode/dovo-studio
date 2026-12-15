@@ -1,4 +1,9 @@
-import { pullRevisionComparisonSchema } from '@dovo/protocol'
+import {
+  pullArtifactDetailResponseSchema,
+  pullArtifactsListResponseSchema,
+  pullRevisionComparisonSchema,
+  type PullArtifactCommitScope,
+} from '@dovo/protocol'
 import { readPullDetail } from '@dovo/studio-core/pull-reads'
 import { pullDetailReadSchema, pullSectionInterval } from '@dovo/protocol'
 import {
@@ -451,6 +456,24 @@ export function usePullDetail(
           pullRevisionComparisonSchema,
         ),
       ),
+    artifacts: {
+      list: (commitScope: PullArtifactCommitScope = 'current', expectedDestination?: string) =>
+        runClientEffect(
+          reader.readEffect(
+            '/api/scm/pulls/artifacts/list',
+            { repositoryId, number, connectionId, commitScope, expectedDestination },
+            pullArtifactsListResponseSchema,
+          ),
+        ),
+      detail: (artifactNumber: number, expectedDestination?: string) =>
+        runClientEffect(
+          reader.readEffect(
+            '/api/scm/pulls/artifacts/detail',
+            { repositoryId, number, connectionId, artifactNumber, expectedDestination },
+            pullArtifactDetailResponseSchema,
+          ),
+        ),
+    },
     sections,
     refreshing: overview.refreshing || active.refreshing,
     refresh: () => {

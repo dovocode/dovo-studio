@@ -1107,6 +1107,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                           ? detailTarget.tab
                           : undefined))
                   }
+                  initialArtifactNumber={pullTarget?.artifactNumber ?? detailTarget?.artifactNumber}
                   configureInitialReview={
                     reviewSelection?.key ===
                       JSON.stringify([selectedSource.scope, selected.number]) &&
@@ -1292,6 +1293,7 @@ function UrlPullDetail({ target, onBack }: { target: StudioPullTarget; onBack: (
         number={target.number}
         connectionId={target.connectionId}
         initialTab={target.tab}
+        initialArtifactNumber={target.artifactNumber}
         initialFragment={target.fragment}
         onBack={onBack}
         onChanged={() => {}}

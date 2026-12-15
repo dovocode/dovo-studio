@@ -44,7 +44,7 @@ export function pullHref(
   repositoryId: string,
   number: number,
   destination?: {
-    tab: 'overview' | 'changes' | 'checks' | 'agent-review' | 'configure-agent-review'
+    tab: 'overview' | 'changes' | 'checks' | 'artifacts' | 'agent-review' | 'configure-agent-review'
     fragment: string
     navigationUrl?: string
     reviewRequest?: string

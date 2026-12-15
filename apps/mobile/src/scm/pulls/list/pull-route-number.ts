@@ -15,7 +15,7 @@ export function pullRouteDestination(tab: string | string[] | undefined) {
       configureInitialReview: true,
     } as const
   if (tab === 'agent-review') return { initialTab: 'overview', initialAgentReview: true } as const
-  if (tab === 'overview' || tab === 'changes' || tab === 'checks')
+  if (tab === 'overview' || tab === 'changes' || tab === 'checks' || tab === 'artifacts')
     return { initialTab: tab } as const
   return {}
 }

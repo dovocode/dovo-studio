@@ -7,6 +7,13 @@ import { actOnGithubPull, createGithubPull } from '../forges/providers/github-ac
 import { githubThreads } from '../forges/providers/github-threads.js'
 import { githubChecks } from '../forges/providers/github-checks.js'
 import { githubLifecycle } from '../forges/providers/github-lifecycle.js'
+import {
+  deleteGithubPullArtifact,
+  getGithubPullArtifact,
+  listGithubPullArtifacts,
+  updateGithubPullArtifact,
+  upsertGithubPullArtifact,
+} from '../forges/providers/github-artifacts.js'
 import { Schema } from 'effect'
 import type { GitService } from '../git/git.js'
 import type { GithubAccessContext, GithubCredentialSource } from '../git/github-access.js'
@@ -18,6 +25,14 @@ import {
   pullDetailSchema,
   type pullRevisionComparisonInputSchema,
   type PullRevisionComparison,
+  type PullArtifactDeleteInput,
+  type PullArtifactDetailInput,
+  type PullArtifactDetailResponse,
+  type PullArtifactMutationResponse,
+  type PullArtifactsListInput,
+  type PullArtifactsListResponse,
+  type PullArtifactUpdateInput,
+  type PullArtifactUpsertInput,
   type PullComment,
   type PullDetailSection,
   type PullCreate,
@@ -116,8 +131,8 @@ export class PullRequests {
       path: `repos/${repo.nameWithOwner.split('/').map(encodeURIComponent).join('/')}`,
     }
   }
-  private async run(cwd: string, args: string[], background = false) {
-    if (!this.target) return this.git.github(cwd, args, background)
+  private async run(cwd: string, args: string[], background = false, input?: string) {
+    if (!this.target) return this.git.github(cwd, args, background, input)
     this.target.validate?.()
     const credential = await this.target.credential?.(cwd)
     const token = credential?.token
@@ -146,7 +161,40 @@ export class PullRequests {
           }
         : undefined,
       background,
+      input,
     )
+  }
+  async listArtifacts(
+    cwd: string,
+    input: PullArtifactsListInput,
+  ): Promise<PullArtifactsListResponse> {
+    const repo = await this.location(cwd)
+    return listGithubPullArtifacts((args, stdin) => this.run(cwd, args, false, stdin), repo, input)
+  }
+  async getArtifact(
+    cwd: string,
+    input: PullArtifactDetailInput,
+  ): Promise<PullArtifactDetailResponse> {
+    const repo = await this.location(cwd)
+    return getGithubPullArtifact((args, stdin) => this.run(cwd, args, false, stdin), repo, input)
+  }
+  async upsertArtifact(
+    cwd: string,
+    input: PullArtifactUpsertInput,
+  ): Promise<PullArtifactMutationResponse> {
+    const repo = await this.location(cwd)
+    return upsertGithubPullArtifact((args, stdin) => this.run(cwd, args, false, stdin), repo, input)
+  }
+  async updateArtifact(
+    cwd: string,
+    input: PullArtifactUpdateInput,
+  ): Promise<PullArtifactMutationResponse> {
+    const repo = await this.location(cwd)
+    return updateGithubPullArtifact((args, stdin) => this.run(cwd, args, false, stdin), repo, input)
+  }
+  async deleteArtifact(cwd: string, input: PullArtifactDeleteInput): Promise<{ ok: true }> {
+    const repo = await this.location(cwd)
+    return deleteGithubPullArtifact((args, stdin) => this.run(cwd, args, false, stdin), repo, input)
   }
   private async json(cwd: string, args: string[], background = false): Promise<unknown> {
     return JSON.parse(await this.run(cwd, args, background))

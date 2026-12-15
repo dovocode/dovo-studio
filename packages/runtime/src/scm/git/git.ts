@@ -3663,7 +3663,7 @@ export class GitService {
     string,
     { expires: number; pending: boolean; result: Promise<string> }
   >()
-  async github(path: string, args: string[], background = false) {
+  async github(path: string, args: string[], background = false, input?: string) {
     const { path: cwd, branch } = await this.inspect(path)
     const env: NodeJS.ProcessEnv = {
       ...processEnvironment(),
@@ -3677,7 +3677,7 @@ export class GitService {
         32 * 1024 * 1024,
         env,
         background,
-        undefined,
+        input,
         undefined,
         undefined,
         host,

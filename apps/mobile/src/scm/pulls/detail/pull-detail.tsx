@@ -48,6 +48,7 @@ import { PullChanges } from './pull-changes'
 import { usePullTaskCreation } from '../list/start-pull-task'
 import { PullTabs } from './pull-tabs'
 import { PullStatus, Signal } from './pull-status'
+import { MobilePullArtifacts } from './pull-artifacts'
 import { ScreenHeader } from '../../../ui/layout/screen-header'
 import { PullMenu } from '../list/pull-menu'
 import { PullActionSheet, type PullActionTarget } from '../list/pull-actions'
@@ -84,7 +85,7 @@ export function PullDetail({
   number: number
   connectionId?: string
   onBack: () => void
-  initialTab?: 'overview' | 'changes' | 'checks'
+  initialTab?: 'overview' | 'changes' | 'checks' | 'artifacts'
   initialAgentReview?: boolean
   configureInitialReview?: boolean
   rowReviewRun?: () => boolean
@@ -170,8 +171,11 @@ export function PullDetail({
     invalidate,
     acceptCurrentAccount,
     compareRevisions,
+    artifacts,
     readConnected,
   } = usePullDetail(repositoryId, number, account, { tab })
+  const artifactsEnabled =
+    detail?.pull.provider === 'github' && snapshot?.githubPullArtifactsSupported === true
   const discussionScope = JSON.stringify([navigationKey, detail?.pull.connectionId])
   const [previousChanges, setPreviousChanges] = useState<typeof detail>(null)
   const revisionPending = pullChangesRevisionPending(detail, previousChanges)
@@ -200,9 +204,18 @@ export function PullDetail({
   const stackOrigin = useRef(detail)
   const [creatingStack, setCreatingStack] = useApplicationState(false)
   const setTab = (value: string) => {
-    if (value === 'overview' || value === 'changes' || value === 'discussion' || value === 'checks')
+    if (
+      value === 'overview' ||
+      value === 'changes' ||
+      value === 'discussion' ||
+      value === 'checks' ||
+      value === 'artifacts'
+    )
       setField('tab', value)
   }
+  useEffect(() => {
+    if (tab === 'artifacts' && detail && !artifactsEnabled) setField('tab', 'overview')
+  }, [tab, detail, artifactsEnabled, setField])
   const setMetadataOpen = (value: boolean) => setField('metadataOpen', value)
   const [fragment, setFragment] = useApplicationState(initialFragment)
   const [changesOpened, setChangesOpened] = useApplicationState(
@@ -427,6 +440,14 @@ export function PullDetail({
                 id: 'checks',
                 name: uiText('Checks'),
               },
+              ...(artifactsEnabled
+                ? [
+                    {
+                      id: 'artifacts',
+                      name: uiText('Artifacts'),
+                    },
+                  ]
+                : []),
             ]}
           />
           <ScrollView
@@ -924,6 +945,22 @@ export function PullDetail({
                   />
                 )}
               </View>
+              {artifactsEnabled && (
+                <View
+                  collapsable={false}
+                  style={{
+                    display: tab === 'artifacts' ? 'flex' : 'none',
+                  }}
+                >
+                  <MobilePullArtifacts
+                    detail={detail}
+                    api={artifacts}
+                    active={tab === 'artifacts'}
+                    readConnected={readConnected}
+                    onOpen={open}
+                  />
+                </View>
+              )}
               <View
                 style={{
                   display: tab === 'changes' ? 'flex' : 'none',

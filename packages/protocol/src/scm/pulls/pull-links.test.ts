@@ -73,6 +73,17 @@ it('keeps canonical identity separate from the requested PR section and comment'
     tab: 'overview',
     fragment: '#issuecomment-42',
   })
+  expect(githubPullTarget('https://github.com/o/r/pull/7/artifacts')).toMatchObject({
+    url: 'https://github.com/o/r/pull/7',
+    navigationUrl: 'https://github.com/o/r/pull/7/artifacts',
+    tab: 'artifacts',
+  })
+  expect(githubPullTarget('https://github.com/o/r/pull/7/artifacts/4')).toMatchObject({
+    url: 'https://github.com/o/r/pull/7',
+    navigationUrl: 'https://github.com/o/r/pull/7/artifacts/4',
+    tab: 'artifacts',
+    artifactNumber: 4,
+  })
 })
 it('adds foreign-project PR links idempotently without changing checkout, launch state or primary PR', () => {
   const task = decode(taskSchema, {

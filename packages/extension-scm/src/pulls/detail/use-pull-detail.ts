@@ -1,4 +1,12 @@
-import { pullRevisionComparisonSchema } from '@dovo/protocol'
+import {
+  pullArtifactDetailResponseSchema,
+  pullArtifactMutationResponseSchema,
+  pullArtifactsListResponseSchema,
+  pullRevisionComparisonSchema,
+  responses,
+  type PullArtifactCommitScope,
+  type PullArtifactType,
+} from '@dovo/protocol'
 import { readPullDetail } from '@dovo/studio-core/pull-reads'
 import { pullDetailReadSchema, pullSectionInterval } from '@dovo/protocol'
 import {
@@ -608,6 +616,113 @@ export function usePullDetail(
       return Effect.runPromise(
         reader ? guardedSourceRead(reader, load) : load({ expectedDestination }),
       )
+    },
+    artifacts: {
+      list: (commitScope: PullArtifactCommitScope = 'current', expectedDestination?: string) => {
+        const reader = target.reader
+        const load = (guard: SourceReadGuard) =>
+          (reader?.requestEffect ?? requestEffect)(
+            '/api/scm/pulls/artifacts/list',
+            {
+              repositoryId: reader?.repository.id ?? repositoryId,
+              number,
+              connectionId,
+              commitScope,
+              ...guard,
+            },
+            pullArtifactsListResponseSchema,
+          )
+        return Effect.runPromise(
+          reader ? guardedSourceRead(reader, load) : load({ expectedDestination }),
+        )
+      },
+      detail: (artifactNumber: number, expectedDestination?: string) => {
+        const reader = target.reader
+        const load = (guard: SourceReadGuard) =>
+          (reader?.requestEffect ?? requestEffect)(
+            '/api/scm/pulls/artifacts/detail',
+            {
+              repositoryId: reader?.repository.id ?? repositoryId,
+              number,
+              connectionId,
+              artifactNumber,
+              ...guard,
+            },
+            pullArtifactDetailResponseSchema,
+          )
+        return Effect.runPromise(
+          reader ? guardedSourceRead(reader, load) : load({ expectedDestination }),
+        )
+      },
+      upsert: (
+        input: {
+          name: string
+          type: PullArtifactType
+          body: string
+          commitOid?: string
+        },
+        expectedDestination?: string,
+      ) => {
+        const reader = target.reader
+        const load = (guard: SourceReadGuard) =>
+          (reader?.requestEffect ?? requestEffect)(
+            '/api/scm/pulls/artifacts/upsert',
+            {
+              repositoryId: reader?.repository.id ?? repositoryId,
+              number,
+              connectionId,
+              ...input,
+              ...guard,
+            },
+            pullArtifactMutationResponseSchema,
+          )
+        return Effect.runPromise(
+          reader ? guardedSourceRead(reader, load) : load({ expectedDestination }),
+        )
+      },
+      update: (
+        input: {
+          artifactNumber: number
+          body?: string
+          commitOid?: string
+        },
+        expectedDestination?: string,
+      ) => {
+        const reader = target.reader
+        const load = (guard: SourceReadGuard) =>
+          (reader?.requestEffect ?? requestEffect)(
+            '/api/scm/pulls/artifacts/update',
+            {
+              repositoryId: reader?.repository.id ?? repositoryId,
+              number,
+              connectionId,
+              ...input,
+              ...guard,
+            },
+            pullArtifactMutationResponseSchema,
+          )
+        return Effect.runPromise(
+          reader ? guardedSourceRead(reader, load) : load({ expectedDestination }),
+        )
+      },
+      remove: (artifactNumber: number, expectedDestination?: string) => {
+        const reader = target.reader
+        const load = (guard: SourceReadGuard) =>
+          (reader?.requestEffect ?? requestEffect)(
+            '/api/scm/pulls/artifacts/delete',
+            {
+              repositoryId: reader?.repository.id ?? repositoryId,
+              number,
+              connectionId,
+              artifactNumber,
+              ...guard,
+            },
+            responses.ok,
+          )
+        return Effect.runPromise(
+          reader ? guardedSourceRead(reader, load) : load({ expectedDestination }),
+        )
+      },
     },
     sections,
     refreshing: overview.refreshing || active.refreshing,

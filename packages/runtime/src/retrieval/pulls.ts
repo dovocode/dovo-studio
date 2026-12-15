@@ -6,6 +6,11 @@ import {
   minValue,
   mutableStruct,
   pullActionSchema,
+  pullArtifactDeleteInputSchema,
+  pullArtifactDetailInputSchema,
+  pullArtifactsListInputSchema,
+  pullArtifactUpdateInputSchema,
+  pullArtifactUpsertInputSchema,
   pullCreateSchema,
   pullDetailSectionSchema,
   pullLineCommentSchema,
@@ -34,6 +39,26 @@ const pullOperationSchema = Schema.Union([
   mutableStruct({
     kind: Schema.Literal('compare-revisions'),
     ...pullRevisionComparisonInputSchema.fields,
+  }),
+  mutableStruct({
+    kind: Schema.Literal('artifacts-list'),
+    ...pullArtifactsListInputSchema.fields,
+  }),
+  mutableStruct({
+    kind: Schema.Literal('artifact-detail'),
+    ...pullArtifactDetailInputSchema.fields,
+  }),
+  mutableStruct({
+    kind: Schema.Literal('artifact-upsert'),
+    ...pullArtifactUpsertInputSchema.fields,
+  }),
+  mutableStruct({
+    kind: Schema.Literal('artifact-update'),
+    ...pullArtifactUpdateInputSchema.fields,
+  }),
+  mutableStruct({
+    kind: Schema.Literal('artifact-delete'),
+    ...pullArtifactDeleteInputSchema.fields,
   }),
   mutableStruct({ kind: Schema.Literal('status'), number, background: Schema.Boolean }),
   mutableStruct({ kind: Schema.Literal('section'), number, section: pullDetailSectionSchema }),
@@ -71,7 +96,9 @@ export const pullPeerRequestSchema = mutableStruct({
   fresh: Schema.optional(Schema.Boolean),
 })
 export const pullOperationWrites = (operation: PullOperation) =>
-  ['act', 'comment', 'create'].includes(operation.kind)
+  ['act', 'comment', 'create', 'artifact-upsert', 'artifact-update', 'artifact-delete'].includes(
+    operation.kind,
+  )
 
 export type PullCommunication = {
   servePull<T, I>(

@@ -742,6 +742,7 @@ export function runtimeSnapshot(
       dashboardSaveReceiptsSupported: true,
       githubPipelineComparisonSupported: true,
       githubPullRevisionComparisonSupported: true,
+      githubPullArtifactsSupported: true,
       studioExtensionCustomPropsSupported: true,
       studioExtensionAppViewsSupported: true,
       studioExtensionComponentVersion: 1,

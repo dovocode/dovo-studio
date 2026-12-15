@@ -58,7 +58,7 @@ export function githubPullTarget(input: string) {
   try {
     const url = new URL(input)
     const match = url.pathname.match(
-      /^\/([^/]+)\/([^/]+)\/pull\/([1-9]\d*)(?:\/(files|commits|checks))?\/?$/,
+      /^\/([^/]+)\/([^/]+)\/pull\/([1-9]\d*)(?:\/(files|commits|checks|artifacts(?:\/[1-9]\d*)?))?\/?$/,
     )
     if (
       !['http:', 'https:'].includes(url.protocol) ||
@@ -71,16 +71,26 @@ export function githubPullTarget(input: string) {
       return null
     const number = Number(match[3])
     if (!Number.isSafeInteger(number)) return null
+    const sub = match[4]
+    const artifactMatch = sub?.match(/^artifacts(?:\/([1-9]\d*))?$/)
+    const artifactNumber = artifactMatch?.[1] ? Number(artifactMatch[1]) : undefined
+    if (artifactNumber !== undefined && !Number.isSafeInteger(artifactNumber)) return null
     const repositoryUrl = `https://github.com/${match[1]}/${match[2]}`
     const canonicalUrl = `${repositoryUrl}/pull/${number}`
-    const tab: 'overview' | 'changes' | 'checks' =
-      match[4] === 'checks' ? 'checks' : match[4] ? 'changes' : 'overview'
+    const tab: 'overview' | 'changes' | 'checks' | 'artifacts' = artifactMatch
+      ? 'artifacts'
+      : sub === 'checks'
+        ? 'checks'
+        : sub
+          ? 'changes'
+          : 'overview'
     return {
       number,
       identity: gitRemoteIdentity(repositoryUrl),
       url: canonicalUrl,
-      navigationUrl: `${canonicalUrl}${match[4] ? `/${match[4]}` : ''}${url.search}${url.hash}`,
+      navigationUrl: `${canonicalUrl}${sub ? `/${sub}` : ''}${url.search}${url.hash}`,
       tab,
+      ...(artifactNumber !== undefined ? { artifactNumber } : {}),
       fragment: url.hash,
     }
   } catch {
@@ -102,7 +112,8 @@ export function forgePullTarget(
     const shapes = [
       {
         provider: 'github',
-        expression: /^(\/.+?)\/pull\/([1-9]\d*)(?:\/(files|commits|checks))?\/?$/,
+        expression:
+          /^(\/.+?)\/pull\/([1-9]\d*)(?:\/(files|commits|checks|artifacts(?:\/[1-9]\d*)?))?\/?$/,
       },
       {
         provider: 'forgejo',
@@ -156,20 +167,26 @@ export function forgePullTarget(
                 ? 'pullrequest'
                 : 'pull'
       const canonicalUrl = `${repositoryUrl}/${kind}/${number}`
-      const tab: 'overview' | 'changes' | 'checks' = ['checks', 'pipelines'].includes(
-        match[3] ?? '',
-      )
-        ? 'checks'
-        : match[3]
-          ? 'changes'
-          : 'overview'
+      const sub = match[3]
+      const artifactMatch =
+        provider === 'github' ? sub?.match(/^artifacts(?:\/([1-9]\d*))?$/) : null
+      const artifactNumber = artifactMatch?.[1] ? Number(artifactMatch[1]) : undefined
+      if (artifactNumber !== undefined && !Number.isSafeInteger(artifactNumber)) return null
+      const tab: 'overview' | 'changes' | 'checks' | 'artifacts' = artifactMatch
+        ? 'artifacts'
+        : ['checks', 'pipelines'].includes(sub ?? '')
+          ? 'checks'
+          : sub
+            ? 'changes'
+            : 'overview'
       return {
         provider,
         number,
         identity,
         url: canonicalUrl,
-        navigationUrl: `${canonicalUrl}${match[3] ? `/${match[3]}` : ''}${url.search}${url.hash}`,
+        navigationUrl: `${canonicalUrl}${sub ? `/${sub}` : ''}${url.search}${url.hash}`,
         tab,
+        ...(artifactNumber !== undefined ? { artifactNumber } : {}),
         fragment: url.hash,
       }
     }

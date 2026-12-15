@@ -49,6 +49,7 @@ export function samePullsOverview(a: RuntimeOverview, b: RuntimeOverview): boole
     a.snapshot?.pullFileLoadingSupported === b.snapshot?.pullFileLoadingSupported &&
     a.snapshot?.githubPullRevisionComparisonSupported ===
       b.snapshot?.githubPullRevisionComparisonSupported &&
+    a.snapshot?.githubPullArtifactsSupported === b.snapshot?.githubPullArtifactsSupported &&
     a.snapshot?.githubPipelineComparisonSupported === b.snapshot?.githubPipelineComparisonSupported
   )
 }

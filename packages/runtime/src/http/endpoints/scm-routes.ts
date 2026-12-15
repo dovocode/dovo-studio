@@ -11,6 +11,11 @@ import {
   jiraBoardsSchema,
   jiraSprintsSchema,
   pullDetailSectionSchema,
+  pullArtifactDeleteInputSchema,
+  pullArtifactDetailInputSchema,
+  pullArtifactsListInputSchema,
+  pullArtifactUpdateInputSchema,
+  pullArtifactUpsertInputSchema,
   pullRevisionComparisonInputSchema,
   pullSummarySchema,
   forgeSourceIdentitySchema,
@@ -577,6 +582,61 @@ export function scmRoute(request: IncomingMessage, path: string) {
               ),
             )
           }
+          if (path === '/api/scm/pulls/artifacts/list') {
+            const scope = yield* serviceResult(pulls.sourceContext())
+            guardSource(scope, input)
+            return yield* serviceResult(
+              s.pulls.listArtifactsInContext(
+                pulls.cwd,
+                decode(pullArtifactsListInputSchema, input),
+                scope,
+              ),
+            )
+          }
+          if (path === '/api/scm/pulls/artifacts/detail') {
+            const scope = yield* serviceResult(pulls.sourceContext())
+            guardSource(scope, input)
+            return yield* serviceResult(
+              s.pulls.getArtifactInContext(
+                pulls.cwd,
+                decode(pullArtifactDetailInputSchema, input),
+                scope,
+              ),
+            )
+          }
+          if (path === '/api/scm/pulls/artifacts/upsert') {
+            const scope = yield* serviceResult(pulls.sourceContext())
+            guardSource(scope, input)
+            return yield* serviceResult(
+              s.pulls.upsertArtifactInContext(
+                pulls.cwd,
+                decode(pullArtifactUpsertInputSchema, input),
+                scope,
+              ),
+            )
+          }
+          if (path === '/api/scm/pulls/artifacts/update') {
+            const scope = yield* serviceResult(pulls.sourceContext())
+            guardSource(scope, input)
+            return yield* serviceResult(
+              s.pulls.updateArtifactInContext(
+                pulls.cwd,
+                decode(pullArtifactUpdateInputSchema, input),
+                scope,
+              ),
+            )
+          }
+          if (path === '/api/scm/pulls/artifacts/delete') {
+            const scope = yield* serviceResult(pulls.sourceContext())
+            guardSource(scope, input)
+            return yield* serviceResult(
+              s.pulls.deleteArtifactInContext(
+                pulls.cwd,
+                decode(pullArtifactDeleteInputSchema, input),
+                scope,
+              ),
+            )
+          }
           if (path === '/api/scm/pulls/detail' && input.filePath !== undefined)
             return yield* serviceResult(
               pulls.file(
@@ -661,6 +721,48 @@ export function scmRoute(request: IncomingMessage, path: string) {
             s.pulls.compareRevisionsInContext(
               cwd,
               decode(pullRevisionComparisonInputSchema, input),
+              scope,
+            ),
+          )
+        }
+        if (path === '/api/scm/pulls/artifacts/list') {
+          const scope = readScope ?? (yield* serviceResult(s.pulls.sourceContext(cwd)))
+          return yield* serviceResult(
+            s.pulls.listArtifactsInContext(cwd, decode(pullArtifactsListInputSchema, input), scope),
+          )
+        }
+        if (path === '/api/scm/pulls/artifacts/detail') {
+          const scope = readScope ?? (yield* serviceResult(s.pulls.sourceContext(cwd)))
+          return yield* serviceResult(
+            s.pulls.getArtifactInContext(cwd, decode(pullArtifactDetailInputSchema, input), scope),
+          )
+        }
+        if (path === '/api/scm/pulls/artifacts/upsert') {
+          const scope = readScope ?? (yield* serviceResult(s.pulls.sourceContext(cwd)))
+          return yield* serviceResult(
+            s.pulls.upsertArtifactInContext(
+              cwd,
+              decode(pullArtifactUpsertInputSchema, input),
+              scope,
+            ),
+          )
+        }
+        if (path === '/api/scm/pulls/artifacts/update') {
+          const scope = readScope ?? (yield* serviceResult(s.pulls.sourceContext(cwd)))
+          return yield* serviceResult(
+            s.pulls.updateArtifactInContext(
+              cwd,
+              decode(pullArtifactUpdateInputSchema, input),
+              scope,
+            ),
+          )
+        }
+        if (path === '/api/scm/pulls/artifacts/delete') {
+          const scope = readScope ?? (yield* serviceResult(s.pulls.sourceContext(cwd)))
+          return yield* serviceResult(
+            s.pulls.deleteArtifactInContext(
+              cwd,
+              decode(pullArtifactDeleteInputSchema, input),
               scope,
             ),
           )
