@@ -2,13 +2,19 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { desktopDictationBridge } from '@dovo/protocol'
+import {
+  desktopDictationBridge,
+  resolveDefaultDictationTarget,
+  runtimeComputerName,
+  type DictationRuntimeCandidate,
+} from '@dovo/protocol'
 import {
   composerRecoveryKey,
   useAppPreferences,
@@ -28,10 +34,15 @@ import { ConversationVisibilityContext } from '../conversation-visibility'
 
 const selectComposerDictationWorkspace = (store: WorkspaceContextValue) => ({
   request: store.request,
+  readRuntime: store.readRuntime,
+  runtimes: store.runtimes,
   connection: store.connection,
+  connected: store.connected,
   runtimeId: store.snapshot?.runtimeId ?? store.connection?.runtimeId,
+  computerName: runtimeComputerName({ snapshot: store.snapshot }),
   runtimeDictationSupported: store.snapshot?.runtimeDictationSupported === true,
   dictationModelSelectionSupported: store.snapshot?.dictationModelSelectionSupported === true,
+  crossRuntimeDictationSupported: store.snapshot?.crossRuntimeDictationSupported === true,
 })
 export function ComposerDictation({
   controller,
@@ -57,22 +68,90 @@ export function ComposerDictation({
   const visible = useContext(ConversationVisibilityContext)
   const {
     request,
+    readRuntime,
+    runtimes,
     connection,
+    connected,
     runtimeId,
+    computerName,
     runtimeDictationSupported,
     dictationModelSelectionSupported,
+    crossRuntimeDictationSupported,
   } = useSelectedWorkspace(selectComposerDictationWorkspace)
   const workspaceRef = useWorkspaceLiveRef()
   const preferences = useAppPreferences()
   const threadScope = composerRecoveryKey(connection, taskId)
   const scope = transientId ? JSON.stringify([threadScope, transientId]) : threadScope
-  const runtimeBridge = useRuntimeDictationBridge(
-    request,
-    taskId,
-    scope,
-    dictationModelSelectionSupported ? preferences.dictationModelId : undefined,
+
+  const candidates = useMemo<DictationRuntimeCandidate[]>(() => {
+    const list: DictationRuntimeCandidate[] = (runtimes ?? []).map((entry) => ({
+      runtimeId:
+        entry.snapshot?.runtimeId ?? entry.profile.connection.runtimeId ?? entry.profile.id,
+      profileId: entry.profile.id,
+      name: runtimeComputerName(entry),
+      connected: entry.connected,
+      runtimeDictationSupported: entry.snapshot?.runtimeDictationSupported === true,
+      dictationModelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
+      crossRuntimeDictationSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+    }))
+    if (runtimeId && !list.some((entry) => entry.runtimeId === runtimeId)) {
+      list.push({
+        runtimeId,
+        profileId: runtimeId,
+        name: computerName || 'Current computer',
+        connected: connected !== false,
+        runtimeDictationSupported,
+        dictationModelSelectionSupported,
+        crossRuntimeDictationSupported,
+      })
+    }
+    return list
+  }, [
+    runtimes,
+    runtimeId,
+    computerName,
+    connected,
+    runtimeDictationSupported,
+    dictationModelSelectionSupported,
+    crossRuntimeDictationSupported,
+  ])
+
+  const resolution = useMemo(
+    () =>
+      resolveDefaultDictationTarget({
+        defaultDictationRuntimeId: preferences.defaultDictationRuntimeId,
+        runtimeDictationIds: preferences.runtimeDictationIds,
+        threadRuntimeId: runtimeId,
+        candidates,
+      }),
+    [preferences.defaultDictationRuntimeId, preferences.runtimeDictationIds, runtimeId, candidates],
   )
-  const remote = !!runtimeId && preferences.runtimeDictationIds.includes(runtimeId)
+
+  const remote = resolution.mode === 'runtime'
+  const targetProfile =
+    remote && resolution.target
+      ? ((runtimes ?? []).find((entry) => entry.profile.id === resolution.target?.profileId)
+          ?.profile ?? null)
+      : null
+  const targetRequest = useMemo<WorkspaceContextValue['request']>(() => {
+    if (remote && !resolution.sameComputer && targetProfile && readRuntime) {
+      return (path, input, schema, method) =>
+        readRuntime(targetProfile, path, input, schema, method)
+    }
+    return request
+  }, [remote, resolution, targetProfile, readRuntime, request])
+  const remoteReady =
+    remote &&
+    resolution.canTranscribe &&
+    (resolution.sameComputer || (!!targetProfile && !!readRuntime))
+  const runtimeBridge = useRuntimeDictationBridge(
+    targetRequest,
+    remote && !resolution.sameComputer ? undefined : taskId,
+    `${scope}:${remote ? resolution.targetRuntimeId : 'local'}`,
+    remote && resolution.target?.dictationModelSelectionSupported
+      ? preferences.dictationModelId
+      : undefined,
+  )
   const bridge = remote
     ? runtimeBridge
     : desktopDictationBridge(preferences.dictationProvider, preferences.dictationModelId)
@@ -172,13 +251,13 @@ export function ComposerDictation({
       void startRawAudio()
       return
     }
-    if (!bridge || disabled || state || (remote && !runtimeDictationSupported)) return
+    if (!bridge || disabled || state || (remote && !remoteReady)) return
     const draft = controller.text
     const selection = composerSelection(input.current, draft.length)
     void dictationSession.start({
       scope,
       taskId,
-      runtimeId,
+      runtimeId: remote ? resolution.targetRuntimeId : runtimeId,
       remote,
       transient: transientId ? true : undefined,
       title:
@@ -302,7 +381,7 @@ export function ComposerDictation({
           disabled={
             disabled ||
             (!rawRecording && !!state && !(own && state.phase === 'recording')) ||
-            (!rawAudioMode && remote && !runtimeDictationSupported)
+            (!rawAudioMode && remote && !remoteReady)
           }
           onClick={() =>
             rawRecording

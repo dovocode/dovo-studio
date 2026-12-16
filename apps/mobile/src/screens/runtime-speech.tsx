@@ -1,13 +1,18 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import {
+  decode,
+  defaultDictationPreferencePatch,
   dictationDownloadProgress,
+  dictationModelIdSchema,
   dictationModelList,
   dictationStatusSchema,
   resolveDictationModel,
   responses,
+  runtimeComputerName,
   type DictationStatus,
+  type RuntimeOverview,
 } from '@dovo/protocol'
 import { randomUUID } from 'expo-crypto'
 import * as runtimeProvider from '../runtime/connection/provider'
@@ -18,42 +23,132 @@ import {
 } from '../runtime/preferences/app-preferences'
 import { Text } from '../ui/content/text'
 import { useSettingsTheme } from './settings-theme'
-import { SettingsGroup, SettingsSwitchRow } from './settings-group'
-import { SettingsAction } from './settings-controls'
+import { SettingsGroup } from './settings-group'
+import { SettingsAction, SettingsChoice as Choice } from './settings-controls'
+
+const DEVICE_TARGET = '__device__'
 
 export function RuntimeSpeechSettings() {
-  const { runtimeId, supported, modelSelectionSupported, address, token } = useSelectedRuntime(
-    runtimeProvider,
-    (runtime) => ({
-      runtimeId: runtime.snapshot?.runtimeId ?? runtime.profile?.connection.runtimeId,
-      supported: runtime.snapshot?.runtimeDictationSupported === true,
-      modelSelectionSupported: runtime.snapshot?.dictationModelSelectionSupported === true,
-      address: runtime.profile?.connection.address,
-      token: runtime.profile?.connection.token,
-    }),
+  const uiText = useInterfaceText()
+  const { styles } = useSettingsTheme()
+  const preferences = useMobilePreferences()
+  const { overviews, readRuntime } = useSelectedRuntime(runtimeProvider, (runtime) => ({
+    overviews: runtime.overviews,
+    readRuntime: runtime.readRuntime,
+  }))
+
+  const computers = useMemo(
+    () =>
+      overviews.map((entry) => ({
+        overview: entry,
+        runtimeId:
+          entry.snapshot?.runtimeId ?? entry.profile.connection.runtimeId ?? entry.profile.id,
+        name: runtimeComputerName(entry),
+        connected: entry.connected,
+        supported: entry.snapshot?.runtimeDictationSupported === true,
+        modelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
+        crossRuntimeSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+      })),
+    [overviews],
   )
-  if (!runtimeId || !supported) return null
+
+  const selectedRuntimeId =
+    preferences.defaultDictationRuntimeId ??
+    (preferences.runtimeDictationIds.length > 0 ? preferences.runtimeDictationIds[0] : null)
+  const selectedComputer = selectedRuntimeId
+    ? (computers.find(
+        (entry) =>
+          entry.runtimeId === selectedRuntimeId || entry.overview.profile.id === selectedRuntimeId,
+      ) ?? null)
+    : null
+
+  const deviceItems = useMemo(
+    () => [
+      { id: DEVICE_TARGET, name: uiText('This phone (On-device speech)') },
+      ...computers.map((entry) => ({
+        id: entry.runtimeId,
+        name: !entry.connected
+          ? uiText('{value0} · Offline', { value0: entry.name })
+          : !entry.supported
+            ? uiText('{value0} · Update needed', { value0: entry.name })
+            : uiText('{value0} · Ready', { value0: entry.name }),
+      })),
+      ...(selectedRuntimeId && !selectedComputer
+        ? [{ id: selectedRuntimeId, name: uiText('Unpaired computer') }]
+        : []),
+    ],
+    [computers, selectedRuntimeId, selectedComputer, uiText],
+  )
+
   return (
-    <ComputerSpeech
-      key={JSON.stringify([runtimeId, address, token])}
-      runtimeId={runtimeId}
-      modelSelectionSupported={modelSelectionSupported}
-    />
+    <SettingsGroup
+      title={uiText('Default dictation')}
+      footer={uiText(
+        'Saved on this phone. Choose whether dictation runs on this phone or on a paired computer by default across your threads. No cloud fallback. Tip: hold the microphone button in any chat to switch quickly.',
+      )}
+    >
+      <Choice
+        label={uiText('Default dictation device')}
+        value={selectedRuntimeId ?? DEVICE_TARGET}
+        items={deviceItems}
+        onChange={(value) =>
+          updateMobilePreferences(
+            defaultDictationPreferencePatch(value === DEVICE_TARGET ? null : value),
+          )
+        }
+      />
+      {selectedRuntimeId && !selectedComputer && (
+        <View style={{ padding: 12, gap: 8 }}>
+          <Text style={styles.muted}>
+            <InterfaceText>
+              {'Your default dictation computer is no longer paired on this phone.'}
+            </InterfaceText>
+          </Text>
+          <SettingsAction
+            secondary
+            label={uiText('Use this phone instead')}
+            onPress={() => updateMobilePreferences(defaultDictationPreferencePatch(null))}
+          />
+        </View>
+      )}
+      {selectedComputer && (
+        <ComputerSpeech
+          key={JSON.stringify([
+            selectedComputer.runtimeId,
+            selectedComputer.overview.profile.connection.address,
+            selectedComputer.overview.profile.connection.token,
+          ])}
+          overview={selectedComputer.overview}
+          name={selectedComputer.name}
+          connected={selectedComputer.connected}
+          supported={selectedComputer.supported}
+          modelSelectionSupported={selectedComputer.modelSelectionSupported}
+          crossRuntimeSupported={selectedComputer.crossRuntimeSupported}
+          readRuntime={readRuntime}
+        />
+      )}
+    </SettingsGroup>
   )
 }
+
 function ComputerSpeech({
-  runtimeId,
+  overview,
+  name,
+  connected,
+  supported,
   modelSelectionSupported,
+  crossRuntimeSupported,
+  readRuntime,
 }: {
-  runtimeId: string
+  overview: RuntimeOverview
+  name: string
+  connected: boolean
+  supported: boolean
   modelSelectionSupported: boolean
+  crossRuntimeSupported: boolean
+  readRuntime: ReturnType<typeof runtimeProvider.useRuntime>['readRuntime']
 }) {
   const uiText = useInterfaceText()
-
-  const { call, connected } = useSelectedRuntime(runtimeProvider, (runtime) => ({
-    call: runtime.call,
-    connected: runtime.connected,
-  }))
   const preferences = useMobilePreferences()
   const activeModel = resolveDictationModel(preferences.dictationModelId)
   const { styles } = useSettingsTheme()
@@ -61,13 +156,15 @@ function ComputerSpeech({
   const [operation, setOperation] = useState('')
   const [error, setError] = useState('')
   const [statusError, setStatusError] = useState('')
+
   useEffect(() => {
-    if (!connected) return
+    if (!connected || !supported) return
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
     const refresh = async () => {
       try {
-        const result = await call(
+        const result = await readRuntime(
+          overview.profile,
           '/api/dictation/status',
           modelSelectionSupported ? { modelId: activeModel.id } : {},
           dictationStatusSchema,
@@ -87,48 +184,55 @@ function ComputerSpeech({
       stopped = true
       clearTimeout(timer)
     }
-  }, [call, connected, modelSelectionSupported, activeModel.id])
-  return (
-    <SettingsGroup
-      title={uiText('Dictation on the selected computer')}
-      footer={uiText(
-        'Off by default on each device. Finished recordings go only to the thread’s computer. No cloud fallback. The computer needs FFmpeg to read phone recordings. Update the phone app to enable recording.',
-      )}
-    >
-      <SettingsSwitchRow
-        label={uiText('Use this computer for dictation')}
-        value={preferences.runtimeDictationIds.includes(runtimeId)}
-        disabled={
-          !preferences.runtimeDictationIds.includes(runtimeId) && (!connected || !status?.model)
-        }
-        onValueChange={(enabled) =>
-          updateMobilePreferences({
-            runtimeDictationIds: [
-              ...preferences.runtimeDictationIds.filter((id) => id !== runtimeId),
-              ...(enabled ? [runtimeId] : []),
-            ],
-          })
-        }
-      />
+  }, [readRuntime, overview.profile, connected, supported, modelSelectionSupported, activeModel.id])
+
+  if (!connected) {
+    return (
       <View style={{ padding: 12, gap: 8 }}>
-        {modelSelectionSupported ? (
-          <View style={{ gap: 6 }}>
-            <Text style={styles.muted}>{uiText('Speech model')}</Text>
-            {dictationModelList.map((entry) => {
-              const selected = entry.id === activeModel.id
-              const installed = status?.installedModels?.includes(entry.id) === true
-              return (
-                <SettingsAction
-                  key={entry.id}
-                  secondary={!selected}
-                  label={`${entry.name} · ${entry.sizeLabel}${installed ? ' ✓' : ''}`}
-                  disabled={status?.downloading || !!operation}
-                  onPress={() => updateMobilePreferences({ dictationModelId: entry.id })}
-                />
-              )
-            })}
-          </View>
-        ) : (
+        <Text style={styles.muted}>
+          {uiText('{value0} is offline. Reconnect it or choose another default dictation device.', {
+            value0: name,
+          })}
+        </Text>
+      </View>
+    )
+  }
+
+  if (!supported) {
+    return (
+      <View style={{ padding: 12, gap: 8 }}>
+        <Text style={styles.muted}>
+          {uiText('Update {value0} to enable remote dictation.', { value0: name })}
+        </Text>
+      </View>
+    )
+  }
+
+  return (
+    <>
+      {modelSelectionSupported && (
+        <Choice
+          label={uiText('Speech model')}
+          value={activeModel.id}
+          items={dictationModelList.map((entry) => {
+            const installed = status?.installedModels?.includes(entry.id) === true
+            return {
+              id: entry.id,
+              name: installed
+                ? `${entry.name} · ${entry.sizeLabel} ✓`
+                : `${entry.name} · ${entry.sizeLabel}`,
+            }
+          })}
+          onChange={(value) => {
+            if (status?.downloading || operation) return
+            updateMobilePreferences({
+              dictationModelId: decode(dictationModelIdSchema, value),
+            })
+          }}
+        />
+      )}
+      <View style={{ padding: 12, gap: 8 }}>
+        {!modelSelectionSupported && (
           <Text style={styles.muted}>
             {uiText(
               'Update this computer to choose SOTA speech models like Cohere Transcribe 2.0.',
@@ -137,13 +241,25 @@ function ComputerSpeech({
         )}
         <Text style={styles.muted}>
           {status?.model
-            ? uiText('Speech model downloaded.')
-            : uiText('Download {value0} ({value1}) once on this computer.', {
+            ? uiText('{value0} is ready on {value1}.', {
+                value0: activeModel.name,
+                value1: name,
+              })
+            : uiText('Download {value0} ({value1}) once on {value2}.', {
                 value0: activeModel.name,
                 value1: activeModel.sizeLabel,
+                value2: name,
               })}
         </Text>
-        {!status?.engine && (
+        {!crossRuntimeSupported && (
+          <Text style={styles.muted}>
+            {uiText(
+              'Threads on {value0} can use it now. Update {value0} to also dictate into threads on other computers.',
+              { value0: name },
+            )}
+          </Text>
+        )}
+        {status && !status.engine && (
           <Text style={styles.muted}>
             <InterfaceText>
               {'Update the computer’s server package or run pnpm prepare:dictation there.'}
@@ -167,13 +283,16 @@ function ComputerSpeech({
           </Text>
         )}
         <SettingsAction
-          label={uiText('Download model on computer')}
+          label={
+            status?.model ? uiText('Download model again') : uiText('Download model on computer')
+          }
           disabled={!connected || !status?.engine || status.downloading || !!operation}
           onPress={() => {
             const id = randomUUID()
             setOperation(id)
             setError('')
-            void call(
+            void readRuntime(
+              overview.profile,
               '/api/dictation/install',
               modelSelectionSupported ? { id, modelId: activeModel.id } : { id },
               dictationStatusSchema,
@@ -188,9 +307,12 @@ function ComputerSpeech({
             secondary
             label={uiText('Cancel download')}
             onPress={() => {
-              void call('/api/dictation/cancel', { id: operation }, responses.ok).catch(
-                (cause: unknown) => setError(String(cause)),
-              )
+              void readRuntime(
+                overview.profile,
+                '/api/dictation/cancel',
+                { id: operation },
+                responses.ok,
+              ).catch((cause: unknown) => setError(String(cause)))
             }}
           />
         )}
@@ -200,6 +322,6 @@ function ComputerSpeech({
           </Text>
         )}
       </View>
-    </SettingsGroup>
+    </>
   )
 }

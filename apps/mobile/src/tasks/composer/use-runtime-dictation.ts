@@ -18,7 +18,7 @@ import type { DictationCallbacks, DictationState } from './dictation'
 
 type Session = {
   id: string
-  taskId: string
+  taskId?: string
   language: DictationLanguage
   recorder?: AudioRecorder
   cancelled: boolean
@@ -34,9 +34,10 @@ type Session = {
 }
 
 export type RuntimeSpeechInput = {
-  taskId: string
+  taskId?: string
   call: ReturnType<typeof useRuntime>['call']
   ready: boolean
+  unavailableReason?: string
   language: string
   modelId?: DictationModelId
 }
@@ -138,7 +139,7 @@ export function useRuntimeDictation() {
   }
   const start = async (input: RuntimeSpeechInput, callbacks: DictationCallbacks) => {
     if (active.current) return
-    const { taskId, call, ready, modelId } = input
+    const { taskId, call, ready, unavailableReason, modelId } = input
     const language = decodeResult(dictationLanguageSchema, input.language || 'auto')
     const session: Session = {
       id: randomUUID(),
@@ -154,7 +155,7 @@ export function useRuntimeDictation() {
           '/api/dictation/transcribe',
           {
             id: session.id,
-            taskId: session.taskId,
+            ...(session.taskId ? { taskId: session.taskId } : {}),
             language: session.language,
             ...(modelId ? { modelId } : {}),
             format: 'encoded',
@@ -168,7 +169,8 @@ export function useRuntimeDictation() {
     session.setup = (async () => {
       if (!ready)
         throw new Error(
-          'Reconnect to the selected speech computer. Enable runtime dictation in Speech settings.',
+          unavailableReason ||
+            'Reconnect to the selected speech computer. Choose a default dictation device in Speech settings.',
         )
       if (!requireOptionalNativeModule<NativeAudioModule>('ExpoAudio'))
         throw new Error('Update this phone’s Dovo build to record audio for its paired computer.')

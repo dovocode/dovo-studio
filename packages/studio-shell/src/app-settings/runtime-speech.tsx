@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   decode,
+  defaultDictationPreferencePatch,
   dictationDownloadProgress,
   dictationModelIdSchema,
   dictationModelList,
@@ -8,54 +9,97 @@ import {
   randomUUID,
   resolveDictationModel,
   responses,
+  runtimeComputerName,
+  type DictationRuntimeCandidate,
   type DictationStatus,
+  type RuntimeOverview,
+  type RuntimeProfile,
 } from '@dovo/protocol'
-import { useAppPreferences, updateAppPreferences } from '@dovo/studio-core'
+import {
+  useAppPreferences,
+  updateAppPreferences,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
-import { useSelectedWorkspace } from '../workspace-selector'
-import { SettingRow, SettingsGroup, Toggle } from './layout'
+import { SettingRow } from './layout'
 import { SettingsSelect } from './settings-select'
 
-export function RuntimeSpeechSettings() {
-  const { connection, runtimeId } = useSelectedWorkspace((s) => ({
-    connection: s.connection,
-    runtimeId: s.snapshot?.runtimeId,
-  }))
-  return (
-    <ComputerSpeechSettings
-      key={JSON.stringify([runtimeId, connection?.address, connection?.token])}
-    />
-  )
-}
-function ComputerSpeechSettings() {
-  const {
-    request,
-    connected,
+export function runtimeOverviewToDictationCandidate(
+  entry: RuntimeOverview,
+): DictationRuntimeCandidate {
+  const runtimeId =
+    entry.snapshot?.runtimeId ?? entry.profile.connection.runtimeId ?? entry.profile.id
+  return {
     runtimeId,
-    runtimeDictationSupported,
-    dictationModelSelectionSupported,
-  } = useSelectedWorkspace((s) => ({
-    request: s.request,
-    connected: s.connected,
-    runtimeId: s.snapshot?.runtimeId,
-    runtimeDictationSupported: s.snapshot?.runtimeDictationSupported,
-    dictationModelSelectionSupported: s.snapshot?.dictationModelSelectionSupported === true,
-  }))
+    profileId: entry.profile.id,
+    name: runtimeComputerName(entry),
+    connected: entry.connected,
+    runtimeDictationSupported: entry.snapshot?.runtimeDictationSupported === true,
+    dictationModelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
+    crossRuntimeDictationSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+  }
+}
+
+export function RemoteDictationModelSettings({
+  candidate,
+  profile,
+  readRuntime,
+  fallbackRequest,
+  canUseLocalDevice,
+}: {
+  candidate: DictationRuntimeCandidate | null
+  profile: RuntimeProfile | null
+  readRuntime?: <T extends import('effect').Schema.Codec<unknown, unknown>>(
+    profile: RuntimeProfile,
+    path: string,
+    input: unknown,
+    schema: T,
+    method?: 'GET' | 'POST' | 'PATCH',
+  ) => Promise<T['Type']>
+  fallbackRequest?: WorkspaceContextValue['request']
+  canUseLocalDevice: boolean
+}) {
   const preferences = useAppPreferences()
   const activeModel = resolveDictationModel(preferences.dictationModelId)
   const [status, setStatus] = useState<DictationStatus>()
   const [error, setError] = useState('')
   const [statusError, setStatusError] = useState('')
   const [operation, setOperation] = useState('')
+
+  const callTarget = useCallback(
+    <T extends import('effect').Schema.Codec<unknown, unknown>>(
+      path: string,
+      input: unknown,
+      schema: T,
+    ): Promise<T['Type']> => {
+      if (profile && readRuntime) return readRuntime(profile, path, input, schema, 'POST')
+      if (fallbackRequest) return fallbackRequest(path, input, schema, 'POST')
+      return Promise.reject(new Error('Computer connection is unavailable.'))
+    },
+    [profile, readRuntime, fallbackRequest],
+  )
+
+  const connected = candidate?.connected === true
+  const supported = candidate?.runtimeDictationSupported === true
+  const modelSelectionSupported = candidate?.dictationModelSelectionSupported === true
+  const crossRuntimeSupported = candidate?.crossRuntimeDictationSupported === true
+
   useEffect(() => {
-    if (!connected || !runtimeDictationSupported) return
+    setStatus(undefined)
+    setError('')
+    setStatusError('')
+    setOperation('')
+  }, [candidate?.runtimeId, profile?.id])
+
+  useEffect(() => {
+    if (!connected || !supported) return
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
     const refresh = async () => {
       try {
-        const result = await request(
+        const result = await callTarget(
           '/api/dictation/status',
-          dictationModelSelectionSupported ? { modelId: activeModel.id } : {},
+          modelSelectionSupported ? { modelId: activeModel.id } : {},
           dictationStatusSchema,
         )
         if (!stopped) {
@@ -73,130 +117,132 @@ function ComputerSpeechSettings() {
       stopped = true
       clearTimeout(timer)
     }
-  }, [
-    request,
-    connected,
-    runtimeId,
-    runtimeDictationSupported,
-    dictationModelSelectionSupported,
-    activeModel.id,
-    operation,
-  ])
-  if (!runtimeDictationSupported || !runtimeId) return null
+  }, [callTarget, connected, supported, modelSelectionSupported, activeModel.id, operation])
+
+  if (!candidate) {
+    return (
+      <SettingRow
+        label="Selected computer"
+        description="Your default dictation computer is no longer paired on this device."
+      >
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => updateAppPreferences(defaultDictationPreferencePatch(null))}
+        >
+          {canUseLocalDevice ? 'Switch to this computer' : 'Clear default'}
+        </Button>
+      </SettingRow>
+    )
+  }
+
   const downloadingModelId = status?.downloadingModelId ?? activeModel.id
   return (
-    <SettingsGroup
-      title="Dictation on the selected computer"
-      description="Opt in on this device to send finished recordings to the current thread’s computer. Audio stays on that computer. This does not enable other devices."
+    <SettingRow
+      label="Speech model"
+      description={
+        !connected
+          ? `${candidate.name} is offline. Reconnect it or pick another default dictation device.`
+          : !supported
+            ? `Update ${candidate.name} to enable remote speech-to-text.`
+            : modelSelectionSupported
+              ? `${activeModel.summary} (${activeModel.sizeLabel}). Runs on ${candidate.name}.${!crossRuntimeSupported ? ` Update ${candidate.name} to also dictate into threads on other computers.` : ''}`
+              : `Install once on ${candidate.name}. Update ${candidate.name} to choose SOTA speech models like Cohere Transcribe 2.0.`
+      }
     >
-      <SettingRow
-        label="Use this computer for dictation"
-        description="The thread’s computer transcribes the recording. Other computers need their own opt-in."
-      >
-        <Toggle
-          label="Use this computer for dictation"
-          checked={preferences.runtimeDictationIds.includes(runtimeId)}
-          disabled={
-            !preferences.runtimeDictationIds.includes(runtimeId) && (!connected || !status?.model)
-          }
-          onChange={(enabled) =>
-            updateAppPreferences({
-              runtimeDictationIds: [
-                ...preferences.runtimeDictationIds.filter((id) => id !== runtimeId),
-                ...(enabled ? [runtimeId] : []),
-              ],
-            })
-          }
-        />
-      </SettingRow>
-      <SettingRow
-        label="Computer speech model"
-        description={
-          dictationModelSelectionSupported
-            ? `${activeModel.summary} (${activeModel.sizeLabel}). Phone recordings also need FFmpeg on that computer.`
-            : 'Install once on the selected computer. Update this computer to choose SOTA speech models like Cohere Transcribe 2.0.'
-        }
-      >
-        <div className="space-y-2 text-xs">
-          {dictationModelSelectionSupported && (
-            <SettingsSelect
-              label="Computer speech model"
-              value={activeModel.id}
-              options={dictationModelList.map((entry) => [
-                entry.id,
-                status?.installedModels?.includes(entry.id)
-                  ? `${entry.shortLabel} · Downloaded`
-                  : entry.shortLabel,
-              ])}
-              disabled={!!operation || status?.downloading}
-              onChange={(value) =>
-                updateAppPreferences({
-                  dictationModelId: decode(dictationModelIdSchema, value),
-                })
-              }
-            />
-          )}
-          {status?.downloading && (
-            <p role="status">
-              Downloading…{' '}
-              {dictationDownloadProgress(
-                status.downloaded,
-                dictationModelSelectionSupported ? downloadingModelId : undefined,
-              )}
-              %
-            </p>
-          )}
-          {status?.model && <p>Downloaded</p>}
-          {!status?.engine && (
-            <p>
-              Install the speech engine on this computer with pnpm prepare:dictation, or update its
-              server package.
-            </p>
-          )}
-          <Button
-            size="sm"
-            disabled={!connected || !status?.engine || !!operation || status.downloading}
-            onClick={async () => {
-              const id = randomUUID()
-              setOperation(id)
-              setError('')
-              try {
-                setStatus(
-                  await request(
-                    '/api/dictation/install',
-                    dictationModelSelectionSupported ? { id, modelId: activeModel.id } : { id },
-                    dictationStatusSchema,
-                  ),
-                )
-              } catch (cause) {
-                setError(String(cause))
-              } finally {
-                setOperation('')
-              }
-            }}
-          >
-            {status?.model
-              ? 'Download model again'
-              : dictationModelSelectionSupported
-                ? `Download ${activeModel.name} (${activeModel.sizeLabel})`
-                : 'Download model on computer'}
-          </Button>
-          {operation && (
+      <div className="flex flex-col items-end gap-2 text-xs">
+        {connected && supported && modelSelectionSupported && (
+          <SettingsSelect
+            label="Speech model"
+            value={activeModel.id}
+            options={dictationModelList.map((entry) => [
+              entry.id,
+              status?.installedModels?.includes(entry.id)
+                ? `${entry.shortLabel} · Downloaded`
+                : entry.shortLabel,
+            ])}
+            disabled={!!operation || status?.downloading}
+            onChange={(value) =>
+              updateAppPreferences({
+                dictationModelId: decode(dictationModelIdSchema, value),
+              })
+            }
+          />
+        )}
+        {connected && supported && status?.downloading && (
+          <span role="status" className="text-muted-foreground">
+            Downloading{' '}
+            {resolveDictationModel(modelSelectionSupported ? downloadingModelId : undefined).name}…{' '}
+            {dictationDownloadProgress(
+              status.downloaded,
+              modelSelectionSupported ? downloadingModelId : undefined,
+            )}
+            %
+          </span>
+        )}
+        {connected && supported && !status?.downloading && status?.model && (
+          <span role="status" className="text-muted-foreground">
+            Downloaded · ready on {candidate.name}
+          </span>
+        )}
+        {connected && supported && status && !status.engine && (
+          <p role="alert" className="text-right text-destructive">
+            Install the speech engine on {candidate.name} with pnpm prepare:dictation, or update its
+            server package.
+          </p>
+        )}
+        {connected && supported && (
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               size="sm"
               variant="outline"
-              onClick={() =>
-                void request('/api/dictation/cancel', { id: operation }, responses.ok).catch(
-                  (cause: unknown) => setError(String(cause)),
-                )
-              }
+              disabled={!connected || !status?.engine || !!operation || status.downloading}
+              onClick={async () => {
+                const id = randomUUID()
+                setOperation(id)
+                setError('')
+                try {
+                  setStatus(
+                    await callTarget(
+                      '/api/dictation/install',
+                      modelSelectionSupported ? { id, modelId: activeModel.id } : { id },
+                      dictationStatusSchema,
+                    ),
+                  )
+                } catch (cause) {
+                  setError(String(cause))
+                } finally {
+                  setOperation('')
+                }
+              }}
             >
-              Cancel download
+              {status?.model
+                ? `Download ${activeModel.name} again`
+                : modelSelectionSupported
+                  ? `Download ${activeModel.name} (${activeModel.sizeLabel})`
+                  : 'Download model on computer'}
             </Button>
-          )}
-          {(error || statusError) && <p role="alert">{error || statusError}</p>}
-        </div>
-      </SettingRow>
-    </SettingsGroup>
+            {operation && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void callTarget('/api/dictation/cancel', { id: operation }, responses.ok).catch(
+                    (cause: unknown) => setError(String(cause)),
+                  )
+                }
+              >
+                Cancel download
+              </Button>
+            )}
+          </div>
+        )}
+        {(error || statusError) && (
+          <p role="alert" className="text-right text-destructive">
+            {error || statusError}
+          </p>
+        )}
+      </div>
+    </SettingRow>
   )
 }

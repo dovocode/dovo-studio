@@ -144,10 +144,21 @@ it('requires device authentication over HTTP, binds audio to an existing task, a
     }))
     expect(await (await call('transcribe', input)).json()).toEqual({ text: 'Runtime transcript' })
     expect(transcribe).toHaveBeenCalledWith(phone, input, expect.any(AbortSignal))
+    const crossRuntimeInput = {
+      id: 'cross-runtime-session',
+      language: 'auto',
+      format: 'pcm',
+      data: 'AAA=',
+    }
+    expect(await (await call('transcribe', crossRuntimeInput)).json()).toEqual({
+      text: 'Runtime transcript',
+    })
+    expect(transcribe).toHaveBeenCalledWith(phone, crossRuntimeInput, expect.any(AbortSignal))
     expect(JSON.stringify(runtime.services.store.get())).not.toContain('Runtime transcript')
     runtime.services.devices.revoke(phone)
     expect((await call('transcribe', input)).status).toBe(401)
-    expect(transcribe).toHaveBeenCalledTimes(1)
+    expect((await call('transcribe', crossRuntimeInput)).status).toBe(401)
+    expect(transcribe).toHaveBeenCalledTimes(2)
   } finally {
     await runtime.close()
     transcribe.mockRestore()

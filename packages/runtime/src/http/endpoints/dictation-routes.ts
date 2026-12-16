@@ -63,7 +63,7 @@ export function dictationRoute(request: IncomingMessage, path: string, token: st
             runtimeDictationInputSchema,
             yield* serviceResult(body(request, 13 * 1024 * 1024)),
           )
-          s.store.taskSummary(input.taskId)
+          if (input.taskId !== undefined) s.store.taskSummary(input.taskId)
           const result = yield* serviceResult(
             s.dictation.transcribe(
               device.id,

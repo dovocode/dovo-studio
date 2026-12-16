@@ -12,7 +12,7 @@ import type { WorkspaceRequest } from './workspace/context'
 /** Batch audio stays on this device until Finish. No automatic fallback to another computer. */
 export function runtimeDictationBridge(
   request: WorkspaceRequest,
-  taskId: string,
+  taskId: string | undefined,
   defaultModelId?: DictationModelId,
 ): DesktopDictationBridge {
   const sessions = new Map<
@@ -88,7 +88,7 @@ export function runtimeDictationBridge(
           '/api/dictation/transcribe',
           {
             id,
-            taskId,
+            ...(taskId ? { taskId } : {}),
             language: session.language,
             ...(session.modelId ? { modelId: session.modelId } : {}),
             format: 'pcm',
@@ -117,7 +117,7 @@ export function runtimeDictationBridge(
 
 export function useRuntimeDictationBridge(
   request: WorkspaceRequest,
-  taskId: string,
+  taskId: string | undefined,
   scope: string,
   modelId?: DictationModelId,
 ) {

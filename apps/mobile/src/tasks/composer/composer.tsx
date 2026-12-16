@@ -84,8 +84,11 @@ import {
   composerReferenceBots,
   composerReferenceStudioItems,
   composerStudioItemsSignature,
+  defaultDictationPreferencePatch,
+  dictationModelList,
   parseBotAvatarSignature,
   parseStudioItemsSignature,
+  resolveDictationModel,
   runtimeComputerName,
   worktreeChoicesSchema,
   type WorktreeChoices,
@@ -119,7 +122,11 @@ import {
   type useRuntime,
 } from '../../runtime/connection/provider'
 import { useAction } from '../../ui/controls/use-action'
-import { useCarMode, useMobilePreferences } from '../../runtime/preferences/app-preferences'
+import {
+  updateMobilePreferences,
+  useCarMode,
+  useMobilePreferences,
+} from '../../runtime/preferences/app-preferences'
 const selectComposerRuntime = (runtime: ReturnType<typeof useRuntime>) => ({
   call: runtime.call,
   commandCall: runtime.callEffect,
@@ -171,6 +178,16 @@ const selectComposerRuntime = (runtime: ReturnType<typeof useRuntime>) => ({
       })),
     ]),
   ),
+  dictationDevicesSig: JSON.stringify(
+    (runtime.overviews ?? []).map((owner) => ({
+      runtimeId:
+        owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+      name: runtimeComputerName(owner),
+      connected: owner.connected,
+      supported: owner.snapshot?.runtimeDictationSupported === true,
+      modelSelection: owner.snapshot?.dictationModelSelectionSupported === true,
+    })),
+  ),
 })
 
 export function Composer({
@@ -197,7 +214,14 @@ export function Composer({
   const uiText = useInterfaceText()
 
   const { colors, mode, styles, reduceMotion } = useTheme()
-  const { showContextUsage, minimalComposer, showPlanButton } = useMobilePreferences()
+  const {
+    showContextUsage,
+    minimalComposer,
+    showPlanButton,
+    defaultDictationRuntimeId,
+    runtimeDictationIds,
+    dictationModelId,
+  } = useMobilePreferences()
   const motion = reduceMotion ? ReduceMotion.Always : ReduceMotion.System
   const transition = LinearTransition.duration(280)
     .easing(Easing.bezier(0.22, 1, 0.36, 1))
@@ -283,8 +307,83 @@ export function Composer({
       })()
     : 'Default'
   const fastMode = isFastServiceTier(serviceTierValue(composerAgent?.serviceTier))
-  const { call, commandCall, activeId, legacyDraftRuntimeId, botAvatarSig, studioItemsSig } =
-    useRuntimeSelector(selectComposerRuntime, sameRuntimeFields)
+  const {
+    call,
+    commandCall,
+    activeId,
+    legacyDraftRuntimeId,
+    botAvatarSig,
+    studioItemsSig,
+    dictationDevicesSig,
+  } = useRuntimeSelector(selectComposerRuntime, sameRuntimeFields)
+  const dictationMenuActions = useMemo<MenuAction[]>(() => {
+    let devices: Array<{
+      runtimeId: string
+      name: string
+      connected: boolean
+      supported: boolean
+      modelSelection: boolean
+    }> = []
+    try {
+      devices = dictationDevicesSig ? JSON.parse(dictationDevicesSig) : []
+    } catch {
+      devices = []
+    }
+    const activeRuntimeTarget =
+      defaultDictationRuntimeId ?? (runtimeDictationIds.length > 0 ? runtimeDictationIds[0] : null)
+    const activeComputer = activeRuntimeTarget
+      ? (devices.find((entry) => entry.runtimeId === activeRuntimeTarget) ?? null)
+      : null
+    const activeModel = resolveDictationModel(dictationModelId)
+    const items: MenuAction[] = [
+      {
+        title: uiText('This phone (On-device speech)'),
+        label: uiText('This phone (On-device speech)'),
+        icon: !activeRuntimeTarget ? 'check' : 'phone',
+        disabled: false,
+        onPress: () => updateMobilePreferences(defaultDictationPreferencePatch(null)),
+      },
+      ...devices.map((entry) => {
+        const selected = activeRuntimeTarget === entry.runtimeId
+        const title = entry.connected
+          ? entry.name
+          : uiText('{value0} · Offline', { value0: entry.name })
+        return {
+          title,
+          label: uiText('Use {value0} for dictation', { value0: entry.name }),
+          icon: selected ? ('check' as const) : ('device' as const),
+          disabled: false,
+          onPress: () => updateMobilePreferences(defaultDictationPreferencePatch(entry.runtimeId)),
+        }
+      }),
+    ]
+    if (activeComputer?.modelSelection) {
+      for (const model of dictationModelList) {
+        const selected = activeModel.id === model.id
+        items.push({
+          title: `${model.name} · ${model.sizeLabel}`,
+          label: uiText('Use {value0} speech model', { value0: model.name }),
+          icon: selected ? 'check' : 'waveform',
+          disabled: false,
+          onPress: () => updateMobilePreferences({ dictationModelId: model.id }),
+        })
+      }
+    }
+    items.push({
+      title: uiText('Speech settings'),
+      label: uiText('Speech settings'),
+      icon: 'settings',
+      disabled: false,
+      onPress: () => router.push('/settings/speech'),
+    })
+    return items
+  }, [
+    dictationDevicesSig,
+    defaultDictationRuntimeId,
+    runtimeDictationIds,
+    dictationModelId,
+    uiText,
+  ])
   const stashRuntimeId = activeId
   const [stagedAttachments, setStagedAttachments] = useState<StagedAttachment[]>([])
   const stagedFiles = useRef(new Map<string, StagedAttachment>())
@@ -1842,6 +1941,8 @@ export function Composer({
                 color={colors.muted}
                 disabled={!canDictate}
                 onPress={() => void dictation.start(selection.current)}
+                onLongPress={() => router.push('/settings/speech')}
+                menuActions={dictationMenuActions}
               />
               <View ref={messageTrigger} collapsable={false} style={{ width: 44, height: 44 }}>
                 <IconButton
@@ -2022,11 +2123,17 @@ export function Composer({
           <Text accessibilityRole="alert" style={styles.error}>
             {dictation.error}
           </Text>
-          {dictation.permissionDenied && (
+          {dictation.permissionDenied ? (
             <Action
               secondary
               label={uiText('Open Settings')}
               onPress={() => act(() => Linking.openSettings())}
+            />
+          ) : (
+            <Action
+              secondary
+              label={uiText('Speech settings')}
+              onPress={() => router.push('/settings/speech')}
             />
           )}
         </View>

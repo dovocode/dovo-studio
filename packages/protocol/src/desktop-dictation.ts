@@ -109,6 +109,110 @@ export function dictationDownloadProgress(downloaded: number, modelId?: Dictatio
   return Math.max(0, Math.min(99, Math.floor((downloaded / target.bytes) * 100)))
 }
 
+export interface DictationRuntimeCandidate {
+  readonly runtimeId: string
+  readonly profileId: string
+  readonly name: string
+  readonly connected: boolean
+  readonly runtimeDictationSupported: boolean
+  readonly dictationModelSelectionSupported: boolean
+  readonly crossRuntimeDictationSupported: boolean
+}
+
+export type DictationTargetResolution =
+  | { readonly mode: 'device' }
+  | {
+      readonly mode: 'runtime'
+      readonly targetRuntimeId: string
+      readonly target: DictationRuntimeCandidate | null
+      readonly sameComputer: boolean
+      readonly canTranscribe: boolean
+      readonly reason?: 'unpaired' | 'offline' | 'unsupported' | 'update-required'
+    }
+
+export function resolveDefaultDictationTarget({
+  defaultDictationRuntimeId,
+  runtimeDictationIds,
+  threadRuntimeId,
+  candidates,
+}: {
+  readonly defaultDictationRuntimeId?: string | null
+  readonly runtimeDictationIds?: readonly string[]
+  readonly threadRuntimeId?: string
+  readonly candidates: readonly DictationRuntimeCandidate[]
+}): DictationTargetResolution {
+  const chosenId = defaultDictationRuntimeId?.trim() || null
+  const legacyId =
+    !chosenId && threadRuntimeId && runtimeDictationIds?.includes(threadRuntimeId)
+      ? threadRuntimeId
+      : null
+  const targetRuntimeId = chosenId ?? legacyId
+  if (!targetRuntimeId) return { mode: 'device' }
+  const target =
+    candidates.find(
+      (entry) => entry.runtimeId === targetRuntimeId || entry.profileId === targetRuntimeId,
+    ) ?? null
+  const sameComputer =
+    !!threadRuntimeId &&
+    (targetRuntimeId === threadRuntimeId ||
+      target?.runtimeId === threadRuntimeId ||
+      target?.profileId === threadRuntimeId)
+  if (!target) {
+    return {
+      mode: 'runtime',
+      targetRuntimeId,
+      target: null,
+      sameComputer,
+      canTranscribe: false,
+      reason: 'unpaired',
+    }
+  }
+  if (!target.connected) {
+    return {
+      mode: 'runtime',
+      targetRuntimeId: target.runtimeId,
+      target,
+      sameComputer,
+      canTranscribe: false,
+      reason: 'offline',
+    }
+  }
+  if (!target.runtimeDictationSupported) {
+    return {
+      mode: 'runtime',
+      targetRuntimeId: target.runtimeId,
+      target,
+      sameComputer,
+      canTranscribe: false,
+      reason: 'unsupported',
+    }
+  }
+  if (!sameComputer && !target.crossRuntimeDictationSupported) {
+    return {
+      mode: 'runtime',
+      targetRuntimeId: target.runtimeId,
+      target,
+      sameComputer,
+      canTranscribe: false,
+      reason: 'update-required',
+    }
+  }
+  return {
+    mode: 'runtime',
+    targetRuntimeId: target.runtimeId,
+    target,
+    sameComputer,
+    canTranscribe: true,
+  }
+}
+
+export function defaultDictationPreferencePatch(runtimeId: string | null) {
+  const normalized = runtimeId?.trim() || null
+  return normalized
+    ? { defaultDictationRuntimeId: normalized, runtimeDictationIds: [normalized] }
+    : { defaultDictationRuntimeId: null, runtimeDictationIds: [] as string[] }
+}
+
 export const dictationLanguages = [
   ['auto', 'Automatic'],
   ['nl-NL', 'Dutch'],

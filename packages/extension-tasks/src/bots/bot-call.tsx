@@ -4,10 +4,13 @@ import {
   botCallReplies,
   desktopDictationBridge,
   randomUUID,
+  resolveDefaultDictationTarget,
   responses,
+  runtimeComputerName,
+  type DictationRuntimeCandidate,
   type Task,
 } from '@dovo/protocol'
-import { useAppPreferences, useWorkspace } from '@dovo/studio-core'
+import { useAppPreferences, useWorkspace, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useRuntimeDictationBridge } from '@dovo/studio-core/runtime-dictation'
 import {
   BotAvatar,
@@ -20,23 +23,75 @@ import {
 import { browserBotCallAudio } from './bot-call-audio'
 
 export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) {
-  const { request, connection, snapshot, activeRuntimeId, connected } = useWorkspace()
+  const { request, readRuntime, runtimes, connection, snapshot, activeRuntimeId, connected } =
+    useWorkspace()
   const preferences = useAppPreferences()
+  const runtimeId = snapshot?.runtimeId ?? activeRuntimeId ?? undefined
+  const candidates = useMemo<DictationRuntimeCandidate[]>(() => {
+    const list: DictationRuntimeCandidate[] = (runtimes ?? []).map((entry) => ({
+      runtimeId:
+        entry.snapshot?.runtimeId ?? entry.profile.connection.runtimeId ?? entry.profile.id,
+      profileId: entry.profile.id,
+      name: runtimeComputerName(entry),
+      connected: entry.connected,
+      runtimeDictationSupported: entry.snapshot?.runtimeDictationSupported === true,
+      dictationModelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
+      crossRuntimeDictationSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+    }))
+    if (runtimeId && !list.some((entry) => entry.runtimeId === runtimeId)) {
+      list.push({
+        runtimeId,
+        profileId: runtimeId,
+        name: runtimeComputerName({ snapshot }) || 'Current computer',
+        connected: connected === true,
+        runtimeDictationSupported: snapshot?.runtimeDictationSupported === true,
+        dictationModelSelectionSupported: snapshot?.dictationModelSelectionSupported === true,
+        crossRuntimeDictationSupported: snapshot?.crossRuntimeDictationSupported === true,
+      })
+    }
+    return list
+  }, [runtimes, runtimeId, snapshot, connected])
+  const resolution = useMemo(
+    () =>
+      resolveDefaultDictationTarget({
+        defaultDictationRuntimeId: preferences.defaultDictationRuntimeId,
+        runtimeDictationIds: preferences.runtimeDictationIds,
+        threadRuntimeId: runtimeId,
+        candidates,
+      }),
+    [preferences.defaultDictationRuntimeId, preferences.runtimeDictationIds, runtimeId, candidates],
+  )
+  const remote = resolution.mode === 'runtime'
+  const targetProfile =
+    remote && resolution.target
+      ? ((runtimes ?? []).find((entry) => entry.profile.id === resolution.target?.profileId)
+          ?.profile ?? null)
+      : null
+  const dictationRequest = useMemo<WorkspaceContextValue['request']>(() => {
+    if (remote && !resolution.sameComputer && targetProfile && readRuntime) {
+      return (path, input, schema, method) =>
+        readRuntime(targetProfile, path, input, schema, method)
+    }
+    return request
+  }, [remote, resolution, targetProfile, readRuntime, request])
   const scope = JSON.stringify([
     connection?.runtimeId,
     connection?.address,
     connection?.token,
     activeRuntimeId,
+    remote ? resolution.targetRuntimeId : 'local',
     task.id,
   ])
   const bridge = useRuntimeDictationBridge(
-    request,
-    task.id,
+    dictationRequest,
+    remote && !resolution.sameComputer ? undefined : task.id,
     scope,
-    snapshot?.dictationModelSelectionSupported ? preferences.dictationModelId : undefined,
+    remote && resolution.target?.dictationModelSelectionSupported
+      ? preferences.dictationModelId
+      : snapshot?.dictationModelSelectionSupported
+        ? preferences.dictationModelId
+        : undefined,
   )
-  const runtimeId = snapshot?.runtimeId ?? activeRuntimeId
-  const remote = !!runtimeId && preferences.runtimeDictationIds.includes(runtimeId)
   const call = useMemo(
     () =>
       createBotCall(

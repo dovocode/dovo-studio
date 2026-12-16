@@ -33,6 +33,9 @@ export const mobileSettingsFields: Readonly<Record<string, readonly string[]>> =
     'Keep the screen on while a task runs',
   ],
   '/settings/speech': [
+    'Default dictation',
+    'Default dictation device',
+    'Speech model',
     'Voice pause',
     'Dictation language',
     'Read aloud language',

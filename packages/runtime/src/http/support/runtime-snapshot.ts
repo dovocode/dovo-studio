@@ -991,6 +991,7 @@ export function runtimeSnapshot(
       prStackMergeSupported: true,
       subthreadPromotionSupported: true,
       dictationModelSelectionSupported: true,
+      crossRuntimeDictationSupported: true,
       ...(agentWidgets.length ? { agentWidgets } : {}),
       ...(terminalBrowserOpens.length ? { terminalBrowserOpens } : {}),
       projectWorktreeTransfersSupported: true,

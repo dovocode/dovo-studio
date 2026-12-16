@@ -22,6 +22,8 @@ import {
   dictationDownloadProgress,
   dictationLanguages,
   dictationLanguageSchema,
+  dictationModelIdSchema,
+  dictationModelList,
   resolveDictationModel,
   dictationStatusSchema,
   randomUUID,
@@ -400,7 +402,26 @@ export function LauncherDictation({
             </span>
           )}
         </div>
-        <div className="shrink-0">
+        <div className="flex shrink-0 items-center gap-1.5">
+          {prefs.dictationProvider !== 'apple' && (
+            <ChoicePicker
+              aria-label="Speech model"
+              value={activeModel.id}
+              disabled={isBusy || downloading}
+              onValueChange={(value) => {
+                autoStartedRef.current = false
+                updateAppPreferences({ dictationModelId: decode(dictationModelIdSchema, value) })
+              }}
+            >
+              {dictationModelList.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {status?.installedModels?.includes(entry.id)
+                    ? `${entry.name} ✓`
+                    : `${entry.name} (${entry.sizeLabel})`}
+                </option>
+              ))}
+            </ChoicePicker>
+          )}
           <ChoicePicker
             aria-label="Dictation language"
             value={prefs.dictationLanguage}

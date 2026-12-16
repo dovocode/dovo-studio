@@ -3,9 +3,14 @@ import { nativeEffect, mobileWorkflow } from '../../runtime/state/native-effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import { Effect } from 'effect'
 import { useApplicationState } from '../../runtime/state/application-state'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { Alert, Keyboard } from 'react-native'
 import { useIsFocused } from 'expo-router'
+import {
+  resolveDefaultDictationTarget,
+  runtimeComputerName,
+  type DictationRuntimeCandidate,
+} from '@dovo/protocol'
 import { useMobileDictation } from './dictation-provider'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/provider'
@@ -15,10 +20,13 @@ import { drafts } from '../draft/runtime-drafts'
 import { DictationDraftEdit, type DraftSelection } from './dictation-draft'
 const selectDictationRuntime = (runtime: Runtime) => ({
   profile: runtime.profile,
+  overviews: runtime.overviews,
   readRuntime: runtime.readRuntime,
   runtimeId: runtime.snapshot?.runtimeId ?? runtime.profile?.connection.runtimeId,
+  computerName: runtimeComputerName({ profile: runtime.profile, snapshot: runtime.snapshot }),
   runtimeDictationSupported: !!runtime.snapshot?.runtimeDictationSupported,
   dictationModelSelectionSupported: !!runtime.snapshot?.dictationModelSelectionSupported,
+  crossRuntimeDictationSupported: !!runtime.snapshot?.crossRuntimeDictationSupported,
 })
 type Cleanup = {
   status: 'cleaning' | 'failed' | 'done'
@@ -55,13 +63,64 @@ export function useComposerDictation({
   serviceRef.current = service
   const {
     profile,
+    overviews,
     readRuntime,
     runtimeId,
+    computerName,
     runtimeDictationSupported,
     dictationModelSelectionSupported,
+    crossRuntimeDictationSupported,
   } = useSelectedRuntime(runtimeProvider, selectDictationRuntime)
   const preferences = useMobilePreferences()
-  const selected = !!(runtimeId && preferences.runtimeDictationIds.includes(runtimeId))
+  const candidates = useMemo<DictationRuntimeCandidate[]>(() => {
+    const list: DictationRuntimeCandidate[] = (overviews ?? []).map((entry) => ({
+      runtimeId:
+        entry.snapshot?.runtimeId ?? entry.profile.connection.runtimeId ?? entry.profile.id,
+      profileId: entry.profile.id,
+      name: runtimeComputerName(entry),
+      connected: entry.connected,
+      runtimeDictationSupported: entry.snapshot?.runtimeDictationSupported === true,
+      dictationModelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
+      crossRuntimeDictationSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+    }))
+    if (runtimeId && !list.some((entry) => entry.runtimeId === runtimeId)) {
+      list.push({
+        runtimeId,
+        profileId: profile?.id ?? runtimeId,
+        name: computerName || 'Current computer',
+        connected,
+        runtimeDictationSupported,
+        dictationModelSelectionSupported,
+        crossRuntimeDictationSupported,
+      })
+    }
+    return list
+  }, [
+    overviews,
+    runtimeId,
+    profile?.id,
+    computerName,
+    connected,
+    runtimeDictationSupported,
+    dictationModelSelectionSupported,
+    crossRuntimeDictationSupported,
+  ])
+  const resolution = useMemo(
+    () =>
+      resolveDefaultDictationTarget({
+        defaultDictationRuntimeId: preferences.defaultDictationRuntimeId,
+        runtimeDictationIds: preferences.runtimeDictationIds,
+        threadRuntimeId: runtimeId,
+        candidates,
+      }),
+    [preferences.defaultDictationRuntimeId, preferences.runtimeDictationIds, runtimeId, candidates],
+  )
+  const selected = resolution.mode === 'runtime'
+  const targetProfile =
+    resolution.mode === 'runtime' && resolution.target
+      ? ((overviews ?? []).find((entry) => entry.profile.id === resolution.target?.profileId)
+          ?.profile ?? (resolution.sameComputer ? profile : null))
+      : null
   const owns = service.owner?.key === draftKey
   const speech = (owns ? service.owner?.remote : selected) ? service.runtime : service.local
   const focused = useIsFocused()
@@ -195,20 +254,36 @@ export function useComposerDictation({
       const visible = () =>
         mounted.current && location.current.focused && location.current.draftKey === draftKey
       Keyboard.dismiss()
+      const unavailableReason =
+        resolution.mode === 'runtime' && !resolution.canTranscribe
+          ? resolution.reason === 'offline'
+            ? `${resolution.target?.name ?? 'Your default dictation computer'} is offline. Reconnect it or switch devices in Speech settings.`
+            : resolution.reason === 'update-required'
+              ? `Update ${resolution.target?.name ?? 'your default dictation computer'} to dictate into threads on other computers.`
+              : resolution.reason === 'unsupported'
+                ? `Update ${resolution.target?.name ?? 'your default dictation computer'} to enable remote dictation.`
+                : 'Your default dictation computer is no longer paired. Choose a device in Speech settings.'
+          : undefined
       await service.start(
         draftKey,
         title,
-        selected
+        resolution.mode === 'runtime'
           ? {
-              taskId,
-              ready: connected && runtimeDictationSupported && !!profile,
+              ...(resolution.sameComputer ? { taskId } : {}),
+              ready: resolution.canTranscribe && !!targetProfile,
+              unavailableReason,
               language: preferences.dictationLanguage,
-              ...(dictationModelSelectionSupported
+              ...(resolution.target?.dictationModelSelectionSupported
                 ? { modelId: preferences.dictationModelId }
                 : {}),
               call: (path, input, schema, method, options) => {
-                if (!profile) return Promise.reject(new Error('This computer is no longer paired.'))
-                return readRuntime(profile, path, input, schema, method, options)
+                if (!targetProfile)
+                  return Promise.reject(
+                    new Error(
+                      unavailableReason || 'Your default dictation computer is no longer paired.',
+                    ),
+                  )
+                return readRuntime(targetProfile, path, input, schema, method, options)
               },
             }
           : undefined,
