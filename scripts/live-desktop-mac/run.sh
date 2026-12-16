@@ -70,7 +70,8 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 EXTRA_ARGS=()
-UNIFIED_GGUF="$(ls /tmp/skydive-sub1g/*Q5_K_M*.gguf /tmp/skydive-sub1g/*/*Q5_K_M*.gguf 2>/dev/null | head -n 1 || true)"
+# Only auto-select a fine-tuned unified Skydive GGUF (never an untrained /base/ download)
+UNIFIED_GGUF="$(ls /tmp/skydive-sub1g/*Skydive*Q5_K_M*.gguf /tmp/skydive-sub1g/*/*Skydive*Q5_K_M*.gguf 2>/dev/null | head -n 1 || true)"
 UNIFIED_MMPROJ="$(ls /tmp/skydive-sub1g/*mmproj*.gguf /tmp/skydive-sub1g/*/*mmproj*.gguf 2>/dev/null | head -n 1 || true)"
 MAI_GGUF="/tmp/skydive-minimal/models/MAI-UI-2B.Q4_K_M.gguf"
 MAI_MMPROJ="/tmp/skydive-minimal/models/MAI-UI-2B.mmproj-Q8_0.gguf"
