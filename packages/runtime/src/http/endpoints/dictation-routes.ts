@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http'
 import { Schema, Effect } from 'effect'
 import {
   decode,
+  dictationModelIdSchema,
   mutableStruct,
   maxValue,
   minValue,
@@ -12,7 +13,13 @@ import { HttpError } from '../../errors.js'
 import { body } from '../support/body.js'
 import { routeProgram, serviceResult } from '../support/effect.js'
 
-const sessionSchema = mutableStruct({ id: maxValue(minValue(Schema.String, 1), 100) })
+const sessionSchema = mutableStruct({
+  id: maxValue(minValue(Schema.String, 1), 100),
+  modelId: Schema.optional(dictationModelIdSchema),
+})
+const statusSchema = mutableStruct({
+  modelId: Schema.optional(dictationModelIdSchema),
+})
 export function dictationRoute(request: IncomingMessage, path: string, token: string) {
   return routeProgram(
     Effect.gen(function* () {
@@ -20,7 +27,11 @@ export function dictationRoute(request: IncomingMessage, path: string, token: st
       // Speech is a paired human operation; agent run tokens cannot send audio or install models.
       const device = s.devices.authenticate(token)
       if (request.method !== 'POST') throw new HttpError(405, 'Use POST')
-      if (path === '/api/dictation/status') return yield* serviceResult(s.dictation.engine.status())
+      if (path === '/api/dictation/status') {
+        const raw = yield* serviceResult(body(request).catch(() => ({})))
+        const input = decode(statusSchema, raw && typeof raw === 'object' ? raw : {})
+        return yield* serviceResult(s.dictation.engine.status(input.modelId))
+      }
       const controller = new AbortController()
       const abort = () => controller.abort()
       request.on('aborted', abort)
@@ -42,10 +53,10 @@ export function dictationRoute(request: IncomingMessage, path: string, token: st
           const input = decode(sessionSchema, yield* serviceResult(body(request)))
           yield* serviceResult(
             s.dictation.run(device.id, input.id, controller.signal, (signal) =>
-              s.dictation.engine.install(signal),
+              s.dictation.engine.install(signal, input.modelId),
             ),
           )
-          return s.dictation.engine.status()
+          return yield* serviceResult(s.dictation.engine.status(input.modelId))
         }
         if (path === '/api/dictation/transcribe') {
           const input = decode(

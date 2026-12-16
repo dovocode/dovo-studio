@@ -1906,6 +1906,7 @@ export function Composer({
               disabled={submitBusy || machineMoving || asideCreating || !!task.archivedAt}
               hideTrigger={!!pendingQuestion}
               onActive={setDictating}
+              onAttachRawAudio={(file) => void attachments.upload([file])}
               feedbackTarget={dictationFeedback}
             />
             {!pendingQuestion && (editing || task.status !== 'running' || hasInput) && (

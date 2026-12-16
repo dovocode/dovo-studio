@@ -45,8 +45,11 @@ import { useMemo, useSyncExternalStore } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Schema } from 'effect'
 import {
+  defaultDictationModelId,
+  dictationModelIdSchema,
   modelPreferencesSchema,
   agentPresetSchema,
+  mobilePushModeSchema,
   mutableArray,
   decodeResult,
   mutableStruct,
@@ -103,7 +106,13 @@ const schema = mutableStruct({
   hideFinishedSubagents: Schema.Boolean,
   workingSection: Schema.Boolean,
   collapsedThreadSections: mutableArray(Schema.String),
+  collapsedThreadGroups: mutableArray(Schema.String),
   threadSectionOrder: threadSectionOrderSchema,
+  pushNotifyMode: mobilePushModeSchema,
+  dictationModelId: dictationModelIdSchema,
+  openThreadsAtLastMessage: Schema.Boolean,
+  disableImageAttachmentResizing: Schema.Boolean,
+  rawAudioAttachments: Schema.Boolean,
   workspaceRowLayouts: workspaceRowLayoutsSchema,
   taskSnoozeMinutes: taskSnoozeMinutesSchema,
   taskSnoozeSchedule: taskSnoozeScheduleSchema,
@@ -236,11 +245,17 @@ const defaults: MobilePreferences = {
   carMode: false,
   readRepliesAloud: true,
   runtimeDictationIds: [],
+  dictationModelId: defaultDictationModelId,
   dictationLanguage: '',
   botVoicePause: 1100,
   speechLanguage: '',
   speechVoice: '',
   speechRate: 1.25,
+  collapsedThreadGroups: [],
+  pushNotifyMode: 'all',
+  openThreadsAtLastMessage: false,
+  disableImageAttachmentResizing: false,
+  rawAudioAttachments: false,
 }
 const key = 'dovo.mobile-preferences.v1'
 let current = defaults

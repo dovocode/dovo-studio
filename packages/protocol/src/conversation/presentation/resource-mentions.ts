@@ -12,9 +12,9 @@ export const nativeSkillsSchema = mutableArray(
 )
 export type NativeSkill = Schema.Schema.Type<typeof nativeSkillsSchema>[number]
 
-/** @ Bots, agents, models and MCP servers, @file: paths, $ skills (like Codex), / skills at a line start,
- * and # saved prompts. */
-export type MentionTrigger = '@file:' | '@' | '$' | '/' | '#'
+/** @ Bots, agents, models and MCP servers, @file: paths, $ skills (like Codex), : inline-expanded skills,
+ * / skills at a line start, and # saved prompts. */
+export type MentionTrigger = '@file:' | '@' | '$' | '/' | '#' | ':'
 export type ComposerMention = { trigger: MentionTrigger; start: number; query: string }
 
 /** The mention being typed at the caret, or undefined. "@" and "$" must start the text or
@@ -27,6 +27,9 @@ export function composerMention(text: string, caret: number): ComposerMention | 
   if (at) return { trigger: '@', start: caret - at[2].length - 1, query: at[2] }
   const skill = /(^|\s)\$([\w.-]*)$/.exec(before)
   if (skill) return { trigger: '$', start: caret - skill[2].length - 1, query: skill[2] }
+  const expandSkill = /(^|\s):([a-zA-Z][\w.-]*)$/.exec(before)
+  if (expandSkill)
+    return { trigger: ':', start: caret - expandSkill[2].length - 1, query: expandSkill[2] }
   const saved = /(^|\s)#([\w.-]*)$/.exec(before)
   if (saved) return { trigger: '#', start: caret - saved[2].length - 1, query: saved[2] }
   const slash = /(^|\n)[^\S\r\n]*\/([\w.-]*)$/.exec(before)
@@ -102,14 +105,16 @@ export function resourceSuggestions(
           .map((server) => ({ kind: 'mcp' as const, name: server.name, enabled: true }))
       : [
           ...resources.skills,
-          ...nativeSkills
-            .filter(
-              (skill) =>
-                !resources.skills.some(
-                  (configured) => configured.name.toLowerCase() === skill.name.toLowerCase(),
-                ),
-            )
-            .map((skill) => ({ ...skill, enabled: true })),
+          ...(trigger === ':'
+            ? []
+            : nativeSkills
+                .filter(
+                  (skill) =>
+                    !resources.skills.some(
+                      (configured) => configured.name.toLowerCase() === skill.name.toLowerCase(),
+                    ),
+                )
+                .map((skill) => ({ ...skill, enabled: true }))),
         ].map((skill) => ({
           kind: 'skill' as const,
           name: skill.name,

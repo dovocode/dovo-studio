@@ -6,6 +6,8 @@ import { DensitySegmented } from '../unified/density-menu'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
   addRecentSearch,
+  promoteSubthreadResultSchema,
+  taskHasParentLink,
   taskSnoozeMenuChoices,
   taskIsWorking,
   threadWaitBarrierSingleResponseSchema,
@@ -146,6 +148,9 @@ export function TaskList({
   const [linkError, setLinkError] = useState('')
   const canLinkParents = sources.some(
     (source) => source.online && source.snapshot?.threadParentLinkingSupported === true,
+  )
+  const canPromoteSubthreads = sources.some(
+    (source) => source.online && source.snapshot?.subthreadPromotionSupported === true,
   )
   const allEntries = useMemo(() => {
     const entries = collectTasks(sources)
@@ -388,7 +393,7 @@ export function TaskList({
     threadTree,
   ])
   const selectedEntries = entries.filter((entry) => selected.has(entry.key))
-  const hasLinkedSelected = selectedEntries.some((entry) => Boolean(entry.task.groupedParent))
+  const hasLinkedSelected = selectedEntries.some((entry) => taskHasParentLink(entry.task))
   const confirm = useConfirmation(
     JSON.stringify([scope, selectedEntries.map((entry) => entry.key)]),
   )
@@ -866,10 +871,26 @@ export function TaskList({
             Group under thread…
           </ContextMenu.Item>
         )}
-        {canLinkParents && hasLinkedSelected && (
+        {(canPromoteSubthreads || canLinkParents) && hasLinkedSelected && (
           <ContextMenu.Item
             className="flex cursor-default items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs outline-none data-[highlighted]:bg-accent/65"
             onSelect={() => {
+              const promotableSource =
+                selectedEntries.find(
+                  (e) => e.source.online && e.source.snapshot?.subthreadPromotionSupported,
+                )?.source ??
+                sources.find((s) => s.online && s.snapshot?.subthreadPromotionSupported)
+              if (promotableSource) {
+                void taskActionClient(store, promotableSource)
+                  .request(
+                    '/api/tasks/promote-subthread',
+                    { taskIds: selectedEntries.map((e) => e.task.id) },
+                    promoteSubthreadResultSchema,
+                  )
+                  .then(() => setSelected(new Set()))
+                  .catch(() => undefined)
+                return
+              }
               const targetSource =
                 selectedEntries.find(
                   (e) => e.source.online && e.source.snapshot?.threadParentLinkingSupported,
@@ -886,7 +907,7 @@ export function TaskList({
                 .catch(() => undefined)
             }}
           >
-            Unlink from parent
+            Promote to normal thread
           </ContextMenu.Item>
         )}
         {selectionActions.map(({ id, label }, index) =>

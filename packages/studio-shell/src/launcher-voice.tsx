@@ -17,7 +17,7 @@ export function LauncherVoice({
   onDictationToggle?: (receive: () => void) => () => void
 }) {
   const prefs = useAppPreferences()
-  const bridge = desktopDictationBridge(prefs.dictationProvider)
+  const bridge = desktopDictationBridge(prefs.dictationProvider, prefs.dictationModelId)
   const state = useSyncExternalStore(dictationSession.subscribe, dictationSession.read)
   const accept = useRef(onText)
   accept.current = onText

@@ -1,0 +1,5 @@
+{"hiddenCount":42,"input":{"expanded":false,"head":2,"itemCount":50,"statuses":["idle","running"],"tail":6,"threshold":40},"mode":"head-tail","urgency":"running"}
+{"hiddenCount":0,"input":{"expanded":true,"head":2,"itemCount":50,"statuses":["running","needs-input"],"tail":6,"threshold":40},"mode":"full","urgency":"needs-input"}
+{"hiddenCount":0,"input":{"expanded":false,"head":2,"itemCount":40,"statuses":["unread","failed"],"tail":6,"threshold":40},"mode":"full","urgency":"failed"}
+{"hiddenCount":0,"input":{"expanded":false,"head":2,"itemCount":10,"statuses":["idle","idle"],"tail":6,"threshold":40},"mode":"full","urgency":"idle"}
+{"hiddenCount":92,"input":{"expanded":false,"head":2,"itemCount":100,"statuses":["failed","needs-input"],"tail":6,"threshold":40},"mode":"head-tail","urgency":"needs-input"}

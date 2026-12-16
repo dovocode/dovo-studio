@@ -6,6 +6,7 @@ import { McpOAuthPanel } from '@dovo/studio-ui/mcp-oauth'
 
 const selectThreadMcpSignInWorkspace = (store: WorkspaceContextValue) => ({
   threadMcpOAuthSupported: store.snapshot?.threadMcpOAuthSupported === true,
+  mcpOAuthBackgroundRefreshSupported: store.snapshot?.mcpOAuthBackgroundRefreshSupported === true,
   connected: store.connected,
   connection: store.connection,
   activeRuntimeId: store.activeRuntimeId,
@@ -13,9 +14,13 @@ const selectThreadMcpSignInWorkspace = (store: WorkspaceContextValue) => ({
 const selectRequest = (store: WorkspaceContextValue) => store.request
 
 export function ThreadMcpSignIn({ taskId, status }: { taskId: string; status: string }) {
-  const { threadMcpOAuthSupported, connected, connection, activeRuntimeId } = useSelectedWorkspace(
-    selectThreadMcpSignInWorkspace,
-  )
+  const {
+    threadMcpOAuthSupported,
+    mcpOAuthBackgroundRefreshSupported,
+    connected,
+    connection,
+    activeRuntimeId,
+  } = useSelectedWorkspace(selectThreadMcpSignInWorkspace)
   if (!threadMcpOAuthSupported || !connection) return null
   return (
     <WarningList
@@ -23,6 +28,7 @@ export function ThreadMcpSignIn({ taskId, status }: { taskId: string; status: st
       taskId={taskId}
       status={status}
       connected={connected}
+      backgroundRefreshSupported={mcpOAuthBackgroundRefreshSupported}
     />
   )
 }
@@ -31,10 +37,12 @@ function WarningList({
   taskId,
   status,
   connected,
+  backgroundRefreshSupported,
 }: {
   taskId: string
   status: string
   connected: boolean
+  backgroundRefreshSupported: boolean
 }) {
   const request = useSelectedWorkspace(selectRequest)
   const [warnings, setWarnings] = useState<ThreadMcpOAuthWarning[]>([])
@@ -60,11 +68,17 @@ function WarningList({
     }
   }, [connected, revision, status])
   return warnings.map((warning) => (
-    <McpOAuthPanel
-      key={warning.revision}
-      thread={{ taskId, warning }}
-      disabled={!connected}
-      onConnected={() => setRevision((value) => value + 1)}
-    />
+    <div key={warning.revision} className="space-y-1">
+      <McpOAuthPanel
+        thread={{ taskId, warning }}
+        disabled={!connected}
+        onConnected={() => setRevision((value) => value + 1)}
+      />
+      {!backgroundRefreshSupported && (
+        <p className="px-1 text-[11px] text-muted-foreground">
+          Update this computer to refresh MCP OAuth tokens automatically in the background.
+        </p>
+      )}
+    </div>
   ))
 }

@@ -79,6 +79,8 @@ import {
   secureInputCommandSchema,
   workflowCommandSchema,
   compactBrowserSnapshot,
+  agentWidgetsToolInputSchema,
+  prStackMergeToolInputSchema,
   threadGroupingToolInputSchema,
   threadWaitBarrierToolInputSchema,
 } from '@dovo/protocol/agent-tools'
@@ -1255,6 +1257,18 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       inputSchema: strictCommandInput(threadGroupingToolInputSchema),
     },
     {
+      name: 'agent_widgets',
+      description:
+        'Create, update, list, or delete interactive Home Screen widgets (text, buttons, checklists, counters) bound to this thread.',
+      inputSchema: strictCommandInput(agentWidgetsToolInputSchema),
+    },
+    {
+      name: 'pr_stack_merge',
+      description:
+        'Validate and merge a stacked PR chain bottom-up in one call, retargeting upper PRs onto the root base before merging parents.',
+      inputSchema: strictCommandInput(prStackMergeToolInputSchema),
+    },
+    {
       name: 'second_model_review',
       description:
         'Read existing independent second-model code review reports on this thread (action="read") or start a fresh independent verification review (action="start" with optional agentId and scope="working"|"branch").',
@@ -2113,6 +2127,33 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               command,
             }),
           )
+        }
+        case 'agent_widgets': {
+          const command = decode(agentWidgetsToolInputSchema, input)
+          if (command.action === 'list') {
+            return text(await post('/api/widgets/list', {}))
+          }
+          writable()
+          if (command.action === 'delete') {
+            if (!command.id) throw new Error('id is required for action="delete".')
+            return text(await post('/api/widgets/delete', { id: command.id }))
+          }
+          return text(
+            await post('/api/widgets/upsert', {
+              id: command.id,
+              title: command.title,
+              ...(command.subtitle !== undefined ? { subtitle: command.subtitle } : {}),
+              taskId: task,
+              ...(command.accentColor !== undefined ? { accentColor: command.accentColor } : {}),
+              ...(command.pinnedToHome !== undefined ? { pinnedToHome: command.pinnedToHome } : {}),
+              elements: command.elements ?? [],
+            }),
+          )
+        }
+        case 'pr_stack_merge': {
+          writable()
+          const command = decode(prStackMergeToolInputSchema, input)
+          return text(await post('/api/scm/pulls/merge-stack', command))
         }
         case 'diff_hunks': {
           const command = decode(diffHunksToolInputSchema, input)

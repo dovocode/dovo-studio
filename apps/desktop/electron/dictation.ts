@@ -10,6 +10,7 @@ import {
 import {
   decode,
   dictationLanguageSchema,
+  dictationModelIdSchema,
   dictationProviderSchema,
   type DictationUpdate,
 } from '@dovo/protocol'
@@ -79,52 +80,64 @@ export function registerDictation(
       if (active === operation) active = undefined
     }
   }
-  ipcMain.handle('dictation:status', (event) => {
+  ipcMain.handle('dictation:status', (event, modelId: unknown) => {
     requireTrustedRenderer(event, rendererPath)
-    return Promise.all([engine.status(), appleAvailable()]).then(([status, apple]) =>
+    const selectedModel =
+      modelId === undefined ? undefined : decode(dictationModelIdSchema, modelId)
+    return Promise.all([engine.status(selectedModel), appleAvailable()]).then(([status, apple]) =>
       apple ? { ...status, appleSpeech: true } : status,
     )
   })
-  ipcMain.handle('dictation:install', (event, id: unknown) =>
-    run(event, id, (signal) => engine.install(signal)),
-  )
-  ipcMain.handle('dictation:start', (event, id: unknown, language: unknown, provider: unknown) => {
-    let resolveReady: () => void, rejectReady: (error: unknown) => void
-    const ready = new Promise<void>((resolve, reject) => {
-      resolveReady = resolve
-      rejectReady = reject
-    })
-    const update = (value: DictationUpdate) => {
-      if (!event.sender.isDestroyed()) event.sender.send('dictation:update', id, value)
-    }
-    void run(event, id, async (signal) => {
-      const locale = decode(dictationLanguageSchema, language)
-      const selected = decode(
-        dictationProviderSchema,
-        provider === undefined ? 'nemotron' : provider,
-      )
-      if (selected === 'apple' && !(await appleAvailable()))
-        throw new Error(
-          'Apple Speech is unavailable. Choose Nemotron in Settings → General → Speech.',
-        )
-      const onText = (text: string) => update({ type: 'text', text })
-      const session =
-        selected === 'apple'
-          ? await startDictationProcess(appleBinary, [locale], signal, onText)
-          : await engine.start(locale, signal, onText)
-      if (!active || signal.aborted) throw new Error('Dictation was cancelled.')
-      active.session = session
-      resolveReady()
-      try {
-        await session.done
-      } catch (cause) {
-        if (!signal.aborted)
-          update({ type: 'error', message: cause instanceof Error ? cause.message : String(cause) })
-        throw cause
-      }
-    }).catch((cause: unknown) => rejectReady(cause))
-    return ready
+  ipcMain.handle('dictation:install', (event, id: unknown, modelId: unknown) => {
+    const selectedModel =
+      modelId === undefined ? undefined : decode(dictationModelIdSchema, modelId)
+    return run(event, id, (signal) => engine.install(signal, selectedModel))
   })
+  ipcMain.handle(
+    'dictation:start',
+    (event, id: unknown, language: unknown, provider: unknown, modelId: unknown) => {
+      let resolveReady: () => void, rejectReady: (error: unknown) => void
+      const ready = new Promise<void>((resolve, reject) => {
+        resolveReady = resolve
+        rejectReady = reject
+      })
+      const update = (value: DictationUpdate) => {
+        if (!event.sender.isDestroyed()) event.sender.send('dictation:update', id, value)
+      }
+      void run(event, id, async (signal) => {
+        const locale = decode(dictationLanguageSchema, language)
+        const selected = decode(
+          dictationProviderSchema,
+          provider === undefined ? 'nemotron' : provider,
+        )
+        const selectedModel =
+          modelId === undefined ? undefined : decode(dictationModelIdSchema, modelId)
+        if (selected === 'apple' && !(await appleAvailable()))
+          throw new Error(
+            'Apple Speech is unavailable. Choose a local speech model in Settings → General → Speech.',
+          )
+        const onText = (text: string) => update({ type: 'text', text })
+        const session =
+          selected === 'apple'
+            ? await startDictationProcess(appleBinary, [locale], signal, onText)
+            : await engine.start(locale, signal, onText, selectedModel)
+        if (!active || signal.aborted) throw new Error('Dictation was cancelled.')
+        active.session = session
+        resolveReady()
+        try {
+          await session.done
+        } catch (cause) {
+          if (!signal.aborted)
+            update({
+              type: 'error',
+              message: cause instanceof Error ? cause.message : String(cause),
+            })
+          throw cause
+        }
+      }).catch((cause: unknown) => rejectReady(cause))
+      return ready
+    },
+  )
   const ownedSession = (event: Electron.IpcMainInvokeEvent, id: unknown) => {
     requireTrustedRenderer(event, rendererPath)
     const key = checkId(id)

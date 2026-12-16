@@ -15,10 +15,24 @@ export const threadGroupMemberSchema = mutableStruct({
 })
 export type ThreadGroupMember = Schema.Schema.Type<typeof threadGroupMemberSchema>
 
+export const threadGroupColorSchema = Schema.Literals([
+  'default',
+  'blue',
+  'green',
+  'amber',
+  'rose',
+  'purple',
+  'teal',
+])
+export type ThreadGroupColor = Schema.Schema.Type<typeof threadGroupColorSchema>
+
 export const threadGroupSchema = mutableStruct({
   id: uuidSchema,
   name: maxValue(minValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 1), 120),
   pinned: Schema.Boolean,
+  icon: Schema.optional(maxValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 32)),
+  color: Schema.optional(threadGroupColorSchema),
+  tint: Schema.optional(Schema.Boolean),
   members: maxValue(mutableArray(threadGroupMemberSchema), 50),
   createdAt: isoDateTime(Schema.String),
   updatedAt: isoDateTime(Schema.String),
@@ -28,6 +42,9 @@ export type ThreadGroup = Schema.Schema.Type<typeof threadGroupSchema>
 export const createThreadGroupSchema = mutableStruct({
   name: maxValue(minValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 1), 120),
   pinned: Schema.optional(Schema.Boolean),
+  icon: Schema.optional(maxValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 32)),
+  color: Schema.optional(threadGroupColorSchema),
+  tint: Schema.optional(Schema.Boolean),
   members: maxValue(mutableArray(threadGroupMemberSchema), 50),
 })
 export type CreateThreadGroup = Schema.Schema.Type<typeof createThreadGroupSchema>
@@ -38,6 +55,11 @@ export const updateThreadGroupSchema = mutableStruct({
     maxValue(minValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 1), 120),
   ),
   pinned: Schema.optional(Schema.Boolean),
+  icon: Schema.optional(
+    Schema.NullOr(maxValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 32)),
+  ),
+  color: Schema.optional(Schema.NullOr(threadGroupColorSchema)),
+  tint: Schema.optional(Schema.Boolean),
   members: Schema.optional(maxValue(mutableArray(threadGroupMemberSchema), 50)),
 })
 export type UpdateThreadGroup = Schema.Schema.Type<typeof updateThreadGroupSchema>
@@ -94,6 +116,7 @@ export const threadGroupingToolInputSchema = mutableStruct({
   action: Schema.Literals([
     'link_subthreads',
     'unlink_subthreads',
+    'promote_subthread',
     'list_tree',
     'create_group',
     'update_group',
@@ -109,9 +132,35 @@ export const threadGroupingToolInputSchema = mutableStruct({
     maxValue(minValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 1), 120),
   ),
   pinned: Schema.optional(Schema.Boolean),
+  icon: Schema.optional(
+    Schema.NullOr(maxValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 32)),
+  ),
+  color: Schema.optional(Schema.NullOr(threadGroupColorSchema)),
+  tint: Schema.optional(Schema.Boolean),
   members: Schema.optional(maxValue(mutableArray(threadGroupMemberSchema), 50)),
 })
 export type ThreadGroupingToolInput = Schema.Schema.Type<typeof threadGroupingToolInputSchema>
+
+export type ThreadGroupMemberUrgency = 'needs-input' | 'failed' | 'running' | 'unread' | 'idle'
+
+const URGENCY_RANK: Record<ThreadGroupMemberUrgency, number> = {
+  'needs-input': 4,
+  failed: 3,
+  running: 2,
+  unread: 1,
+  idle: 0,
+}
+
+/** Pick the single most urgent thread status to surface on a collapsed thread group header. */
+export function mostUrgentThreadGroupStatus(
+  statuses: readonly ThreadGroupMemberUrgency[],
+): ThreadGroupMemberUrgency {
+  let best: ThreadGroupMemberUrgency = 'idle'
+  for (const status of statuses) {
+    if (URGENCY_RANK[status] > URGENCY_RANK[best]) best = status
+  }
+  return best
+}
 
 /** Detect whether linking `childIds` under `parentTaskId` would create a self-link or cycle. */
 export function wouldCreateThreadParentCycle(

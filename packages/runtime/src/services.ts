@@ -83,6 +83,9 @@ import { ForgeConnections } from './scm/forges/integration/forge-connections.js'
 import { Commands } from './storage/commands.js'
 import { isStandbyWorktreePath } from './scm/tasks/standby-worktrees.js'
 import { TaskCheckout } from './scm/tasks/task-checkout.js'
+import { AgentWidgetStore } from './storage/agent-widgets.js'
+import { BackgroundCompactionCoordinator } from './agents/tasks/background-compaction.js'
+import { TerminalBrowserOpenService } from './terminal/browser-open.js'
 import type Database from 'better-sqlite3'
 import { WorkspaceStore } from './storage/workspace.js'
 import { SharedStateReplication } from './storage/state-replication.js'
@@ -489,6 +492,15 @@ export function createServices(
     !db.name || db.name === ':memory:' ? tmpdir() : dirname(resolve(db.name)),
   )
   const threadGroups = new ThreadGroupStore(db)
+  const agentWidgets = new AgentWidgetStore(db)
+  const backgroundCompaction = new BackgroundCompactionCoordinator()
+  tasks.setBackgroundCompaction(backgroundCompaction)
+  const terminalBrowserOpen = new TerminalBrowserOpenService(
+    join(!db.name || db.name === ':memory:' ? tmpdir() : dirname(resolve(db.name)), 'browser-open'),
+    () => store.bumpRevision(),
+  )
+  terminals.setBrowserOpen(terminalBrowserOpen)
+  mcpApps.oauth.startBackgroundRefresh()
   const sessionGrants = new SessionGrantStore()
   const guestShares = new GuestShareStore(db)
   const agentFeedback = new AgentFeedbackStore(db)
@@ -1045,6 +1057,9 @@ export function createServices(
     mcpGateway,
     hostResources,
     threadGroups,
+    agentWidgets,
+    backgroundCompaction,
+    terminalBrowserOpen,
     sessionGrants,
     guestShares,
     agentFeedback,
@@ -1334,6 +1349,9 @@ export interface Services {
   mcpGateway: McpGatewayStore
   hostResources: HostResourceMonitor
   threadGroups: ThreadGroupStore
+  agentWidgets: AgentWidgetStore
+  backgroundCompaction: BackgroundCompactionCoordinator
+  terminalBrowserOpen: TerminalBrowserOpenService
   sessionGrants: SessionGrantStore
   guestShares: GuestShareStore
   agentFeedback: AgentFeedbackStore

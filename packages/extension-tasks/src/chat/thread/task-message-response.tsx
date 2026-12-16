@@ -392,6 +392,17 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content className="z-50 min-w-48 rounded-md border bg-popover p-1 text-xs shadow-md">
+              <DropdownMenu.Item
+                className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent"
+                onSelect={() => {
+                  window.dispatchEvent(
+                    new CustomEvent('dovo:open-thread-diff', { detail: { taskId, path } }),
+                  )
+                }}
+              >
+                Open in thread diff
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className="my-1 h-px bg-border" />
               <p className="px-2 py-1 text-muted-foreground">On your computer</p>
               <RepositoryOpenItems
                 itemClass="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent"

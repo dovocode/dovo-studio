@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import {
+  promoteSubthreadResultSchema,
   randomUUID,
   sideThreadRequest,
   sideThreadAttentionTarget,
@@ -448,9 +449,18 @@ export function SideThreadBar({
   onBroughtBack: (handoff: SideThreadHandoff) => void
   onDiscarded: (childId: string) => void
 }) {
-  const parent = useSelectedWorkspace((store: WorkspaceContextValue) =>
-    store.workspace.tasks.find((item) => item.id === link.parentTaskId),
+  const { parent, connected, request, subthreadPromotionSupported } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => ({
+      parent: store.workspace.tasks.find((item) => item.id === link.parentTaskId),
+      connected: store.connected,
+      request: store.request,
+      subthreadPromotionSupported: store.snapshot?.subthreadPromotionSupported === true,
+    }),
   )
+  const [promoting, setPromoting] = useState(false)
+  const [promoteError, setPromoteError] = useState('')
+  const promoteDisabled =
+    !connected || !subthreadPromotionSupported || promoting || task.status === 'running'
   return (
     <div
       role="region"
@@ -476,11 +486,45 @@ export function SideThreadBar({
         size="sm"
         variant="ghost"
         className="h-6 px-2 text-[0.6875rem]"
+        disabled={promoteDisabled}
+        title={
+          !subthreadPromotionSupported
+            ? 'Update this computer to promote side chats to normal threads.'
+            : task.status === 'running'
+              ? 'Wait for this side chat to finish or stop it before promoting.'
+              : 'Remove parent link and promote this side chat to a normal top-level thread'
+        }
+        onClick={() => {
+          if (promoteDisabled) return
+          setPromoting(true)
+          setPromoteError('')
+          void request(
+            '/api/tasks/promote-subthread',
+            { taskIds: [task.id] },
+            promoteSubthreadResultSchema,
+          )
+            .catch((cause) =>
+              setPromoteError(cause instanceof Error ? cause.message : String(cause)),
+            )
+            .finally(() => setPromoting(false))
+        }}
+      >
+        {promoting ? 'Promoting…' : 'Promote to thread'}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-6 px-2 text-[0.6875rem]"
         disabled={!parent}
         onClick={() => onReturn(link.parentTaskId)}
       >
         Return to parent
       </Button>
+      {promoteError && (
+        <span role="alert" className="w-full text-[0.6875rem] text-destructive">
+          {promoteError}
+        </span>
+      )}
     </div>
   )
 }

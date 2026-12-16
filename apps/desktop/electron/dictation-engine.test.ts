@@ -26,13 +26,18 @@ const fixtureModel = vi.hoisted(
 vi.mock('@dovo/protocol', async (original) => {
   const protocol = await original<typeof import('@dovo/protocol')>()
   const { createHash } = await import('node:crypto')
+  const bytes = Buffer.byteLength(fixtureModel)
+  const sha256 = createHash('sha256').update(fixtureModel).digest('hex')
+  const models = Object.fromEntries(
+    Object.entries(protocol.dictationModels).map(([id, spec]) => [id, { ...spec, bytes, sha256 }]),
+  ) as typeof protocol.dictationModels
   return {
     ...protocol,
-    dictationModel: {
-      ...protocol.dictationModel,
-      bytes: Buffer.byteLength(fixtureModel),
-      sha256: createHash('sha256').update(fixtureModel).digest('hex'),
-    },
+    dictationModels: models,
+    dictationModelList: Object.values(models),
+    dictationModel: models[protocol.defaultDictationModelId],
+    resolveDictationModel: (id?: keyof typeof models) =>
+      id && id in models ? models[id] : models[protocol.defaultDictationModelId],
   }
 })
 
@@ -66,6 +71,8 @@ it('does not record or spawn until the engine and model are installed', async ()
     model: false,
     downloading: false,
     downloaded: 0,
+    modelId: 'cohere-2.0',
+    installedModels: [],
   })
   await expect(
     engine.transcribe(new ArrayBuffer(640), new AbortController().signal),
@@ -109,6 +116,30 @@ it('cancels a download and permits a fresh attempt', async () => {
   await expect(engine.install(controller.signal)).rejects.toThrow(/abort/i)
   expect(await readdir(engine.directory)).toEqual(['engine'])
   expect((await engine.status()).downloading).toBe(false)
+})
+
+it('installs and reports status independently across multiple SOTA speech models', async () => {
+  const engine = await fixture()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(fixtureModel)),
+  )
+  await engine.install(new AbortController().signal, 'cohere-2.0-nano')
+  expect(await engine.status('cohere-2.0-nano')).toMatchObject({
+    model: true,
+    modelId: 'cohere-2.0-nano',
+    installedModels: ['cohere-2.0-nano'],
+  })
+  expect(await engine.status('cohere-2.0')).toMatchObject({
+    model: false,
+    modelId: 'cohere-2.0',
+    installedModels: ['cohere-2.0-nano'],
+  })
+  await engine.install(new AbortController().signal, 'nemotron-unified')
+  expect((await engine.status('nemotron-unified')).installedModels).toEqual([
+    'cohere-2.0-nano',
+    'nemotron-unified',
+  ])
 })
 
 async function pipeFixture() {

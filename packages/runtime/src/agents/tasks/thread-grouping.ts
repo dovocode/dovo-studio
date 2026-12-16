@@ -1,13 +1,22 @@
 import {
+  applySubthreadPromotionToTask,
+  buildSubthreadPromotionInput,
   createThreadGroupSchema,
   decode,
+  evaluateSubthreadPromotion,
   linkSubthreadsRequestSchema,
+  promoteSubthreadRequestSchema,
+  removableThreadParent,
   threadGroupingToolInputSchema,
   unlinkSubthreadsRequestSchema,
   updateThreadGroupSchema,
   wouldCreateThreadParentCycle,
   type LinkSubthreadsRequest,
+  type PreviousThreadParent,
+  type PromoteSubthreadRequest,
+  type PromoteSubthreadResult,
   type ThreadGroupedParent,
+  type ThreadParentLinkKind,
   type UnlinkSubthreadsRequest,
 } from '@dovo/protocol'
 import { HttpError } from '../../errors.js'
@@ -96,6 +105,158 @@ export function unlinkSubthreadsFromParent(
   return { ok: true, unlinkedTaskIds: unlinked }
 }
 
+const PROMOTION_BLOCK_MESSAGES = {
+  'bot-thread': 'Bot threads cannot be promoted as subthreads.',
+  'replica-thread': 'Read-only replicated threads must be promoted on their owning computer.',
+  'running-subthread':
+    'Wait for this subthread to finish or stop it before promoting it to a normal thread.',
+  'pending-parent-question':
+    'Resolve or dismiss the pending parent-routed question before promoting this subthread.',
+} as const
+
+/**
+ * Promote one or more subthreads (`groupedParent`, `sideThread`, `delegation`, `spawnParent`, or
+ * local `spawned` parent watches) into normal top-level threads and remove their parent links.
+ * Preserves history, worktrees, drafts, and permissions; atomic across all requested IDs.
+ */
+export function promoteSubthreadsToNormal(
+  s: Services,
+  input: PromoteSubthreadRequest,
+): PromoteSubthreadResult {
+  const uniqueIds = [...new Set(input.taskIds.filter((id) => id.trim().length > 0))]
+  if (uniqueIds.length === 0) {
+    throw new HttpError(400, 'Select at least one subthread to promote.')
+  }
+  const tasks = s.store.get().tasks
+  const localRuntimeId = s.runtimeId
+  const pendingQuestions = s.questions?.list?.() ?? []
+  const byId = new Map(tasks.map((task) => [task.id, task]))
+  const found = uniqueIds.flatMap((id) => {
+    const task = byId.get(id)
+    return task ? [task] : []
+  })
+  if (found.length === 0) {
+    throw new HttpError(404, 'None of the requested threads were found on this computer.')
+  }
+
+  const decisions = new Map<
+    string,
+    Extract<ReturnType<typeof evaluateSubthreadPromotion>, { allowed: true }>
+  >()
+  const previousParentsByTaskId: Record<string, PreviousThreadParent> = {}
+  const removedLinksByTaskId: Record<string, ThreadParentLinkKind[]> = {}
+
+  for (const task of found) {
+    const hasLiveWatch = s.threadWatch?.hasSpawnedParentWatch?.(task.id, localRuntimeId) ?? false
+    const hasInlineWatch = tasks.some(
+      (owner) =>
+        owner.id !== task.id &&
+        owner.threadWatches?.some(
+          (watch) =>
+            watch.relation === 'spawned' &&
+            !watch.steering &&
+            watch.threadId === task.id &&
+            (watch.runtimeId === 'local' ||
+              (Boolean(localRuntimeId) &&
+                (watch.runtimeId === localRuntimeId ||
+                  watch.snapshot?.runtimeId === localRuntimeId))),
+        ),
+    )
+    const hasParentWatch = hasLiveWatch || hasInlineWatch
+    const hasParentRoutedQuestion = pendingQuestions.some(
+      (q) => q.taskId === task.id && q.routing === 'parent',
+    )
+    const decision = evaluateSubthreadPromotion(
+      buildSubthreadPromotionInput(task, { hasParentWatch, hasParentRoutedQuestion }),
+    )
+    if (!decision.allowed) {
+      throw new HttpError(409, PROMOTION_BLOCK_MESSAGES[decision.reason])
+    }
+    decisions.set(task.id, decision)
+    if (!decision.alreadyTopLevel) {
+      removedLinksByTaskId[task.id] = decision.linksToRemove
+      const prev = removableThreadParent(task)
+      if (prev) {
+        previousParentsByTaskId[task.id] = prev
+      } else if (hasParentWatch) {
+        const watchingParent = tasks.find((owner) =>
+          owner.threadWatches?.some(
+            (watch) =>
+              watch.relation === 'spawned' && !watch.steering && watch.threadId === task.id,
+          ),
+        )
+        if (watchingParent) {
+          previousParentsByTaskId[task.id] = { parentTaskId: watchingParent.id }
+        }
+      }
+    }
+  }
+
+  const promotedIds: string[] = []
+  const now = new Date().toISOString()
+  const runMutation = () => {
+    const promotedSet = new Set<string>()
+    s.store.update((workspace) => ({
+      ...workspace,
+      tasks: workspace.tasks.map((task) => {
+        const decision = decisions.get(task.id)
+        if (!decision || decision.alreadyTopLevel) return task
+        promotedSet.add(task.id)
+        promotedIds.push(task.id)
+        return applySubthreadPromotionToTask(task, decision, now)
+      }),
+    }))
+
+    for (const taskId of promotedSet) {
+      const decision = decisions.get(taskId)
+      if (!decision?.detachParentWatches) continue
+      const detachedParents = s.threadWatch?.detachSpawnedChild?.(taskId, localRuntimeId) ?? []
+      if (detachedParents.length > 0 && !previousParentsByTaskId[taskId]) {
+        previousParentsByTaskId[taskId] = { parentTaskId: detachedParents[0]! }
+      }
+      // Also strip any inline `spawned` threadWatches on parent tasks (e.g. unit fixtures).
+      s.store.update((workspace) => {
+        let changed = false
+        const nextTasks = workspace.tasks.map((owner) => {
+          if (owner.id === taskId || !owner.threadWatches?.length) return owner
+          const filtered = owner.threadWatches.filter(
+            (watch) =>
+              !(
+                watch.relation === 'spawned' &&
+                !watch.steering &&
+                watch.threadId === taskId &&
+                (watch.runtimeId === 'local' ||
+                  (Boolean(localRuntimeId) &&
+                    (watch.runtimeId === localRuntimeId ||
+                      watch.snapshot?.runtimeId === localRuntimeId)))
+              ),
+          )
+          if (filtered.length === owner.threadWatches.length) return owner
+          changed = true
+          return {
+            ...owner,
+            threadWatches: filtered.length ? filtered : undefined,
+          }
+        })
+        return changed ? { ...workspace, tasks: nextTasks } : workspace
+      })
+    }
+  }
+
+  if (typeof s.store.transaction === 'function') {
+    s.store.transaction(runMutation)
+  } else {
+    runMutation()
+  }
+
+  return {
+    ok: true,
+    promotedTaskIds: promotedIds,
+    removedLinksByTaskId,
+    previousParentsByTaskId,
+  }
+}
+
 /** Summarize explicit subthread links and named cross-project Thread Groups. */
 export function listThreadGroupingTree(s: Services, options?: { rootTaskId?: string }) {
   const tasks = s.store.get().tasks
@@ -162,10 +323,20 @@ export function runThreadGroupingTool(
     return unlinkSubthreadsFromParent(s, req)
   }
 
+  if (cmd.action === 'promote_subthread') {
+    const req = decode(promoteSubthreadRequestSchema, {
+      taskIds: cmd.taskIds?.length ? cmd.taskIds : [callerTaskId],
+    })
+    return promoteSubthreadsToNormal(s, req)
+  }
+
   if (cmd.action === 'create_group') {
     const req = decode(createThreadGroupSchema, {
       name: cmd.name ?? '',
       pinned: cmd.pinned ?? false,
+      ...(cmd.icon ? { icon: cmd.icon } : {}),
+      ...(cmd.color ? { color: cmd.color } : {}),
+      ...(cmd.tint !== undefined ? { tint: cmd.tint } : {}),
       members: cmd.members ?? [],
     })
     return { group: s.threadGroups.create(req) }
@@ -177,6 +348,9 @@ export function runThreadGroupingTool(
       id: cmd.groupId,
       ...(cmd.name !== undefined ? { name: cmd.name } : {}),
       ...(cmd.pinned !== undefined ? { pinned: cmd.pinned } : {}),
+      ...(cmd.icon !== undefined ? { icon: cmd.icon } : {}),
+      ...(cmd.color !== undefined ? { color: cmd.color } : {}),
+      ...(cmd.tint !== undefined ? { tint: cmd.tint } : {}),
       ...(cmd.members !== undefined ? { members: cmd.members } : {}),
     })
     return { group: s.threadGroups.update(req) }

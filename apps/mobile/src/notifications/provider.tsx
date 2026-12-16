@@ -25,6 +25,7 @@ import { createNotificationResponseConsumer } from './response-consumer'
 import { foregroundNotificationPresentation } from './visibility'
 import { deliverInAppNotification } from './in-app-delivery'
 import { claimLaunchRoute } from '../shell/launch-route'
+import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 
 const preferenceKey = 'dovo.push-notifications.enabled'
 const serverPreferenceKey = 'dovo.push-notifications.disabled-servers'
@@ -62,6 +63,9 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
   const account = useMobileAccount()
   const accountRef = useRef(account)
   accountRef.current = account
+  const { pushNotifyMode } = useMobilePreferences()
+  const pushNotifyModeRef = useRef(pushNotifyMode)
+  pushNotifyModeRef.current = pushNotifyMode
   const [disabledServers, setDisabledServers, disabledServersRef] = useApplicationState<string[]>(
     [],
   )
@@ -91,7 +95,7 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
   const refreshRegistration = useRef<() => void>(() => {})
   useEffect(
     () => refreshRegistration.current(),
-    [hosts, runtimeReady, account.directory?.user.id, disabledServers],
+    [hosts, runtimeReady, account.directory?.user.id, disabledServers, pushNotifyMode],
   )
   const toggle = useRef<(value: boolean) => Promise<void>>(async () => {})
   useEffect(() => {
@@ -307,6 +311,7 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
               accountRef.current.client.origin,
               token,
               questionActions,
+              entry.snapshot?.pushFilterSupported === true ? pushNotifyModeRef.current : 'all',
             ])
             const previous = registered.get(entry.profile.id)
             if (previous?.key === key && Date.now() - previous.at < 300_000) continue
@@ -321,6 +326,9 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
                       ? ('production' as const)
                       : ('sandbox' as const),
                   ...(questionActions ? { questionActions: 1 as const } : {}),
+                  ...(entry.snapshot?.pushFilterSupported === true
+                    ? { notifyMode: pushNotifyModeRef.current }
+                    : {}),
                 }
                 if (
                   accountRef.current.directory &&

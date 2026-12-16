@@ -1,3 +1,4 @@
+import { shouldUseGitRepoForThread } from '@dovo/protocol'
 import { githubRead } from '../../retrieval/request.js'
 import { retrievalContext, retrievalLocal, type RetrievalHook } from '../../retrieval/context.js'
 import {
@@ -1963,6 +1964,20 @@ export class GitService {
       if (/not a git repository/i.test(errorMessage(error))) return false
       throw error
     }
+  }
+  /** Inspect a directory's Git root while preventing General ("No project") threads from binding to a repo at or above `$HOME`. */
+  async inspectForThread(path: string, hasProject: boolean) {
+    const inspected = await this.inspect(path)
+    if (
+      !shouldUseGitRepoForThread({
+        hasProject,
+        repoRoot: inspected.path,
+        homeDir: homedir(),
+      })
+    ) {
+      return undefined
+    }
+    return inspected
   }
   async inspect(path: string) {
     const cwd = await repositoryPath(path)

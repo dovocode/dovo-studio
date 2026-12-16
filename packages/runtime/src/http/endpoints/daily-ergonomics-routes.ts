@@ -8,6 +8,7 @@ import {
   hunkStageRequestSchema,
   linkSubthreadsRequestSchema,
   prQuickApproveRequestSchema,
+  promoteSubthreadRequestSchema,
   sharedWorktreeThreadRequestSchema,
   threadCompletionWatchRequestSchema,
   unlinkSubthreadsRequestSchema,
@@ -19,6 +20,7 @@ import {
 import {
   linkSubthreadsUnderParent,
   listThreadGroupingTree,
+  promoteSubthreadsToNormal,
   unlinkSubthreadsFromParent,
 } from '../../agents/tasks/thread-grouping.js'
 import type { IncomingMessage } from 'node:http'
@@ -51,6 +53,7 @@ const DAILY_ERGONOMICS_PREFIXES = [
   '/api/git/sweep-checkpoint-locks',
   '/api/tasks/barriers/',
   '/api/tasks/group-parent/',
+  '/api/tasks/promote-subthread',
 ] as const
 
 export function isDailyErgonomicsRoute(path: string): boolean {
@@ -202,11 +205,21 @@ export function createDailyErgonomicsRoute(s: Services) {
           fallbackText?: string
           caseSensitive?: boolean
         }
+        let fallbackText = input.fallbackText ?? ''
+        if (!fallbackText && input.terminalId) {
+          const live = yield* serviceResult(
+            s.terminals
+              .screen(input.terminalId, 2000)
+              .then((snap) => snap.text)
+              .catch(() => ''),
+          )
+          fallbackText = live
+        }
         return {
           matches: s.dailyErgonomics.searchTerminalOutput(
             input.terminalId,
             input.query,
-            input.fallbackText ?? '',
+            fallbackText,
             Boolean(input.caseSensitive),
           ),
         }
@@ -592,6 +605,11 @@ export function createDailyErgonomicsRoute(s: Services) {
       if (path === '/api/tasks/group-parent/tree') {
         const input = (yield* serviceResult(body(request))) as { rootTaskId?: string }
         return listThreadGroupingTree(s, input)
+      }
+      if (path === '/api/tasks/promote-subthread') {
+        requireHuman()
+        const input = decode(promoteSubthreadRequestSchema, yield* serviceResult(body(request)))
+        return promoteSubthreadsToNormal(s, input)
       }
 
       throw new HttpError(404, `Unknown daily-ergonomics route: ${path}`)

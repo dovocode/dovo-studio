@@ -10,8 +10,8 @@ import { isWindowsPe, targetPlatform } from './target-platform.mjs'
 
 export const appleSpeechBinary = 'dovo-apple-speech'
 const appleSpeechSource = 'apps/desktop/native/apple-speech.swift'
-const revision = '692350def1edea35a616b652255a8be70a168d37'
-const archiveHash = '4854e9d73e49f36b4cf79f9ddecc78cd07ea2bb574b879c29e2e565bf4a72e3c'
+const revision = '48f4fd7080e0d8c8c9e1310f5447d7be23fb9f3b'
+const archiveHash = '6484d622a7aa3d96e9a99790d480837738aeb6b0fc16b824e9500e0706ad96b5'
 const licenses = [
   ['LICENSE', 'LICENSE.transcribe'],
   ['THIRD-PARTY-LICENSES.md', 'THIRD-PARTY-LICENSES.md'],
@@ -272,7 +272,7 @@ endif()
       build,
       '-DCMAKE_BUILD_TYPE=Release',
       '-DTRANSCRIBE_MODEL_SET=custom',
-      '-DTRANSCRIBE_MODELS=parakeet',
+      '-DTRANSCRIBE_MODELS=cohere_v2,parakeet,whisper',
       '-DTRANSCRIBE_BUILD_SHARED=OFF',
       '-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF',
       '-DTRANSCRIBE_BUILD_TESTS=OFF',

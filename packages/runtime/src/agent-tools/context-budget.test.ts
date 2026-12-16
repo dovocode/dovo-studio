@@ -267,7 +267,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 93 : 64)
+      expect(tools).toHaveLength(full ? 95 : 66)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0
@@ -304,6 +304,8 @@ it.each([false, true])(
       const efficiencyToolNames = [
         'thread_wait_barrier',
         'thread_grouping',
+        'agent_widgets',
+        'pr_stack_merge',
         'code_intel',
         'verify_run',
         'git_context',
@@ -334,8 +336,8 @@ it.each([false, true])(
         (total, tool) => total + (tool.description?.length ?? 0),
         0,
       )
-      expect(efficiencyCharacters).toBeLessThanOrEqual(26500)
-      expect(efficiencyDescriptionCharacters).toBeLessThanOrEqual(3100)
+      expect(efficiencyCharacters).toBeLessThanOrEqual(29500)
+      expect(efficiencyDescriptionCharacters).toBeLessThanOrEqual(3400)
       expect(
         descriptionCharacters -
           (a2ui?.description?.length ?? 0) -

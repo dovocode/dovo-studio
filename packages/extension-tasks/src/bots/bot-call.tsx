@@ -29,14 +29,24 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
     activeRuntimeId,
     task.id,
   ])
-  const bridge = useRuntimeDictationBridge(request, task.id, scope)
+  const bridge = useRuntimeDictationBridge(
+    request,
+    task.id,
+    scope,
+    snapshot?.dictationModelSelectionSupported ? preferences.dictationModelId : undefined,
+  )
   const runtimeId = snapshot?.runtimeId ?? activeRuntimeId
   const remote = !!runtimeId && preferences.runtimeDictationIds.includes(runtimeId)
   const call = useMemo(
     () =>
       createBotCall(
         browserBotCallAudio(
-          remote ? bridge : (desktopDictationBridge(preferences.dictationProvider) ?? bridge),
+          remote
+            ? bridge
+            : (desktopDictationBridge(
+                preferences.dictationProvider,
+                preferences.dictationModelId,
+              ) ?? bridge),
           preferences.dictationLanguage,
           preferences.botVoicePause,
         ),
@@ -55,6 +65,7 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
       bridge,
       remote,
       preferences.dictationProvider,
+      preferences.dictationModelId,
       preferences.dictationLanguage,
       preferences.botVoicePause,
     ],

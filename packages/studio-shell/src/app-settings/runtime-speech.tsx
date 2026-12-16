@@ -1,9 +1,20 @@
 import { useEffect, useState } from 'react'
-import { dictationStatusSchema, randomUUID, responses, type DictationStatus } from '@dovo/protocol'
+import {
+  decode,
+  dictationDownloadProgress,
+  dictationModelIdSchema,
+  dictationModelList,
+  dictationStatusSchema,
+  randomUUID,
+  resolveDictationModel,
+  responses,
+  type DictationStatus,
+} from '@dovo/protocol'
 import { useAppPreferences, updateAppPreferences } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { SettingRow, SettingsGroup, Toggle } from './layout'
+import { SettingsSelect } from './settings-select'
 
 export function RuntimeSpeechSettings() {
   const { connection, runtimeId } = useSelectedWorkspace((s) => ({
@@ -17,15 +28,21 @@ export function RuntimeSpeechSettings() {
   )
 }
 function ComputerSpeechSettings() {
-  const { request, connected, runtimeId, runtimeDictationSupported } = useSelectedWorkspace(
-    (s) => ({
-      request: s.request,
-      connected: s.connected,
-      runtimeId: s.snapshot?.runtimeId,
-      runtimeDictationSupported: s.snapshot?.runtimeDictationSupported,
-    }),
-  )
+  const {
+    request,
+    connected,
+    runtimeId,
+    runtimeDictationSupported,
+    dictationModelSelectionSupported,
+  } = useSelectedWorkspace((s) => ({
+    request: s.request,
+    connected: s.connected,
+    runtimeId: s.snapshot?.runtimeId,
+    runtimeDictationSupported: s.snapshot?.runtimeDictationSupported,
+    dictationModelSelectionSupported: s.snapshot?.dictationModelSelectionSupported === true,
+  }))
   const preferences = useAppPreferences()
+  const activeModel = resolveDictationModel(preferences.dictationModelId)
   const [status, setStatus] = useState<DictationStatus>()
   const [error, setError] = useState('')
   const [statusError, setStatusError] = useState('')
@@ -36,7 +53,11 @@ function ComputerSpeechSettings() {
     let timer: ReturnType<typeof setTimeout>
     const refresh = async () => {
       try {
-        const result = await request('/api/dictation/status', {}, dictationStatusSchema)
+        const result = await request(
+          '/api/dictation/status',
+          dictationModelSelectionSupported ? { modelId: activeModel.id } : {},
+          dictationStatusSchema,
+        )
         if (!stopped) {
           setStatus(result)
           setStatusError('')
@@ -52,8 +73,17 @@ function ComputerSpeechSettings() {
       stopped = true
       clearTimeout(timer)
     }
-  }, [request, connected, runtimeId, runtimeDictationSupported, operation])
+  }, [
+    request,
+    connected,
+    runtimeId,
+    runtimeDictationSupported,
+    dictationModelSelectionSupported,
+    activeModel.id,
+    operation,
+  ])
   if (!runtimeDictationSupported || !runtimeId) return null
+  const downloadingModelId = status?.downloadingModelId ?? activeModel.id
   return (
     <SettingsGroup
       title="Dictation on the selected computer"
@@ -81,11 +111,40 @@ function ComputerSpeechSettings() {
       </SettingRow>
       <SettingRow
         label="Computer speech model"
-        description="751 MB. Install once on the selected computer. Phone recordings also need FFmpeg on that computer."
+        description={
+          dictationModelSelectionSupported
+            ? `${activeModel.summary} (${activeModel.sizeLabel}). Phone recordings also need FFmpeg on that computer.`
+            : 'Install once on the selected computer. Update this computer to choose SOTA speech models like Cohere Transcribe 2.0.'
+        }
       >
         <div className="space-y-2 text-xs">
+          {dictationModelSelectionSupported && (
+            <SettingsSelect
+              label="Computer speech model"
+              value={activeModel.id}
+              options={dictationModelList.map((entry) => [
+                entry.id,
+                status?.installedModels?.includes(entry.id)
+                  ? `${entry.shortLabel} · Downloaded`
+                  : entry.shortLabel,
+              ])}
+              disabled={!!operation || status?.downloading}
+              onChange={(value) =>
+                updateAppPreferences({
+                  dictationModelId: decode(dictationModelIdSchema, value),
+                })
+              }
+            />
+          )}
           {status?.downloading && (
-            <p role="status">Downloading… {Math.floor((status.downloaded / 751094240) * 100)}%</p>
+            <p role="status">
+              Downloading…{' '}
+              {dictationDownloadProgress(
+                status.downloaded,
+                dictationModelSelectionSupported ? downloadingModelId : undefined,
+              )}
+              %
+            </p>
           )}
           {status?.model && <p>Downloaded</p>}
           {!status?.engine && (
@@ -102,7 +161,13 @@ function ComputerSpeechSettings() {
               setOperation(id)
               setError('')
               try {
-                setStatus(await request('/api/dictation/install', { id }, dictationStatusSchema))
+                setStatus(
+                  await request(
+                    '/api/dictation/install',
+                    dictationModelSelectionSupported ? { id, modelId: activeModel.id } : { id },
+                    dictationStatusSchema,
+                  ),
+                )
               } catch (cause) {
                 setError(String(cause))
               } finally {
@@ -110,7 +175,11 @@ function ComputerSpeechSettings() {
               }
             }}
           >
-            {status?.model ? 'Download model again' : 'Download model on computer'}
+            {status?.model
+              ? 'Download model again'
+              : dictationModelSelectionSupported
+                ? `Download ${activeModel.name} (${activeModel.sizeLabel})`
+                : 'Download model on computer'}
           </Button>
           {operation && (
             <Button

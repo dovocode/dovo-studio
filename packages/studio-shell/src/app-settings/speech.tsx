@@ -7,9 +7,11 @@ import {
   dictationDownloadProgress,
   dictationLanguages,
   dictationLanguageSchema,
-  dictationModel,
+  dictationModelIdSchema,
+  dictationModelList,
   dictationProviderSchema,
   dictationStatusSchema,
+  resolveDictationModel,
   botVoicePauseOptions,
   botVoicePauseSchema,
   randomUUID,
@@ -27,9 +29,10 @@ let downloadInFlight: Promise<void> | undefined
 export function SpeechSettings() {
   const uiText = useInterfaceText()
 
-  const bridge = desktopDictationBridge()
-  const { taskLauncher } = useStudioHost()
   const preferences = useAppPreferences()
+  const activeModel = resolveDictationModel(preferences.dictationModelId)
+  const bridge = desktopDictationBridge('nemotron', activeModel.id)
+  const { taskLauncher } = useStudioHost()
   const [status, setStatus] = useState<DictationStatus | null>(null)
   const [error, setError] = useState('')
   const [installing, setInstalling] = useState(false)
@@ -39,7 +42,7 @@ export function SpeechSettings() {
     let timer: ReturnType<typeof setTimeout>
     const refresh = async () => {
       try {
-        const value = decode(dictationStatusSchema, await bridge.status())
+        const value = decode(dictationStatusSchema, await bridge.status(activeModel.id))
         if (live) setStatus(value)
       } catch (cause) {
         if (live) setError(String(cause))
@@ -52,7 +55,7 @@ export function SpeechSettings() {
       live = false
       clearTimeout(timer)
     }
-  }, [bridge])
+  }, [bridge, activeModel.id])
 
   const pause = (
     <SettingsGroup
@@ -67,6 +70,16 @@ export function SpeechSettings() {
           onChange={(value) =>
             updateAppPreferences({ botVoicePause: decode(botVoicePauseSchema, Number(value)) })
           }
+        />
+      </SettingRow>
+      <SettingRow
+        label="Attach raw audio from composer mic"
+        description="Attach WAV audio directly to drafts so audio-capable models hear tone and pacing instead of transcribing."
+      >
+        <Toggle
+          label="Attach raw audio from composer mic"
+          checked={preferences.rawAudioAttachments}
+          onChange={(rawAudioAttachments) => updateAppPreferences({ rawAudioAttachments })}
         />
       </SettingRow>
     </SettingsGroup>
@@ -85,9 +98,9 @@ export function SpeechSettings() {
     setError('')
     setInstalling(true)
     try {
-      downloadInFlight = bridge.install(downloadId)
+      downloadInFlight = bridge.install(downloadId, activeModel.id)
       await downloadInFlight
-      setStatus(decode(dictationStatusSchema, await bridge.status()))
+      setStatus(decode(dictationStatusSchema, await bridge.status(activeModel.id)))
       updateAppPreferences({ dictationEnabled: true })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -119,11 +132,11 @@ export function SpeechSettings() {
               options={
                 status?.appleSpeech
                   ? [
-                      ['nemotron', dictationModel.name],
+                      ['nemotron', `Local (${activeModel.name})`],
                       ['apple', 'Apple Speech'],
                     ]
                   : [
-                      ['nemotron', dictationModel.name],
+                      ['nemotron', `Local (${activeModel.name})`],
                       ['apple', 'Apple Speech (unavailable)'],
                     ]
               }
@@ -150,13 +163,35 @@ export function SpeechSettings() {
         {!apple && (
           <SettingRow
             label="Speech model"
-            description={`${dictationModel.name} · Q8 · 751 MB download. Works offline after downloading. No account or GPU required.`}
+            description={`${activeModel.summary} (${activeModel.sizeLabel} download · ${activeModel.license}). Works offline after downloading.`}
           >
             <div className="flex flex-col items-end gap-2">
+              <SettingsSelect
+                label="Speech model"
+                value={activeModel.id}
+                options={dictationModelList.map((entry) => [
+                  entry.id,
+                  status?.installedModels?.includes(entry.id)
+                    ? `${entry.shortLabel} · Downloaded`
+                    : entry.shortLabel,
+                ])}
+                disabled={!!downloading}
+                onChange={(value) =>
+                  updateAppPreferences({
+                    dictationModelId: decode(dictationModelIdSchema, value),
+                  })
+                }
+              />
               {downloading ? (
                 <>
                   <span role="status" className="text-xs text-muted-foreground">
-                    Downloading… {dictationDownloadProgress(status?.downloaded ?? 0)}%
+                    Downloading{' '}
+                    {resolveDictationModel(status?.downloadingModelId ?? activeModel.id).name}…{' '}
+                    {dictationDownloadProgress(
+                      status?.downloaded ?? 0,
+                      status?.downloadingModelId ?? activeModel.id,
+                    )}
+                    %
                   </span>
                   {downloadInFlight && (
                     <Button
@@ -184,7 +219,9 @@ export function SpeechSettings() {
                     disabled={!status?.engine}
                     onClick={() => void install()}
                   >
-                    {status?.model ? 'Download model again' : 'Download & enable dictation'}
+                    {status?.model
+                      ? `Download ${activeModel.name} again`
+                      : `Download ${activeModel.name} (${activeModel.sizeLabel})`}
                   </Button>
                 </>
               )}

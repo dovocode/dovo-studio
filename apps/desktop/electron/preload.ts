@@ -88,14 +88,18 @@ contextBridge.exposeInMainWorld('dovo', {
   ): Promise<import('@dovo/protocol').BrowserExtensionsResult | undefined> =>
     ipcRenderer.invoke('browser:extensions', command),
   dictation: {
-    status: (): Promise<import('@dovo/protocol').DictationStatus> =>
-      ipcRenderer.invoke('dictation:status'),
-    install: (id: string): Promise<void> => ipcRenderer.invoke('dictation:install', id),
+    status: (
+      modelId?: import('@dovo/protocol').DictationModelId,
+    ): Promise<import('@dovo/protocol').DictationStatus> =>
+      ipcRenderer.invoke('dictation:status', modelId),
+    install: (id: string, modelId?: import('@dovo/protocol').DictationModelId): Promise<void> =>
+      ipcRenderer.invoke('dictation:install', id, modelId),
     start: (
       id: string,
       language: import('@dovo/protocol').DictationLanguage,
       provider?: import('@dovo/protocol').DictationProvider,
-    ): Promise<void> => ipcRenderer.invoke('dictation:start', id, language, provider),
+      modelId?: import('@dovo/protocol').DictationModelId,
+    ): Promise<void> => ipcRenderer.invoke('dictation:start', id, language, provider, modelId),
     feed: (id: string, pcm: ArrayBuffer): Promise<void> =>
       ipcRenderer.invoke('dictation:feed', id, pcm),
     finish: (id: string): Promise<string> => ipcRenderer.invoke('dictation:finish', id),

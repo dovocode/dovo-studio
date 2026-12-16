@@ -87,6 +87,9 @@ export class ThreadGroupStore {
       id: randomUUID(),
       name: parsed.name,
       pinned: parsed.pinned ?? false,
+      ...(parsed.icon ? { icon: parsed.icon } : {}),
+      ...(parsed.color ? { color: parsed.color } : {}),
+      ...(parsed.tint !== undefined ? { tint: parsed.tint } : {}),
       members: this.dedupeMembers(parsed.members),
       createdAt: now,
       updatedAt: now,
@@ -101,10 +104,18 @@ export class ThreadGroupStore {
     const existing = this.get(parsed.id)
     if (!existing) throw new HttpError(404, 'Thread group not found.')
     const now = new Date().toISOString()
+    const { icon: existingIcon, color: existingColor, ...restExisting } = existing
+    const nextIcon =
+      parsed.icon === undefined ? existingIcon : parsed.icon === null ? undefined : parsed.icon
+    const nextColor =
+      parsed.color === undefined ? existingColor : parsed.color === null ? undefined : parsed.color
     const updated = decode(threadGroupSchema, {
-      ...existing,
+      ...restExisting,
       ...(parsed.name !== undefined ? { name: parsed.name } : {}),
       ...(parsed.pinned !== undefined ? { pinned: parsed.pinned } : {}),
+      ...(nextIcon ? { icon: nextIcon } : {}),
+      ...(nextColor ? { color: nextColor } : {}),
+      ...(parsed.tint !== undefined ? { tint: parsed.tint } : {}),
       ...(parsed.members !== undefined ? { members: this.dedupeMembers(parsed.members) } : {}),
       updatedAt: now,
     })

@@ -364,6 +364,53 @@ export class ThreadWatch {
     })
     return this.list(parentId)
   }
+  /** Check whether any local parent task currently holds a `spawned` watch for `threadId`. */
+  hasSpawnedParentWatch(threadId: string, localRuntimeId?: string): boolean {
+    return this.states().some(
+      (state) =>
+        state.relation === 'spawned' &&
+        !state.steering &&
+        state.threadId === threadId &&
+        (state.runtimeId === 'local' ||
+          (Boolean(localRuntimeId) &&
+            (state.runtimeId === localRuntimeId || state.snapshot?.runtimeId === localRuntimeId))),
+    )
+  }
+  /** Detach all local `spawned` parent watches targeting `threadId` when promoting it to top-level. */
+  detachSpawnedChild(threadId: string, localRuntimeId?: string): string[] {
+    const parentIds = new Set<string>()
+    this.s.store.transaction(() => {
+      for (const state of this.states()) {
+        if (state.relation !== 'spawned' || state.steering || state.threadId !== threadId) continue
+        const matchesLocal =
+          state.runtimeId === 'local' ||
+          (Boolean(localRuntimeId) &&
+            (state.runtimeId === localRuntimeId || state.snapshot?.runtimeId === localRuntimeId))
+        if (!matchesLocal) continue
+        this.db.prepare('DELETE FROM task_thread_watches WHERE id=?').run(key(state))
+        revisions.set(this.db, (revisions.get(this.db) ?? 0) + 1)
+        this.projectionKey = undefined
+        this.lifecycle.invalidate()
+        parentIds.add(state.parentId)
+        const childId = targetedChildId(state)
+        this.s.store.updateTask(state.parentId, (task) => ({
+          ...task,
+          queue: task.queue?.filter((message) => message.subagentResultId !== childId),
+          subagentInbox: task.subagentInbox?.filter(
+            (message) => message.subagentResultId !== childId,
+          ),
+        }))
+        for (const listener of this.listeners) {
+          try {
+            listener(state.parentId, state.threadId)
+          } catch {
+            // Listener errors must never disrupt watch persistence.
+          }
+        }
+      }
+    })
+    return [...parentIds]
+  }
   private pruneHistory(parentId: string) {
     const history = this.states()
       .filter((state) => state.parentId === parentId && state.status !== 'watching')

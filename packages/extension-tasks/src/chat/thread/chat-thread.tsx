@@ -23,7 +23,14 @@ import {
   readConversationHistory,
   responses,
 } from '@dovo/protocol'
-import { reducedMotion } from '@dovo/studio-core'
+import {
+  matchesApplicationShortcut,
+  reducedMotion,
+  useAppPreferences,
+  useWorkspaceSelector,
+  sameWorkspaceFields,
+  useStudioHost,
+} from '@dovo/studio-core'
 import { useConversationHistory } from './use-conversation-history'
 import { ChatMessage } from './chat-message'
 import { TaskEmptyState } from '../../task-creation/task-empty-state'
@@ -51,6 +58,7 @@ import {
 } from 'react'
 import { TaskActivity, useTaskActivity } from './task-activity'
 import { ThreadMcpSignIn } from './mcp-sign-in'
+import { ThreadAgentWidgets } from './thread-agent-widgets'
 import { Star, ChevronUp, ChevronDown, X, ArrowRightLeft } from 'lucide-react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -63,7 +71,6 @@ import {
   IconButton,
 } from '@dovo/studio-ui'
 import type { Task } from '@dovo/studio-core'
-import { useWorkspaceSelector, sameWorkspaceFields, useStudioHost } from '@dovo/studio-core'
 import { useCommittedCallback } from '../../detail/use-committed-callback'
 const emptyTools: ReturnType<typeof useTaskActivity>['tools'] = []
 const emptyCompactions: NonNullable<Task['compactions']> = []
@@ -341,6 +348,56 @@ export function ChatThread({
       highlighted?.classList.remove('studio-search-hit')
     }
   }, [target, targetVisible, task.id, filter, revealId, onRevealHandled])
+  const { openThreadsAtLastMessage, shortcutOverrides } = useAppPreferences()
+  const backgroundCompactionSupported = useWorkspaceSelector(
+    (store) => store.snapshot?.backgroundCompactionSupported === true,
+  )
+  const userMessageIds = useMemo(
+    () => task.messages.filter((message) => message.role === 'user').map((message) => message.id),
+    [task.messages],
+  )
+  const openedAtLastMessageRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!active || !openThreadsAtLastMessage || revealId || !userMessageIds.length) return
+    if (openedAtLastMessageRef.current === task.id) return
+    openedAtLastMessageRef.current = task.id
+    const lastId = userMessageIds.at(-1)
+    if (!lastId) return
+    const frame = requestAnimationFrame(() => {
+      document
+        .getElementById(`message-${task.id}-${lastId}`)
+        ?.scrollIntoView({ behavior: 'instant', block: 'start' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [active, openThreadsAtLastMessage, revealId, task.id, userMessageIds])
+  const turnCursorRef = useRef<number>(-1)
+  useEffect(() => {
+    turnCursorRef.current = userMessageIds.length - 1
+  }, [task.id, userMessageIds.length])
+  useEffect(() => {
+    if (!active || !userMessageIds.length) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      const prev = matchesApplicationShortcut(event, 'prevTurn', shortcutOverrides)
+      const next = !prev && matchesApplicationShortcut(event, 'nextTurn', shortcutOverrides)
+      if (!prev && !next) return
+      event.preventDefault()
+      const current =
+        turnCursorRef.current < 0 || turnCursorRef.current >= userMessageIds.length
+          ? userMessageIds.length - 1
+          : turnCursorRef.current
+      const nextIndex = prev
+        ? Math.max(0, current - 1)
+        : Math.min(userMessageIds.length - 1, current + 1)
+      turnCursorRef.current = nextIndex
+      const id = userMessageIds[nextIndex]
+      if (!id) return
+      document
+        .getElementById(`message-${task.id}-${id}`)
+        ?.scrollIntoView({ behavior: reducedMotion() ? 'instant' : 'smooth', block: 'start' })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [active, shortcutOverrides, task.id, userMessageIds])
   const lastTurn = task.turns?.at(-1)
   const bookmarks = useMemo(
     () => task.messages.filter((message) => message.role === 'assistant' && message.bookmarked),
@@ -828,7 +885,15 @@ export function ChatThread({
                 error={activity.error}
               />
               {active && fullTask && !fullTask.replica && (
-                <ThreadMcpSignIn taskId={task.id} status={task.status} />
+                <>
+                  <ThreadMcpSignIn taskId={task.id} status={task.status} />
+                  <ThreadAgentWidgets taskId={task.id} />
+                  {!backgroundCompactionSupported && task.status === 'running' && (
+                    <span className="sr-only">
+                      Background compaction requires an updated runtime.
+                    </span>
+                  )}
+                </>
               )}
               {footer}
             </ConversationContent>

@@ -11,6 +11,7 @@ import {
   runtimeDictationResultSchema,
   responses,
   type DictationLanguage,
+  type DictationModelId,
 } from '@dovo/protocol'
 import type { useRuntime } from '../../runtime/connection/provider'
 import type { DictationCallbacks, DictationState } from './dictation'
@@ -37,6 +38,7 @@ export type RuntimeSpeechInput = {
   call: ReturnType<typeof useRuntime>['call']
   ready: boolean
   language: string
+  modelId?: DictationModelId
 }
 
 const emptyLevel = () => 0
@@ -136,7 +138,7 @@ export function useRuntimeDictation() {
   }
   const start = async (input: RuntimeSpeechInput, callbacks: DictationCallbacks) => {
     if (active.current) return
-    const { taskId, call, ready } = input
+    const { taskId, call, ready, modelId } = input
     const language = decodeResult(dictationLanguageSchema, input.language || 'auto')
     const session: Session = {
       id: randomUUID(),
@@ -154,6 +156,7 @@ export function useRuntimeDictation() {
             id: session.id,
             taskId: session.taskId,
             language: session.language,
+            ...(modelId ? { modelId } : {}),
             format: 'encoded',
             data,
           },
@@ -176,7 +179,11 @@ export function useRuntimeDictation() {
         throw new Error('Allow microphone access for Dovo in system settings.')
       }
       if (session.cancelled) return
-      const status = await call('/api/dictation/status', {}, dictationStatusSchema)
+      const status = await call(
+        '/api/dictation/status',
+        modelId ? { modelId } : {},
+        dictationStatusSchema,
+      )
       if (!status.engine || !status.model)
         throw new Error('Download the speech model on the selected computer in Speech settings.')
       if (session.cancelled) return

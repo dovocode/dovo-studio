@@ -24,6 +24,7 @@ import {
   type HarnessIconProvider,
   commandSuggestions,
   composerMention,
+  expandSkillPromptBody,
   insertMention,
   insertPrompt,
   promptSuggestions,
@@ -612,6 +613,14 @@ export function useFileMentions({
       if (item.value === 'sidechat') onSideChat?.()
       else onCommand?.(item.value as ComposerCommandId)
       return
+    }
+    if (mention.trigger === ':' && item.kind === 'skill') {
+      const skill = resources.skills.find((entry) => entry.name === item.value)
+      if (skill) {
+        const expanded = expandSkillPromptBody(skill.content)
+        apply(insertPrompt(source, mention.start, caret, expanded), true)
+        return
+      }
     }
     setLookup(undefined)
     apply(insertMention(source, mention.start, caret, item.value, mention.trigger))

@@ -47,7 +47,9 @@ import { Cause, Effect, Exit, Schema } from 'effect'
 import { OwnedProcessShutdownError } from './stop-owned-child.js'
 import { contextUsage, turnTokenCounter } from '../tasks/context-usage.js'
 import { estimatedTurnCost } from '../tasks/estimated-cost.js'
+import { providerSupportsBackgroundCompaction } from '@dovo/protocol'
 import { compactBotSession, completedCompaction } from '../tasks/compaction.js'
+import type { BackgroundCompactionCoordinator } from '../tasks/background-compaction.js'
 import { updateSubagents } from './subagents.js'
 import { ReasoningEvents, safeReasoningEvent } from './reasoning-event.js'
 import type { AcpLaunch, AgentSteer, AgentRun, NativeAgentSession } from './types.js'
@@ -127,6 +129,10 @@ export class TaskTurnRunner {
     directories: string[],
   ) => void
   private ownsNativeSession: (taskId: string, sessionId: string) => boolean = () => false
+  private backgroundCompaction?: BackgroundCompactionCoordinator
+  setBackgroundCompaction(coordinator: BackgroundCompactionCoordinator) {
+    this.backgroundCompaction = coordinator
+  }
   setNativeSessions(
     callback: NonNullable<TaskTurnRunner['onNativeSession']>,
     owns: TaskTurnRunner['ownsNativeSession'],
@@ -711,7 +717,23 @@ export class TaskTurnRunner {
           throw new NativeSessionBusyError(
             'Native agents or background commands are still active. Wait for them to finish or stop them before replacing this provider session.',
           )
-        const sessionId = exhausted ? undefined : resumeId
+        const compactionSwap = this.backgroundCompaction?.resolveTurnBoundary({
+          taskId: id,
+          provider: agent.provider,
+          currentSessionId: resumeId,
+          currentAttemptId: task.activeRunId,
+          currentMessageCount: currentMessages.length,
+          manualCompactRequested: compactRequested,
+          nextTurnWouldExceedLimit: exhausted,
+        })
+        const swappedForkSessionId =
+          compactionSwap &&
+          (compactionSwap.decision === 'swap-direct' ||
+            compactionSwap.decision === 'swap-with-delta') &&
+          compactionSwap.forkSessionId
+            ? compactionSwap.forkSessionId
+            : undefined
+        const sessionId = swappedForkSessionId ?? (exhausted ? undefined : resumeId)
         if (this.taskTools) {
           controller.signal.throwIfAborted()
           if (!task.activeRunId) throw new HttpError(409, 'Task tools require an active run')
@@ -1291,6 +1313,28 @@ export class TaskTurnRunner {
               updatedAt: new Date().toISOString(),
             },
           }))
+          const currentTask = this.store.taskSummary(id)
+          if (
+            used !== undefined &&
+            limit !== undefined &&
+            limit > 0 &&
+            currentTask.sessionId &&
+            currentTask.activeRunId &&
+            providerSupportsBackgroundCompaction(agent.provider)
+          ) {
+            this.backgroundCompaction?.maybeStart(
+              {
+                taskId: id,
+                provider: agent.provider,
+                sessionId: currentTask.sessionId,
+                attemptId: currentTask.activeRunId,
+                messageCount: currentTask.history.messages,
+                usageRatio: used / limit,
+                enabled: true,
+              },
+              async () => undefined,
+            )
+          }
         }
         let steering: Promise<void> | undefined
         let flushError: unknown

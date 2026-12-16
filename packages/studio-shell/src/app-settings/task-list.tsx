@@ -158,6 +158,30 @@ export default function TaskListSettings() {
             onChange={(taskSort) => updateAppPreferences({ taskSort })}
           />
         </SettingRow>
+        <SettingRow
+          label="Open threads at your last message"
+          description="Scroll newly opened threads to your latest message instead of the bottom of the transcript."
+        >
+          <Toggle
+            label="Open threads at your last message"
+            checked={preferences.openThreadsAtLastMessage}
+            onChange={(openThreadsAtLastMessage) =>
+              updateAppPreferences({ openThreadsAtLastMessage })
+            }
+          />
+        </SettingRow>
+        <SettingRow
+          label="Disable image attachment resizing"
+          description="Send full-resolution images to agents instead of resizing before upload."
+        >
+          <Toggle
+            label="Disable image attachment resizing"
+            checked={preferences.disableImageAttachmentResizing}
+            onChange={(disableImageAttachmentResizing) =>
+              updateAppPreferences({ disableImageAttachmentResizing })
+            }
+          />
+        </SettingRow>
       </SettingsGroup>
       <SettingsGroup
         title="Snoozing"

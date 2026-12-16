@@ -4,15 +4,21 @@ import { Button } from '@dovo/studio-ui'
 export function PullStack({
   detail,
   connected,
+  stackMergeSupported = false,
+  mergingStack = false,
   onSelect,
   onCreate,
   onUpdate,
+  onMergeStack,
 }: {
   detail: PullDetail
   connected: boolean
+  stackMergeSupported?: boolean
+  mergingStack?: boolean
   onSelect: (number: number) => void
   onCreate: () => void
   onUpdate: () => void
+  onMergeStack?: () => void
 }) {
   const stack = detail.stack
   if (!stack && detail.pull.state !== 'open') return null
@@ -41,6 +47,21 @@ export function PullStack({
         >
           {stack ? pullStackLabel(stack) : 'Build a stack'}
         </span>
+        {stack && onMergeStack && detail.pull.state === 'open' && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!connected || !stackMergeSupported || mergingStack}
+            title={
+              stackMergeSupported
+                ? 'Merge this pull request stack bottom-up in one call'
+                : 'Update this computer to merge stacked PRs in one call'
+            }
+            onClick={onMergeStack}
+          >
+            {mergingStack ? 'Merging stack…' : 'Merge stack'}
+          </Button>
+        )}
         <Button
           size="sm"
           variant="outline"

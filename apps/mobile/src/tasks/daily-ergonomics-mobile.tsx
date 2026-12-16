@@ -389,10 +389,11 @@ export function MobileThreadBarriersPanel({
   )
 }
 
-/** Mobile pill showing an explicit subthread parent link with 1-tap reversible Unlink. */
+/** Mobile pill showing a subthread parent link with 1-tap promotion to a normal thread. */
 export function MobileSubthreadLinkBanner({
   parentTitle,
   label,
+  actionLabel = 'Promote to thread',
   onUnlink,
   disabled,
   borderColor = '#444',
@@ -401,6 +402,7 @@ export function MobileSubthreadLinkBanner({
 }: {
   parentTitle?: string
   label?: string
+  actionLabel?: string
   onUnlink: () => void
   disabled?: boolean
   borderColor?: string
@@ -409,7 +411,6 @@ export function MobileSubthreadLinkBanner({
 }) {
   if (!parentTitle) return null
   const text = label ? `Subthread of ${parentTitle} · ${label}` : `Subthread of ${parentTitle}`
-  const unlinkLabel = 'Unlink'
   return (
     <View
       style={{
@@ -437,7 +438,7 @@ export function MobileSubthreadLinkBanner({
             ...(accentColor ? { color: accentColor } : {}),
           }}
         >
-          {unlinkLabel}
+          {actionLabel}
         </Text>
       </Pressable>
     </View>

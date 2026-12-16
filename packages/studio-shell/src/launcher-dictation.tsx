@@ -22,7 +22,7 @@ import {
   dictationDownloadProgress,
   dictationLanguages,
   dictationLanguageSchema,
-  dictationModel,
+  resolveDictationModel,
   dictationStatusSchema,
   randomUUID,
   type DictationStatus,
@@ -75,9 +75,10 @@ export function LauncherDictation({
   onStartThread: (text: string) => void
 }) {
   const prefs = useAppPreferences()
+  const activeModel = resolveDictationModel(prefs.dictationModelId)
   const speechBridge = useMemo(
-    () => desktopDictationBridge(prefs.dictationProvider),
-    [prefs.dictationProvider],
+    () => desktopDictationBridge(prefs.dictationProvider, activeModel.id),
+    [prefs.dictationProvider, activeModel.id],
   )
   const session = useSyncExternalStore(
     dictationSession.subscribe,
@@ -272,12 +273,12 @@ export function LauncherDictation({
   }
 
   const installModel = async () => {
-    const rawBridge = desktopDictationBridge('nemotron')
+    const rawBridge = desktopDictationBridge('nemotron', activeModel.id)
     if (!rawBridge) return
     setActionError('')
     setInstalling(true)
     try {
-      await rawBridge.install(downloadId)
+      await rawBridge.install(downloadId, activeModel.id)
       updateAppPreferences({ dictationProvider: 'nemotron', dictationEnabled: true })
       autoStartedRef.current = false
       await refreshStatus()
@@ -310,7 +311,7 @@ export function LauncherDictation({
     }
   }
 
-  const engineLabel = prefs.dictationProvider === 'apple' ? 'Apple Speech' : dictationModel.name
+  const engineLabel = prefs.dictationProvider === 'apple' ? 'Apple Speech' : activeModel.name
   const liveText = own ? session?.preview || session?.transcript || '' : ''
   const wordCount = useMemo(() => {
     const words = transcript.trim().split(/\s+/).filter(Boolean)
@@ -462,15 +463,27 @@ export function LauncherDictation({
             {downloading ? (
               <div className="w-full max-w-xs space-y-2">
                 <div className="flex items-center justify-between text-[11px] text-ink-secondary">
-                  <span>Downloading {dictationModel.name}…</span>
+                  <span>
+                    Downloading{' '}
+                    {resolveDictationModel(status.downloadingModelId ?? activeModel.id).name}…
+                  </span>
                   <span className="font-mono tabular-nums">
-                    {dictationDownloadProgress(status.downloaded)}%
+                    {dictationDownloadProgress(
+                      status.downloaded,
+                      status.downloadingModelId ?? activeModel.id,
+                    )}
+                    %
                   </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-l3">
                   <div
                     className="h-full rounded-full bg-ink-accent transition-[width] duration-200"
-                    style={{ width: `${dictationDownloadProgress(status.downloaded)}%` }}
+                    style={{
+                      width: `${dictationDownloadProgress(
+                        status.downloaded,
+                        status.downloadingModelId ?? activeModel.id,
+                      )}%`,
+                    }}
                   />
                 </div>
               </div>
@@ -487,7 +500,7 @@ export function LauncherDictation({
                     variant={status.appleSpeech ? 'outline' : 'default'}
                     onClick={() => void installModel()}
                   >
-                    <Download size={13} /> Download Nemotron (751 MB)
+                    <Download size={13} /> Download {activeModel.name} ({activeModel.sizeLabel})
                   </Button>
                 )}
                 {!status.appleSpeech && !status.engine && (

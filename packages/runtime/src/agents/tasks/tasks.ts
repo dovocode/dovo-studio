@@ -1,4 +1,5 @@
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
+import type { BackgroundCompactionCoordinator } from './background-compaction.js'
 import { WorkerCapacity } from './worker-capacity.js'
 import { totalmem } from 'node:os'
 import { ToolLoopStop } from '../execution/tool-loop.js'
@@ -219,6 +220,9 @@ export class Tasks {
   readonly queue: TaskQueue
   readonly memoryProtection = new MemoryProtection()
   private runner: TaskTurnRunner
+  setBackgroundCompaction(coordinator: BackgroundCompactionCoordinator) {
+    this.runner.setBackgroundCompaction(coordinator)
+  }
   setTurnObserver(observer: Parameters<TaskTurnRunner['setTurnObserver']>[0]) {
     this.runner.setTurnObserver(observer)
   }

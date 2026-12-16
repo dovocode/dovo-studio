@@ -785,8 +785,8 @@ export function DesktopPaletteView({
   const pending = useRef(false)
   const appPrefs = useAppPreferences()
   const speechBridge = useMemo(
-    () => desktopDictationBridge(appPrefs.dictationProvider),
-    [appPrefs.dictationProvider],
+    () => desktopDictationBridge(appPrefs.dictationProvider, appPrefs.dictationModelId),
+    [appPrefs.dictationProvider, appPrefs.dictationModelId],
   )
   const dictationState = useSyncExternalStore(
     dictationSession.subscribe,

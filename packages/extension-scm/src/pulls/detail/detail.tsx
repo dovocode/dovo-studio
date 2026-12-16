@@ -10,6 +10,7 @@ import {
   buildPullReviewObjective,
   canQuickApprovePull,
   prQuickApproveResponseSchema,
+  prStackMergeResultSchema,
   pullChangesRevisionPending,
   pullChangesSnapshot,
   pullReadiness,
@@ -143,18 +144,22 @@ function PullDetailContent({
 
   const {
     connected,
+    request,
     repository,
     activeRuntimeId,
     githubPullRevisionComparisonSupported,
     githubPullArtifactsSupported,
+    prStackMergeSupported,
     codeReviewsEnabled,
   } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
     connected: store.connected,
+    request: store.request,
     repository: store.workspace.repositories.find((repo) => repo.id === repositoryId),
     activeRuntimeId: store.activeRuntimeId,
     githubPullRevisionComparisonSupported:
       store.snapshot?.githubPullRevisionComparisonSupported === true,
     githubPullArtifactsSupported: store.snapshot?.githubPullArtifactsSupported === true,
+    prStackMergeSupported: store.snapshot?.prStackMergeSupported === true,
     codeReviewsEnabled: Boolean(store.snapshot?.codeReviewsEnabled),
   }))
   const changed = () => {
@@ -394,16 +399,54 @@ function PullDetailContent({
     })
     return () => cancelAnimationFrame(frame)
   }, [initialFragment, detail, tab, discussionFilter, changesOpened])
+  const [mergingStack, setMergingStack] = useApplicationState(false)
   const stackControls = detail && repository && (
     <PullStack
       detail={detail}
       connected={connected}
+      stackMergeSupported={prStackMergeSupported}
+      mergingStack={mergingStack}
       onSelect={selectPull}
       onCreate={() => setCreatingStack(true)}
       onUpdate={() => {
         setStackAction('update')
         setStarting(true)
       }}
+      onMergeStack={
+        detail.stack
+          ? () => {
+              if (!prStackMergeSupported || mergingStack) return
+              setMergingStack(true)
+              const rootMember =
+                detail.stack!.members.find((m) => !m.parentNumber) ?? detail.stack!.members[0]
+              const defaultBranch = rootMember?.base ?? detail.pull.base ?? 'main'
+              const members = detail.stack!.members.map((m) => ({
+                number: m.number,
+                headBranch: m.head,
+                baseBranch: m.base,
+                state:
+                  m.number === detail.pull.number && detail.pull.state !== 'open'
+                    ? detail.pull.state
+                    : ('open' as const),
+                checksPassing: true,
+                mergeable: !m.draft,
+              }))
+              void request(
+                '/api/scm/pulls/merge-stack',
+                {
+                  cwd: repository.path,
+                  targetNumber: detail.pull.number,
+                  defaultBranch,
+                  members,
+                },
+                prStackMergeResultSchema,
+              )
+                .then(() => changed())
+                .catch(() => undefined)
+                .finally(() => setMergingStack(false))
+            }
+          : undefined
+      }
     />
   )
   const resolvedBackLabel = backLabel ?? (embedded ? 'Close preview' : 'Back to PRs')

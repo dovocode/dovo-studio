@@ -12,8 +12,11 @@ import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.
 import {
   decode,
   mutableStruct,
+  nextMcpOAuthRefreshBackoffMs,
+  planMcpOAuthRefresh,
   type McpOAuthFlow,
   type McpOAuthFlowState,
+  type McpOAuthRefreshStatus,
   type McpOAuthServer,
   type McpOAuthStatus,
   type McpServer,
@@ -223,6 +226,13 @@ class FlowProvider extends StoredProvider {
 
 export class McpOAuth {
   private readonly flows = new Map<string, Flow>()
+  private readonly refreshTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly refreshInFlight = new Set<string>()
+  private readonly refreshFailures = new Map<string, number>()
+  private readonly refreshScheduledAt = new Map<string, string>()
+  private readonly lastRefreshedAt = new Map<string, string>()
+  private readonly revokedKeys = new Set<string>()
+  private closed = false
   constructor(
     private readonly db: Database.Database,
     private readonly now = () => Date.now(),
@@ -233,6 +243,10 @@ export class McpOAuth {
       setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
       clearTimeout: (handle) => globalThis.clearTimeout(handle),
     },
+    private readonly backgroundRefreshFn?: (
+      provider: OAuthClientProvider,
+      server: Pick<McpOAuthServer, 'name' | 'url'>,
+    ) => Promise<void>,
   ) {
     db.exec(
       'CREATE TABLE IF NOT EXISTS mcp_oauth_credentials (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
@@ -279,6 +293,104 @@ export class McpOAuth {
           : new Date(this.now() + tokens.expires_in * 1000).toISOString(),
       connectedAt: current?.connectedAt ?? new Date(this.now()).toISOString(),
     })
+    this.revokedKeys.delete(key)
+    this.refreshFailures.delete(key)
+    this.scheduleBackgroundRefresh(key)
+  }
+
+  /** Scan stored OAuth credentials and schedule proactive background refreshes before expiry. */
+  startBackgroundRefresh(): void {
+    if (this.closed) return
+    const rows = this.db.prepare('SELECT key FROM mcp_oauth_credentials').all() as Array<{
+      key: string
+    }>
+    for (const row of rows) {
+      this.scheduleBackgroundRefresh(row.key)
+    }
+  }
+
+  /** Inspect background refresh scheduler status for a given server. */
+  refreshStatus(server: Pick<McpOAuthServer, 'name' | 'url'>): McpOAuthRefreshStatus {
+    const key = mcpOAuthKey(server)
+    const scheduledAt = this.refreshScheduledAt.get(key)
+    const lastRefreshedAt = this.lastRefreshedAt.get(key)
+    return {
+      ...(scheduledAt ? { scheduledAt } : {}),
+      ...(lastRefreshedAt ? { lastRefreshedAt } : {}),
+      consecutiveFailures: this.refreshFailures.get(key) ?? 0,
+      inFlight: this.refreshInFlight.has(key),
+    }
+  }
+
+  /** Schedule or execute a proactive background token refresh for `key` using the pure planner. */
+  scheduleBackgroundRefresh(key: string): void {
+    this.clearRefreshTimer(key)
+    if (this.closed || this.revokedKeys.has(key)) return
+    const saved = this.read(key)
+    const tokens = saved?.tokens ? decode(tokenFieldsSchema, saved.tokens) : undefined
+    const expiresAtMs = saved?.expiresAt ? Date.parse(saved.expiresAt) : Number.NaN
+    const remainingMs = Number.isFinite(expiresAtMs) ? expiresAtMs - this.now() : null
+    const failures = this.refreshFailures.get(key) ?? 0
+    const action = planMcpOAuthRefresh({
+      connected: !!tokens && !saved?.needsSignIn,
+      revoked: this.revokedKeys.has(key),
+      hasRefreshToken: !!tokens?.refresh_token,
+      inFlight: this.refreshInFlight.has(key),
+      remainingMs,
+      retryBackoffMs: nextMcpOAuthRefreshBackoffMs(failures),
+    })
+    if (action.kind === 'none') return
+    if (action.kind === 'refresh-now') {
+      void this.runBackgroundRefresh(key)
+      return
+    }
+    this.refreshScheduledAt.set(key, new Date(this.now() + action.delayMs).toISOString())
+    const handle = this.timers.setTimeout(() => {
+      this.refreshTimers.delete(key)
+      this.refreshScheduledAt.delete(key)
+      void this.runBackgroundRefresh(key)
+    }, action.delayMs)
+    handle.unref?.()
+    this.refreshTimers.set(key, handle)
+  }
+
+  private clearRefreshTimer(key: string): void {
+    const existing = this.refreshTimers.get(key)
+    if (existing) {
+      this.timers.clearTimeout(existing)
+      this.refreshTimers.delete(key)
+    }
+    this.refreshScheduledAt.delete(key)
+  }
+
+  private async runBackgroundRefresh(key: string): Promise<void> {
+    if (this.closed || this.revokedKeys.has(key) || this.refreshInFlight.has(key)) return
+    const saved = this.read(key)
+    const tokens = saved?.tokens ? decode(tokenFieldsSchema, saved.tokens) : undefined
+    if (!saved || !tokens?.refresh_token || saved.needsSignIn) return
+    this.refreshInFlight.add(key)
+    const target = { name: saved.name, url: saved.url }
+    const provider = new StoredProvider(this, key, target, saved.connectionId)
+    try {
+      if (this.backgroundRefreshFn) {
+        await this.backgroundRefreshFn(provider, target)
+      } else {
+        await auth(provider, { serverUrl: saved.url, fetchFn: oauthFetch })
+      }
+      if (!this.closed && !this.revokedKeys.has(key)) {
+        this.refreshFailures.delete(key)
+        this.lastRefreshedAt.set(key, new Date(this.now()).toISOString())
+      }
+    } catch {
+      if (!this.closed && !this.revokedKeys.has(key)) {
+        this.refreshFailures.set(key, (this.refreshFailures.get(key) ?? 0) + 1)
+      }
+    } finally {
+      this.refreshInFlight.delete(key)
+      if (!this.closed && !this.revokedKeys.has(key)) {
+        this.scheduleBackgroundRefresh(key)
+      }
+    }
   }
 
   /** The provider for runtime MCP clients. It refreshes tokens and never prompts. */
@@ -468,6 +580,9 @@ export class McpOAuth {
   /** Removes the local connection and asks the provider to revoke it when it supports that. */
   async disconnect(server: McpOAuthServer) {
     const key = mcpOAuthKey(server)
+    this.revokedKeys.add(key)
+    this.clearRefreshTimer(key)
+    this.refreshFailures.delete(key)
     for (const flow of this.flows.values())
       if (flow.key === key && flow.status === 'pending') this.finish(flow, 'cancelled')
     const saved = this.read(key)
@@ -497,6 +612,12 @@ export class McpOAuth {
 
   /** Shutdown cancels sign-ins still waiting for consent and keeps finished results intact. */
   close() {
+    this.closed = true
+    for (const handle of this.refreshTimers.values()) {
+      this.timers.clearTimeout(handle)
+    }
+    this.refreshTimers.clear()
+    this.refreshScheduledAt.clear()
     for (const flow of this.flows.values()) {
       if (flow.status === 'pending') this.end(flow, 'cancelled')
       this.timers.clearTimeout(flow.forget)

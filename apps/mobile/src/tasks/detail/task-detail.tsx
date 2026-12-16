@@ -48,6 +48,9 @@ import {
   providerStartupLabel,
   taskTranscript,
   taskBudgetUsage,
+  taskHasParentLink,
+  removableThreadParent,
+  promoteSubthreadResultSchema,
   mutableStruct,
   type Task,
   type RuntimeIcon as RuntimeIconName,
@@ -800,12 +803,14 @@ function TaskDetailContent({
     checkpointAuditSupported,
     taskEvidenceSupported,
     threadParentLinkingSupported,
+    subthreadPromotionSupported,
   } = useSelectedRuntime(
     runtimeProvider,
     useCallback(
       (runtime: Runtime) => {
         const s = runtime.snapshot
-        const groupedParentId = task.groupedParent?.threadId
+        const groupedParentId =
+          task.groupedParent?.threadId ?? removableThreadParent(task)?.parentTaskId
         const activeNative =
           nativeThread?.parentKey === JSON.stringify([runtime.activeId, task.id])
             ? nativeThread
@@ -848,6 +853,7 @@ function TaskDetailContent({
           checkpointAuditSupported: s?.checkpointAuditSupported,
           taskEvidenceSupported: s?.taskEvidenceSupported === true,
           threadParentLinkingSupported: s?.threadParentLinkingSupported === true,
+          subthreadPromotionSupported: s?.subthreadPromotionSupported === true,
         }
       },
       [task, nativeThread],
@@ -1946,28 +1952,50 @@ function TaskDetailContent({
                       version={JSON.stringify([task.status, latestTurn?.id, task.proofSummary])}
                     />
                   )}
-                  {task.groupedParent && threadParentLinkingSupported && (
-                    <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
-                      <MobileSubthreadLinkBanner
-                        parentTitle={groupedParentTitle ?? task.groupedParent.threadId}
-                        label={task.groupedParent.label}
-                        disabled={!connected}
-                        borderColor={colors.border}
-                        textColor={colors.muted}
-                        accentColor={colors.accent}
-                        onUnlink={() => {
-                          if (!connected) return
-                          void Effect.runPromise(
-                            callEffect(
-                              '/api/tasks/group-parent/unlink',
-                              { taskIds: [task.id] },
-                              Schema.Unknown,
-                            ),
-                          ).catch(() => {})
-                        }}
-                      />
-                    </View>
-                  )}
+                  {!task.sideThread &&
+                    taskHasParentLink(task) &&
+                    (subthreadPromotionSupported ||
+                      (threadParentLinkingSupported && Boolean(task.groupedParent))) && (
+                      <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
+                        <MobileSubthreadLinkBanner
+                          parentTitle={
+                            groupedParentTitle ??
+                            removableThreadParent(task)?.parentTaskId ??
+                            task.groupedParent?.threadId
+                          }
+                          label={task.groupedParent?.label}
+                          actionLabel={uiText('Promote to thread')}
+                          disabled={
+                            !connected ||
+                            (task.status === 'running' && Boolean(task.delegation)) ||
+                            (!subthreadPromotionSupported && !task.groupedParent)
+                          }
+                          borderColor={colors.border}
+                          textColor={colors.muted}
+                          accentColor={colors.accent}
+                          onUnlink={() => {
+                            if (!connected) return
+                            if (subthreadPromotionSupported) {
+                              void Effect.runPromise(
+                                callEffect(
+                                  '/api/tasks/promote-subthread',
+                                  { taskIds: [task.id] },
+                                  promoteSubthreadResultSchema,
+                                ),
+                              ).catch(() => {})
+                            } else if (task.groupedParent) {
+                              void Effect.runPromise(
+                                callEffect(
+                                  '/api/tasks/group-parent/unlink',
+                                  { taskIds: [task.id] },
+                                  Schema.Unknown,
+                                ),
+                              ).catch(() => {})
+                            }
+                          }}
+                        />
+                      </View>
+                    )}
                   <TaskQuestions taskId={task.id} questionId={questionId} />
                   {focused && pane === 'chat' && <TaskSecureInputs taskId={task.id} />}
                   {(budget.tokenExceeded || budget.timeExceeded) && (

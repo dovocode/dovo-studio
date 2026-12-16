@@ -12,7 +12,7 @@ import {
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useFileReview } from '@dovo/studio-core'
 import { OrganizeReview, FileReviewControls } from '@dovo/studio-ui'
-import { useAppPreferences, whitespaceOnlyFile } from '@dovo/studio-core'
+import { updateAppPreferences, useAppPreferences, whitespaceOnlyFile } from '@dovo/studio-core'
 import { LinkedReview } from './linked-review'
 import { ChoicePicker } from '@dovo/studio-ui'
 import { SavedFilePreview } from '../files/saved-file-preview'
@@ -175,7 +175,31 @@ function PrimaryReviewPane({
   )
   const [filesOpen, setFilesOpen] = useApplicationState(false)
   const [refreshBusy, setRefreshBusy] = useApplicationState(false)
-  const [source, setSource] = useApplicationState<DiffSource>({ kind: 'working' })
+  const { lastDiffScope } = useAppPreferences()
+  const [source, setSourceState] = useApplicationState<DiffSource>(() => ({
+    kind: lastDiffScope === 'branch' ? 'branch' : 'working',
+  }))
+  const setSource = useCallback(
+    (next: DiffSource | ((prev: DiffSource) => DiffSource)) => {
+      setSourceState((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next
+        if (resolved.kind === 'working' || resolved.kind === 'branch') {
+          updateAppPreferences({ lastDiffScope: resolved.kind })
+        }
+        return resolved
+      })
+    },
+    [setSourceState],
+  )
+  useEffect(() => {
+    const handleOpenDiff = (event: Event) => {
+      const detail = (event as CustomEvent<{ taskId?: string; path?: string }>).detail
+      if (!detail || detail.taskId !== task.id || !detail.path) return
+      setSelected(detail.path)
+    }
+    window.addEventListener('dovo:open-thread-diff', handleOpenDiff)
+    return () => window.removeEventListener('dovo:open-thread-diff', handleOpenDiff)
+  }, [task.id, setSelected])
   const commitSha = source.kind === 'commit' ? source.id : undefined
   const commitKey = JSON.stringify([
     activeRuntimeId,

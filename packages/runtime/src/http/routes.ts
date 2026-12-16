@@ -81,6 +81,7 @@ import {
   createDailyErgonomicsRoute,
   isDailyErgonomicsRoute,
 } from './endpoints/daily-ergonomics-routes.js'
+import { createT3FeaturesRoute, isT3FeatureRoute } from './endpoints/t3-features-routes.js'
 import { evaluatePreviewProxyAccess } from '@dovo/protocol'
 import {
   discoverLocalBrowserProfiles,
@@ -347,6 +348,31 @@ export function route(
             ? s.pairing.cancel(input.id, input.secret)
             : s.pairing.confirm(input.id, input.secret),
         )
+      }
+      const browserOpenToken = request.headers['x-dovo-browser-open-token']
+      if (
+        method === 'POST' &&
+        path === '/api/terminals/browser-open' &&
+        typeof browserOpenToken === 'string' &&
+        browserOpenToken.length > 0
+      ) {
+        const raw = yield* serviceResult(body(request))
+        const payload =
+          raw && typeof raw === 'object' ? (raw as { terminalId?: unknown; url?: unknown }) : {}
+        const terminalId = typeof payload.terminalId === 'string' ? payload.terminalId : ''
+        const url = typeof payload.url === 'string' ? payload.url : ''
+        const verified = s.terminalBrowserOpen.verifyTerminalToken(terminalId, browserOpenToken)
+        if (!verified) throw new HttpError(401, 'Invalid terminal browser-open token.')
+        const routed = s.terminalBrowserOpen.record({
+          terminalId: verified.terminalId,
+          taskId: verified.taskId,
+          rawUrl: url,
+          hasBrowserWorkspace: true,
+        })
+        if (routed.route === 'reject') {
+          throw new HttpError(400, `Blocked terminal URL (${routed.reason ?? 'invalid'}).`)
+        }
+        return routed
       }
       const segments = path.split('/').filter(Boolean)
       if (
@@ -1393,6 +1419,8 @@ export function route(
         return yield* createCompetitiveRoute(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && isDailyErgonomicsRoute(path))
         return yield* createDailyErgonomicsRoute(s)(request, path, agentDeviceAccess, device.id)
+      if (method === 'POST' && isT3FeatureRoute(path))
+        return yield* createT3FeaturesRoute(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && path.startsWith('/api/bots/'))
         return yield* botsRoute(request, path, agentDeviceAccess)
       if (method === 'POST' && path.startsWith('/api/bot-items/'))

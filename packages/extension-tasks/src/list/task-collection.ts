@@ -29,6 +29,8 @@ export type TaskOwner = Pick<
   worktreeDeletionOverrideSupported: boolean
   threadHandoffsSupported?: boolean
   linkedCheckoutTemplatesSupported?: boolean
+  threadParentLinkingSupported?: boolean
+  subthreadPromotionSupported?: boolean
 }
 export type TaskEntry = {
   key: string
@@ -205,6 +207,8 @@ export function retainTaskOwner(previous: TaskOwner | undefined, source: TaskSou
     worktreeDeletionOverrideSupported: source.snapshot?.worktreeDeletionOverrideSupported === true,
     threadHandoffsSupported: source.snapshot?.threadHandoffsSupported === true,
     linkedCheckoutTemplatesSupported: source.snapshot?.linkedCheckoutTemplatesSupported === true,
+    threadParentLinkingSupported: source.snapshot?.threadParentLinkingSupported === true,
+    subthreadPromotionSupported: source.snapshot?.subthreadPromotionSupported === true,
   }
   return previous &&
     (Object.keys(next) as (keyof TaskOwner)[]).every((key) => Object.is(previous[key], next[key]))

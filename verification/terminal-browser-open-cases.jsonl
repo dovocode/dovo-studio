@@ -1,0 +1,5 @@
+{"input":{"hasBrowserWorkspace":true,"hasProject":false,"homeDir":"/home/dominic","rawUrl":"http://127.0.0.1:5173/login","repoRoot":"/home/dominic"},"route":"thread-browser","useGitRepo":false}
+{"input":{"hasBrowserWorkspace":false,"hasProject":false,"homeDir":"/home/dominic","rawUrl":"https://github.com/login/device","repoRoot":"/home"},"route":"external-link","useGitRepo":false}
+{"input":{"hasBrowserWorkspace":true,"hasProject":false,"homeDir":"/home/dominic","rawUrl":"javascript:alert(1)","repoRoot":"/home/dominic/code/app"},"route":"reject","useGitRepo":true}
+{"input":{"hasBrowserWorkspace":true,"hasProject":true,"homeDir":"/home/dominic","rawUrl":"file:///etc/passwd","repoRoot":"/home/dominic"},"route":"reject","useGitRepo":true}
+{"input":{"hasBrowserWorkspace":true,"hasProject":false,"homeDir":"/home/dominic","rawUrl":"http://100.64.0.1:3000/app","repoRoot":""},"route":"thread-browser","useGitRepo":false}

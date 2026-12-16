@@ -7,15 +7,17 @@ import {
   canChangeTaskCheckout,
   changeTaskModelSelection,
 } from '@dovo/protocol'
-import { memo, useMemo, useRef, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   defaultTaskHarness,
   lockedTaskProvider,
   lockedAcpInstallationId,
+  matchesApplicationShortcut,
   resolveTaskAgent,
   taskHarnessSchema,
   updateTask,
+  useAppPreferences,
   type Task,
   type TaskHarness,
   type WorkspaceContextValue,
@@ -141,6 +143,34 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
   }
   const customAgent = task.agentId ? agents.find((agent) => agent.id === task.agentId) : undefined
   const locked = disabled || saving || handoff.busy || (!canDefer && task.status === 'running')
+  const { shortcutOverrides } = useAppPreferences()
+  const applyRef = useRef(apply)
+  applyRef.current = apply
+  const valueRef = useRef(value)
+  valueRef.current = value
+  useEffect(() => {
+    if (locked) return
+    const efforts = ['low', 'medium', 'high', 'xhigh'] as const
+    const onKeyDown = (event: KeyboardEvent) => {
+      const decrease = matchesApplicationShortcut(event, 'decreaseReasoning', shortcutOverrides)
+      const increase =
+        !decrease && matchesApplicationShortcut(event, 'increaseReasoning', shortcutOverrides)
+      if (!decrease && !increase) return
+      event.preventDefault()
+      const current = valueRef.current.reasoning ?? 'medium'
+      const currentIndex = efforts.indexOf(current as (typeof efforts)[number])
+      const baseIndex = currentIndex === -1 ? 1 : currentIndex
+      const nextIndex = decrease
+        ? Math.max(0, baseIndex - 1)
+        : Math.min(efforts.length - 1, baseIndex + 1)
+      const nextEffort = efforts[nextIndex]
+      if (nextEffort && nextEffort !== valueRef.current.reasoning) {
+        void applyRef.current({ ...valueRef.current, reasoning: nextEffort })
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [locked, shortcutOverrides])
   return (
     <>
       <ComposerSettingsControls

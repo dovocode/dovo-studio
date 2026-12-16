@@ -3,6 +3,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { savedFilterScope } from '@dovo/protocol'
 import { SavedFilterViews } from '../../saved-filter-views'
 import { useDetailTransition } from '@dovo/studio-ui/detail-transition'
+import { parsePullRequestUrl } from '@dovo/protocol'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
   uniquePulls,
@@ -532,6 +533,21 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                         value={search}
                         onValueChange={(value) => {
                           setMarked([])
+                          const parsedUrl = parsePullRequestUrl(value)
+                          if (parsedUrl) {
+                            const matched = scopedPulls.find((p) => p.number === parsedUrl.number)
+                            if (matched) {
+                              setSearch('')
+                              open(matched.source, matched.number, matched.url)
+                              return
+                            }
+                            const target = parseTarget(value.trim())
+                            if (target) {
+                              setSearch('')
+                              setUrlSelection(target.navigationUrl)
+                              return
+                            }
+                          }
                           setSearch(value)
                         }}
                       />

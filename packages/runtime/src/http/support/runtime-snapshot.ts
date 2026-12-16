@@ -577,6 +577,8 @@ export function runtimeSnapshot(
     const pinnedPages = markImmutableSnapshotValue(s.studioExtensions.pinnedPages())
     const hostResources = markImmutableSnapshotValue(s.hostResources.sample())
     const threadGroups = markImmutableSnapshotValue(s.threadGroups.list())
+    const agentWidgets = markImmutableSnapshotValue(s.agentWidgets.list())
+    const terminalBrowserOpens = markImmutableSnapshotValue(s.terminalBrowserOpen.list())
     const activeSessionGrants = markImmutableSnapshotValue(s.sessionGrants.list())
     let publicDefaults = publicDefaultsCache.get(currentDefaults)
     if (!publicDefaults) {
@@ -981,6 +983,16 @@ export function runtimeSnapshot(
       sharedOrganizationsSupported: true,
       sharedPinnedTabsSupported: true,
       sharedBrowserProfilesSupported: true,
+      terminalBrowserOpenSupported: true,
+      pushFilterSupported: true,
+      mcpOAuthBackgroundRefreshSupported: true,
+      backgroundCompactionSupported: true,
+      agentWidgetsSupported: true,
+      prStackMergeSupported: true,
+      subthreadPromotionSupported: true,
+      dictationModelSelectionSupported: true,
+      ...(agentWidgets.length ? { agentWidgets } : {}),
+      ...(terminalBrowserOpens.length ? { terminalBrowserOpens } : {}),
       projectWorktreeTransfersSupported: true,
       threadHandoffsSupported: true,
       messageForkSupported: true,

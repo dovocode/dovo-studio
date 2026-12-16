@@ -1,5 +1,8 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotStrip } from '../bots/bot-strip'
+import { AgentWidgetsPanel } from '../widgets/agent-widgets-panel'
+import { Schema } from 'effect'
+import { agentWidgetSchema, mutableStruct } from '@dovo/protocol'
 import { CreateBot } from '../bots/bot-create'
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Pressable, View } from 'react-native'
@@ -439,6 +442,47 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                   }
                 />
               )}
+              {runtime.overviews.map((owner) => {
+                const widgets = owner.snapshot?.agentWidgets
+                if (
+                  !owner.connected ||
+                  owner.snapshot?.agentWidgetsSupported !== true ||
+                  !widgets?.length
+                ) {
+                  return null
+                }
+                const interactResSchema = mutableStruct({
+                  outcome: mutableStruct({
+                    allowed: Schema.Boolean,
+                    effect: Schema.optional(Schema.String),
+                    reason: Schema.optional(Schema.String),
+                  }),
+                  widget: agentWidgetSchema,
+                })
+                return (
+                  <View
+                    key={`widgets:${owner.profile.id}`}
+                    style={{ paddingHorizontal: 14, paddingBottom: 8 }}
+                  >
+                    <AgentWidgetsPanel
+                      supported
+                      widgets={widgets}
+                      onOpenThread={(taskId) => {
+                        listScroll.retainPosition()
+                        navigate('tasks', taskId, owner.profile.id)
+                      }}
+                      onInteract={(interaction) =>
+                        runtime.readRuntime(
+                          owner.profile,
+                          '/api/widgets/interact',
+                          interaction,
+                          interactResSchema,
+                        )
+                      }
+                    />
+                  </View>
+                )
+              })}
             </View>
           }
           onRefresh={() => {

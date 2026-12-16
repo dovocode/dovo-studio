@@ -11,12 +11,16 @@ import {
 } from '@dovo/protocol'
 import { isHeicAttachment } from './attachment-images'
 import type { AttachmentAsset } from './attachment-picker'
+import { readMobilePreferences } from '../../runtime/preferences/app-preferences'
 
 export async function optimizeAttachmentImage(asset: AttachmentAsset): Promise<AttachmentAsset> {
   const format = isHeicAttachment(asset)
     ? 'heic'
     : attachmentImageFormat(asset.name, asset.mimeType ?? '')
   if (!format) return asset
+  if (format !== 'heic' && readMobilePreferences().disableImageAttachmentResizing) {
+    return asset
+  }
   const original = new File(asset.uri)
   if (original.size > ATTACHMENT_IMAGE_MAX_SOURCE_BYTES)
     throw new Error('Choose an image up to 50 MB to optimize.')

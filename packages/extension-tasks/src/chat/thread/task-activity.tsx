@@ -7,7 +7,12 @@ const McpAppView = lazy(() =>
 const ArtifactCard = lazy(() =>
   import('../artifacts').then((module) => ({ default: module.ArtifactCard })),
 )
-import { conversationActivityEvents, runtimeSyncOnline, watchRuntimeActivity } from '@dovo/protocol'
+import {
+  conversationActivityEvents,
+  computeLongTurnWindow,
+  runtimeSyncOnline,
+  watchRuntimeActivity,
+} from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { Effect, Schema } from 'effect'
 import { memo, useEffect, useId, useMemo } from 'react'
@@ -318,6 +323,17 @@ export function TaskActivity({
   )
   const Icon =
     !expanded && current ? icons[current.presentation.kind] : icons[summaryKind ?? 'tool']
+  const [longTurnExpanded, setLongTurnExpanded] = useApplicationState(false)
+  const longTurnWindow = useMemo(
+    () => computeLongTurnWindow({ itemCount: toolEntries.length, expanded: longTurnExpanded }),
+    [toolEntries.length, longTurnExpanded],
+  )
+  const headEntries =
+    longTurnWindow.mode === 'head-tail'
+      ? toolEntries.slice(0, longTurnWindow.visibleHeadEnd)
+      : toolEntries
+  const tailEntries =
+    longTurnWindow.mode === 'head-tail' ? toolEntries.slice(longTurnWindow.visibleTailStart) : []
   return (
     <section
       className="min-w-0 border-l border-border/60 pl-3 text-xs"
@@ -353,7 +369,34 @@ export function TaskActivity({
           </button>
           {expanded && (
             <div id={detailsId} className="space-y-0.5 pb-2 pl-1">
-              {toolEntries.map(({ tool, presentation, state }) => (
+              {headEntries.map(({ tool, presentation, state }) => (
+                <ActivityEntry
+                  key={tool.id}
+                  tool={tool}
+                  presentation={presentation}
+                  state={state}
+                  showDetails={showToolDetails}
+                />
+              ))}
+              {longTurnWindow.mode === 'head-tail' && (
+                <button
+                  type="button"
+                  onClick={() => setLongTurnExpanded(true)}
+                  className="my-1 rounded border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  Show {longTurnWindow.hiddenCount} middle steps
+                </button>
+              )}
+              {longTurnWindow.mode === 'full' && longTurnExpanded && toolEntries.length > 40 && (
+                <button
+                  type="button"
+                  onClick={() => setLongTurnExpanded(false)}
+                  className="my-1 rounded border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  Collapse middle steps
+                </button>
+              )}
+              {tailEntries.map(({ tool, presentation, state }) => (
                 <ActivityEntry
                   key={tool.id}
                   tool={tool}

@@ -664,3 +664,46 @@ The attachment test commits a detached upload, restarts the server, and retries 
 original draft guard. The retry returns the saved receipt and leaves one copy in the draft. After
 the attachment is removed, the same retry refuses to add it to the edited draft. The mobile
 attachment browser fixture exercises recovery controls with mocked native storage and transport.
+
+## Background compaction, proactive OAuth refresh, push filtering, terminal URLs, widgets, PR stacks, and subthread promotion
+
+Seven additional Lean 4 models (checked by [verification/check.sh](../verification/check.sh) and
+paired with TypeScript parity tests in
+[t3-features-verification.test.ts](../packages/protocol/src/t3-features-verification.test.ts)) and
+seven TLA+ specs (checked with weakened mutation configs in
+[verification/tla/check.sh](../verification/tla/check.sh)) verify the December 2026 workflow
+additions:
+
+- [BackgroundCompaction.lean](../verification/BackgroundCompaction.lean) and
+  [BackgroundCompaction.tla](../verification/tla/BackgroundCompaction.tla): prove that stale
+  compaction forks (mismatched session or attempt epoch) never swap into a live thread and that
+  messages appended after the fork cut are preserved via `swap-with-delta`.
+- [McpOAuthRefresh.lean](../verification/McpOAuthRefresh.lean) and
+  [McpOAuthRefresh.tla](../verification/tla/McpOAuthRefresh.tla): prove that revoked, disconnected,
+  or non-refreshable MCP OAuth grants never trigger background refresh and at most one refresh runs
+  in flight per server.
+- [MobilePushFilter.lean](../verification/MobilePushFilter.lean) and
+  [MobilePushFilter.tla](../verification/tla/MobilePushFilter.tla): prove that active desktop/web
+  viewers suppress phone pushes, older runtimes without `pushFilterSupported` fall back to `'all'`
+  without silent drops, and `'needs-you'` suppresses routine completions while keeping input and
+  failure alerts across concurrent mode toggles and runtime reconnects.
+- [TerminalBrowserOpen.lean](../verification/TerminalBrowserOpen.lean) and
+  [TerminalBrowserOpen.tla](../verification/tla/TerminalBrowserOpen.tla): prove that unsafe URL
+  schemes (`javascript:`, `file:`, `data:`) and released terminal tokens are rejected, HTTP LAN/VPN
+  addresses stay HTTP without silent upgrade, and General ("No project") threads never bind to a Git
+  repository at or above `$HOME`.
+- [AgentWidgetsAndStacks.lean](../verification/AgentWidgetsAndStacks.lean) and
+  [AgentWidgetsAndStacks.tla](../verification/tla/AgentWidgetsAndStacks.tla): prove that
+  unauthenticated or cross-thread widget prompt dispatches are rejected and that stacked PR merges
+  retarget upper PRs onto the root base before merging and deleting parent branches.
+- [LongTurnAndGroups.lean](../verification/LongTurnAndGroups.lean) and
+  [LongTurnWindow.tla](../verification/tla/LongTurnWindow.tla): prove that long-turn head/tail
+  windowing conserves every item (`head + hidden + tail = itemCount`), keeps the latest streaming
+  reply visible, remains reversibly expandable, and preserves monotonic collapsed thread-group
+  urgency.
+- [SubthreadPromotion.lean](../verification/SubthreadPromotion.lean) and
+  [SubthreadPromotion.tla](../verification/tla/SubthreadPromotion.tla): prove that active running
+  execution subthreads (`sideThread`/`delegation`) and pending parent-routed questions are never
+  detached mid-flight, that promoted threads have zero remaining parent links (including local
+  `spawned` parent watches), and that promotion is idempotent and reversible via explicit parent
+  linking.

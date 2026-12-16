@@ -4,7 +4,14 @@ import { access, mkdir, open, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { availableParallelism } from 'node:os'
-import { dictationModel, type DictationStatus, type DictationLanguage } from '@dovo/protocol'
+import {
+  dictationModel,
+  dictationModelList,
+  resolveDictationModel,
+  type DictationLanguage,
+  type DictationModelId,
+  type DictationStatus,
+} from '@dovo/protocol'
 
 export const maxDictationSamples = 16000 * 300
 async function exists(path: string) {
@@ -35,7 +42,8 @@ export type DictationSession = {
 export class DictationEngine {
   private downloaded = 0
   private downloading = false
-  private verified = false
+  private downloadingModelId?: DictationModelId
+  private verified = new Set<DictationModelId>()
   readonly modelPath: string
   constructor(
     readonly binary: string,
@@ -43,28 +51,53 @@ export class DictationEngine {
   ) {
     this.modelPath = join(directory, dictationModel.filename)
   }
-  async status(): Promise<DictationStatus> {
-    const model = await exists(this.modelPath)
+  modelPathFor(modelId?: DictationModelId): string {
+    const spec = resolveDictationModel(modelId)
+    return join(this.directory, spec.filename)
+  }
+  private async isModelInstalled(modelId: DictationModelId): Promise<boolean> {
+    const spec = resolveDictationModel(modelId)
+    const path = join(this.directory, spec.filename)
+    if (!(await exists(path))) return false
+    return (await stat(path)).size === spec.bytes
+  }
+  async status(modelId?: DictationModelId): Promise<DictationStatus> {
+    const spec = resolveDictationModel(modelId)
+    const [engineReady, installedFlags] = await Promise.all([
+      exists(this.binary),
+      Promise.all(
+        dictationModelList.map(async (entry) =>
+          (await this.isModelInstalled(entry.id)) ? entry.id : null,
+        ),
+      ),
+    ])
+    const installedModels = installedFlags.filter((id): id is DictationModelId => id !== null)
     return {
-      engine: await exists(this.binary),
-      model: model && (await stat(this.modelPath)).size === dictationModel.bytes,
+      engine: engineReady,
+      model: installedModels.includes(spec.id),
       downloading: this.downloading,
       downloaded: this.downloaded,
+      modelId: spec.id,
+      installedModels,
+      ...(this.downloadingModelId ? { downloadingModelId: this.downloadingModelId } : {}),
     }
   }
-  async install(signal: AbortSignal) {
+  async install(signal: AbortSignal, modelId?: DictationModelId) {
     if (this.downloading) throw new Error('A dictation model download is already running.')
     if (!(await exists(this.binary)))
       throw new Error(
         'The local dictation engine is missing. Development builds need pnpm prepare:dictation.',
       )
+    const spec = resolveDictationModel(modelId)
+    const targetPath = join(this.directory, spec.filename)
     this.downloading = true
+    this.downloadingModelId = spec.id
     this.downloaded = 0
-    const partial = `${this.modelPath}.part`
+    const partial = `${targetPath}.part`
     try {
       await mkdir(this.directory, { recursive: true, mode: 0o700 })
-      const response = await fetch(dictationModel.url, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)]),
+      const response = await fetch(spec.url, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]),
       })
       if (!response.ok || !response.body)
         throw new Error(`Model download failed (${response.status}).`)
@@ -74,7 +107,7 @@ export class DictationEngine {
         for await (const chunk of response.body) {
           signal.throwIfAborted()
           this.downloaded += chunk.byteLength
-          if (this.downloaded > dictationModel.bytes)
+          if (this.downloaded > spec.bytes)
             throw new Error('The model download exceeded its expected size.')
           hash.update(chunk)
           await file.writeFile(chunk)
@@ -82,13 +115,14 @@ export class DictationEngine {
       } finally {
         await file.close()
       }
-      if (this.downloaded !== dictationModel.bytes || hash.digest('hex') !== dictationModel.sha256)
+      if (this.downloaded !== spec.bytes || hash.digest('hex') !== spec.sha256)
         throw new Error('The downloaded model failed its integrity check. Please retry.')
       signal.throwIfAborted()
-      await rename(partial, this.modelPath)
-      this.verified = true
+      await rename(partial, targetPath)
+      this.verified.add(spec.id)
     } finally {
       this.downloading = false
+      this.downloadingModelId = undefined
       await rm(partial, { force: true })
     }
   }
@@ -96,31 +130,37 @@ export class DictationEngine {
     language: DictationLanguage,
     signal: AbortSignal,
     onText: (text: string) => void,
+    modelId?: DictationModelId,
   ): Promise<DictationSession> {
-    const status = await this.status()
+    const spec = resolveDictationModel(modelId)
+    const targetPath = join(this.directory, spec.filename)
+    const status = await this.status(spec.id)
     if (!status.engine || !status.model)
-      throw new Error(
-        'Download the dictation model in Settings → General → Speech before recording.',
-      )
-    if (!this.verified) {
+      throw new Error(`Download ${spec.name} in Settings → General → Speech before recording.`)
+    if (!this.verified.has(spec.id)) {
       const hash = createHash('sha256')
-      for await (const chunk of createReadStream(this.modelPath, { signal })) hash.update(chunk)
-      if (hash.digest('hex') !== dictationModel.sha256)
+      for await (const chunk of createReadStream(targetPath, { signal })) hash.update(chunk)
+      if (hash.digest('hex') !== spec.sha256)
         throw new Error(
           'The dictation model is damaged. Download it again in Settings → General → Speech.',
         )
-      this.verified = true
+      this.verified.add(spec.id)
     }
     return startDictationProcess(
       this.binary,
-      [this.modelPath, language, String(Math.min(4, availableParallelism()))],
+      [targetPath, language, String(Math.min(4, availableParallelism()))],
       signal,
       onText,
     )
   }
-  async transcribe(pcm: ArrayBuffer, signal: AbortSignal, language: DictationLanguage = 'auto') {
+  async transcribe(
+    pcm: ArrayBuffer,
+    signal: AbortSignal,
+    language: DictationLanguage = 'auto',
+    modelId?: DictationModelId,
+  ) {
     validateDictationPcm(pcm)
-    const session = await this.start(language, signal, () => {})
+    const session = await this.start(language, signal, () => {}, modelId)
     await session.feed(pcm)
     return session.finish()
   }

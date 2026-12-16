@@ -18,6 +18,7 @@ const selectDictationRuntime = (runtime: Runtime) => ({
   readRuntime: runtime.readRuntime,
   runtimeId: runtime.snapshot?.runtimeId ?? runtime.profile?.connection.runtimeId,
   runtimeDictationSupported: !!runtime.snapshot?.runtimeDictationSupported,
+  dictationModelSelectionSupported: !!runtime.snapshot?.dictationModelSelectionSupported,
 })
 type Cleanup = {
   status: 'cleaning' | 'failed' | 'done'
@@ -52,10 +53,13 @@ export function useComposerDictation({
   const service = useMobileDictation()
   const serviceRef = useRef(service)
   serviceRef.current = service
-  const { profile, readRuntime, runtimeId, runtimeDictationSupported } = useSelectedRuntime(
-    runtimeProvider,
-    selectDictationRuntime,
-  )
+  const {
+    profile,
+    readRuntime,
+    runtimeId,
+    runtimeDictationSupported,
+    dictationModelSelectionSupported,
+  } = useSelectedRuntime(runtimeProvider, selectDictationRuntime)
   const preferences = useMobilePreferences()
   const selected = !!(runtimeId && preferences.runtimeDictationIds.includes(runtimeId))
   const owns = service.owner?.key === draftKey
@@ -199,6 +203,9 @@ export function useComposerDictation({
               taskId,
               ready: connected && runtimeDictationSupported && !!profile,
               language: preferences.dictationLanguage,
+              ...(dictationModelSelectionSupported
+                ? { modelId: preferences.dictationModelId }
+                : {}),
               call: (path, input, schema, method, options) => {
                 if (!profile) return Promise.reject(new Error('This computer is no longer paired.'))
                 return readRuntime(profile, path, input, schema, method, options)

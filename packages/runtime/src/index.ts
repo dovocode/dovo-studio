@@ -275,6 +275,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
             cause: new Error('Runtime failed to listen'),
           }),
         )
+      services.terminalBrowserOpen.setOrigin(`http://127.0.0.1:${address.port}`)
       if (options.waitForActivation) {
         yield* options.waitForActivation(address.port, services)
         for (const start of afterActivation) start()

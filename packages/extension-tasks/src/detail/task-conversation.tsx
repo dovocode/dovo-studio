@@ -39,6 +39,9 @@ import { ActiveThreadBarriersBanner } from '../chat/wait-for-threads-dialog'
 import { LinkSubthreadsDialog } from '../list/link-subthreads-dialog'
 import {
   detectReasoningBudgetExhaustion,
+  promoteSubthreadResultSchema,
+  removableThreadParent,
+  taskHasParentLink,
   threadWaitBarrierListResponseSchema,
   threadWaitBarrierSingleResponseSchema,
   type SelectiveCompactionRecord,
@@ -267,6 +270,8 @@ export function TaskConversation({
             )
           : undefined
       const groupedParentId = task.groupedParent?.threadId
+      const parentLink = removableThreadParent(task)
+      const parentLinkId = parentLink?.parentTaskId
       const botJobBotId = task.botJob?.botId
       return {
         pendingMessages: store.pendingMessages,
@@ -292,12 +297,14 @@ export function TaskConversation({
         sharedWorktreeThreadSupported: store.snapshot?.sharedWorktreeThreadSupported === true,
         threadBarriersSupported: store.snapshot?.threadBarriersSupported === true,
         threadParentLinkingSupported: store.snapshot?.threadParentLinkingSupported === true,
+        subthreadPromotionSupported: store.snapshot?.subthreadPromotionSupported === true,
         smartBotsSupported: store.snapshot?.smartBotsSupported === true,
         siblingCompareTaskId: sibling?.id,
         siblingCompareTaskLabel: sibling ? (sibling.checkoutBranch ?? sibling.title) : undefined,
         groupedParentTitle: groupedParentId
           ? tasks.find((t) => t.id === groupedParentId)?.title
           : undefined,
+        parentLinkTitle: parentLinkId ? tasks.find((t) => t.id === parentLinkId)?.title : undefined,
         botJobBotTitle: botJobBotId ? tasks.find((t) => t.id === botJobBotId)?.title : undefined,
         snapshotActiveSessionGrants: store.snapshot?.activeSessionGrants,
         snapshotRevision: hasAcceptedLocalPending ? store.snapshot?.revision : undefined,
@@ -312,6 +319,9 @@ export function TaskConversation({
       task.raceId,
       task.checkoutBranch,
       task.groupedParent?.threadId,
+      task.sideThread?.parentTaskId,
+      task.delegation?.parentTaskId,
+      task.spawnParent?.threadId,
       task.botJob?.botId,
       hasAcceptedLocalPending,
     ],
@@ -334,10 +344,12 @@ export function TaskConversation({
     sharedWorktreeThreadSupported,
     threadBarriersSupported,
     threadParentLinkingSupported,
+    subthreadPromotionSupported,
     smartBotsSupported,
     siblingCompareTaskId,
     siblingCompareTaskLabel,
     groupedParentTitle,
+    parentLinkTitle,
     botJobBotTitle,
     snapshotActiveSessionGrants,
     snapshotRevision,
@@ -993,33 +1005,59 @@ export function TaskConversation({
                         .catch(() => undefined)
                     }}
                   />
-                  {threadParentLinkingSupported && task.groupedParent && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                      <span>
-                        Subthread of{' '}
-                        <strong className="font-medium text-foreground">
-                          {groupedParentTitle ?? task.groupedParent.threadId.slice(0, 8)}
-                        </strong>
-                        {task.groupedParent.label ? ` · ${task.groupedParent.label}` : ''}
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-5 px-1.5 text-[10px]"
-                        onClick={() => {
-                          if (!connected) return
-                          void request(
-                            '/api/tasks/group-parent/unlink',
-                            { taskIds: [task.id] },
-                            Schema.Unknown,
-                          ).catch(() => undefined)
-                        }}
-                      >
-                        Unlink
-                      </Button>
-                    </div>
-                  )}
+                  {!task.sideThread &&
+                    taskHasParentLink(task) &&
+                    (subthreadPromotionSupported ||
+                      (threadParentLinkingSupported && Boolean(task.groupedParent))) && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span>
+                          Subthread of{' '}
+                          <strong className="font-medium text-foreground">
+                            {parentLinkTitle ??
+                              groupedParentTitle ??
+                              removableThreadParent(task)?.parentTaskId.slice(0, 8) ??
+                              'parent thread'}
+                          </strong>
+                          {task.groupedParent?.label ? ` · ${task.groupedParent.label}` : ''}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-5 px-1.5 text-[10px]"
+                          disabled={
+                            !connected ||
+                            (task.status === 'running' && Boolean(task.delegation)) ||
+                            (!subthreadPromotionSupported && !task.groupedParent)
+                          }
+                          title={
+                            task.status === 'running' && task.delegation
+                              ? 'Wait for this subthread to finish or stop it before promoting.'
+                              : !subthreadPromotionSupported && !task.groupedParent
+                                ? 'Update this computer to promote subthreads to normal threads.'
+                                : 'Remove parent link and promote to a normal top-level thread'
+                          }
+                          onClick={() => {
+                            if (!connected) return
+                            if (subthreadPromotionSupported) {
+                              void request(
+                                '/api/tasks/promote-subthread',
+                                { taskIds: [task.id] },
+                                promoteSubthreadResultSchema,
+                              ).catch(() => undefined)
+                            } else if (task.groupedParent) {
+                              void request(
+                                '/api/tasks/group-parent/unlink',
+                                { taskIds: [task.id] },
+                                Schema.Unknown,
+                              ).catch(() => undefined)
+                            }
+                          }}
+                        >
+                          Promote to normal thread
+                        </Button>
+                      </div>
+                    )}
                   {smartBotsSupported && task.botJob && (
                     <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border/70 bg-muted/20 px-2 py-1 text-[11px] text-muted-foreground">
                       <span>

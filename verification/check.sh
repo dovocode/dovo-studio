@@ -51,3 +51,10 @@ check_cases ChatTerminalHandoff.lean chat-terminal-handoff-cases.jsonl
 check_cases LiveSyncDecode.lean live-sync-decode-cases.jsonl
 check_cases TaskLauncher.lean task-launcher-cases.jsonl
 check_cases MobileThread.lean mobile-thread-cases.jsonl
+check_cases BackgroundCompaction.lean background-compaction-cases.jsonl
+check_cases McpOAuthRefresh.lean mcp-oauth-refresh-cases.jsonl
+check_cases MobilePushFilter.lean mobile-push-filter-cases.jsonl
+check_cases TerminalBrowserOpen.lean terminal-browser-open-cases.jsonl
+check_cases AgentWidgetsAndStacks.lean agent-widgets-and-stacks-cases.jsonl
+check_cases LongTurnAndGroups.lean long-turn-and-groups-cases.jsonl
+check_cases SubthreadPromotion.lean subthread-promotion-cases.jsonl

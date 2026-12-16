@@ -1,3 +1,4 @@
+import { readAppPreferences } from '@dovo/studio-core'
 import {
   ATTACHMENT_IMAGE_TARGET_BYTES,
   ATTACHMENT_IMAGE_MAX_SOURCE_BYTES,
@@ -12,6 +13,9 @@ import {
 export async function optimizeAttachmentImage(file: File): Promise<File> {
   const format = attachmentImageFormat(file.name, file.type)
   if (!format) return file
+  if (format !== 'heic' && readAppPreferences().disableImageAttachmentResizing) {
+    return file
+  }
   if (file.size > ATTACHMENT_IMAGE_MAX_SOURCE_BYTES)
     throw new Error('Choose an image up to 50 MB to optimize.')
   if (

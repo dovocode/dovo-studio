@@ -7,6 +7,7 @@ import { Schema } from 'effect'
 import {
   mutableStruct,
   bringBackSideThreadResultSchema,
+  promoteSubthreadResultSchema,
   sideThreadRequest,
   type SideThreadRequest,
   sideThreadAttentionTarget,
@@ -317,21 +318,28 @@ export function SideThreadActions({
 }) {
   const uiText = useInterfaceText()
 
-  const { runtimeId, profile, connected, call, legacyDraftRuntimeId, parent } = useSelectedRuntime(
-    runtimeProvider,
-    (runtime: Runtime) => ({
-      runtimeId: runtime.snapshot?.runtimeId,
-      profile: runtime.profile,
-      connected: runtime.connected,
-      call: runtime.call,
-      legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
-      parent: runtime.snapshot?.workspace.tasks.find(
-        (item) => item.id === task.sideThread?.parentTaskId,
-      ),
-    }),
-  )
+  const {
+    runtimeId,
+    profile,
+    connected,
+    call,
+    legacyDraftRuntimeId,
+    parent,
+    subthreadPromotionSupported,
+  } = useSelectedRuntime(runtimeProvider, (runtime: Runtime) => ({
+    runtimeId: runtime.snapshot?.runtimeId,
+    profile: runtime.profile,
+    connected: runtime.connected,
+    call: runtime.call,
+    legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
+    parent: runtime.snapshot?.workspace.tasks.find(
+      (item) => item.id === task.sideThread?.parentTaskId,
+    ),
+    subthreadPromotionSupported: runtime.snapshot?.subthreadPromotionSupported === true,
+  }))
   const { styles } = useTheme()
   const action = useAction()
+  const promoteAction = useAction()
   const [delivered, setDelivered] = useState('')
   const current = useOperationGuard(
     JSON.stringify([profile?.id, profile?.connection.address, runtimeId, task.id]),
@@ -415,9 +423,25 @@ export function SideThreadActions({
       {!!onReview && task.sideThread.source !== 'scratch' && (
         <Action secondary label={uiText('Review side-chat changes')} onPress={onReview} />
       )}
-      {!!action.error && (
+      {subthreadPromotionSupported && (
+        <Action
+          secondary
+          label={promoteAction.busy ? uiText('Promoting…') : uiText('Promote to normal thread')}
+          disabled={!connected || promoteAction.busy || task.status === 'running'}
+          onPress={() =>
+            promoteAction.act(async () => {
+              await call(
+                '/api/tasks/promote-subthread',
+                { taskIds: [task.id] },
+                promoteSubthreadResultSchema,
+              )
+            })
+          }
+        />
+      )}
+      {(action.error || promoteAction.error) && (
         <Text accessibilityRole="alert" style={styles.error}>
-          {action.error}
+          {action.error || promoteAction.error}
         </Text>
       )}
     </>

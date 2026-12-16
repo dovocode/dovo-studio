@@ -16,6 +16,10 @@ export const shortcutOverridesSchema = mutableStruct({
   toolActivity: binding,
   terminal: binding,
   needsYou: binding,
+  prevTurn: binding,
+  nextTurn: binding,
+  decreaseReasoning: binding,
+  increaseReasoning: binding,
 })
 export type ShortcutOverrides = typeof shortcutOverridesSchema.Type
 export const applicationShortcuts = {
@@ -31,6 +35,10 @@ export const applicationShortcuts = {
   toolActivity: { label: 'Cycle tool activity views', binding: 'Control+o' },
   terminal: { label: 'Show or hide the terminal', binding: 'Control+`' },
   needsYou: { label: 'Open Needs you inbox', binding: 'Mod+Shift+a' },
+  prevTurn: { label: 'Jump to previous turn', binding: 'Mod+Alt+ArrowUp' },
+  nextTurn: { label: 'Jump to next turn', binding: 'Mod+Alt+ArrowDown' },
+  decreaseReasoning: { label: 'Decrease reasoning effort', binding: 'Control+Shift+,' },
+  increaseReasoning: { label: 'Increase reasoning effort', binding: 'Control+Shift+.' },
 } as const
 export type ApplicationShortcut = keyof typeof applicationShortcuts
 type KeyEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>

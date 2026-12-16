@@ -23,10 +23,13 @@ export default function NotificationsSettingsScreen() {
   const uiText = useInterfaceText()
 
   const { styles } = useSettingsTheme()
-  const { inAppNotifications } = useMobilePreferences()
+  const { inAppNotifications, pushNotifyMode } = useMobilePreferences()
   const notifications = usePushNotifications()
   const activity = useLiveActivities()
   const { overviews, readRuntime } = useRuntime()
+  const anyPushFilterUnsupported = overviews.some(
+    (entry) => entry.connected && entry.snapshot?.pushFilterSupported !== true,
+  )
   const { busy, error, act } = useAction()
   const [message, setMessage] = useApplicationState('')
   return (
@@ -64,6 +67,21 @@ export default function NotificationsSettingsScreen() {
             value={notifications.enabled}
             onValueChange={notifications.setEnabled}
           />
+          <SettingsSwitchRow
+            label={uiText('Only when a thread needs you')}
+            disabled={!notifications.supported || notifications.busy || !notifications.enabled}
+            value={pushNotifyMode === 'needs-you'}
+            onValueChange={(onlyNeedsYou) =>
+              updateMobilePreferences({ pushNotifyMode: onlyNeedsYou ? 'needs-you' : 'all' })
+            }
+          />
+          {anyPushFilterUnsupported && pushNotifyMode === 'needs-you' && (
+            <Text style={styles.muted}>
+              {uiText(
+                'Computers on an older runtime still send finished-turn notifications until updated.',
+              )}
+            </Text>
+          )}
           {overviews.map((entry) => (
             <View key={entry.profile.id}>
               <SettingsSwitchRow

@@ -1,10 +1,11 @@
 import { Schema } from 'effect'
-import { dictationLanguageSchema } from '../desktop-dictation.js'
+import { dictationLanguageSchema, dictationModelIdSchema } from '../desktop-dictation.js'
 import { mutableStruct, maxValue, minValue } from '../shared/schema.js'
 export const runtimeDictationInputSchema = mutableStruct({
   id: maxValue(minValue(Schema.String, 1), 100),
   taskId: maxValue(minValue(Schema.String, 1), 200),
   language: dictationLanguageSchema,
+  modelId: Schema.optional(dictationModelIdSchema),
   format: Schema.Literals(['pcm', 'encoded']),
   data: maxValue(minValue(Schema.String, 1), 12800000),
 })

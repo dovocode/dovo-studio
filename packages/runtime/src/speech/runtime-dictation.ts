@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DictationEngine, maxDictationSamples } from './dictation-engine.js'
 import { HttpError } from '../errors.js'
-import type { DictationLanguage } from '@dovo/protocol'
+import type { DictationLanguage, DictationModelId } from '@dovo/protocol'
 
 export function runtimeDictationBinary() {
   const name = process.platform === 'win32' ? 'dovo-dictation.exe' : 'dovo-dictation'
@@ -132,7 +132,13 @@ export class RuntimeDictation {
   }
   async transcribe(
     owner: string,
-    input: { id: string; data: string; format: 'pcm' | 'encoded'; language: DictationLanguage },
+    input: {
+      id: string
+      data: string
+      format: 'pcm' | 'encoded'
+      language: DictationLanguage
+      modelId?: DictationModelId
+    },
     signal: AbortSignal,
   ) {
     return this.run(owner, input.id, signal, async (operation) => {
@@ -149,6 +155,7 @@ export class RuntimeDictation {
         input.language,
         AbortSignal.any([operation, controller.signal]),
         () => {},
+        input.modelId,
       )
       try {
         for (let at = 0; at < pcm.byteLength; at += 64 * 1024)

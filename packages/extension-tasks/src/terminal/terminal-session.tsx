@@ -24,6 +24,7 @@ import { ContextMenu } from '@dovo/studio-ui'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 
 import { useForegroundCompletion } from '../use-foreground-completion'
+import { TerminalFindBar, isTerminalFindShortcut } from './terminal-find-bar'
 
 const menuItem =
   'cursor-default rounded-[var(--radius-inner)] px-2 py-1.5 text-xs text-ink-primary outline-none data-[highlighted]:bg-control-hover data-[disabled]:text-ink-disabled'
@@ -74,6 +75,7 @@ export function TerminalSession({
   const [hasSelection, setHasSelection] = useApplicationState(false)
   const [writable, setWritable] = useApplicationState(false)
   const [actionError, setActionError] = useApplicationState('')
+  const [findOpen, setFindOpen] = useApplicationState(false)
   const unread = turn > seenTurn
   const supportsView = terminalTurnsSupported && turn > 0
   const scope = JSON.stringify([activeRuntimeId, connection?.address, connection?.token, id, turn])
@@ -312,6 +314,29 @@ export function TerminalSession({
     window.addEventListener('dovo:focus-terminal', handleFocusTerminal)
     return () => window.removeEventListener('dovo:focus-terminal', handleFocusTerminal)
   }, [active])
+  useEffect(() => {
+    if (!active) {
+      setFindOpen(false)
+      return
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!isTerminalFindShortcut(event)) return
+      const root = container.current?.parentElement
+      if (!root) return
+      if (
+        document.activeElement &&
+        !root.contains(document.activeElement) &&
+        document.activeElement !== document.body
+      ) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      setFindOpen(true)
+    }
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [active, setFindOpen])
   const currentMenu = () => {
     const context = menuContext.current
     return context &&
@@ -363,6 +388,16 @@ export function TerminalSession({
       <ContextMenu.Trigger asChild>
         <div className={active ? 'relative min-h-0 min-w-0 flex-1 overflow-hidden' : 'hidden'}>
           <div ref={container} className="h-full p-3" />
+          {findOpen && (
+            <TerminalFindBar
+              terminalId={id}
+              request={request}
+              onClose={() => {
+                setFindOpen(false)
+                terminalRef.current?.focus()
+              }}
+            />
+          )}
           {onAddSelection && hasSelection && (
             <button
               type="button"
@@ -399,6 +434,9 @@ export function TerminalSession({
             onSelect={() => void clipboard('paste')}
           >
             Paste
+          </ContextMenu.Item>
+          <ContextMenu.Item className={menuItem} onSelect={() => setFindOpen(true)}>
+            Find in terminal
           </ContextMenu.Item>
           <ContextMenu.Item
             className={menuItem}

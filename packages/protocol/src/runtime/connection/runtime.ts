@@ -19,6 +19,8 @@ import { botDigestConfigSchema, defaultBotDigestConfig } from '../../tasks/bot-p
 import { botRoomSchema } from '../../tasks/bot-rooms.js'
 import { botAccessRequestSchema } from '../../tasks/bot-external-trust.js'
 import { threadGroupSchema } from '../../tasks/thread-groups.js'
+import { agentWidgetSchema } from '../../tasks/agent-widgets.js'
+import { terminalBrowserOpenEventSchema } from '../terminal-browser-open.js'
 import {
   recordingPrivacyConfigSchema,
   defaultRecordingPrivacyConfig,
@@ -912,6 +914,24 @@ export const snapshotSchema = mutableStruct({
   sharedOrganizationsSupported: Schema.optional(Schema.Literal(true)),
   sharedPinnedTabsSupported: Schema.optional(Schema.Literal(true)),
   sharedBrowserProfilesSupported: Schema.optional(Schema.Literal(true)),
+  /** Terminal BROWSER shim intercepts URL opens and routes them to the thread browser workspace. */
+  terminalBrowserOpenSupported: Schema.optional(Schema.Literal(true)),
+  /** Push registration accepts per-device `notifyMode` (`'all' | 'needs-you'`). */
+  pushFilterSupported: Schema.optional(Schema.Literal(true)),
+  /** Proactive background refresh of MCP OAuth tokens before expiry. */
+  mcpOAuthBackgroundRefreshSupported: Schema.optional(Schema.Literal(true)),
+  /** Fork-based Claude background compaction and native Codex/OpenCode background compaction. */
+  backgroundCompactionSupported: Schema.optional(Schema.Literal(true)),
+  /** Agent-made interactive Home Screen widgets (buttons, checklists, counters). */
+  agentWidgetsSupported: Schema.optional(Schema.Literal(true)),
+  /** One-call merge for agent-made PR stacks. */
+  prStackMergeSupported: Schema.optional(Schema.Literal(true)),
+  /** Promote any subthread (sideThread, delegation, spawnParent, groupedParent) to a top-level thread. */
+  subthreadPromotionSupported: Schema.optional(Schema.Literal(true)),
+  /** Multi-model SOTA local speech-to-text catalog (Cohere Transcribe 2.0, Nano, Nemotron Unified, Whisper v3 Turbo). */
+  dictationModelSelectionSupported: Schema.optional(Schema.Literal(true)),
+  agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
+  terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),
   projectWorktreeTransfersSupported: Schema.optional(Schema.Boolean),
   projectTransfers: Schema.optional(mutableArray(projectTransferSchema)),
   taskBehaviorSupported: Schema.optional(Schema.Boolean),

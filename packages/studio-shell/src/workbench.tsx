@@ -3,12 +3,18 @@ import {
   applicationShortcutLabel,
   matchesApplicationShortcut,
   readAppPreferences,
+  responses,
   threadCommands,
   useStudioExtensions,
   extensionComponentVersion,
   studioExtensionPageTarget,
 } from '@dovo/studio-core'
-import { parseStudioLink, recordClientAction, STUDIO_TERMINAL_SCOPE } from '@dovo/protocol'
+import {
+  parseStudioLink,
+  recordClientAction,
+  resolveTerminalBrowserOpen,
+  STUDIO_TERMINAL_SCOPE,
+} from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { AppInterfaceLanguage } from './interface-language'
 import { PreferenceSaveNotice } from './preference-save-notice'
@@ -399,6 +405,10 @@ function WorkbenchContent({
         onlineCount: runtimes.filter((runtime) => runtime.connected).length,
         needsDefaultsSetup: !!snapshot?.defaults && !configuredTaskHarness(snapshot.defaults),
         activeRuntimeIdentity: snapshot?.runtimeId,
+        terminalBrowserOpenSupported: snapshot?.terminalBrowserOpenSupported === true,
+        terminalBrowserOpensKey: snapshot?.terminalBrowserOpens?.length
+          ? snapshot.terminalBrowserOpens.map((item) => item.id).join(',')
+          : '',
         targetTaskMeta: targetTask
           ? JSON.stringify([
               targetTask.id,
@@ -442,6 +452,8 @@ function WorkbenchContent({
     onlineCount,
     needsDefaultsSetup,
     activeRuntimeIdentity,
+    terminalBrowserOpenSupported,
+    terminalBrowserOpensKey,
     targetTaskMeta,
   } = useSelectedWorkspace(selectWorkbenchWorkspace)
   const [switchError, setSwitchError] = useApplicationState('')
@@ -915,6 +927,38 @@ function WorkbenchContent({
     if (handler) await handler(url)
     else window.open(url, '_blank', 'noopener,noreferrer')
   }, [])
+  const handledTerminalBrowserOpens = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    const opens = workspaceRef.current.snapshot?.terminalBrowserOpens
+    if (!opens?.length || !terminalBrowserOpenSupported) return
+    for (const item of opens) {
+      if (handledTerminalBrowserOpens.current.has(item.id)) continue
+      handledTerminalBrowserOpens.current.add(item.id)
+      const routed = resolveTerminalBrowserOpen({
+        rawUrl: item.url,
+        hasBrowserWorkspace: browserWorkspaceEnabled,
+      })
+      if (routed.route !== 'reject' && routed.url) {
+        if (routed.route === 'thread-browser') {
+          void browserLink(routed.url)
+        } else if (openExternalLink) {
+          void openExternalLink(routed.url)
+        } else {
+          window.open(routed.url, '_blank', 'noopener,noreferrer')
+        }
+      }
+      void request('/api/terminals/browser-open/ack', { id: item.id }, responses.ok).catch(
+        () => undefined,
+      )
+    }
+  }, [
+    terminalBrowserOpensKey,
+    terminalBrowserOpenSupported,
+    browserWorkspaceEnabled,
+    browserLink,
+    openExternalLink,
+    request,
+  ])
   const {
     openLink: chooseLink,
     getLinkActions,

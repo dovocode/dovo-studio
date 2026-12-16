@@ -13,6 +13,7 @@ import {
 } from '@dovo/protocol'
 import type { Activity } from '../storage/activity.js'
 import { commandCheckLaunch, defaultShell, shellArguments } from './shell.js'
+import type { TerminalBrowserOpenService } from './browser-open.js'
 import { commandsSchema, type CommandSettings } from '@dovo/protocol'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -227,6 +228,10 @@ export class Terminals {
   }
   setSandbox(sandbox: NonNullable<Terminals['sandbox']>) {
     this.sandbox = sandbox
+  }
+  private browserOpen?: TerminalBrowserOpenService
+  setBrowserOpen(service: TerminalBrowserOpenService) {
+    this.browserOpen = service
   }
   private recoveryTimer?: ReturnType<typeof setInterval>
   constructor(
@@ -608,6 +613,7 @@ export class Terminals {
         this.start(session, beforeSpawn, initialInput)
       } catch (error) {
         if (!restored) {
+          this.browserOpen?.releaseTerminal(id)
           this.sessions.delete(id)
           this.touch()
           session.screen.dispose()
@@ -1050,7 +1056,12 @@ export class Terminals {
       : undefined
     const inherited = processEnvironment()
     delete inherited.PORT
-    const env = { ...inherited, ...launch.env, ...this.serverEnvironment(taskId) }
+    const env = {
+      ...inherited,
+      ...launch.env,
+      ...this.serverEnvironment(taskId),
+      ...(this.browserOpen?.environmentForTerminal(id, taskId) ?? {}),
+    }
     delete env.DOVO_OWNER_TOKEN
     delete env.DOVO_TERMINAL_ID
     delete env.ELECTRON_RUN_AS_NODE
@@ -1445,6 +1456,9 @@ export class Terminals {
       notify(session.listeners, data)
     })
     terminal.onExit(({ exitCode }) => {
+      if (session.process === terminal) {
+        this.browserOpen?.releaseTerminal(id)
+      }
       // An explicit close ends the program. Observers see the close, not a separate exit.
       if (session.process === terminal && this.closing.has(id)) {
         session.closeEnded = true
@@ -1822,6 +1836,7 @@ export class Terminals {
     }
   }
   close(id: string): Promise<void> {
+    this.browserOpen?.releaseTerminal(id)
     const session = this.get(id)
     const pending = this.closing.get(id)
     if (pending) return pending

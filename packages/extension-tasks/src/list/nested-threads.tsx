@@ -1,12 +1,15 @@
 import { memo, useId, useState } from 'react'
 import { useStudioHost, type StudioHostApi } from '@dovo/studio-core'
 import { threadInputLabel, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { ChevronRight, Monitor } from 'lucide-react'
-import { cn } from '@dovo/studio-ui'
+import { ArrowUpRight, ChevronRight, Monitor } from 'lucide-react'
+import { ContextMenu, cn } from '@dovo/studio-ui'
 import { readTaskListViewState, saveTaskListViewState } from './task-list-view-state'
 import { threadDescendants, type NestedThread } from './thread-tree'
+import { taskActionClient, useTaskActionStore } from './task-row-actions'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   modelDisplayName,
+  promoteSubthreadResultSchema,
   threadTreeSummary,
   threadInputSummary,
   threadChildRows,
@@ -84,6 +87,13 @@ function NestedThreadsView({
     children: [...threads],
   })
   const host = useStudioHost()
+  const actionStore = useTaskActionStore()
+  const runtimePromotionSupport = useSelectedWorkspace((store) => ({
+    activeSupported: store.snapshot?.subthreadPromotionSupported === true,
+    supportedByRuntime: new Map(
+      store.runtimes.map((r) => [r.profile.id, r.snapshot?.subthreadPromotionSupported === true]),
+    ),
+  }))
   const id = useId()
   const parentKey = JSON.stringify([parent.runtimeId, parent.threadId])
   const [expanded, setExpanded] = useState(
@@ -134,57 +144,107 @@ function NestedThreadsView({
     ]
       .filter(Boolean)
       .join(' · ')
+    const canPromoteChild =
+      !child.nativeAgentKey &&
+      child.online &&
+      child.phase !== 'running' &&
+      (child.runtimeId === actionStore.activeRuntimeId
+        ? runtimePromotionSupport.activeSupported
+        : runtimePromotionSupport.supportedByRuntime.get(child.runtimeId ?? '') === true)
+    const button = (
+      <button
+        type="button"
+        aria-label={`Open child thread ${child.title}`}
+        aria-description={status}
+        aria-current={child.key === selectedKey ? 'true' : undefined}
+        disabled={!host.openThread || child.key === selectedKey}
+        className={cn(
+          'studio-thread-child w-full min-w-0 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60',
+          child.key === selectedKey && 'bg-accent/70 text-foreground',
+          muted && 'opacity-75 hover:opacity-100',
+        )}
+        onClick={(event) => {
+          event.stopPropagation()
+          void navigate(child)
+        }}
+        title={child.title}
+      >
+        <span className="flex min-w-0 items-center gap-1.5 text-xs">
+          <span className="min-w-0 flex-1 truncate font-medium">{child.title}</span>
+          <ChildStatus child={child} label={status} />
+        </span>
+        <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[0.625rem] text-muted-foreground">
+          <Monitor className="size-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">
+            {child.computerName}
+            {child.projectName ? ` · ${child.projectName}` : ''}
+            {child.executedModel ? ` · ${modelDisplayName(child.executedModel)}` : ''}
+            {child.nativeAgentKey ? ' · Read only' : ''}
+          </span>
+        </span>
+        {!child.online && child.lastSuccessAt && (
+          <span className="block text-[0.625rem] text-muted-foreground">
+            Updated {new Date(child.lastSuccessAt).toLocaleString()}
+          </span>
+        )}
+        {threadNeedsInput(child) && child.phase !== 'needs-input' && (
+          <span className="block text-xs text-status-warning">Needs input in child work</span>
+        )}
+        {child.partial && (
+          <span className="block text-xs text-muted-foreground">
+            Some child details unavailable
+          </span>
+        )}
+        {child.activity && !child.nativeAgentKey && (
+          <span className="mt-0.5 block truncate text-[0.625rem] text-muted-foreground">
+            {child.activity}
+          </span>
+        )}
+      </button>
+    )
     return (
       <li key={child.key} className="min-w-0 py-0.5">
-        <button
-          type="button"
-          aria-label={`Open child thread ${child.title}`}
-          aria-description={status}
-          aria-current={child.key === selectedKey ? 'true' : undefined}
-          disabled={!host.openThread || child.key === selectedKey}
-          className={cn(
-            'studio-thread-child w-full min-w-0 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60',
-            child.key === selectedKey && 'bg-accent/70 text-foreground',
-            muted && 'opacity-75 hover:opacity-100',
-          )}
-          onClick={(event) => {
-            event.stopPropagation()
-            void navigate(child)
-          }}
-          title={child.title}
-        >
-          <span className="flex min-w-0 items-center gap-1.5 text-xs">
-            <span className="min-w-0 flex-1 truncate font-medium">{child.title}</span>
-            <ChildStatus child={child} label={status} />
-          </span>
-          <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[0.625rem] text-muted-foreground">
-            <Monitor className="size-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">
-              {child.computerName}
-              {child.projectName ? ` · ${child.projectName}` : ''}
-              {child.executedModel ? ` · ${modelDisplayName(child.executedModel)}` : ''}
-              {child.nativeAgentKey ? ' · Read only' : ''}
-            </span>
-          </span>
-          {!child.online && child.lastSuccessAt && (
-            <span className="block text-[0.625rem] text-muted-foreground">
-              Updated {new Date(child.lastSuccessAt).toLocaleString()}
-            </span>
-          )}
-          {threadNeedsInput(child) && child.phase !== 'needs-input' && (
-            <span className="block text-xs text-status-warning">Needs input in child work</span>
-          )}
-          {child.partial && (
-            <span className="block text-xs text-muted-foreground">
-              Some child details unavailable
-            </span>
-          )}
-          {child.activity && !child.nativeAgentKey && (
-            <span className="mt-0.5 block truncate text-[0.625rem] text-muted-foreground">
-              {child.activity}
-            </span>
-          )}
-        </button>
+        {!child.nativeAgentKey ? (
+          <ContextMenu.Root>
+            <ContextMenu.Trigger asChild>{button}</ContextMenu.Trigger>
+            <ContextMenu.Portal>
+              <ContextMenu.Content className="studio-menu-surface z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground shadow-md">
+                <ContextMenu.Item
+                  className="flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-xs outline-none data-[highlighted]:bg-accent/65 data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                  disabled={!canPromoteChild}
+                  title={
+                    child.phase === 'running'
+                      ? 'Wait for this subthread to finish or stop it before promoting.'
+                      : !canPromoteChild
+                        ? 'Update this computer to promote subthreads to normal threads.'
+                        : 'Remove parent link and move this subthread to the top-level thread list'
+                  }
+                  onSelect={() => {
+                    if (!canPromoteChild) return
+                    const client = taskActionClient(actionStore, {
+                      runtimeId: child.runtimeId,
+                      name: child.computerName,
+                      online: child.online,
+                    })
+                    void client
+                      .request(
+                        '/api/tasks/promote-subthread',
+                        { taskIds: [child.threadId] },
+                        promoteSubthreadResultSchema,
+                      )
+                      .then(() => client.refresh())
+                      .catch(() => undefined)
+                  }}
+                >
+                  <ArrowUpRight className="size-3.5 text-muted-foreground" />
+                  Promote to normal thread
+                </ContextMenu.Item>
+              </ContextMenu.Content>
+            </ContextMenu.Portal>
+          </ContextMenu.Root>
+        ) : (
+          button
+        )}
         {child.phase === 'failed' &&
           child.failureKey &&
           onAcknowledgeFailure &&

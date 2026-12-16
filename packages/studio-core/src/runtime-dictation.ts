@@ -5,6 +5,7 @@ import {
   responses,
   type DesktopDictationBridge,
   type DictationLanguage,
+  type DictationModelId,
 } from '@dovo/protocol'
 import type { WorkspaceRequest } from './workspace/context'
 
@@ -12,22 +13,52 @@ import type { WorkspaceRequest } from './workspace/context'
 export function runtimeDictationBridge(
   request: WorkspaceRequest,
   taskId: string,
+  defaultModelId?: DictationModelId,
 ): DesktopDictationBridge {
   const sessions = new Map<
     string,
-    { chunks: Uint8Array[]; bytes: number; language: DictationLanguage; cancelled: boolean }
+    {
+      chunks: Uint8Array[]
+      bytes: number
+      language: DictationLanguage
+      modelId?: DictationModelId
+      cancelled: boolean
+    }
   >()
   return {
-    status: () => request('/api/dictation/status', {}, dictationStatusSchema),
-    install: async (id) => {
-      await request('/api/dictation/install', { id }, dictationStatusSchema)
+    status: (modelId) => {
+      const target = modelId ?? defaultModelId
+      return request(
+        '/api/dictation/status',
+        target ? { modelId: target } : {},
+        dictationStatusSchema,
+      )
     },
-    start: async (id, language) => {
+    install: async (id, modelId) => {
+      const target = modelId ?? defaultModelId
+      await request(
+        '/api/dictation/install',
+        target ? { id, modelId: target } : { id },
+        dictationStatusSchema,
+      )
+    },
+    start: async (id, language, _provider, modelId) => {
       if (sessions.size) throw new Error('Finish the current recording first.')
-      const session = { chunks: [] as Uint8Array[], bytes: 0, language, cancelled: false }
+      const target = modelId ?? defaultModelId
+      const session = {
+        chunks: [] as Uint8Array[],
+        bytes: 0,
+        language,
+        modelId: target,
+        cancelled: false,
+      }
       sessions.set(id, session)
       try {
-        const status = await request('/api/dictation/status', {}, dictationStatusSchema)
+        const status = await request(
+          '/api/dictation/status',
+          target ? { modelId: target } : {},
+          dictationStatusSchema,
+        )
         if (!status.engine || !status.model)
           throw new Error('Download the speech model on this computer in Speech settings first.')
         if (session.cancelled || sessions.get(id) !== session)
@@ -55,7 +86,14 @@ export function runtimeDictationBridge(
       try {
         const result = await request(
           '/api/dictation/transcribe',
-          { id, taskId, language: session.language, format: 'pcm', data: btoa(binary) },
+          {
+            id,
+            taskId,
+            language: session.language,
+            ...(session.modelId ? { modelId: session.modelId } : {}),
+            format: 'pcm',
+            data: btoa(binary),
+          },
           runtimeDictationResultSchema,
         )
         if (session.cancelled) throw new Error('Recording was cancelled.')
@@ -81,6 +119,10 @@ export function useRuntimeDictationBridge(
   request: WorkspaceRequest,
   taskId: string,
   scope: string,
+  modelId?: DictationModelId,
 ) {
-  return useMemo(() => runtimeDictationBridge(request, taskId), [request, taskId, scope])
+  return useMemo(
+    () => runtimeDictationBridge(request, taskId, modelId),
+    [request, taskId, scope, modelId],
+  )
 }

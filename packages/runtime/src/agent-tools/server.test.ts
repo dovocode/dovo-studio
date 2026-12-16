@@ -763,6 +763,8 @@ it('keeps read-only providers from sending task terminal or device input', async
       'diff_hunks',
       'thread_wait_barrier',
       'thread_grouping',
+      'agent_widgets',
+      'pr_stack_merge',
       'second_model_review',
       'recall_context',
       'checkpoint_rewind',

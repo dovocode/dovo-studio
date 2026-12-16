@@ -1,6 +1,11 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
-import { studioReference, taskSnoozeMenuChoices } from '@dovo/protocol'
+import {
+  promoteSubthreadResultSchema,
+  studioReference,
+  taskHasParentLink,
+  taskSnoozeMenuChoices,
+} from '@dovo/protocol'
 import { ProjectTransferDialog } from '@dovo/extension-scm/project-transfer'
 import { ProjectSettings } from '@dovo/extension-scm/projects'
 import { ContinueElsewhereDialog } from '../dialogs/continue-elsewhere-dialog'
@@ -230,6 +235,40 @@ export function TaskContextMenu({
     !task.bot &&
     task.status !== 'running' &&
     !(task.archivedAt && task.machineHandoff?.state === 'moved')
+  const hasParentLink = taskHasParentLink(task)
+  const canPromoteViaPromoteEndpoint = source.subthreadPromotionSupported === true
+  const canPromoteViaLegacyUnlink =
+    !canPromoteViaPromoteEndpoint &&
+    source.threadParentLinkingSupported === true &&
+    Boolean(task.groupedParent) &&
+    !task.sideThread &&
+    !task.delegation &&
+    !(task.spawnParent && !task.spawnParent.steering)
+  const promotionBlockedByRun =
+    task.status === 'running' && (Boolean(task.sideThread) || Boolean(task.delegation))
+  const canPromoteSubthread =
+    canEdit &&
+    hasParentLink &&
+    !promotionBlockedByRun &&
+    (canPromoteViaPromoteEndpoint || canPromoteViaLegacyUnlink)
+  const promoteSubthread = () =>
+    void run(async () => {
+      if (!canPromoteSubthread || !isCurrent()) return
+      if (canPromoteViaPromoteEndpoint) {
+        await client.request(
+          '/api/tasks/promote-subthread',
+          { taskIds: [task.id] },
+          promoteSubthreadResultSchema,
+        )
+      } else {
+        await client.request(
+          '/api/tasks/group-parent/unlink',
+          { taskIds: [task.id] },
+          Schema.Unknown,
+        )
+      }
+      if (isCurrent()) await client.refresh()
+    })
   const snoozed = isSnoozed(task, Date.now())
   const pin = () =>
     void run(async () => {
@@ -277,9 +316,9 @@ export function TaskContextMenu({
       if (selected && !task.archivedAt) onDeselect()
       await client.refresh()
     })
-  const commands = useRef({ pin, settle, snooze, archive })
+  const commands = useRef({ pin, settle, snooze, archive, promoteSubthread })
   useLayoutEffect(() => {
-    commands.current = { pin, settle, snooze, archive }
+    commands.current = { pin, settle, snooze, archive, promoteSubthread }
   })
   const { registerCommand } = host
   const pinned = !!task.pinned
@@ -308,6 +347,14 @@ export function TaskContextMenu({
           id: 'tasks.archive-current',
           title: uiText(archived ? 'Restore thread' : 'Archive thread'),
           run: () => commands.current.archive(),
+        }),
+      )
+    if (canPromoteSubthread)
+      dispose.push(
+        registerCommand({
+          id: 'tasks.promote-subthread-current',
+          title: uiText('Promote to normal thread'),
+          run: () => commands.current.promoteSubthread(),
         }),
       )
     if (canSnooze) {
@@ -339,6 +386,7 @@ export function TaskContextMenu({
     settled,
     canArchive,
     archived,
+    canPromoteSubthread,
     canSnooze,
     snoozed,
     taskSnoozeMinutes,
@@ -541,6 +589,23 @@ export function TaskContextMenu({
               >
                 <Copy /> {task.execution === 'worktree' ? 'Copy worktree' : 'Copy project checkout'}{' '}
                 to another computer…
+              </Menu.Item>
+            )}
+            {!task.bot && hasParentLink && (
+              <Menu.Item
+                className={itemClass}
+                disabled={!canPromoteSubthread}
+                title={
+                  promotionBlockedByRun
+                    ? 'Wait for this subthread to finish or stop it before promoting.'
+                    : !canPromoteViaPromoteEndpoint && !canPromoteViaLegacyUnlink
+                      ? 'Update this computer to promote subthreads to normal threads.'
+                      : 'Remove parent link and move this subthread to the top-level thread list'
+                }
+                onSelect={promoteSubthread}
+              >
+                <ArrowUpRight />
+                Promote to normal thread
               </Menu.Item>
             )}
             {!task.bot && source.threadHandoffsSupported && task.status !== 'draft' && (

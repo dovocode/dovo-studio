@@ -10,6 +10,7 @@ import {
   decode,
   firstRaceCandidateToReview,
   isViewerPresenceSuppressingPush,
+  shouldDeliverMobilePush,
   mutableStruct,
   pushRegistrationSchema,
   relayResultSchema,
@@ -757,6 +758,17 @@ export class PushNotifications {
       }
       const registration = this.registration(entry.deviceId)
       if (!registration || registration.token !== value.token) {
+        this.db.prepare('DELETE FROM push_outbox WHERE id=?').run(entry.id)
+        continue
+      }
+      if (
+        !shouldDeliverMobilePush({
+          mode: registration.notifyMode ?? 'all',
+          kind: value.data.kind,
+          capabilitySupported: true,
+          suppressedByActiveViewer: false,
+        })
+      ) {
         this.db.prepare('DELETE FROM push_outbox WHERE id=?').run(entry.id)
         continue
       }
