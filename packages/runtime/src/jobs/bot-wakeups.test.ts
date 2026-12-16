@@ -4,18 +4,30 @@ import { SCRATCH_PROJECT_ID } from '@dovo/protocol'
 import { openDatabase } from '../storage/database.js'
 import { WorkspaceStore } from '../storage/workspace.js'
 import { Activity } from '../storage/activity.js'
+import { BotIntelligenceStore } from '../runtime-bot-intelligence.js'
 import { BotWakeups } from './bot-wakeups.js'
 import type { Tasks } from '../agents/tasks/tasks.js'
 
-function setup() {
+function setup(options: { persistSentMessages?: boolean; withIntelligence?: boolean } = {}) {
   const db = openDatabase(':memory:')
   const store = new WorkspaceStore(db)
   const activity = new Activity(db)
+  const botIntelligence = options.withIntelligence ? new BotIntelligenceStore(db) : undefined
+  const items: Array<{ id: string; status: string }> = []
   const sent: Array<{ taskId: string; messageId: string; text: string }> = []
   const tasks = {
     send: vi.fn<(taskId: string, messageId: string, text: string) => Promise<void>>(
       async (taskId, messageId, text) => {
         sent.push({ taskId, messageId, text })
+        if (options.persistSentMessages) {
+          store.updateTaskHistory(taskId, (t) => ({
+            ...t,
+            messages: [
+              ...t.messages,
+              { id: messageId, role: 'user', text, createdAt: new Date().toISOString() },
+            ],
+          }))
+        }
       },
     ),
   } as unknown as Tasks
@@ -49,8 +61,14 @@ function setup() {
       },
     ],
   }))
-  const wakeups = new BotWakeups({ store, tasks, activity })
-  return { db, store, wakeups, botId, sent }
+  const wakeups = new BotWakeups({
+    store,
+    tasks,
+    activity,
+    botIntelligence,
+    botItems: { list: () => items },
+  })
+  return { db, store, wakeups, botId, sent, botIntelligence, items }
 }
 
 it('fires a due one-time wake-up once and disables it without double-firing', async () => {
@@ -219,6 +237,251 @@ it('backs off after dispatch failure, auto-disables after repeated failures, and
     expect(reenabled.retryAfter).toBeUndefined()
     expect(reenabled.lastError).toBeUndefined()
     expect(store.taskSummary(botId).bot!.revision).toBe(initialRevision)
+  } finally {
+    wakeups.dispose()
+    db.close()
+  }
+})
+
+it('does not re-enable a paused wake-up or fire a deleted wake-up when modified mid-tick', async () => {
+  const { db, store, wakeups, botId, sent } = setup()
+  try {
+    const nowMs = Date.parse('2026-12-06T12:00:00.000Z')
+    const dueAt = new Date(nowMs - 60_000).toISOString()
+    const first = wakeups.upsert(
+      botId,
+      {
+        label: 'First recurring',
+        prompt: 'Check first',
+        kind: 'recurring',
+        schedule: '0 * * * *',
+        timezone: 'UTC',
+      },
+      'human',
+    )
+    const second = wakeups.upsert(
+      botId,
+      { label: 'Second one-time', prompt: 'Check second', kind: 'once', wakeAt: dueAt },
+      'human',
+    )
+    // Make first due right now.
+    store.updateTask(botId, (t) => ({
+      ...t,
+      bot: t.bot
+        ? {
+            ...t.bot,
+            wakeups: (t.bot.wakeups ?? []).map((w) =>
+              w.id === first.id ? { ...w, wakeAt: dueAt } : w,
+            ),
+          }
+        : t.bot,
+    }))
+
+    let releaseFirst!: () => void
+    const firstSending = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    const tasksMock = (
+      wakeups as unknown as { deps: { tasks: { send: ReturnType<typeof vi.fn> } } }
+    ).deps.tasks
+    tasksMock.send.mockImplementationOnce(
+      async (taskId: string, messageId: string, text: string) => {
+        sent.push({ taskId, messageId, text })
+        await firstSending
+      },
+    )
+
+    const tickPromise = wakeups.tick(nowMs)
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+
+    // Pause first and delete second while first send is still in flight.
+    wakeups.toggle(botId, first.id, false)
+    wakeups.remove(botId, second.id)
+    releaseFirst()
+    await tickPromise
+
+    // First must stay paused (stale outcome ignored), and second must never be sent!
+    expect(sent).toHaveLength(1)
+    const remaining = store.taskSummary(botId).bot?.wakeups ?? []
+    expect(remaining).toHaveLength(1)
+    expect(remaining[0]!.id).toBe(first.id)
+    expect(remaining[0]!.enabled).toBe(false)
+  } finally {
+    wakeups.dispose()
+    db.close()
+  }
+})
+
+it('defers on quiet hours, snooze, busy Bot, and spend pause without incrementing failures', async () => {
+  const { db, store, wakeups, botId, sent } = setup()
+  try {
+    const quietTimeMs = Date.parse('2026-12-06T23:30:00.000Z')
+    const wakeAt = new Date(quietTimeMs - 60_000).toISOString()
+    const created = wakeups.upsert(
+      botId,
+      {
+        label: 'Hourly monitor',
+        prompt: 'Check status',
+        kind: 'recurring',
+        schedule: '0 * * * *',
+        timezone: 'UTC',
+        quietHours: { start: '22:00', end: '07:00', timezone: 'UTC' },
+        skipIfBusy: true,
+      },
+      'human',
+    )
+    store.updateTask(botId, (t) => ({
+      ...t,
+      bot: t.bot
+        ? {
+            ...t.bot,
+            wakeups: (t.bot.wakeups ?? []).map((w) => (w.id === created.id ? { ...w, wakeAt } : w)),
+          }
+        : t.bot,
+    }))
+
+    // Quiet hours defers without failing.
+    await wakeups.tick(quietTimeMs)
+    expect(sent).toHaveLength(0)
+    let current = store.taskSummary(botId).bot?.wakeups?.[0]
+    expect(current?.lastOutcome).toBe('deferred-quiet-hours')
+    expect(current?.consecutiveFailures).toBeUndefined()
+    expect(current?.enabled).toBe(true)
+
+    // Outside quiet hours, snooze suppresses firing until expiry.
+    const dayTimeMs = Date.parse('2026-12-07T10:00:00.000Z')
+    wakeups.snooze(botId, created.id, new Date(dayTimeMs + 60 * 60_000).toISOString())
+    await wakeups.tick(dayTimeMs)
+    expect(sent).toHaveLength(0)
+
+    // Clear snooze, but mark Bot working -> defers cleanly.
+    wakeups.snooze(botId, created.id, null)
+    store.updateTask(botId, (t) => ({ ...t, status: 'running' }))
+    await wakeups.tick(dayTimeMs)
+    expect(sent).toHaveLength(0)
+    current = store.taskSummary(botId).bot?.wakeups?.[0]
+    expect(current?.lastOutcome).toBe('deferred-busy')
+    expect(current?.consecutiveFailures).toBeUndefined()
+
+    // Bot becomes idle, but spendPause is set -> defers cleanly.
+    store.updateTask(botId, (t) => ({
+      ...t,
+      status: 'review',
+      spendPause: {
+        limitUsd: 5,
+        spentUsd: 5.5,
+        unpricedTurns: 0,
+        at: new Date(dayTimeMs).toISOString(),
+      },
+    }))
+    await wakeups.tick(dayTimeMs)
+    expect(sent).toHaveLength(0)
+    current = store.taskSummary(botId).bot?.wakeups?.[0]
+    expect(current?.lastOutcome).toBe('deferred-spend')
+    expect(current?.consecutiveFailures).toBeUndefined()
+
+    // Once spendPause clears, wake-up fires normally.
+    store.updateTask(botId, (t) => ({ ...t, spendPause: undefined }))
+    await wakeups.tick(dayTimeMs)
+    expect(sent).toHaveLength(1)
+    current = store.taskSummary(botId).bot?.wakeups?.[0]
+    expect(current?.lastOutcome).toBe('fired')
+  } finally {
+    wakeups.dispose()
+    db.close()
+  }
+})
+
+it('skips unchanged onlyOnChange wake-ups with 0 sends and preserves unacknowledged signals on failure', async () => {
+  const { db, store, wakeups, botId, sent, botIntelligence, items } = setup({
+    withIntelligence: true,
+  })
+  try {
+    items.push({ id: 'item-1', status: 'open' })
+    const t0 = Date.parse('2026-12-07T09:00:00.000Z')
+    const created = wakeups.upsert(
+      botId,
+      {
+        label: 'PR & item watcher',
+        prompt: 'Report new work',
+        kind: 'recurring',
+        schedule: '0 * * * *',
+        timezone: 'UTC',
+        onlyOnChange: true,
+      },
+      'human',
+    )
+    const setWakeAt = (ms: number) =>
+      store.updateTask(botId, (t) => ({
+        ...t,
+        bot: t.bot
+          ? {
+              ...t.bot,
+              wakeups: (t.bot.wakeups ?? []).map((w) =>
+                w.id === created.id ? { ...w, wakeAt: new Date(ms).toISOString() } : w,
+              ),
+            }
+          : t.bot,
+      }))
+
+    // First send fails -> signal must NOT be acknowledged so retry still sees the change.
+    const tasksMock = (
+      wakeups as unknown as { deps: { tasks: { send: ReturnType<typeof vi.fn> } } }
+    ).deps.tasks
+    tasksMock.send.mockRejectedValueOnce(new Error('network blip'))
+    setWakeAt(t0 - 1000)
+    await wakeups.tick(t0)
+    expect(sent).toHaveLength(0)
+
+    // Retry succeeds and acknowledges baseline signal.
+    const retryMs = Date.parse(store.taskSummary(botId).bot!.wakeups![0]!.retryAfter!) + 1000
+    await wakeups.tick(retryMs)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.text).toContain('[Signal Delta:')
+
+    // Next scheduled hour with NO signal changes -> skipped with 0 sends!
+    const nextHourMs = Date.parse(store.taskSummary(botId).bot!.wakeups![0]!.wakeAt) + 1000
+    await wakeups.tick(nextHourMs)
+    expect(sent).toHaveLength(1)
+    const skipped = store.taskSummary(botId).bot!.wakeups![0]!
+    expect(skipped.lastOutcome).toBe('skipped-no-change')
+    expect(Date.parse(skipped.wakeAt)).toBeGreaterThan(nextHourMs)
+    expect(botIntelligence!.getSignalGateStats(botId).quietSkips).toBe(1)
+
+    // New item arrives -> next hour wakes and sends delta!
+    items.push({ id: 'item-2', status: 'open' })
+    const hour3Ms = Date.parse(skipped.wakeAt) + 1000
+    await wakeups.tick(hour3Ms)
+    expect(sent).toHaveLength(2)
+    expect(sent[1]!.text).toContain('[Signal Delta: 1 newly due Bot item(s)]')
+  } finally {
+    wakeups.dispose()
+    db.close()
+  }
+})
+
+it('fires a re-enabled completed one-time wake-up even when its earlier message exists in history', async () => {
+  const { db, wakeups, botId, sent } = setup({ persistSentMessages: true })
+  try {
+    const t0 = Date.parse('2026-12-07T09:00:00.000Z')
+    const created = wakeups.upsert(
+      botId,
+      {
+        label: 'Deploy check',
+        prompt: 'Verify deploy',
+        kind: 'once',
+        wakeAt: new Date(t0 - 1000).toISOString(),
+      },
+      'human',
+    )
+    await wakeups.tick(t0)
+    expect(sent).toHaveLength(1)
+
+    // Re-enable the completed one-time wake-up -> bumped revision generates a fresh messageId.
+    wakeups.toggle(botId, created.id, true)
+    await wakeups.tick(t0 + 60_000)
+    expect(sent).toHaveLength(2)
+    expect(sent[1]!.messageId).not.toBe(sent[0]!.messageId)
   } finally {
     wakeups.dispose()
     db.close()

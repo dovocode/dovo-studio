@@ -560,6 +560,8 @@ export function createServices(
     store,
     tasks,
     activity,
+    botIntelligence,
+    botItems,
     resolveContext: (botId) => {
       const botTask = store.get().tasks.find((item) => item.id === botId)
       if (!botTask?.bot || botTask.archivedAt) return undefined
@@ -570,6 +572,7 @@ export function createServices(
           localConnectors,
           botSuggestions,
           hostResources,
+          botIntelligence,
           preferences,
         },
         botTask,

@@ -480,6 +480,8 @@ export const snapshotSchema = mutableStruct({
   botsSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/bots/wakeup/*`, `Bot.wakeups` and the `bot_wakeup` agent tool. */
   botWakeupsSupported: Schema.optional(Schema.Literal(true)),
+  /** Dedicated `/api/bots/wakeup/toggle` & `/api/bots/wakeup/snooze`, quiet hours, signal-gated wake-ups, skip-if-busy, and recent run history. */
+  botWakeupControlsSupported: Schema.optional(Schema.Literal(true)),
   /** Integration-aware Bot auto-wake & Look Around (connected MCPs, mail/connectors, server updates, and Bot instructions). */
   botIntegrationWakeupsSupported: Schema.optional(Schema.Literal(true)),
   /** Unified Attention & Triage Inbox projection across Bot Home and Activity Center. */

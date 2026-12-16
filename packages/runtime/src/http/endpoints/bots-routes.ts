@@ -18,6 +18,8 @@ import {
   botLifecycleSchema,
   botUpdateSchema,
   botWakeupDeleteSchema,
+  botWakeupSnoozeSchema,
+  botWakeupToggleSchema,
   botWakeupTriggerSchema,
   botWakeupUpsertSchema,
   decode,
@@ -416,9 +418,15 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
                   },
                 }))
               })
+              const defaultTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
               for (const routine of template.starterRoutines) {
                 const existingWakeups = s.botWakeups.list(botId)
                 if (existingWakeups.some((w) => w.label === routine.name)) continue
+                const isMonitor =
+                  template.id === 'mcp-watcher' ||
+                  /\b(watch|poll|suppress|no-change|monitor)\b/i.test(
+                    `${routine.name} ${routine.objective}`,
+                  )
                 try {
                   s.botWakeups.upsert(
                     botId,
@@ -427,8 +435,10 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
                       prompt: routine.objective,
                       kind: 'recurring',
                       schedule: routine.schedule,
-                      timezone: 'UTC',
+                      timezone: defaultTimezone,
                       enabled: false,
+                      skipIfBusy: true,
+                      ...(isMonitor ? { onlyOnChange: true } : {}),
                     },
                     'human',
                   )
@@ -519,6 +529,20 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
           const { id, ...rest } = input
           s.botWakeups.upsert(id, rest, 'human')
           return result(s, id)
+        })
+      }
+      if (path === '/api/bots/wakeup/toggle') {
+        const input = decode(botWakeupToggleSchema, value)
+        return yield* runtimeOperation(() => {
+          s.botWakeups.toggle(input.id, input.wakeupId, input.enabled)
+          return result(s, input.id)
+        })
+      }
+      if (path === '/api/bots/wakeup/snooze') {
+        const input = decode(botWakeupSnoozeSchema, value)
+        return yield* runtimeOperation(() => {
+          s.botWakeups.snooze(input.id, input.wakeupId, input.snoozedUntil)
+          return result(s, input.id)
         })
       }
       if (path === '/api/bots/wakeup/delete') {

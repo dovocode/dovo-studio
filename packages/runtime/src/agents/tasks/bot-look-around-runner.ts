@@ -6,7 +6,9 @@ import {
   LOOK_AROUND_REFUSAL_MESSAGE,
   nextScheduleTime,
   permissionPolicyCapabilities,
+  routineQuietNow,
   SCRATCH_PROJECT_ID,
+  type BotSignalSnapshot,
   type Task,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
@@ -44,15 +46,34 @@ export async function runBotLookAround(
     return { started: false, skippedReason: 'Bot is paused.' }
   }
   const config = botTask.bot.lookAround
-  if (!options.manual && !config?.enabled) {
+  const storedConfig = s.botSuggestions?.getConfig?.(botId)
+  if (!options.manual && (!config?.enabled || storedConfig?.enabled === false)) {
     return { started: false, skippedReason: 'Look around is disabled.' }
   }
   if (botTask.spendPause) {
     return { started: false, skippedReason: 'Unattended spend limit reached.' }
   }
+  if (!options.manual && config?.respectQuietHours !== false) {
+    const tz = config?.timezone?.trim() || 'UTC'
+    if (routineQuietNow({ start: '22:00', end: '07:00', timezone: tz })) {
+      return { started: false, skippedReason: `Deferred during quiet hours (22:00–07:00 ${tz}).` }
+    }
+  }
 
-  // Zero-token pre-wake signal gate on scheduled polls: skip spawning an LLM worker when nothing changed.
+  // Check deterministic slot deduplication BEFORE evaluating or acknowledging signals so a
+  // change arriving during an already-processed slot is never silently swallowed.
+  const slotKey = options.slotId ? `look-around-slot:${botId}:${options.slotId}` : undefined
+  if (slotKey) {
+    const existing = s.db.prepare('SELECT value FROM documents WHERE id = ?').pluck().get(slotKey)
+    if (existing) {
+      return { started: false, skippedReason: 'Look around slot already ran.' }
+    }
+  }
+
+  // Zero-token pre-wake signal gate on scheduled polls: peek first, acknowledge only when
+  // either skipping an unchanged poll or durably committing the spawned worker.
   let signalDeltaSummary = ''
+  let pendingSignalAck: BotSignalSnapshot | undefined
   if (!options.manual && s.botIntelligence) {
     const workspace = s.store.get()
     const dueBotItemIds = (s.botItems?.list?.(botId) ?? [])
@@ -61,30 +82,31 @@ export async function runBotLookAround(
     const openPrStates: Record<string, string> = {}
     for (const t of workspace.tasks) {
       if (t.archived || !t.linkedPullRequests?.length) continue
+      if (
+        botTask.repositoryId &&
+        botTask.repositoryId !== SCRATCH_PROJECT_ID &&
+        t.repositoryId !== botTask.repositoryId
+      ) {
+        continue
+      }
       for (const pr of t.linkedPullRequests) {
         openPrStates[`${pr.repositoryUrl}#${pr.number}`] = `${t.status}:${t.files.length}`
       }
     }
-    const gate = s.botIntelligence.checkSignalGate(botId, {
+    const signalSnapshot: BotSignalSnapshot = {
       dueBotItemIds,
       openPrStates,
-    })
+    }
+    const gate = s.botIntelligence.peekSignalGate(botId, signalSnapshot)
     if (!gate.changed) {
+      s.botIntelligence.ackSignalGate(botId, signalSnapshot, false)
       return {
         started: false,
         skippedReason: 'No signal changes since last check (0 tokens spent).',
       }
     }
+    pendingSignalAck = signalSnapshot
     signalDeltaSummary = gate.summary
-  }
-
-  // Deterministic slot deduplication so restarts never double-fire a Look Around window.
-  const slotKey = options.slotId ? `look-around-slot:${botId}:${options.slotId}` : undefined
-  if (slotKey) {
-    const existing = s.db.prepare('SELECT value FROM documents WHERE id = ?').pluck().get(slotKey)
-    if (existing) {
-      return { started: false, skippedReason: 'Look around slot already ran.' }
-    }
   }
 
   const now = new Date().toISOString()
@@ -156,6 +178,9 @@ export async function runBotLookAround(
         .prepare('INSERT OR IGNORE INTO documents (id, value) VALUES (?, ?)')
         .run(slotKey, JSON.stringify({ workerId, at: now }))
     }
+    if (pendingSignalAck && s.botIntelligence) {
+      s.botIntelligence.ackSignalGate(botId, pendingSignalAck, true)
+    }
     s.activity.add('task', botId, 'Started read-only Look around pass', { workerId, runId })
   })
 
@@ -180,15 +205,19 @@ export async function tickScheduledBotLookArounds(
   for (const botTask of bots) {
     const config = botTask.bot?.lookAround
     if (!config?.enabled || botPaused(botTask) || botTask.spendPause) continue
-    const dueMs = nextScheduleTime(config.schedule, config.timezone, new Date(nowMs - 60_000))
-    if (dueMs === undefined || dueMs > nowMs) continue
-    const slotId = new Date(dueMs).toISOString()
-    const res = await runBotLookAround(s, botTask.id, {
-      manual: false,
-      slotId,
-      startWorker: options.startWorker,
-    })
-    if (res.started) startedBotIds.push(botTask.id)
+    try {
+      const dueMs = nextScheduleTime(config.schedule, config.timezone, new Date(nowMs - 60_000))
+      if (dueMs === undefined || dueMs > nowMs) continue
+      const slotId = new Date(dueMs).toISOString()
+      const res = await runBotLookAround(s, botTask.id, {
+        manual: false,
+        slotId,
+        startWorker: options.startWorker,
+      })
+      if (res.started) startedBotIds.push(botTask.id)
+    } catch (error) {
+      console.error(`Look around schedule failed for bot ${botTask.id}`, error)
+    }
   }
   return { startedBotIds }
 }

@@ -116,36 +116,81 @@ export class BotIntelligenceStore {
   // 1. Zero-Token Pre-Wake Signal Gate
   // -------------------------------------------------------------------------
 
-  checkSignalGate(
-    botId: string,
+  /** Evaluate signal changes without mutating the acknowledged snapshot.
+   * Call `ackSignalGate` only after the corresponding slot/dispatch commits so failed
+   * sends or duplicate slots never silently swallow actionable changes. */
+  peekSignalGate(
+    scopeKey: string,
     current: BotSignalSnapshot,
   ): BotSignalDeltaResult & { quietSkips: number; wakesAllowed: number } {
     const row = this.db
       .prepare(
         'SELECT snapshot_json, quiet_skips, wakes_allowed FROM bot_signal_gates WHERE bot_id = ?',
       )
-      .get(botId) as
+      .get(scopeKey) as
       | { snapshot_json: string; quiet_skips: number; wakes_allowed: number }
       | undefined
     const previous = row ? (JSON.parse(row.snapshot_json) as BotSignalSnapshot) : undefined
     const delta = evaluateBotSignalDelta(previous, current)
+    return {
+      ...delta,
+      quietSkips: row?.quiet_skips ?? 0,
+      wakesAllowed: row?.wakes_allowed ?? 0,
+    }
+  }
+
+  /** Durably acknowledge a signal gate evaluation and update counters.
+   * Also mirrors aggregate counters onto `aggregateBotId` when `scopeKey` is per-wakeup. */
+  ackSignalGate(
+    scopeKey: string,
+    current: BotSignalSnapshot,
+    changed: boolean,
+    aggregateBotId?: string,
+  ): { quietSkips: number; wakesAllowed: number } {
     const now = new Date().toISOString()
-    const quietSkips = (row?.quiet_skips ?? 0) + (delta.changed ? 0 : 1)
-    const wakesAllowed = (row?.wakes_allowed ?? 0) + (delta.changed ? 1 : 0)
+    const upsertRow = (key: string, snapshot: BotSignalSnapshot) => {
+      const row = this.db
+        .prepare('SELECT quiet_skips, wakes_allowed FROM bot_signal_gates WHERE bot_id = ?')
+        .get(key) as { quiet_skips: number; wakes_allowed: number } | undefined
+      const quietSkips = (row?.quiet_skips ?? 0) + (changed ? 0 : 1)
+      const wakesAllowed = (row?.wakes_allowed ?? 0) + (changed ? 1 : 0)
+      this.db
+        .prepare(
+          `INSERT INTO bot_signal_gates (bot_id, snapshot_json, quiet_skips, wakes_allowed, last_checked_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(bot_id) DO UPDATE SET
+             snapshot_json = excluded.snapshot_json,
+             quiet_skips = excluded.quiet_skips,
+             wakes_allowed = excluded.wakes_allowed,
+             last_checked_at = excluded.last_checked_at`,
+        )
+        .run(key, JSON.stringify(snapshot), quietSkips, wakesAllowed, now)
+      return { quietSkips, wakesAllowed }
+    }
+    const result = upsertRow(scopeKey, current)
+    if (aggregateBotId && aggregateBotId !== scopeKey) {
+      const aggRow = this.db
+        .prepare(
+          'SELECT snapshot_json, quiet_skips, wakes_allowed FROM bot_signal_gates WHERE bot_id = ?',
+        )
+        .get(aggregateBotId) as
+        | { snapshot_json: string; quiet_skips: number; wakes_allowed: number }
+        | undefined
+      const preservedSnapshot = aggRow
+        ? (JSON.parse(aggRow.snapshot_json) as BotSignalSnapshot)
+        : current
+      upsertRow(aggregateBotId, preservedSnapshot)
+    }
+    return result
+  }
 
-    this.db
-      .prepare(
-        `INSERT INTO bot_signal_gates (bot_id, snapshot_json, quiet_skips, wakes_allowed, last_checked_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(bot_id) DO UPDATE SET
-           snapshot_json = excluded.snapshot_json,
-           quiet_skips = excluded.quiet_skips,
-           wakes_allowed = excluded.wakes_allowed,
-           last_checked_at = excluded.last_checked_at`,
-      )
-      .run(botId, JSON.stringify(current), quietSkips, wakesAllowed, now)
-
-    return { ...delta, quietSkips, wakesAllowed }
+  checkSignalGate(
+    botId: string,
+    current: BotSignalSnapshot,
+  ): BotSignalDeltaResult & { quietSkips: number; wakesAllowed: number } {
+    const delta = this.peekSignalGate(botId, current)
+    const counts = this.ackSignalGate(botId, current, delta.changed)
+    return { ...delta, ...counts }
   }
 
   getSignalGateStats(botId: string): {

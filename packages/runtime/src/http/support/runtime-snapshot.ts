@@ -700,6 +700,7 @@ export function runtimeSnapshot(
       taskSearchScopeSupported: true,
       botsSupported: true,
       botWakeupsSupported: true,
+      botWakeupControlsSupported: true,
       botIntegrationWakeupsSupported: true,
       attentionInboxSupported: true,
       botItemsSupported: true,

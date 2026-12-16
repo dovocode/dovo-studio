@@ -410,8 +410,11 @@ export function buildBotAutoWakePrompt(
     )
   }
 
-  const checkLines = checks.map((c) => `- [${c.label}] ${c.promptHint}`)
-  sections.push(`What to inspect during this wake-up:\n${checkLines.join('\n')}`)
+  const hasExplicitPrompt = Boolean(options.explicitPrompt?.trim())
+  if (options.mode === 'look-around' || !hasExplicitPrompt) {
+    const checkLines = checks.map((c) => `- [${c.label}] ${c.promptHint}`)
+    sections.push(`What to inspect during this wake-up:\n${checkLines.join('\n')}`)
+  }
 
   if (context.proactiveRules?.length) {
     sections.push(
@@ -424,6 +427,10 @@ export function buildBotAutoWakePrompt(
       'Inspect all relevant integrations strictly read-only. Never modify files, send external messages, install upgrades, or merge PRs.',
       'When you find an actionable item (urgent email, needed server update, failed check, issue, or follow-up), call `bot_suggest` with a concise title, why, optional link, and proposedAction (`bot_item`, `thread_prepare`, or `response_prepare`).',
       'If nothing needs attention across your connected tools, reply briefly that everything looks healthy.',
+    )
+  } else {
+    sections.push(
+      'Focus directly on this wake-up request. If nothing needs attention, reply in one short sentence so the thread stays low-noise.',
     )
   }
 

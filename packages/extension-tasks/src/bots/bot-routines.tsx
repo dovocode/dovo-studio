@@ -1,16 +1,46 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { formatDateTime, useStudioHost, useWorkspace } from '@dovo/studio-core'
 import {
+  BOT_WAKEUP_MAX_CONSECUTIVE_FAILURES,
   botResultSchema,
   botRoutines,
   botRunStatusLabel,
   botWakeupPresets,
   botWorkInbox,
+  formatBotWakeupSchedule,
   inferBotAutoWakeChecks,
+  isBotWakeupSnoozed,
+  previewWakeupOccurrences,
   type BotWakeup,
+  type BotWakeupOutcomeKind,
+  type BotWakeupQuietHours,
 } from '@dovo/protocol'
 import { Button, Input, Switch, Textarea } from '@dovo/studio-ui'
+
+function outcomeLabel(outcome: BotWakeupOutcomeKind): string {
+  switch (outcome) {
+    case 'fired':
+      return 'Fired'
+    case 'skipped-no-change':
+      return 'Skipped · no changes (0 tokens)'
+    case 'deferred-quiet-hours':
+      return 'Deferred · quiet hours'
+    case 'deferred-busy':
+      return 'Deferred · Bot busy'
+    case 'deferred-spend':
+      return 'Deferred · spend limit'
+    case 'failed':
+      return 'Failed'
+  }
+}
+
+function toDateTimeLocalValue(iso: string): string {
+  const date = new Date(iso)
+  if (!Number.isFinite(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 
 /** Run links use the normal automation history, with its owning computer intact. */
 export function BotRoutines({ taskId }: { taskId: string }) {
@@ -23,6 +53,7 @@ export function BotRoutines({ taskId }: { taskId: string }) {
   const task = workspace.tasks.find((t) => t.id === taskId)
   const wakeups = task?.bot?.wakeups ?? []
   const wakeupsSupported = snapshot?.botWakeupsSupported === true
+  const wakeupControlsSupported = snapshot?.botWakeupControlsSupported === true
   const botPaused = task?.bot?.state === 'paused'
   const suggestedChecks = task?.bot
     ? inferBotAutoWakeChecks({
@@ -51,16 +82,93 @@ export function BotRoutines({ taskId }: { taskId: string }) {
       })
     : []
 
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+
   const [adding, setAdding] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [presetId, setPresetId] = useState<string>('15m')
   const [label, setLabel] = useState('')
   const [prompt, setPrompt] = useState('')
   const [customCron, setCustomCron] = useState('')
+  const [specificTime, setSpecificTime] = useState('')
+  const [formTimezone, setFormTimezone] = useState(timezone)
+  const [onlyOnChange, setOnlyOnChange] = useState(false)
+  const [skipIfBusy, setSkipIfBusy] = useState(true)
+  const [quietEnabled, setQuietEnabled] = useState(false)
+  const [quietStart, setQuietStart] = useState('22:00')
+  const [quietEnd, setQuietEnd] = useState('07:00')
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [deletedUndo, setDeletedUndo] = useState<BotWakeup | null>(null)
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const resetForm = () => {
+    setEditingId(null)
+    setPresetId('15m')
+    setLabel('')
+    setPrompt('')
+    setCustomCron('')
+    setSpecificTime('')
+    setFormTimezone(timezone)
+    setOnlyOnChange(false)
+    setSkipIfBusy(true)
+    setQuietEnabled(false)
+    setQuietStart('22:00')
+    setQuietEnd('07:00')
+    setAdding(false)
+  }
+
+  const startEditing = (wakeup: BotWakeup) => {
+    setError('')
+    setNotice('')
+    setEditingId(wakeup.id)
+    setLabel(wakeup.label)
+    setPrompt(wakeup.prompt)
+    setFormTimezone(wakeup.timezone || timezone)
+    setOnlyOnChange(Boolean(wakeup.onlyOnChange))
+    setSkipIfBusy(wakeup.skipIfBusy ?? wakeup.kind === 'recurring')
+    setQuietEnabled(Boolean(wakeup.quietHours))
+    setQuietStart(wakeup.quietHours?.start ?? '22:00')
+    setQuietEnd(wakeup.quietHours?.end ?? '07:00')
+    if (wakeup.kind === 'recurring') {
+      const matched = botWakeupPresets.find(
+        (item) => item.kind === 'recurring' && item.schedule === wakeup.schedule,
+      )
+      if (matched) {
+        setPresetId(matched.id)
+        setCustomCron('')
+      } else {
+        setPresetId('custom')
+        setCustomCron(wakeup.schedule ?? '')
+      }
+      setSpecificTime('')
+    } else {
+      setPresetId('at')
+      setSpecificTime(toDateTimeLocalValue(wakeup.wakeAt))
+      setCustomCron('')
+    }
+    setAdding(true)
+  }
+
+  const activeCron = useMemo(() => {
+    if (presetId === 'custom') return customCron.trim()
+    const chosen = botWakeupPresets.find((item) => item.id === presetId)
+    return chosen?.kind === 'recurring' ? chosen.schedule : ''
+  }, [presetId, customCron])
+
+  const schedulePreview = useMemo(() => {
+    if (!activeCron) return { runs: [] as string[], error: '' }
+    try {
+      return { runs: previewWakeupOccurrences(activeCron, formTimezone, 3), error: '' }
+    } catch (cause) {
+      return {
+        runs: [] as string[],
+        error: cause instanceof Error ? cause.message : String(cause),
+      }
+    }
+  }, [activeCron, formTimezone])
 
   const runAction = async (fn: () => Promise<void>, message?: string) => {
     setBusy(true)
@@ -87,32 +195,71 @@ export function BotRoutines({ taskId }: { taskId: string }) {
       return
     }
     const useCustomCron = presetId === 'custom'
-    await runAction(async () => {
-      await request(
-        '/api/bots/wakeup/upsert',
-        {
-          id: taskId,
-          label: trimmedLabel,
-          prompt: trimmedPrompt,
-          kind: useCustomCron ? 'recurring' : (chosen?.kind ?? 'once'),
-          ...(useCustomCron
-            ? { schedule: customCron.trim(), timezone }
-            : chosen?.kind === 'recurring'
-              ? { schedule: chosen.schedule, timezone }
-              : { delayMinutes: chosen?.delayMinutes ?? 15 }),
-          enabled: true,
-        },
-        botResultSchema,
-      )
-      setLabel('')
-      setPrompt('')
-      setCustomCron('')
-      setAdding(false)
-    }, 'Wake-up scheduled.')
+    const useSpecificTime = presetId === 'at'
+    if ((useCustomCron || chosen?.kind === 'recurring') && schedulePreview.error) {
+      setError(schedulePreview.error)
+      return
+    }
+    let wakeAtIso: string | undefined
+    if (useSpecificTime) {
+      const parsed = new Date(specificTime)
+      if (!specificTime || !Number.isFinite(parsed.getTime())) {
+        setError('Pick a valid date and time for a one-time wake-up.')
+        return
+      }
+      wakeAtIso = parsed.toISOString()
+    }
+    const isRecurring = useCustomCron || chosen?.kind === 'recurring'
+    const quietHours: BotWakeupQuietHours | null | undefined = wakeupControlsSupported
+      ? quietEnabled
+        ? { start: quietStart, end: quietEnd, timezone: formTimezone }
+        : null
+      : undefined
+
+    await runAction(
+      async () => {
+        await request(
+          '/api/bots/wakeup/upsert',
+          {
+            id: taskId,
+            ...(editingId ? { wakeupId: editingId } : {}),
+            label: trimmedLabel,
+            prompt: trimmedPrompt,
+            kind: isRecurring ? 'recurring' : 'once',
+            ...(useCustomCron
+              ? { schedule: customCron.trim(), timezone: formTimezone }
+              : chosen?.kind === 'recurring'
+                ? { schedule: chosen.schedule, timezone: formTimezone }
+                : useSpecificTime
+                  ? { wakeAt: wakeAtIso }
+                  : { delayMinutes: chosen?.delayMinutes ?? 15 }),
+            ...(wakeupControlsSupported
+              ? {
+                  quietHours,
+                  skipIfBusy,
+                  onlyOnChange: isRecurring ? onlyOnChange : false,
+                }
+              : {}),
+            enabled: true,
+          },
+          botResultSchema,
+        )
+        resetForm()
+      },
+      editingId ? 'Wake-up updated.' : 'Wake-up scheduled.',
+    )
   }
 
-  const toggleWakeup = (wakeup: BotWakeup, enabled: boolean) =>
+  const toggleWakeup = (wakeup: BotWakeup, enabled: boolean, message?: string) =>
     void runAction(async () => {
+      if (wakeupControlsSupported) {
+        await request(
+          '/api/bots/wakeup/toggle',
+          { id: taskId, wakeupId: wakeup.id, enabled },
+          botResultSchema,
+        )
+        return
+      }
       await request(
         '/api/bots/wakeup/upsert',
         {
@@ -128,12 +275,60 @@ export function BotRoutines({ taskId }: { taskId: string }) {
         },
         botResultSchema,
       )
-    })
+    }, message)
 
-  const deleteWakeup = (wakeupId: string) =>
+  const snoozeWakeup = (wakeup: BotWakeup, snoozedUntil: string | null) =>
+    void runAction(
+      async () => {
+        await request(
+          '/api/bots/wakeup/snooze',
+          { id: taskId, wakeupId: wakeup.id, snoozedUntil },
+          botResultSchema,
+        )
+      },
+      snoozedUntil ? `Snoozed "${wakeup.label}".` : `Resumed "${wakeup.label}".`,
+    )
+
+  const deleteWakeup = (wakeup: BotWakeup) =>
     void runAction(async () => {
-      await request('/api/bots/wakeup/delete', { id: taskId, wakeupId }, botResultSchema)
-    })
+      await request('/api/bots/wakeup/delete', { id: taskId, wakeupId: wakeup.id }, botResultSchema)
+      setConfirmDeleteId(null)
+      setDeletedUndo(wakeup)
+    }, `Deleted "${wakeup.label}".`)
+
+  const restoreDeletedWakeup = () => {
+    if (!deletedUndo) return
+    const item = deletedUndo
+    void runAction(async () => {
+      await request(
+        '/api/bots/wakeup/upsert',
+        {
+          id: taskId,
+          label: item.label,
+          prompt: item.prompt,
+          kind: item.kind,
+          ...(item.kind === 'recurring'
+            ? { schedule: item.schedule, timezone: item.timezone ?? timezone }
+            : {
+                wakeAt:
+                  Date.parse(item.wakeAt) > Date.now()
+                    ? item.wakeAt
+                    : new Date(Date.now() + 15 * 60_000).toISOString(),
+              }),
+          ...(wakeupControlsSupported
+            ? {
+                ...(item.quietHours ? { quietHours: item.quietHours } : {}),
+                ...(item.skipIfBusy !== undefined ? { skipIfBusy: item.skipIfBusy } : {}),
+                ...(item.onlyOnChange !== undefined ? { onlyOnChange: item.onlyOnChange } : {}),
+              }
+            : {}),
+          enabled: item.enabled,
+        },
+        botResultSchema,
+      )
+      setDeletedUndo(null)
+    }, `Restored "${item.label}".`)
+  }
 
   const triggerWakeup = (wakeupId?: string) =>
     void runAction(async () => {
@@ -164,6 +359,12 @@ export function BotRoutines({ taskId }: { taskId: string }) {
         ? { automationTarget: { runtimeId: activeRuntimeId, automationId, runId } }
         : {}),
     })
+
+  const nowMs = Date.now()
+  const isFormRecurring =
+    presetId === 'custom' ||
+    botWakeupPresets.some((item) => item.id === presetId && item.kind === 'recurring')
+
   return (
     <section className="grid gap-4" aria-label={uiText('Routines')}>
       <div className="grid gap-3">
@@ -175,6 +376,7 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                 size="sm"
                 variant="outline"
                 disabled={!connected || busy || botPaused}
+                title={botPaused ? 'Resume this Bot before sending a wake-up.' : undefined}
                 onClick={() => triggerWakeup()}
               >
                 Wake now
@@ -183,7 +385,10 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                 size="sm"
                 variant="secondary"
                 disabled={!connected || busy}
-                onClick={() => setAdding((current) => !current)}
+                onClick={() => {
+                  if (adding) resetForm()
+                  else setAdding(true)
+                }}
               >
                 {adding ? 'Cancel' : 'Add wake-up'}
               </Button>
@@ -195,6 +400,11 @@ export function BotRoutines({ taskId }: { taskId: string }) {
           server updates, calendars, or open work automatically. Bots can also schedule their own
           follow-ups.
         </p>
+        {botPaused && (
+          <p role="status" className="text-xs text-muted-foreground">
+            This Bot is paused. Scheduled and manual wake-ups resume once the Bot is unpaused.
+          </p>
+        )}
         {wakeupsSupported && suggestedChecks.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[0.6875rem] text-muted-foreground">Quick checks:</span>
@@ -206,10 +416,14 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                 className="h-6 rounded-full px-2.5 text-[0.6875rem]"
                 disabled={!connected || busy}
                 onClick={() => {
+                  setEditingId(null)
                   setLabel(check.label)
                   setPrompt(check.promptHint)
                   setPresetId('custom')
                   setCustomCron(check.suggestedSchedule)
+                  setFormTimezone(timezone)
+                  setOnlyOnChange(true)
+                  setSkipIfBusy(true)
                   setAdding(true)
                 }}
               >
@@ -229,12 +443,30 @@ export function BotRoutines({ taskId }: { taskId: string }) {
           </p>
         )}
         {notice && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {notice}
-          </p>
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+          >
+            <span>{notice}</span>
+            {deletedUndo && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!connected || busy}
+                onClick={restoreDeletedWakeup}
+              >
+                Undo delete
+              </Button>
+            )}
+          </div>
         )}
         {wakeupsSupported && adding && (
           <div className="grid gap-2.5 rounded-xl bg-muted/40 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium">
+                {editingId ? 'Edit wake-up' : 'New wake-up'}
+              </span>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {botWakeupPresets.map((item) => (
                 <Button
@@ -249,6 +481,21 @@ export function BotRoutines({ taskId }: { taskId: string }) {
               ))}
               <Button
                 size="sm"
+                variant={presetId === 'at' ? 'secondary' : 'ghost'}
+                className="rounded-full text-xs"
+                onClick={() => {
+                  setPresetId('at')
+                  if (!specificTime) {
+                    setSpecificTime(
+                      toDateTimeLocalValue(new Date(Date.now() + 30 * 60_000).toISOString()),
+                    )
+                  }
+                }}
+              >
+                Specific time
+              </Button>
+              <Button
+                size="sm"
                 variant={presetId === 'custom' ? 'secondary' : 'ghost'}
                 className="rounded-full text-xs"
                 onClick={() => setPresetId('custom')}
@@ -256,6 +503,14 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                 Custom cron
               </Button>
             </div>
+            {presetId === 'at' && (
+              <Input
+                type="datetime-local"
+                aria-label="Wake-up date and time"
+                value={specificTime}
+                onChange={(event) => setSpecificTime(event.target.value)}
+              />
+            )}
             {presetId === 'custom' && (
               <Input
                 aria-label="Cron expression"
@@ -263,6 +518,19 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                 value={customCron}
                 onChange={(event) => setCustomCron(event.target.value)}
               />
+            )}
+            {isFormRecurring && (
+              <div className="grid gap-1 text-[0.6875rem]">
+                {schedulePreview.error ? (
+                  <p role="alert" className="text-destructive">
+                    {schedulePreview.error}
+                  </p>
+                ) : schedulePreview.runs.length > 0 ? (
+                  <p className="text-muted-foreground">
+                    Next runs: {schedulePreview.runs.map((iso) => formatDateTime(iso)).join(' · ')}
+                  </p>
+                ) : null}
+              </div>
             )}
             <Input
               aria-label="Wake-up label"
@@ -277,69 +545,272 @@ export function BotRoutines({ taskId }: { taskId: string }) {
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
             />
+            {wakeupControlsSupported && (
+              <div className="grid gap-2 rounded-lg bg-background/50 p-2.5 text-xs">
+                {isFormRecurring && (
+                  <label className="flex items-center justify-between gap-2">
+                    <span>
+                      <span className="font-medium">Only wake on change</span>
+                      <span className="block text-[0.6875rem] text-muted-foreground">
+                        Skip unchanged polls with 0 tokens using the signal gate.
+                      </span>
+                    </span>
+                    <Switch
+                      aria-label="Only wake on change"
+                      checked={onlyOnChange}
+                      onCheckedChange={setOnlyOnChange}
+                    />
+                  </label>
+                )}
+                <label className="flex items-center justify-between gap-2">
+                  <span>
+                    <span className="font-medium">Coalesce while busy</span>
+                    <span className="block text-[0.6875rem] text-muted-foreground">
+                      Defer if this Bot is already working or has this wake-up queued.
+                    </span>
+                  </span>
+                  <Switch
+                    aria-label="Coalesce while busy"
+                    checked={skipIfBusy}
+                    onCheckedChange={setSkipIfBusy}
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2">
+                  <span>
+                    <span className="font-medium">Quiet hours</span>
+                    <span className="block text-[0.6875rem] text-muted-foreground">
+                      Defer automatic runs during local quiet hours.
+                    </span>
+                  </span>
+                  <Switch
+                    aria-label="Enable quiet hours"
+                    checked={quietEnabled}
+                    onCheckedChange={setQuietEnabled}
+                  />
+                </label>
+                {quietEnabled && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <Input
+                      type="time"
+                      aria-label="Quiet hours start"
+                      className="h-7 w-28 text-xs"
+                      value={quietStart}
+                      onChange={(event) => setQuietStart(event.target.value)}
+                    />
+                    <span className="text-muted-foreground">to</span>
+                    <Input
+                      type="time"
+                      aria-label="Quiet hours end"
+                      className="h-7 w-28 text-xs"
+                      value={quietEnd}
+                      onChange={(event) => setQuietEnd(event.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[0.6875rem] text-muted-foreground">Time zone: {timezone}</span>
-              <Button size="sm" disabled={!connected || busy} onClick={() => void scheduleWakeup()}>
-                Save wake-up
-              </Button>
+              <span className="text-[0.6875rem] text-muted-foreground">
+                Time zone: {formTimezone}
+              </span>
+              <div className="flex gap-1.5">
+                {editingId && (
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={resetForm}>
+                    Cancel
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  disabled={!connected || busy}
+                  onClick={() => void scheduleWakeup()}
+                >
+                  {editingId ? 'Update wake-up' : 'Save wake-up'}
+                </Button>
+              </div>
             </div>
           </div>
         )}
         {wakeupsSupported &&
-          wakeups.map((wakeup) => (
-            <div key={wakeup.id} className="grid gap-2 rounded-xl bg-muted/35 p-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-medium">{wakeup.label}</span>
-                    <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
-                      {wakeup.kind === 'recurring' ? wakeup.schedule : 'One-time'}
-                    </span>
-                    {wakeup.source === 'bot' && (
-                      <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
-                        Self-scheduled
+          wakeups.map((wakeup) => {
+            const snoozed = isBotWakeupSnoozed(wakeup, nowMs)
+            const autoDisabled =
+              !wakeup.enabled &&
+              (wakeup.consecutiveFailures ?? 0) >= BOT_WAKEUP_MAX_CONSECUTIVE_FAILURES
+            const inBackoff =
+              wakeup.enabled && Boolean(wakeup.retryAfter) && Date.parse(wakeup.retryAfter!) > nowMs
+            const historyExpanded = expandedHistoryId === wakeup.id
+            const runs = wakeup.recentRuns ?? []
+
+            return (
+              <div key={wakeup.id} className="grid gap-2 rounded-xl bg-muted/35 p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-medium">{wakeup.label}</span>
+                      <span
+                        title={wakeup.schedule}
+                        className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground"
+                      >
+                        {formatBotWakeupSchedule(wakeup)}
                       </span>
+                      {wakeup.source === 'bot' && (
+                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
+                          Self-scheduled
+                        </span>
+                      )}
+                      {wakeup.onlyOnChange && (
+                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
+                          Only on change
+                        </span>
+                      )}
+                      {wakeup.quietHours && (
+                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
+                          Quiet {wakeup.quietHours.start}–{wakeup.quietHours.end}
+                        </span>
+                      )}
+                      {snoozed && wakeup.snoozedUntil && (
+                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
+                          Snoozed until {formatDateTime(wakeup.snoozedUntil)}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{wakeup.prompt}</p>
+                    <p className="mt-1 text-[0.6875rem] text-muted-foreground">
+                      {autoDisabled
+                        ? `Auto-disabled after ${wakeup.consecutiveFailures} failures`
+                        : inBackoff && wakeup.retryAfter
+                          ? `Retrying at ${formatDateTime(wakeup.retryAfter)} (attempt ${wakeup.consecutiveFailures}/${BOT_WAKEUP_MAX_CONSECUTIVE_FAILURES})`
+                          : snoozed && wakeup.snoozedUntil
+                            ? `Snoozed until ${formatDateTime(wakeup.snoozedUntil)}`
+                            : wakeup.enabled
+                              ? `Next: ${formatDateTime(wakeup.wakeAt)}${wakeup.timezone ? ` (${wakeup.timezone})` : ''}`
+                              : wakeup.lastFiredAt
+                                ? `Last ran: ${formatDateTime(wakeup.lastFiredAt)}`
+                                : 'Paused'}
+                    </p>
+                    {wakeup.lastOutcome && (
+                      <p className="mt-0.5 text-[0.6875rem] text-muted-foreground">
+                        Last outcome: {outcomeLabel(wakeup.lastOutcome)}
+                        {wakeup.lastOutcomeReason ? ` — ${wakeup.lastOutcomeReason}` : ''}
+                      </p>
+                    )}
+                    {wakeup.lastError && (
+                      <p className="mt-1 text-[0.6875rem] text-destructive">{wakeup.lastError}</p>
                     )}
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">{wakeup.prompt}</p>
-                  <p className="mt-1 text-[0.6875rem] text-muted-foreground">
-                    {wakeup.enabled
-                      ? `Next: ${formatDateTime(wakeup.wakeAt)}`
-                      : wakeup.lastFiredAt
-                        ? `Last ran: ${formatDateTime(wakeup.lastFiredAt)}`
-                        : 'Paused'}
-                  </p>
-                  {wakeup.lastError && (
-                    <p className="mt-1 text-[0.6875rem] text-destructive">{wakeup.lastError}</p>
+                  <Switch
+                    aria-label={`Enable wake-up ${wakeup.label}`}
+                    disabled={!connected || busy}
+                    checked={wakeup.enabled}
+                    onCheckedChange={(checked) => toggleWakeup(wakeup, checked)}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {autoDisabled && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={!connected || busy}
+                      onClick={() => toggleWakeup(wakeup, true, `Re-enabled "${wakeup.label}".`)}
+                    >
+                      Retry & re-enable
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!connected || busy || botPaused}
+                    title={botPaused ? 'Resume this Bot before sending a wake-up.' : undefined}
+                    onClick={() => triggerWakeup(wakeup.id)}
+                  >
+                    Wake now
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!connected || busy}
+                    onClick={() => startEditing(wakeup)}
+                  >
+                    Edit
+                  </Button>
+                  {wakeupControlsSupported &&
+                    wakeup.enabled &&
+                    (snoozed ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!connected || busy}
+                        onClick={() => snoozeWakeup(wakeup, null)}
+                      >
+                        Clear snooze
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!connected || busy}
+                        onClick={() =>
+                          snoozeWakeup(wakeup, new Date(Date.now() + 60 * 60_000).toISOString())
+                        }
+                      >
+                        Snooze 1h
+                      </Button>
+                    ))}
+                  {runs.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setExpandedHistoryId(historyExpanded ? null : wakeup.id)}
+                    >
+                      {historyExpanded ? 'Hide history' : `History (${runs.length})`}
+                    </Button>
+                  )}
+                  {confirmDeleteId === wakeup.id ? (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={!connected || busy}
+                        onClick={() => deleteWakeup(wakeup)}
+                      >
+                        Confirm delete
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => setConfirmDeleteId(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={!connected || busy}
+                      onClick={() => setConfirmDeleteId(wakeup.id)}
+                    >
+                      Delete
+                    </Button>
                   )}
                 </div>
-                <Switch
-                  aria-label={`Enable wake-up ${wakeup.label}`}
-                  disabled={!connected || busy}
-                  checked={wakeup.enabled}
-                  onCheckedChange={(checked) => toggleWakeup(wakeup, checked)}
-                />
+                {historyExpanded && runs.length > 0 && (
+                  <ul
+                    aria-label={`${wakeup.label} recent runs`}
+                    className="grid gap-1 rounded-lg bg-background/50 p-2 text-[0.6875rem] text-muted-foreground"
+                  >
+                    {runs.slice(0, 6).map((run, idx) => (
+                      <li key={`${run.at}-${idx}`}>
+                        {formatDateTime(run.at)} · {outcomeLabel(run.outcome)}
+                        {run.reason ? ` — ${run.reason}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!connected || busy || botPaused}
-                  onClick={() => triggerWakeup(wakeup.id)}
-                >
-                  Wake now
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!connected || busy}
-                  onClick={() => deleteWakeup(wakeup.id)}
-                >
-                  Delete
-                </Button>
-              </div>
-            </div>
-          ))}
+            )
+          })}
         {wakeupsSupported && !wakeups.length && !adding && (
           <p className="text-xs text-muted-foreground">No wake-ups scheduled.</p>
         )}

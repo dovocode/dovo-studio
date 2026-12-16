@@ -747,6 +747,12 @@ export function route(
           const wakeup = s.botWakeups.toggle(run.taskId, command.wakeupId, command.enabled)
           return { wakeup }
         }
+        if (command.action === 'snooze') {
+          if (!command.wakeupId || command.snoozedUntil === undefined)
+            throw new HttpError(400, 'Provide wakeupId and snoozedUntil (or null) to snooze.')
+          const wakeup = s.botWakeups.snooze(run.taskId, command.wakeupId, command.snoozedUntil)
+          return { wakeup }
+        }
         if (!command.label || !command.prompt)
           throw new HttpError(400, 'Provide label and prompt to schedule a wake-up.')
         const wakeup = s.botWakeups.upsert(
@@ -761,6 +767,10 @@ export function route(
             schedule: command.schedule,
             timezone: command.timezone,
             enabled: command.enabled ?? true,
+            quietHours: command.quietHours,
+            skipIfBusy: command.skipIfBusy,
+            onlyOnChange: command.onlyOnChange,
+            snoozedUntil: command.snoozedUntil,
           },
           'bot',
         )
@@ -1236,6 +1246,8 @@ export function route(
               '/api/bots/update',
               '/api/bots/lifecycle',
               '/api/bots/wakeup/upsert',
+              '/api/bots/wakeup/toggle',
+              '/api/bots/wakeup/snooze',
               '/api/bots/wakeup/delete',
               '/api/bots/wakeup/trigger',
               '/api/thread-actions/send',

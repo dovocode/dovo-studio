@@ -3,24 +3,31 @@ import { Effect } from 'effect'
 import { startPolling } from '@dovo/client-runtime'
 import {
   BOT_WAKEUP_MAX_PER_BOT,
-  applyBotWakeupDispatchOutcome,
   botPaused,
   botPausedMessage,
   botWakeupMessageText,
   buildBotAutoWakePrompt,
+  commitBotWakeupDispatch,
+  evaluateBotWakeupAdmission,
   inferBotAutoWakeChecks,
-  isBotWakeupDue,
   nextWakeupTime,
   resolveWakeupTime,
+  SCRATCH_PROJECT_ID,
+  taskIsWorking,
+  validateWakeupTimezone,
   type BotAutoWakeCheck,
   type BotAutoWakeContext,
+  type BotSignalSnapshot,
   type BotWakeup,
+  type BotWakeupDispatchOutcome,
   type BotWakeupSource,
   type BotWakeupUpsert,
+  type TaskSummary,
 } from '@dovo/protocol'
 import type { Activity } from '../storage/activity.js'
 import type { WorkspaceStore } from '../storage/workspace.js'
 import type { Tasks } from '../agents/tasks/tasks.js'
+import type { BotIntelligenceStore } from '../runtime-bot-intelligence.js'
 import { errorMessage, HttpError } from '../errors.js'
 
 const WAKEUP_POLL_MS = 15_000
@@ -35,6 +42,8 @@ export class BotWakeups {
       store: WorkspaceStore
       tasks: Tasks
       activity: Activity
+      botIntelligence?: Pick<BotIntelligenceStore, 'peekSignalGate' | 'ackSignalGate'>
+      botItems?: { list?: (botId: string) => ReadonlyArray<{ id: string; status: string }> }
       resolveContext?: (botId: string) => BotAutoWakeContext | undefined
     },
   ) {}
@@ -56,21 +65,48 @@ export class BotWakeups {
     return { context, checks: inferBotAutoWakeChecks(context) }
   }
 
-  private formatWakeupText(botId: string, label: string, explicitPrompt?: string): string {
+  private formatWakeupText(
+    botId: string,
+    label: string,
+    explicitPrompt?: string,
+    signalDeltaSummary?: string,
+  ): string {
     const context = this.deps.resolveContext?.(botId)
-    if (!context) {
-      return botWakeupMessageText({
-        label,
-        prompt:
-          explicitPrompt?.trim() ||
-          'Check your ongoing responsibilities, connected MCP servers and integrations, mail/messages, server health/updates, and open work, then report anything that needs attention.',
-      })
+    const body = !context
+      ? botWakeupMessageText({
+          label,
+          prompt:
+            explicitPrompt?.trim() ||
+            'Check your ongoing responsibilities, connected MCP servers and integrations, mail/messages, server health/updates, and open work, then report anything that needs attention.',
+        })
+      : buildBotAutoWakePrompt(context, {
+          mode: 'wakeup',
+          label,
+          ...(explicitPrompt?.trim() ? { explicitPrompt: explicitPrompt.trim() } : {}),
+        })
+    return signalDeltaSummary ? `[Signal Delta: ${signalDeltaSummary}]\n\n${body}` : body
+  }
+
+  private collectSignalSnapshot(botTask: TaskSummary): BotSignalSnapshot {
+    const workspace = this.deps.store.get()
+    const dueBotItemIds = (this.deps.botItems?.list?.(botTask.id) ?? [])
+      .filter((item) => item.status !== 'done' && item.status !== 'canceled')
+      .map((item) => item.id)
+    const openPrStates: Record<string, string> = {}
+    for (const t of workspace.tasks) {
+      if (t.archived || !t.linkedPullRequests?.length) continue
+      if (
+        botTask.repositoryId &&
+        botTask.repositoryId !== SCRATCH_PROJECT_ID &&
+        t.repositoryId !== botTask.repositoryId
+      ) {
+        continue
+      }
+      for (const pr of t.linkedPullRequests) {
+        openPrStates[`${pr.repositoryUrl}#${pr.number}`] = `${t.status}:${t.files.length}`
+      }
     }
-    return buildBotAutoWakePrompt(context, {
-      mode: 'wakeup',
-      label,
-      ...(explicitPrompt?.trim() ? { explicitPrompt: explicitPrompt.trim() } : {}),
-    })
+    return { dueBotItemIds, openPrStates }
   }
 
   start() {
@@ -114,9 +150,30 @@ export class BotWakeups {
       let resolved: { wakeAt: string; schedule?: string; timezone?: string }
       try {
         resolved = resolveWakeupTime(input, now)
+        if (input.quietHours) validateWakeupTimezone(input.quietHours.timezone)
       } catch (error) {
         throw new HttpError(400, errorMessage(error))
       }
+      const nextQuietHours =
+        input.quietHours === null
+          ? undefined
+          : input.quietHours !== undefined
+            ? {
+                ...input.quietHours,
+                timezone: validateWakeupTimezone(input.quietHours.timezone),
+              }
+            : existing?.quietHours
+      const nextSnoozedUntil =
+        input.snoozedUntil === null
+          ? undefined
+          : input.snoozedUntil !== undefined
+            ? input.snoozedUntil
+            : existing?.snoozedUntil
+      const nextSkipIfBusy =
+        input.skipIfBusy !== undefined ? input.skipIfBusy : existing?.skipIfBusy
+      const nextOnlyOnChange =
+        input.onlyOnChange !== undefined ? input.onlyOnChange : existing?.onlyOnChange
+
       saved = {
         id: existing?.id ?? randomUUID(),
         label: input.label.trim(),
@@ -127,7 +184,15 @@ export class BotWakeups {
         ...(resolved.timezone ? { timezone: resolved.timezone } : {}),
         enabled: input.enabled ?? existing?.enabled ?? true,
         source: existing?.source ?? source,
+        revision: (existing?.revision ?? 0) + 1,
+        ...(nextSnoozedUntil ? { snoozedUntil: nextSnoozedUntil } : {}),
+        ...(nextQuietHours ? { quietHours: nextQuietHours } : {}),
+        ...(nextSkipIfBusy !== undefined ? { skipIfBusy: nextSkipIfBusy } : {}),
+        ...(nextOnlyOnChange !== undefined ? { onlyOnChange: nextOnlyOnChange } : {}),
         ...(existing?.lastFiredAt ? { lastFiredAt: existing.lastFiredAt } : {}),
+        ...(existing?.lastOutcome ? { lastOutcome: existing.lastOutcome } : {}),
+        ...(existing?.lastOutcomeReason ? { lastOutcomeReason: existing.lastOutcomeReason } : {}),
+        ...(existing?.recentRuns?.length ? { recentRuns: [...existing.recentRuns] } : {}),
         createdAt: existing?.createdAt ?? nowIso,
         updatedAt: nowIso,
       }
@@ -167,6 +232,8 @@ export class BotWakeups {
         ...existing,
         enabled,
         wakeAt,
+        revision: (existing.revision ?? 0) + 1,
+        ...(enabled ? { snoozedUntil: undefined } : {}),
         updatedAt: nowIso,
         lastError: undefined,
         consecutiveFailures: undefined,
@@ -186,6 +253,46 @@ export class BotWakeups {
         'task',
         botId,
         enabled ? `Bot wake-up enabled: ${saved.label}` : `Bot wake-up paused: ${saved.label}`,
+      )
+    })
+    return saved
+  }
+
+  snooze(botId: string, wakeupId: string, snoozedUntil: string | null): BotWakeup {
+    const now = new Date()
+    const nowIso = now.toISOString()
+    if (snoozedUntil !== null && !Number.isFinite(Date.parse(snoozedUntil))) {
+      throw new HttpError(400, 'Invalid snooze timestamp.')
+    }
+    let saved!: BotWakeup
+    this.deps.store.transaction(() => {
+      const task = this.deps.store.get().tasks.find((item) => item.id === botId)
+      if (!task?.bot || task.archivedAt) throw new HttpError(404, 'Bot not found')
+      const current = task.bot.wakeups ?? []
+      const existing = current.find((item) => item.id === wakeupId)
+      if (!existing) throw new HttpError(404, 'Wake-up not found')
+      saved = {
+        ...existing,
+        revision: (existing.revision ?? 0) + 1,
+        snoozedUntil: snoozedUntil ?? undefined,
+        updatedAt: nowIso,
+      }
+      this.deps.store.updateTask(botId, (t) => ({
+        ...t,
+        bot: t.bot
+          ? {
+              ...t.bot,
+              wakeups: current.map((item) => (item.id === wakeupId ? saved : item)),
+              updatedAt: nowIso,
+            }
+          : t.bot,
+      }))
+      this.deps.activity.add(
+        'task',
+        botId,
+        snoozedUntil
+          ? `Bot wake-up snoozed: ${saved.label}`
+          : `Bot wake-up snooze cleared: ${saved.label}`,
       )
     })
     return saved
@@ -232,6 +339,10 @@ export class BotWakeups {
     })
     if (wakeup) {
       const nowIso = new Date().toISOString()
+      const recent = [
+        { at: nowIso, outcome: 'fired' as const, reason: 'Manual wake-up', messageId },
+        ...(wakeup.recentRuns ?? []),
+      ].slice(0, 10)
       this.deps.store.updateTask(botId, (t) => ({
         ...t,
         bot: t.bot
@@ -242,6 +353,9 @@ export class BotWakeups {
                   ? {
                       ...item,
                       lastFiredAt: nowIso,
+                      lastOutcome: 'fired' as const,
+                      lastOutcomeReason: 'Manual wake-up',
+                      recentRuns: recent,
                       lastError: undefined,
                       consecutiveFailures: undefined,
                       retryAfter: undefined,
@@ -262,37 +376,133 @@ export class BotWakeups {
     return { messageId }
   }
 
+  private commitOutcome(
+    botId: string,
+    wakeupId: string,
+    expectedRevision: number,
+    outcome: BotWakeupDispatchOutcome,
+    nowMs: number,
+  ) {
+    const nowIso = new Date(nowMs).toISOString()
+    this.deps.store.transaction(() => {
+      const task = this.deps.store.get().tasks.find((item) => item.id === botId)
+      if (!task?.bot) return
+      const current = task.bot.wakeups ?? []
+      let changed = false
+      const nextWakeups = current.map((item) => {
+        if (item.id !== wakeupId) return item
+        const next = commitBotWakeupDispatch(item, { expectedRevision }, outcome, nowMs)
+        if (next !== item) changed = true
+        return next
+      })
+      if (!changed) return
+      this.deps.store.updateTask(botId, (t) => ({
+        ...t,
+        bot: t.bot ? { ...t.bot, wakeups: nextWakeups, updatedAt: nowIso } : t.bot,
+      }))
+    })
+  }
+
+  private computeNextRecurring(
+    wakeup: BotWakeup,
+    now: Date,
+  ): { nextWakeAt?: string; scheduleError?: string } {
+    if (wakeup.kind !== 'recurring' || !wakeup.schedule) return {}
+    try {
+      return { nextWakeAt: nextWakeupTime(wakeup.schedule, wakeup.timezone, now) }
+    } catch (error) {
+      return { scheduleError: errorMessage(error).slice(0, 500) }
+    }
+  }
+
   async tick(nowMs = Date.now()) {
     if (this.stopping || this.running) return
     this.running = true
     try {
       const now = new Date(nowMs)
-      const nowIso = now.toISOString()
-      const candidates: Array<{ botId: string; wakeup: BotWakeup; scheduledMs: number }> = []
+      const candidates: Array<{ botId: string; wakeupId: string }> = []
       for (const task of this.deps.store.get().tasks) {
         if (!task.bot || task.archivedAt || task.replica || botPaused(task)) continue
         for (const wakeup of task.bot.wakeups ?? []) {
-          if (!isBotWakeupDue(wakeup, nowMs)) continue
-          const scheduledMs = Date.parse(wakeup.wakeAt)
-          candidates.push({ botId: task.id, wakeup, scheduledMs })
+          if (!wakeup.enabled) continue
+          candidates.push({ botId: task.id, wakeupId: wakeup.id })
         }
       }
-      for (const { botId, wakeup, scheduledMs } of candidates) {
+
+      for (const { botId, wakeupId } of candidates) {
         if (this.stopping) break
-        const messageId = `wakeup:${wakeup.id}:${scheduledMs}`
+        // Re-read live task & wakeup immediately before dispatch so deletions, pauses, or edits
+        // made while an earlier candidate was sending are strictly respected.
+        const liveTask = this.deps.store.get().tasks.find((item) => item.id === botId)
+        if (!liveTask?.bot || liveTask.archivedAt || liveTask.replica) continue
+        const wakeup = (liveTask.bot.wakeups ?? []).find((item) => item.id === wakeupId)
+        if (!wakeup) continue
+
+        const expectedRevision = wakeup.revision ?? 0
+        const summary = this.deps.store.taskSummary(botId)
+        const pendingSameWakeup =
+          summary.queue?.some((q) => q.id.startsWith(`wakeup:${wakeup.id}:`)) ?? false
+        const admission = evaluateBotWakeupAdmission(wakeup, nowMs, {
+          botPaused: botPaused(liveTask),
+          spendPaused: Boolean(liveTask.spendPause),
+          botBusy: taskIsWorking(liveTask),
+          pendingSameWakeup,
+        })
+
+        if (admission.kind === 'ineligible') continue
+        if (admission.kind === 'defer') {
+          this.commitOutcome(
+            botId,
+            wakeup.id,
+            expectedRevision,
+            { deferred: true, outcome: admission.outcome, reason: admission.reason },
+            nowMs,
+          )
+          continue
+        }
+
+        // Optional zero-token signal gate for monitoring wake-ups: peek before send, and only
+        // acknowledge a changed snapshot after dispatch succeeds.
+        let signalDeltaSummary: string | undefined
+        let pendingSignalAck: { scopeKey: string; snapshot: BotSignalSnapshot } | undefined
+        if (wakeup.onlyOnChange && this.deps.botIntelligence) {
+          const scopeKey = `wakeup:${botId}:${wakeup.id}`
+          const snapshot = this.collectSignalSnapshot(liveTask)
+          const gate = this.deps.botIntelligence.peekSignalGate(scopeKey, snapshot)
+          if (!gate.changed) {
+            const { nextWakeAt, scheduleError } = this.computeNextRecurring(wakeup, now)
+            this.deps.botIntelligence.ackSignalGate(scopeKey, snapshot, false, botId)
+            this.commitOutcome(
+              botId,
+              wakeup.id,
+              expectedRevision,
+              {
+                skippedNoChange: true,
+                nextWakeAt,
+                scheduleError,
+                reason: 'No signal changes since last check (0 tokens spent).',
+              },
+              nowMs,
+            )
+            continue
+          }
+          signalDeltaSummary = gate.summary
+          pendingSignalAck = { scopeKey, snapshot }
+        }
+
+        const scheduledMs = Date.parse(wakeup.wakeAt)
+        const messageId = `wakeup:${wakeup.id}:r${expectedRevision}:${scheduledMs}`
         let nextError: string | undefined
         try {
-          // Advance state before sending or idempotently send with deterministic messageId so a
-          // restart never fires the same scheduled slot twice.
           const existing = this.deps.store.task(botId)
           const alreadySent =
             existing.messages.some((m) => m.id === messageId) ||
-            this.deps.store.taskSummary(botId).queue?.some((q) => q.id === messageId)
+            summary.queue?.some((q) => q.id === messageId)
           if (!alreadySent) {
             await this.deps.tasks.send(
               botId,
               messageId,
-              this.formatWakeupText(botId, wakeup.label, wakeup.prompt),
+              this.formatWakeupText(botId, wakeup.label, wakeup.prompt, signalDeltaSummary),
               [],
               {
                 kind: 'system',
@@ -303,36 +513,40 @@ export class BotWakeups {
         } catch (error) {
           nextError = errorMessage(error).slice(0, 500)
         }
-        this.deps.store.transaction(() => {
-          const task = this.deps.store.get().tasks.find((item) => item.id === botId)
-          if (!task?.bot) return
-          const current = task.bot.wakeups ?? []
-          const nextWakeups = current.map((item) => {
-            if (item.id !== wakeup.id) return item
-            if (nextError) {
-              return applyBotWakeupDispatchOutcome(item, { ok: false, error: nextError }, nowMs)
-            }
-            if (item.kind === 'recurring' && item.schedule) {
-              let nextWakeAt: string | undefined
-              let scheduleError: string | undefined
-              try {
-                nextWakeAt = nextWakeupTime(item.schedule, item.timezone, now)
-              } catch (error) {
-                scheduleError = errorMessage(error).slice(0, 500)
-              }
-              return applyBotWakeupDispatchOutcome(
-                item,
-                { ok: true, nextWakeAt, scheduleError },
-                nowMs,
-              )
-            }
-            return applyBotWakeupDispatchOutcome(item, { ok: true }, nowMs)
-          })
-          this.deps.store.updateTask(botId, (t) => ({
-            ...t,
-            bot: t.bot ? { ...t.bot, wakeups: nextWakeups, updatedAt: nowIso } : t.bot,
-          }))
-        })
+
+        if (nextError) {
+          this.commitOutcome(
+            botId,
+            wakeup.id,
+            expectedRevision,
+            { ok: false, error: nextError },
+            nowMs,
+          )
+          continue
+        }
+
+        if (pendingSignalAck && this.deps.botIntelligence) {
+          this.deps.botIntelligence.ackSignalGate(
+            pendingSignalAck.scopeKey,
+            pendingSignalAck.snapshot,
+            true,
+            botId,
+          )
+        }
+        const { nextWakeAt, scheduleError } = this.computeNextRecurring(wakeup, now)
+        this.commitOutcome(
+          botId,
+          wakeup.id,
+          expectedRevision,
+          {
+            ok: true,
+            nextWakeAt,
+            scheduleError,
+            messageId,
+            ...(signalDeltaSummary ? { reason: `Signal delta: ${signalDeltaSummary}` } : {}),
+          },
+          nowMs,
+        )
       }
     } finally {
       this.running = false
