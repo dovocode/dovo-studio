@@ -27,7 +27,7 @@ function App(){const attachments=useAttachments({id:'task',draftAttachments:wind
     },
     {
       path: '@dovo/studio-core',
-      contents: `export * from '@dovo/protocol';export const useWorkspace=()=>({request:window.request,connected:true,snapshot:undefined});`,
+      contents: `export * from '@dovo/protocol';export const useWorkspace=()=>({request:window.request,connected:true,snapshot:undefined});export const readAppPreferences=()=>({});`,
     },
     {
       path: '@dovo/studio-core/state',
