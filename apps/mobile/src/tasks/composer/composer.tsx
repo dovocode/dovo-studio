@@ -330,7 +330,7 @@ export function Composer({
       devices = []
     }
     const activeRuntimeTarget =
-      defaultDictationRuntimeId ?? (runtimeDictationIds.length > 0 ? runtimeDictationIds[0] : null)
+      defaultDictationRuntimeId ?? (runtimeDictationIds?.length ? runtimeDictationIds[0] : null)
     const activeComputer = activeRuntimeTarget
       ? (devices.find((entry) => entry.runtimeId === activeRuntimeTarget) ?? null)
       : null

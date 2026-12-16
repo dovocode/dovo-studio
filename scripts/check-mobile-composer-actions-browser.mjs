@@ -171,7 +171,7 @@ export const GestureDetector=({gesture,children})=>{const state=useRef(null);if(
     path: '../../runtime/preferences/app-preferences',
     importer: mobile,
     contents:
-      'export const useCarMode=()=>false;export const useMobilePreferences=()=>({showPlanButton:window.showPlanButton===true,showContextUsage:window.showContextUsage!==false,minimalComposer:window.minimalComposer!==false});',
+      'export const useCarMode=()=>false;export const updateMobilePreferences=()=>{};export const useMobilePreferences=()=>({showPlanButton:window.showPlanButton===true,showContextUsage:window.showContextUsage!==false,minimalComposer:window.minimalComposer!==false,runtimeDictationIds:[],defaultDictationRuntimeId:null});',
   },
   { path: './harness-icon', importer: mobile, contents: 'export const HarnessIcon=()=>null;' },
   {
