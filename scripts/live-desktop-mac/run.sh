@@ -19,6 +19,7 @@ if [[ ! -x "$OVERLAY_BIN" || "$SCRIPT_DIR/SkydiveOverlay.swift" -nt "$OVERLAY_BI
     -framework ApplicationServices \
     -framework CoreGraphics \
     -framework QuartzCore \
+    -framework Vision \
     "$SCRIPT_DIR/SkydiveOverlay.swift" -o "$OVERLAY_BIN"
 else
   echo "[1/4] SkydiveOverlay binary up-to-date: $OVERLAY_BIN"

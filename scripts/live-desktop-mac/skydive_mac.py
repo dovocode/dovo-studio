@@ -341,6 +341,16 @@ class HudClient:
         except Exception:
             return []
 
+    def vision_ocr(self, image_path: Path) -> list[dict[str, Any]]:
+        if not self.binary or not self.binary.exists():
+            return []
+        try:
+            out = subprocess.check_output([str(self.binary), "--vision-ocr", str(image_path)], timeout=3, text=True)
+            data = json.loads(out)
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
     def act(self, req: dict[str, Any]) -> dict[str, Any]:
         if not self.binary or not self.binary.exists():
             return {"ok": False, "error": "SkydiveOverlay binary missing"}
@@ -548,15 +558,37 @@ class GroundingCascade:
         if not self.capture_screen(shot):
             return None
 
-        # Stage 2: RapidOCR (16.2 MB ONNX)
+        # Stage 2a: Apple Silicon Native Vision OCR (~100 ms on 5K Retina via ANE/Metal, 0 MB!)
+        t1 = time.perf_counter()
+        v_elems = self.hud.vision_ocr(shot)
+        if v_elems:
+            best_v, v_score = match_target_in_elements(target, v_elems, threshold=0.72)
+            if best_v is not None:
+                dt = round((time.perf_counter() - t1) * 1000, 1)
+                box = best_v["box"]
+                return {
+                    "stage": "apple_vision_ocr",
+                    "elapsed_ms": dt,
+                    "score": v_score,
+                    "label": best_v["label"],
+                    "box": box,
+                    "cx": (box["x1"] + box["x2"]) / 2,
+                    "cy": (box["y1"] + box["y2"]) / 2,
+                }
+
+        # Stage 2b: RapidOCR fallback (resized to max 1440px so 5K Retina doesn't take 4.5s!)
         ocr = self._get_ocr()
         if ocr is not None:
             from PIL import Image  # type: ignore
 
-            t1 = time.perf_counter()
-            im = Image.open(shot)
+            t1b = time.perf_counter()
+            im = Image.open(shot).convert("RGB")
+            if max(im.size) > 1440:
+                im.thumbnail((1440, 1440), Image.Resampling.BILINEAR)
+            small_shot = Path(tempfile.gettempdir()) / "skydive-mac-screen-1440.jpg"
+            im.save(small_shot, format="JPEG", quality=85)
             w, h = im.size
-            res, _ = ocr(str(shot))
+            res, _ = ocr(str(small_shot))
             if res:
                 ocr_elems = []
                 for poly, text, conf in res:
@@ -574,10 +606,10 @@ class GroundingCascade:
                     })
                 best_ocr, ocr_score = match_target_in_elements(target, ocr_elems, threshold=0.72)
                 if best_ocr is not None:
-                    dt = round((time.perf_counter() - t1) * 1000, 1)
+                    dt = round((time.perf_counter() - t1b) * 1000, 1)
                     box = best_ocr["box"]
                     return {
-                        "stage": "rapidocr",
+                        "stage": "rapidocr_1440",
                         "elapsed_ms": dt,
                         "score": ocr_score,
                         "label": best_ocr["label"],
@@ -735,7 +767,13 @@ def record_utterance_voice(
             elif started:
                 frames.append(blk)
                 silent_chunks += 1
-                if speech_chunks >= 3 and silent_chunks >= 7:
+                if speech_chunks < 3 and silent_chunks >= 5:
+                    # Reject brief transient click/pop so REC never hangs
+                    started = False
+                    frames.clear()
+                    speech_chunks = 0
+                    silent_chunks = 0
+                elif speech_chunks >= 3 and silent_chunks >= 7:
                     break
 
     sys.stdout.write("\r" + " " * 56 + "\r")
@@ -965,8 +1003,11 @@ def main() -> None:
     perms = hud.check_perms()
     print(f"[macOS Permissions] Accessibility={perms.get('accessibility')}  ScreenRecording={perms.get('screenRecording')}  Screens={perms.get('screens', 1)}")
     if not perms.get("accessibility"):
-        print("  \033[93m[ACTION NEEDED]\033[0m Accessibility is OFF — macOS will block clicks/hotkeys/AX until enabled.")
-        print("  Run with --request-perms or enable Terminal/Ghostty in System Settings → Privacy & Security → Accessibility.")
+        term_app = os.environ.get("TERM_PROGRAM") or "your terminal app (Ghostty / Terminal / iTerm / Dovo)"
+        print(f"  \033[93m[ACTION NEEDED]\033[0m Accessibility is OFF — macOS blocks clicks/hotkeys/AX until enabled.")
+        print(f"  Toggle ON \033[1m{term_app}\033[0m in System Settings → Privacy & Security → Accessibility, then re-run.")
+        if args.request_perms and shutil.which("open"):
+            subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])
     if not perms.get("screenRecording"):
         print("  \033[93m[ACTION NEEDED]\033[0m Enable Terminal/Ghostty in System Settings → Privacy & Security → Screen Recording.")
 

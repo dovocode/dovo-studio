@@ -3,6 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import QuartzCore
+import Vision
 
 // MARK: - Protocol Models
 
@@ -199,6 +200,47 @@ func dumpFrontmostAxElements(maxNodes: Int = 260) -> [AxElementDTO] {
         }
     }
     return results
+}
+
+// MARK: - Native macOS Vision OCR (<120 ms on Apple Silicon ANE/Metal, 0 MB download)
+
+func runVisionOcr(imagePath: String) -> [AxElementDTO] {
+    guard let img = NSImage(contentsOfFile: imagePath),
+          let cgImg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        return []
+    }
+    let req = VNRecognizeTextRequest()
+    req.recognitionLevel = .fast
+    req.usesLanguageCorrection = false
+    req.recognitionLanguages = ["en-US", "nl-NL", "de-DE", "fr-FR", "es-ES", "it-IT", "pl-PL", "pt-PT"]
+
+    let handler = VNImageRequestHandler(cgImage: cgImg, options: [:])
+    do {
+        try handler.perform([req])
+    } catch {
+        return []
+    }
+    guard let obs = req.results else { return [] }
+    var out: [AxElementDTO] = []
+    for item in obs {
+        guard let top = item.topCandidates(1).first else { continue }
+        let text = top.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { continue }
+        // Vision boundingBox origin is bottom-left [0..1]; convert to top-left [0..1000]
+        let b = item.boundingBox
+        let x1 = round(b.minX * 10000.0) / 10.0
+        let x2 = round(b.maxX * 10000.0) / 10.0
+        let y1 = round((1.0 - b.maxY) * 10000.0) / 10.0
+        let y2 = round((1.0 - b.minY) * 10000.0) / 10.0
+        out.append(AxElementDTO(
+            role: "VisionOCR",
+            title: text,
+            label: text,
+            box: NormalizedRect(x1: x1, y1: y1, x2: x2, y2: y2),
+            app: "Screen"
+        ))
+    }
+    return out
 }
 
 // MARK: - Native macOS Action Executor (CGEvent + NSWorkspace + AX)
@@ -442,6 +484,7 @@ func executeAction(_ req: ActionRequest) -> [String: Any] {
 // MARK: - Skydive Floating Glass HUD View
 
 final class SkydiveHudView: NSView {
+    var isPrimaryScreen: Bool = true
     var hudState: String = "idle"
     var mainText: String = "Dovo Live Desktop · Ready"
     var subText: String = "Speak in any European language or type a command"
@@ -471,7 +514,8 @@ final class SkydiveHudView: NSView {
             return now.timeIntervalSince(item.1) > ttl
         }
 
-        // 1. Draw Spatial Overlays (circles, boxes, arrows, click ripples, danger shields)
+        // 1. Draw Spatial Overlays (circles, boxes, arrows, click ripples, danger shields) on primary screen only
+        if isPrimaryScreen {
         for (ann, created) in activeAnnotations {
             let age = now.timeIntervalSince(created)
             let ttl = max(0.2, Double(ann.durationMs ?? 3500) / 1000.0)
@@ -560,6 +604,7 @@ final class SkydiveHudView: NSView {
                 str.draw(at: CGPoint(x: pillRect.minX + 12, y: pillRect.minY + 5))
             }
         }
+        }
 
         // 2. Draw Floating Bottom-Center Glass Island Pill
         let accent = stateColor(hudState)
@@ -619,7 +664,7 @@ final class OverlayAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let screens = NSScreen.screens.isEmpty ? [NSScreen.main].compactMap { $0 } : NSScreen.screens
-        for scr in screens {
+        for (idx, scr) in screens.enumerated() {
             let frame = scr.frame
             let win = NSWindow(
                 contentRect: frame,
@@ -635,6 +680,7 @@ final class OverlayAppDelegate: NSObject, NSApplicationDelegate {
             win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
             let view = SkydiveHudView(frame: CGRect(origin: .zero, size: frame.size))
+            view.isPrimaryScreen = (idx == 0)
             win.contentView = view
             win.orderFrontRegardless()
             windows.append(win)
@@ -709,6 +755,15 @@ if args.contains("--request-perms") {
     let out: [String: Any] = ["accessibility": ax, "screenRecording": screen, "screens": NSScreen.screens.count]
     if let d = try? JSONSerialization.data(withJSONObject: out), let s = String(data: d, encoding: .utf8) {
         print(s)
+    }
+    exit(0)
+} else if let idx = args.firstIndex(of: "--vision-ocr"), idx + 1 < args.count {
+    let elements = runVisionOcr(imagePath: args[idx + 1])
+    let enc = JSONEncoder()
+    if let d = try? enc.encode(elements), let s = String(data: d, encoding: .utf8) {
+        print(s)
+    } else {
+        print("[]")
     }
     exit(0)
 } else if args.contains("--ax-dump") {
