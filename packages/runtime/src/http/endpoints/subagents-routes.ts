@@ -18,6 +18,7 @@ type RunGrant = ReturnType<RunCredentials['authenticate']>
 import {
   answerChild,
   cancelChild,
+  detachChild,
   listChildren,
   readChild,
   sendChild,
@@ -50,6 +51,7 @@ export function subagentsRoute(
       const input = decode(subagentReadSchema, raw)
       if (path === '/api/subagents/read') return yield* serviceResult(readChild(s, input, run))
       if (path === '/api/subagents/cancel') return yield* serviceResult(cancelChild(s, input, run))
+      if (path === '/api/subagents/detach') return yield* serviceResult(detachChild(s, input, run))
       throw new HttpError(404, 'Unknown child agent action')
     }),
   )

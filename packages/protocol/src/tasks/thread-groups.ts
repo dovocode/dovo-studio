@@ -117,6 +117,7 @@ export const threadGroupingToolInputSchema = mutableStruct({
     'link_subthreads',
     'unlink_subthreads',
     'promote_subthread',
+    'detach_subthread',
     'list_tree',
     'create_group',
     'update_group',

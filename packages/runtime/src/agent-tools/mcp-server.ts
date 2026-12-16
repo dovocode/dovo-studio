@@ -909,7 +909,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'subagent_spawn',
       description:
-        'Delegate work with goal/context/constraints. Set permission:"read-only" for read-only audits/research. Omit repositoryId/checkoutId/runtimeId for this checkout; omit provider/agentId to inherit harness/model. Retry identical key.',
+        'Delegate with goal/context/constraints. Set permission:"read-only" for audits. Omit repositoryId/checkoutId/runtimeId for this checkout; omit provider/agentId to inherit. Retry same key.',
       inputSchema: {
         type: 'object' as const,
         properties: {
@@ -1133,6 +1133,18 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         required: ['id'],
       },
     },
+    {
+      name: 'subagent_detach',
+      description: 'Detach an idle owned child to a normal thread.',
+      inputSchema: {
+        type: 'object' as const,
+        properties: {
+          id: { type: 'string' as const },
+        },
+        required: ['id'],
+        additionalProperties: false,
+      },
+    },
     ...(memoryScopes.includes('bot')
       ? [
           {
@@ -1254,7 +1266,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'thread_grouping',
       description:
-        'Organize normal threads as linked subthreads under a parent thread (locally or across paired computers) and manage named cross-project Thread Groups. Use action="link_subthreads" (with taskIds, optional parentTaskId defaulting to the current thread, optional parentRuntimeId and role label), action="unlink_subthreads", action="list_tree", or action="create_group" | "update_group" | "delete_group".',
+        'Link/unlink subthreads, detach/promote subthreads to normal threads (action="detach_subthread"|"promote_subthread"), list_tree, or manage Thread Groups (create/update/delete_group).',
       inputSchema: strictCommandInput(threadGroupingToolInputSchema),
     },
     {
@@ -2547,6 +2559,8 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           return text(await post('/api/subagents/send', { ...input, taskId: task, parentRunId }))
         case 'subagent_read':
         case 'subagent_cancel':
+        case 'subagent_detach':
+          if (name === 'subagent_detach') writable()
           return text(
             await post(`/api/subagents/${name.slice('subagent_'.length)}`, {
               id: string(input.id, 'id'),

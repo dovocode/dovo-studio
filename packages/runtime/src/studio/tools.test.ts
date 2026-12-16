@@ -2286,3 +2286,59 @@ it('supports thread list filters, read limit, batch snapshots, diagnostic filter
   })
   expect(deniedBatch.status).toBe(403)
 })
+
+it('detaches an idle child thread to a normal top-level thread via studio_threads and enforces read-only and running guards', async () => {
+  const { s, post } = await setup()
+  const parent = s.tasks.create({
+    title: 'Parent thread',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Coordinate child work',
+  })
+  const child = s.tasks.create({
+    title: 'Child thread',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Investigate bug',
+  })
+  s.store.updateTask(child.id, (task) => ({
+    ...task,
+    status: 'running',
+    activeRunId: 'run-live',
+    delegation: {
+      parentTaskId: parent.id,
+      parentRunId: 'run-parent-1',
+      key: 'child-1',
+      name: 'Investigator',
+      createdAt: new Date().toISOString(),
+    },
+    spawnParent: { runtimeId: s.runtimeId, threadId: parent.id, title: parent.title },
+    coordinationDepth: 1,
+    draft: 'keep my draft',
+  }))
+
+  // Running child cannot be detached mid-turn.
+  const whileRunning = await post('threads', { action: 'detach', id: child.id })
+  expect(whileRunning.status).toBe(409)
+
+  // Once settled, detaching via studio_threads clears parent links and preserves draft.
+  s.store.updateTask(child.id, (task) => ({
+    ...task,
+    status: 'done',
+    activeRunId: undefined,
+  }))
+  const detached = await post('threads', { action: 'detach', id: child.id })
+  expect(detached.status).toBe(200)
+  const payload = (await detached.json()) as { ok: boolean; promotedTaskIds: string[] }
+  expect(payload).toMatchObject({ ok: true, promotedTaskIds: [child.id] })
+  const after = s.store.task(child.id)
+  expect(after.delegation).toBeUndefined()
+  expect(after.spawnParent).toBeUndefined()
+  expect(after.coordinationDepth).toBeUndefined()
+  expect(after.draft).toBe('keep my draft')
+
+  // Read-only caller cannot detach threads.
+  const reader = await setup(undefined, true)
+  const denied = await reader.post('threads', { action: 'detach', id: child.id })
+  expect(denied.status).toBe(403)
+})

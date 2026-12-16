@@ -25,6 +25,7 @@ import { HttpError } from '../errors.js'
 import { routedStudioTool, studioComputer, studioComputerName } from './peers.js'
 import { requireStudioPart, type StudioPolicy } from './tools.js'
 import { matchesTargetedChild, targetedChildId } from './subagent-target.js'
+import { promoteSubthreadsToNormal } from '../agents/tasks/thread-grouping.js'
 
 const launches = new WeakMap<Services, Map<string, number>>()
 const targetSchema = Schema.Struct({
@@ -574,6 +575,59 @@ function waitForThreadWatchOrTimeout(
     const timer = setTimeout(done, timeoutMs)
     timer.unref?.()
   })
+}
+
+export async function detachChild(
+  s: Services,
+  input: typeof subagentReadSchema.Type,
+  policy?: StudioPolicy,
+) {
+  s.tasks.assertToolScope(input.taskId, input.parentRunId)
+  if (policy?.readOnly)
+    throw new HttpError(403, 'Detaching a child thread is not allowed in read-only mode')
+  const watch = ownedTarget(s, input.taskId, input.id)
+  if (watch && watch.runtimeId !== 'local' && watch.runtimeId !== s.runtimeId) {
+    const resolved = parentPolicy(s, input.taskId, policy)
+    requireStudioPart(s, 'threads', resolved)
+    if (targetResult(watch).running)
+      throw new HttpError(409, 'Wait for or stop the child thread before detaching it.')
+    const remoteResult = await routedStudioTool(
+      s,
+      input.taskId,
+      'threads',
+      { action: 'detach', id: watch.threadId },
+      watch.runtimeId,
+      () => s.tasks.assertToolScope(input.taskId, input.parentRunId),
+      resolved,
+      undefined,
+      true,
+    )
+    s.threadWatch.stop(input.taskId, watch.runtimeId, watch.threadId)
+    return {
+      ok: true,
+      detached: true,
+      id: watch.threadId,
+      runtimeId: watch.runtimeId,
+      result: remoteResult,
+    }
+  }
+  const childId = watch ? watch.threadId : input.id
+  if (childId === input.taskId)
+    throw new HttpError(409, 'Cannot detach the current thread from itself via subagent_detach.')
+  const child = s.store.get().tasks.find((task) => task.id === childId)
+  if (!child) throw new HttpError(404, 'Child thread not found on this computer.')
+  const ownedLocally =
+    Boolean(watch) ||
+    child.delegation?.parentTaskId === input.taskId ||
+    child.sideThread?.parentTaskId === input.taskId ||
+    child.spawnParent?.threadId === input.taskId ||
+    child.groupedParent?.threadId === input.taskId
+  if (!ownedLocally)
+    throw new HttpError(
+      403,
+      'This thread belongs to another parent. Use studio_threads action="detach" or thread_grouping action="detach_subthread" for non-owned threads.',
+    )
+  return promoteSubthreadsToNormal(s, { taskIds: [childId] })
 }
 
 export async function cancelChild(

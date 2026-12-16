@@ -54,6 +54,7 @@ const allowed = new Set([
   '/api/subagents/read',
   '/api/subagents/wait',
   '/api/subagents/cancel',
+  '/api/subagents/detach',
   '/api/memory/agent/list',
   '/api/memory/agent/history',
   '/api/memory/agent/read',
@@ -223,6 +224,7 @@ export function authorizeRunRoute(
         '/api/subagents/read',
         '/api/subagents/wait',
         '/api/subagents/cancel',
+        '/api/subagents/detach',
         '/api/subagents/send',
         '/api/subagents/answer',
       ].includes(path)

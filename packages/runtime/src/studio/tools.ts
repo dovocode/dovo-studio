@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { promoteSubthreadsToNormal } from '../agents/tasks/thread-grouping.js'
 import { runtimeAutomationIssues } from '../jobs/validation.js'
 import { restorableAutomation } from '@dovo/protocol'
 import { nextQueuedMessage } from '@dovo/protocol'
@@ -815,6 +816,9 @@ export async function studioTool(
     if (command.action === 'resume') {
       await s.tasks.start(command.id)
       return { ok: true }
+    }
+    if (command.action === 'detach') {
+      return promoteSubthreadsToNormal(s, { taskIds: [command.id] })
     }
     if (target.bot)
       throw new HttpError(403, 'Only a person can archive or restore a Bot from Dovo.')

@@ -1595,3 +1595,121 @@ it('drops parent-only sandboxMode when spawning a different provider and accepts
     false,
   )
 })
+
+it('detaches an owned idle child thread via /api/subagents/detach while blocking running, read-only, and foreign threads', async () => {
+  const { runtime, s } = await setup()
+  const entered = deferred<void>()
+  const releaseParent = deferred<void>()
+  const childDone = deferred<void>()
+  const adapter: AgentAdapter = {
+    probe: async () => ({ available: true, provider: 'codex', detail: 'ok' }),
+    run: async (run) => {
+      if (run.prompt.includes('Parent task')) {
+        entered.resolve()
+        await releaseParent.promise
+        run.onText('Parent done')
+        return
+      }
+      run.onText('Child done')
+      childDone.resolve()
+    },
+  }
+  vi.spyOn(s.agents, 'get').mockResolvedValue(adapter)
+  const parent = s.tasks.create({
+    title: 'Parent',
+    repositoryId: 'repo',
+    execution: 'main',
+    agentId: '',
+    harness: { ...defaultTaskHarness('codex'), permission: 'workspace-write' },
+    objective: 'Parent task',
+  })
+  const foreignParent = s.tasks.create({
+    title: 'Foreign parent',
+    repositoryId: 'repo',
+    execution: 'main',
+    agentId: '',
+    harness: { ...defaultTaskHarness('codex'), permission: 'workspace-write' },
+    objective: 'Other work',
+  })
+  const foreignChild = s.tasks.create({
+    title: 'Foreign child',
+    repositoryId: 'repo',
+    execution: 'main',
+    agentId: '',
+    harness: { ...defaultTaskHarness('codex'), permission: 'workspace-write' },
+    objective: 'Other child',
+  })
+  s.store.updateTask(foreignChild.id, (task) => ({
+    ...task,
+    status: 'done',
+    delegation: {
+      parentTaskId: foreignParent.id,
+      parentRunId: 'run-foreign-1',
+      key: 'foreign-1',
+      name: 'Foreign',
+      createdAt: new Date().toISOString(),
+    },
+  }))
+
+  const parentRun = s.tasks.start(parent.id)
+  await entered.promise
+  const runId = s.store.taskSummary(parent.id).activeRunId!
+  const issue = (readOnly: boolean) =>
+    s.runCredentials.issue(
+      {
+        taskId: parent.id,
+        runId,
+        permissions: { provider: 'codex', permission: readOnly ? 'read-only' : 'workspace-write' },
+        readOnly,
+        artifacts: false,
+        pipelineWatching: false,
+        pullRequestWatching: false,
+        deviceHub: false,
+        memoryScopes: [],
+      },
+      new AbortController().signal,
+    )
+  const origin = `http://127.0.0.1:${runtime.port}`
+  const post = (token: string, path: string, input: object) =>
+    fetch(`${origin}${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, taskId: parent.id, parentRunId: runId }),
+    })
+
+  try {
+    const writeToken = issue(false)
+    const spawnRes = await post(writeToken, '/api/subagents/spawn', {
+      key: 'detachable-worker',
+      name: 'Detachable worker',
+      prompt: 'Inspect module',
+    })
+    expect(spawnRes.status).toBe(200)
+    const spawned = (await spawnRes.json()) as { id: string }
+    await childDone.promise
+    await vi.waitFor(() => {
+      expect(s.store.taskSummary(spawned.id).activeRunId).toBeUndefined()
+    })
+
+    // Foreign child belonging to another parent cannot be detached via subagent_detach.
+    const foreignRes = await post(writeToken, '/api/subagents/detach', { id: foreignChild.id })
+    expect(foreignRes.status).toBe(403)
+
+    // Read-only caller cannot detach.
+    const roRes = await post(issue(true), '/api/subagents/detach', { id: spawned.id })
+    expect(roRes.status).toBe(403)
+
+    // Owned idle child detaches cleanly to a normal top-level thread.
+    const okRes = await post(issue(false), '/api/subagents/detach', { id: spawned.id })
+    expect(okRes.status).toBe(200)
+    const body = (await okRes.json()) as { ok: boolean; promotedTaskIds: string[] }
+    expect(body).toMatchObject({ ok: true, promotedTaskIds: [spawned.id] })
+    const detachedTask = s.store.task(spawned.id)
+    expect(detachedTask.delegation).toBeUndefined()
+    expect(detachedTask.spawnParent).toBeUndefined()
+    expect(detachedTask.coordinationDepth).toBeUndefined()
+  } finally {
+    releaseParent.resolve()
+    await parentRun.catch(() => {})
+  }
+})

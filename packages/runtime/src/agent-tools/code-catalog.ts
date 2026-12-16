@@ -640,6 +640,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'subagent_answer',
       'subagent_send',
       'subagent_cancel',
+      'subagent_detach',
       'workflow',
       'thread_prepare',
       'response_prepare',
@@ -674,7 +675,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
 ]
 
 const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
-  studio_threads: 'command:{action:list/read/create}',
+  studio_threads: 'command:{action:list/read/create/detach}',
   studio_automations: 'command:{action:create/list/validate/run}',
   studio_browsers: 'command:{action:list/snapshot/batch}',
   studio_ui: 'command:{action:list/snapshot/theme-read}',
@@ -703,6 +704,8 @@ const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
   env_doctor: 'git/gh/disk check',
   recall_context: 'past sessions',
   subagent_spawn_many: 'children:[...]',
+  subagent_detach: 'promote child to normal thread',
+  thread_grouping: 'link/unlink/detach_subthread/list_tree',
   workflow: 'create/read/list/attach',
   linked_projects: 'list/projects/worktrees/add',
   device_deploy: 'start/status',

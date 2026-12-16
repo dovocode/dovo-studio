@@ -334,12 +334,20 @@ describe('Thread parent linking & thread_grouping MCP tool', () => {
     const second = promoteSubthreadsToNormal(s, { taskIds: ['side-idle'] })
     expect(second.promotedTaskIds).toEqual([])
 
-    // Also works via MCP thread_grouping `promote_subthread` action (for groupedParent too).
+    // Also works via MCP thread_grouping `promote_subthread` and `detach_subthread` actions.
     linkSubthreadsUnderParent(s, { taskIds: ['sub-1'], parentTaskId: 'parent-1' })
     const viaMcp = runThreadGroupingTool(s, 'sub-1', { action: 'promote_subthread' }) as {
       promotedTaskIds: string[]
     }
     expect(viaMcp.promotedTaskIds).toEqual(['sub-1'])
+    expect(s.store.get().tasks.find((t) => t.id === 'sub-1')?.groupedParent).toBeUndefined()
+
+    linkSubthreadsUnderParent(s, { taskIds: ['sub-1'], parentTaskId: 'parent-1' })
+    const viaDetachAlias = runThreadGroupingTool(s, 'parent-1', {
+      action: 'detach_subthread',
+      taskIds: ['sub-1'],
+    }) as { promotedTaskIds: string[] }
+    expect(viaDetachAlias.promotedTaskIds).toEqual(['sub-1'])
     expect(s.store.get().tasks.find((t) => t.id === 'sub-1')?.groupedParent).toBeUndefined()
   })
 })

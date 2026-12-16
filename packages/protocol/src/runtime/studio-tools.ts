@@ -136,7 +136,15 @@ export const studioThreadsCommandSchema = Schema.Union([
     offset: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
   mutableStruct({
-    action: Schema.Literals(['snapshot', 'watch', 'unwatch', 'stop', 'archive', 'unarchive']),
+    action: Schema.Literals([
+      'snapshot',
+      'watch',
+      'unwatch',
+      'stop',
+      'archive',
+      'unarchive',
+      'detach',
+    ]),
     id,
   }),
   mutableStruct({

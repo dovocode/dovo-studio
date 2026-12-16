@@ -323,7 +323,7 @@ export function runThreadGroupingTool(
     return unlinkSubthreadsFromParent(s, req)
   }
 
-  if (cmd.action === 'promote_subthread') {
+  if (cmd.action === 'promote_subthread' || cmd.action === 'detach_subthread') {
     const req = decode(promoteSubthreadRequestSchema, {
       taskIds: cmd.taskIds?.length ? cmd.taskIds : [callerTaskId],
     })
