@@ -1,6 +1,6 @@
 import { configureNativeTooltips } from '@dovo/studio-ui/native-tooltip'
 import { registerCanvasStylesheetLoader } from '@dovo/studio-ui/canvas-styles'
-import { decode, threadWindowTargetSchema } from '@dovo/protocol'
+import { decode, settingsWindowTargetSchema, threadWindowTargetSchema } from '@dovo/protocol'
 import { lazy, Suspense } from 'react'
 import { useAccount, useAppPreferences } from '@dovo/studio-core'
 import { Workbench, registerSkinsStylesheetLoader } from '@dovo/studio-shell'
@@ -39,15 +39,27 @@ const threadWindow = window.location.hash.startsWith(threadHash)
     )
   : undefined
 const browserWindowId = /^#browser-window=([a-f0-9-]{36})$/.exec(window.location.hash)?.[1]
+const settingsHash = '#settings='
+const settingsWindow = window.location.hash.startsWith(settingsHash)
+  ? decode(
+      settingsWindowTargetSchema,
+      JSON.parse(decodeURIComponent(window.location.hash.slice(settingsHash.length))),
+    )
+  : undefined
 
 export function DesktopWorkbench() {
   return (
     <WindowsRuntimeGate>
       {window.dovo?.accountStorage && <SharingDeviceSync />}
-      {!threadWindow && !browserWindowId && <BrowserStartup browser={window.dovo?.browser} />}
+      {!threadWindow && !browserWindowId && !settingsWindow && (
+        <BrowserStartup browser={window.dovo?.browser} />
+      )}
       <Workbench
         extensions={extensions}
         threadWindow={threadWindow}
+        settingsWindow={settingsWindow}
+        openSettingsWindow={window.dovo?.settingsWindow?.open}
+        onSettingsWindowNavigate={window.dovo?.settingsWindow?.onNavigate}
         captureContent={
           captureThread && threadWindow ? (
             <Suspense fallback={null}>
@@ -76,7 +88,9 @@ export function DesktopWorkbench() {
         openBrowserLink={window.dovo?.openBrowserLink}
         accountStorage={window.dovo?.accountStorage}
         openExternalLink={window.dovo?.openExternalLink}
-        inputPreview={threadWindow || browserWindowId ? undefined : window.dovo?.inputPreview}
+        inputPreview={
+          threadWindow || browserWindowId || settingsWindow ? undefined : window.dovo?.inputPreview
+        }
         taskLauncher={threadWindow || browserWindowId ? undefined : window.dovo?.taskLauncher}
         updates={window.dovo?.updates}
         windowColors={window.dovo?.setWindowColors}

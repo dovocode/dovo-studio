@@ -1,5 +1,8 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useConfirmSettingsNavigation } from '../runtime/preferences/settings-target'
+import {
+  useConfirmSettingsNavigation,
+  useOptionalSettingsTarget,
+} from '../runtime/preferences/settings-target'
 import { SettingsScrollView } from './settings-search'
 import { useLocalSearchParams } from 'expo-router'
 import { View } from 'react-native'
@@ -26,9 +29,15 @@ function ComputerSettingsPage({
 
   const { styles } = useSettingsTheme()
   const confirmNavigation = useConfirmSettingsNavigation()
+  const settingsTarget = useOptionalSettingsTarget()
   const { overviews, activeId } = useRuntime()
   const { runtimeId } = useLocalSearchParams<{ runtimeId?: string }>()
-  const [selected, setComputer] = useApplicationState(runtimeId ?? activeId ?? '')
+  const [chosen, setComputer] = useApplicationState(
+    runtimeId ?? (settingsTarget?.target.environmentId || activeId || ''),
+  )
+  const selected = runtimeId
+    ? chosen
+    : settingsTarget?.target.environmentId || chosen || activeId || ''
   const entry =
     overviews.find((item) => item.profile.id === selected) ??
     (overviews.length === 1 ? overviews[0] : undefined)
@@ -48,7 +57,18 @@ function ComputerSettingsPage({
                 id: item.profile.id,
                 name: `${runtimeComputerName(item)}${item.connected ? '' : ' · Offline'}`,
               }))}
-              onChange={(value) => confirmNavigation(() => setComputer(value))}
+              onChange={(value) => {
+                confirmNavigation(() => {
+                  settingsTarget?.setTarget({
+                    environmentId: value,
+                    projectId:
+                      settingsTarget.target.environmentId === value
+                        ? settingsTarget.target.projectId
+                        : '',
+                  })
+                  setComputer(value)
+                })
+              }}
             />
           )}
           <Text style={[styles.muted, { paddingHorizontal: 16 }]}>

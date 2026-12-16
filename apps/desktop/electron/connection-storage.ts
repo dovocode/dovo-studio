@@ -1,4 +1,9 @@
-import { decode, runtimeRegistrySchema, threadWindowTargetSchema } from '@dovo/protocol'
+import {
+  decode,
+  runtimeRegistrySchema,
+  settingsWindowTargetSchema,
+  threadWindowTargetSchema,
+} from '@dovo/protocol'
 import { desktopRuntimeDirectory } from './runtime-data-directory.js'
 import { readFile, writeFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -65,6 +70,13 @@ export function registerConnectionStorage(
       )
     )
       source.hash = ''
+    if (source.hash.startsWith('#settings=')) {
+      decode(
+        settingsWindowTargetSchema,
+        JSON.parse(decodeURIComponent(source.hash.slice('#settings='.length))),
+      )
+      source.hash = ''
+    }
     if (source.hash) throw new Error('Untrusted connection storage request')
     if (
       process.env.VITE_DEV_SERVER_URL

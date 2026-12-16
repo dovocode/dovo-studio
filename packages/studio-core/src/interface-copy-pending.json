@@ -774,6 +774,7 @@
   "Queue plain-text messages to save a template.",
   "Queue templates",
   "Quick capture",
+  "Quick open {value0}",
   "Quote selection",
   "Randomize",
   "Rate limit resets at {value0}",

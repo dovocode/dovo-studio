@@ -139,6 +139,13 @@ vi.mock('./linux-desktop.js', () => ({
 vi.mock('./task-launcher.js', () => ({
   registerTaskLauncher: () => ({ setQuitting: fixture.launcherQuitting, dispose: () => {} }),
 }))
+vi.mock('./settings-window.js', () => ({
+  registerSettingsWindow: () => ({
+    open: vi.fn<() => Promise<void>>(async () => {}),
+    window: () => undefined,
+    dispose: () => {},
+  }),
+}))
 vi.mock('./terminal-ports.js', () => ({ registerTerminalPorts: () => ({ dispose: () => {} }) }))
 vi.mock('./port-forwards.js', () => ({ registerPortForwards: () => ({ dispose: () => {} }) }))
 vi.mock('./updates.js', () => ({ registerUpdates: fixture.updates }))

@@ -37,7 +37,7 @@ export function SpeechSettings() {
   const preferences = useAppPreferences()
   const activeModel = resolveDictationModel(preferences.dictationModelId)
   const bridge = useMemo(() => desktopDictationBridge('nemotron', activeModel.id), [activeModel.id])
-  const { taskLauncher } = useStudioHost()
+  const { taskLauncher, navigate } = useStudioHost()
   const { runtimes, readRuntime, request, snapshot, connected, connection } = useSelectedWorkspace(
     (s) => ({
       runtimes: s.runtimes ?? [],
@@ -372,7 +372,15 @@ export function SpeechSettings() {
               description="Bind a global hotkey to dictate into any app and auto-paste at your cursor, or dictate directly inside the launcher."
             >
               <div className="flex flex-wrap justify-end gap-2">
-                <Button variant="outline" onClick={() => void taskLauncher.showPalette('settings')}>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    navigate({
+                      viewId: 'shortcuts',
+                      entityId: 'setting:System-wide dictation',
+                    })
+                  }
+                >
                   Configure hotkey
                 </Button>
                 <Button

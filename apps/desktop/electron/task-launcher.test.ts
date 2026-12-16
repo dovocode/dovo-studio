@@ -341,3 +341,29 @@ it('passes the captured external window or focused Dovo window to direct clipboa
   )
   bridge.dispose()
 })
+
+it('limits launcher settings IPC to main or settings windows and redacts clipboard history', async () => {
+  const { invoke, bridge } = fixture()
+  const settingsSender = {
+    getURL: () =>
+      `file:///app/index.html#settings=${encodeURIComponent(JSON.stringify({ viewId: 'launcher-settings' }))}`,
+  }
+  const state = (await invoke('settings', { action: 'read' }, settingsSender)) as {
+    history: unknown[]
+    predictions: unknown[]
+    apps: unknown[]
+  }
+  expect(state.history).toEqual([])
+  expect(state.predictions).toEqual([])
+  expect(state.apps.length).toBeGreaterThan(0)
+  await expect(invoke('settings', { action: 'run', id: '/app' }, settingsSender)).rejects.toThrow(
+    'Only launcher settings actions',
+  )
+
+  invoke('open')
+  const popup = f.windows[0]!
+  await expect(invoke('settings', { action: 'read' }, popup.webContents)).rejects.toThrow(
+    'Only the main window',
+  )
+  bridge.dispose()
+})

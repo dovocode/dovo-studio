@@ -620,8 +620,17 @@ try {
       'Git & reviews',
       'Computers',
       'History',
-    ])
-      await page.getByText(category, { exact: true }).waitFor()
+    ]) {
+      await page.locator('[role="header"]').filter({ hasText: category }).first().waitFor()
+      await page.getByRole('tab', { name: category, exact: true }).waitFor()
+    }
+    await page.getByRole('tab', { name: 'Computers', exact: true }).click()
+    assert.equal(
+      await page.getByRole('button', { name: 'Manage computers', exact: true }).isVisible(),
+      true,
+    )
+    assert.equal(await page.getByRole('button', { name: 'General', exact: true }).count(), 0)
+    await page.getByRole('tab', { name: 'All', exact: true }).click()
     // Pages are immediately available; existing category deep links still work.
     const search = page.getByLabel('Search settings', { exact: true })
     const row = (name) => page.getByRole('button', { name, exact: true })
@@ -1011,6 +1020,21 @@ try {
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await search.fill('general memory')
     await page.getByRole('button', { name: 'Memory', exact: true }).click()
+    // Scope continuity: choosing Build server in Running threads persists across computer pages.
+    await page
+      .getByText('Saved on Build server. Changes are shared with its paired devices.', {
+        exact: true,
+      })
+      .waitFor()
+    await choose('Computer', 'Dominic’s development computer with a long name')
+    await page
+      .getByText(
+        'Saved on Dominic’s development computer with a long name. Changes are shared with its paired devices.',
+        {
+          exact: true,
+        },
+      )
+      .waitFor()
     await page.getByRole('switch', { name: 'System-wide memory', exact: true }).click()
     await page.waitForFunction(
       () => window.computerPreferences.computer.memory.systemEnabled === true,
@@ -1207,7 +1231,10 @@ try {
       window.runtime = { ...window.runtime, profiles: [], overviews: [] }
       window.refreshSettings()
     })
-    await page.getByText('Connect a computer', { exact: true }).waitFor()
+    await page
+      .getByTestId('Devices & runtime')
+      .getByText('Connect a computer', { exact: true })
+      .waitFor()
     assert.equal(await page.getByTestId('Devices & runtime').isDisabled(), false)
     for (const name of [
       'General',

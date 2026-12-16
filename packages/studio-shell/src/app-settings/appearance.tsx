@@ -114,6 +114,9 @@ export default function AppearanceSettings() {
   const terminalSizeId = useId()
   const [terminalSizeInput, setTerminalSizeInput] = useState<string | null>(null)
   const [skinIdea, setSkinIdea] = useState('')
+  const [sectionFilter, setSectionFilter] = useState<
+    'all' | 'theme' | 'layout' | 'typography' | 'accessibility' | 'skins'
+  >('all')
   const [skinFilter, setSkinFilter] = useState<
     'all' | 'seasonal' | 'gaming' | 'scifi' | 'stylistic' | 'custom'
   >('all')
@@ -246,792 +249,1014 @@ export default function AppearanceSettings() {
   }
   return (
     <SettingsPage local title={uiText('Appearance')} description="How Dovo looks on this device.">
-      <SettingsGroup
-        title={uiText('Theme')}
-        description="Choose your scheme and palette, then fine-tune the highlights."
+      <div
+        role="tablist"
+        aria-label="Appearance sections"
+        className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3"
       >
-        <SettingRow
-          label="Color scheme"
-          description="System follows your computer’s light or dark mode."
+        {(
+          [
+            ['all', 'All'],
+            ['theme', 'Theme & colors'],
+            ['layout', 'Layout & navigation'],
+            ['typography', 'Fonts & terminal'],
+            ['accessibility', 'Accessibility'],
+            ['skins', 'Skins & effects'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={sectionFilter === id}
+            onClick={() => setSectionFilter(id)}
+            className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              sectionFilter === id
+                ? 'bg-surface-selection text-foreground'
+                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div
+        className={sectionFilter === 'all' || sectionFilter === 'theme' ? 'space-y-6' : 'hidden'}
+      >
+        <SettingsGroup
+          title={uiText('Theme')}
+          description="Choose your scheme and palette, then fine-tune the highlights."
         >
-          <SettingsSelect
+          <SettingRow
             label="Color scheme"
-            value={theme}
-            options={[
-              ['dark', 'Dark'],
-              ['light', 'Light'],
-              ['system', 'System'],
-            ]}
-            onChange={(theme) => updateAppPreferences({ theme })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Surface material"
-          description="Control physical surface optics, refraction, bevels, and corner geometry independently of color."
-        >
-          <SettingsSelect
-            label="Surface material"
-            value={materialSkin}
-            options={[
-              ['solid', 'Solid Matte'],
-              ['liquid-glass', 'Liquid Glass'],
-              ['machined', 'Tactile Machined'],
-              ['swiss-editorial', 'Swiss Editorial'],
-            ]}
-            onChange={(materialSkin) => updateAppPreferences({ materialSkin })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Spatial density"
-          description="Scale control heights, module padding, and table row rhythm together."
-        >
-          <SettingsSelect
-            label="Spatial density"
-            value={density}
-            options={[
-              ['compact', 'Compact'],
-              ['comfortable', 'Comfortable'],
-              ['spacious', 'Spacious'],
-            ]}
-            onChange={(density) => updateAppPreferences({ density })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Color palette"
-          description={`${selectedPalette.name} · ${selectedPalette.description}`}
-        >
-          <span
-            role="img"
-            aria-label={`Current color palette: ${selectedPalette.name}`}
-            className="flex w-full overflow-hidden rounded-md border"
+            description="System follows your computer’s light or dark mode."
           >
-            <PalettePreview colors={selectedPalette.dark} />
-            <PalettePreview colors={selectedPalette.light} />
-          </span>
-        </SettingRow>
-        <Disclosure
-          title="Browse palettes"
-          data-setting-label="Color palette choices"
-          className="pb-3"
-        >
-          <fieldset className="min-w-0">
-            <legend className="sr-only">Color palette</legend>
-            <p className="mb-3 text-xs text-muted-foreground">
-              Each palette includes light and dark colors.
-            </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {studioThemeIds.map((id) => {
-                const palette = studioThemes[id]
-                return (
-                  <label
-                    key={id}
-                    className={`relative min-w-0 cursor-pointer rounded-lg border p-2.5 focus-within:ring-2 focus-within:ring-ring ${themePalette === id ? 'border-primary outline-1 outline-offset-1 outline-primary/60 bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-border/60 bg-background/60 hover:border-muted-foreground/60 hover:bg-muted/50'}`}
-                  >
-                    <input
-                      type="radio"
-                      name="theme-palette"
-                      value={id}
-                      aria-label={palette.name}
-                      checked={themePalette === id}
-                      onChange={() => updateAppPreferences({ themePalette: id })}
-                      className="sr-only"
-                    />
-                    <span
-                      className="mb-2 flex overflow-hidden rounded-md border"
-                      aria-hidden="true"
-                    >
-                      <PalettePreview colors={palette.dark} />
-                      <PalettePreview colors={palette.light} />
-                    </span>
-                    <span className="flex items-center justify-between gap-1 text-xs font-medium">
-                      {palette.name}
-                      <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
-                        {themePalette === id && (
-                          <>
-                            <span className="text-[10px] font-normal">Selected</span>
-                            <Check className="size-3.5" aria-hidden="true" />
-                          </>
-                        )}
-                      </span>
-                    </span>
-                    <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
-                      {palette.description}
-                    </span>
-                  </label>
-                )
-              })}
-            </div>
-          </fieldset>
-        </Disclosure>
-        <SettingRow
-          label="Glow"
-          description="A soft theme-colored glow around highlighted controls. Off removes the glow."
-        >
-          <div className="flex w-full items-center gap-3">
-            <input
-              type="range"
-              aria-label="Glow intensity"
-              min={0}
-              max={1}
-              step={0.05}
-              value={themeGlow}
-              aria-valuetext={themeGlow === 0 ? 'Off' : `${Math.round(themeGlow * 100)} percent`}
-              onChange={(event) =>
-                updateAppPreferences({ themeGlow: event.currentTarget.valueAsNumber })
-              }
-              className="h-5 min-w-0 flex-1 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            <SettingsSelect
+              label="Color scheme"
+              value={theme}
+              options={[
+                ['dark', 'Dark'],
+                ['light', 'Light'],
+                ['system', 'System'],
+              ]}
+              onChange={(theme) => updateAppPreferences({ theme })}
             />
-            <output className="w-10 shrink-0 text-right text-xs tabular-nums" aria-hidden="true">
-              {themeGlow === 0 ? 'Off' : `${Math.round(themeGlow * 100)}%`}
-            </output>
-          </div>
-        </SettingRow>
-        <SettingRow
-          label="Gradients"
-          description="Use gradient highlights on buttons and surfaces."
-        >
-          <Toggle
-            label="Gradients"
-            checked={themeGradients}
-            onChange={(themeGradients) => updateAppPreferences({ themeGradients })}
-          />
-        </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup title="Layout">
-        <SettingRow label={uiText('Workspace rows')}>
-          <WorkspaceRowLayoutSettings />
-        </SettingRow>
-        <SettingRow
-          label="Bots in thread overview"
-          description="Show Bots above thread groups in Threads and Unified."
-        >
-          <Toggle
-            label="Bots in thread overview"
-            checked={botsInThreads}
-            onChange={(botsInThreads) => updateAppPreferences({ botsInThreads })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Separate Bots overview"
-          description="Show Bots as a separate item in the navigation sidebar."
-        >
-          <Toggle
-            label="Separate Bots overview"
-            checked={botsOverviewEnabled}
-            onChange={(botsOverviewEnabled) => updateAppPreferences({ botsOverviewEnabled })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Bot layout"
-          description="Show Bots as a horizontal row, a grid, or a list."
-        >
-          <SettingsSelect
-            label="Bot layout"
-            value={botLayout}
-            options={botLayouts.map(({ id, name }) => [id, name] as const)}
-            onChange={(botLayout) => updateAppPreferences({ botLayout })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Thread density"
-          description="Minimal uses single-line rows. Compact uses balanced two-line rows. Comfortable adds breathing room and extra context."
-        >
-          <SettingsSelect
-            label="Thread density"
-            value={threadDensity}
-            options={[
-              ['minimal', 'Minimal'],
-              ['compact', 'Compact'],
-              ['comfortable', 'Comfortable'],
-            ]}
-            onChange={(threadDensity) => updateAppPreferences({ threadDensity })}
-          />
-        </SettingRow>
-      </SettingsGroup>
-      <datalist id="app-fonts">
-        {['system-ui', 'Arial', 'Helvetica Neue', 'Georgia', 'serif'].map((font) => (
-          <option key={font} value={font} />
-        ))}
-      </datalist>
-      <datalist id="mono-fonts">
-        {[
-          nerdFontFamily,
-          'SF Mono',
-          'Menlo',
-          'Consolas',
-          'Cascadia Code',
-          'Fira Code',
-          'monospace',
-        ].map((font) => (
-          <option key={font} value={font} />
-        ))}
-      </datalist>
-      <SettingsGroup title="Text">
-        <SettingRow
-          label="App font"
-          description="Enter an installed font’s family name, or choose a suggestion. Empty uses the default."
-        >
-          <Input
-            aria-label="App font"
-            className="w-full"
-            list="app-fonts"
-            placeholder="Default"
-            value={appFontFamily}
-            maxLength={100}
-            onChange={(event) => updateAppPreferences({ appFontFamily: event.target.value })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Code font"
-          description="For code blocks and diffs. JetBrains Mono Nerd Font is included; other fonts must be installed."
-        >
-          <Input
-            aria-label="Code font"
-            className="w-full"
-            list="mono-fonts"
-            placeholder="System monospace"
-            value={codeFontFamily}
-            maxLength={100}
-            onChange={(event) => updateAppPreferences({ codeFontFamily: event.target.value })}
-          />
-        </SettingRow>
-        <SettingRow label="Text size" description="Scales text and spacing across the app.">
-          <SettingsSelect
-            label="Text size"
-            value={textSize}
-            options={[
-              ['small', 'Small'],
-              ['default', 'Default'],
-              ['large', 'Large'],
-            ]}
-            onChange={(textSize) => updateAppPreferences({ textSize })}
-          />
-        </SettingRow>
-        <div
-          role="group"
-          aria-label="Font previews"
-          className="grid min-w-0 gap-3 py-3 sm:grid-cols-2"
-        >
-          <div className="min-w-0 rounded-lg border bg-background/50 p-3">
-            <p className="mb-2 text-[11px] font-medium text-muted-foreground">App font preview</p>
-            <p
-              className="break-words text-sm leading-relaxed"
-              style={{ fontFamily: fontStack(appFontFamily, systemAppFont) }}
+          </SettingRow>
+          <SettingRow
+            label="Surface material"
+            description="Control physical surface optics, refraction, bevels, and corner geometry independently of color."
+          >
+            <SettingsSelect
+              label="Surface material"
+              value={materialSkin}
+              options={[
+                ['solid', 'Solid Matte'],
+                ['liquid-glass', 'Liquid Glass'],
+                ['machined', 'Tactile Machined'],
+                ['swiss-editorial', 'Swiss Editorial'],
+              ]}
+              onChange={(materialSkin) => updateAppPreferences({ materialSkin })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Spatial density"
+            description="Scale control heights, module padding, and table row rhythm together."
+          >
+            <SettingsSelect
+              label="Spatial density"
+              value={density}
+              options={[
+                ['compact', 'Compact'],
+                ['comfortable', 'Comfortable'],
+                ['spacious', 'Spacious'],
+              ]}
+              onChange={(density) => updateAppPreferences({ density })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Color palette"
+            description={`${selectedPalette.name} · ${selectedPalette.description}`}
+          >
+            <span
+              role="img"
+              aria-label={`Current color palette: ${selectedPalette.name}`}
+              className="flex w-full overflow-hidden rounded-md border"
             >
-              A clear view of your next idea.
-            </p>
-          </div>
-          <div className="min-w-0 rounded-lg border bg-background/50 p-3">
-            <p className="mb-2 text-[11px] font-medium text-muted-foreground">Code font preview</p>
-            <code
-              className="block break-words text-xs leading-relaxed"
-              style={{ fontFamily: fontStack(codeFontFamily, systemMonoFont) }}
-            >
-              {'const message = "Hello, Dovo";'}
-            </code>
-          </div>
-        </div>
-      </SettingsGroup>
-      <SettingsGroup
-        title={uiText('Terminal')}
-        description="Changes apply to open terminals without restarting them."
-      >
-        <SettingRow
-          label="Terminal font"
-          description="JetBrains Mono Nerd Font includes developer icons. Empty uses system monospace."
-        >
-          <Input
-            aria-label="Terminal font"
-            className="w-full"
-            list="mono-fonts"
-            placeholder="System monospace"
-            value={terminalFontFamily}
-            maxLength={100}
-            onChange={(event) => updateAppPreferences({ terminalFontFamily: event.target.value })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Terminal font size"
-          description="Whole pixels, from 8 to 32. Invalid or empty entries revert when you leave the field."
-        >
-          <div className="w-full space-y-1.5">
-            <div className="flex w-full items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="shrink-0"
-                aria-label="Decrease terminal font size"
-                disabled={terminalFontSize <= 8}
-                onClick={() => stepTerminalFontSize(-1)}
-              >
-                <Minus className="size-4" aria-hidden="true" />
-              </Button>
-              <Input
-                aria-label="Terminal font size"
-                aria-invalid={invalidTerminalSize}
-                aria-describedby={invalidTerminalSize ? `${terminalSizeId}-error` : undefined}
-                type="number"
-                min={8}
-                max={32}
-                step={1}
-                className="studio-terminal-size-input min-w-0 flex-1 text-center tabular-nums"
-                value={terminalSizeInput ?? String(terminalFontSize)}
-                onChange={(event) => {
-                  const value = event.currentTarget.value
-                  setTerminalSizeInput(value)
-                  const size = Number(value)
-                  if (/^\d+$/.test(value) && size >= 8 && size <= 32)
-                    updateAppPreferences({ terminalFontSize: size })
-                }}
-                onBlur={() => setTerminalSizeInput(null)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === 'Escape') {
-                    event.preventDefault()
-                    setTerminalSizeInput(null)
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="shrink-0"
-                aria-label="Increase terminal font size"
-                disabled={terminalFontSize >= 32}
-                onClick={() => stepTerminalFontSize(1)}
-              >
-                <Plus className="size-4" aria-hidden="true" />
-              </Button>
-            </div>
-            {invalidTerminalSize && (
-              <p id={`${terminalSizeId}-error`} className="text-xs text-destructive">
-                Enter a whole number from 8 to 32.
+              <PalettePreview colors={selectedPalette.dark} />
+              <PalettePreview colors={selectedPalette.light} />
+            </span>
+          </SettingRow>
+          <Disclosure
+            title="Browse palettes"
+            data-setting-label="Color palette choices"
+            className="pb-3"
+          >
+            <fieldset className="min-w-0">
+              <legend className="sr-only">Color palette</legend>
+              <p className="mb-3 text-xs text-muted-foreground">
+                Each palette includes light and dark colors.
               </p>
-            )}
-          </div>
-        </SettingRow>
-        <div
-          className="my-3 overflow-x-auto rounded-lg border bg-background/50 px-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          role="region"
-          tabIndex={0}
-          aria-label="Terminal font preview"
-        >
-          <p className="mb-2 text-[11px] font-medium text-muted-foreground">
-            Terminal preview · {terminalFontSize} px
-          </p>
-          <p
-            className="w-max leading-relaxed"
-            style={{
-              fontFamily: fontStack(terminalFontFamily, systemMonoFont),
-              fontSize: terminalFontSize,
-            }}
-            aria-hidden="true"
-          >
-            {terminalFontFamily === nerdFontFamily
-              ? '❯ ~ git status  \ue0a0 main  \uf07b src  \uf121 code'
-              : '$ git status · main · src · code'}
-          </p>
-        </div>
-      </SettingsGroup>
-      <SettingsGroup title="Conversation">
-        <SettingRow label="Chat width" description="How wide conversations grow on large screens.">
-          <SettingsSelect
-            label="Chat width"
-            value={chatWidth}
-            options={[
-              ['standard', 'Standard'],
-              ['wide', 'Wide'],
-              ['full', 'Full width'],
-            ]}
-            onChange={(chatWidth) => updateAppPreferences({ chatWidth })}
-          />
-        </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup
-        title={uiText('Accessibility')}
-        description="Status icons and labels remain visible in every color mode."
-      >
-        <SettingRow
-          label="Status colors"
-          description={
-            <>
-              Normal colors or GitHub’s colorblind palette for statuses and diffs.
-              <span
-                role="group"
-                className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-xs"
-                aria-label="Status color preview"
-              >
-                <span className="inline-flex items-center gap-1 text-status-success">
-                  <CircleCheck className="size-3.5" aria-hidden="true" />
-                  Finished
-                </span>
-                <span className="inline-flex items-center gap-1 text-status-error">
-                  <CircleX className="size-3.5" aria-hidden="true" />
-                  Failed
-                </span>
-                <span className="inline-flex items-center gap-1 text-status-warning">
-                  <MessageCircleQuestion className="size-3.5" aria-hidden="true" />
-                  Needs input
-                </span>
-              </span>
-            </>
-          }
-        >
-          <SettingsSelect
-            label="Status colors"
-            value={colorVision}
-            options={[
-              ['default', 'Normal'],
-              ['blue-orange', 'GitHub colorblind'],
-            ]}
-            onChange={(colorVision) => updateAppPreferences({ colorVision })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Higher contrast"
-          description="Stronger text, borders, controls and status colors with neutral surfaces."
-        >
-          <Toggle
-            label="Higher contrast"
-            checked={highContrast}
-            onChange={(highContrast) => updateAppPreferences({ highContrast })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Animations"
-          description="System follows your computer’s Reduce motion setting, including conversation scrolling."
-        >
-          <SettingsSelect
-            label="Animations"
-            value={motion}
-            options={[
-              ['system', 'System'],
-              ['reduce', 'Reduce'],
-            ]}
-            onChange={(motion) => updateAppPreferences({ motion })}
-          />
-        </SettingRow>
-      </SettingsGroup>
-      <CodeThemeSettings />
-      <SettingsGroup
-        advanced
-        title="Navigation entries"
-        description="Hide or reorder navigation entries on this device and restore defaults anytime."
-      >
-        {(() => {
-          const allEntries = orderNavItems(
-            [
-              { id: 'tasks', label: 'Threads', alwaysVisible: true },
-              { id: 'browser', label: 'Browser', alwaysVisible: false },
-              { id: 'terminals', label: 'Terminals', alwaysVisible: false },
-              { id: 'pulls', label: 'Pull requests', alwaysVisible: false },
-              { id: 'issues', label: 'Issues', alwaysVisible: false },
-              { id: 'pipelines', label: 'Pipelines', alwaysVisible: false },
-              { id: 'jobs', label: 'Automations', alwaysVisible: false },
-              { id: 'artifacts', label: 'Artifacts', alwaysVisible: false },
-              { id: 'dashboards', label: 'Dashboards', alwaysVisible: false },
-            ],
-            navSectionOrder,
-          )
-          const currentIds = allEntries.map((entry) => entry.id)
-          return (
-            <>
-              {allEntries.map((entry, index) => {
-                const visible = entry.alwaysVisible || !hiddenNavSections.includes(entry.id)
-                return (
-                  <SettingRow key={entry.id} label={entry.label}>
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-7"
-                        aria-label={`Move ${entry.label} up`}
-                        disabled={index === 0}
-                        onClick={() =>
-                          updateAppPreferences({
-                            navSectionOrder: moveNavItem(currentIds, entry.id, 'up'),
-                          })
-                        }
-                      >
-                        <ArrowUp className="size-3.5" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-7"
-                        aria-label={`Move ${entry.label} down`}
-                        disabled={index === allEntries.length - 1}
-                        onClick={() =>
-                          updateAppPreferences({
-                            navSectionOrder: moveNavItem(currentIds, entry.id, 'down'),
-                          })
-                        }
-                      >
-                        <ArrowDown className="size-3.5" aria-hidden="true" />
-                      </Button>
-                      {!entry.alwaysVisible && (
-                        <Toggle
-                          label={`Show ${entry.label}`}
-                          checked={visible}
-                          onChange={(checked) =>
-                            updateAppPreferences({
-                              hiddenNavSections: checked
-                                ? hiddenNavSections.filter((item) => item !== entry.id)
-                                : [...new Set([...hiddenNavSections, entry.id])],
-                            })
-                          }
-                        />
-                      )}
-                    </div>
-                  </SettingRow>
-                )
-              })}
-              {(navSectionOrder.length > 0 || hiddenNavSections.length > 0) && (
-                <SettingRow label="Reset navigation">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      updateAppPreferences({ navSectionOrder: [], hiddenNavSections: [] })
-                    }
-                  >
-                    Reset defaults
-                  </Button>
-                </SettingRow>
-              )}
-            </>
-          )
-        })()}
-      </SettingsGroup>
-      <SettingsGroup
-        title="Skin"
-        description="Full-app themes with bespoke chrome, atmosphere, motion, optional CC0 sound packs, and deep custom skins with fonts, surfaces, and SVGs. Off by default."
-      >
-        {resolvedSkin.id !== 'none' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--studio-selected-fill)] px-4 py-3">
-            <div className="flex min-w-[200px] flex-1 items-center gap-2.5">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-card shadow-xs">
-                {resolvedSkin.kind === 'custom' ? (
-                  resolvedSkin.skin.svg?.brandIcon ? (
-                    <SafeSkinSvg
-                      markup={resolvedSkin.skin.svg.brandIcon}
-                      idPrefix={`active-${resolvedSkin.skin.id}`}
-                      className="size-4"
-                    />
-                  ) : (
-                    <CustomSkinIcon
-                      icon={resolvedSkin.skin.badgeIcon}
-                      color={resolvedSkin.skin.dark.accent}
-                      className="size-4"
-                    />
-                  )
-                ) : (
-                  <BuiltinSkinBadgeIcon id={resolvedSkin.id} />
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
-                  <span>{resolvedSkin.skin.name}</span>
-                  <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                    Active
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                  {resolvedSkin.skin.description}
-                </p>
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 px-2.5 text-[11px]"
-                data-skin-audio-audition="true"
-                aria-label={`Audition active ${resolvedSkin.skin.name} sound`}
-                onClick={() =>
-                  playSkinSound('activate', {
-                    pack: activeSoundPack,
-                    volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
-                    minIntervalMs: 0,
-                  })
-                }
-              >
-                <Volume2 className="mr-1 size-3" aria-hidden="true" />
-                Sound
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2.5 text-[11px]"
-                onClick={() => updateAppPreferences({ skin: 'none' })}
-              >
-                <RotateCcw className="mr-1 size-3" aria-hidden="true" />
-                Reset
-              </Button>
-            </div>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <div
-            data-skin-segmented="true"
-            className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border/60 bg-background/60 p-0.5"
-            role="group"
-            aria-label="Filter skins"
-          >
-            {(
-              [
-                ['all', 'All', studioSkinIds.length + customSkins.length],
-                [
-                  'seasonal',
-                  'Seasonal',
-                  studioSkinIds.filter((id) => studioSkins[id].category === 'seasonal').length,
-                ],
-                [
-                  'gaming',
-                  'Gaming',
-                  studioSkinIds.filter((id) => studioSkins[id].category === 'gaming').length,
-                ],
-                [
-                  'scifi',
-                  'Sci-Fi',
-                  studioSkinIds.filter((id) => studioSkins[id].category === 'scifi').length,
-                ],
-                [
-                  'stylistic',
-                  'Stylistic',
-                  studioSkinIds.filter((id) => studioSkins[id].category === 'stylistic').length,
-                ],
-                ...(customSkins.length > 0
-                  ? ([['custom', 'Custom', customSkins.length]] as const)
-                  : []),
-              ] as const
-            ).map(([filterId, label, count]) => {
-              const active = skinFilter === filterId
-              return (
-                <button
-                  key={filterId}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSkinFilter(filterId)}
-                  className={`inline-flex items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    active
-                      ? 'bg-primary/15 text-foreground shadow-xs'
-                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                  }`}
-                >
-                  <span>{label}</span>
-                  <span
-                    className={`rounded-full px-1 text-[9.5px] tabular-nums ${
-                      active ? 'bg-primary/20 text-foreground' : 'bg-muted/80 text-muted-foreground'
-                    }`}
-                  >
-                    {count}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-          <div
-            data-skin-segmented="true"
-            className="inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-background/60 p-0.5"
-            role="group"
-            aria-label="Skin preview mode"
-          >
-            {(
-              [
-                ['dark', 'Dark', Moon],
-                ['light', 'Light', Sun],
-              ] as const
-            ).map(([modeId, label, ModeIcon]) => {
-              const active = effectiveSkinPreviewMode === modeId
-              return (
-                <button
-                  key={modeId}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSkinPreviewMode(modeId)}
-                  className={`inline-flex items-center gap-1 rounded-md border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    active
-                      ? 'bg-primary/15 text-foreground shadow-xs'
-                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                  }`}
-                >
-                  <ModeIcon className="size-3" aria-hidden="true" />
-                  <span>{label}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-        <fieldset className="min-w-0 px-4 py-3.5" data-setting-label="Skin">
-          <legend className="sr-only">Skin</legend>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,236px),1fr))] gap-3.5">
-            {studioSkinIds
-              .filter((id) => {
-                if (skinFilter === 'all') return true
-                if (skinFilter === 'custom') return false
-                return studioSkins[id].category === skinFilter || id === 'none'
-              })
-              .map((id) => {
-                const option = studioSkins[id]
-                const selected = skin === id
-                const categoryLabel = skinCategoryLabel(option.category)
-                const stageColors = option.preview[effectiveSkinPreviewMode]
-                const cardAccent = stageColors.accent
-                return (
-                  <div
-                    key={id}
-                    className={`group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-all duration-150 focus-within:ring-2 focus-within:ring-ring ${
-                      selected
-                        ? 'bg-[var(--studio-selected-fill)] shadow-sm'
-                        : 'border-border/70 bg-background/50 hover:-translate-y-0.5 hover:border-muted-foreground/60 hover:shadow-sm'
-                    }`}
-                    style={
-                      selected
-                        ? {
-                            borderColor: cardAccent,
-                            boxShadow: `0 0 0 1px ${cardAccent}, 0 10px 24px -16px ${cardAccent}`,
-                          }
-                        : undefined
-                    }
-                  >
-                    <label className="flex flex-1 cursor-pointer flex-col">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {studioThemeIds.map((id) => {
+                  const palette = studioThemes[id]
+                  return (
+                    <label
+                      key={id}
+                      className={`relative min-w-0 cursor-pointer rounded-lg border p-2.5 focus-within:ring-2 focus-within:ring-ring ${themePalette === id ? 'border-primary outline-1 outline-offset-1 outline-primary/60 bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-border/60 bg-background/60 hover:border-muted-foreground/60 hover:bg-muted/50'}`}
+                    >
                       <input
                         type="radio"
-                        name="studio-skin"
+                        name="theme-palette"
                         value={id}
-                        aria-label={option.name}
-                        checked={selected}
-                        onChange={() => selectSkin(id)}
+                        aria-label={palette.name}
+                        checked={themePalette === id}
+                        onChange={() => updateAppPreferences({ themePalette: id })}
                         className="sr-only"
                       />
-                      <span className="relative block border-b border-border/50" aria-hidden="true">
-                        <SkinStagePreview
-                          id={id}
-                          colors={stageColors}
-                          mode={effectiveSkinPreviewMode}
+                      <span
+                        className="mb-2 flex overflow-hidden rounded-md border"
+                        aria-hidden="true"
+                      >
+                        <PalettePreview colors={palette.dark} />
+                        <PalettePreview colors={palette.light} />
+                      </span>
+                      <span className="flex items-center justify-between gap-1 text-xs font-medium">
+                        {palette.name}
+                        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                          {themePalette === id && (
+                            <>
+                              <span className="text-[10px] font-normal">Selected</span>
+                              <Check className="size-3.5" aria-hidden="true" />
+                            </>
+                          )}
+                        </span>
+                      </span>
+                      <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
+                        {palette.description}
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
+          </Disclosure>
+          <SettingRow
+            label="Glow"
+            description="A soft theme-colored glow around highlighted controls. Off removes the glow."
+          >
+            <div className="flex w-full items-center gap-3">
+              <input
+                type="range"
+                aria-label="Glow intensity"
+                min={0}
+                max={1}
+                step={0.05}
+                value={themeGlow}
+                aria-valuetext={themeGlow === 0 ? 'Off' : `${Math.round(themeGlow * 100)} percent`}
+                onChange={(event) =>
+                  updateAppPreferences({ themeGlow: event.currentTarget.valueAsNumber })
+                }
+                className="h-5 min-w-0 flex-1 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              />
+              <output className="w-10 shrink-0 text-right text-xs tabular-nums" aria-hidden="true">
+                {themeGlow === 0 ? 'Off' : `${Math.round(themeGlow * 100)}%`}
+              </output>
+            </div>
+          </SettingRow>
+          <SettingRow
+            label="Gradients"
+            description="Use gradient highlights on buttons and surfaces."
+          >
+            <Toggle
+              label="Gradients"
+              checked={themeGradients}
+              onChange={(themeGradients) => updateAppPreferences({ themeGradients })}
+            />
+          </SettingRow>
+        </SettingsGroup>
+      </div>
+      <div
+        className={sectionFilter === 'all' || sectionFilter === 'layout' ? 'space-y-6' : 'hidden'}
+      >
+        <SettingsGroup title="Layout">
+          <SettingRow label={uiText('Workspace rows')}>
+            <WorkspaceRowLayoutSettings />
+          </SettingRow>
+          <SettingRow
+            label="Bots in thread overview"
+            description="Show Bots above thread groups in Threads and Unified."
+          >
+            <Toggle
+              label="Bots in thread overview"
+              checked={botsInThreads}
+              onChange={(botsInThreads) => updateAppPreferences({ botsInThreads })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Separate Bots overview"
+            description="Show Bots as a separate item in the navigation sidebar."
+          >
+            <Toggle
+              label="Separate Bots overview"
+              checked={botsOverviewEnabled}
+              onChange={(botsOverviewEnabled) => updateAppPreferences({ botsOverviewEnabled })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Bot layout"
+            description="Show Bots as a horizontal row, a grid, or a list."
+          >
+            <SettingsSelect
+              label="Bot layout"
+              value={botLayout}
+              options={botLayouts.map(({ id, name }) => [id, name] as const)}
+              onChange={(botLayout) => updateAppPreferences({ botLayout })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Thread density"
+            description="Minimal uses single-line rows. Compact uses balanced two-line rows. Comfortable adds breathing room and extra context."
+          >
+            <SettingsSelect
+              label="Thread density"
+              value={threadDensity}
+              options={[
+                ['minimal', 'Minimal'],
+                ['compact', 'Compact'],
+                ['comfortable', 'Comfortable'],
+              ]}
+              onChange={(threadDensity) => updateAppPreferences({ threadDensity })}
+            />
+          </SettingRow>
+        </SettingsGroup>
+        <datalist id="app-fonts">
+          {['system-ui', 'Arial', 'Helvetica Neue', 'Georgia', 'serif'].map((font) => (
+            <option key={font} value={font} />
+          ))}
+        </datalist>
+        <datalist id="mono-fonts">
+          {[
+            nerdFontFamily,
+            'SF Mono',
+            'Menlo',
+            'Consolas',
+            'Cascadia Code',
+            'Fira Code',
+            'monospace',
+          ].map((font) => (
+            <option key={font} value={font} />
+          ))}
+        </datalist>
+      </div>
+      <div
+        className={
+          sectionFilter === 'all' || sectionFilter === 'typography' ? 'space-y-6' : 'hidden'
+        }
+      >
+        <SettingsGroup title="Text">
+          <SettingRow
+            label="App font"
+            description="Enter an installed font’s family name, or choose a suggestion. Empty uses the default."
+          >
+            <Input
+              aria-label="App font"
+              className="w-full"
+              list="app-fonts"
+              placeholder="Default"
+              value={appFontFamily}
+              maxLength={100}
+              onChange={(event) => updateAppPreferences({ appFontFamily: event.target.value })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Code font"
+            description="For code blocks and diffs. JetBrains Mono Nerd Font is included; other fonts must be installed."
+          >
+            <Input
+              aria-label="Code font"
+              className="w-full"
+              list="mono-fonts"
+              placeholder="System monospace"
+              value={codeFontFamily}
+              maxLength={100}
+              onChange={(event) => updateAppPreferences({ codeFontFamily: event.target.value })}
+            />
+          </SettingRow>
+          <SettingRow label="Text size" description="Scales text and spacing across the app.">
+            <SettingsSelect
+              label="Text size"
+              value={textSize}
+              options={[
+                ['small', 'Small'],
+                ['default', 'Default'],
+                ['large', 'Large'],
+              ]}
+              onChange={(textSize) => updateAppPreferences({ textSize })}
+            />
+          </SettingRow>
+          <div
+            role="group"
+            aria-label="Font previews"
+            className="grid min-w-0 gap-3 py-3 sm:grid-cols-2"
+          >
+            <div className="min-w-0 rounded-lg border bg-background/50 p-3">
+              <p className="mb-2 text-[11px] font-medium text-muted-foreground">App font preview</p>
+              <p
+                className="break-words text-sm leading-relaxed"
+                style={{ fontFamily: fontStack(appFontFamily, systemAppFont) }}
+              >
+                A clear view of your next idea.
+              </p>
+            </div>
+            <div className="min-w-0 rounded-lg border bg-background/50 p-3">
+              <p className="mb-2 text-[11px] font-medium text-muted-foreground">
+                Code font preview
+              </p>
+              <code
+                className="block break-words text-xs leading-relaxed"
+                style={{ fontFamily: fontStack(codeFontFamily, systemMonoFont) }}
+              >
+                {'const message = "Hello, Dovo";'}
+              </code>
+            </div>
+          </div>
+        </SettingsGroup>
+        <SettingsGroup
+          title={uiText('Terminal')}
+          description="Changes apply to open terminals without restarting them."
+        >
+          <SettingRow
+            label="Terminal font"
+            description="JetBrains Mono Nerd Font includes developer icons. Empty uses system monospace."
+          >
+            <Input
+              aria-label="Terminal font"
+              className="w-full"
+              list="mono-fonts"
+              placeholder="System monospace"
+              value={terminalFontFamily}
+              maxLength={100}
+              onChange={(event) => updateAppPreferences({ terminalFontFamily: event.target.value })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Terminal font size"
+            description="Whole pixels, from 8 to 32. Invalid or empty entries revert when you leave the field."
+          >
+            <div className="w-full space-y-1.5">
+              <div className="flex w-full items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="shrink-0"
+                  aria-label="Decrease terminal font size"
+                  disabled={terminalFontSize <= 8}
+                  onClick={() => stepTerminalFontSize(-1)}
+                >
+                  <Minus className="size-4" aria-hidden="true" />
+                </Button>
+                <Input
+                  aria-label="Terminal font size"
+                  aria-invalid={invalidTerminalSize}
+                  aria-describedby={invalidTerminalSize ? `${terminalSizeId}-error` : undefined}
+                  type="number"
+                  min={8}
+                  max={32}
+                  step={1}
+                  className="studio-terminal-size-input min-w-0 flex-1 text-center tabular-nums"
+                  value={terminalSizeInput ?? String(terminalFontSize)}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value
+                    setTerminalSizeInput(value)
+                    const size = Number(value)
+                    if (/^\d+$/.test(value) && size >= 8 && size <= 32)
+                      updateAppPreferences({ terminalFontSize: size })
+                  }}
+                  onBlur={() => setTerminalSizeInput(null)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === 'Escape') {
+                      event.preventDefault()
+                      setTerminalSizeInput(null)
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="shrink-0"
+                  aria-label="Increase terminal font size"
+                  disabled={terminalFontSize >= 32}
+                  onClick={() => stepTerminalFontSize(1)}
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+              {invalidTerminalSize && (
+                <p id={`${terminalSizeId}-error`} className="text-xs text-destructive">
+                  Enter a whole number from 8 to 32.
+                </p>
+              )}
+            </div>
+          </SettingRow>
+          <div
+            className="my-3 overflow-x-auto rounded-lg border bg-background/50 px-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            role="region"
+            tabIndex={0}
+            aria-label="Terminal font preview"
+          >
+            <p className="mb-2 text-[11px] font-medium text-muted-foreground">
+              Terminal preview · {terminalFontSize} px
+            </p>
+            <p
+              className="w-max leading-relaxed"
+              style={{
+                fontFamily: fontStack(terminalFontFamily, systemMonoFont),
+                fontSize: terminalFontSize,
+              }}
+              aria-hidden="true"
+            >
+              {terminalFontFamily === nerdFontFamily
+                ? '❯ ~ git status  \ue0a0 main  \uf07b src  \uf121 code'
+                : '$ git status · main · src · code'}
+            </p>
+          </div>
+        </SettingsGroup>
+      </div>
+      <div
+        className={sectionFilter === 'all' || sectionFilter === 'layout' ? 'space-y-6' : 'hidden'}
+      >
+        <SettingsGroup title="Conversation">
+          <SettingRow
+            label="Chat width"
+            description="How wide conversations grow on large screens."
+          >
+            <SettingsSelect
+              label="Chat width"
+              value={chatWidth}
+              options={[
+                ['standard', 'Standard'],
+                ['wide', 'Wide'],
+                ['full', 'Full width'],
+              ]}
+              onChange={(chatWidth) => updateAppPreferences({ chatWidth })}
+            />
+          </SettingRow>
+        </SettingsGroup>
+      </div>
+      <div
+        className={
+          sectionFilter === 'all' || sectionFilter === 'accessibility' ? 'space-y-6' : 'hidden'
+        }
+      >
+        <SettingsGroup
+          title={uiText('Accessibility')}
+          description="Status icons and labels remain visible in every color mode."
+        >
+          <SettingRow
+            label="Status colors"
+            description={
+              <>
+                Normal colors or GitHub’s colorblind palette for statuses and diffs.
+                <span
+                  role="group"
+                  className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-xs"
+                  aria-label="Status color preview"
+                >
+                  <span className="inline-flex items-center gap-1 text-status-success">
+                    <CircleCheck className="size-3.5" aria-hidden="true" />
+                    Finished
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-status-error">
+                    <CircleX className="size-3.5" aria-hidden="true" />
+                    Failed
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-status-warning">
+                    <MessageCircleQuestion className="size-3.5" aria-hidden="true" />
+                    Needs input
+                  </span>
+                </span>
+              </>
+            }
+          >
+            <SettingsSelect
+              label="Status colors"
+              value={colorVision}
+              options={[
+                ['default', 'Normal'],
+                ['blue-orange', 'GitHub colorblind'],
+              ]}
+              onChange={(colorVision) => updateAppPreferences({ colorVision })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Higher contrast"
+            description="Stronger text, borders, controls and status colors with neutral surfaces."
+          >
+            <Toggle
+              label="Higher contrast"
+              checked={highContrast}
+              onChange={(highContrast) => updateAppPreferences({ highContrast })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Animations"
+            description="System follows your computer’s Reduce motion setting, including conversation scrolling."
+          >
+            <SettingsSelect
+              label="Animations"
+              value={motion}
+              options={[
+                ['system', 'System'],
+                ['reduce', 'Reduce'],
+              ]}
+              onChange={(motion) => updateAppPreferences({ motion })}
+            />
+          </SettingRow>
+        </SettingsGroup>
+      </div>
+      <div
+        className={sectionFilter === 'all' || sectionFilter === 'theme' ? 'space-y-6' : 'hidden'}
+      >
+        <CodeThemeSettings />
+      </div>
+      <div
+        className={sectionFilter === 'all' || sectionFilter === 'layout' ? 'space-y-6' : 'hidden'}
+      >
+        <SettingsGroup
+          advanced
+          title="Navigation entries"
+          description="Hide or reorder navigation entries on this device and restore defaults anytime."
+        >
+          {(() => {
+            const allEntries = orderNavItems(
+              [
+                { id: 'tasks', label: 'Threads', alwaysVisible: true },
+                { id: 'browser', label: 'Browser', alwaysVisible: false },
+                { id: 'terminals', label: 'Terminals', alwaysVisible: false },
+                { id: 'pulls', label: 'Pull requests', alwaysVisible: false },
+                { id: 'issues', label: 'Issues', alwaysVisible: false },
+                { id: 'pipelines', label: 'Pipelines', alwaysVisible: false },
+                { id: 'jobs', label: 'Automations', alwaysVisible: false },
+                { id: 'artifacts', label: 'Artifacts', alwaysVisible: false },
+                { id: 'dashboards', label: 'Dashboards', alwaysVisible: false },
+              ],
+              navSectionOrder,
+            )
+            const currentIds = allEntries.map((entry) => entry.id)
+            return (
+              <>
+                {allEntries.map((entry, index) => {
+                  const visible = entry.alwaysVisible || !hiddenNavSections.includes(entry.id)
+                  return (
+                    <SettingRow key={entry.id} label={entry.label}>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-7"
+                          aria-label={`Move ${entry.label} up`}
+                          disabled={index === 0}
+                          onClick={() =>
+                            updateAppPreferences({
+                              navSectionOrder: moveNavItem(currentIds, entry.id, 'up'),
+                            })
+                          }
+                        >
+                          <ArrowUp className="size-3.5" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-7"
+                          aria-label={`Move ${entry.label} down`}
+                          disabled={index === allEntries.length - 1}
+                          onClick={() =>
+                            updateAppPreferences({
+                              navSectionOrder: moveNavItem(currentIds, entry.id, 'down'),
+                            })
+                          }
+                        >
+                          <ArrowDown className="size-3.5" aria-hidden="true" />
+                        </Button>
+                        {!entry.alwaysVisible && (
+                          <Toggle
+                            label={`Show ${entry.label}`}
+                            checked={visible}
+                            onChange={(checked) =>
+                              updateAppPreferences({
+                                hiddenNavSections: checked
+                                  ? hiddenNavSections.filter((item) => item !== entry.id)
+                                  : [...new Set([...hiddenNavSections, entry.id])],
+                              })
+                            }
+                          />
+                        )}
+                      </div>
+                    </SettingRow>
+                  )
+                })}
+                {(navSectionOrder.length > 0 || hiddenNavSections.length > 0) && (
+                  <SettingRow label="Reset navigation">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        updateAppPreferences({ navSectionOrder: [], hiddenNavSections: [] })
+                      }
+                    >
+                      Reset defaults
+                    </Button>
+                  </SettingRow>
+                )}
+              </>
+            )
+          })()}
+        </SettingsGroup>
+      </div>
+      <div
+        className={sectionFilter === 'all' || sectionFilter === 'skins' ? 'space-y-6' : 'hidden'}
+      >
+        <SettingsGroup
+          title="Skin"
+          description="Full-app themes with bespoke chrome, atmosphere, motion, optional CC0 sound packs, and deep custom skins with fonts, surfaces, and SVGs. Off by default."
+        >
+          {resolvedSkin.id !== 'none' && (
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--studio-selected-fill)] px-4 py-3">
+              <div className="flex min-w-[200px] flex-1 items-center gap-2.5">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-card shadow-xs">
+                  {resolvedSkin.kind === 'custom' ? (
+                    resolvedSkin.skin.svg?.brandIcon ? (
+                      <SafeSkinSvg
+                        markup={resolvedSkin.skin.svg.brandIcon}
+                        idPrefix={`active-${resolvedSkin.skin.id}`}
+                        className="size-4"
+                      />
+                    ) : (
+                      <CustomSkinIcon
+                        icon={resolvedSkin.skin.badgeIcon}
+                        color={resolvedSkin.skin.dark.accent}
+                        className="size-4"
+                      />
+                    )
+                  ) : (
+                    <BuiltinSkinBadgeIcon id={resolvedSkin.id} />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+                    <span>{resolvedSkin.skin.name}</span>
+                    <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                      Active
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                    {resolvedSkin.skin.description}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-[11px]"
+                  data-skin-audio-audition="true"
+                  aria-label={`Audition active ${resolvedSkin.skin.name} sound`}
+                  onClick={() =>
+                    playSkinSound('activate', {
+                      pack: activeSoundPack,
+                      volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                      minIntervalMs: 0,
+                    })
+                  }
+                >
+                  <Volume2 className="mr-1 size-3" aria-hidden="true" />
+                  Sound
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2.5 text-[11px]"
+                  onClick={() => updateAppPreferences({ skin: 'none' })}
+                >
+                  <RotateCcw className="mr-1 size-3" aria-hidden="true" />
+                  Reset
+                </Button>
+              </div>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <div
+              data-skin-segmented="true"
+              className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border/60 bg-background/60 p-0.5"
+              role="group"
+              aria-label="Filter skins"
+            >
+              {(
+                [
+                  ['all', 'All', studioSkinIds.length + customSkins.length],
+                  [
+                    'seasonal',
+                    'Seasonal',
+                    studioSkinIds.filter((id) => studioSkins[id].category === 'seasonal').length,
+                  ],
+                  [
+                    'gaming',
+                    'Gaming',
+                    studioSkinIds.filter((id) => studioSkins[id].category === 'gaming').length,
+                  ],
+                  [
+                    'scifi',
+                    'Sci-Fi',
+                    studioSkinIds.filter((id) => studioSkins[id].category === 'scifi').length,
+                  ],
+                  [
+                    'stylistic',
+                    'Stylistic',
+                    studioSkinIds.filter((id) => studioSkins[id].category === 'stylistic').length,
+                  ],
+                  ...(customSkins.length > 0
+                    ? ([['custom', 'Custom', customSkins.length]] as const)
+                    : []),
+                ] as const
+              ).map(([filterId, label, count]) => {
+                const active = skinFilter === filterId
+                return (
+                  <button
+                    key={filterId}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSkinFilter(filterId)}
+                    className={`inline-flex items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      active
+                        ? 'bg-primary/15 text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span
+                      className={`rounded-full px-1 text-[9.5px] tabular-nums ${
+                        active
+                          ? 'bg-primary/20 text-foreground'
+                          : 'bg-muted/80 text-muted-foreground'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            <div
+              data-skin-segmented="true"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-background/60 p-0.5"
+              role="group"
+              aria-label="Skin preview mode"
+            >
+              {(
+                [
+                  ['dark', 'Dark', Moon],
+                  ['light', 'Light', Sun],
+                ] as const
+              ).map(([modeId, label, ModeIcon]) => {
+                const active = effectiveSkinPreviewMode === modeId
+                return (
+                  <button
+                    key={modeId}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSkinPreviewMode(modeId)}
+                    className={`inline-flex items-center gap-1 rounded-md border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      active
+                        ? 'bg-primary/15 text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                    }`}
+                  >
+                    <ModeIcon className="size-3" aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          <fieldset className="min-w-0 px-4 py-3.5" data-setting-label="Skin">
+            <legend className="sr-only">Skin</legend>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,236px),1fr))] gap-3.5">
+              {studioSkinIds
+                .filter((id) => {
+                  if (skinFilter === 'all') return true
+                  if (skinFilter === 'custom') return false
+                  return studioSkins[id].category === skinFilter || id === 'none'
+                })
+                .map((id) => {
+                  const option = studioSkins[id]
+                  const selected = skin === id
+                  const categoryLabel = skinCategoryLabel(option.category)
+                  const stageColors = option.preview[effectiveSkinPreviewMode]
+                  const cardAccent = stageColors.accent
+                  return (
+                    <div
+                      key={id}
+                      className={`group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-all duration-150 focus-within:ring-2 focus-within:ring-ring ${
+                        selected
+                          ? 'bg-[var(--studio-selected-fill)] shadow-sm'
+                          : 'border-border/70 bg-background/50 hover:-translate-y-0.5 hover:border-muted-foreground/60 hover:shadow-sm'
+                      }`}
+                      style={
+                        selected
+                          ? {
+                              borderColor: cardAccent,
+                              boxShadow: `0 0 0 1px ${cardAccent}, 0 10px 24px -16px ${cardAccent}`,
+                            }
+                          : undefined
+                      }
+                    >
+                      <label className="flex flex-1 cursor-pointer flex-col">
+                        <input
+                          type="radio"
+                          name="studio-skin"
+                          value={id}
+                          aria-label={option.name}
+                          checked={selected}
+                          onChange={() => selectSkin(id)}
+                          className="sr-only"
                         />
-                        <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
-                          {selected ? (
+                        <span
+                          className="relative block border-b border-border/50"
+                          aria-hidden="true"
+                        >
+                          <SkinStagePreview
+                            id={id}
+                            colors={stageColors}
+                            mode={effectiveSkinPreviewMode}
+                          />
+                          <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
+                            {selected ? (
+                              <span
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shadow-sm"
+                                style={{
+                                  backgroundColor: cardAccent,
+                                  color:
+                                    id === 'gta-6' ||
+                                    (effectiveSkinPreviewMode === 'light' && id !== 'none')
+                                      ? 'var(--ink-on-accent)'
+                                      : stageColors.skyTop,
+                                }}
+                              >
+                                <Check className="size-2.5" aria-hidden="true" />
+                                Active
+                              </span>
+                            ) : (
+                              categoryLabel && (
+                                <span
+                                  className="rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm"
+                                  style={{
+                                    borderColor:
+                                      'color-mix(in oklch, var(--ink-primary) 18%, transparent)',
+                                    backgroundColor:
+                                      'color-mix(in oklch, var(--surface-l0-canvas) 68%, transparent)',
+                                    color: 'var(--ink-primary)',
+                                  }}
+                                >
+                                  {categoryLabel}
+                                </span>
+                              )
+                            )}
+                          </span>
+                        </span>
+                        <span className="flex flex-1 flex-col p-3">
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="inline-flex min-w-0 items-center gap-2">
+                              <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-card">
+                                <BuiltinSkinBadgeIcon id={id} />
+                              </span>
+                              <span
+                                className={`truncate text-xs font-semibold ${skinTitleClass(id)}`}
+                              >
+                                {option.name}
+                              </span>
+                            </span>
                             <span
-                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shadow-sm"
-                              style={{
-                                backgroundColor: cardAccent,
-                                color:
-                                  id === 'gta-6' ||
-                                  (effectiveSkinPreviewMode === 'light' && id !== 'none')
-                                    ? 'var(--ink-on-accent)'
-                                    : stageColors.skyTop,
+                              className={`flex shrink-0 items-center gap-1 ${id !== 'none' ? 'pr-7' : ''}`}
+                              aria-hidden="true"
+                            >
+                              {[
+                                stageColors.skyTop,
+                                stageColors.accent,
+                                stageColors.aurora,
+                                stageColors.frost,
+                              ].map((swatch, idx) => (
+                                <span
+                                  key={idx}
+                                  className="size-2 rounded-full border border-border-strong"
+                                  style={{ backgroundColor: swatch }}
+                                />
+                              ))}
+                            </span>
+                          </span>
+                          <span className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                            {option.description}
+                          </span>
+                        </span>
+                      </label>
+                      {id !== 'none' && (
+                        <>
+                          <button
+                            type="button"
+                            data-skin-audio-audition="true"
+                            aria-label={`Audition ${option.name} sound`}
+                            title={`Play ${option.name} audio preview`}
+                            onClick={() =>
+                              playSkinSound('activate', {
+                                pack: resolveSkinSoundPack(id, customSkins),
+                                volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                                minIntervalMs: 0,
+                              })
+                            }
+                            className="absolute top-[125px] right-2.5 z-20 flex size-6 items-center justify-center rounded-md border border-border/60 bg-card/90 text-muted-foreground transition-colors hover:border-primary/60 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            <Volume2 className="size-3" aria-hidden="true" />
+                          </button>
+                          <div className="flex items-center justify-end border-t border-border/40 px-2.5 py-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                              aria-label={`Customize ${option.name}`}
+                              onClick={() => {
+                                setImportOpen(false)
+                                setStudioDraft({
+                                  skin: createCustomSkinFromBuiltin(id),
+                                  isEditing: false,
+                                })
                               }}
                             >
-                              <Check className="size-2.5" aria-hidden="true" />
-                              Active
-                            </span>
-                          ) : (
-                            categoryLabel && (
+                              <SlidersHorizontal className="mr-1 size-3" aria-hidden="true" />
+                              Customize
+                            </Button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )
+                })}
+              {(skinFilter === 'all' || skinFilter === 'custom') &&
+                customSkins.map((custom) => {
+                  const selected = resolvedSkin.kind === 'custom' && resolvedSkin.id === custom.id
+                  const preview = customSkinPreview(custom)
+                  const stageColors = preview[effectiveSkinPreviewMode]
+                  const cardAccent = custom[effectiveSkinPreviewMode].accent
+                  return (
+                    <div
+                      key={custom.id}
+                      className={`group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-all duration-150 focus-within:ring-2 focus-within:ring-ring ${
+                        selected
+                          ? 'bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] shadow-md'
+                          : 'border-border/70 bg-background/65 hover:-translate-y-0.5 hover:border-muted-foreground/70 hover:shadow-md'
+                      }`}
+                      style={
+                        selected
+                          ? {
+                              borderColor: cardAccent,
+                              boxShadow: `0 0 0 1px ${cardAccent}, 0 10px 26px -14px ${cardAccent}`,
+                            }
+                          : undefined
+                      }
+                    >
+                      <label className="flex flex-1 cursor-pointer flex-col">
+                        <input
+                          type="radio"
+                          name="studio-skin"
+                          value={custom.id}
+                          aria-label={custom.name}
+                          checked={selected}
+                          onChange={() => selectSkin(custom.id)}
+                          className="sr-only"
+                        />
+                        <span
+                          className="relative block border-b border-border/60"
+                          aria-hidden="true"
+                        >
+                          <SkinStagePreview
+                            id={custom.chromeStyle === 'sharp' ? 'terminal' : 'custom'}
+                            colors={stageColors}
+                            mode={effectiveSkinPreviewMode}
+                            custom={custom}
+                          />
+                          <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
+                            {selected ? (
+                              <span
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-on-accent)] shadow-sm"
+                                style={{ backgroundColor: cardAccent }}
+                              >
+                                <Check className="size-2.5" aria-hidden="true" />
+                                Active
+                              </span>
+                            ) : (
                               <span
                                 className="rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm"
                                 style={{
@@ -1042,658 +1267,524 @@ export default function AppearanceSettings() {
                                   color: 'var(--ink-primary)',
                                 }}
                               >
-                                {categoryLabel}
+                                {custom.createdBy === 'agent' ? 'Agent' : 'Custom'}
                               </span>
-                            )
+                            )}
+                          </span>
+                        </span>
+                        <span className="flex flex-1 flex-col p-3 pb-2">
+                          <span className="flex items-center justify-between gap-2">
+                            <span
+                              className="inline-flex min-w-0 items-center gap-2"
+                              style={
+                                {
+                                  '--skin-custom-accent': custom.dark.accent,
+                                  '--skin-custom-secondary': custom.dark.secondary,
+                                  '--skin-custom-rim': custom.dark.rim,
+                                  '--skin-custom-particle': custom.dark.particle,
+                                  '--skin-custom-border': custom.dark.border,
+                                } as React.CSSProperties
+                              }
+                            >
+                              <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card/90">
+                                {custom.svg?.brandIcon ? (
+                                  <SafeSkinSvg
+                                    markup={custom.svg.brandIcon}
+                                    idPrefix={`card-${custom.id}`}
+                                    className="size-3.5 shrink-0"
+                                  />
+                                ) : (
+                                  <CustomSkinIcon
+                                    icon={custom.badgeIcon}
+                                    color={custom.dark.accent}
+                                    className="size-3.5"
+                                  />
+                                )}
+                              </span>
+                              <span className="truncate text-xs font-semibold">{custom.name}</span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1" aria-hidden="true">
+                              {[
+                                stageColors.skyTop,
+                                stageColors.accent,
+                                stageColors.aurora,
+                                stageColors.frost,
+                              ].map((swatch, idx) => (
+                                <span
+                                  key={idx}
+                                  className="size-2 rounded-full border border-border-strong"
+                                  style={{ backgroundColor: swatch }}
+                                />
+                              ))}
+                            </span>
+                          </span>
+                          <span className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                            {custom.description}
+                          </span>
+                          {(custom.fonts?.app ||
+                            custom.fonts?.heading ||
+                            custom.fonts?.fontFaces?.length ||
+                            custom.svg ||
+                            custom.dark.background ||
+                            custom.light.background ||
+                            custom.surfaces?.windowFrame ||
+                            custom.surfaces?.buttonStyle) && (
+                            <span className="mt-1.5 flex flex-wrap gap-1">
+                              {(custom.fonts?.app ||
+                                custom.fonts?.heading ||
+                                custom.fonts?.fontFaces?.length) && (
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                  Custom font
+                                </span>
+                              )}
+                              {custom.svg && (
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                  Custom SVG
+                                </span>
+                              )}
+                              {(custom.dark.background || custom.light.background) && (
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                  Full palette
+                                </span>
+                              )}
+                              {(custom.surfaces?.buttonStyle &&
+                                custom.surfaces.buttonStyle !== 'default') ||
+                              (custom.surfaces?.windowFrame &&
+                                custom.surfaces.windowFrame !== 'none') ? (
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                  Custom chrome
+                                </span>
+                              ) : null}
+                            </span>
                           )}
                         </span>
-                      </span>
-                      <span className="flex flex-1 flex-col p-3">
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="inline-flex min-w-0 items-center gap-2">
-                            <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-card">
-                              <BuiltinSkinBadgeIcon id={id} />
-                            </span>
-                            <span
-                              className={`truncate text-xs font-semibold ${skinTitleClass(id)}`}
-                            >
-                              {option.name}
-                            </span>
-                          </span>
-                          <span
-                            className={`flex shrink-0 items-center gap-1 ${id !== 'none' ? 'pr-7' : ''}`}
-                            aria-hidden="true"
-                          >
-                            {[
-                              stageColors.skyTop,
-                              stageColors.accent,
-                              stageColors.aurora,
-                              stageColors.frost,
-                            ].map((swatch, idx) => (
-                              <span
-                                key={idx}
-                                className="size-2 rounded-full border border-border-strong"
-                                style={{ backgroundColor: swatch }}
-                              />
-                            ))}
-                          </span>
-                        </span>
-                        <span className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
-                          {option.description}
-                        </span>
-                      </span>
-                    </label>
-                    {id !== 'none' && (
-                      <>
-                        <button
+                      </label>
+                      <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border/40 px-2.5 py-1.5">
+                        <Button
                           type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px]"
                           data-skin-audio-audition="true"
-                          aria-label={`Audition ${option.name} sound`}
-                          title={`Play ${option.name} audio preview`}
+                          aria-label={`Audition ${custom.name} sound`}
                           onClick={() =>
                             playSkinSound('activate', {
-                              pack: resolveSkinSoundPack(id, customSkins),
+                              pack: resolveSkinSoundPack(custom.id, customSkins),
                               volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
                               minIntervalMs: 0,
                             })
                           }
-                          className="absolute top-[125px] right-2.5 z-20 flex size-6 items-center justify-center rounded-md border border-border/60 bg-card/90 text-muted-foreground transition-colors hover:border-primary/60 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                         >
                           <Volume2 className="size-3" aria-hidden="true" />
-                        </button>
-                        <div className="flex items-center justify-end border-t border-border/40 px-2.5 py-1.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                            aria-label={`Customize ${option.name}`}
-                            onClick={() => {
-                              setImportOpen(false)
-                              setStudioDraft({
-                                skin: createCustomSkinFromBuiltin(id),
-                                isEditing: false,
-                              })
-                            }}
-                          >
-                            <SlidersHorizontal className="mr-1 size-3" aria-hidden="true" />
-                            Customize
-                          </Button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )
-              })}
-            {(skinFilter === 'all' || skinFilter === 'custom') &&
-              customSkins.map((custom) => {
-                const selected = resolvedSkin.kind === 'custom' && resolvedSkin.id === custom.id
-                const preview = customSkinPreview(custom)
-                const stageColors = preview[effectiveSkinPreviewMode]
-                const cardAccent = custom[effectiveSkinPreviewMode].accent
-                return (
-                  <div
-                    key={custom.id}
-                    className={`group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-all duration-150 focus-within:ring-2 focus-within:ring-ring ${
-                      selected
-                        ? 'bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] shadow-md'
-                        : 'border-border/70 bg-background/65 hover:-translate-y-0.5 hover:border-muted-foreground/70 hover:shadow-md'
-                    }`}
-                    style={
-                      selected
-                        ? {
-                            borderColor: cardAccent,
-                            boxShadow: `0 0 0 1px ${cardAccent}, 0 10px 26px -14px ${cardAccent}`,
-                          }
-                        : undefined
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px]"
+                          aria-label={`Edit ${custom.name}`}
+                          onClick={() => {
+                            setImportOpen(false)
+                            setStudioDraft({ skin: custom, isEditing: true })
+                          }}
+                        >
+                          <Pencil className="mr-1 size-3" aria-hidden="true" />
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px]"
+                          aria-label={`Duplicate ${custom.name}`}
+                          onClick={() => {
+                            setImportOpen(false)
+                            const copyName = `${custom.name.slice(0, 58)} Copy`
+                            setStudioDraft({
+                              skin: {
+                                ...structuredClone(custom),
+                                id: slugifyCustomSkinId(copyName),
+                                name: copyName,
+                              },
+                              isEditing: false,
+                            })
+                          }}
+                        >
+                          <Plus className="mr-1 size-3" aria-hidden="true" />
+                          Duplicate
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px]"
+                          aria-label={`Copy ${custom.name} JSON`}
+                          onClick={() => copyCustomSkinJson(custom)}
+                        >
+                          <Copy className="mr-1 size-3" aria-hidden="true" />
+                          {copiedSkinId === custom.id ? 'Copied' : 'JSON'}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px]"
+                          aria-label={`Export ${custom.name}`}
+                          onClick={() => exportCustomSkinJson(custom)}
+                        >
+                          <Download className="mr-1 size-3" aria-hidden="true" />
+                          Export
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                          aria-label={`Remove ${custom.name}`}
+                          onClick={() => removeCustomSkin(custom.id)}
+                        >
+                          <Trash2 className="mr-1 size-3" aria-hidden="true" />
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })}
+            </div>
+          </fieldset>
+          {activeSkinEffects && (
+            <SettingRow label={activeSkinEffects.label} description={activeSkinEffects.description}>
+              <SettingsSelect
+                label={activeSkinEffects.label}
+                value={skinEffects}
+                options={[
+                  ['minimal', activeSkinEffects.options.minimal],
+                  ['gentle', activeSkinEffects.options.gentle],
+                  ['lively', activeSkinEffects.options.lively],
+                ]}
+                onChange={(skinEffects) => updateAppPreferences({ skinEffects })}
+              />
+            </SettingRow>
+          )}
+          <SettingRow
+            label="Sound effects"
+            description={`Themed interaction, send, and completion sounds (${skinSoundPackLabel(activeSoundPack)}). Quiet by default.`}
+          >
+            <Toggle
+              label="Sound effects"
+              checked={skinAudio}
+              onChange={(nextEnabled) => {
+                updateAppPreferences({ skinAudio: nextEnabled })
+                if (nextEnabled) {
+                  playSkinSound('activate', {
+                    pack: activeSoundPack,
+                    volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                  })
+                }
+              }}
+            />
+          </SettingRow>
+          {skinAudio && (
+            <>
+              <SettingRow
+                label="Sound volume"
+                description="Master level for skin sound effects on this device."
+              >
+                <div className="flex w-full items-center gap-3">
+                  {skinAudioVolume === 0 ? (
+                    <VolumeX
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Volume2
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <input
+                    type="range"
+                    aria-label="Sound effects volume"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={skinAudioVolume}
+                    aria-valuetext={
+                      skinAudioVolume === 0
+                        ? 'Muted'
+                        : `${Math.round(skinAudioVolume * 100)} percent`
                     }
+                    onChange={(event) =>
+                      updateAppPreferences({ skinAudioVolume: event.currentTarget.valueAsNumber })
+                    }
+                    onPointerUp={() => {
+                      if (skinAudioVolume > 0) {
+                        playSkinSound('click', {
+                          pack: activeSoundPack,
+                          volume: skinAudioVolume,
+                          minIntervalMs: 0,
+                        })
+                      }
+                    }}
+                    onKeyUp={(event) => {
+                      if (
+                        skinAudioVolume > 0 &&
+                        (event.key === 'ArrowLeft' ||
+                          event.key === 'ArrowRight' ||
+                          event.key === 'ArrowUp' ||
+                          event.key === 'ArrowDown')
+                      ) {
+                        playSkinSound('click', {
+                          pack: activeSoundPack,
+                          volume: skinAudioVolume,
+                          minIntervalMs: 0,
+                        })
+                      }
+                    }}
+                    className="h-5 min-w-0 flex-1 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  />
+                  <output
+                    className="w-11 shrink-0 text-right text-xs tabular-nums"
+                    aria-hidden="true"
                   >
-                    <label className="flex flex-1 cursor-pointer flex-col">
-                      <input
-                        type="radio"
-                        name="studio-skin"
-                        value={custom.id}
-                        aria-label={custom.name}
-                        checked={selected}
-                        onChange={() => selectSkin(custom.id)}
-                        className="sr-only"
-                      />
-                      <span className="relative block border-b border-border/60" aria-hidden="true">
-                        <SkinStagePreview
-                          id={custom.chromeStyle === 'sharp' ? 'terminal' : 'custom'}
-                          colors={stageColors}
-                          mode={effectiveSkinPreviewMode}
-                          custom={custom}
-                        />
-                        <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
-                          {selected ? (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-on-accent)] shadow-sm"
-                              style={{ backgroundColor: cardAccent }}
-                            >
-                              <Check className="size-2.5" aria-hidden="true" />
-                              Active
-                            </span>
-                          ) : (
-                            <span
-                              className="rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm"
-                              style={{
-                                borderColor:
-                                  'color-mix(in oklch, var(--ink-primary) 18%, transparent)',
-                                backgroundColor:
-                                  'color-mix(in oklch, var(--surface-l0-canvas) 68%, transparent)',
-                                color: 'var(--ink-primary)',
-                              }}
-                            >
-                              {custom.createdBy === 'agent' ? 'Agent' : 'Custom'}
-                            </span>
-                          )}
-                        </span>
-                      </span>
-                      <span className="flex flex-1 flex-col p-3 pb-2">
-                        <span className="flex items-center justify-between gap-2">
-                          <span
-                            className="inline-flex min-w-0 items-center gap-2"
-                            style={
-                              {
-                                '--skin-custom-accent': custom.dark.accent,
-                                '--skin-custom-secondary': custom.dark.secondary,
-                                '--skin-custom-rim': custom.dark.rim,
-                                '--skin-custom-particle': custom.dark.particle,
-                                '--skin-custom-border': custom.dark.border,
-                              } as React.CSSProperties
-                            }
-                          >
-                            <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card/90">
-                              {custom.svg?.brandIcon ? (
-                                <SafeSkinSvg
-                                  markup={custom.svg.brandIcon}
-                                  idPrefix={`card-${custom.id}`}
-                                  className="size-3.5 shrink-0"
-                                />
-                              ) : (
-                                <CustomSkinIcon
-                                  icon={custom.badgeIcon}
-                                  color={custom.dark.accent}
-                                  className="size-3.5"
-                                />
-                              )}
-                            </span>
-                            <span className="truncate text-xs font-semibold">{custom.name}</span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1" aria-hidden="true">
-                            {[
-                              stageColors.skyTop,
-                              stageColors.accent,
-                              stageColors.aurora,
-                              stageColors.frost,
-                            ].map((swatch, idx) => (
-                              <span
-                                key={idx}
-                                className="size-2 rounded-full border border-border-strong"
-                                style={{ backgroundColor: swatch }}
-                              />
-                            ))}
-                          </span>
-                        </span>
-                        <span className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
-                          {custom.description}
-                        </span>
-                        {(custom.fonts?.app ||
-                          custom.fonts?.heading ||
-                          custom.fonts?.fontFaces?.length ||
-                          custom.svg ||
-                          custom.dark.background ||
-                          custom.light.background ||
-                          custom.surfaces?.windowFrame ||
-                          custom.surfaces?.buttonStyle) && (
-                          <span className="mt-1.5 flex flex-wrap gap-1">
-                            {(custom.fonts?.app ||
-                              custom.fonts?.heading ||
-                              custom.fonts?.fontFaces?.length) && (
-                              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                Custom font
-                              </span>
-                            )}
-                            {custom.svg && (
-                              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                Custom SVG
-                              </span>
-                            )}
-                            {(custom.dark.background || custom.light.background) && (
-                              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                Full palette
-                              </span>
-                            )}
-                            {(custom.surfaces?.buttonStyle &&
-                              custom.surfaces.buttonStyle !== 'default') ||
-                            (custom.surfaces?.windowFrame &&
-                              custom.surfaces.windowFrame !== 'none') ? (
-                              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                Custom chrome
-                              </span>
-                            ) : null}
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                    <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border/40 px-2.5 py-1.5">
+                    {skinAudioVolume === 0 ? 'Muted' : `${Math.round(skinAudioVolume * 100)}%`}
+                  </output>
+                </div>
+              </SettingRow>
+              <div
+                className="px-4 py-3"
+                data-skin-audio-preview="true"
+                data-setting-label="Preview skin sounds"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Preview {skinSoundPackLabel(activeSoundPack)}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={auditionCue ? 'default' : 'secondary'}
+                      className="h-6 px-2 text-[11px]"
+                      aria-label={auditionCue ? 'Stop sound suite' : 'Play full sound suite'}
+                      onClick={toggleAudioSuite}
+                    >
+                      {auditionCue ? (
+                        <>
+                          <Square className="mr-1 size-2.5 fill-current" aria-hidden="true" />
+                          Stop
+                        </>
+                      ) : (
+                        <>
+                          <Play className="mr-1 size-2.5 fill-current" aria-hidden="true" />
+                          Play suite
+                        </>
+                      )}
+                    </Button>
+                    {(
+                      [
+                        ['activate', 'Activate'],
+                        ['click', 'Click'],
+                        ['send', 'Send'],
+                        ['done', 'Done'],
+                        ['input', 'Alert'],
+                        ['error', 'Error'],
+                      ] as const satisfies readonly (readonly [SkinSoundEvent, string])[]
+                    ).map(([cue, label]) => (
                       <Button
+                        key={cue}
                         type="button"
                         size="sm"
-                        variant="ghost"
+                        variant={auditionCue === cue ? 'default' : 'outline'}
                         className="h-6 px-2 text-[11px]"
-                        data-skin-audio-audition="true"
-                        aria-label={`Audition ${custom.name} sound`}
-                        onClick={() =>
-                          playSkinSound('activate', {
-                            pack: resolveSkinSoundPack(custom.id, customSkins),
+                        aria-label={`Preview ${label} sound`}
+                        onClick={() => {
+                          stopAudioSuite()
+                          playSkinSound(cue, {
+                            pack: activeSoundPack,
                             volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
                             minIntervalMs: 0,
                           })
-                        }
-                      >
-                        <Volume2 className="size-3" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px]"
-                        aria-label={`Edit ${custom.name}`}
-                        onClick={() => {
-                          setImportOpen(false)
-                          setStudioDraft({ skin: custom, isEditing: true })
                         }}
                       >
-                        <Pencil className="mr-1 size-3" aria-hidden="true" />
-                        Edit
+                        {label}
                       </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px]"
-                        aria-label={`Duplicate ${custom.name}`}
-                        onClick={() => {
-                          setImportOpen(false)
-                          const copyName = `${custom.name.slice(0, 58)} Copy`
-                          setStudioDraft({
-                            skin: {
-                              ...structuredClone(custom),
-                              id: slugifyCustomSkinId(copyName),
-                              name: copyName,
-                            },
-                            isEditing: false,
-                          })
-                        }}
-                      >
-                        <Plus className="mr-1 size-3" aria-hidden="true" />
-                        Duplicate
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px]"
-                        aria-label={`Copy ${custom.name} JSON`}
-                        onClick={() => copyCustomSkinJson(custom)}
-                      >
-                        <Copy className="mr-1 size-3" aria-hidden="true" />
-                        {copiedSkinId === custom.id ? 'Copied' : 'JSON'}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px]"
-                        aria-label={`Export ${custom.name}`}
-                        onClick={() => exportCustomSkinJson(custom)}
-                      >
-                        <Download className="mr-1 size-3" aria-hidden="true" />
-                        Export
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px] text-muted-foreground hover:text-destructive"
-                        aria-label={`Remove ${custom.name}`}
-                        onClick={() => removeCustomSkin(custom.id)}
-                      >
-                        <Trash2 className="mr-1 size-3" aria-hidden="true" />
-                        Remove
-                      </Button>
-                    </div>
+                    ))}
                   </div>
-                )
-              })}
-          </div>
-        </fieldset>
-        {activeSkinEffects && (
-          <SettingRow label={activeSkinEffects.label} description={activeSkinEffects.description}>
-            <SettingsSelect
-              label={activeSkinEffects.label}
-              value={skinEffects}
-              options={[
-                ['minimal', activeSkinEffects.options.minimal],
-                ['gentle', activeSkinEffects.options.gentle],
-                ['lively', activeSkinEffects.options.lively],
-              ]}
-              onChange={(skinEffects) => updateAppPreferences({ skinEffects })}
-            />
-          </SettingRow>
-        )}
-        <SettingRow
-          label="Sound effects"
-          description={`Themed interaction, send, and completion sounds (${skinSoundPackLabel(activeSoundPack)}). Quiet by default.`}
-        >
-          <Toggle
-            label="Sound effects"
-            checked={skinAudio}
-            onChange={(nextEnabled) => {
-              updateAppPreferences({ skinAudio: nextEnabled })
-              if (nextEnabled) {
-                playSkinSound('activate', {
-                  pack: activeSoundPack,
-                  volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
-                })
-              }
-            }}
-          />
-        </SettingRow>
-        {skinAudio && (
-          <>
-            <SettingRow
-              label="Sound volume"
-              description="Master level for skin sound effects on this device."
-            >
-              <div className="flex w-full items-center gap-3">
-                {skinAudioVolume === 0 ? (
-                  <VolumeX className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                ) : (
-                  <Volume2 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                )}
-                <input
-                  type="range"
-                  aria-label="Sound effects volume"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={skinAudioVolume}
-                  aria-valuetext={
-                    skinAudioVolume === 0 ? 'Muted' : `${Math.round(skinAudioVolume * 100)} percent`
-                  }
-                  onChange={(event) =>
-                    updateAppPreferences({ skinAudioVolume: event.currentTarget.valueAsNumber })
-                  }
-                  onPointerUp={() => {
-                    if (skinAudioVolume > 0) {
-                      playSkinSound('click', {
-                        pack: activeSoundPack,
-                        volume: skinAudioVolume,
-                        minIntervalMs: 0,
-                      })
-                    }
-                  }}
-                  onKeyUp={(event) => {
-                    if (
-                      skinAudioVolume > 0 &&
-                      (event.key === 'ArrowLeft' ||
-                        event.key === 'ArrowRight' ||
-                        event.key === 'ArrowUp' ||
-                        event.key === 'ArrowDown')
-                    ) {
-                      playSkinSound('click', {
-                        pack: activeSoundPack,
-                        volume: skinAudioVolume,
-                        minIntervalMs: 0,
-                      })
-                    }
-                  }}
-                  className="h-5 min-w-0 flex-1 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                />
-                <output
-                  className="w-11 shrink-0 text-right text-xs tabular-nums"
-                  aria-hidden="true"
-                >
-                  {skinAudioVolume === 0 ? 'Muted' : `${Math.round(skinAudioVolume * 100)}%`}
-                </output>
-              </div>
-            </SettingRow>
-            <div
-              className="px-4 py-3"
-              data-skin-audio-preview="true"
-              data-setting-label="Preview skin sounds"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">
-                  Preview {skinSoundPackLabel(activeSoundPack)}
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={auditionCue ? 'default' : 'secondary'}
-                    className="h-6 px-2 text-[11px]"
-                    aria-label={auditionCue ? 'Stop sound suite' : 'Play full sound suite'}
-                    onClick={toggleAudioSuite}
-                  >
-                    {auditionCue ? (
-                      <>
-                        <Square className="mr-1 size-2.5 fill-current" aria-hidden="true" />
-                        Stop
-                      </>
-                    ) : (
-                      <>
-                        <Play className="mr-1 size-2.5 fill-current" aria-hidden="true" />
-                        Play suite
-                      </>
-                    )}
-                  </Button>
-                  {(
-                    [
-                      ['activate', 'Activate'],
-                      ['click', 'Click'],
-                      ['send', 'Send'],
-                      ['done', 'Done'],
-                      ['input', 'Alert'],
-                      ['error', 'Error'],
-                    ] as const satisfies readonly (readonly [SkinSoundEvent, string])[]
-                  ).map(([cue, label]) => (
-                    <Button
-                      key={cue}
-                      type="button"
-                      size="sm"
-                      variant={auditionCue === cue ? 'default' : 'outline'}
-                      className="h-6 px-2 text-[11px]"
-                      aria-label={`Preview ${label} sound`}
-                      onClick={() => {
-                        stopAudioSuite()
-                        playSkinSound(cue, {
-                          pack: activeSoundPack,
-                          volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
-                          minIntervalMs: 0,
-                        })
-                      }}
-                    >
-                      {label}
-                    </Button>
-                  ))}
                 </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                  Audio credits: {skinAudioCredits.title} · {skinAudioCredits.license}.{' '}
+                  {skinAudioCredits.summary}
+                </p>
               </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                Audio credits: {skinAudioCredits.title} · {skinAudioCredits.license}.{' '}
-                {skinAudioCredits.summary}
-              </p>
-            </div>
-          </>
-        )}
-        <div className="px-4 py-3.5" data-setting-label="Create skin with an agent">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-sm font-medium">
-                <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
-                Create your own custom skin
+            </>
+          )}
+          <div className="px-4 py-3.5" data-setting-label="Create skin with an agent">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+                  Create your own custom skin
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Build a skin visually in Skin Studio (custom fonts, embedded WOFF2/TTF, safe SVG
+                  artwork, deep surfaces, patterns), ask an agent to design one live via Studio UI
+                  tools, or import JSON.
+                </p>
               </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Build a skin visually in Skin Studio (custom fonts, embedded WOFF2/TTF, safe SVG
-                artwork, deep surfaces, patterns), ask an agent to design one live via Studio UI
-                tools, or import JSON.
-              </p>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setImportOpen(false)
-                setStudioDraft({
-                  skin: createCustomSkinFromBuiltin('none'),
-                  isEditing: false,
-                })
-              }}
-            >
-              <SlidersHorizontal className="mr-1.5 size-3.5" aria-hidden="true" />
-              Create custom skin
-            </Button>
-          </div>
-          <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
-            <Input
-              aria-label="Describe a custom skin"
-              placeholder="e.g. Sakura petals at twilight, Cyberpunk Tokyo rain, Architectural blueprint…"
-              value={skinIdea}
-              maxLength={200}
-              onChange={(event) => setSkinIdea(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault()
-                  launchSkinAgent()
-                }
-              }}
-              className="min-w-0 flex-1"
-            />
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button type="button" size="sm" onClick={() => launchSkinAgent()}>
-                <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
-                Design with agent
-              </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                aria-expanded={importOpen}
                 onClick={() => {
-                  setStudioDraft(null)
-                  setImportOpen((open) => !open)
-                  setSkinImportError('')
+                  setImportOpen(false)
+                  setStudioDraft({
+                    skin: createCustomSkinFromBuiltin('none'),
+                    isEditing: false,
+                  })
                 }}
               >
-                Import JSON
+                <SlidersHorizontal className="mr-1.5 size-3.5" aria-hidden="true" />
+                Create custom skin
               </Button>
             </div>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {[
-              'Sakura twilight with custom petal SVGs',
-              'Cyberpunk Tokyo',
-              'Architectural blueprint',
-              'Japanese paper atelier with serif font',
-            ].map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                data-skin-chip="true"
-                onClick={() => setSkinIdea(preset)}
-                className="rounded-full border border-border/70 bg-background/70 px-2.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
-              >
-                {preset}
-              </button>
-            ))}
-          </div>
-          {studioDraft && (
-            <SkinStudioEditor
-              key={`${studioDraft.isEditing ? 'edit' : 'new'}:${studioDraft.skin.id}`}
-              initial={studioDraft.skin}
-              isEditing={studioDraft.isEditing}
-              onSave={saveStudioSkin}
-              onCancel={() => setStudioDraft(null)}
-            />
-          )}
-          {importOpen && (
-            <div className="mt-3 space-y-2 rounded-lg border border-border/70 bg-background/60 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="block text-xs font-medium" htmlFor="custom-skin-json-input">
-                  Paste custom skin JSON or upload a .json file
-                </label>
-                <div>
-                  <input
-                    ref={skinJsonFileRef}
-                    type="file"
-                    accept=".json,.jsonc,application/json"
-                    aria-label="Import custom skin JSON file"
-                    className="sr-only"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0]
-                      event.target.value = ''
-                      if (!file) return
-                      void file.text().then((text) => {
-                        setSkinJsonInput(text)
-                        importSkinJson(text)
-                      })
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 gap-1 px-2 text-[11px]"
-                    onClick={() => skinJsonFileRef.current?.click()}
-                  >
-                    <Upload className="size-3" aria-hidden="true" />
-                    Choose file
-                  </Button>
-                </div>
-              </div>
-              <textarea
-                id="custom-skin-json-input"
-                aria-label="Custom skin JSON"
-                rows={5}
-                value={skinJsonInput}
-                onChange={(event) => setSkinJsonInput(event.target.value)}
-                placeholder='{"name":"Sakura Twilight","description":"Soft petals and dusk mist","badgeIcon":"sparkles","dark":{...},"light":{...}}'
-                className="w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+            <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+              <Input
+                aria-label="Describe a custom skin"
+                placeholder="e.g. Sakura petals at twilight, Cyberpunk Tokyo rain, Architectural blueprint…"
+                value={skinIdea}
+                maxLength={200}
+                onChange={(event) => setSkinIdea(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    launchSkinAgent()
+                  }
+                }}
+                className="min-w-0 flex-1"
               />
-              {skinImportError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {skinImportError}
-                </p>
-              )}
-              <div className="flex justify-end gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button type="button" size="sm" onClick={() => launchSkinAgent()}>
+                  <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
+                  Design with agent
+                </Button>
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
+                  variant="outline"
+                  aria-expanded={importOpen}
                   onClick={() => {
-                    setImportOpen(false)
+                    setStudioDraft(null)
+                    setImportOpen((open) => !open)
                     setSkinImportError('')
                   }}
                 >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={!skinJsonInput.trim()}
-                  onClick={() => importSkinJson()}
-                >
-                  Save &amp; apply skin
+                  Import JSON
                 </Button>
               </div>
             </div>
-          )}
-        </div>
-      </SettingsGroup>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {[
+                'Sakura twilight with custom petal SVGs',
+                'Cyberpunk Tokyo',
+                'Architectural blueprint',
+                'Japanese paper atelier with serif font',
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  data-skin-chip="true"
+                  onClick={() => setSkinIdea(preset)}
+                  className="rounded-full border border-border/70 bg-background/70 px-2.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            {studioDraft && (
+              <SkinStudioEditor
+                key={`${studioDraft.isEditing ? 'edit' : 'new'}:${studioDraft.skin.id}`}
+                initial={studioDraft.skin}
+                isEditing={studioDraft.isEditing}
+                onSave={saveStudioSkin}
+                onCancel={() => setStudioDraft(null)}
+              />
+            )}
+            {importOpen && (
+              <div className="mt-3 space-y-2 rounded-lg border border-border/70 bg-background/60 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-medium" htmlFor="custom-skin-json-input">
+                    Paste custom skin JSON or upload a .json file
+                  </label>
+                  <div>
+                    <input
+                      ref={skinJsonFileRef}
+                      type="file"
+                      accept=".json,.jsonc,application/json"
+                      aria-label="Import custom skin JSON file"
+                      className="sr-only"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0]
+                        event.target.value = ''
+                        if (!file) return
+                        void file.text().then((text) => {
+                          setSkinJsonInput(text)
+                          importSkinJson(text)
+                        })
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1 px-2 text-[11px]"
+                      onClick={() => skinJsonFileRef.current?.click()}
+                    >
+                      <Upload className="size-3" aria-hidden="true" />
+                      Choose file
+                    </Button>
+                  </div>
+                </div>
+                <textarea
+                  id="custom-skin-json-input"
+                  aria-label="Custom skin JSON"
+                  rows={5}
+                  value={skinJsonInput}
+                  onChange={(event) => setSkinJsonInput(event.target.value)}
+                  placeholder='{"name":"Sakura Twilight","description":"Soft petals and dusk mist","badgeIcon":"sparkles","dark":{...},"light":{...}}'
+                  className="w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                />
+                {skinImportError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {skinImportError}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setImportOpen(false)
+                      setSkinImportError('')
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!skinJsonInput.trim()}
+                    onClick={() => importSkinJson()}
+                  >
+                    Save &amp; apply skin
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </SettingsGroup>
+      </div>
     </SettingsPage>
   )
 }

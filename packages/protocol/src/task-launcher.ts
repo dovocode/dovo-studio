@@ -81,10 +81,12 @@ export type LauncherStudio = {
   onDictationToggle?: (receive: () => void) => () => void
   window: (action: LauncherWindowAction) => Promise<void>
   capture: (source: 'screen' | 'clipboard') => Promise<string>
+  openSettings?: (target?: import('./settings-window.js').SettingsWindowTarget) => Promise<void>
 }
 export type TaskLauncherBridge = {
   studio?: LauncherStudio
   palette: (request: PaletteRequest) => Promise<PaletteState>
+  paletteSettings?: (request: PaletteRequest) => Promise<PaletteState>
   showPalette: (target: PaletteTarget) => Promise<void>
   paletteTarget: () => Promise<LauncherTarget>
   syncTargets: (machines: { id: string; runtimeId: string; autoSync?: boolean }[]) => Promise<void>

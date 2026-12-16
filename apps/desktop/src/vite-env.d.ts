@@ -12,6 +12,7 @@ interface Window {
     accountStorage: import('@dovo/protocol').AccountStorage
     runtimeSync: import('@dovo/protocol').DesktopRuntimeSyncBridge
     popOutThread: import('@dovo/protocol').ThreadWindowBridge
+    settingsWindow?: import('@dovo/protocol').SettingsWindowBridge
     taskLauncher: import('@dovo/protocol').TaskLauncherBridge
     inputPreview: import('@dovo/protocol').InputPreviewBridge
     appInfo: NonNullable<import('@dovo/studio-core').StudioHostApi['appInfo']>

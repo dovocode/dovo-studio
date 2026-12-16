@@ -53,6 +53,39 @@ type Draft = {
   revision: string
 }
 const drafts = new Map<string, Draft>()
+const draftStoragePrefix = 'dovo.bot-settings-draft.v1:'
+function readPersistedDraft(scope: string): Draft | undefined {
+  const cached = drafts.get(scope)
+  if (cached) return cached
+  try {
+    const raw = globalThis.sessionStorage?.getItem(`${draftStoragePrefix}${scope}`)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as Draft
+    if (parsed && typeof parsed.name === 'string' && typeof parsed.revision === 'string') {
+      drafts.set(scope, parsed)
+      return parsed
+    }
+  } catch {
+    // Ignore storage read failures in restricted environments.
+  }
+  return undefined
+}
+function writePersistedDraft(scope: string, draft: Draft) {
+  drafts.set(scope, draft)
+  try {
+    globalThis.sessionStorage?.setItem(`${draftStoragePrefix}${scope}`, JSON.stringify(draft))
+  } catch {
+    // Ignore quota or storage errors; in-memory draft remains intact.
+  }
+}
+function clearPersistedDraft(scope: string) {
+  drafts.delete(scope)
+  try {
+    globalThis.sessionStorage?.removeItem(`${draftStoragePrefix}${scope}`)
+  } catch {
+    // Ignore storage cleanup errors.
+  }
+}
 
 export function BotSettings({
   task,
@@ -80,7 +113,7 @@ export function BotSettings({
     botScope(store.snapshot?.runtimeId ?? store.activeRuntimeId, store.connection),
     task.id,
   ])
-  const [draft, setDraft] = useState<Draft | undefined>(() => drafts.get(scope))
+  const [draft, setDraft] = useState<Draft | undefined>(() => readPersistedDraft(scope))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -106,7 +139,7 @@ export function BotSettings({
   const client = taskActionClient(store, owner)
   const change = (change: Partial<Draft>) => {
     const next = { ...value, ...change }
-    drafts.set(scope, next)
+    writePersistedDraft(scope, next)
     setDraft(next)
     setNotice('')
   }
@@ -149,7 +182,7 @@ export function BotSettings({
     })
     if (nextRevision === draft.revision) return
     const next = { ...draft, revision: nextRevision }
-    drafts.set(scope, next)
+    writePersistedDraft(scope, next)
     setDraft(next)
   }
   const lifecycle = botLifecyclePresentation(hostBot.state, task)
@@ -205,7 +238,7 @@ export function BotSettings({
               (result.bot.backupAgentId ?? '') === draft.originalBackupAgentId
             ) {
               const next = { ...draft, revision: result.bot.revision }
-              drafts.set(scope, next)
+              writePersistedDraft(scope, next)
               setDraft(next)
             }
             void refresh()
@@ -244,7 +277,7 @@ export function BotSettings({
                 originalBackupAgentId: result.bot.backupAgentId ?? '',
                 originalBackupAgentIds: result.bot.backupAgentIds ?? [],
               }
-              if (drafts.get(scope) === draft) drafts.set(scope, acknowledged)
+              if (drafts.get(scope) === draft) writePersistedDraft(scope, acknowledged)
               setDraft(acknowledged)
               if (value.name.trim() !== value.originalName) {
                 const renamed = await client.request(
@@ -261,7 +294,7 @@ export function BotSettings({
                     'The Bot name changed on this computer. Your draft is kept. Reload its name before trying again.',
                   )
               }
-              if (drafts.get(scope) === acknowledged) drafts.delete(scope)
+              if (drafts.get(scope) === acknowledged) clearPersistedDraft(scope)
               setDraft(undefined)
               setNotice('Settings saved.')
               await refresh()
@@ -471,7 +504,7 @@ export function BotSettings({
               size="sm"
               disabled={busy}
               onClick={() => {
-                drafts.delete(scope)
+                clearPersistedDraft(scope)
                 setDraft(undefined)
                 setError('')
               }}
@@ -608,43 +641,6 @@ export function BotSettings({
             </div>
           </section>
         )}
-        <section className="grid gap-2 border-t pt-4">
-          <h2 className="font-semibold">Delete Bot</h2>
-          <p className="text-xs text-muted-foreground">
-            Delete this Bot, its conversation, private memory and local child threads. Files and
-            worktrees stay. Saved routines stay, but their Bot jobs need a new target. Stop active
-            work and close terminals first.
-          </p>
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={disabled || task.status === 'running' || !!task.activeRunId}
-            onClick={() =>
-              void run(async () => {
-                if (
-                  !(await confirm({
-                    title: 'Delete Bot?',
-                    description: `Permanently delete “${task.title}”, its conversation, private memory and local child threads? Repository files and worktrees stay. Saved routines stay, but their Bot jobs need a new target.`,
-                    confirmLabel: 'Delete Bot',
-                    destructive: true,
-                  })) ||
-                  !mounted.current
-                )
-                  return
-                await client.request(
-                  '/api/tasks/lifecycle',
-                  { id: task.id, action: 'delete', removeWorktrees: false },
-                  responses.ok,
-                )
-                drafts.delete(scope)
-                onDeleted?.()
-                await refresh()
-              })
-            }
-          >
-            Delete Bot…
-          </Button>
-        </section>
       </div>
       {error && (
         <p role="alert" className="text-xs text-destructive">
@@ -714,13 +710,54 @@ export function BotSettings({
               (result.bot.backupAgentId ?? '') === draft.originalBackupAgentId
             ) {
               const next = { ...draft, revision: result.bot.revision }
-              drafts.set(scope, next)
+              writePersistedDraft(scope, next)
               setDraft(next)
             }
           }}
         />
       )}
       {section === 'settings' && <BotIntelligencePanel botId={task.id} />}
+      {section === 'settings' && (
+        <section className="grid gap-2 border-t border-destructive/20 pt-4">
+          <h2 className="font-semibold text-destructive">Danger zone</h2>
+          <p className="text-xs text-muted-foreground">
+            Delete this Bot, its conversation, private memory and local child threads. Files and
+            worktrees stay. Saved routines stay, but their Bot jobs need a new target. Stop active
+            work and close terminals first.
+          </p>
+          <div>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={disabled || task.status === 'running' || !!task.activeRunId}
+              onClick={() =>
+                void run(async () => {
+                  if (
+                    !(await confirm({
+                      title: 'Delete Bot?',
+                      description: `Permanently delete “${task.title}”, its conversation, private memory and local child threads? Repository files and worktrees stay. Saved routines stay, but their Bot jobs need a new target.`,
+                      confirmLabel: 'Delete Bot',
+                      destructive: true,
+                    })) ||
+                    !mounted.current
+                  )
+                    return
+                  await client.request(
+                    '/api/tasks/lifecycle',
+                    { id: task.id, action: 'delete', removeWorktrees: false },
+                    responses.ok,
+                  )
+                  clearPersistedDraft(scope)
+                  onDeleted?.()
+                  await refresh()
+                })
+              }
+            >
+              Delete Bot…
+            </Button>
+          </div>
+        </section>
+      )}
       {section === 'memory' && <BotMemory key={scope} taskId={task.id} />}
       {section === 'routines' && <BotRoutines taskId={task.id} />}
     </div>

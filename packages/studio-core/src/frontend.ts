@@ -128,6 +128,8 @@ export interface StudioHostApi {
   updates?: import('@dovo/protocol').DesktopUpdateBridge
   popOutThread?: import('@dovo/protocol').ThreadWindowBridge
   threadWindow?: boolean
+  settingsWindow?: boolean
+  openSettingsWindow?: (target?: import('@dovo/protocol').SettingsWindowTarget) => Promise<void>
   taskLauncher?: import('@dovo/protocol').TaskLauncherBridge
   browserWindowId?: string
   browserPageOnly?: boolean

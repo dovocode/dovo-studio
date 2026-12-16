@@ -63,6 +63,8 @@ const icons: Record<string, typeof Search> = {
   'task-list-settings': ListTodo,
   'browser-settings': Globe,
   'conversation-settings': MessagesSquare,
+  'speech-settings': Mic,
+  'launcher-settings': Search,
   'updates-settings': Download,
   'text-generation': Mic,
   notifications: Bell,

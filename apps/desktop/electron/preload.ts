@@ -166,6 +166,18 @@ contextBridge.exposeInMainWorld('dovo', {
   },
   popOutThread: (target: import('@dovo/protocol').ThreadWindowTarget): Promise<void> =>
     ipcRenderer.invoke('thread:pop-out', target),
+  settingsWindow: {
+    open: (target?: import('@dovo/protocol').SettingsWindowTarget): Promise<void> =>
+      ipcRenderer.invoke('settings-window:open', target),
+    onNavigate: (listener: (target: import('@dovo/protocol').SettingsWindowTarget) => void) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        target: import('@dovo/protocol').SettingsWindowTarget,
+      ) => listener(target)
+      ipcRenderer.on('settings-window:navigate', handler)
+      return () => ipcRenderer.removeListener('settings-window:navigate', handler)
+    },
+  } satisfies import('@dovo/protocol').SettingsWindowBridge,
   taskLauncher: {
     studio: {
       files: (query) => ipcRenderer.invoke('task-launcher:files', query),
@@ -188,9 +200,12 @@ contextBridge.exposeInMainWorld('dovo', {
       onDictationToggle: (receive) => listen('dictation-toggle', () => receive()),
       window: (action) => ipcRenderer.invoke('task-launcher:window', action),
       capture: (source) => ipcRenderer.invoke('task-launcher:capture', source),
+      openSettings: (target) => ipcRenderer.invoke('task-launcher:open-settings', target),
     } satisfies import('@dovo/protocol').LauncherStudio,
     palette: (request: import('@dovo/protocol').PaletteRequest) =>
       ipcRenderer.invoke('task-launcher:palette', request),
+    paletteSettings: (request: import('@dovo/protocol').PaletteRequest) =>
+      ipcRenderer.invoke('task-launcher:settings', request),
     showPalette: (target: import('@dovo/protocol').PaletteTarget) =>
       ipcRenderer.invoke('task-launcher:show-palette', target),
     paletteTarget: () => ipcRenderer.invoke('task-launcher:target'),

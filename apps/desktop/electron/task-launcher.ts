@@ -1,5 +1,6 @@
 import { LauncherLayouts } from './launcher-layouts.js'
 import type { registerThreadWindows } from './thread-window.js'
+import type { registerSettingsWindow } from './settings-window.js'
 import { captureWindow, manageWindow } from './launcher-windows.js'
 import { readSelection, replaceSelection, screenImage } from './launcher-input.js'
 import { DesktopPalette } from './desktop-palette.js'
@@ -16,6 +17,7 @@ import {
   type LauncherTarget,
   type LauncherContext,
   runtimeRegistrySchema,
+  settingsWindowTargetSchema,
   taskLauncherShortcuts,
   type RuntimeRegistry,
 } from '@dovo/protocol'
@@ -50,6 +52,7 @@ export function registerTaskLauncher(
   rendererPath: string,
   preload: string,
   windows?: ReturnType<typeof registerThreadWindows>,
+  settingsWindow?: ReturnType<typeof registerSettingsWindow>,
 ) {
   let shortcut = ''
   let popup: BrowserWindow | undefined
@@ -64,6 +67,12 @@ export function registerTaskLauncher(
     requireTrustedRenderer(event, rendererPath)
     if (new URL(event.sender.getURL()).hash)
       throw new Error('Only the main window can configure the task launcher')
+  }
+  const authorizeMainOrSettings = (event: Electron.IpcMainInvokeEvent) => {
+    requireTrustedRenderer(event, rendererPath)
+    const { hash } = new URL(event.sender.getURL())
+    if (hash && !hash.startsWith('#settings='))
+      throw new Error('Only the main window or settings window can configure the task launcher')
   }
   const authorizePopup = (event: Electron.IpcMainInvokeEvent) => {
     requireTrustedRenderer(event, rendererPath)
@@ -195,8 +204,32 @@ export function registerTaskLauncher(
     )
   })
   ipcMain.handle('task-launcher:show-palette', (event, value: unknown) => {
-    authorizeMain(event)
+    authorizeMainOrSettings(event)
     open(decode(Schema.Literals(['history', 'search', 'settings', 'ai', 'dictation']), value))
+  })
+  ipcMain.handle('task-launcher:open-settings', async (event, rawTarget: unknown) => {
+    authorizePopup(event)
+    const target = rawTarget === undefined ? {} : decode(settingsWindowTargetSchema, rawTarget)
+    popup?.hide()
+    if (settingsWindow) {
+      await settingsWindow.open(target)
+      return
+    }
+    open('settings')
+  })
+  ipcMain.handle('task-launcher:settings', async (event, value: unknown) => {
+    authorizeMainOrSettings(event)
+    const input = decode(paletteRequestSchema, value)
+    if (
+      input.action !== 'read' &&
+      input.action !== 'save' &&
+      input.action !== 'clear' &&
+      input.action !== 'sync'
+    ) {
+      throw new Error('Only launcher settings actions are allowed from the settings window')
+    }
+    const result = await palette.request(input)
+    return { ...result, history: [], predictions: [] }
   })
   ipcMain.handle('task-launcher:palette', async (event, value: unknown) => {
     authorizePopup(event)
@@ -424,7 +457,7 @@ export function registerTaskLauncher(
     open()
   })
   ipcMain.handle('task-launcher:configure', (event, value: unknown) => {
-    authorizeMain(event)
+    authorizeMainOrSettings(event)
     if (!taskLauncherShortcuts.some((option) => option === value))
       throw new Error('Invalid shortcut')
     if (value === shortcut) return { registered: !!shortcut, error: null }

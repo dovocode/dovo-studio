@@ -5,7 +5,8 @@ import { mobileSettingsFields } from './settings-search-data'
 import { SettingsScrollView } from './settings-search'
 import { appVersion, appBuild, appChannel } from '../runtime/preferences/app-build'
 import { router } from 'expo-router'
-import { Alert, View } from 'react-native'
+import { Alert, Pressable, ScrollView, View } from 'react-native'
+import { Icon } from '../ui/controls/icon'
 import { useApplicationState } from '../runtime/state/application-state'
 import { SettingsGroup, SettingsRow } from './settings-group'
 import { SettingsSearchField as SearchField } from './settings-controls'
@@ -74,6 +75,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
     sameRuntimeSlice,
   )
   const [query, setQuery] = useApplicationState('')
+  const [sectionFilter, setSectionFilter] = useApplicationState<string>('all')
   const [crash, setCrash] = useApplicationState<CrashRecord | null>(null)
   useEffect(() => {
     if (categorySlug) return
@@ -393,7 +395,13 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
   const category = groups.find((group) => group.path === `/settings/${resolvedSlug}`)
   const deferredQuery = useDeferredValue(query)
   const needle = deferredQuery.trim().toLocaleLowerCase(locale)
-  const matches = (category ? [category] : groups)
+  const matches = (
+    category
+      ? [category]
+      : !needle && sectionFilter !== 'all'
+        ? groups.filter((group) => group.path === sectionFilter)
+        : groups
+  )
     .map((group) => ({
       ...group,
       items: group.items.filter((item) => {
@@ -428,6 +436,115 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
           value={query}
           onChangeText={setQuery}
         />
+        {!category && !needle && (
+          <View style={{ gap: 10 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {(
+                [
+                  {
+                    title: uiText('Appearance'),
+                    icon: 'preview' as const,
+                    path: '/settings/appearance',
+                    local: true,
+                  },
+                  {
+                    title: uiText('Speech & driving'),
+                    icon: 'microphone' as const,
+                    path: '/settings/speech',
+                    local: true,
+                  },
+                  {
+                    title: uiText('Thread defaults'),
+                    icon: 'settings' as const,
+                    path: '/settings/task-defaults',
+                    local: false,
+                  },
+                  {
+                    title: profileCount ? uiText('Manage computers') : uiText('Connect a computer'),
+                    icon: 'device' as const,
+                    path: '/settings/devices',
+                    local: true,
+                  },
+                ] as const
+              ).map((entry) => {
+                const disabled = !profileCount && !entry.local
+                return (
+                  <Pressable
+                    key={entry.path}
+                    accessibilityRole="button"
+                    accessibilityLabel={uiText('Quick open {value0}', { value0: entry.title })}
+                    accessibilityState={{ disabled }}
+                    disabled={disabled}
+                    onPress={() => router.push(entry.path)}
+                    style={({ pressed }) => ({
+                      flexGrow: 1,
+                      flexBasis: '46%',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                      minHeight: 44,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      backgroundColor: pressed ? colors.selection : colors.surface,
+                      opacity: disabled ? 0.45 : 1,
+                    })}
+                  >
+                    <Icon name={entry.icon} size={16} color={colors.accent} />
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.text, { flex: 1, fontSize: 13, fontWeight: '600' }]}
+                    >
+                      {entry.title}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              accessibilityRole="tablist"
+              contentContainerStyle={{ gap: 6 }}
+            >
+              {[
+                { id: 'all', title: uiText('All') },
+                ...groups.map((group) => ({ id: group.path, title: group.title })),
+              ].map((chip) => {
+                const selected = sectionFilter === chip.id
+                return (
+                  <Pressable
+                    key={chip.id}
+                    accessibilityRole="tab"
+                    accessibilityLabel={chip.title}
+                    accessibilityState={{ selected }}
+                    onPress={() => setSectionFilter(chip.id)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: selected ? colors.accent : colors.border,
+                      backgroundColor: selected ? colors.selection : colors.surface,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: selected ? '600' : '500',
+                        color: selected ? colors.text : colors.muted,
+                      }}
+                    >
+                      {chip.title}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+          </View>
+        )}
         {policy && (
           <View
             style={[styles.card, { gap: 6 }]}

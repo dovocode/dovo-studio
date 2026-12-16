@@ -1,12 +1,13 @@
-import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
+import { updateAppPreferences, useAppPreferences, useStudioHost } from '@dovo/studio-core'
+import { Button } from '@dovo/studio-ui'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
-import { SpeechSettings } from './speech'
 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const mod = mac ? '⌘' : 'Ctrl'
 
 export default function ConversationSettings() {
+  const { navigate } = useStudioHost()
   const preferences = useAppPreferences()
   return (
     <SettingsPage
@@ -147,7 +148,19 @@ export default function ConversationSettings() {
           />
         </SettingRow>
       </SettingsGroup>
-      <SpeechSettings />
+      <SettingsGroup
+        title="Voice & dictation"
+        description="Speech models, default dictation device, and voice calls now have their own settings page."
+      >
+        <SettingRow
+          label="Speech & dictation"
+          description="Choose your default dictation device, download SOTA models like Cohere Transcribe 2.0, and set voice pause timing."
+        >
+          <Button variant="outline" onClick={() => navigate({ viewId: 'speech-settings' })}>
+            Open Speech & dictation
+          </Button>
+        </SettingRow>
+      </SettingsGroup>
     </SettingsPage>
   )
 }

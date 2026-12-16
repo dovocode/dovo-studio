@@ -1,6 +1,11 @@
 /** Native labels differ from desktop; index only controls and groups available on these pages. */
 export const mobileSettingsFields: Readonly<Record<string, readonly string[]>> = {
-  '/settings/devices': ['Dovo Connect URL', 'Dovo Artifacts URL', 'Remote MCP'],
+  '/settings/devices': [
+    'Dovo Connect URL',
+    'Dovo Artifacts URL',
+    'Remote MCP',
+    'Connect a computer',
+  ],
   '/settings/general': [
     'Interface language',
     'Screen reader turn updates',
@@ -45,6 +50,7 @@ export const mobileSettingsFields: Readonly<Record<string, readonly string[]>> =
     'Read replies aloud',
   ],
   '/settings/battery': ['Other computer refresh', 'Update widgets'],
+  '/settings/updates': ['Check for updates', 'App version', 'Release channel'],
   '/settings/task-preferences': [
     'Snooze durations',
     'Morning time',
@@ -96,6 +102,13 @@ export const mobileSettingsFields: Readonly<Record<string, readonly string[]>> =
     'Linked projects tool',
     'Maximum concurrent child agents',
   ],
+  '/settings/agents': [
+    'Default agent for new threads',
+    'Installations & sign-in',
+    'Favorite models',
+  ],
+  '/settings/source-control': ['GitHub', 'GitLab', 'Bitbucket', 'Linear API key'],
+  '/settings/usage': ['Usage & limits', 'Spend limit', 'Provider quotas'],
   '/settings/pull-requests': [
     'Enable experimental code reviews',
     'Smart PR linking',
@@ -112,6 +125,12 @@ export const mobileSettingsFields: Readonly<Record<string, readonly string[]>> =
     'Branch prefix',
     'Remove worktrees of archived tasks',
     'Remove worktrees when deleting their last thread',
+  ],
+  '/settings/runtime-tools': [
+    'Studio Tools',
+    'Remote desktop',
+    'Shared retrieval',
+    'Linked projects',
   ],
   '/settings/activity-retention': ['Keep activity history'],
   '/settings/resources': ['MCP servers', 'Skills', 'Agent loop hooks'],

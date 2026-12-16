@@ -62,6 +62,7 @@ import {
   useAppPreferences,
   StudioHostProvider,
   SettingsTargetProvider,
+  useOptionalSettingsTarget,
   WorkspaceProvider,
   useWorkspace,
   type StudioCommand,
@@ -138,6 +139,11 @@ type NavigationOptions = {
 type WorkbenchProps = {
   captureContent?: ReactNode
   threadWindow?: import('@dovo/protocol').ThreadWindowTarget
+  settingsWindow?: import('@dovo/protocol').SettingsWindowTarget
+  openSettingsWindow?: (target?: import('@dovo/protocol').SettingsWindowTarget) => Promise<void>
+  onSettingsWindowNavigate?: (
+    listener: (target: import('@dovo/protocol').SettingsWindowTarget) => void,
+  ) => () => void
   popOutThread?: StudioHostApi['popOutThread']
   appInfo?: StudioHostApi['appInfo']
   extensions: readonly StudioExtension[]
@@ -290,6 +296,9 @@ function WorkbenchContent({
   captureContent,
   extensions,
   threadWindow,
+  settingsWindow,
+  openSettingsWindow,
+  onSettingsWindowNavigate,
   popOutThread,
   fileDrag,
   repositoryOpener,
@@ -458,7 +467,17 @@ function WorkbenchContent({
   } = useSelectedWorkspace(selectWorkbenchWorkspace)
   const [switchError, setSwitchError] = useApplicationState('')
   const [switching, setSwitching] = useApplicationState(false)
-  const [settingsTarget, setSettingsTarget] = useApplicationState<StudioNavigation | null>(null)
+  const [settingsTarget, setSettingsTarget] = useApplicationState<StudioNavigation | null>(
+    settingsWindow
+      ? {
+          viewId: settingsWindow.viewId || 'general',
+          entityId: settingsWindow.entityId,
+        }
+      : null,
+  )
+  const settingsScopeTarget = useOptionalSettingsTarget()
+  const settingsScopeTargetRef = useRef(settingsScopeTarget)
+  settingsScopeTargetRef.current = settingsScopeTarget
   const settingsTrigger = useRef<HTMLElement | null>(null)
   const main = useRef<HTMLElement | null>(null)
   const confirmSettingsNavigation = useConfirmSettingsNavigation()
@@ -504,6 +523,43 @@ function WorkbenchContent({
     (scope: 'settings' | 'all' = 'all') => settingsConfirmation.current(scope),
     [],
   )
+  useEffect(() => {
+    if (!settingsWindow || !settingsScopeTarget) return
+    if (settingsWindow.environmentId !== undefined || settingsWindow.projectId !== undefined) {
+      void settingsScopeTarget.setTarget({
+        environmentId: settingsWindow.environmentId ?? settingsScopeTarget.target.environmentId,
+        projectId: settingsWindow.projectId ?? settingsScopeTarget.target.projectId,
+      })
+    }
+    // Apply initial scope target once when the dedicated Settings window mounts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    if (!settingsWindow || !onSettingsWindowNavigate) return
+    return onSettingsWindowNavigate((nextTarget) => {
+      void (async () => {
+        if (!(await canLeave('settings')) || !mounted.current) return
+        const currentScope = settingsScopeTargetRef.current
+        if (
+          currentScope &&
+          (nextTarget.environmentId !== undefined || nextTarget.projectId !== undefined)
+        ) {
+          await currentScope.setTarget({
+            environmentId: nextTarget.environmentId ?? currentScope.target.environmentId,
+            projectId: nextTarget.projectId ?? currentScope.target.projectId,
+          })
+        }
+        const nav: StudioNavigation = {
+          viewId:
+            nextTarget.viewId || settingsNavigation.current.settingsTarget?.viewId || 'general',
+          entityId: nextTarget.entityId,
+        }
+        settingsNavigation.current.settingsTarget = nav
+        setSettingsTarget(nav)
+        setSettingsNavigationKey((key) => key + 1)
+      })()
+    })
+  }, [settingsWindow, onSettingsWindowNavigate, canLeave, setSettingsTarget])
   const isSettingsView = useCallback(
     (viewId: string) =>
       [appSettingsExtension, ...settingsNavigation.current.extensions].some((extension) =>
@@ -529,6 +585,16 @@ function WorkbenchContent({
       const navigation = settingsNavigation.current
       const { target } = navigation
       if (isSettingsView(next.viewId)) {
+        if (!settingsWindow && openSettingsWindow) {
+          const currentScope = settingsScopeTargetRef.current
+          void openSettingsWindow({
+            viewId: next.viewId,
+            entityId: next.entityId,
+            environmentId: currentScope?.target.environmentId || undefined,
+            projectId: currentScope?.target.projectId || undefined,
+          })
+          return true
+        }
         if (!navigation.settingsTarget)
           settingsTrigger.current =
             document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -579,7 +645,15 @@ function WorkbenchContent({
       }
       return true
     },
-    [updateTarget, setSettingsTarget, browserWindowId, isSettingsView, pullOwnerScope],
+    [
+      updateTarget,
+      setSettingsTarget,
+      browserWindowId,
+      isSettingsView,
+      pullOwnerScope,
+      settingsWindow,
+      openSettingsWindow,
+    ],
   )
   const navigate = useCallback(
     async (next: StudioNavigation, options?: NavigationOptions) => {
@@ -1138,6 +1212,8 @@ function WorkbenchContent({
       openThread,
       popOutThread,
       threadWindow: !!threadWindow,
+      settingsWindow: !!settingsWindow,
+      openSettingsWindow,
       registerCommand,
       fileDrag,
       repositoryOpener,
@@ -1171,6 +1247,8 @@ function WorkbenchContent({
       openThread,
       popOutThread,
       threadWindow,
+      settingsWindow,
+      openSettingsWindow,
       registerCommand,
       fileDrag,
       repositoryOpener,
@@ -1517,6 +1595,57 @@ function WorkbenchContent({
     ],
   )
   if (captureContent) return <StudioHostProvider api={api}>{captureContent}</StudioHostProvider>
+  if (settingsWindow) {
+    const activeSettings = settingsTarget ?? {
+      viewId: settingsWindow.viewId || 'general',
+      entityId: settingsWindow.entityId,
+    }
+    return (
+      <StudioHostProvider api={api}>
+        <div
+          className="studio flex h-dvh w-screen flex-col overflow-hidden bg-background text-foreground"
+          data-platform={desktopPlatform}
+          data-settings-window="true"
+        >
+          <SidebarHeaderLayout brand={null} collapsible={false}>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
+              <SettingsNav
+                showHeading
+                views={settingsViews}
+                activeId={activeSettings.viewId}
+                initialField={
+                  activeSettings.entityId?.startsWith('setting:')
+                    ? activeSettings.entityId.slice(8)
+                    : undefined
+                }
+                onSelect={(viewId) => navigate({ viewId })}
+              />
+              <div data-settings-content className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <ErrorBoundary
+                  key={activeSettings.viewId}
+                  diagnosticContext={{ viewId: activeSettings.viewId }}
+                >
+                  <Suspense
+                    fallback={
+                      <p className="p-6 text-xs text-muted-foreground">Loading settings…</p>
+                    }
+                  >
+                    {SettingsView && (
+                      <SettingsView
+                        entityId={activeSettings.entityId}
+                        threadConnection={activeSettings.threadConnection}
+                        navigationKey={settingsNavigationKey}
+                      />
+                    )}
+                  </Suspense>
+                </ErrorBoundary>
+              </div>
+            </div>
+          </SidebarHeaderLayout>
+        </div>
+      </StudioHostProvider>
+    )
+  }
   return (
     <StudioHostProvider api={api}>
       <RemoteDesktopSharing />

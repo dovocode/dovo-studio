@@ -24,6 +24,7 @@ import {
 } from './windows-runtime.js'
 import { registerRuntimeSync } from './runtime-sync.js'
 import { registerThreadWindows } from './thread-window.js'
+import { registerSettingsWindow } from './settings-window.js'
 import { registerTaskLauncher } from './task-launcher.js'
 import { requireTrustedRenderer, trustedRendererUrl } from './renderer-trust.js'
 import { registerUpdates } from './updates.js'
@@ -233,10 +234,13 @@ app.once('will-quit', () => {
 
 const threadWindows = registerThreadWindows(rendererPath, join(__dirname, 'preload.mjs'))
 app.once('will-quit', () => threadWindows.dispose())
+const settingsWindow = registerSettingsWindow(rendererPath, join(__dirname, 'preload.mjs'))
+app.once('will-quit', () => settingsWindow.dispose())
 const taskLauncher = registerTaskLauncher(
   rendererPath,
   join(__dirname, 'preload.mjs'),
   threadWindows,
+  settingsWindow,
 )
 app.once('will-quit', () => taskLauncher.dispose())
 const terminalPorts = registerTerminalPorts(rendererPath)
@@ -268,7 +272,9 @@ let mainWindowReady: Promise<void> = Promise.resolve()
 queueExternalLinks(process.argv.slice(1))
 const reuseOrCreateMainWindowForDeepLink = () => {
   if (!mainWindow || mainWindow.isDestroyed()) {
-    const existing = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed())
+    const existing = BrowserWindow.getAllWindows().find(
+      (candidate) => !candidate.isDestroyed() && candidate !== settingsWindow.window(),
+    )
     if (existing) {
       mainWindow = existing
     } else if (app.isReady()) {
@@ -324,7 +330,7 @@ ipcMain.handle('window:colors', (event, value: unknown) => {
   if (
     process.platform !== 'darwin' &&
     (window === mainWindow ||
-      /^#(?:thread|browser-window)=/.test(new URL(event.sender.getURL()).hash))
+      /^#(?:thread|browser-window|settings)=/.test(new URL(event.sender.getURL()).hash))
   )
     window.setTitleBarOverlay(titleBarOverlay(colors))
   writeWindowColors(app.getPath('userData'), colors)

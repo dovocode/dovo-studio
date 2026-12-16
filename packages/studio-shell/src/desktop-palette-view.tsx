@@ -2227,7 +2227,21 @@ export function DesktopPaletteView({
       label: 'Configure Launcher Settings',
       section: 'settings',
       icon: <Settings2 size={13} />,
-      run: () => navigate('settings'),
+      run: () => {
+        if (bridge.studio?.openSettings) {
+          const entityId =
+            page === 'history'
+              ? 'tab:clipboard'
+              : page === 'snippets'
+                ? 'tab:commands'
+                : page === 'apps'
+                  ? 'tab:apps'
+                  : undefined
+          void bridge.studio.openSettings({ viewId: 'launcher-settings', entityId })
+          return
+        }
+        navigate('settings')
+      },
     })
     return items
   }
@@ -2670,7 +2684,21 @@ export function DesktopPaletteView({
             size="icon-sm"
             aria-label="Palette settings"
             variant="ghost"
-            onClick={() => navigate('settings')}
+            onClick={() => {
+              if (bridge.studio?.openSettings) {
+                const entityId =
+                  page === 'history'
+                    ? 'tab:clipboard'
+                    : page === 'snippets'
+                      ? 'tab:commands'
+                      : page === 'apps'
+                        ? 'tab:apps'
+                        : undefined
+                void bridge.studio.openSettings({ viewId: 'launcher-settings', entityId })
+                return
+              }
+              navigate('settings')
+            }}
           >
             <Settings2 size={15} />
           </Button>

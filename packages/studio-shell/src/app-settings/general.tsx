@@ -89,7 +89,10 @@ export default function GeneralSettings() {
             label="System command palette"
             description="Open Quick AI, apps, links and prompts. Set global shortcuts and manage clipboard history on this computer."
           >
-            <Button variant="outline" onClick={() => void taskLauncher.showPalette('settings')}>
+            <Button
+              variant="outline"
+              onClick={() => host.navigate({ viewId: 'launcher-settings' })}
+            >
               Configure palette
             </Button>
           </SettingRow>
