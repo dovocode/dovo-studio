@@ -637,8 +637,44 @@ class GroundingCascade:
         return None
 
 
-def record_utterance_voice(stt: ParakeetReduxSTT, hud: HudClient, max_seconds: float = 8.0) -> tuple[str, float]:
-    """Captures 16 kHz mono mic audio with responsive energy + silence end-of-turn detection."""
+def select_mic_device(mic_arg: str | None) -> tuple[int | None, str]:
+    import sounddevice as sd  # type: ignore
+
+    devs = sd.query_devices()
+    inputs = [(i, d["name"]) for i, d in enumerate(devs) if d.get("max_input_channels", 0) > 0]
+    if not inputs:
+        return None, "(no input devices)"
+    print("[Mic] Available input devices:")
+    default_in = sd.default.device[0] if isinstance(sd.default.device, (list, tuple)) else sd.default.device
+    for idx, name in inputs:
+        mark = " (default)" if idx == default_in else ""
+        print(f"  [{idx}] {name}{mark}")
+
+    if mic_arg is not None:
+        if mic_arg.isdigit():
+            idx = int(mic_arg)
+            for i, name in inputs:
+                if i == idx:
+                    return i, name
+        needle = mic_arg.lower()
+        for i, name in inputs:
+            if needle in name.lower():
+                return i, name
+    # Prefer default if valid, else first non-virtual device
+    for i, name in inputs:
+        if i == default_in:
+            return i, name
+    return inputs[0]
+
+
+def record_utterance_voice(
+    stt: ParakeetReduxSTT,
+    hud: HudClient,
+    mic_device: int | None = None,
+    mic_name: str = "default",
+    max_seconds: float = 10.0,
+) -> tuple[str, float]:
+    """Captures 16 kHz mono mic audio with auto noise-floor calibration, live RMS meter, and fast turn cutoff."""
     import numpy as np  # type: ignore
     import sounddevice as sd  # type: ignore
 
@@ -649,35 +685,61 @@ def record_utterance_voice(stt: ParakeetReduxSTT, hud: HudClient, max_seconds: f
     started = False
     silent_chunks = 0
     speech_chunks = 0
-    threshold = 0.012
+    zero_chunks = 0
+    calib_rms: list[float] = []
+    threshold = 0.008
 
-    hud.status("listening", "Listening…", "Speak in EN / NL / DE / FR / ES / IT / PL · Say 'Stop' to cancel")
+    hud.status("listening", "Listening…", f"Mic: {mic_name} · Speak EN/NL/DE/FR/ES/IT/PL")
     q: queue.Queue[np.ndarray] = queue.Queue()
 
     def cb(indata, _frames, _time_info, _status):
         q.put(indata.copy())
 
+    bars = " ▁▂▃▄▅▆▇█"
     t_start = time.perf_counter()
-    with sd.InputStream(samplerate=sr, channels=1, dtype="float32", blocksize=chunk_samples, callback=cb):
+    with sd.InputStream(device=mic_device, samplerate=sr, channels=1, dtype="float32", blocksize=chunk_samples, callback=cb):
         while time.perf_counter() - t_start < max_seconds:
             try:
                 blk = q.get(timeout=0.2)
             except queue.Empty:
                 continue
             rms = float(np.sqrt(np.mean(blk ** 2)))
+            if rms < 1e-6:
+                zero_chunks += 1
+                if zero_chunks == 42 and not started:
+                    msg = f"Mic '{mic_name}' is outputting 0.000 — check Privacy & Security → Microphone or pass --mic <id>"
+                    print(f"\n  \033[93m[MIC WARNING]\033[0m {msg}")
+                    hud.status("escalate", "Mic is silent (0.000)", "Grant Microphone permission or pass --mic <id>")
+            else:
+                zero_chunks = 0
+
+            # Auto-calibrate ambient room noise over first ~300 ms
+            if len(calib_rms) < 5 and not started:
+                calib_rms.append(rms)
+                if len(calib_rms) == 5:
+                    floor = sorted(calib_rms)[2]
+                    threshold = max(0.0035, min(0.025, floor * 2.4 + 0.002))
+
+            level = min(len(bars) - 1, int(rms / max(threshold * 2.0, 0.01) * (len(bars) - 1)))
+            state_ch = "REC" if started else "   "
+            sys.stdout.write(f"\r  [mic {bars[level] * 3} rms={rms:.4f} thr={threshold:.4f} {state_ch}]")
+            sys.stdout.flush()
+
             if rms > threshold:
                 if not started:
                     started = True
-                    hud.status("listening", "Hearing you…", "Release pause to execute")
+                    hud.status("listening", "Hearing you…", "Pause briefly to execute")
                 frames.append(blk)
                 speech_chunks += 1
                 silent_chunks = 0
             elif started:
                 frames.append(blk)
                 silent_chunks += 1
-                # Fast 420 ms silence cutoff once speech has occurred
-                if speech_chunks >= 4 and silent_chunks >= 7:
+                if speech_chunks >= 3 and silent_chunks >= 7:
                     break
+
+    sys.stdout.write("\r" + " " * 56 + "\r")
+    sys.stdout.flush()
 
     if not frames or speech_chunks < 2:
         return "", 0.0
@@ -809,6 +871,8 @@ def handle_turn(
             )
             act_name = "click" if name == "click_element" else name
             res = {"ok": True, "dry_run": True} if dry_run else hud.act({"action": act_name, "x": g["cx"], "y": g["cy"]})
+            if not res.get("ok") and res.get("error") == "accessibility_permission_required":
+                hud.status("escalate", "Accessibility OFF — macOS blocked click", "Enable Terminal in System Settings → Privacy & Security → Accessibility")
             print(f"  [{name.upper()}] '{target}' -> ({g['cx']:.0f},{g['cy']:.0f}) via {g['stage']} {g['elapsed_ms']:.0f}ms -> {res}")
             executed.append({"call": call, "grounding": g, "result": res})
             time.sleep(0.12)
@@ -839,6 +903,8 @@ def handle_turn(
             f"STT {stt_ms:.0f}ms · Brain {brain_ms:.0f}ms",
         )
         res = {"ok": True, "dry_run": True} if (dry_run or not act_payload) else hud.act(act_payload)
+        if not res.get("ok") and res.get("error") == "accessibility_permission_required":
+            hud.status("escalate", f"Accessibility OFF — macOS blocked {name}", "Enable Terminal in System Settings → Privacy & Security → Accessibility")
         print(f"  [{name.upper()}] {args} (Brain {brain_ms:.0f}ms) -> {res}")
         executed.append({"call": call, "result": res})
         time.sleep(0.15)
@@ -886,18 +952,23 @@ def main() -> None:
     parser.add_argument("--stt-dir", type=Path, default=Path("/tmp/skydive-mac/models/parakeet-redux"))
     parser.add_argument("--overlay-bin", type=Path, default=Path("/tmp/skydive-mac/SkydiveOverlay"))
     parser.add_argument("--dry-run", action="store_true", help="Draw live HUD overlays without executing clicks/keys")
+    parser.add_argument("--mic", type=str, default=None, help="Microphone device index or substring match")
+    parser.add_argument("--request-perms", action="store_true", help="Trigger native macOS Accessibility & Screen Recording prompt")
     parser.add_argument("--no-hud", action="store_true")
     parser.add_argument("--no-tts", action="store_true")
     parser.add_argument("--demo", action="store_true", help="Run the 6-scenario interactive Skydive-Plus showcase")
     args = parser.parse_args()
 
     hud = HudClient(args.overlay_bin, enabled=not args.no_hud)
+    if args.request_perms and args.overlay_bin.exists():
+        subprocess.run([str(args.overlay_bin), "--request-perms"], check=False)
     perms = hud.check_perms()
-    print(f"[macOS Permissions] Accessibility={perms.get('accessibility')}  ScreenRecording={perms.get('screenRecording')}")
+    print(f"[macOS Permissions] Accessibility={perms.get('accessibility')}  ScreenRecording={perms.get('screenRecording')}  Screens={perms.get('screens', 1)}")
     if not perms.get("accessibility"):
-        print("  Tip: Enable Terminal / Ghostty in System Settings -> Privacy & Security -> Accessibility for live clicks & AX tree.")
+        print("  \033[93m[ACTION NEEDED]\033[0m Accessibility is OFF — macOS will block clicks/hotkeys/AX until enabled.")
+        print("  Run with --request-perms or enable Terminal/Ghostty in System Settings → Privacy & Security → Accessibility.")
     if not perms.get("screenRecording"):
-        print("  Tip: Enable Terminal / Ghostty in System Settings -> Privacy & Security -> Screen Recording for RapidOCR & Icon VLM.")
+        print("  \033[93m[ACTION NEEDED]\033[0m Enable Terminal/Ghostty in System Settings → Privacy & Security → Screen Recording.")
 
     hud.start()
     hud.status("thinking", "Dovo Live Desktop · Loading local Metal stack…", "Warming KV prefix cache")
@@ -907,10 +978,18 @@ def main() -> None:
     grounder = GroundingCascade(hud, vision_endpoint=args.vision_endpoint or args.llama_endpoint)
 
     stt: ParakeetReduxSTT | None = None
+    mic_dev: int | None = None
+    mic_name = "default"
     if args.mode == "voice" or args.stt_dir.exists():
         if args.stt_dir.exists():
             stt = ParakeetReduxSTT(args.stt_dir)
             print(f"[STT] Parakeet-Redux 25-EU loaded in {stt.load_ms:.0f} ms ({args.stt_dir})")
+        if args.mode == "voice":
+            try:
+                mic_dev, mic_name = select_mic_device(args.mic)
+                print(f"[Mic] Active input: [{mic_dev}] {mic_name}")
+            except Exception as exc:
+                print(f"[Mic] Failed to query input devices: {exc}")
 
     def shutdown(*_a):
         voice.stop()
@@ -939,7 +1018,7 @@ def main() -> None:
                 return
             print("Hands-free voice loop active! Speak any command (Ctrl+C to exit)...")
             while True:
-                text, stt_ms = record_utterance_voice(stt, hud)
+                text, stt_ms = record_utterance_voice(stt, hud, mic_device=mic_dev, mic_name=mic_name)
                 if not text:
                     continue
                 print(f"\n[Heard · {stt_ms:.0f}ms] {text}")
@@ -965,7 +1044,12 @@ def main() -> None:
                     if stt is None:
                         print("  (STT not loaded — install models via ./scripts/live-desktop-mac/run.sh)")
                         continue
-                    text, stt_ms = record_utterance_voice(stt, hud)
+                    if mic_dev is None:
+                        try:
+                            mic_dev, mic_name = select_mic_device(args.mic)
+                        except Exception:
+                            pass
+                    text, stt_ms = record_utterance_voice(stt, hud, mic_device=mic_dev, mic_name=mic_name)
                     if not text:
                         print("  (No speech detected)")
                         continue

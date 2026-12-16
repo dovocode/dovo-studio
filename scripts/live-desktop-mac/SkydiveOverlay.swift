@@ -56,9 +56,17 @@ struct ActionRequest: Codable {
 
 // MARK: - Screen Coordinate Helpers
 
+func activeScreen() -> NSScreen? {
+    let mouse = NSEvent.mouseLocation
+    if let hit = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) {
+        return hit
+    }
+    return NSScreen.main ?? NSScreen.screens.first
+}
+
 func primaryScreenFrame() -> CGRect {
-    if let main = NSScreen.screens.first {
-        return main.frame
+    if let scr = activeScreen() {
+        return scr.frame
     }
     return CGDisplayBounds(CGMainDisplayID())
 }
@@ -384,6 +392,14 @@ func manageFrontWindow(_ action: String) -> Bool {
 }
 
 func executeAction(_ req: ActionRequest) -> [String: Any] {
+    let trusted = AXIsProcessTrusted()
+    if !trusted && req.action != "switch_app" {
+        return [
+            "ok": false,
+            "error": "accessibility_permission_required",
+            "hint": "Enable your terminal app in System Settings -> Privacy & Security -> Accessibility"
+        ]
+    }
     switch req.action {
     case "click":
         guard let nx = req.x, let ny = req.y else { return ["ok": false, "error": "missing x/y"] }
@@ -597,33 +613,40 @@ final class SkydiveHudView: NSView {
 }
 
 final class OverlayAppDelegate: NSObject, NSApplicationDelegate {
-    var window: NSWindow!
-    var hudView: SkydiveHudView!
+    var windows: [NSWindow] = []
+    var hudViews: [SkydiveHudView] = []
     var timer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let frame = primaryScreenFrame()
-        window = NSWindow(
-            contentRect: frame,
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        window.hasShadow = false
-        window.ignoresMouseEvents = true
-        window.level = .screenSaver
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        let screens = NSScreen.screens.isEmpty ? [NSScreen.main].compactMap { $0 } : NSScreen.screens
+        for scr in screens {
+            let frame = scr.frame
+            let win = NSWindow(
+                contentRect: frame,
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            win.backgroundColor = .clear
+            win.isOpaque = false
+            win.hasShadow = false
+            win.ignoresMouseEvents = true
+            win.level = .screenSaver
+            win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
-        hudView = SkydiveHudView(frame: CGRect(origin: .zero, size: frame.size))
-        window.contentView = hudView
-        window.orderFrontRegardless()
+            let view = SkydiveHudView(frame: CGRect(origin: .zero, size: frame.size))
+            win.contentView = view
+            win.orderFrontRegardless()
+            windows.append(win)
+            hudViews.append(view)
+        }
 
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             guard let self else { return }
-            self.hudView.pulsePhase += 0.12
-            self.hudView.needsDisplay = true
+            for v in self.hudViews {
+                v.pulsePhase += 0.12
+                v.needsDisplay = true
+            }
         }
 
         // Read JSON-line commands from stdin on background queue
@@ -634,29 +657,33 @@ final class OverlayAppDelegate: NSObject, NSApplicationDelegate {
                       let cmd = try? decoder.decode(HudCommand.self, from: data) else { continue }
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    switch cmd.type {
-                    case "quit":
+                    if cmd.type == "quit" {
                         NSApp.terminate(nil)
-                    case "clear":
-                        self.hudView.activeAnnotations.removeAll()
-                    case "status", "confirm":
-                        if let st = cmd.state { self.hudView.hudState = st }
-                        if let t = cmd.text { self.hudView.mainText = t }
-                        if let sub = cmd.subtext { self.hudView.subText = sub }
-                        if let ann = cmd.annotation {
-                            self.hudView.activeAnnotations.append((ann, Date()))
-                        }
-                    case "annotate":
-                        if let ann = cmd.annotation {
-                            self.hudView.activeAnnotations.append((ann, Date()))
-                        }
-                        if let st = cmd.state { self.hudView.hudState = st }
-                        if let t = cmd.text { self.hudView.mainText = t }
-                        if let sub = cmd.subtext { self.hudView.subText = sub }
-                    default:
-                        break
+                        return
                     }
-                    self.hudView.needsDisplay = true
+                    for v in self.hudViews {
+                        switch cmd.type {
+                        case "clear":
+                            v.activeAnnotations.removeAll()
+                        case "status", "confirm":
+                            if let st = cmd.state { v.hudState = st }
+                            if let t = cmd.text { v.mainText = t }
+                            if let sub = cmd.subtext { v.subText = sub }
+                            if let ann = cmd.annotation {
+                                v.activeAnnotations.append((ann, Date()))
+                            }
+                        case "annotate":
+                            if let ann = cmd.annotation {
+                                v.activeAnnotations.append((ann, Date()))
+                            }
+                            if let st = cmd.state { v.hudState = st }
+                            if let t = cmd.text { v.mainText = t }
+                            if let sub = cmd.subtext { v.subText = sub }
+                        default:
+                            break
+                        }
+                        v.needsDisplay = true
+                    }
                 }
             }
             DispatchQueue.main.async { NSApp.terminate(nil) }
@@ -667,10 +694,19 @@ final class OverlayAppDelegate: NSObject, NSApplicationDelegate {
 // MARK: - CLI Entrypoint
 
 let args = CommandLine.arguments
-if args.contains("--check-perms") {
+if args.contains("--request-perms") {
+    let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+    let ax = AXIsProcessTrustedWithOptions(opts)
+    let screen = CGRequestScreenCaptureAccess()
+    let out: [String: Any] = ["accessibility": ax, "screenRecording": screen, "screens": NSScreen.screens.count]
+    if let d = try? JSONSerialization.data(withJSONObject: out), let s = String(data: d, encoding: .utf8) {
+        print(s)
+    }
+    exit(0)
+} else if args.contains("--check-perms") {
     let ax = AXIsProcessTrusted()
     let screen = CGPreflightScreenCaptureAccess()
-    let out: [String: Any] = ["accessibility": ax, "screenRecording": screen]
+    let out: [String: Any] = ["accessibility": ax, "screenRecording": screen, "screens": NSScreen.screens.count]
     if let d = try? JSONSerialization.data(withJSONObject: out), let s = String(data: d, encoding: .utf8) {
         print(s)
     }
