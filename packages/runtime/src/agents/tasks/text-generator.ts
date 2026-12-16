@@ -16,6 +16,11 @@ const anthropicSchema = mutableStruct({
   ),
 })
 
+/** Strip inline chain-of-thought tags emitted by some local OpenAI-compatible servers (e.g. Qwen/DeepSeek). */
+export function stripReasoningTags(text: string): string {
+  return text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '').trim()
+}
+
 /** Only text enters this boundary. No tools, checkout, native session or client credentials. */
 export async function generateUtilityText(
   generator: TextGenerator,
@@ -107,7 +112,8 @@ export async function generateUtilityText(
   } catch {
     throw new HttpError(502, 'The text generator returned an unsupported response')
   }
-  if (!text.trim() || text.length > input.limit)
+  const cleaned = stripReasoningTags(text)
+  if (!cleaned || cleaned.length > input.limit)
     throw new HttpError(502, 'The text generator returned empty or oversized text')
-  return text.trim()
+  return cleaned
 }

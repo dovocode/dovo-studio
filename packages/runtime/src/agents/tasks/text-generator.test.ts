@@ -131,3 +131,27 @@ it('aborts an in-flight API request', async () => {
   controller.abort()
   expect(await failure).toMatchObject({ name: 'AbortError' })
 })
+
+it('strips leading <think> blocks emitted by local reasoning models', async () => {
+  const baseUrl = await server((_, response) => {
+    response.setHeader('content-type', 'application/json')
+    response.end(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: '<think>Consider title wording carefully.</think>\nFix OAuth token refresh',
+            },
+          },
+        ],
+      }),
+    )
+  })
+  expect(
+    await generateUtilityText(
+      { kind: 'openai', baseUrl, model: 'qwen4-35b-a3b' },
+      { value: vi.fn<SecretReferences['value']>() },
+      input(),
+    ),
+  ).toBe('Fix OAuth token refresh')
+})

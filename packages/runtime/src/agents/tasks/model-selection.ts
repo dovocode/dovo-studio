@@ -36,7 +36,49 @@ import { agentDiscoveryCache } from '../catalogs/discovery-cache.js'
 import { configuredModelCatalogKey } from '../catalogs/model-cache.js'
 import { HttpError, runtimeOperation, runtimeProgram } from '../../errors.js'
 import { isUtilityToolUseError, type TitleGeneration } from './title-generation.js'
+import { stripReasoningTags } from './text-generator.js'
 import { matchesDirectMessage, type DirectMessage } from './task-queue.js'
+
+const parsedModelSelectionSchema = mutableStruct({
+  id: Schema.Union([Schema.String, Schema.Number]),
+  reason: Schema.String,
+  reasoning: Schema.optional(Schema.NullOr(Schema.String)),
+  acpMode: Schema.optional(Schema.NullOr(Schema.String)),
+})
+
+/** Parse one model-selection JSON object, tolerating <think> blocks, markdown fences, or brief presentation around it. */
+export function parseModelSelectionOutput(output: string) {
+  const cleaned = stripReasoningTags(output)
+  let raw: unknown
+  try {
+    raw = JSON.parse(
+      cleaned
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, '')
+        .trim(),
+    )
+  } catch {
+    const start = cleaned.indexOf('{')
+    const end = cleaned.lastIndexOf('}')
+    if (start < 0 || end < start) return undefined
+    try {
+      raw = JSON.parse(cleaned.slice(start, end + 1))
+    } catch {
+      return undefined
+    }
+  }
+  const decoded = decodeResult(parsedModelSelectionSchema, raw)
+  if (!decoded.success) return { raw, parsed: undefined as undefined }
+  return {
+    raw,
+    parsed: {
+      id: String(decoded.data.id).trim(),
+      reason: decoded.data.reason,
+      reasoning: decoded.data.reasoning ?? undefined,
+      acpMode: decoded.data.acpMode ?? undefined,
+    },
+  }
+}
 
 type Candidate = {
   discovery: Agent
@@ -249,33 +291,18 @@ export class ModelSelection {
               }),
             )
           if (output !== undefined) {
-            let raw: unknown
-            try {
-              raw = JSON.parse(
-                output
-                  .trim()
-                  .replace(/^```(?:json)?\s*/, '')
-                  .replace(/\s*```$/, ''),
-              )
-            } catch {
+            const extracted = parseModelSelectionOutput(output)
+            if (!extracted) {
               throw new HttpError(
                 502,
                 'Model selection returned invalid JSON. Choose a model manually or try again.',
               )
             }
-            const result = decodeResult(
-              mutableStruct({
-                id: Schema.String,
-                reason: Schema.String,
-                reasoning: Schema.optional(Schema.NullOr(Schema.String)),
-                acpMode: Schema.optional(Schema.NullOr(Schema.String)),
-              }),
-              raw,
-            )
-            const chosen = result.success
-              ? candidates.find((candidate) => candidate.id === result.data.id)
+            const parsed = extracted.parsed
+            const chosen = parsed
+              ? candidates.find((candidate) => candidate.id === parsed.id)
               : undefined
-            if (!chosen)
+            if (!chosen || !parsed)
               throw new HttpError(
                 502,
                 'Model selection returned an unavailable model. Choose a model manually or try again.',
@@ -292,9 +319,21 @@ export class ModelSelection {
               ]?.disabled
             )
               throw new HttpError(409, 'Model availability changed during selection. Try again.')
-            const selectedReasoning = result.success
-              ? (result.data.reasoning ?? undefined)
+            const rawReasoning = parsed.reasoning?.trim()
+            const matchedReasoning = rawReasoning
+              ? chosen.reasoning.find(
+                  (level) =>
+                    level.id === rawReasoning ||
+                    level.id.toLowerCase() === rawReasoning.toLowerCase() ||
+                    level.name.toLowerCase() === rawReasoning.toLowerCase(),
+                )?.id
               : undefined
+            const selectedReasoning =
+              rawReasoning &&
+              chosen.reasoning.length === 0 &&
+              /^(none|null|default)$/i.test(rawReasoning)
+                ? undefined
+                : (matchedReasoning ?? (rawReasoning || undefined))
             if (
               selectedReasoning &&
               !chosen.reasoning.some((level) => level.id === selectedReasoning)
@@ -308,9 +347,19 @@ export class ModelSelection {
                 502,
                 'Model selection did not choose a reasoning level. Try again.',
               )
-            const selectedAcpMode = result.success
-              ? result.data.acpMode?.trim() || undefined
+            const rawAcpMode = parsed.acpMode?.trim()
+            const matchedAcpMode = rawAcpMode
+              ? chosen.acpModes?.find(
+                  (mode) =>
+                    mode.id === rawAcpMode ||
+                    mode.id.toLowerCase() === rawAcpMode.toLowerCase() ||
+                    mode.name.toLowerCase() === rawAcpMode.toLowerCase(),
+                )?.id
               : undefined
+            const selectedAcpMode =
+              rawAcpMode && !chosen.acpModes?.length && /^(none|null)$/i.test(rawAcpMode)
+                ? undefined
+                : (matchedAcpMode ?? (rawAcpMode || undefined))
             if (selectedAcpMode && !chosen.acpModes?.some((mode) => mode.id === selectedAcpMode))
               throw new HttpError(
                 502,

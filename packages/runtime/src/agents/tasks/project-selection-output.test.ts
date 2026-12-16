@@ -15,8 +15,17 @@ it.each([
   `\`\`\`json\n${json}\n\`\`\``,
   `\`\`\`JSON ${json}\`\`\``,
   `I inspected the shopping code.\n\`\`\`json\r\n${json}\r\n\`\`\`\nThis is the owner.`,
+  `<think>Checking repos...</think>\n${json}`,
 ])('reads one complete selection with optional presentation: %s', (output) => {
   expect(parseProjectSelection(output)).toEqual(selection)
+})
+
+it('bounds oversized Scope reason strings without losing valid repository selections', () => {
+  const longReason = 'Checked catalog evidence. '.repeat(60)
+  const parsed = parseProjectSelection(JSON.stringify({ ...selection, reason: longReason }))
+  expect(parsed.repositoryId).toBe(selection.repositoryId)
+  expect(parsed.links).toEqual(selection.links)
+  expect(parsed.reason.length).toBeLessThanOrEqual(1000)
 })
 
 it.each([

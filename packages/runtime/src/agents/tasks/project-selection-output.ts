@@ -1,5 +1,6 @@
 import { decode, mutableStruct } from '@dovo/protocol'
 import { Schema } from 'effect'
+import { stripReasoningTags } from './text-generator.js'
 
 export const projectSelectionSchema = mutableStruct({
   status: Schema.Literals(['selected', 'ambiguous']),
@@ -15,14 +16,25 @@ export const projectSelectionSchema = mutableStruct({
 
 /** Accept presentation around one JSON object, never repair JSON or infer project IDs. */
 export function parseProjectSelection(output: string) {
+  const cleaned = stripReasoningTags(output)
   let value: unknown
   try {
-    value = JSON.parse(output.trim())
+    value = JSON.parse(cleaned)
   } catch {
-    const start = output.indexOf('{')
-    const end = output.lastIndexOf('}')
+    const start = cleaned.indexOf('{')
+    const end = cleaned.lastIndexOf('}')
     if (start < 0 || end < start) throw new Error('Missing project selection JSON')
-    value = JSON.parse(output.slice(start, end + 1))
+    value = JSON.parse(cleaned.slice(start, end + 1))
+  }
+  if (
+    value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    'reason' in value &&
+    typeof value.reason === 'string' &&
+    value.reason.length > 1000
+  ) {
+    value = { ...value, reason: value.reason.slice(0, 999).trimEnd() + '…' }
   }
   return decode(projectSelectionSchema, value)
 }

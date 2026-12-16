@@ -1568,3 +1568,98 @@ it.each(
     }
   },
 )
+
+it('runs title generation with tools disabled, isolated settings, and single-line wrapper cleanup', async () => {
+  const s = setup()
+  let captured: AgentRun | undefined
+  vi.spyOn(s.registry, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      captured = run
+      run.onText('<think>Pick concise title.</think>\nTitle: **Fix webhook retries — backoff**')
+    },
+  })
+  try {
+    s.titles.save({ agentId: 'harness', model: 'title-model' })
+    expect(await s.titles.generate({ text: 'Fix webhook retry backoff' })).toEqual({
+      title: 'Fix webhook retries - backoff',
+    })
+    expect(captured?.tools).toBe('none')
+    expect(captured?.isolateSettings).toBe(true)
+  } finally {
+    await s.titles.dispose()
+    await s.registry.dispose()
+    s.db.close()
+  }
+})
+
+it('allows Scope project selection to run against a direct text generator without crashing', async () => {
+  const s = setup()
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'dovo-scope-gen-')))
+  const scratchDir = await realpath(await mkdtemp(join(tmpdir(), 'dovo-scope-scratch-')))
+  await writeFile(
+    join(dir, 'package.json'),
+    JSON.stringify({ name: '@acme/billing-api', description: 'Stripe webhook service' }),
+  )
+  new RuntimePreferences(s.db).save({ enableAutoProjectSelection: true })
+  s.store.update((w) => ({
+    ...w,
+    repositories: [
+      { id: 'scratch', name: 'General', path: scratchDir, branch: 'main', kind: 'scratch' },
+      { id: 'billing', name: 'billing-api', path: dir, branch: 'main' },
+    ],
+    tasks: [
+      decode(taskSchema, {
+        id: 'auto-gen',
+        title: 'Draft',
+        repositoryId: 'scratch',
+        agentId: '',
+        status: 'draft',
+        createdAt: '',
+        messages: [],
+        files: [],
+        draft: 'Fix Stripe webhook handling',
+        example: false,
+        autoProject: true,
+      }),
+    ],
+  }))
+  const provider = vi.spyOn(s.registry, 'get')
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                status: 'selected',
+                repositoryId: 'billing',
+                links: [],
+                reason: 'billing-api owns Stripe webhooks.',
+              }),
+            },
+          },
+        ],
+      }),
+    ),
+  )
+  try {
+    s.titles.save({
+      generator: { kind: 'openai', model: 'qwen4-35b-a3b', baseUrl: 'http://127.0.0.1:1234/v1' },
+    })
+    const updated = await runClientEffect(
+      s.titles.selectProjectsEffect({ id: 'auto-gen', text: 'Fix Stripe webhook handling' }),
+    )
+    expect(updated.repositoryId).toBe('billing')
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(provider).not.toHaveBeenCalled()
+  } finally {
+    fetcher.mockRestore()
+    provider.mockRestore()
+    await s.titles.dispose()
+    await s.registry.dispose()
+    s.db.close()
+    await rm(dir, { recursive: true, force: true })
+    await rm(scratchDir, { recursive: true, force: true })
+  }
+})

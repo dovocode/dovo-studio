@@ -888,3 +888,52 @@ it('does not fall back when the user cancels Tune during model selection', async
     await s.close()
   }
 })
+
+it('accepts <think> blocks, prose-wrapped JSON, numeric candidate IDs, and case-insensitive reasoning names', async () => {
+  const s = setup('smart')
+  s.setReasoning([
+    { id: 'low', name: 'Low' },
+    { id: 'high', name: 'High' },
+  ])
+  s.setOutput(
+    `<think>Pick the large Claude model with high reasoning.</think>\nSelection:\n${JSON.stringify({
+      id: 3,
+      reasoning: 'High',
+      acpMode: 'null',
+      reason: 'Complex refactor',
+    })}\nDone.`,
+  )
+  try {
+    await runClientEffect(s.selection.resolveEffect('task'))
+    expect(s.store.task('task').harness).toMatchObject({
+      provider: 'claude',
+      model: 'claude-large',
+      reasoning: 'high',
+    })
+  } finally {
+    await s.close()
+  }
+})
+
+it('normalizes "none" reasoning to empty when the chosen candidate exposes no reasoning levels', async () => {
+  const s = setup('auto')
+  s.setReasoning([])
+  s.setOutput(
+    JSON.stringify({
+      id: '0',
+      reasoning: 'none',
+      acpMode: null,
+      reason: 'Fast typo fix',
+    }),
+  )
+  try {
+    await runClientEffect(s.selection.resolveEffect('task'))
+    expect(s.store.task('task').harness).toMatchObject({
+      provider: 'codex',
+      model: 'codex-small',
+      reasoning: undefined,
+    })
+  } finally {
+    await s.close()
+  }
+})
