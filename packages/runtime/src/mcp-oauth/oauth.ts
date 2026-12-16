@@ -10,6 +10,8 @@ import type {
 } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
 import {
+  DEFAULT_MCP_OAUTH_REFRESH_LEAD_MS,
+  MIN_MCP_OAUTH_REFRESH_DELAY_MS,
   decode,
   mutableStruct,
   nextMcpOAuthRefreshBackoffMs,
@@ -100,6 +102,7 @@ class StoredProvider implements OAuthClientProvider {
     protected readonly key: string,
     protected readonly server: Pick<McpOAuthServer, 'name' | 'url' | 'scope'>,
     private readonly connectionId?: string,
+    private readonly proactive = false,
   ) {}
   private current() {
     const saved = this.store.read(this.key)
@@ -138,7 +141,13 @@ class StoredProvider implements OAuthClientProvider {
   }
   redirectToAuthorization(_url: URL): void {
     // A running agent can refresh tokens but never starts a consent flow.
-    if (this.current()) this.store.update(this.key, this.server, { needsSignIn: true })
+    // A speculative proactive refresh must not invalidate a still-unexpired token.
+    const saved = this.current()
+    const stillValid =
+      this.proactive &&
+      saved?.expiresAt !== undefined &&
+      Date.parse(saved.expiresAt) > this.store.currentTime()
+    if (saved && !stillValid) this.store.update(this.key, this.server, { needsSignIn: true })
     throw new McpOAuthRequired(this.server.name)
   }
   saveCodeVerifier(_verifier: string) {}
@@ -231,6 +240,7 @@ export class McpOAuth {
   private readonly refreshFailures = new Map<string, number>()
   private readonly refreshScheduledAt = new Map<string, string>()
   private readonly lastRefreshedAt = new Map<string, string>()
+  private readonly tokenLifetimes = new Map<string, number>()
   private readonly revokedKeys = new Set<string>()
   private closed = false
   constructor(
@@ -295,7 +305,16 @@ export class McpOAuth {
     })
     this.revokedKeys.delete(key)
     this.refreshFailures.delete(key)
+    if (tokens.expires_in !== undefined && tokens.expires_in > 0) {
+      this.tokenLifetimes.set(key, tokens.expires_in * 1000)
+    } else {
+      this.tokenLifetimes.delete(key)
+    }
     this.scheduleBackgroundRefresh(key)
+  }
+
+  currentTime(): number {
+    return this.now()
   }
 
   /** Scan stored OAuth credentials and schedule proactive background refreshes before expiry. */
@@ -323,7 +342,7 @@ export class McpOAuth {
   }
 
   /** Schedule or execute a proactive background token refresh for `key` using the pure planner. */
-  scheduleBackgroundRefresh(key: string): void {
+  scheduleBackgroundRefresh(key: string, minBackoffMs = 0): void {
     this.clearRefreshTimer(key)
     if (this.closed || this.revokedKeys.has(key)) return
     const saved = this.read(key)
@@ -331,13 +350,19 @@ export class McpOAuth {
     const expiresAtMs = saved?.expiresAt ? Date.parse(saved.expiresAt) : Number.NaN
     const remainingMs = Number.isFinite(expiresAtMs) ? expiresAtMs - this.now() : null
     const failures = this.refreshFailures.get(key) ?? 0
+    const lifetimeMs = this.tokenLifetimes.get(key)
+    const leadMs =
+      lifetimeMs !== undefined && lifetimeMs > 0
+        ? Math.min(DEFAULT_MCP_OAUTH_REFRESH_LEAD_MS, Math.floor(lifetimeMs / 4))
+        : DEFAULT_MCP_OAUTH_REFRESH_LEAD_MS
     const action = planMcpOAuthRefresh({
       connected: !!tokens && !saved?.needsSignIn,
       revoked: this.revokedKeys.has(key),
       hasRefreshToken: !!tokens?.refresh_token,
       inFlight: this.refreshInFlight.has(key),
       remainingMs,
-      retryBackoffMs: nextMcpOAuthRefreshBackoffMs(failures),
+      leadMs,
+      retryBackoffMs: Math.max(minBackoffMs, nextMcpOAuthRefreshBackoffMs(failures)),
     })
     if (action.kind === 'none') return
     if (action.kind === 'refresh-now') {
@@ -370,7 +395,8 @@ export class McpOAuth {
     if (!saved || !tokens?.refresh_token || saved.needsSignIn) return
     this.refreshInFlight.add(key)
     const target = { name: saved.name, url: saved.url }
-    const provider = new StoredProvider(this, key, target, saved.connectionId)
+    const provider = new StoredProvider(this, key, target, saved.connectionId, true)
+    let minNextDelayMs = 0
     try {
       if (this.backgroundRefreshFn) {
         await this.backgroundRefreshFn(provider, target)
@@ -380,6 +406,17 @@ export class McpOAuth {
       if (!this.closed && !this.revokedKeys.has(key)) {
         this.refreshFailures.delete(key)
         this.lastRefreshedAt.set(key, new Date(this.now()).toISOString())
+        // Guard against a tight refresh loop if the server did not extend expiresAt beyond leadMs.
+        const latest = this.read(key)
+        const latestExpiresAt = latest?.expiresAt ? Date.parse(latest.expiresAt) : Number.NaN
+        const lifetimeMs = this.tokenLifetimes.get(key)
+        const leadMs =
+          lifetimeMs !== undefined && lifetimeMs > 0
+            ? Math.min(DEFAULT_MCP_OAUTH_REFRESH_LEAD_MS, Math.floor(lifetimeMs / 4))
+            : DEFAULT_MCP_OAUTH_REFRESH_LEAD_MS
+        if (!Number.isFinite(latestExpiresAt) || latestExpiresAt - this.now() <= leadMs) {
+          minNextDelayMs = MIN_MCP_OAUTH_REFRESH_DELAY_MS
+        }
       }
     } catch {
       if (!this.closed && !this.revokedKeys.has(key)) {
@@ -388,7 +425,7 @@ export class McpOAuth {
     } finally {
       this.refreshInFlight.delete(key)
       if (!this.closed && !this.revokedKeys.has(key)) {
-        this.scheduleBackgroundRefresh(key)
+        this.scheduleBackgroundRefresh(key, minNextDelayMs)
       }
     }
   }
@@ -583,6 +620,7 @@ export class McpOAuth {
     this.revokedKeys.add(key)
     this.clearRefreshTimer(key)
     this.refreshFailures.delete(key)
+    this.tokenLifetimes.delete(key)
     for (const flow of this.flows.values())
       if (flow.key === key && flow.status === 'pending') this.finish(flow, 'cancelled')
     const saved = this.read(key)
@@ -618,6 +656,7 @@ export class McpOAuth {
     }
     this.refreshTimers.clear()
     this.refreshScheduledAt.clear()
+    this.tokenLifetimes.clear()
     for (const flow of this.flows.values()) {
       if (flow.status === 'pending') this.end(flow, 'cancelled')
       this.timers.clearTimeout(flow.forget)

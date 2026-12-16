@@ -131,6 +131,19 @@ describe('T3 adoption runtime services', () => {
     // Disconnecting clears pending timers and prevents any further background refreshes.
     await oauth.disconnect(server)
     expect(callbacks.size).toBe(0)
+
+    // Short-lived tokens (e.g. 60s TTL) schedule a delayed refresh rather than firing immediately.
+    const shortServer = { name: 'short-ttl', url: 'https://short.example.com' }
+    oauth.saveTokens(mcpOAuthKey(shortServer), shortServer, {
+      access_token: 'short-1',
+      token_type: 'bearer',
+      refresh_token: 'short-ref-1',
+      expires_in: 60,
+    })
+    expect(refreshCalls).toEqual(['github'])
+    expect(callbacks.size).toBe(1)
+    expect(oauth.refreshStatus(shortServer).scheduledAt).toBeDefined()
+
     oauth.close()
     db.close()
   })
