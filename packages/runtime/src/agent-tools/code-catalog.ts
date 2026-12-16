@@ -10,12 +10,624 @@ export const codeFileAliases = new Map([
 
 export const codeCatalogQuery = z.string().max(256).optional()
 const codeCatalogTool = z
-  .object({ name: z.string(), description: z.string().optional() })
+  .object({
+    name: z.string(),
+    description: z.string().optional(),
+    inputSchema: z.record(z.string(), z.unknown()).optional(),
+    source: z.string().optional(),
+    origin: z.string().optional(),
+    server: z.string().optional(),
+  })
   .passthrough()
 export const codeCatalog = z.object({ tools: z.array(codeCatalogTool) })
 
+export type CodeCatalogTool = z.infer<typeof codeCatalogTool>
+
+const STOPWORDS = new Set([
+  'a',
+  'an',
+  'and',
+  'are',
+  'as',
+  'at',
+  'be',
+  'by',
+  'can',
+  'do',
+  'dovo',
+  'for',
+  'from',
+  'get',
+  'how',
+  'i',
+  'in',
+  'into',
+  'is',
+  'it',
+  'me',
+  'my',
+  'of',
+  'on',
+  'or',
+  'our',
+  'please',
+  'show',
+  'that',
+  'the',
+  'this',
+  'to',
+  'tool',
+  'tools',
+  'use',
+  'using',
+  'what',
+  'which',
+  'with',
+])
+
+const SYNONYMS: Record<string, readonly string[]> = {
+  pr: ['pull', 'request', 'forge', 'merge'],
+  pull: ['pr', 'forge'],
+  forge: ['pr', 'pull', 'github', 'gitlab', 'issue'],
+  xlsx: ['spreadsheet', 'excel', 'doc', 'extract', 'sheet'],
+  csv: ['spreadsheet', 'doc', 'extract'],
+  excel: ['spreadsheet', 'xlsx', 'doc', 'extract'],
+  sheet: ['spreadsheet', 'xlsx', 'doc', 'extract'],
+  spreadsheet: ['xlsx', 'csv', 'sheet', 'doc', 'extract'],
+  pdf: ['doc', 'extract', 'document'],
+  rtf: ['doc', 'extract', 'document'],
+  document: ['doc', 'extract', 'pdf', 'spreadsheet'],
+  cost: ['spend', 'usage', 'telemetry', 'token', 'budget'],
+  spend: ['cost', 'usage', 'telemetry', 'token'],
+  billing: ['spend', 'usage', 'telemetry', 'quota'],
+  budget: ['spend', 'usage', 'telemetry', 'quota', 'context'],
+  token: ['usage', 'telemetry', 'spend', 'context'],
+  quota: ['usage', 'telemetry'],
+  screenshot: ['visual', 'diff', 'image', 'vision', 'capture'],
+  png: ['visual', 'diff', 'screenshot', 'image'],
+  image: ['visual', 'diff', 'screenshot', 'vision'],
+  compare: ['diff', 'visual'],
+  history: ['recall', 'context', 'semantic', 'past', 'session', 'conversation'],
+  past: ['recall', 'context', 'history', 'session', 'conversation'],
+  conversation: ['thread', 'session', 'recall', 'history'],
+  session: ['thread', 'conversation', 'recall', 'history'],
+  exception: ['error', 'issue', 'sentry', 'crash', 'bug'],
+  crash: ['error', 'issue', 'sentry', 'exception'],
+  bug: ['issue', 'finding', 'error', 'review'],
+  finding: ['review', 'issue', 'diagnostic'],
+  workflow: ['automation', 'routine', 'pipeline', 'phase'],
+  routine: ['automation', 'workflow'],
+  health: ['doctor', 'env', 'diagnostic', 'status'],
+  doctor: ['env', 'health', 'diagnostic'],
+  disk: ['env', 'doctor', 'health'],
+  auth: ['env', 'doctor', 'health'],
+  grep: ['search', 'find', 'ripgrep'],
+  find: ['search', 'list', 'grep'],
+  triage: ['deck', 'leapfrog', 'inbox', 'pending'],
+  deck: ['triage', 'leapfrog'],
+  rewind: ['checkpoint', 'revert', 'undo', 'rollback'],
+  revert: ['rewind', 'checkpoint', 'discard', 'rollback'],
+  hunk: ['diff', 'git', 'stage'],
+  worktree: ['git', 'branch', 'checkout'],
+  server: ['dev', 'port', 'preview', 'logs'],
+  port: ['dev', 'server', 'forward', 'preview'],
+  terminal: ['bash', 'shell', 'command', 'osc', 'block'],
+  shell: ['bash', 'terminal', 'command'],
+  draft: ['prepare', 'review'],
+  iphone: ['device', 'ios', 'simulator', 'mobile'],
+  android: ['device', 'simulator', 'mobile'],
+  ios: ['device', 'iphone', 'simulator', 'mobile'],
+}
+
+function stemToken(token: string): string {
+  if (token.length <= 3) return token
+  if (token.endsWith('ies') && token.length > 4) return `${token.slice(0, -3)}y`
+  if (token.endsWith('sses')) return token.slice(0, -2)
+  if (token.endsWith('ing') && token.length > 5) return token.slice(0, -3)
+  if (token.endsWith('ed') && token.length > 4 && !token.endsWith('eed')) return token.slice(0, -2)
+  if (token.endsWith('es') && token.length > 4 && /(ch|sh|x|z|s)es$/.test(token))
+    return token.slice(0, -2)
+  if (
+    token.endsWith('s') &&
+    !token.endsWith('ss') &&
+    !token.endsWith('us') &&
+    !token.endsWith('is')
+  )
+    return token.slice(0, -1)
+  return token
+}
+
+export function tokenizeCatalogText(text: string, dropStopwords = false): string[] {
+  const split = text
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2)
+  const filtered = dropStopwords ? split.filter((t) => !STOPWORDS.has(t)) : split
+  const source = filtered.length ? filtered : split
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const raw of source) {
+    const stemmed = stemToken(raw)
+    for (const candidate of raw === stemmed ? [raw] : [raw, stemmed]) {
+      if (!seen.has(candidate)) {
+        seen.add(candidate)
+        out.push(candidate)
+      }
+    }
+  }
+  return out
+}
+
+export type ToolSchemaSummary = {
+  actions: string[]
+  actionField: 'action' | 'command.action' | null
+  required: string[]
+  properties: string[]
+  propertyText: string
+}
+
+function collectSchemaMeta(
+  schema: Record<string, unknown> | undefined,
+  depth = 0,
+): {
+  actions: Set<string>
+  commandActions: Set<string>
+  required: Set<string>
+  properties: Set<string>
+  descriptions: string[]
+} {
+  const actions = new Set<string>()
+  const commandActions = new Set<string>()
+  const required = new Set<string>()
+  const properties = new Set<string>()
+  const descriptions: string[] = []
+  if (!schema || typeof schema !== 'object' || depth > 4) {
+    return { actions, commandActions, required, properties, descriptions }
+  }
+
+  const readActionEnum = (node: unknown, target: Set<string>) => {
+    if (!node || typeof node !== 'object') return
+    const record = node as Record<string, unknown>
+    if (typeof record.const === 'string') target.add(record.const)
+    if (Array.isArray(record.enum)) {
+      for (const value of record.enum) {
+        if (typeof value === 'string') target.add(value)
+      }
+    }
+  }
+
+  if (depth === 0 && Array.isArray(schema.required)) {
+    for (const key of schema.required) {
+      if (typeof key === 'string') required.add(key)
+    }
+  }
+
+  const props = schema.properties
+  if (props && typeof props === 'object' && !Array.isArray(props)) {
+    for (const [key, propSchema] of Object.entries(props as Record<string, unknown>)) {
+      if (depth === 0) properties.add(key)
+      if (propSchema && typeof propSchema === 'object') {
+        const record = propSchema as Record<string, unknown>
+        if (typeof record.description === 'string') descriptions.push(record.description)
+        if (key === 'action') {
+          readActionEnum(record, depth === 0 ? actions : commandActions)
+        }
+        if (key === 'command' && depth === 0) {
+          const nested = collectSchemaMeta(record, depth + 1)
+          for (const a of nested.actions) commandActions.add(a)
+          for (const a of nested.commandActions) commandActions.add(a)
+          for (const d of nested.descriptions) descriptions.push(d)
+        }
+      }
+    }
+  }
+
+  for (const branchKey of ['anyOf', 'oneOf'] as const) {
+    const branches = schema[branchKey]
+    if (!Array.isArray(branches)) continue
+    for (const branch of branches) {
+      if (!branch || typeof branch !== 'object') continue
+      const nested = collectSchemaMeta(branch as Record<string, unknown>, depth + 1)
+      for (const a of nested.actions) {
+        if (depth === 0) actions.add(a)
+        else commandActions.add(a)
+      }
+      for (const a of nested.commandActions) commandActions.add(a)
+      const branchProps = (branch as Record<string, unknown>).properties
+      if (depth === 0 && branchProps && typeof branchProps === 'object') {
+        for (const [key, propSchema] of Object.entries(branchProps as Record<string, unknown>)) {
+          properties.add(key)
+          if (key === 'action') readActionEnum(propSchema, actions)
+        }
+      }
+      for (const d of nested.descriptions) descriptions.push(d)
+    }
+  }
+
+  return { actions, commandActions, required, properties, descriptions }
+}
+
+export function extractToolSchemaSummary(tool: CodeCatalogTool): ToolSchemaSummary {
+  const meta = collectSchemaMeta(tool.inputSchema)
+  const hasTopActions = meta.actions.size > 0
+  const hasCommandActions = meta.commandActions.size > 0
+  const actionList = hasTopActions
+    ? [...meta.actions]
+    : hasCommandActions
+      ? [...meta.commandActions]
+      : []
+  return {
+    actions: actionList,
+    actionField: hasTopActions ? 'action' : hasCommandActions ? 'command.action' : null,
+    required: [...meta.required],
+    properties: [...meta.properties],
+    propertyText: [...meta.properties, ...actionList, ...meta.descriptions].join(' '),
+  }
+}
+
+export function summarizeCodeTool(tool: CodeCatalogTool): Record<string, unknown> {
+  const schema = extractToolSchemaSummary(tool)
+  const summary: Record<string, unknown> = {
+    name: tool.name,
+    ...(tool.source ? { source: tool.source } : {}),
+    ...(tool.origin ? { origin: tool.origin } : {}),
+    ...(tool.server ? { server: tool.server } : {}),
+    ...(tool.description ? { description: tool.description } : {}),
+  }
+  if (schema.actions.length) {
+    summary[schema.actionField === 'command.action' ? 'commandActions' : 'actions'] = schema.actions
+  }
+  if (schema.required.length) summary.required = schema.required
+  if (schema.properties.length) summary.properties = schema.properties
+  return summary
+}
+
+export function formatToolSchemaHint(tool: CodeCatalogTool): string {
+  const schema = extractToolSchemaSummary(tool)
+  const parts: string[] = []
+  if (schema.required.length) parts.push(`Required: ${schema.required.join(', ')}`)
+  if (schema.actions.length) {
+    const label = schema.actionField === 'command.action' ? 'command.action' : 'action'
+    const listed = schema.actions.slice(0, 14).join(' | ')
+    parts.push(`Valid ${label}: ${listed}${schema.actions.length > 14 ? ' | …' : ''}`)
+  }
+  if (schema.properties.length) {
+    const listed = schema.properties.slice(0, 12).join(', ')
+    parts.push(`Fields: ${listed}${schema.properties.length > 12 ? ', …' : ''}`)
+  }
+  return parts.join('. ')
+}
+
+export function findActionOwnerTools(
+  tools: readonly CodeCatalogTool[],
+  actionName: string,
+): Array<{ tool: CodeCatalogTool; action: string; actionField: 'action' | 'command.action' }> {
+  const target = actionName.trim().toLowerCase()
+  if (!target) return []
+  const matches: Array<{
+    tool: CodeCatalogTool
+    action: string
+    actionField: 'action' | 'command.action'
+  }> = []
+  for (const tool of tools) {
+    const summary = extractToolSchemaSummary(tool)
+    if (!summary.actionField) continue
+    const found = summary.actions.find((a) => a.toLowerCase() === target)
+    if (found) matches.push({ tool, action: found, actionField: summary.actionField })
+  }
+  return matches
+}
+
+export type RankedCatalogMatch<T extends CodeCatalogTool = CodeCatalogTool> = {
+  tool: T
+  score: number
+}
+
+function expandQueryGroups(
+  query: string,
+): Array<{ raw: string; stem: string; synonyms: string[] }> {
+  const split = query
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2)
+  const nonStop = split.filter((t) => !STOPWORDS.has(t))
+  const chosen = nonStop.length ? nonStop : split
+  const seen = new Set<string>()
+  const groups: Array<{ raw: string; stem: string; synonyms: string[] }> = []
+  for (const raw of chosen) {
+    const stem = stemToken(raw)
+    if (seen.has(stem)) continue
+    seen.add(stem)
+    const syns = new Set<string>()
+    for (const candidate of [raw, stem]) {
+      for (const syn of SYNONYMS[candidate] ?? []) {
+        syns.add(syn)
+        syns.add(stemToken(syn))
+      }
+    }
+    syns.delete(raw)
+    syns.delete(stem)
+    groups.push({ raw, stem, synonyms: [...syns] })
+  }
+  return groups
+}
+
+export function scoreCodeCatalogTool(tool: CodeCatalogTool, query: string): number {
+  const trimmed = query.trim().toLowerCase()
+  if (!trimmed) return 1
+
+  const nameLower = tool.name.toLowerCase()
+  const descLower = (tool.description ?? '').toLowerCase()
+  const serverLower = (tool.server ?? '').toLowerCase()
+  const schema = extractToolSchemaSummary(tool)
+  const actionsLower = schema.actions.map((a) => a.toLowerCase())
+
+  let score = 0
+
+  // Exact or phrase bonuses
+  if (nameLower === trimmed || nameLower.replace(/_/g, ' ') === trimmed) score += 160
+  else if (nameLower.includes(trimmed)) score += 70
+
+  if (serverLower && (serverLower === trimmed || trimmed.includes(serverLower))) score += 45
+
+  const normalizedActionQuery = trimmed.replace(/\s+/g, '_')
+  if (actionsLower.includes(trimmed) || actionsLower.includes(normalizedActionQuery)) score += 95
+
+  if (descLower.includes(trimmed)) score += 40
+
+  // Multi-term tokenized scoring across name, server, action enums, properties, description
+  const nameTokens = new Set(tokenizeCatalogText(tool.name, false))
+  const serverTokens = new Set(tool.server ? tokenizeCatalogText(tool.server, false) : [])
+  const actionTokens = new Set(tokenizeCatalogText(schema.actions.join(' '), false))
+  const propTokens = new Set(tokenizeCatalogText(schema.propertyText, false))
+  const descTokens = new Set(tokenizeCatalogText(tool.description ?? '', false))
+
+  const groups = expandQueryGroups(trimmed)
+  if (!groups.length) return score
+
+  let matchedGroups = 0
+  let directHits = 0
+  for (const group of groups) {
+    let termBest = 0
+    let isDirect = false
+
+    const hasDirect = (set: Set<string>) => set.has(group.raw) || set.has(group.stem)
+    const hasPrefix = (set: Set<string>) => {
+      if (group.stem.length < 3) return false
+      for (const token of set) {
+        if (token.startsWith(group.stem) || (token.length >= 4 && group.stem.startsWith(token))) {
+          return true
+        }
+      }
+      return false
+    }
+
+    if (hasDirect(nameTokens)) {
+      termBest = Math.max(termBest, 42)
+      isDirect = true
+    } else if (hasPrefix(nameTokens)) {
+      termBest = Math.max(termBest, 24)
+      isDirect = true
+    }
+
+    if (hasDirect(serverTokens)) {
+      termBest = Math.max(termBest, 36)
+      isDirect = true
+    }
+
+    if (hasDirect(actionTokens)) {
+      termBest = Math.max(termBest, 38)
+      isDirect = true
+    } else if (hasPrefix(actionTokens)) {
+      termBest = Math.max(termBest, 22)
+      isDirect = true
+    }
+
+    if (hasDirect(descTokens)) {
+      termBest = Math.max(termBest, 20)
+      isDirect = true
+    } else if (hasPrefix(descTokens)) {
+      termBest = Math.max(termBest, 11)
+      isDirect = true
+    }
+
+    if (hasDirect(propTokens)) {
+      termBest = Math.max(termBest, 14)
+      isDirect = true
+    }
+
+    if (termBest === 0 && group.synonyms.length) {
+      for (const syn of group.synonyms) {
+        if (nameTokens.has(syn)) termBest = Math.max(termBest, 20)
+        else if (actionTokens.has(syn)) termBest = Math.max(termBest, 18)
+        else if (descTokens.has(syn)) termBest = Math.max(termBest, 10)
+        else if (propTokens.has(syn)) termBest = Math.max(termBest, 7)
+      }
+    }
+
+    if (termBest > 0) {
+      matchedGroups++
+      if (isDirect) directHits++
+      score += termBest
+    }
+  }
+
+  if (matchedGroups === 0) return score
+
+  // Coverage multiplier: strongly reward matching most/all query concepts.
+  const coverage = matchedGroups / groups.length
+  if (groups.length >= 2) {
+    score = Math.round(score * (0.45 + 0.85 * coverage))
+    if (matchedGroups === groups.length) score += 25
+    if (directHits === 0 && matchedGroups < Math.ceil(groups.length / 2)) {
+      // Pure single weak synonym hit on a multi-word query shouldn't pollute top results.
+      score = Math.round(score * 0.4)
+    }
+  }
+
+  return score
+}
+
+export function searchCodeCatalog<T extends CodeCatalogTool>(
+  tools: readonly T[],
+  query?: string,
+  limit?: number,
+): Array<RankedCatalogMatch<T>> {
+  const trimmed = query?.trim()
+  if (!trimmed) {
+    const all = tools.map((tool) => ({ tool, score: 1 }))
+    return typeof limit === 'number' && limit > 0 ? all.slice(0, limit) : all
+  }
+  const scored: Array<RankedCatalogMatch<T> & { index: number }> = []
+  for (let index = 0; index < tools.length; index++) {
+    const tool = tools[index]!
+    const score = scoreCodeCatalogTool(tool, trimmed)
+    if (score > 0) scored.push({ tool, score, index })
+  }
+  scored.sort((a, b) => b.score - a.score || a.index - b.index)
+  const limited = typeof limit === 'number' && limit > 0 ? scored.slice(0, limit) : scored
+  return limited.map(({ tool, score }) => ({ tool, score }))
+}
+
 export function matchesCodeCatalogQuery(query?: string) {
-  const normalized = query?.toLowerCase()
-  return (tool: z.infer<typeof codeCatalogTool>) =>
-    !normalized || `${tool.name} ${tool.description ?? ''}`.toLowerCase().includes(normalized)
+  const trimmed = query?.trim()
+  return (tool: CodeCatalogTool) => !trimmed || scoreCodeCatalogTool(tool, trimmed) > 0
+}
+
+const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
+  label: string
+  names: readonly string[]
+}> = [
+  {
+    label: 'Studio',
+    names: [
+      'studio_threads',
+      'studio_automations',
+      'studio_browsers',
+      'studio_ui',
+      'studio_diagnostics',
+      'studio_extensions',
+      'dashboards',
+      'studio_leapfrog',
+      'bot_intelligence',
+    ],
+  },
+  {
+    label: 'Git/PR/Review',
+    names: [
+      'forge_work',
+      'git_context',
+      'code_review',
+      'diff_hunks',
+      'worktree_ops',
+      'pr_stack_merge',
+      'second_model_review',
+      'pipeline_ci',
+      'checkpoint_rewind',
+      'linked_pr_plan',
+      'guardrails_bench',
+    ],
+  },
+  {
+    label: 'Docs/Media/Env',
+    names: [
+      'doc_extract',
+      'visual_diff',
+      'env_doctor',
+      'dev_servers',
+      'live_preview',
+      'workspace_intel',
+      'usage_telemetry',
+      'context_control',
+      'check_file_collisions',
+      'analyze_blast_radius',
+      'propose_project_rule',
+    ],
+  },
+  {
+    label: 'Search/Memory/Artifacts',
+    names: [
+      'recall_context',
+      'semantic_search',
+      'daily_digest',
+      'export_session_brief',
+      'conversation_read',
+      'dovo_help',
+      'memory_delete',
+      'artifact_list',
+      'artifact_read',
+      'artifact_create',
+      'artifact_update',
+    ],
+  },
+  {
+    label: 'Subagents/Workflows',
+    names: [
+      'subagent_spawn_many',
+      'subagent_answer',
+      'subagent_send',
+      'subagent_cancel',
+      'workflow',
+      'thread_prepare',
+      'response_prepare',
+      'automation_list',
+      'automation_prepare',
+      'linked_projects',
+      'model_race',
+      'thread_wait_barrier',
+      'thread_grouping',
+      'agent_widgets',
+      'mcp_events',
+    ],
+  },
+  {
+    label: 'Devices/Terminals',
+    names: [
+      'device',
+      'device_install',
+      'device_deploy',
+      'device_forward',
+      'simulator_tap',
+      'simulator_swipe',
+      'simulator_key',
+      'simulator_button',
+      'simulator_gesture',
+      'simulator_text',
+      'terminal_query',
+      'terminal_rename',
+      'terminal_close',
+    ],
+  },
+]
+
+const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
+  forge_work: 'pr_summary/issues',
+  doc_extract: 'xlsx/pdf/rtf',
+  usage_telemetry: 'thread_spend/quota',
+  studio_leapfrog: 'triage_deck/evals',
+  terminal_query: 'blocks/search',
+  code_review: 'list_findings',
+  worktree_ops: 'list_worktrees',
+  dev_servers: 'list/logs',
+  checkpoint_rewind: 'list/restore',
+  visual_diff: 'compare images',
+  env_doctor: 'git/gh/disk check',
+  recall_context: 'past sessions',
+}
+
+export function formatDeferredToolsDirectory(deferred: readonly string[]): string {
+  const remaining = new Set(deferred)
+  const formatName = (name: string) =>
+    DEFERRED_TOOL_HINTS[name] ? `${name}(${DEFERRED_TOOL_HINTS[name]})` : name
+  const sections: string[] = []
+  for (const group of DEFERRED_TOOL_GROUPS) {
+    const present = group.names.filter((name) => remaining.delete(name))
+    if (present.length) sections.push(`[${group.label}] ${present.map(formatName).join(', ')}`)
+  }
+  if (remaining.size) {
+    sections.push(`[Other] ${[...remaining].map(formatName).join(', ')}`)
+  }
+  return sections.join(' | ')
 }

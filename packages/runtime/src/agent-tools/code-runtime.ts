@@ -279,8 +279,9 @@ const invoke = async (source,name,args,server) => await __call(JSON.stringify({s
 const namespace = (source,server) => new Proxy(Object.create(null), {get:(_,name)=>name==='then'?undefined:args=>invoke(source,String(name),args,server)});
 const harness = namespace('harness');
 const defaults = Object.fromEntries(${JSON.stringify([...codeFileAliases.keys(), 'edit', 'bash'])}.map(name => [name, harness[name]]));
-globalThis.tools = Object.freeze({...defaults,dovo:namespace('dovo'),harness,mcp:new Proxy(Object.create(null),{get:(_,server)=>namespace('mcp',String(server))}),search:args=>invoke('catalog','search',args)});
+globalThis.tools = Object.freeze({...defaults,dovo:namespace('dovo'),harness,mcp:new Proxy(Object.create(null),{get:(_,server)=>namespace('mcp',String(server))}),search:args=>invoke('catalog','search',typeof args==='string'?{query:args}:args)});
 globalThis.print = (...values) => __print(JSON.stringify(values));
+globalThis.console = Object.freeze({log:globalThis.print,info:globalThis.print,warn:globalThis.print,error:globalThis.print});
 globalThis.data = result => {
   if (result?.structuredContent !== undefined) return result.structuredContent;
   if (result?.content?.length===1 && result.content[0].type==='text') {

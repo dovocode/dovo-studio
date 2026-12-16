@@ -210,3 +210,131 @@ it.each([
     })
   },
 )
+
+it('supports string shorthand, cross-server MCP fan-out, and overflow-proof auto summaries in tools.search', async () => {
+  const remote = vi.fn<
+    (cmd: {
+      source: 'harness' | 'mcp'
+      name: string
+      server?: string
+      arguments?: Record<string, unknown>
+    }) => Promise<unknown>
+  >(async (cmd) => {
+    if (cmd.source === 'harness' && cmd.name === '__catalog') return { tools: [] }
+    if (cmd.source === 'mcp' && cmd.name === '__servers') return { servers: ['linear', 'sentry'] }
+    if (cmd.source === 'mcp' && cmd.name === '__catalog' && cmd.server === 'linear') {
+      return {
+        tools: [
+          {
+            name: 'search_issues',
+            description: 'Search Linear issues by text.',
+            inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+          },
+        ],
+      }
+    }
+    if (cmd.source === 'mcp' && cmd.name === '__catalog' && cmd.server === 'sentry') {
+      return {
+        tools: [
+          {
+            name: 'list_issues',
+            description: 'List unresolved Sentry exceptions.',
+            inputSchema: { type: 'object', properties: { project: { type: 'string' } } },
+          },
+        ],
+      }
+    }
+    return { tools: [] }
+  })
+  const bulkyTools = Array.from({ length: 45 }, (_, i) => ({
+    name: `tool_${i}`,
+    description: `Deferred tool ${i} ` + 'x'.repeat(1200),
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        action: { type: 'string' as const, enum: [`run_${i}`, `inspect_${i}`] },
+      },
+      required: ['action'],
+    },
+  }))
+  const res = await executeCodeTool({
+    code: `
+      const mcpHit = await tools.search({ source: 'mcp', query: 'Linear issue search' });
+      const shorthand = await tools.search('inspect_12');
+      const fullList = await tools.search({ source: 'dovo' });
+      return { mcpHit, shorthand, fullList };
+    `,
+    signal: new AbortController().signal,
+    tools: [codeToolDefinition, ...bulkyTools],
+    dovo: async () => ({ content: [] }),
+    remote,
+  })
+  expect(res.isError).not.toBe(true)
+  const payload = JSON.parse((res.content[0] as { text: string }).text)
+  expect(payload.result.mcpHit.servers).toEqual(['linear', 'sentry'])
+  expect(payload.result.mcpHit.tools[0]).toMatchObject({
+    name: 'search_issues',
+    source: 'mcp',
+    server: 'linear',
+  })
+  expect(payload.result.shorthand.tools[0].name).toBe('tool_12')
+  expect(payload.result.fullList.truncatedSchemas).toBe(true)
+  expect(payload.result.fullList.tools).toHaveLength(45)
+  expect(payload.result.fullList.tools[0]).toMatchObject({
+    name: 'tool_0',
+    actions: ['run_0', 'inspect_0'],
+    required: ['action'],
+  })
+  expect(payload.result.fullList.tools[0]).not.toHaveProperty('inputSchema')
+})
+
+it('returns self-healing action-owner and schema hints on missed tool names and invalid args', async () => {
+  const worktreeTool = {
+    name: 'worktree_ops',
+    description: 'Manage Git worktrees.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        action: { type: 'string' as const, enum: ['list_worktrees', 'compare'] },
+        limit: { type: 'integer' as const },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+  }
+  const run = (code: string) =>
+    executeCodeTool({
+      code,
+      signal: new AbortController().signal,
+      tools: [codeToolDefinition, worktreeTool],
+      dovo: async () => ({ content: [] }),
+      remote: async () => ({}),
+    })
+
+  const actionAsTool = await run(`
+    try { await tools.dovo.list_worktrees({}); return 'unexpected' }
+    catch (error) { return error.message }
+  `)
+  expect(actionAsTool.isError).not.toBe(true)
+  expect(JSON.parse((actionAsTool.content[0] as { text: string }).text).result).toContain(
+    'tools.dovo.worktree_ops({ action: "list_worktrees" })',
+  )
+
+  const invalidArgs = await run(`await tools.dovo.worktree_ops({})`)
+  expect(invalidArgs.isError).toBe(true)
+  expect((invalidArgs.content[0] as { text: string }).text).toContain('Required: action')
+  expect((invalidArgs.content[0] as { text: string }).text).toContain(
+    'Valid action: list_worktrees | compare',
+  )
+
+  const nonObjectArgs = await run(`await tools.dovo.worktree_ops("list_worktrees")`)
+  expect(nonObjectArgs.isError).toBe(true)
+  expect((nonObjectArgs.content[0] as { text: string }).text).toContain('must be an object')
+
+  const consoleLogged = await run(`console.log('hi', 123); return 'ok'`)
+  expect(consoleLogged.isError).not.toBe(true)
+  expect(JSON.parse((consoleLogged.content[0] as { text: string }).text)).toMatchObject({
+    result: 'ok',
+    output: [['hi', 123]],
+  })
+})

@@ -5,7 +5,7 @@ import type { RunPolicy } from '../auth/run-credentials.js'
 import { checkCodeAccess } from './code-access.js'
 import { codeFileTools, codeFileCall } from './code-files.js'
 import { CodeResults, codeResultTool, checkCodeToolResult } from './code-results.js'
-import { codeCatalog, codeCatalogQuery, matchesCodeCatalogQuery } from './code-catalog.js'
+import { codeCatalog, codeCatalogQuery, searchCodeCatalog } from './code-catalog.js'
 
 const results = new WeakMap<Services, CodeResults>()
 
@@ -61,7 +61,7 @@ export async function codeToolCommand(
   return retained.retain(
     grant.taskId,
     catalog
-      ? { tools: codeCatalog.parse(value).tools.filter(matchesCodeCatalogQuery(query)) }
+      ? { tools: searchCodeCatalog(codeCatalog.parse(value).tools, query).map((m) => m.tool) }
       : checkCodeToolResult(value),
   )
 }

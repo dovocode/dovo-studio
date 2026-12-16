@@ -1,6 +1,7 @@
 import { visionToolDefinition } from '../vision/schema.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { codeToolDefinition, executeCodeTool } from './code-dispatch.js'
+import { formatDeferredToolsDirectory } from './code-catalog.js'
 import { CodeResults } from './code-results.js'
 import { secureInputCommand } from './secure-input-command.js'
 import { secureInputToolResult } from './secure-input-result.js'
@@ -3066,7 +3067,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       tool.name === 'code'
         ? {
             ...tool,
-            description: `${tool.description} IMPORTANT — these enabled dovo tools are deferred into code mode (call via tools.dovo.NAME(args), inspect schemas via tools.search({source:"dovo"})): ${deferred.join(', ')}.`,
+            description: `${tool.description} IMPORTANT — prefer these deferred dovo tools over raw shell commands (call via tools.dovo.NAME(args); inspect schemas with tools.search({query:"..."})): ${formatDeferredToolsDirectory(deferred)}.`,
           }
         : tool,
     )
