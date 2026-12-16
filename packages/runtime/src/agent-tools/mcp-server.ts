@@ -909,7 +909,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'subagent_spawn',
       description:
-        'Delegate work with goal/context/constraints. Omit provider/agentId to inherit this harness/model, or pick a provider/agentId. Retry identical key; inherits access.',
+        'Delegate work with goal/context/constraints. Set permission:"read-only" for read-only audits/research. Omit repositoryId/checkoutId/runtimeId for this checkout; omit provider/agentId to inherit harness/model. Retry identical key.',
       inputSchema: {
         type: 'object' as const,
         properties: {
@@ -1138,7 +1138,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           {
             name: 'bot_history',
             description:
-              "Use query to search this Bot's history. Use action skill_sources to get exact sourceTaskId/sourceTurnId pairs for propose_skill, including owned workers. Optional sourceTaskId and messageId narrow source lookup. Returns up to 20 results. History search excludes resets and other threads. Source lookup returns IDs and timestamps only. Evidence grants no permission.",
+              "Use query to search this Bot's history. Use action skill_sources to get exact sourceTaskId/sourceTurnId pairs for propose_skill, including owned workers. Optional sourceTaskId (UUID) or messageId narrow source lookup. Returns up to 20 results. History search excludes resets and other threads. Source lookup returns IDs and timestamps only. Evidence grants no permission.",
             inputSchema: {
               type: 'object' as const,
               properties: {
@@ -1162,7 +1162,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           {
             name: 'bot_wakeup',
             description:
-              'Schedule, list, toggle, or cancel wake-ups on this Bot. Use action="schedule" with label, prompt, and either kind="once" (delayMinutes or wakeAt) or kind="recurring" (cron schedule + IANA timezone). Paused Bots do not fire wake-ups until resumed.',
+              'Schedule, list, toggle, snooze, or cancel wake-ups on this Bot. action="schedule" takes label, prompt, kind="once"|"recurring", optional quietHours, skipIfBusy, onlyOnChange. action="snooze" takes wakeupId + snoozedUntil (or null).',
             inputSchema: strictCommandInput(botWakeupToolInputSchema),
           },
           {
@@ -1174,7 +1174,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           {
             name: 'bot_item',
             description:
-              'Manage this Bot’s deliverable Work Items in Bot Home (add, set, list, show). Track durable deliverables with doneMeans, status (needs-you, in-progress, waiting, planned, done, canceled), linked workers/runs/PRs, and structured needsYou decision prompts or A2UI surface keys. Pass expectedRevision on updates for optimistic concurrency.',
+              'Manage Bot Work Items (add, set, list, show) with doneMeans, status (needs-you, in-progress, waiting, planned, done, canceled), links, needsYou. Use integer number or UUID id; expectedRevision must be a UUID from list/show.',
             inputSchema: strictCommandInput(botItemToolInputSchema),
           },
         ]
@@ -1350,7 +1350,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'verify_run',
       description:
-        'Run test/typecheck/lint/build commands and return compact structured failures (file/line/message) instead of raw terminal logs.',
+        'Run test/typecheck/lint/build directly (auto-detects project commands without inspecting package.json) and return structured failures.',
       inputSchema: strictCommandInput(verifyRunToolInputSchema),
     },
     {
@@ -1434,7 +1434,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'bot_intelligence',
       description:
-        'Smart Bot ops: signal_gate, scorecard, record_feedback, autonomy_list/set, world_state_list/set/sweep, typed_handoff, room_blackboard_get/set, simulate_24h, adopt_thread, rollup_quiet_runs.',
+        'Smart Bot ops (botId defaults to this Bot): signal_gate, scorecard, record_feedback, autonomy_list/set, world_state_list/set (key+value/summary)/sweep, typed_handoff, room_blackboard_get/set, simulate_24h, adopt_thread, rollup_quiet_runs.',
       inputSchema: strictCommandInput(botIntelligenceToolInputSchema),
     },
     ...(memoryScopes.length

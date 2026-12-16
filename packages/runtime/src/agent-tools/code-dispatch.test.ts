@@ -288,6 +288,41 @@ it('supports string shorthand, cross-server MCP fan-out, and overflow-proof auto
   expect(payload.result.fullList.tools[0]).not.toHaveProperty('inputSchema')
 })
 
+it('packs queried tools.search results progressively so large limit queries never overflow 64 KiB', async () => {
+  const bulkyTools = Array.from({ length: 45 }, (_, i) => ({
+    name: `automation_tool_${i}`,
+    description: `Automation helper ${i} ` + 'y'.repeat(1600),
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        action: { type: 'string' as const, enum: [`create_${i}`, `list_${i}`] },
+        payload: { type: 'string' as const, description: 'z'.repeat(1800) },
+      },
+      required: ['action'],
+    },
+  }))
+  const res = await executeCodeTool({
+    code: `return await tools.search({ source: 'dovo', query: 'automation', limit: 45 })`,
+    signal: new AbortController().signal,
+    tools: [codeToolDefinition, ...bulkyTools],
+    dovo: async () => ({ content: [] }),
+    remote: async () => ({ tools: [] }),
+  })
+  expect(res.isError).not.toBe(true)
+  const raw = (res.content[0] as { text: string }).text
+  expect(Buffer.byteLength(raw, 'utf8')).toBeLessThan(64 * 1024)
+  const payload = JSON.parse(raw)
+  expect(payload.retained).toBeUndefined()
+  expect(payload.result.truncatedSchemas).toBe(true)
+  expect(payload.result.tools).toHaveLength(45)
+  expect(payload.result.tools[0]).toHaveProperty('inputSchema')
+  expect(payload.result.tools[44]).not.toHaveProperty('inputSchema')
+  expect(payload.result.tools[44]).toMatchObject({
+    actions: ['create_44', 'list_44'],
+    required: ['action'],
+  })
+})
+
 it('returns self-healing action-owner and schema hints on missed tool names and invalid args', async () => {
   const worktreeTool = {
     name: 'worktree_ops',

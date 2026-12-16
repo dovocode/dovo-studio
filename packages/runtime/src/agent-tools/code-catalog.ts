@@ -266,14 +266,21 @@ export function extractToolSchemaSummary(tool: CodeCatalogTool): ToolSchemaSumma
   }
 }
 
+const MAX_SUMMARY_DESCRIPTION_CHARS = 240
+
 export function summarizeCodeTool(tool: CodeCatalogTool): Record<string, unknown> {
   const schema = extractToolSchemaSummary(tool)
+  const description = tool.description
+    ? tool.description.length > MAX_SUMMARY_DESCRIPTION_CHARS
+      ? `${tool.description.slice(0, MAX_SUMMARY_DESCRIPTION_CHARS - 1).trimEnd()}…`
+      : tool.description
+    : undefined
   const summary: Record<string, unknown> = {
     name: tool.name,
     ...(tool.source ? { source: tool.source } : {}),
     ...(tool.origin ? { origin: tool.origin } : {}),
     ...(tool.server ? { server: tool.server } : {}),
-    ...(tool.description ? { description: tool.description } : {}),
+    ...(description ? { description } : {}),
   }
   if (schema.actions.length) {
     summary[schema.actionField === 'command.action' ? 'commandActions' : 'actions'] = schema.actions
@@ -512,6 +519,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'dashboards',
       'studio_leapfrog',
       'bot_intelligence',
+      'bot_mcp',
     ],
   },
   {
@@ -603,6 +611,9 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
 ]
 
 const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
+  studio_automations: 'command:{action:create/list/validate/run}',
+  bot_intelligence: 'scorecard/world_state/rollup',
+  bot_mcp: 'list/toggle/upsert',
   forge_work: 'pr_summary/issues',
   doc_extract: 'xlsx/pdf/rtf',
   usage_telemetry: 'thread_spend/quota',

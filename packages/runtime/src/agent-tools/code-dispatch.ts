@@ -26,7 +26,7 @@ type CodeTool = Omit<Tool, 'inputSchema'> & {
 export const codeToolDefinition: CodeTool = {
   name: 'code',
   description:
-    'Run isolated async JavaScript. ALWAYS search before claiming any tool is missing/disabled: await tools.search({query:"...",source?:"dovo"|"harness"|"mcp",server?,limit?}) (ranked across names, descriptions, actions and MCP servers; or tools.search("keywords")). Call tools.dovo.NAME(args), tools.harness.NAME(args), or tools.mcp[SERVER][NAME](args). Built-ins: tools.read, tools.edit, tools.bash, tools.grep, tools.ls. No host globals, imports or network. Use data(result) for text/data; return full tool results to keep images/audio. Calls retain access, approval and cancellation rules. Inspect state before retrying side effects.',
+    'Run isolated async JavaScript. ALWAYS search before claiming any tool is missing/disabled: return await tools.search({query:"...",source?:"dovo"|"harness"|"mcp",server?,limit?}) (return directly, do not pretty-print). Call tools.dovo.NAME(args), tools.harness.NAME(args), or tools.mcp[SERVER][NAME](args). Built-ins: tools.read, tools.edit, tools.bash, tools.grep, tools.ls. No host globals/imports/network. Use data(result) for text/data; return full results for images/audio. Calls keep access/approval rules.',
   inputSchema: {
     type: 'object',
     properties: { code: { type: 'string', minLength: 1, maxLength: 100000 } },
@@ -55,8 +55,57 @@ const searchSchema = z
 const serverSchema = z.object({ servers: z.array(z.string()) })
 
 const AUTO_SUMMARY_BYTE_THRESHOLD = 44 * 1024
+const SINGLE_TOOL_FULL_SCHEMA_LIMIT = 50 * 1024
 const DEFAULT_QUERY_LIMIT = 12
 const MAX_FANOUT_MCP_SERVERS = 8
+
+/** Pack ranked catalog tools so `tools.search` never overflows the 64 KiB Code mode response
+ * limit. Keeps full `inputSchema` for the highest-ranked matches while staying under budget,
+ * and summarizes lower-ranked matches automatically in `'auto'` mode. */
+function packCatalogTools(
+  tools: readonly CodeCatalogTool[],
+  detail: 'auto' | 'summary' | 'full',
+  hasQuery: boolean,
+): { tools: Array<CodeCatalogTool | Record<string, unknown>>; truncatedSchemas: boolean } {
+  if (detail === 'full') return { tools: [...tools], truncatedSchemas: false }
+  if (detail === 'summary') {
+    return { tools: tools.map(summarizeCodeTool), truncatedSchemas: tools.length > 0 }
+  }
+  const totalBytes = Buffer.byteLength(JSON.stringify(tools))
+  if (totalBytes <= AUTO_SUMMARY_BYTE_THRESHOLD) {
+    return { tools: [...tools], truncatedSchemas: false }
+  }
+  if (!hasQuery) {
+    return { tools: tools.map(summarizeCodeTool), truncatedSchemas: true }
+  }
+  const summaries = tools.map(summarizeCodeTool)
+  const summaryBytes = summaries.map((entry) => Buffer.byteLength(JSON.stringify(entry)) + 1)
+  const tailSummaryBytes = new Array<number>(tools.length).fill(0)
+  for (let i = tools.length - 2; i >= 0; i--) {
+    tailSummaryBytes[i] = tailSummaryBytes[i + 1]! + summaryBytes[i + 1]!
+  }
+  const packed: Array<CodeCatalogTool | Record<string, unknown>> = []
+  let usedBytes = 2
+  let truncatedSchemas = false
+  for (let i = 0; i < tools.length; i++) {
+    const tool = tools[i]!
+    const fullBytes = Buffer.byteLength(JSON.stringify(tool)) + 1
+    const tailBytes = tailSummaryBytes[i]!
+    const canKeepFull =
+      !truncatedSchemas &&
+      (usedBytes + fullBytes + tailBytes <= AUTO_SUMMARY_BYTE_THRESHOLD ||
+        (i === 0 && fullBytes + tailBytes <= SINGLE_TOOL_FULL_SCHEMA_LIMIT))
+    if (canKeepFull) {
+      packed.push(tool)
+      usedBytes += fullBytes
+    } else {
+      packed.push(summaries[i]!)
+      usedBytes += summaryBytes[i]!
+      truncatedSchemas = true
+    }
+  }
+  return { tools: packed, truncatedSchemas }
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -153,20 +202,16 @@ export async function executeCodeTool(options: {
             : args.limit
               ? parsedTools.slice(0, args.limit)
               : parsedTools
-          if (
-            detail === 'summary' ||
-            (detail === 'auto' &&
-              !query &&
-              Buffer.byteLength(JSON.stringify(ranked)) > AUTO_SUMMARY_BYTE_THRESHOLD)
-          ) {
+          const packed = packCatalogTools(ranked, detail, Boolean(query))
+          if (packed.truncatedSchemas) {
             return {
-              tools: ranked.map(summarizeCodeTool),
+              tools: packed.tools,
               totalMatches: parsedTools.length,
               truncatedSchemas: true,
-              hint: 'Pass query:"<keywords>" or detail:"full" to inspect full JSON schemas.',
+              hint: 'Top matches include full schemas; narrow query or pass detail:"full" for others.',
             }
           }
-          return { tools: ranked }
+          return { tools: packed.tools }
         }
 
         const found: CodeCatalogTool[] = []
@@ -240,19 +285,17 @@ export async function executeCodeTool(options: {
           effectiveLimit ? rankedMatches.slice(0, effectiveLimit) : rankedMatches
         ).map((m) => m.tool)
 
-        const shouldSummarize =
-          detail === 'summary' ||
-          (detail === 'auto' &&
-            !query &&
-            Buffer.byteLength(JSON.stringify(selectedTools)) > AUTO_SUMMARY_BYTE_THRESHOLD)
+        const packed = packCatalogTools(selectedTools, detail, Boolean(query))
 
         return {
-          tools: shouldSummarize ? selectedTools.map(summarizeCodeTool) : selectedTools,
-          ...(shouldSummarize
+          tools: packed.tools,
+          ...(packed.truncatedSchemas
             ? {
                 totalMatches,
                 truncatedSchemas: true,
-                hint: 'Pass query:"<keywords>" to get full inputSchema for matching tools, or detail:"full".',
+                hint: query
+                  ? 'Top matches include full inputSchema; narrow query or pass detail:"full" for others.'
+                  : 'Pass query:"<keywords>" to get full inputSchema for matching tools, or detail:"full".',
               }
             : query && totalMatches > selectedTools.length
               ? { totalMatches, truncated: true }
