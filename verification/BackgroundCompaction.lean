@@ -115,25 +115,25 @@ structure Case where
   nextTurnExceeds : Bool
   remainingDelta : Nat
 
-def renderCase (c : Case) : Lean.Json :=
-  Lean.Json.mkObj [
-    ("input", Lean.Json.mkObj [
-      ("enabled", Lean.toJson c.enabled),
-      ("provider", Lean.toJson (providerName c.provider)),
-      ("phase", Lean.toJson (phaseName c.phase)),
-      ("meetsThreshold", Lean.toJson c.meetsThreshold),
-      ("hasSession", Lean.toJson c.hasSession),
-      ("activeAttempt", Lean.toJson c.activeAttempt),
-      ("sessionMatches", Lean.toJson c.sessionMatches),
-      ("attemptMatches", Lean.toJson c.attemptMatches),
-      ("hasForkSession", Lean.toJson c.hasForkSession),
-      ("manualCompact", Lean.toJson c.manualCompact),
-      ("nextTurnExceeds", Lean.toJson c.nextTurnExceeds),
-      ("remainingDelta", Lean.toJson c.remainingDelta)
-    ]),
-    ("startDecision", Lean.toJson (startDecisionName (decideStart c.enabled c.provider c.phase c.meetsThreshold c.hasSession c.activeAttempt))),
-    ("swapDecision", Lean.toJson (swapDecisionName (decideSwap c.phase c.provider c.sessionMatches c.attemptMatches c.hasForkSession c.manualCompact c.nextTurnExceeds c.remainingDelta)))
-  ]
+private def bStr (b : Bool) : String := if b then "true" else "false"
+
+def renderCase (c : Case) : String :=
+  let inp :=
+    "{\"enabled\":" ++ bStr c.enabled ++
+    ",\"provider\":\"" ++ providerName c.provider ++ "\"" ++
+    ",\"phase\":\"" ++ phaseName c.phase ++ "\"" ++
+    ",\"meetsThreshold\":" ++ bStr c.meetsThreshold ++
+    ",\"hasSession\":" ++ bStr c.hasSession ++
+    ",\"activeAttempt\":" ++ bStr c.activeAttempt ++
+    ",\"sessionMatches\":" ++ bStr c.sessionMatches ++
+    ",\"attemptMatches\":" ++ bStr c.attemptMatches ++
+    ",\"hasForkSession\":" ++ bStr c.hasForkSession ++
+    ",\"manualCompact\":" ++ bStr c.manualCompact ++
+    ",\"nextTurnExceeds\":" ++ bStr c.nextTurnExceeds ++
+    ",\"remainingDelta\":" ++ toString c.remainingDelta ++ "}"
+  "{\"input\":" ++ inp ++
+  ",\"startDecision\":\"" ++ startDecisionName (decideStart c.enabled c.provider c.phase c.meetsThreshold c.hasSession c.activeAttempt) ++ "\"" ++
+  ",\"swapDecision\":\"" ++ swapDecisionName (decideSwap c.phase c.provider c.sessionMatches c.attemptMatches c.hasForkSession c.manualCompact c.nextTurnExceeds c.remainingDelta) ++ "\"}"
 
 def renderCases : String :=
   let cases : List Case := [
@@ -152,7 +152,7 @@ def renderCases : String :=
     { enabled := true, provider := .claude, phase := .ready, meetsThreshold := true, hasSession := true, activeAttempt := true,
       sessionMatches := true, attemptMatches := true, hasForkSession := true, manualCompact := true, nextTurnExceeds := false, remainingDelta := 0 }
   ]
-  String.intercalate "\n" (cases.map fun c => (renderCase c).compress)
+  String.intercalate "\n" (cases.map renderCase)
 
 end Dovo.BackgroundCompaction
 

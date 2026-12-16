@@ -91,21 +91,21 @@ structure Case where
   a : Urgency
   b : Urgency
 
-def renderCase (c : Case) : Lean.Json :=
+private def bStr (b : Bool) : String := if b then "true" else "false"
+
+def renderCase (c : Case) : String :=
   let w := computeWindow c.itemCount c.expanded c.threshold c.head c.tail
-  Lean.Json.mkObj [
-    ("input", Lean.Json.mkObj [
-      ("itemCount", Lean.toJson c.itemCount),
-      ("expanded", Lean.toJson c.expanded),
-      ("threshold", Lean.toJson c.threshold),
-      ("head", Lean.toJson c.head),
-      ("tail", Lean.toJson c.tail),
-      ("statuses", Lean.toJson [urgencyName c.a, urgencyName c.b])
-    ]),
-    ("mode", Lean.toJson (modeName w.mode)),
-    ("hiddenCount", Lean.toJson w.hiddenCount),
-    ("urgency", Lean.toJson (urgencyName (combineUrgency c.a c.b)))
-  ]
+  let inp :=
+    "{\"itemCount\":" ++ toString c.itemCount ++
+    ",\"expanded\":" ++ bStr c.expanded ++
+    ",\"threshold\":" ++ toString c.threshold ++
+    ",\"head\":" ++ toString c.head ++
+    ",\"tail\":" ++ toString c.tail ++
+    ",\"statuses\":[\"" ++ urgencyName c.a ++ "\",\"" ++ urgencyName c.b ++ "\"]}"
+  "{\"input\":" ++ inp ++
+  ",\"mode\":\"" ++ modeName w.mode ++ "\"" ++
+  ",\"hiddenCount\":" ++ toString w.hiddenCount ++
+  ",\"urgency\":\"" ++ urgencyName (combineUrgency c.a c.b) ++ "\"}"
 
 def renderCases : String :=
   let cases : List Case := [
@@ -115,7 +115,7 @@ def renderCases : String :=
     { itemCount := 10, expanded := false, threshold := 40, head := 2, tail := 6, a := .idle, b := .idle },
     { itemCount := 100, expanded := false, threshold := 40, head := 2, tail := 6, a := .failed, b := .needsInput }
   ]
-  String.intercalate "\n" (cases.map fun c => (renderCase c).compress)
+  String.intercalate "\n" (cases.map renderCase)
 
 end Dovo.LongTurnAndGroups
 

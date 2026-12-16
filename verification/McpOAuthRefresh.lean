@@ -64,11 +64,20 @@ structure Input where
   retryBackoffMs : Nat
   deriving Lean.ToJson
 
-def renderCase (i : Input) : Lean.Json :=
-  Lean.Json.mkObj [
-    ("input", Lean.toJson i),
-    ("action", Lean.toJson (actionName (planRefresh i.connected i.revoked i.hasRefreshToken i.inFlight i.hasExpiry i.remainingMs i.leadMs i.retryBackoffMs)))
-  ]
+private def bStr (b : Bool) : String := if b then "true" else "false"
+
+def renderCase (i : Input) : String :=
+  let inp :=
+    "{\"connected\":" ++ bStr i.connected ++
+    ",\"revoked\":" ++ bStr i.revoked ++
+    ",\"hasRefreshToken\":" ++ bStr i.hasRefreshToken ++
+    ",\"inFlight\":" ++ bStr i.inFlight ++
+    ",\"hasExpiry\":" ++ bStr i.hasExpiry ++
+    ",\"remainingMs\":" ++ toString i.remainingMs ++
+    ",\"leadMs\":" ++ toString i.leadMs ++
+    ",\"retryBackoffMs\":" ++ toString i.retryBackoffMs ++ "}"
+  "{\"input\":" ++ inp ++
+  ",\"action\":\"" ++ actionName (planRefresh i.connected i.revoked i.hasRefreshToken i.inFlight i.hasExpiry i.remainingMs i.leadMs i.retryBackoffMs) ++ "\"}"
 
 def renderCases : String :=
   let inputs : List Input := [
@@ -87,7 +96,7 @@ def renderCases : String :=
     { connected := false, revoked := false, hasRefreshToken := true, inFlight := false, hasExpiry := true,
       remainingMs := 60000, leadMs := 300000, retryBackoffMs := 0 }
   ]
-  String.intercalate "\n" (inputs.map fun i => (renderCase i).compress)
+  String.intercalate "\n" (inputs.map renderCase)
 
 end Dovo.McpOAuthRefresh
 

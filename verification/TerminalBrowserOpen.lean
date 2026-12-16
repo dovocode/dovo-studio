@@ -58,18 +58,18 @@ structure Case where
   homeDir : String
   repoIsHomeOrAncestor : Bool
 
-def renderCase (c : Case) : Lean.Json :=
-  Lean.Json.mkObj [
-    ("input", Lean.Json.mkObj [
-      ("rawUrl", Lean.toJson c.rawUrl),
-      ("hasBrowserWorkspace", Lean.toJson c.hasBrowserWorkspace),
-      ("hasProject", Lean.toJson c.hasProject),
-      ("repoRoot", Lean.toJson c.repoRoot),
-      ("homeDir", Lean.toJson c.homeDir)
-    ]),
-    ("route", Lean.toJson (routeName (resolveRoute c.scheme c.hasControlChars c.hasBrowserWorkspace))),
-    ("useGitRepo", Lean.toJson (shouldUseGitRepo c.hasProject (!c.repoRoot.isEmpty) c.repoIsHomeOrAncestor))
-  ]
+private def bStr (b : Bool) : String := if b then "true" else "false"
+
+def renderCase (c : Case) : String :=
+  let inp :=
+    "{\"rawUrl\":\"" ++ c.rawUrl ++ "\"" ++
+    ",\"hasBrowserWorkspace\":" ++ bStr c.hasBrowserWorkspace ++
+    ",\"hasProject\":" ++ bStr c.hasProject ++
+    ",\"repoRoot\":\"" ++ c.repoRoot ++ "\"" ++
+    ",\"homeDir\":\"" ++ c.homeDir ++ "\"}"
+  "{\"input\":" ++ inp ++
+  ",\"route\":\"" ++ routeName (resolveRoute c.scheme c.hasControlChars c.hasBrowserWorkspace) ++ "\"" ++
+  ",\"useGitRepo\":" ++ bStr (shouldUseGitRepo c.hasProject (!c.repoRoot.isEmpty) c.repoIsHomeOrAncestor) ++ "}"
 
 def renderCases : String :=
   let cases : List Case := [
@@ -84,7 +84,7 @@ def renderCases : String :=
     { rawUrl := "http://100.64.0.1:3000/app", scheme := .http, hasControlChars := false, hasBrowserWorkspace := true,
       hasProject := false, repoRoot := "", homeDir := "/home/dominic", repoIsHomeOrAncestor := false }
   ]
-  String.intercalate "\n" (cases.map fun c => (renderCase c).compress)
+  String.intercalate "\n" (cases.map renderCase)
 
 end Dovo.TerminalBrowserOpen
 

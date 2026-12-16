@@ -65,16 +65,16 @@ structure Case where
   capabilitySupported : Bool
   suppressedByActiveViewer : Bool
 
-def renderCase (c : Case) : Lean.Json :=
-  Lean.Json.mkObj [
-    ("input", Lean.Json.mkObj [
-      ("mode", Lean.toJson (modeName c.mode)),
-      ("kind", Lean.toJson (kindName c.kind)),
-      ("capabilitySupported", Lean.toJson c.capabilitySupported),
-      ("suppressedByActiveViewer", Lean.toJson c.suppressedByActiveViewer)
-    ]),
-    ("deliver", Lean.toJson (shouldDeliver c.mode c.kind c.capabilitySupported c.suppressedByActiveViewer))
-  ]
+private def bStr (b : Bool) : String := if b then "true" else "false"
+
+def renderCase (c : Case) : String :=
+  let inp :=
+    "{\"mode\":\"" ++ modeName c.mode ++ "\"" ++
+    ",\"kind\":\"" ++ kindName c.kind ++ "\"" ++
+    ",\"capabilitySupported\":" ++ bStr c.capabilitySupported ++
+    ",\"suppressedByActiveViewer\":" ++ bStr c.suppressedByActiveViewer ++ "}"
+  "{\"input\":" ++ inp ++
+  ",\"deliver\":" ++ bStr (shouldDeliver c.mode c.kind c.capabilitySupported c.suppressedByActiveViewer) ++ "}"
 
 def renderCases : String :=
   let cases : List Case := [
@@ -87,7 +87,7 @@ def renderCases : String :=
     { mode := .all, kind := .done, capabilitySupported := true, suppressedByActiveViewer := false },
     { mode := .all, kind := .input, capabilitySupported := true, suppressedByActiveViewer := true }
   ]
-  String.intercalate "\n" (cases.map fun c => (renderCase c).compress)
+  String.intercalate "\n" (cases.map renderCase)
 
 end Dovo.MobilePushFilter
 

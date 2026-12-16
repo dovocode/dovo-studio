@@ -1,7 +1,7 @@
-{"action":"schedule","input":{"connected":true,"hasExpiry":true,"hasRefreshToken":true,"inFlight":false,"leadMs":300000,"remainingMs":600000,"retryBackoffMs":0,"revoked":false}}
-{"action":"refresh-now","input":{"connected":true,"hasExpiry":true,"hasRefreshToken":true,"inFlight":false,"leadMs":300000,"remainingMs":120000,"retryBackoffMs":0,"revoked":false}}
-{"action":"none","input":{"connected":true,"hasExpiry":true,"hasRefreshToken":true,"inFlight":false,"leadMs":300000,"remainingMs":60000,"retryBackoffMs":0,"revoked":true}}
-{"action":"none","input":{"connected":true,"hasExpiry":true,"hasRefreshToken":true,"inFlight":true,"leadMs":300000,"remainingMs":60000,"retryBackoffMs":0,"revoked":false}}
-{"action":"none","input":{"connected":true,"hasExpiry":true,"hasRefreshToken":false,"inFlight":false,"leadMs":300000,"remainingMs":60000,"retryBackoffMs":0,"revoked":false}}
-{"action":"schedule","input":{"connected":true,"hasExpiry":true,"hasRefreshToken":true,"inFlight":false,"leadMs":300000,"remainingMs":0,"retryBackoffMs":30000,"revoked":false}}
-{"action":"none","input":{"connected":false,"hasExpiry":true,"hasRefreshToken":true,"inFlight":false,"leadMs":300000,"remainingMs":60000,"retryBackoffMs":0,"revoked":false}}
+{"input":{"connected":true,"revoked":false,"hasRefreshToken":true,"inFlight":false,"hasExpiry":true,"remainingMs":600000,"leadMs":300000,"retryBackoffMs":0},"action":"schedule"}
+{"input":{"connected":true,"revoked":false,"hasRefreshToken":true,"inFlight":false,"hasExpiry":true,"remainingMs":120000,"leadMs":300000,"retryBackoffMs":0},"action":"refresh-now"}
+{"input":{"connected":true,"revoked":true,"hasRefreshToken":true,"inFlight":false,"hasExpiry":true,"remainingMs":60000,"leadMs":300000,"retryBackoffMs":0},"action":"none"}
+{"input":{"connected":true,"revoked":false,"hasRefreshToken":true,"inFlight":true,"hasExpiry":true,"remainingMs":60000,"leadMs":300000,"retryBackoffMs":0},"action":"none"}
+{"input":{"connected":true,"revoked":false,"hasRefreshToken":false,"inFlight":false,"hasExpiry":true,"remainingMs":60000,"leadMs":300000,"retryBackoffMs":0},"action":"none"}
+{"input":{"connected":true,"revoked":false,"hasRefreshToken":true,"inFlight":false,"hasExpiry":true,"remainingMs":0,"leadMs":300000,"retryBackoffMs":30000},"action":"schedule"}
+{"input":{"connected":false,"revoked":false,"hasRefreshToken":true,"inFlight":false,"hasExpiry":true,"remainingMs":60000,"leadMs":300000,"retryBackoffMs":0},"action":"none"}

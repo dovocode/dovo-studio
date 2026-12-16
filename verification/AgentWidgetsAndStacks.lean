@@ -80,22 +80,22 @@ structure Case where
   allChecksPassing : Bool
   allMergeable : Bool
 
-def renderCase (c : Case) : Lean.Json :=
-  Lean.Json.mkObj [
-    ("input", Lean.Json.mkObj [
-      ("authenticated", Lean.toJson c.authenticated),
-      ("kind", Lean.toJson (actionKindName c.kind)),
-      ("urlSafe", Lean.toJson c.urlSafe),
-      ("threadMatchesWidget", Lean.toJson c.threadMatchesWidget),
-      ("targetExists", Lean.toJson c.targetExists),
-      ("hasCycle", Lean.toJson c.hasCycle),
-      ("hasClosedAncestor", Lean.toJson c.hasClosedAncestor),
-      ("allChecksPassing", Lean.toJson c.allChecksPassing),
-      ("allMergeable", Lean.toJson c.allMergeable)
-    ]),
-    ("widgetAuth", Lean.toJson (authResultName (authorizeWidget c.authenticated c.kind c.urlSafe c.threadMatchesWidget c.targetExists))),
-    ("stackMergeAllowed", Lean.toJson (canMergeStack c.hasCycle c.hasClosedAncestor c.allChecksPassing c.allMergeable))
-  ]
+private def bStr (b : Bool) : String := if b then "true" else "false"
+
+def renderCase (c : Case) : String :=
+  let inp :=
+    "{\"authenticated\":" ++ bStr c.authenticated ++
+    ",\"kind\":\"" ++ actionKindName c.kind ++ "\"" ++
+    ",\"urlSafe\":" ++ bStr c.urlSafe ++
+    ",\"threadMatchesWidget\":" ++ bStr c.threadMatchesWidget ++
+    ",\"targetExists\":" ++ bStr c.targetExists ++
+    ",\"hasCycle\":" ++ bStr c.hasCycle ++
+    ",\"hasClosedAncestor\":" ++ bStr c.hasClosedAncestor ++
+    ",\"allChecksPassing\":" ++ bStr c.allChecksPassing ++
+    ",\"allMergeable\":" ++ bStr c.allMergeable ++ "}"
+  "{\"input\":" ++ inp ++
+  ",\"widgetAuth\":\"" ++ authResultName (authorizeWidget c.authenticated c.kind c.urlSafe c.threadMatchesWidget c.targetExists) ++ "\"" ++
+  ",\"stackMergeAllowed\":" ++ bStr (canMergeStack c.hasCycle c.hasClosedAncestor c.allChecksPassing c.allMergeable) ++ "}"
 
 def renderCases : String :=
   let cases : List Case := [
@@ -112,7 +112,7 @@ def renderCases : String :=
     { authenticated := true, kind := .mutateWidget, urlSafe := true, threadMatchesWidget := true, targetExists := true,
       hasCycle := false, hasClosedAncestor := false, allChecksPassing := true, allMergeable := false }
   ]
-  String.intercalate "\n" (cases.map fun c => (renderCase c).compress)
+  String.intercalate "\n" (cases.map renderCase)
 
 end Dovo.AgentWidgetsAndStacks
 

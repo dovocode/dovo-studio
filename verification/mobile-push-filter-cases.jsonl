@@ -1,8 +1,8 @@
-{"deliver":false,"input":{"capabilitySupported":true,"kind":"done","mode":"needs-you","suppressedByActiveViewer":false}}
-{"deliver":true,"input":{"capabilitySupported":true,"kind":"input","mode":"needs-you","suppressedByActiveViewer":false}}
-{"deliver":true,"input":{"capabilitySupported":true,"kind":"failed","mode":"needs-you","suppressedByActiveViewer":false}}
-{"deliver":false,"input":{"capabilitySupported":true,"kind":"checks-passed","mode":"needs-you","suppressedByActiveViewer":false}}
-{"deliver":true,"input":{"capabilitySupported":true,"kind":"checks-failed","mode":"needs-you","suppressedByActiveViewer":false}}
-{"deliver":true,"input":{"capabilitySupported":false,"kind":"done","mode":"needs-you","suppressedByActiveViewer":false}}
-{"deliver":true,"input":{"capabilitySupported":true,"kind":"done","mode":"all","suppressedByActiveViewer":false}}
-{"deliver":false,"input":{"capabilitySupported":true,"kind":"input","mode":"all","suppressedByActiveViewer":true}}
+{"input":{"mode":"needs-you","kind":"done","capabilitySupported":true,"suppressedByActiveViewer":false},"deliver":false}
+{"input":{"mode":"needs-you","kind":"input","capabilitySupported":true,"suppressedByActiveViewer":false},"deliver":true}
+{"input":{"mode":"needs-you","kind":"failed","capabilitySupported":true,"suppressedByActiveViewer":false},"deliver":true}
+{"input":{"mode":"needs-you","kind":"checks-passed","capabilitySupported":true,"suppressedByActiveViewer":false},"deliver":false}
+{"input":{"mode":"needs-you","kind":"checks-failed","capabilitySupported":true,"suppressedByActiveViewer":false},"deliver":true}
+{"input":{"mode":"needs-you","kind":"done","capabilitySupported":false,"suppressedByActiveViewer":false},"deliver":true}
+{"input":{"mode":"all","kind":"done","capabilitySupported":true,"suppressedByActiveViewer":false},"deliver":true}
+{"input":{"mode":"all","kind":"input","capabilitySupported":true,"suppressedByActiveViewer":true},"deliver":false}

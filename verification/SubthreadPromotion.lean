@@ -289,8 +289,7 @@ private def sampleCases : List Input := [
 
 def main : IO Unit := do
   let lines := sampleCases.map caseToJson
-  IO.FS.writeFile "verification/subthread-promotion-cases.jsonl" (String.intercalate "\n" lines ++ "\n")
-  IO.println s!"Wrote {lines.length} subthread promotion verification cases."
+  IO.println (String.intercalate "\n" lines)
 
 end Dovo.SubthreadPromotion
 

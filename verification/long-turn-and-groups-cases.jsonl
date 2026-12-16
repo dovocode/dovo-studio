@@ -1,5 +1,5 @@
-{"hiddenCount":42,"input":{"expanded":false,"head":2,"itemCount":50,"statuses":["idle","running"],"tail":6,"threshold":40},"mode":"head-tail","urgency":"running"}
-{"hiddenCount":0,"input":{"expanded":true,"head":2,"itemCount":50,"statuses":["running","needs-input"],"tail":6,"threshold":40},"mode":"full","urgency":"needs-input"}
-{"hiddenCount":0,"input":{"expanded":false,"head":2,"itemCount":40,"statuses":["unread","failed"],"tail":6,"threshold":40},"mode":"full","urgency":"failed"}
-{"hiddenCount":0,"input":{"expanded":false,"head":2,"itemCount":10,"statuses":["idle","idle"],"tail":6,"threshold":40},"mode":"full","urgency":"idle"}
-{"hiddenCount":92,"input":{"expanded":false,"head":2,"itemCount":100,"statuses":["failed","needs-input"],"tail":6,"threshold":40},"mode":"head-tail","urgency":"needs-input"}
+{"input":{"itemCount":50,"expanded":false,"threshold":40,"head":2,"tail":6,"statuses":["idle","running"]},"mode":"head-tail","hiddenCount":42,"urgency":"running"}
+{"input":{"itemCount":50,"expanded":true,"threshold":40,"head":2,"tail":6,"statuses":["running","needs-input"]},"mode":"full","hiddenCount":0,"urgency":"needs-input"}
+{"input":{"itemCount":40,"expanded":false,"threshold":40,"head":2,"tail":6,"statuses":["unread","failed"]},"mode":"full","hiddenCount":0,"urgency":"failed"}
+{"input":{"itemCount":10,"expanded":false,"threshold":40,"head":2,"tail":6,"statuses":["idle","idle"]},"mode":"full","hiddenCount":0,"urgency":"idle"}
+{"input":{"itemCount":100,"expanded":false,"threshold":40,"head":2,"tail":6,"statuses":["failed","needs-input"]},"mode":"head-tail","hiddenCount":92,"urgency":"needs-input"}
