@@ -18,7 +18,7 @@ export * from '${root}packages/studio-core/src/skins.ts';
 export {useStudioExtensions,extensionComponentVersion,studioExtensionPageTarget} from '${root}packages/studio-core/src/studio-extensions.ts';
 export const readAppPreferences=()=>({shortcutOverrides:{},savedFilterViews:[],interfaceLanguage:'en-US',showIssues:true,showJira:true,pullProjectVisibility:{}});export const useAppPreferences=readAppPreferences;export const updateAppPreferences=()=>{};
 export const useAppPreferenceSaveError=()=>null;export const retryAppPreferences=()=>true;
-export const useConfirmSettingsNavigation=()=>()=>true;export const repositorySourceKey=(r,p)=>JSON.stringify([r,p]);
+export const useConfirmSettingsNavigation=()=>()=>true;export const useOptionalSettingsTarget=()=>null;export const repositorySourceKey=(r,p)=>JSON.stringify([r,p]);
 export const useRepositorySources=()=>{useWorkspace();return window.sources};
 export function WorkspaceProvider({children}) {
  const [active,setActive]=useState('a'),[revision,update]=useState(0);

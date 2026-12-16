@@ -1,0 +1,17 @@
+{"kind":"paste","hasVerifiedDovo":true,"hasCapturedExternal":true,"externalVerified":false,"allowBestEffort":false,"expected":"dovo-webcontents"}
+{"kind":"paste","hasVerifiedDovo":false,"hasCapturedExternal":true,"externalVerified":true,"allowBestEffort":false,"expected":"os-paste-verified"}
+{"kind":"paste","hasVerifiedDovo":false,"hasCapturedExternal":true,"externalVerified":false,"allowBestEffort":true,"expected":"copy-only:target-verification-failed"}
+{"kind":"paste","hasVerifiedDovo":false,"hasCapturedExternal":false,"externalVerified":false,"allowBestEffort":true,"expected":"os-paste-best-effort"}
+{"kind":"paste","hasVerifiedDovo":false,"hasCapturedExternal":false,"externalVerified":false,"allowBestEffort":false,"expected":"copy-only:target-missing"}
+{"kind":"prefill","existing":{"hasText":false,"runtimeId":"mac-1","delegate":false},"incoming":{"hasPrompt":true,"runtimeId":"linux-1","hasDelegate":true,"delegate":true},"expected":"apply-direct"}
+{"kind":"prefill","existing":{"hasText":true,"runtimeId":"mac-1","delegate":false},"incoming":{"hasPrompt":true,"runtimeId":"linux-1","hasDelegate":true,"delegate":true},"expected":"conflict"}
+{"kind":"prefill","existing":{"hasText":true,"runtimeId":"mac-1","delegate":false},"incoming":{"hasPrompt":true,"runtimeId":"mac-1","hasDelegate":false,"delegate":false},"expected":"apply-direct"}
+{"kind":"prefill","existing":{"hasText":true,"runtimeId":"mac-1","delegate":false},"incoming":{"hasPrompt":false,"runtimeId":"linux-1","hasDelegate":true,"delegate":true},"expected":"noop"}
+{"kind":"escape","actionPanelOpen":true,"dictationActive":true,"inlineOverlayOpen":true,"stackNonEmpty":true,"atRootSearch":false,"expected":"close-action-panel"}
+{"kind":"escape","actionPanelOpen":false,"dictationActive":true,"inlineOverlayOpen":true,"stackNonEmpty":true,"atRootSearch":false,"expected":"cancel-dictation"}
+{"kind":"escape","actionPanelOpen":false,"dictationActive":false,"inlineOverlayOpen":true,"stackNonEmpty":true,"atRootSearch":false,"expected":"close-inline-overlay"}
+{"kind":"escape","actionPanelOpen":false,"dictationActive":false,"inlineOverlayOpen":false,"stackNonEmpty":true,"atRootSearch":false,"expected":"pop-frame"}
+{"kind":"escape","actionPanelOpen":false,"dictationActive":false,"inlineOverlayOpen":false,"stackNonEmpty":false,"atRootSearch":false,"expected":"return-root"}
+{"kind":"escape","actionPanelOpen":false,"dictationActive":false,"inlineOverlayOpen":false,"stackNonEmpty":false,"atRootSearch":true,"expected":"dismiss-popup"}
+{"kind":"frozen","frozenId":"thread-2","rowIds":["thread-1","thread-2","thread-3"],"expected":"thread-2"}
+{"kind":"frozen","frozenId":"thread-2","rowIds":["thread-1","thread-3"],"expected":null}

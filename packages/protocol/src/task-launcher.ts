@@ -77,7 +77,9 @@ export type LauncherStudio = {
   currency: (from: string, to: string) => Promise<LauncherRate>
   selection: () => Promise<string>
   replace: (expected: string, text: string) => Promise<void>
-  pasteText?: (text: string) => Promise<void>
+  pasteText?: (text: string) => Promise<import('./launcher-safety.js').PasteDeliveryResult | void>
+  setWindowPreset?: (preset: import('./launcher-safety.js').LauncherWindowPreset) => Promise<void>
+  setBlurPolicy?: (policy: import('./launcher-safety.js').LauncherBlurPolicy) => Promise<void>
   onDictationToggle?: (receive: () => void) => () => void
   window: (action: LauncherWindowAction) => Promise<void>
   capture: (source: 'screen' | 'clipboard') => Promise<string>

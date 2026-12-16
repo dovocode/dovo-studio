@@ -109,6 +109,7 @@ export type PaletteState = {
   syncSession?: string
   syncId: string
   status: string
+  pasteResult?: import('./launcher-safety.js').PasteDeliveryResult
 }
 export const paletteRequestSchema = Schema.Union([
   strictStruct({ action: Schema.Literal('read') }),

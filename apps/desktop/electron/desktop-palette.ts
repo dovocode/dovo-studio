@@ -142,6 +142,7 @@ export class DesktopPalette {
   }
   private keys = new Map<string, string>()
   private timer?: NodeJS.Timeout
+  private choiceSaveTimer?: NodeJS.Timeout
   private checking = false
   private persistenceError = false
   private previous: string | undefined
@@ -488,8 +489,24 @@ export class DesktopPalette {
       .sort((a, b) => b.created - a.created)
       .map((c) => ({ ...c, shared: !localSet.has(c) }))
   }
+  private scheduleChoiceSave() {
+    if (!this.file) return
+    if (this.choiceSaveTimer) clearTimeout(this.choiceSaveTimer)
+    this.choiceSaveTimer = setTimeout(() => {
+      this.choiceSaveTimer = undefined
+      if (!this.disposed) this.save()
+    }, 450)
+    this.choiceSaveTimer.unref?.()
+  }
+  private flushChoiceSave() {
+    if (!this.choiceSaveTimer) return
+    clearTimeout(this.choiceSaveTimer)
+    this.choiceSaveTimer = undefined
+    this.save()
+  }
   async request(input: PaletteRequest): Promise<PaletteState> {
-    await this.scan()
+    if (input.action === 'read' || input.action === 'run') await this.scan()
+    else void this.scan()
     this.prune()
     switch (input.action) {
       case 'choose': {
@@ -516,7 +533,7 @@ export class DesktopPalette {
             ],
             at,
           )
-          this.save()
+          this.scheduleChoiceSave()
         }
         break
       }
@@ -693,6 +710,7 @@ export class DesktopPalette {
     }
   }
   dispose() {
+    this.flushChoiceSave()
     this.disposed = true
     this.generation++
     clearInterval(this.timer)

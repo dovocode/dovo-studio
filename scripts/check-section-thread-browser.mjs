@@ -22,7 +22,7 @@ export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey} fro
     const Host=createContext(null);
     export const StudioHostProvider=({api,children})=><Host.Provider value={api}>{children}</Host.Provider>;
     export const useStudioHost=()=>useContext(Host);
-    export {SettingsTargetProvider,WorkspaceDraftScope,useSettingsDraft} from '${root}packages/studio-core/src/settings-target.tsx';
+    export {SettingsTargetProvider,WorkspaceDraftScope,useSettingsDraft,useOptionalSettingsTarget} from '${root}packages/studio-core/src/settings-target.tsx';
     import {useConfirmSettingsNavigation as useDraftConfirmation} from '${root}packages/studio-core/src/settings-target.tsx';
     export * from '${root}packages/studio-core/src/shortcuts.ts';
 export {useStudioExtensions,extensionComponentVersion,studioExtensionPageTarget} from '${root}packages/studio-core/src/studio-extensions.ts';

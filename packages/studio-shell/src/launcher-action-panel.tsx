@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Search } from 'lucide-react'
 import { Input, Kbd } from '@dovo/studio-ui'
 import { LAUNCHER_IDLE_ROW, LAUNCHER_SELECTED_ROW } from './launcher-thread-style'
@@ -16,31 +16,38 @@ export type LauncherActionItem = {
 export function LauncherActionPanel({
   title,
   actions,
+  unavailableMessage,
   onClose,
 }: {
   title: string
   actions: readonly LauncherActionItem[]
+  unavailableMessage?: string
   onClose: () => void
 }) {
   const [filter, setFilter] = useState('')
   const [selectedId, setSelectedId] = useState<string>()
   const inputRef = useRef<HTMLInputElement>(null)
   const selectedRef = useRef<HTMLButtonElement>(null)
+  const listboxId = useId()
 
   const filtered = useMemo(() => {
+    if (unavailableMessage) return []
     const q = filter.trim().toLowerCase()
     if (!q) return actions
     return actions.filter(
       (item) =>
         item.label.toLowerCase().includes(q) || (item.section?.toLowerCase().includes(q) ?? false),
     )
-  }, [actions, filter])
+  }, [actions, filter, unavailableMessage])
 
   const activeIndex = useMemo(() => {
     if (!filtered.length) return -1
     const idx = selectedId ? filtered.findIndex((item) => item.id === selectedId) : 0
     return idx >= 0 ? idx : 0
   }, [filtered, selectedId])
+
+  const optionId = (id: string) => `${listboxId}-opt-${encodeURIComponent(id)}`
+  const activeOptionId = activeIndex >= 0 ? optionId(filtered[activeIndex]!.id) : undefined
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -73,12 +80,19 @@ export function LauncherActionPanel({
           <p className="truncate text-[11px] font-medium text-ink-secondary">{title}</p>
         </div>
         <div
+          id={listboxId}
           role="listbox"
           aria-label="Available actions"
           className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5"
         >
-          {!filtered.length && (
-            <p className="py-5 text-center text-xs text-ink-tertiary">No matching actions</p>
+          {unavailableMessage ? (
+            <p role="status" className="px-3 py-5 text-center text-xs text-ink-tertiary">
+              {unavailableMessage}
+            </p>
+          ) : (
+            !filtered.length && (
+              <p className="py-5 text-center text-xs text-ink-tertiary">No matching actions</p>
+            )
           )}
           {filtered.map((item, i) => {
             const isSelected = i === activeIndex
@@ -88,6 +102,7 @@ export function LauncherActionPanel({
               <div key={item.id}>
                 {showDivider && <div className="my-1 border-t border-border-hairline" />}
                 <button
+                  id={optionId(item.id)}
                   type="button"
                   ref={isSelected ? selectedRef : null}
                   role="option"
@@ -117,6 +132,10 @@ export function LauncherActionPanel({
           <Search size={13} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
           <Input
             ref={inputRef}
+            role="combobox"
+            aria-expanded={true}
+            aria-controls={listboxId}
+            aria-activedescendant={activeOptionId}
             aria-label="Search for actions"
             placeholder="Search for actions…"
             className="h-6 flex-1 border-none bg-transparent px-0 text-xs text-ink-primary placeholder:text-ink-tertiary shadow-none focus-visible:outline-none focus-visible:ring-0"

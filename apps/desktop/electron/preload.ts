@@ -197,6 +197,8 @@ contextBridge.exposeInMainWorld('dovo', {
       selection: () => ipcRenderer.invoke('task-launcher:selection'),
       replace: (expected, text) => ipcRenderer.invoke('task-launcher:replace', { expected, text }),
       pasteText: (text) => ipcRenderer.invoke('task-launcher:paste-text', text),
+      setWindowPreset: (preset) => ipcRenderer.invoke('task-launcher:resize-mode', preset),
+      setBlurPolicy: (policy) => ipcRenderer.invoke('task-launcher:blur-policy', policy),
       onDictationToggle: (receive) => listen('dictation-toggle', () => receive()),
       window: (action) => ipcRenderer.invoke('task-launcher:window', action),
       capture: (source) => ipcRenderer.invoke('task-launcher:capture', source),

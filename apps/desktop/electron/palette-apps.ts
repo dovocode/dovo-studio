@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join, basename, extname, isAbsolute } from 'node:path'
 import { readdir, readFile } from 'node:fs/promises'
 import { app as electronApp, type BrowserWindow, shell } from 'electron'
+import { evaluatePasteDelivery, type PasteDeliveryResult } from '@dovo/protocol'
 import { decodeWindowIdentity, verifyLinuxIdentity } from './launcher-windows.js'
 
 const run = promisify(execFile)
@@ -1016,24 +1017,31 @@ export function resolveDirectPasteMode(input: {
   return 'skip'
 }
 
-export async function pasteToActiveApplication(target?: PasteTarget) {
+export async function pasteToActiveApplication(
+  target?: PasteTarget & { allowBestEffortFallback?: boolean },
+): Promise<PasteDeliveryResult> {
   const dovoWindow = target?.dovoWindow
-  if (dovoWindow && !dovoWindow.isDestroyed() && !dovoWindow.webContents.isDestroyed()) {
+  const hasVerifiedDovoWindow = Boolean(
+    dovoWindow && !dovoWindow.isDestroyed() && !dovoWindow.webContents.isDestroyed(),
+  )
+  if (hasVerifiedDovoWindow && dovoWindow) {
     try {
       if (dovoWindow.isMinimized()) dovoWindow.restore()
       dovoWindow.focus()
       await new Promise((resolve) => setTimeout(resolve, 25))
       if (!dovoWindow.isDestroyed() && !dovoWindow.webContents.isDestroyed()) {
         dovoWindow.webContents.paste()
+        return { status: 'pasted', reason: 'verified-dovo', targetApp: 'Dovo Studio' }
       }
-      return
+      return { status: 'copied-only', reason: 'target-verification-failed' }
     } catch {
-      // Fall through to OS-level paste if direct Electron paste fails.
+      return { status: 'copied-only', reason: 'automation-unavailable' }
     }
   }
 
   const identity = target?.windowId ? decodeWindowIdentity(target.windowId) : null
   const isSelfTarget = identity !== null && identity.pid === process.pid
+  const allowBestEffort = target?.allowBestEffortFallback !== false
   const options = { timeout: 2500, windowsHide: true }
 
   try {
@@ -1047,6 +1055,7 @@ export async function pasteToActiveApplication(target?: PasteTarget) {
             }
           : null
       if (!darwinTarget && !isSelfTarget) {
+        if (!allowBestEffort) return { status: 'copied-only', reason: 'target-missing' }
         target?.deactivateApp?.()
       }
       const first = await runDarwinPaste({
@@ -1054,15 +1063,32 @@ export async function pasteToActiveApplication(target?: PasteTarget) {
         selfPid: process.pid,
         allowSelf: isSelfTarget,
       })
-      if (!first.ok && first.reason === 'still-self' && target?.deactivateApp) {
+      if (first.ok) {
+        return {
+          status: 'pasted',
+          reason: darwinTarget ? 'verified-external' : 'best-effort-allowed',
+          targetApp: darwinTarget?.bundleId,
+        }
+      }
+      if (first.reason === 'still-self' && target?.deactivateApp) {
         target.deactivateApp()
-        await runDarwinPaste({
+        const second = await runDarwinPaste({
           target: darwinTarget,
           selfPid: process.pid,
           allowSelf: false,
         })
+        if (second.ok) {
+          return {
+            status: 'pasted',
+            reason: darwinTarget ? 'verified-external' : 'best-effort-allowed',
+            targetApp: darwinTarget?.bundleId,
+          }
+        }
       }
-      return
+      return {
+        status: 'copied-only',
+        reason: darwinTarget ? 'target-verification-failed' : 'automation-unavailable',
+      }
     }
 
     if (process.platform === 'win32') {
@@ -1078,7 +1104,16 @@ export async function pasteToActiveApplication(target?: PasteTarget) {
             env: { ...process.env, DOVO_PASTE_TARGET: JSON.stringify(winTarget) },
           },
         )
-        return
+        return { status: 'pasted', reason: 'verified-external' }
+      }
+      const decision = evaluatePasteDelivery({
+        hasVerifiedDovoWindow: false,
+        hasCapturedExternalTarget: Boolean(target?.windowId),
+        externalTargetVerified: false,
+        allowBestEffortFallback: allowBestEffort,
+      })
+      if (decision.dispatch === 'copy-only') {
+        return { status: 'copied-only', reason: decision.reason }
       }
       await new Promise((resolve) => setTimeout(resolve, 90))
       await run(
@@ -1091,34 +1126,65 @@ export async function pasteToActiveApplication(target?: PasteTarget) {
         ],
         options,
       )
-      return
+      return { status: 'pasted', reason: 'best-effort-allowed' }
     }
 
     if (process.env.WAYLAND_DISPLAY) {
+      const decision = evaluatePasteDelivery({
+        hasVerifiedDovoWindow: false,
+        hasCapturedExternalTarget: false,
+        externalTargetVerified: false,
+        allowBestEffortFallback: allowBestEffort,
+      })
+      if (decision.dispatch === 'copy-only') {
+        return { status: 'copied-only', reason: decision.reason }
+      }
       await new Promise((resolve) => setTimeout(resolve, 90))
       try {
         await run('wtype', ['-M', 'ctrl', '-k', 'v', '-m', 'ctrl'], options)
       } catch {
         await run('ydotool', ['key', '29:1', '47:1', '47:0', '29:0'], options)
       }
-      return
+      return { status: 'pasted', reason: 'best-effort-allowed' }
     }
 
     if (identity?.platform === 'linux') {
+      let verified = false
       try {
         await verifyLinuxIdentity(identity)
         await run('xdotool', ['windowactivate', '--sync', identity.wid], options)
+        verified = true
       } catch {
-        await new Promise((resolve) => setTimeout(resolve, 90))
+        verified = false
+      }
+      const decision = evaluatePasteDelivery({
+        hasVerifiedDovoWindow: false,
+        hasCapturedExternalTarget: true,
+        externalTargetVerified: verified,
+        allowBestEffortFallback: allowBestEffort,
+      })
+      if (decision.dispatch !== 'os-paste-verified') {
+        return { status: 'copied-only', reason: 'target-verification-failed' }
       }
       await run('xdotool', ['key', '--clearmodifiers', 'ctrl+v'], options)
-      return
+      return { status: 'pasted', reason: 'verified-external' }
     }
 
+    const fallbackDecision = evaluatePasteDelivery({
+      hasVerifiedDovoWindow: false,
+      hasCapturedExternalTarget: Boolean(target?.windowId),
+      externalTargetVerified: false,
+      allowBestEffortFallback: allowBestEffort,
+    })
+    if (fallbackDecision.dispatch === 'copy-only') {
+      return { status: 'copied-only', reason: fallbackDecision.reason }
+    }
     await new Promise((resolve) => setTimeout(resolve, 90))
     await run('xdotool', ['key', '--clearmodifiers', 'ctrl+v'], options)
+    return { status: 'pasted', reason: 'best-effort-allowed' }
   } catch {
-    // The text is already on the clipboard; degrade gracefully if automation is unavailable.
+    // The text is already on the clipboard; report copy-only so UI can inform the user.
+    return { status: 'copied-only', reason: 'automation-unavailable' }
   }
 }
 

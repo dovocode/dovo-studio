@@ -12,6 +12,7 @@ import {
   type Automation,
   launcherWorkLinks,
   isSnoozed,
+  parseLauncherQuery,
   taskPullLinks,
   taskPullStatusFor,
   createRuntimeClient,
@@ -48,13 +49,35 @@ export function catalogRows(
 ) {
   const rows: { row: Action; score: number }[] = []
   const now = Date.now()
-  const needle = query.text.toLowerCase().trim()
+  const parsed = parseLauncherQuery(query.text)
+  const needle = parsed.text.toLowerCase().trim()
+  const hasFilters = parsed.chips.length > 0
   const related = query.mode === 'related'
   const agents = query.mode === 'agents'
-  const tokens = needle.split(/\s+/)
+  const tokens = needle ? needle.split(/\s+/) : []
+  const matchesFilter = (row: Action, computerName?: string) => {
+    if (parsed.computer && !(computerName ?? '').toLowerCase().includes(parsed.computer)) {
+      return false
+    }
+    if (parsed.mode === 'commands' && row.category !== 'Studio') return false
+    if (parsed.mode === 'thread' && row.category !== 'Thread') return false
+    if (parsed.prNumber !== undefined) {
+      const prNeedle = `#${parsed.prNumber}`
+      const inTitleOrDetail =
+        row.title.includes(prNeedle) ||
+        row.detail.includes(prNeedle) ||
+        (row.reason ?? '').includes(prNeedle)
+      if (!inTitleOrDetail) return false
+    }
+    if (parsed.status === 'needs-me' && row.tone !== 'attention') return false
+    if (parsed.status === 'failed' && row.tone !== 'danger') return false
+    if (parsed.status === 'running' && row.tone !== 'active') return false
+    return true
+  }
   function add(row: Action, ...hidden: (string | undefined)[]) {
+    if (!related && !matchesFilter(row, row.computerName)) return
     if (!needle || related) {
-      rows.push({ row, score: row.priority ?? 0 })
+      rows.push({ row, score: (row.priority ?? 0) + (hasFilters ? 20 : 0) })
       return
     }
     const candidate = { ...row, kind: '' }
@@ -87,10 +110,20 @@ export function catalogRows(
     if (related && runtimeId !== query.text) continue
     const label = profile.name + (connected ? '' : ' · offline')
     const repos = new Map(snapshot.workspace.repositories.map((repo) => [repo.id, repo.name]))
-    const needs = new Set([...snapshot.approvals, ...snapshot.questions].map((a) => a.taskId))
+    const approvalsByTask = new Map<string, (typeof snapshot.approvals)[number][]>()
+    for (const approval of snapshot.approvals) {
+      const list = approvalsByTask.get(approval.taskId)
+      if (list) list.push(approval)
+      else approvalsByTask.set(approval.taskId, [approval])
+    }
+    const questionsByTask = new Map<string, number>()
+    for (const question of snapshot.questions) {
+      questionsByTask.set(question.taskId, (questionsByTask.get(question.taskId) ?? 0) + 1)
+    }
+    const needs = new Set([...approvalsByTask.keys(), ...questionsByTask.keys()])
     for (const task of snapshot.workspace.tasks) {
       if (task.archived || task.archivedAt || task.replica) continue
-      const suggestion = !agents && !related && !needle
+      const suggestion = !agents && !related && !needle && !hasFilters
       if (suggestion && isSnoozed(task, now)) continue
       const failedPull =
         task.pullStatus || task.pullStatuses?.length
@@ -143,9 +176,9 @@ export function catalogRows(
       const branch = task.checkoutBranch || undefined
       const updatedAt = task.updatedAt || task.createdAt || undefined
       const changedFiles = task.files.length
-      const taskApprovals = snapshot.approvals.filter((a) => a.taskId === task.id)
+      const taskApprovals = approvalsByTask.get(task.id) ?? []
       const firstApproval = taskApprovals[0]
-      const pendingQuestions = snapshot.questions.filter((q) => q.taskId === task.id).length
+      const pendingQuestions = questionsByTask.get(task.id) ?? 0
       const queueCount = task.queue?.length ?? 0
       const canStop = task.status === 'running' && Boolean(task.activeRunId)
       const detail = [label, projectName, task.agentName, reason ?? task.status]
@@ -198,7 +231,7 @@ export function catalogRows(
           },
           task.checkoutBranch,
         )
-      if (agents || (!needle && !related)) continue
+      if (agents || (!needle && !hasFilters && !related)) continue
       for (const link of launcherWorkLinks(task)) {
         add({
           id: JSON.stringify([runtimeId, task.id, link.category, link.key]),
@@ -370,7 +403,7 @@ export function catalogRows(
     }
   return rows
     .sort((a, b) => b.score - a.score)
-    .slice(0, needle || agents ? 100 : 10)
+    .slice(0, needle || hasFilters || agents ? 100 : 12)
     .map(({ row }) => row)
 }
 
@@ -394,13 +427,43 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
     lastResult.current = serialized
     void studio.publish(current.key, entries).catch(console.error)
   }
+  const lastInput = useRef<{
+    key: string
+    commands: StudioCommand[]
+    activeRuntimeId: string | null
+    activeSnapshot: unknown
+    activeWorkspace: unknown
+    snapshots: unknown[]
+  } | null>(null)
   const latest = useRef(() => {})
   latest.current = () => {
     if (!studio || !query || query.mode === 'hide') {
       active.current.clear()
+      lastInput.current = null
       return
     }
     const { runtimes, switchRuntime, activeRuntimeId, snapshot, workspace } = workspaceRef.current
+    const prev = lastInput.current
+    if (
+      prev &&
+      prev.key === query.key &&
+      prev.commands === commands &&
+      prev.activeRuntimeId === activeRuntimeId &&
+      prev.activeSnapshot === snapshot &&
+      prev.activeWorkspace === workspace &&
+      prev.snapshots.length === runtimes.length &&
+      prev.snapshots.every((snap, i) => snap === runtimes[i]?.snapshot)
+    ) {
+      return
+    }
+    lastInput.current = {
+      key: query.key,
+      commands,
+      activeRuntimeId,
+      activeSnapshot: snapshot,
+      activeWorkspace: workspace,
+      snapshots: runtimes.map((r) => r.snapshot),
+    }
     const rows = catalogRows(
       query,
       runtimes.map((entry) =>
@@ -469,9 +532,14 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
     }
     const controller = new AbortController()
     const { signal } = controller
-    const entries: Action[] = []
     const available = workspaceRef.current.runtimes.filter((r) => r.connected && !r.unauthorized)
-    async function read({ profile, snapshot }: RuntimeOverview) {
+    const buckets: Action[][] = available.map(() => [])
+    const flushProgressive = () => {
+      if (signal.aborted) return
+      deliver(query, buckets.flat())
+    }
+    async function read(overview: RuntimeOverview, index: number) {
+      const { profile, snapshot } = overview
       try {
         const result = await createRuntimeClient(profile.connection).request(
           '/api/tasks/search',
@@ -479,10 +547,11 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
           taskSearchSchema,
           { signal },
         )
+        const hits: Action[] = []
         for (const hit of result.hits.slice(0, 20)) {
           const title =
             snapshot?.workspace.tasks.find((t) => t.id === hit.taskId)?.title ?? 'Thread'
-          entries.push({
+          hits.push({
             title,
             category: 'Message',
             detail: profile.name + ' · ' + hit.snippet,
@@ -496,20 +565,27 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
               }),
           })
         }
+        buckets[index] = hits
       } catch {
-        if (!signal.aborted)
-          entries.push({
-            id: 'offline:' + profile.id,
-            title: profile.name,
-            category: 'Unavailable',
-            detail: 'Could not search this computer',
-            run: () => navigate({ viewId: 'runtime' }),
-          })
+        if (!signal.aborted) {
+          buckets[index] = [
+            {
+              id: 'offline:' + profile.id,
+              title: profile.name,
+              category: 'Unavailable',
+              detail: 'Could not search this computer',
+              run: () => navigate({ viewId: 'runtime' }),
+            },
+          ]
+        }
       }
+      flushProgressive()
     }
-    void Promise.all(available.map(read)).then(() => {
-      if (!signal.aborted) deliver(query, entries)
-    })
+    if (available.length === 0) {
+      deliver(query, [])
+    } else {
+      void Promise.all(available.map((overview, index) => read(overview, index)))
+    }
     return () => controller.abort()
   }, [query])
 }

@@ -264,7 +264,7 @@ it('opens system-wide dictation, toggles when pressed again while visible, and p
   popup.webContents.send.mockClear()
   invoke('show-palette', 'dictation')
   expect(invoke('target', undefined, popup.webContents)).toBe('dictation')
-  expect(popup.webContents.send).toHaveBeenCalledWith('task-launcher:open')
+  await vi.waitFor(() => expect(popup.webContents.send).toHaveBeenCalledWith('task-launcher:open'))
 
   // Triggering dictation while dictation is open & unfocused still toggles stop/paste.
   popup.focused = false
@@ -279,7 +279,7 @@ it('opens system-wide dictation, toggles when pressed again while visible, and p
   popup.webContents.send.mockClear()
   invoke('show-palette', 'dictation')
   expect(invoke('target', undefined, popup.webContents)).toBe('dictation')
-  expect(popup.webContents.send).toHaveBeenCalledWith('task-launcher:open')
+  await vi.waitFor(() => expect(popup.webContents.send).toHaveBeenCalledWith('task-launcher:open'))
   // Opening after the previous popup was destroyed recreates it cleanly without throwing.
   popup.destroyed = true
   expect(() => invoke('open')).not.toThrow()
@@ -365,5 +365,50 @@ it('limits launcher settings IPC to main or settings windows and redacts clipboa
   await expect(invoke('settings', { action: 'read' }, popup.webContents)).rejects.toThrow(
     'Only the main window',
   )
+  bridge.dispose()
+})
+
+it('preserves the previous working global shortcut when replacement registration fails', () => {
+  const { invoke, bridge } = fixture()
+  f.available = true
+  expect(invoke('configure', 'CommandOrControl+Alt+N')).toEqual({
+    registered: true,
+    error: null,
+  })
+  f.unregister.mockClear()
+  // Simulate replacement conflict: previous working shortcut must NOT be unregistered!
+  f.available = false
+  expect(invoke('configure', 'CommandOrControl+Shift+Space')).toMatchObject({
+    registered: true,
+    error: expect.stringContaining('remains active'),
+  })
+  expect(f.unregister).not.toHaveBeenCalled()
+  bridge.dispose()
+})
+
+it('validates named resize presets and enforces mode-aware blur dismissal', async () => {
+  const { invoke, bridge } = fixture()
+  invoke('show-palette', 'search')
+  const popup = f.windows[0]!
+  await vi.waitFor(() => expect(popup.visible).toBe(true))
+  expect(() => invoke('resize-mode', 'split', popup.webContents)).not.toThrow()
+  expect(() => invoke('resize-mode', 'arbitrary-size', popup.webContents)).toThrow(
+    /Expected|literal/i,
+  )
+  const blurEvent = { preventDefault: () => {}, defaultPrevented: false }
+  // Root search dismisses on external blur.
+  popup.callbacks.get('blur')?.(blurEvent)
+  expect(popup.visible).toBe(false)
+
+  // Quick AI keeps open on external blur until explicitly dismissed.
+  invoke('show-palette', 'ai')
+  await vi.waitFor(() => expect(popup.visible).toBe(true))
+  popup.callbacks.get('blur')?.(blurEvent)
+  expect(popup.visible).toBe(true)
+
+  // Renderer can explicitly switch blur policy back to dismiss.
+  invoke('blur-policy', 'dismiss', popup.webContents)
+  popup.callbacks.get('blur')?.(blurEvent)
+  expect(popup.visible).toBe(false)
   bridge.dispose()
 })

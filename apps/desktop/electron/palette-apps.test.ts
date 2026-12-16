@@ -140,7 +140,7 @@ it('pastes directly into a focused Dovo Studio window via webContents.paste with
   const focus = vi.fn<() => void>()
   const paste = vi.fn<() => void>()
   const deactivateApp = vi.fn<() => void>()
-  await pasteToActiveApplication({
+  const result = await pasteToActiveApplication({
     dovoWindow: {
       isDestroyed: () => false,
       isMinimized: () => true,
@@ -150,8 +150,16 @@ it('pastes directly into a focused Dovo Studio window via webContents.paste with
     },
     deactivateApp,
   })
+  expect(result).toEqual({ status: 'pasted', reason: 'verified-dovo', targetApp: 'Dovo Studio' })
   expect(restore).toHaveBeenCalledOnce()
   expect(focus).toHaveBeenCalledOnce()
   expect(paste).toHaveBeenCalledOnce()
   expect(deactivateApp).not.toHaveBeenCalled()
+})
+
+it('refuses blind paste and returns copied-only when no verified target exists and best-effort is off', async () => {
+  const result = await pasteToActiveApplication({
+    allowBestEffortFallback: false,
+  })
+  expect(result).toEqual({ status: 'copied-only', reason: 'target-missing' })
 })

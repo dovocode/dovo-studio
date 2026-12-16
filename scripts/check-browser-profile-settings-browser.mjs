@@ -66,7 +66,7 @@ import {useSyncExternalStore} from 'react';
 export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';
 export {ToastContext,useToast} from '${root}packages/studio-core/src/toast.tsx';
 export * from '@dovo/protocol';export {useRemoteBrowserProfiles} from '${root}packages/studio-core/src/browser-profiles.ts';
-export {useSettingsDraft,useConfirmSettingsNavigation} from '${root}packages/studio-core/src/settings-target.tsx';export const providers=[];export const useResolvedTheme=()=> 'dark';
+export {useSettingsDraft,useConfirmSettingsNavigation,useOptionalSettingsTarget} from '${root}packages/studio-core/src/settings-target.tsx';export const providers=[];export const useResolvedTheme=()=> 'dark';
 let preferences={browserAutoSettleMinutes:0,browserCloseSettledMinutes:0,browserViewport:'fill',browserProfiles:[{id:'default',name:'Local Default'}]};const listeners=new Set();
 export const useAppPreferences=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>preferences);
 export const updateAppPreferences=changes=>{preferences={...preferences,...changes};window.preferences=preferences;for(const notify of listeners)notify();return true};window.injectPreferences=updateAppPreferences;

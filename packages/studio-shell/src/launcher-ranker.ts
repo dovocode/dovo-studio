@@ -4,6 +4,7 @@ export type RankableLauncherRow = {
   detail: string
   kind: string
   category?: string
+  searchText?: string
   alias?: string
   aliases?: string[]
   priority?: number
@@ -168,6 +169,7 @@ export function rankLauncherRow(
       field(row.kind) * 0.45,
       field(row.category) * 0.45,
       field(row.detail) * 0.25,
+      field(row.searchText) * 0.35,
     )
     if (!score) return row.isEntry ? { score: 1 + bonus, titleHighlights: [] } : undefined
     total += score

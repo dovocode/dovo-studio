@@ -9,13 +9,20 @@ import { Schema } from 'effect'
 import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, screen } from 'electron'
 import {
   decode,
+  LAUNCHER_WINDOW_PRESETS,
+  launcherBlurPolicySchema,
+  launcherWindowPresetBounds,
+  launcherWindowPresetSchema,
   maxValue,
   minValue,
   paletteRequestSchema,
   mutableArray,
   strictStruct,
+  type LauncherBlurPolicy,
   type LauncherTarget,
   type LauncherContext,
+  type LauncherWindowPreset,
+  type PasteDeliveryResult,
   runtimeRegistrySchema,
   settingsWindowTargetSchema,
   taskLauncherShortcuts,
@@ -86,8 +93,53 @@ export function registerTaskLauncher(
   let context: Promise<LauncherContext | undefined> | undefined
   let ticket = 0
   let target: LauncherTarget = { prompt: '' }
+  let activePreset: LauncherWindowPreset = 'search'
+  let blurPolicy: LauncherBlurPolicy = 'keep'
+  const CAPTURE_OPEN_DEADLINE_MS = 220
   const deactivateApp = () => {
     if (process.platform === 'darwin' && typeof app.hide === 'function') app.hide()
+  }
+  const presetForTarget = (next: LauncherTarget): LauncherWindowPreset => {
+    if (next === 'dictation') return 'dictation-compact'
+    if (next === 'history' || next === 'ai' || (typeof next === 'object' && 'ai' in next))
+      return 'split'
+    if (typeof next === 'object' && 'prompt' in next) return 'task'
+    return 'search'
+  }
+  const defaultBlurPolicyFor = (next: LauncherTarget): LauncherBlurPolicy => {
+    if (next === 'search' || next === 'history') return 'dismiss'
+    return 'keep'
+  }
+  const selectDisplayWorkArea = () => {
+    if (
+      previousDovoWindow &&
+      !previousDovoWindow.isDestroyed() &&
+      typeof previousDovoWindow.getBounds === 'function' &&
+      typeof screen.getDisplayMatching === 'function'
+    ) {
+      return screen.getDisplayMatching(previousDovoWindow.getBounds()).workArea
+    }
+    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  }
+  const applyWindowPreset = (preset: LauncherWindowPreset, anchorToCurrent: boolean) => {
+    if (!popup || popup.isDestroyed()) return
+    activePreset = preset
+    const area = selectDisplayWorkArea()
+    const currentBounds =
+      anchorToCurrent && typeof popup.getBounds === 'function' ? popup.getBounds() : undefined
+    const nextBounds = launcherWindowPresetBounds(preset, area, currentBounds)
+    const spec = LAUNCHER_WINDOW_PRESETS[preset]
+    if (typeof popup.setMinimumSize === 'function') {
+      popup.setMinimumSize(
+        Math.min(spec.minWidth, area.width),
+        Math.min(spec.minHeight, area.height),
+      )
+    }
+    if (typeof popup.setBounds === 'function') {
+      popup.setBounds(nextBounds)
+    } else {
+      popup.setPosition(nextBounds.x, nextBounds.y)
+    }
   }
   const open = (next: LauncherTarget = { prompt: '' }) => {
     const isPaletteTarget = typeof target !== 'object' || !('prompt' in target)
@@ -111,8 +163,8 @@ export function registerTaskLauncher(
     selection = undefined
     const wantsSelection =
       typeof next === 'object' && 'selection' in next && Boolean(next.selection)
-    const capture =
-      !wasActivePopup && ((typeof next === 'string' && next !== 'dictation') || wantsSelection)
+    // Capture the active external window for direct dictation too so auto-paste can verify its destination.
+    const capture = !wasActivePopup && (typeof next === 'string' || wantsSelection)
     if (!wasActivePopup) {
       const focused =
         typeof BrowserWindow.getFocusedWindow === 'function'
@@ -123,13 +175,16 @@ export function registerTaskLauncher(
       windowId = capture ? captureWindow().catch(() => undefined) : Promise.resolve(undefined)
     }
     target = next
+    blurPolicy = defaultBlurPolicyFor(next)
+    const initialPreset = presetForTarget(next)
+    const initialSpec = LAUNCHER_WINDOW_PRESETS[initialPreset]
     if (!popup || popup.isDestroyed()) {
       ready = false
       popup = new BrowserWindow({
-        width: 620,
-        height: 670,
-        minWidth: 460,
-        minHeight: 420,
+        width: initialSpec.width,
+        height: initialSpec.height,
+        minWidth: initialSpec.minWidth,
+        minHeight: initialSpec.minHeight,
         title: 'Dovo · Quick task',
         frame: false,
         show: false,
@@ -154,6 +209,17 @@ export function registerTaskLauncher(
         context = undefined
         palette.setSource('')
       })
+      popup.on('blur', () => {
+        if (
+          !quitting &&
+          blurPolicy === 'dismiss' &&
+          popup &&
+          !popup.isDestroyed() &&
+          popup.isVisible()
+        ) {
+          popup.hide()
+        }
+      })
       popup.on('close', (event) => {
         if (quitting) return
         event.preventDefault()
@@ -165,12 +231,7 @@ export function registerTaskLauncher(
         void popup.loadURL(url.href)
       } else void popup.loadFile(rendererPath, { hash: 'task-launcher' })
     }
-    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
-    const [width, height] = popup.getSize()
-    popup.setPosition(
-      area.x + Math.max(0, Math.round((area.width - width) / 2)),
-      area.y + Math.max(0, Math.round((area.height - height) / 3)),
-    )
+    applyWindowPreset(initialPreset, wasActivePopup)
     const display = () => {
       if (current !== ticket || !popup || popup.isDestroyed()) return
       popup.show()
@@ -178,8 +239,19 @@ export function registerTaskLauncher(
       if (ready) popup.webContents.send('task-launcher:open')
       else pending = true
     }
-    if (capture) void windowId.then(display)
-    else display()
+    if (capture) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const bounded = Promise.race([
+        windowId,
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), CAPTURE_OPEN_DEADLINE_MS)
+          timer.unref?.()
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer)
+      })
+      void bounded.then(display)
+    } else display()
   }
   const palette = new DesktopPalette(open, () => registry)
   if (typeof app.isReady === 'function' && app.isReady()) palette.start()
@@ -231,11 +303,22 @@ export function registerTaskLauncher(
     const result = await palette.request(input)
     return { ...result, history: [], predictions: [] }
   })
+  ipcMain.handle('task-launcher:resize-mode', (event, rawPreset: unknown) => {
+    authorizePopup(event)
+    const preset = decode(launcherWindowPresetSchema, rawPreset)
+    if (preset === activePreset) return
+    applyWindowPreset(preset, true)
+  })
+  ipcMain.handle('task-launcher:blur-policy', (event, rawPolicy: unknown) => {
+    authorizePopup(event)
+    blurPolicy = decode(launcherBlurPolicySchema, rawPolicy)
+  })
   ipcMain.handle('task-launcher:palette', async (event, value: unknown) => {
     authorizePopup(event)
     const input = decode(paletteRequestSchema, value)
     const current = ticket
     const result = await palette.request(input)
+    let pasteResult: PasteDeliveryResult | undefined
     if (
       current === ticket &&
       (input.action === 'copy' ||
@@ -248,7 +331,7 @@ export function registerTaskLauncher(
       if (current === ticket) {
         popup?.hide()
         if (input.action === 'paste') {
-          await pasteToActiveApplication({
+          pasteResult = await pasteToActiveApplication({
             windowId: targetWindow,
             dovoWindow: targetDovo,
             deactivateApp,
@@ -256,7 +339,7 @@ export function registerTaskLauncher(
         }
       }
     }
-    return result
+    return pasteResult ? { ...result, pasteResult } : result
   })
   ipcMain.handle('task-launcher:sync', (event, value: unknown) => {
     authorizeMain(event)
@@ -431,12 +514,17 @@ export function registerTaskLauncher(
     const targetWindow = await windowId
     if (current === ticket) {
       popup?.hide()
-      await pasteToActiveApplication({
+      const delivered = await pasteToActiveApplication({
         windowId: targetWindow,
         dovoWindow: targetDovo,
         deactivateApp,
       })
+      return (
+        delivered ??
+        ({ status: 'pasted', reason: 'verified-external' } satisfies PasteDeliveryResult)
+      )
     }
+    return { status: 'copied-only', reason: 'target-missing' } satisfies PasteDeliveryResult
   })
   ipcMain.handle('task-launcher:capture', async (event, value: unknown) => {
     authorizePopup(event)
@@ -450,6 +538,7 @@ export function registerTaskLauncher(
   })
   ipcMain.handle('task-launcher:dismiss', (event) => {
     authorizePopup(event)
+    ticket++
     popup?.hide()
   })
   ipcMain.handle('task-launcher:open', (event) => {
@@ -461,14 +550,21 @@ export function registerTaskLauncher(
     if (!taskLauncherShortcuts.some((option) => option === value))
       throw new Error('Invalid shortcut')
     if (value === shortcut) return { registered: !!shortcut, error: null }
-    if (shortcut) globalShortcut.unregister(shortcut)
-    shortcut = ''
-    if (!value) return { registered: false, error: null }
-    if (typeof value !== 'string' || !globalShortcut.register(value, () => open()))
+    const previous = shortcut
+    if (!value) {
+      if (previous) globalShortcut.unregister(previous)
+      shortcut = ''
+      return { registered: false, error: null }
+    }
+    if (typeof value !== 'string' || !globalShortcut.register(value, () => open())) {
       return {
-        registered: false,
-        error: 'This shortcut is unavailable. Choose another in General settings.',
+        registered: !!previous,
+        error: previous
+          ? `This shortcut is unavailable. Your previous shortcut (${previous}) remains active.`
+          : 'This shortcut is unavailable. Choose another in Keyboard shortcuts.',
       }
+    }
+    if (previous) globalShortcut.unregister(previous)
     shortcut = value
     return { registered: true, error: null }
   })

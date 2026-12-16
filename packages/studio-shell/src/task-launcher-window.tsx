@@ -23,10 +23,24 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
   useAppearance()
   const [target, setTarget] = useState<Awaited<ReturnType<TaskLauncherBridge['paletteTarget']>>>()
   const [fromPalette, setFromPalette] = useState(false)
+  const [paletteMounted, setPaletteMounted] = useState(false)
   const [recent, setRecent] = useState<AiChat[]>([])
   const [revision, setRevision] = useState(0)
   const [registry, setRegistry] = useState<RuntimeRegistry | null>(null)
   const [error, setError] = useState('')
+  const taskActive = typeof target === 'object' && 'prompt' in target
+  const paletteActive = Boolean(target && !taskActive)
+
+  useEffect(() => {
+    if (paletteActive) setPaletteMounted(true)
+  }, [paletteActive])
+
+  useEffect(() => {
+    if (!taskActive) return
+    void bridge.studio?.setBlurPolicy?.('keep').catch(() => {})
+    void bridge.studio?.setWindowPreset?.('task').catch(() => {})
+  }, [bridge.studio, taskActive])
+
   useEffect(() => {
     let mounted = true
     let sequence = 0
@@ -37,6 +51,7 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
           if (mounted && current === sequence) {
             setTarget(next)
             setFromPalette(false)
+            setPaletteMounted(typeof next === 'string' || !('prompt' in next))
             setRevision((n) => n + 1)
             const registry = decode(runtimeRegistrySchema, value)
             setRecent((chats) =>
@@ -54,6 +69,7 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
       if (document.hidden) {
         sequence++
         setTarget(undefined)
+        setPaletteMounted(false)
       }
     }
     document.addEventListener('visibilitychange', hide)
@@ -81,8 +97,8 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
             <StudioToastProvider>
               <TaskLauncherForm
                 bridge={bridge}
-                active={typeof target === 'object' && 'prompt' in target}
-                prefill={typeof target === 'object' && 'prompt' in target ? target : undefined}
+                active={taskActive}
+                prefill={taskActive ? target : undefined}
                 back={
                   fromPalette
                     ? () => {
@@ -92,35 +108,54 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
                     : undefined
                 }
               />
-              {target && (typeof target === 'string' || !('prompt' in target)) && (
-                <DesktopPaletteView
-                  key={revision}
-                  bridge={bridge}
-                  target={typeof target === 'string' ? target : 'ai' in target ? 'ai' : 'search'}
-                  selection={typeof target === 'object' && 'ai' in target && target.selection}
-                  initialWorkflow={
-                    typeof target === 'object' && 'ai' in target ? target.workflow : undefined
-                  }
-                  initialQuestion={typeof target === 'object' && 'ai' in target ? target.ai : ''}
-                  initialTemplate={
-                    typeof target === 'object' && 'template' in target ? target.template : undefined
-                  }
-                  initialLink={
-                    typeof target === 'object' && 'link' in target ? target.link : undefined
-                  }
-                  registry={registry}
-                  recent={recent}
-                  remember={(chat) =>
-                    setRecent((chats) =>
-                      [chat, ...chats.filter((item) => item.id !== chat.id)].slice(0, 5),
-                    )
-                  }
-                  clear={() => setRecent([])}
-                  prompt={(prompt, runtimeId, delegate) => {
-                    setFromPalette(true)
-                    setTarget({ prompt, runtimeId, delegate })
-                  }}
-                />
+              {paletteMounted && (
+                <div className={paletteActive ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+                  <DesktopPaletteView
+                    key={revision}
+                    isActive={paletteActive}
+                    bridge={bridge}
+                    target={
+                      typeof target === 'string'
+                        ? target
+                        : target && 'ai' in target
+                          ? 'ai'
+                          : 'search'
+                    }
+                    selection={Boolean(
+                      target && typeof target === 'object' && 'ai' in target && target.selection,
+                    )}
+                    initialWorkflow={
+                      target && typeof target === 'object' && 'ai' in target
+                        ? target.workflow
+                        : undefined
+                    }
+                    initialQuestion={
+                      target && typeof target === 'object' && 'ai' in target ? target.ai : ''
+                    }
+                    initialTemplate={
+                      target && typeof target === 'object' && 'template' in target
+                        ? target.template
+                        : undefined
+                    }
+                    initialLink={
+                      target && typeof target === 'object' && 'link' in target
+                        ? target.link
+                        : undefined
+                    }
+                    registry={registry}
+                    recent={recent}
+                    remember={(chat) =>
+                      setRecent((chats) =>
+                        [chat, ...chats.filter((item) => item.id !== chat.id)].slice(0, 5),
+                      )
+                    }
+                    clear={() => setRecent([])}
+                    prompt={(prompt, runtimeId, delegate) => {
+                      setFromPalette(true)
+                      setTarget({ prompt, runtimeId, delegate })
+                    }}
+                  />
+                </div>
               )}
             </StudioToastProvider>
           </StudioConfirmationProvider>

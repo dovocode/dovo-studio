@@ -148,6 +148,12 @@ export function LauncherDictation({
     return () => clearInterval(timer)
   }, [isRecording])
 
+  useEffect(() => {
+    void bridge.studio?.setBlurPolicy?.('keep').catch(() => {})
+    const preset = isRecording || isTranscribing ? 'dictation-compact' : 'dictation-review'
+    void bridge.studio?.setWindowPreset?.(preset).catch(() => {})
+  }, [bridge.studio, isRecording, isTranscribing])
+
   const deliverPaste = useCallback(
     async (text: string) => {
       const cleaned = text.trim()
@@ -156,7 +162,16 @@ export function LauncherDictation({
       setActionError('')
       try {
         if (bridge.studio?.pasteText) {
-          await bridge.studio.pasteText(cleaned)
+          const result = await bridge.studio.pasteText(cleaned)
+          if (result && result.status === 'copied-only') {
+            setTranscript(cleaned)
+            setCopiedNotice(true)
+            setActionError(
+              result.reason === 'target-verification-failed'
+                ? 'Copied to clipboard — the original window could not be verified, so automatic paste was skipped.'
+                : 'Copied to clipboard — automatic paste is unavailable for this window.',
+            )
+          }
         } else {
           await copyTextToClipboard(cleaned)
           await bridge.dismiss()

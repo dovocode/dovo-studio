@@ -123,9 +123,17 @@ import {
 } from 'lucide-react'
 import {
   desktopDictationBridge,
+  parseLauncherQuery,
+  popLauncherFrame,
+  pushLauncherFrame,
   randomUUID,
+  removeLauncherQueryChip,
+  resolveFrozenActionTarget,
+  resolveLauncherEscape,
+  resolveStableSelection,
   quickAiCommands as aiCommands,
   type DesktopPaletteSettings,
+  type LauncherNavFrame,
   type PaletteState,
   type PaletteRequest,
   type PaletteTarget,
@@ -654,6 +662,7 @@ export function paletteRank(
   return result ? -result.score : undefined
 }
 export function DesktopPaletteView({
+  isActive = true,
   bridge,
   target,
   initialWorkflow,
@@ -667,6 +676,7 @@ export function DesktopPaletteView({
   clear,
   prompt,
 }: {
+  isActive?: boolean
   bridge: TaskLauncherBridge
   target: PaletteTarget
   initialWorkflow?: AiWorkflow
@@ -716,7 +726,12 @@ export function DesktopPaletteView({
   const [historyFilter, setHistoryFilter] = useState<ClipboardHistoryFilter>('All')
   const [pinnedClips, setPinnedClips] = useState<string[]>(loadPinnedClips)
   const [prettyJson, setPrettyJson] = useState(true)
-  const [actionsOpen, setActionsOpen] = useState(false)
+  const [frozenActionTarget, setFrozenActionTarget] = useState<{
+    id: string
+    title: string
+  } | null>(null)
+  const [navStack, setNavStack] = useState<LauncherNavFrame[]>([])
+  const listRef = useRef<HTMLDivElement>(null)
   const [syncOpen, setSyncOpen] = useState(false)
   const [selectMode, setSelectMode] = useState(false)
   const togglePinClip = (id: string) => {
@@ -870,12 +885,25 @@ export function DesktopPaletteView({
       navigate('dictation')
     })
   }, [bridge.studio, page, agent, templateId, linkId, toggleSearchDictation])
-  function navigate(next: typeof page) {
+  function navigate(next: typeof page, options?: { replace?: boolean; initialQuery?: string }) {
+    if (!options?.replace && next !== page) {
+      setNavStack((current) =>
+        pushLauncherFrame(current, {
+          page,
+          query,
+          scope,
+          selectedId,
+          scrollTop: listRef.current?.scrollTop ?? 0,
+          historyFilter,
+        }),
+      )
+    }
     show(next)
-    search('')
+    search(options?.initialQuery ?? '')
     select(undefined)
     fail('')
     confirm(false)
+    setFrozenActionTarget(null)
     setSyncOpen(false)
     setSelectMode(false)
     combine([])
@@ -890,12 +918,37 @@ export function DesktopPaletteView({
     navigate('actions')
   }
   function returnToSearch() {
+    const popped = popLauncherFrame(navStack)
+    if (popped.frame) {
+      const frame = popped.frame
+      setNavStack(popped.rest)
+      show(frame.page as typeof page)
+      search(frame.query)
+      setScope(frame.scope as SearchScope)
+      select(frame.selectedId)
+      setHistoryFilter(frame.historyFilter as ClipboardHistoryFilter)
+      fail('')
+      confirm(false)
+      setFrozenActionTarget(null)
+      setSyncOpen(false)
+      setSelectMode(false)
+      combine([])
+      setShareReview('')
+      setEditingClip(undefined)
+      setSavedSnippetId('')
+      if (page === 'actions' && !fromHistory) setActionText('')
+      requestAnimationFrame(() => {
+        if (listRef.current) listRef.current.scrollTop = frame.scrollTop
+        input.current?.focus()
+      })
+      return
+    }
     if (page === 'messages') {
       show('search')
       select(undefined)
       return
     }
-    navigate(page === 'actions' && fromHistory ? 'history' : 'search')
+    navigate(page === 'actions' && fromHistory ? 'history' : 'search', { replace: true })
     if (page === 'actions' && !fromHistory) {
       search(actionText)
       setActionText('')
@@ -906,8 +959,17 @@ export function DesktopPaletteView({
     if (pending.current) return
     pending.current = true
     try {
-      set(await bridge.palette(action))
-      fail('')
+      const next = await bridge.palette(action)
+      set(next)
+      if (action.action === 'paste' && next.pasteResult?.status === 'copied-only') {
+        fail(
+          next.pasteResult.reason === 'target-verification-failed'
+            ? 'Copied to clipboard — the original window could not be verified, so automatic paste was skipped.'
+            : 'Copied to clipboard — automatic paste is unavailable for this window.',
+        )
+      } else {
+        fail('')
+      }
       onSuccess?.()
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Could not update palette.')
@@ -958,8 +1020,50 @@ export function DesktopPaletteView({
     }
   }, [state?.settings.appContext, state?.settings.learn, bridge])
   useEffect(() => {
-    if (!linkId && !agent && !templateId) input.current?.focus()
-  }, [page, linkId, agent, templateId])
+    if (isActive && !linkId && !agent && !templateId) input.current?.focus()
+  }, [isActive, page, linkId, agent, templateId])
+  useEffect(() => {
+    if (!isActive || page === 'dictation') return
+    const needsSplit =
+      page === 'history' ||
+      page === 'snippets' ||
+      page === 'ai' ||
+      page === 'files' ||
+      page === 'clips' ||
+      page === 'compare' ||
+      page === 'project' ||
+      page === 'related' ||
+      page === 'devtools' ||
+      Boolean(agent) ||
+      (page === 'search' && showDetails)
+    const keepOnBlur =
+      page === 'ai' ||
+      page === 'notes' ||
+      page === 'devtools' ||
+      page === 'timer' ||
+      page === 'world-clock' ||
+      page === 'settings' ||
+      page === 'compare' ||
+      page === 'project' ||
+      page === 'related' ||
+      Boolean(agent) ||
+      Boolean(editingClip) ||
+      Boolean(newSnippet) ||
+      Boolean(aliasEditor) ||
+      searchDictationBusy
+    void bridge.studio?.setWindowPreset?.(needsSplit ? 'split' : 'search').catch(() => {})
+    void bridge.studio?.setBlurPolicy?.(keepOnBlur ? 'keep' : 'dismiss').catch(() => {})
+  }, [
+    isActive,
+    bridge.studio,
+    page,
+    showDetails,
+    agent,
+    editingClip,
+    newSnippet,
+    aliasEditor,
+    searchDictationBusy,
+  ])
   useEffect(() => {
     selected.current?.scrollIntoView({ block: 'nearest' })
   }, [selectedId, query, page, studioRows])
@@ -987,25 +1091,32 @@ export function DesktopPaletteView({
       })
     return stop
   }, [bridge, page, query, agent, studioRefreshTick])
+  const classifiedClips = useMemo(
+    () =>
+      (state?.history ?? []).map((item) => ({
+        item,
+        analysis: classifyClip(item.text),
+      })),
+    [state?.history],
+  )
   const historyCounts = useMemo(() => {
     const counts: Record<ClipboardHistoryFilter, number> = {
-      All: state?.history.length ?? 0,
+      All: classifiedClips.length,
       Pinned: 0,
       Links: 0,
       Code: 0,
       Colors: 0,
       Shared: 0,
     }
-    for (const item of state?.history ?? []) {
+    for (const { item, analysis } of classifiedClips) {
       if (pinnedClips.includes(item.id)) counts.Pinned++
       if (item.shared) counts.Shared++
-      const kind = classifyClip(item.text).kind
-      if (kind === 'url') counts.Links++
-      if (kind === 'code' || kind === 'json') counts.Code++
-      if (kind === 'color') counts.Colors++
+      if (analysis.kind === 'url') counts.Links++
+      if (analysis.kind === 'code' || analysis.kind === 'json') counts.Code++
+      if (analysis.kind === 'color') counts.Colors++
     }
     return counts
-  }, [state?.history, pinnedClips])
+  }, [classifiedClips, pinnedClips])
   if (page === 'emoji')
     return <LauncherEmoji back={() => navigate('search')} dismiss={() => void bridge.dismiss()} />
   if (page === 'devtools')
@@ -1134,7 +1245,13 @@ export function DesktopPaletteView({
         prompt={prompt}
       />
     )
-  const q = query.toLowerCase().trim()
+  const parsedQuery = useMemo(
+    () =>
+      page === 'search' ? parseLauncherQuery(query) : { raw: query, text: query.trim(), chips: [] },
+    [page, query],
+  )
+  const q = (page === 'search' ? parsedQuery.text : query).toLowerCase().trim()
+  const hasQueryOrChips = Boolean(q || parsedQuery.chips.length > 0)
   const rows: Row[] = []
   const settings = state?.settings
   const template = settings?.commands.find((c) => c.id === templateId)
@@ -1306,11 +1423,10 @@ export function DesktopPaletteView({
     }
     if (page === 'history') {
       const now = Date.now()
-      const ordered = [...state.history].sort(
-        (a, b) => Number(pinnedClips.includes(b.id)) - Number(pinnedClips.includes(a.id)),
+      const ordered = [...classifiedClips].sort(
+        (a, b) => Number(pinnedClips.includes(b.item.id)) - Number(pinnedClips.includes(a.item.id)),
       )
-      for (const item of ordered) {
-        const analysis = classifyClip(item.text)
+      for (const { item, analysis } of ordered) {
         if (historyFilter === 'Pinned' && !pinnedClips.includes(item.id)) continue
         if (historyFilter === 'Links' && analysis.kind !== 'url') continue
         if (historyFilter === 'Code' && analysis.kind !== 'code' && analysis.kind !== 'json')
@@ -1729,8 +1845,49 @@ export function DesktopPaletteView({
     priority: number
     learnedScore: number
   }
+  const idleUtilityIds = new Set([
+    'snippets',
+    'notes',
+    'emoji',
+    'gen:uuid',
+    'gen:password',
+    'gen:timestamp',
+    'dev:jwt',
+    'dev:regex',
+    'dev:color',
+    'dev:diff',
+    'dev:cron',
+    'dev:codec',
+    'world-clock',
+    'timer',
+  ])
   const matchesScope = (row: Row): boolean => {
-    if (page !== 'search' || scope === 'All') return true
+    if (page !== 'search') return true
+    if (parsedQuery.mode === 'thread' && row.entry?.category !== 'Thread' && row.id !== 'agents')
+      return false
+    if (parsedQuery.mode === 'commands' && row.kind === 'App' && !row.id.startsWith('system:'))
+      return false
+    if (parsedQuery.mode === 'clip' && row.kind !== 'Clipboard' && row.id !== 'history')
+      return false
+    if (
+      parsedQuery.computer &&
+      !(row.entry?.computerName ?? '').toLowerCase().includes(parsedQuery.computer)
+    )
+      return false
+    if (parsedQuery.status === 'needs-me' && row.entry?.tone !== 'attention') return false
+    if (parsedQuery.status === 'failed' && row.entry?.tone !== 'danger') return false
+    if (parsedQuery.status === 'running' && row.entry?.tone !== 'active') return false
+    if (parsedQuery.prNumber !== undefined) {
+      const prNeedle = `#${parsedQuery.prNumber}`
+      const inRow =
+        row.title.includes(prNeedle) ||
+        row.detail.includes(prNeedle) ||
+        (row.entry?.reason ?? '').includes(prNeedle)
+      if (!inRow) return false
+    }
+    if (!hasQueryOrChips && scope === 'All' && idleUtilityIds.has(row.id) && !pinSet.has(row.id))
+      return false
+    if (scope === 'All') return true
     if (scope === 'Apps')
       return (
         row.kind === 'App' &&
@@ -1761,6 +1918,7 @@ export function DesktopPaletteView({
         detail: row.detail,
         kind: row.kind,
         category: row.entry?.category,
+        searchText: page === 'history' || row.kind === 'Clipboard' ? row.preview : undefined,
         alias,
         aliases: row.aliases,
         priority,
@@ -1829,7 +1987,44 @@ export function DesktopPaletteView({
       }
     }
   }
-  if (page === 'search' && q && bridge.studio && query.length <= 512)
+  if (page === 'search' && parsedQuery.mode === 'file' && bridge.studio) {
+    matches.unshift({
+      ...fallbackRow({
+        id: 'mode:files',
+        title: parsedQuery.text
+          ? `Search local files for "${parsedQuery.text}"`
+          : 'Search local files',
+        detail: 'Explicit local desktop file search (not remote runtimes)',
+        kind: 'App',
+        primaryLabel: 'Search Files',
+        select: () => navigate('files'),
+      }),
+      score: 1300,
+    })
+  }
+  if (page === 'search' && parsedQuery.mode === 'clip') {
+    matches.unshift({
+      ...fallbackRow({
+        id: 'mode:clip',
+        title: parsedQuery.text
+          ? `Search clipboard history for "${parsedQuery.text}"`
+          : 'Open Clipboard history',
+        detail: 'Full-text search across copied items',
+        kind: 'History',
+        primaryLabel: 'Open Clipboard',
+        select: () => navigate('history', { initialQuery: parsedQuery.text }),
+      }),
+      score: 1300,
+    })
+  }
+  if (
+    page === 'search' &&
+    q &&
+    bridge.studio &&
+    query.length <= 512 &&
+    (scope === 'All' || scope === 'Threads') &&
+    !parsedQuery.mode
+  )
     matches.push(
       fallbackRow({
         id: 'messages',
@@ -1847,6 +2042,8 @@ export function DesktopPaletteView({
     q &&
     bridge.studio &&
     query.length <= 512 &&
+    (scope === 'All' || scope === 'AI') &&
+    !parsedQuery.mode &&
     !matches.some((row) => row.id === 'related')
   )
     matches.push(
@@ -1861,48 +2058,65 @@ export function DesktopPaletteView({
         },
       }),
     )
-  if (page === 'search' && q) {
-    matches.push(
-      fallbackRow({
-        id: 'ask',
-        title: 'Ask Quick AI',
-        detail: query,
-        kind: 'AI',
-        key: 'Tab',
-        select: () => openAi(query),
-      }),
-    )
-    matches.push(
-      fallbackRow({
-        id: 'custom',
-        title: 'Start a thread with this text',
-        detail: query,
-        kind: 'Prompt',
-        select: () => prompt(query),
-      }),
-    )
-  }
-  for (const item of utilities.slice(0, 24).reverse()) {
-    const common = /^(text|case|slug|word|stats|string):/.test(item.id)
-    if (page === 'search' && common) continue
-    if (page === 'actions' && q && !item.title.toLowerCase().includes(q)) continue
-    const copy = () =>
-      void copyTextToClipboard(item.value)
-        .then(() => bridge.dismiss())
-        .catch((e) => fail(String(e)))
-    const row: MatchedRow = {
-      ...fallbackRow({
-        id: 'utility:' + item.id,
-        title: item.value,
-        detail: item.title + ' · Copy result',
-        kind: 'Snippet',
-        select: copy,
-      }),
-      score: 1000,
+  if (page === 'search' && q && !parsedQuery.mode) {
+    if (scope === 'All' || scope === 'AI') {
+      matches.push(
+        fallbackRow({
+          id: 'ask',
+          title: 'Ask Quick AI',
+          detail: query,
+          kind: 'AI',
+          key: 'Tab',
+          select: () => openAi(query),
+        }),
+      )
     }
-    if (page === 'actions' || !common) matches.unshift(row)
+    if (scope === 'All' || scope === 'Threads') {
+      matches.push(
+        fallbackRow({
+          id: 'custom',
+          title: 'Start a thread with this text',
+          detail: query,
+          kind: 'Prompt',
+          select: () => prompt(query),
+        }),
+      )
+    }
   }
-  const currency = page === 'search' && bridge.studio ? currencyInput(query) : undefined
+  const allowUtilities =
+    page === 'actions' ||
+    (page === 'search' &&
+      (scope === 'All' || scope === 'Snippets') &&
+      parsedQuery.chips.length === 0)
+  if (allowUtilities) {
+    for (const item of utilities.slice(0, 24).reverse()) {
+      const common = /^(text|case|slug|word|stats|string):/.test(item.id)
+      if (page === 'search' && common) continue
+      if (page === 'actions' && q && !item.title.toLowerCase().includes(q)) continue
+      const copy = () =>
+        void copyTextToClipboard(item.value)
+          .then(() => bridge.dismiss())
+          .catch((e) => fail(String(e)))
+      const row: MatchedRow = {
+        ...fallbackRow({
+          id: 'utility:' + item.id,
+          title: item.value,
+          detail: item.title + ' · Copy result',
+          kind: 'Snippet',
+          select: copy,
+        }),
+        score: 1000,
+      }
+      if (page === 'actions' || !common) matches.unshift(row)
+    }
+  }
+  const currency =
+    page === 'search' &&
+    bridge.studio &&
+    (scope === 'All' || scope === 'Snippets') &&
+    parsedQuery.chips.length === 0
+      ? currencyInput(query)
+      : undefined
   if (currency && bridge.studio) {
     const studio = bridge.studio
     const { amount, from, to } = currency
@@ -1958,14 +2172,17 @@ export function DesktopPaletteView({
     copies.length > 0 &&
     copies.every((id) => state.history.some((c) => c.id === id && !c.shared))
   const shareKey = JSON.stringify([session, copies])
-  const active =
-    selectedId === undefined
-      ? 0
-      : Math.max(
-          0,
-          matches.findIndex((row) => row.id === selectedId),
-        )
-  const activeRow = matches[active]
+  const stableSelection = resolveStableSelection(selectedId, matches)
+  const active = Math.max(0, stableSelection.index)
+  const activeRow = stableSelection.index >= 0 ? matches[stableSelection.index] : undefined
+  const activeRowProfile = activeRow?.entry?.runtimeId
+    ? registry.profiles.find((p) => p.id === activeRow.entry?.runtimeId)
+    : undefined
+  const activeHasInlineOptions =
+    buildThreadInlineOptions(activeRow?.entry, {
+      hasProfile: Boolean(activeRowProfile),
+      canPopOut: Boolean(bridge.studio?.thread),
+    }).length > 0
   const heroRow =
     page === 'search' &&
     q &&
@@ -2245,7 +2462,12 @@ export function DesktopPaletteView({
     })
     return items
   }
-  const rowActions = buildRowActions(activeRow)
+  const frozenActionResolution = frozenActionTarget
+    ? resolveFrozenActionTarget(frozenActionTarget.id, matches)
+    : null
+  const rowActions = buildRowActions(
+    frozenActionResolution?.status === 'resolved' ? frozenActionResolution.item : activeRow,
+  )
   const pageLabels: Partial<Record<typeof page, string>> = {
     agents: 'Agents',
     actions: 'Actions',
@@ -2363,33 +2585,48 @@ export function DesktopPaletteView({
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault()
-          if (searchDictationBusy || (searchDictationOwn && dictationState?.phase === 'error')) {
+          const action = resolveLauncherEscape({
+            actionPanelOpen: Boolean(frozenActionTarget),
+            dictationActive:
+              searchDictationBusy || (searchDictationOwn && dictationState?.phase === 'error'),
+            inlineOverlayOpen: Boolean(
+              aliasEditor ||
+              (page === 'snippets' && newSnippet) ||
+              (page === 'history' &&
+                (editingClip || clearing || syncOpen || selectMode || copies.length > 0)),
+            ),
+            stackDepth: navStack.length,
+            atRootSearch: page === 'search',
+          })
+          if (action === 'close-action-panel') {
+            setFrozenActionTarget(null)
+            input.current?.focus()
+            return
+          }
+          if (action === 'cancel-dictation') {
             void dictationSession.cancel()
             input.current?.focus()
             return
           }
-          if (page === 'history') {
-            if (editingClip) {
-              setEditingClip(undefined)
-              return
-            }
-            if (clearing) {
-              confirm(false)
-              return
-            }
-            if (syncOpen) {
-              setSyncOpen(false)
-              return
-            }
-            if (selectMode || copies.length) {
+          if (action === 'close-inline-overlay') {
+            if (aliasEditor) setAliasEditor(undefined)
+            else if (page === 'snippets' && newSnippet) setNewSnippet(undefined)
+            else if (editingClip) setEditingClip(undefined)
+            else if (clearing) confirm(false)
+            else if (syncOpen) setSyncOpen(false)
+            else {
               setSelectMode(false)
               combine([])
               setShareReview('')
-              return
             }
+            input.current?.focus()
+            return
           }
-          if (page !== 'search') returnToSearch()
-          else void bridge.dismiss()
+          if (action === 'pop-frame' || action === 'return-root') {
+            returnToSearch()
+            return
+          }
+          void bridge.dismiss()
         }
       }}
     >
@@ -2469,6 +2706,25 @@ export function DesktopPaletteView({
                   else actions()
                   return
                 }
+                if (
+                  (page === 'search' || page === 'history') &&
+                  (e.ctrlKey || e.metaKey) &&
+                  !e.shiftKey &&
+                  e.key.toLowerCase() === 'p'
+                ) {
+                  e.preventDefault()
+                  if (page === 'history') {
+                    const nextIdx =
+                      (CLIPBOARD_HISTORY_FILTERS.indexOf(historyFilter) + 1) %
+                      CLIPBOARD_HISTORY_FILTERS.length
+                    setHistoryFilter(CLIPBOARD_HISTORY_FILTERS[nextIdx]!)
+                  } else {
+                    const nextIdx = (SEARCH_SCOPES.indexOf(scope) + 1) % SEARCH_SCOPES.length
+                    setScope(SEARCH_SCOPES[nextIdx]!)
+                  }
+                  select(undefined)
+                  return
+                }
                 if (!matches.length) return
                 if (
                   (e.ctrlKey || e.metaKey) &&
@@ -2502,26 +2758,9 @@ export function DesktopPaletteView({
                   page !== 'apps'
                 ) {
                   e.preventDefault()
-                  if (activeRow) setActionsOpen((open) => !open)
-                  return
-                }
-                if (
-                  (page === 'search' || page === 'history') &&
-                  (e.ctrlKey || e.metaKey) &&
-                  !e.shiftKey &&
-                  e.key.toLowerCase() === 'p'
-                ) {
-                  e.preventDefault()
-                  if (page === 'history') {
-                    const nextIdx =
-                      (CLIPBOARD_HISTORY_FILTERS.indexOf(historyFilter) + 1) %
-                      CLIPBOARD_HISTORY_FILTERS.length
-                    setHistoryFilter(CLIPBOARD_HISTORY_FILTERS[nextIdx]!)
-                  } else {
-                    const nextIdx = (SEARCH_SCOPES.indexOf(scope) + 1) % SEARCH_SCOPES.length
-                    setScope(SEARCH_SCOPES[nextIdx]!)
-                  }
-                  select(undefined)
+                  if (frozenActionTarget) setFrozenActionTarget(null)
+                  else if (activeRow)
+                    setFrozenActionTarget({ id: activeRow.id, title: activeRow.title })
                   return
                 }
                 if (
@@ -3018,20 +3257,58 @@ export function DesktopPaletteView({
           }}
         />
       )}
-      {page === 'search' && !q && (
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-border-hairline bg-surface-l1/60 px-3 py-1.5">
+      {page === 'search' && parsedQuery.chips.length > 0 && (
+        <div
+          aria-label="Active search filters"
+          className="flex flex-wrap items-center gap-1.5 border-b border-border-hairline bg-surface-l1/70 px-3.5 py-1.5"
+        >
+          {parsedQuery.chips.map((chip) => {
+            const label =
+              chip.kind === 'computer'
+                ? `Computer: ${chip.value}`
+                : chip.kind === 'pr'
+                  ? `PR #${chip.number}`
+                  : chip.kind === 'status'
+                    ? chip.value === 'needs-me'
+                      ? 'Needs input'
+                      : chip.value === 'failed'
+                        ? 'Failed'
+                        : 'Running'
+                    : chip.value === 'file'
+                      ? 'Local files'
+                      : chip.value === 'clip'
+                        ? 'Clipboard'
+                        : chip.value === 'thread'
+                          ? 'Threads'
+                          : 'Commands'
+            return (
+              <button
+                key={`${chip.kind}:${chip.raw}`}
+                type="button"
+                aria-label={`Remove filter ${label}`}
+                className="inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-ink-accent/30 bg-surface-selection px-2 py-0.5 text-[11px] font-medium text-ink-primary transition-colors hover:border-ink-accent"
+                onClick={() => {
+                  search(removeLauncherQueryChip(query, chip.raw))
+                  select(undefined)
+                  input.current?.focus()
+                }}
+              >
+                <span>{label}</span>
+                <X size={10} aria-hidden="true" />
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {page === 'search' && !hasQueryOrChips && (
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-border-hairline bg-surface-l1/60 px-3 py-1.5">
           {(
             [
+              ['Start Thread', () => prompt('')],
               ['Quick AI', () => openAi()],
               ['Dictate', () => navigate('dictation')],
               ['Clipboard', () => navigate('history')],
-              ['Snippets', () => navigate('snippets')],
-              ['Notes', () => navigate('notes')],
-              ['Emoji', () => navigate('emoji')],
-              ['Clock', () => navigate('world-clock')],
-              ['Timer', () => navigate('timer')],
-              ['DevTools', () => navigate('devtools')],
-              ['Start Thread', () => prompt('')],
+              ...(bridge.studio ? ([['Files', () => navigate('files')]] as const) : []),
             ] as const
           ).map(([label, go]) => (
             <button
@@ -3118,6 +3395,7 @@ export function DesktopPaletteView({
           )}
           <div className="flex min-h-0 flex-1">
             <div
+              ref={listRef}
               id="desktop-palette-options"
               role="listbox"
               aria-label="Launcher results"
@@ -3169,14 +3447,6 @@ export function DesktopPaletteView({
                   isThreadRow && entryTone === 'attention' && !isSelected
                     ? ' before:pointer-events-none before:absolute before:left-[2px] before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-[var(--radius-pill)] before:bg-status-warning'
                     : ''
-                const activeRowProfile = activeRow?.entry?.runtimeId
-                  ? registry.profiles.find((p) => p.id === activeRow.entry?.runtimeId)
-                  : undefined
-                const activeHasInlineOptions =
-                  buildThreadInlineOptions(activeRow?.entry, {
-                    hasProfile: Boolean(activeRowProfile),
-                    canPopOut: Boolean(bridge.studio?.thread),
-                  }).length > 0
                 const hoverSelect = (e: React.MouseEvent) => {
                   if (lastPointer.current.x === e.clientX && lastPointer.current.y === e.clientY)
                     return
@@ -3740,7 +4010,9 @@ export function DesktopPaletteView({
                     <span>
                       {activeRow.primaryLabel ??
                         (page === 'history' || activeRow.kind === 'Clipboard'
-                          ? 'Paste'
+                          ? context?.app
+                            ? `Paste into ${context.app}`
+                            : 'Paste'
                           : activeRow.id.startsWith('utility:')
                             ? 'Copy Result'
                             : 'Open')}
@@ -3772,7 +4044,11 @@ export function DesktopPaletteView({
                     type="button"
                     aria-label="Open actions panel"
                     className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary"
-                    onClick={() => setActionsOpen((open) => !open)}
+                    onClick={() =>
+                      setFrozenActionTarget((current) =>
+                        current ? null : { id: activeRow.id, title: activeRow.title },
+                      )
+                    }
                   >
                     <span>Actions</span>
                     <Kbd>{mac ? '⌘K' : 'Ctrl+K'}</Kbd>
@@ -3781,12 +4057,21 @@ export function DesktopPaletteView({
               )}
             </span>
           </footer>
-          {actionsOpen && activeRow && (
+          {frozenActionTarget && (
             <LauncherActionPanel
-              title={activeRow.title}
-              actions={rowActions}
+              title={
+                frozenActionResolution?.status === 'resolved'
+                  ? frozenActionResolution.item.title
+                  : frozenActionTarget.title
+              }
+              actions={frozenActionResolution?.status === 'resolved' ? rowActions : []}
+              unavailableMessage={
+                frozenActionResolution?.status === 'unavailable'
+                  ? 'This item is no longer available.'
+                  : undefined
+              }
               onClose={() => {
-                setActionsOpen(false)
+                setFrozenActionTarget(null)
                 input.current?.focus()
               }}
             />

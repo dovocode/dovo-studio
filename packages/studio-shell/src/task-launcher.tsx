@@ -43,7 +43,10 @@ import {
 } from '@dovo/studio-ui'
 import { ArrowLeft, Folder, MessageCircle, MessageSquarePlus, ScanSearch, X } from 'lucide-react'
 import {
+  evaluateDraftPrefillConflict,
   launcherDefaultAgent,
+  resolveDraftPrefillConflict,
+  type DraftPrefillIncoming,
   type LauncherAgent,
   createLauncherTask,
   dispatchLauncherTask,
@@ -216,9 +219,12 @@ export function TaskLauncherForm({
   const [delegate, setDelegate] = useState(false)
   const [openAfterStart, setOpenAfterStart] = useState(false)
   const [blockedPrefill, setBlockedPrefill] = useState('')
+  const [prefillConflict, setPrefillConflict] = useState<DraftPrefillIncoming | null>(null)
   const attempt = useRef<LauncherAttempt | null>(null)
   const submitting = useRef(false)
   const manualSelection = useRef(false)
+  const draftStateRef = useRef({ text, runtimeId, delegate })
+  draftStateRef.current = { text, runtimeId, delegate }
   useEffect(() => bridge.subscribe(() => setOpen(true)), [bridge])
   useEffect(() => {
     if (active && open) input.current?.focus()
@@ -231,9 +237,17 @@ export function TaskLauncherForm({
       setBlockedPrefill((current) => [current, prefill.prompt].filter(Boolean).join('\n\n'))
       return
     }
-    if (prefill.delegate) setDelegate(true)
-    if (prefill.runtimeId && !text) setRuntimeId(prefill.runtimeId)
-    setText((current) => [current, prefill.prompt].filter(Boolean).join('\n\n'))
+    const evaluation = evaluateDraftPrefillConflict(draftStateRef.current, prefill)
+    if (evaluation.kind === 'noop') return
+    if (evaluation.kind === 'conflict') {
+      setPrefillConflict(prefill)
+      return
+    }
+    draftStateRef.current = evaluation.next
+    setPrefillConflict(null)
+    setDelegate(evaluation.next.delegate)
+    if (evaluation.next.runtimeId) setRuntimeId(evaluation.next.runtimeId)
+    setText(evaluation.next.text)
   }, [prefill])
   const close = () => {
     setOpen(false)
@@ -468,6 +482,65 @@ export function TaskLauncherForm({
         </Button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-surface-l0/35 p-4">
+        {prefillConflict && (
+          <div
+            role="alert"
+            className="space-y-2 rounded-[var(--radius-card)] border border-status-warning/40 bg-status-warning/10 p-3 text-xs shadow-[var(--skin-shadow-elevation-1)]"
+          >
+            <p className="font-medium text-ink-primary">
+              You have an unfinished draft
+              {selectedProfile ? ` on ${selectedProfile.name}` : ''}.
+            </p>
+            <p className="text-ink-secondary">
+              The incoming prompt targets{' '}
+              {runtimeRegistry.profiles.find((p) => p.id === prefillConflict.runtimeId)?.name ??
+                (prefillConflict.delegate ? 'delegated execution' : 'a different mode')}
+              . Choose how to handle it:
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="default"
+                disabled={locked}
+                onClick={() => {
+                  const next = resolveDraftPrefillConflict(
+                    { text, runtimeId, delegate },
+                    prefillConflict,
+                    'separate',
+                  )
+                  setText(next.text)
+                  setRuntimeId(next.runtimeId)
+                  setDelegate(next.delegate)
+                  setPrefillConflict(null)
+                }}
+              >
+                Start separate draft
+                {prefillConflict.runtimeId
+                  ? ` on ${runtimeRegistry.profiles.find((p) => p.id === prefillConflict.runtimeId)?.name ?? 'target computer'}`
+                  : ''}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={locked}
+                onClick={() => {
+                  const next = resolveDraftPrefillConflict(
+                    { text, runtimeId, delegate },
+                    prefillConflict,
+                    'append',
+                  )
+                  setText(next.text)
+                  setPrefillConflict(null)
+                }}
+              >
+                Append to {selectedProfile?.name ?? 'current'} draft
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setPrefillConflict(null)}>
+                Keep my current draft
+              </Button>
+            </div>
+          </div>
+        )}
         {blockedPrefill && (
           <div className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-[var(--surface-module-effective)] p-3 text-xs shadow-[var(--skin-shadow-elevation-1)]">
             <p className="text-ink-secondary">

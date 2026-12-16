@@ -1,6 +1,6 @@
 import { useApplicationState } from '@dovo/studio-core/state'
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
-import { parsePrSearchQuery } from '@dovo/protocol'
+import { parseLauncherQuery, parsePrSearchQuery } from '@dovo/protocol'
 import type { StudioCommand } from '@dovo/studio-core'
 import { Search } from 'lucide-react'
 import {
@@ -147,25 +147,41 @@ export function CommandPalette({
   )
   const filtered = useMemo(() => {
     const prQuery = parsePrSearchQuery(query)
-    const scoped = scope && !prQuery ? items.filter((item) => item.kind === scope) : items
+    const parsedShared = parseLauncherQuery(query)
+    const effectivePrNumber = prQuery?.number ?? parsedShared.prNumber
+    const scoped =
+      scope && !prQuery && parsedShared.prNumber === undefined
+        ? items.filter((item) => item.kind === scope)
+        : items
+    const baseText = parsedShared.chips.length > 0 ? parsedShared.text : terms
     const tokens = prQuery
       ? [
           ...(prQuery.repoSlug ? [prQuery.repoSlug] : []),
           ...(prQuery.number !== undefined ? [String(prQuery.number)] : []),
         ]
-      : terms
-        ? terms.split(/\s+/).filter(Boolean)
-        : []
-    if (!tokens.length) return scoped.map((item) => item.command)
+      : [
+          ...(effectivePrNumber !== undefined ? [String(effectivePrNumber)] : []),
+          ...(parsedShared.computer ? [parsedShared.computer] : []),
+          ...(baseText ? baseText.toLowerCase().split(/\s+/).filter(Boolean) : []),
+        ]
+    if (!tokens.length && !parsedShared.status) return scoped.map((item) => item.command)
     const scored: Array<{ command: StudioCommand; score: number }> = []
     for (const { command, title, subtitle, category, aliases } of scoped) {
-      let score = scoreCommand(title, subtitle, category, aliases, tokens)
-      if (prQuery && prQuery.number !== undefined && score > 0) {
+      if (parsedShared.status === 'needs-me') {
+        const hay = `${title} ${subtitle} ${category}`
+        if (!/needs you|approval|question|input|inbox/.test(hay)) continue
+      }
+      if (parsedShared.status === 'failed') {
+        const hay = `${title} ${subtitle} ${category}`
+        if (!/fail|error|broken/.test(hay)) continue
+      }
+      let score = tokens.length ? scoreCommand(title, subtitle, category, aliases, tokens) : 2
+      if (effectivePrNumber !== undefined && score > 0) {
         if (
-          title.includes(`#${prQuery.number}`) ||
-          subtitle.includes(`#${prQuery.number}`) ||
+          title.includes(`#${effectivePrNumber}`) ||
+          subtitle.includes(`#${effectivePrNumber}`) ||
           aliases?.some(
-            (a) => a.includes(`#${prQuery.number}`) || a.includes(`/pull/${prQuery.number}`),
+            (a) => a.includes(`#${effectivePrNumber}`) || a.includes(`/pull/${effectivePrNumber}`),
           )
         ) {
           score += 10
