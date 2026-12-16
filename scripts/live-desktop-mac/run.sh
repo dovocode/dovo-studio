@@ -73,13 +73,13 @@ trap cleanup EXIT INT TERM
 EXTRA_ARGS=()
 # Only auto-select a fine-tuned unified Skydive GGUF (never an untrained /base/ download)
 UNIFIED_GGUF="$(ls /tmp/skydive-sub1g/*Skydive*Q5_K_M*.gguf /tmp/skydive-sub1g/*/*Skydive*Q5_K_M*.gguf 2>/dev/null | head -n 1 || true)"
-UNIFIED_MMPROJ="$(ls /tmp/skydive-sub1g/*mmproj*.gguf /tmp/skydive-sub1g/*/*mmproj*.gguf 2>/dev/null | head -n 1 || true)"
+UNIFIED_MMPROJ="$(ls /tmp/skydive-sub1g/*mmproj*Skydive*.gguf /tmp/skydive-sub1g/*mmproj*.gguf 2>/dev/null | head -n 1 || true)"
 MAI_GGUF="/tmp/skydive-minimal/models/MAI-UI-2B.Q4_K_M.gguf"
 MAI_MMPROJ="/tmp/skydive-minimal/models/MAI-UI-2B.mmproj-Q8_0.gguf"
 
 if [[ -n "$UNIFIED_GGUF" && -n "$UNIFIED_MMPROJ" ]] && command -v llama-server >/dev/null 2>&1; then
-  echo "[4/4] Starting Unified <706 MB Qwen3.5-0.8B Metal server (port 18310)..."
-  llama-server -m "$UNIFIED_GGUF" --mmproj "$UNIFIED_MMPROJ" -ngl 99 --port 18310 --host 127.0.0.1 -c 4096 --jinja >/tmp/skydive-mac/llama-unified.log 2>&1 &
+  echo "[4/4] Starting Unified 711 MB Qwen3.5-0.8B-Skydive Metal server (port 18310)..."
+  llama-server -m "$UNIFIED_GGUF" --mmproj "$UNIFIED_MMPROJ" -ngl 99 --port 18310 --host 127.0.0.1 -c 4096 --jinja --reasoning off >/tmp/skydive-mac/llama-unified.log 2>&1 &
   LLAMA_PID=$!
   for _ in $(seq 1 40); do
     curl -sf http://127.0.0.1:18310/health >/dev/null 2>&1 && break
