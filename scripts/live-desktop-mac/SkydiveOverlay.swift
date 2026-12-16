@@ -1,6 +1,8 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
 import CoreGraphics
+import Darwin
 import Foundation
 import QuartzCore
 import ScreenCaptureKit
@@ -112,19 +114,52 @@ struct ActionRequest: Codable {
     let menuPath: String?
 }
 
-// MARK: - Thread-Safe JSON-Lines Stdout Emitter
+// MARK: - Thread-Safe JSON-Lines Transport (Unix Domain Socket or Stdio)
 
-final class StdoutEmitter {
-    private let queue = DispatchQueue(label: "dev.dovo.skydive.stdout")
+final class BridgeTransport {
+    private let queue = DispatchQueue(label: "dev.dovo.skydive.tx")
+    private var sockFd: Int32 = -1
+
+    var isSocketMode: Bool { sockFd >= 0 }
+
+    func connectUnixSocket(path: String) -> Bool {
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        let maxLen = MemoryLayout.size(ofValue: addr.sun_path) - 1
+        guard bytes.count <= maxLen else {
+            Darwin.close(fd)
+            return false
+        }
+        withUnsafeMutableBytes(of: &addr.sun_path) { buf in
+            for (i, b) in bytes.enumerated() {
+                buf[i] = b
+            }
+            buf[bytes.count] = 0
+        }
+        let len = socklen_t(MemoryLayout<sockaddr_un>.size)
+        let rc = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.connect(fd, sa, len)
+            }
+        }
+        if rc != 0 {
+            Darwin.close(fd)
+            return false
+        }
+        sockFd = fd
+        return true
+    }
 
     func emit(_ dict: [String: Any]) {
         queue.async {
             guard let data = try? JSONSerialization.data(withJSONObject: dict, options: []),
                   var line = String(data: data, encoding: .utf8) else { return }
             line.append("\n")
-            if let bytes = line.data(using: .utf8) {
-                FileHandle.standardOutput.write(bytes)
-            }
+            guard let bytes = line.data(using: .utf8) else { return }
+            self.writeBytesLocked(bytes)
         }
     }
 
@@ -134,14 +169,110 @@ final class StdoutEmitter {
             guard let data = try? enc.encode(value),
                   var line = String(data: data, encoding: .utf8) else { return }
             line.append("\n")
-            if let bytes = line.data(using: .utf8) {
-                FileHandle.standardOutput.write(bytes)
+            guard let bytes = line.data(using: .utf8) else { return }
+            self.writeBytesLocked(bytes)
+        }
+    }
+
+    private func writeBytesLocked(_ data: Data) {
+        if sockFd >= 0 {
+            data.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                var sent = 0
+                while sent < data.count {
+                    let n = Darwin.write(sockFd, base.advanced(by: sent), data.count - sent)
+                    if n <= 0 { break }
+                    sent += n
+                }
+            }
+        } else {
+            FileHandle.standardOutput.write(data)
+        }
+    }
+
+    func startReadLoop(onLine: @escaping (String) -> Void, onClose: @escaping () -> Void) {
+        DispatchQueue.global(qos: .userInteractive).async {
+            if self.sockFd >= 0 {
+                var buf = Data()
+                var tmp = [UInt8](repeating: 0, count: 8192)
+                while true {
+                    let n = Darwin.read(self.sockFd, &tmp, tmp.count)
+                    if n <= 0 { break }
+                    buf.append(contentsOf: tmp[0..<n])
+                    while let nl = buf.firstIndex(of: 0x0A) {
+                        let lineData = buf.subdata(in: 0..<nl)
+                        buf.removeSubrange(0...nl)
+                        if let line = String(data: lineData, encoding: .utf8) {
+                            onLine(line)
+                        }
+                    }
+                }
+            } else {
+                while let line = readLine() {
+                    onLine(line)
+                }
+            }
+            onClose()
+        }
+    }
+
+    func close() {
+        queue.sync {
+            if sockFd >= 0 {
+                Darwin.close(sockFd)
+                sockFd = -1
             }
         }
     }
 }
 
-let emitter = StdoutEmitter()
+let emitter = BridgeTransport()
+
+// MARK: - macOS Permissions (Accessibility, Screen Recording, Microphone)
+
+func microphoneStatusString() -> String {
+    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    case .authorized: return "authorized"
+    case .notDetermined: return "not_determined"
+    case .denied: return "denied"
+    case .restricted: return "restricted"
+    @unknown default: return "unknown"
+    }
+}
+
+func microphoneGranted() -> Bool {
+    AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+}
+
+func openPrivacySettingsPane(_ anchor: String) {
+    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
+        NSWorkspace.shared.open(url)
+    }
+    // Bring System Settings to foreground so it never hides behind other windows
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        if let settingsApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first {
+            settingsApp.activate(options: [.activateAllWindows])
+        }
+    }
+}
+
+func revealAppBundleInFinder() {
+    let url = Bundle.main.bundleURL
+    NSWorkspace.shared.activateFileViewerSelecting([url])
+}
+
+func currentPermissionSnapshot(eventTap: Bool = false) -> [String: Any] {
+    [
+        "accessibility": AXIsProcessTrusted(),
+        "screenRecording": CGPreflightScreenCaptureAccess(),
+        "microphone": microphoneGranted(),
+        "microphoneStatus": microphoneStatusString(),
+        "screens": NSScreen.screens.count,
+        "eventTap": eventTap,
+        "bundlePath": Bundle.main.bundlePath,
+        "bundleId": Bundle.main.bundleIdentifier ?? "dev.dovo.skydive-live",
+    ]
+}
 
 // MARK: - Multi-Display Coordinate System (Exact 4-Display Support)
 
@@ -679,6 +810,42 @@ func fallbackScreencaptureCGImage(displayId: UInt32) -> (CGImage, UInt32)? {
     return (cg, actualDid)
 }
 
+func captureViaScreenCaptureKit(displayId: UInt32, timeoutSeconds: Double = 2.5) async -> (CGImage, UInt32)? {
+    do {
+        return try await withThrowingTaskGroup(of: (CGImage, UInt32)?.self) { group in
+            group.addTask {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard let scDisplay = content.displays.first(where: { $0.displayID == displayId }) ?? content.displays.first else {
+                    return nil
+                }
+                let actualId = scDisplay.displayID
+                let myPid = ProcessInfo.processInfo.processIdentifier
+                let myApps = content.applications.filter { $0.processID == myPid }
+                let filter = SCContentFilter(display: scDisplay, excludingApplications: myApps, exceptingWindows: [])
+
+                let cfg = SCStreamConfiguration()
+                let targetW = min(scDisplay.width, 1920)
+                let targetH = Int(Double(scDisplay.height) * Double(targetW) / Double(max(1, scDisplay.width)))
+                cfg.width = targetW
+                cfg.height = targetH
+                cfg.showsCursor = false
+
+                let img = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+                return (img, actualId)
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+                return nil
+            }
+            let first = try await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    } catch {
+        return nil
+    }
+}
+
 func captureDisplayAndOcr(
     displayId: UInt32,
     savePath: String?,
@@ -690,29 +857,12 @@ func captureDisplayAndOcr(
     var actualId: UInt32 = displayId
     var captureBackend = "sck"
 
-    do {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        if let scDisplay = content.displays.first(where: { $0.displayID == displayId }) ?? content.displays.first {
-            actualId = scDisplay.displayID
-            let myPid = ProcessInfo.processInfo.processIdentifier
-            let myApps = content.applications.filter { $0.processID == myPid }
-            let filter = SCContentFilter(display: scDisplay, excludingApplications: myApps, exceptingWindows: [])
-
-            let cfg = SCStreamConfiguration()
-            // Capture up to 1920px wide on GPU for crisp, fast Vision ANE OCR (~80-130ms)
-            let targetW = min(scDisplay.width, 1920)
-            let targetH = Int(Double(scDisplay.height) * Double(targetW) / Double(max(1, scDisplay.width)))
-            cfg.width = targetW
-            cfg.height = targetH
-            cfg.showsCursor = false
-
-            cgImg = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-        }
-    } catch {
-        cgImg = nil
+    if let sck = await captureViaScreenCaptureKit(displayId: displayId, timeoutSeconds: 2.5) {
+        cgImg = sck.0
+        actualId = sck.1
     }
 
-    // Seamless fallback to macOS screencapture if ScreenCaptureKit returned 0 displays or permission error
+    // Seamless fallback to macOS screencapture if ScreenCaptureKit timed out, threw, or returned 0 displays
     if cgImg == nil {
         if let fb = fallbackScreencaptureCGImage(displayId: displayId) {
             cgImg = fb.0
@@ -1421,12 +1571,20 @@ final class GlassHudController: NSObject, NSTextFieldDelegate {
     private let confirmRow = NSView()
     private let confirmBtn = NSButton(title: "Confirm (Y)", target: nil, action: nil)
     private let cancelBtn = NSButton(title: "Cancel (Esc)", target: nil, action: nil)
+    private let permRow = NSView()
+    private let grantPermsBtn = NSButton(title: "Grant Permissions", target: nil, action: nil)
+    private let openSettingsBtn = NSButton(title: "Open Settings", target: nil, action: nil)
+    private let revealAppBtn = NSButton(title: "Reveal App", target: nil, action: nil)
+    private let dismissPermBtn = NSButton(title: "Dismiss", target: nil, action: nil)
     private let commandInput = NSTextField()
 
     var currentState: String = "idle"
     var activeConfirmId: String? = nil
+    var permBannerVisible: Bool = false
     var inputVisible: Bool = false
     var currentDisplayId: UInt32 = CGMainDisplayID()
+    var onRequestPerms: (() -> Void)? = nil
+    var onOpenMissingSettings: (() -> Void)? = nil
     private var userCustomOriginByDisplay: [UInt32: CGPoint] = [:]
     private var previousFrontApp: NSRunningApplication? = nil
     private var commandHistory: [String] = []
@@ -1520,6 +1678,29 @@ final class GlassHudController: NSObject, NSTextFieldDelegate {
         confirmRow.addSubview(cancelBtn)
         confirmRow.isHidden = true
 
+        grantPermsBtn.bezelStyle = .rounded
+        grantPermsBtn.contentTintColor = NSColor(calibratedRed: 0.14, green: 0.86, blue: 1.00, alpha: 1.0)
+        grantPermsBtn.target = self
+        grantPermsBtn.action = #selector(onGrantPermsClicked)
+
+        openSettingsBtn.bezelStyle = .rounded
+        openSettingsBtn.target = self
+        openSettingsBtn.action = #selector(onOpenSettingsClicked)
+
+        revealAppBtn.bezelStyle = .rounded
+        revealAppBtn.target = self
+        revealAppBtn.action = #selector(onRevealAppClicked)
+
+        dismissPermBtn.bezelStyle = .rounded
+        dismissPermBtn.target = self
+        dismissPermBtn.action = #selector(onDismissPermClicked)
+
+        permRow.addSubview(grantPermsBtn)
+        permRow.addSubview(openSettingsBtn)
+        permRow.addSubview(revealAppBtn)
+        permRow.addSubview(dismissPermBtn)
+        permRow.isHidden = true
+
         commandInput.placeholderString = "Type a desktop command in any European language… (↑/↓ history, Enter run, Esc close)"
         commandInput.font = NSFont.systemFont(ofSize: 13.5, weight: .regular)
         commandInput.textColor = .white
@@ -1538,6 +1719,7 @@ final class GlassHudController: NSObject, NSTextFieldDelegate {
         effectView.addSubview(modeButton)
         effectView.addSubview(typeButton)
         effectView.addSubview(confirmRow)
+        effectView.addSubview(permRow)
         effectView.addSubview(commandInput)
 
         layoutSubviews()
@@ -1549,8 +1731,9 @@ final class GlassHudController: NSObject, NSTextFieldDelegate {
         let did = screenDisplayID(screen)
         currentDisplayId = did
         let vis = screen.visibleFrame
-        let h: CGFloat = (activeConfirmId != nil || inputVisible) ? 114 : 68
-        let w: CGFloat = min(vis.width - 40, (activeConfirmId != nil || inputVisible) ? 640 : 610)
+        let expanded = (activeConfirmId != nil || inputVisible || permBannerVisible)
+        let h: CGFloat = expanded ? 114 : 68
+        let w: CGFloat = min(vis.width - 40, expanded ? 640 : 610)
         let x: CGFloat
         let y: CGFloat
         if let custom = userCustomOriginByDisplay[did] {
@@ -1593,16 +1776,23 @@ final class GlassHudController: NSObject, NSTextFieldDelegate {
         confirmBtn.frame = CGRect(x: confirmRow.bounds.width - 230, y: 3, width: 110, height: 28)
         cancelBtn.frame = CGRect(x: confirmRow.bounds.width - 112, y: 3, width: 110, height: 28)
 
+        permRow.frame = CGRect(x: 16, y: 12, width: w - 32, height: 34)
+        let pw = permRow.bounds.width
+        dismissPermBtn.frame = CGRect(x: pw - 86, y: 3, width: 84, height: 28)
+        revealAppBtn.frame = CGRect(x: pw - 196, y: 3, width: 104, height: 28)
+        openSettingsBtn.frame = CGRect(x: pw - 322, y: 3, width: 120, height: 28)
+        grantPermsBtn.frame = CGRect(x: pw - 472, y: 3, width: 144, height: 28)
+
         commandInput.frame = CGRect(x: 18, y: 14, width: w - 36, height: 30)
     }
 
     func update(state: String?, text: String?, subtext: String?, badge: String? = nil, displayId: UInt32?, confirmId: String? = nil) {
         if let st = state {
             currentState = st
-            waveform.hudState = st
+            waveform.hudState = (st == "perms") ? "escalate" : st
             let border = waveform.accentColor()
-            effectView.layer?.borderColor = border.withAlphaComponent(st == "confirm" ? 0.95 : 0.72).cgColor
-            effectView.layer?.borderWidth = (st == "confirm") ? 2.2 : 1.4
+            effectView.layer?.borderColor = border.withAlphaComponent((st == "confirm" || st == "perms") ? 0.95 : 0.72).cgColor
+            effectView.layer?.borderWidth = (st == "confirm" || st == "perms") ? 2.2 : 1.4
         }
         if let t = text { titleLabel.stringValue = t }
         if let s = subtext { subLabel.stringValue = s }
@@ -1611,12 +1801,26 @@ final class GlassHudController: NSObject, NSTextFieldDelegate {
         if let cid = confirmId {
             activeConfirmId = cid
             inputVisible = false
+            permBannerVisible = false
             commandInput.isHidden = true
+            permRow.isHidden = true
             confirmRow.isHidden = false
+            panel.allowsKeyFocus = false
+        } else if state == "perms" {
+            activeConfirmId = nil
+            inputVisible = false
+            permBannerVisible = true
+            commandInput.isHidden = true
+            confirmRow.isHidden = true
+            permRow.isHidden = false
             panel.allowsKeyFocus = false
         } else if state != "confirm" {
             activeConfirmId = nil
             confirmRow.isHidden = true
+            if state == "acting" || state == "listening" || state == "thinking" {
+                permBannerVisible = false
+                permRow.isHidden = true
+            }
         }
 
         if !inputVisible {
@@ -1624,6 +1828,13 @@ final class GlassHudController: NSObject, NSTextFieldDelegate {
             repositionToScreen(targetScreen, animated: false)
         }
         waveform.needsDisplay = true
+    }
+
+    func hidePermBanner() {
+        guard permBannerVisible else { return }
+        permBannerVisible = false
+        permRow.isHidden = true
+        repositionToScreen(screenForDisplayID(currentDisplayId), animated: true)
     }
 
     func updateXRayButton(_ active: Bool) {
@@ -1750,6 +1961,22 @@ final class GlassHudController: NSObject, NSTextFieldDelegate {
     @objc private func onConfirmCancel() {
         handleConfirmShortcut(approved: false)
     }
+
+    @objc private func onGrantPermsClicked() {
+        onRequestPerms?()
+    }
+
+    @objc private func onOpenSettingsClicked() {
+        onOpenMissingSettings?()
+    }
+
+    @objc private func onRevealAppClicked() {
+        revealAppBundleInFinder()
+    }
+
+    @objc private func onDismissPermClicked() {
+        hidePermBanner()
+    }
 }
 
 // MARK: - Main App Delegate (Menu Bar + 4-Display Overlays + CGEvent Tap Hotkeys + Bidirectional RPC)
@@ -1795,10 +2022,21 @@ final class SkydiveAppDelegate: NSObject, NSApplicationDelegate {
     private var localKeyMonitor: Any?
     var eventTap: CFMachPort?
     private var eventTapSource: CFRunLoopSource?
+    var parentPid: pid_t = 0
+    private var permPollTimer: Timer?
+    private var lastAxTrusted: Bool = AXIsProcessTrusted()
+    private var lastSrTrusted: Bool = CGPreflightScreenCaptureAccess()
+    private var lastMicTrusted: Bool = microphoneGranted()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupOverlays()
         hudController = GlassHudController()
+        hudController.onRequestPerms = { [weak self] in
+            self?.requestAllMissingPermissions(openSettings: true)
+        }
+        hudController.onOpenMissingSettings = { [weak self] in
+            self?.openFirstMissingPrivacyPane()
+        }
         setupStatusBar()
         setupGlobalHotkeys()
 
@@ -1821,14 +2059,38 @@ final class SkydiveAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // Notify Python that native app is ready with exact 4-display geometry
-        emitter.emit([
-            "event": "ready",
-            "accessibility": AXIsProcessTrusted(),
-            "screenRecording": CGPreflightScreenCaptureAccess(),
-            "screens": NSScreen.screens.count,
-            "eventTap": (eventTap != nil),
-        ])
+        // Live permission & parent-process watcher (1.5s): hot-upgrades CGEventTap as soon as Accessibility turns ON!
+        permPollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if self.parentPid > 0 && Darwin.kill(self.parentPid, 0) != 0 {
+                NSApp.terminate(nil)
+                return
+            }
+            let ax = AXIsProcessTrusted()
+            let sr = CGPreflightScreenCaptureAccess()
+            let mic = microphoneGranted()
+            if ax != self.lastAxTrusted || sr != self.lastSrTrusted || mic != self.lastMicTrusted {
+                let axBecameOn = (!self.lastAxTrusted && ax)
+                self.lastAxTrusted = ax
+                self.lastSrTrusted = sr
+                self.lastMicTrusted = mic
+                if axBecameOn && self.eventTap == nil {
+                    _ = self.upgradeToEventTapIfPossible()
+                }
+                if ax && sr {
+                    self.hudController.hidePermBanner()
+                }
+                self.rebuildMenu()
+                var ev = currentPermissionSnapshot(eventTap: self.eventTap != nil)
+                ev["event"] = "perms_changed"
+                emitter.emit(ev)
+            }
+        }
+
+        // Notify Python that native app is ready with exact display & permission state
+        var readyPayload = currentPermissionSnapshot(eventTap: eventTap != nil)
+        readyPayload["event"] = "ready"
+        emitter.emit(readyPayload)
 
         // Warm up Apple Vision ANE OCR model in the background so first real OCR call is ~100ms
         DispatchQueue.global(qos: .utility).async {
@@ -1839,7 +2101,7 @@ final class SkydiveAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        startStdinRpcLoop()
+        startRpcLoop()
     }
 
     @objc private func onScreenParametersChanged() {
@@ -1961,15 +2223,30 @@ final class SkydiveAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         statusMenu.addItem(NSMenuItem.separator())
+        let micOn = microphoneGranted()
+        if !axOn || !srOn || !micOn {
+            let reqAllItem = NSMenuItem(title: "Grant Missing Permissions…", action: #selector(onRequestAllPermsMenu), keyEquivalent: "")
+            reqAllItem.target = self
+            statusMenu.addItem(reqAllItem)
+        }
         let permTitle = "Accessibility: \(axOn ? "✅ ON" : "⚠️ OFF (Click to open Settings)")"
-        let permItem = NSMenuItem(title: permTitle, action: axOn ? nil : #selector(openAccessibilitySettings), keyEquivalent: "")
+        let permItem = NSMenuItem(title: permTitle, action: #selector(openAccessibilitySettings), keyEquivalent: "")
         permItem.target = self
         statusMenu.addItem(permItem)
 
         let srTitle = "Screen Recording: \(srOn ? "✅ ON" : "⚠️ OFF (Click to open Settings)")"
-        let srItem = NSMenuItem(title: srTitle, action: srOn ? nil : #selector(openScreenRecordingSettings), keyEquivalent: "")
+        let srItem = NSMenuItem(title: srTitle, action: #selector(openScreenRecordingSettings), keyEquivalent: "")
         srItem.target = self
         statusMenu.addItem(srItem)
+
+        let micTitle = "Microphone: \(micOn ? "✅ ON" : "⚠️ \(microphoneStatusString().uppercased()) (Click)")"
+        let micItem = NSMenuItem(title: micTitle, action: #selector(openMicrophoneSettings), keyEquivalent: "")
+        micItem.target = self
+        statusMenu.addItem(micItem)
+
+        let revealItem = NSMenuItem(title: "Reveal SkydiveLive.app in Finder", action: #selector(onRevealAppMenu), keyEquivalent: "")
+        revealItem.target = self
+        statusMenu.addItem(revealItem)
 
         statusMenu.addItem(NSMenuItem.separator())
         let quitItem = NSMenuItem(title: "Quit Dovo Live Desktop", action: #selector(onQuitClicked), keyEquivalent: "q")
@@ -2047,27 +2324,42 @@ final class SkydiveAppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    private func teardownFallbackMonitors() {
+        if let m = globalFlagsMonitor { NSEvent.removeMonitor(m); globalFlagsMonitor = nil }
+        if let m = localFlagsMonitor { NSEvent.removeMonitor(m); localFlagsMonitor = nil }
+        if let m = globalKeyMonitor { NSEvent.removeMonitor(m); globalKeyMonitor = nil }
+        if let m = localKeyMonitor { NSEvent.removeMonitor(m); localKeyMonitor = nil }
+    }
+
+    private func upgradeToEventTapIfPossible() -> Bool {
+        guard AXIsProcessTrusted() else { return false }
+        let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: skydiveEventTapCallback,
+            userInfo: refcon
+        ) else {
+            return false
+        }
+        teardownFallbackMonitors()
+        eventTap = tap
+        eventTapSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        if let src = eventTapSource {
+            CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+            return true
+        }
+        return false
+    }
+
     private func setupGlobalHotkeys() {
         // Prefer active CGEventTap when Accessibility is enabled (swallows ⌥Space, ⌥X, Y/Esc cleanly!)
-        if AXIsProcessTrusted() {
-            let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
-            let refcon = Unmanaged.passUnretained(self).toOpaque()
-            if let tap = CGEvent.tapCreate(
-                tap: .cgSessionEventTap,
-                place: .headInsertEventTap,
-                options: .defaultTap,
-                eventsOfInterest: mask,
-                callback: skydiveEventTapCallback,
-                userInfo: refcon
-            ) {
-                eventTap = tap
-                eventTapSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-                if let src = eventTapSource {
-                    CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
-                    CGEvent.tapEnable(tap: tap, enable: true)
-                    return
-                }
-            }
+        if upgradeToEventTapIfPossible() {
+            return
         }
 
         // Fallback when Accessibility is OFF: NSEvent passive global + local monitors
@@ -2109,16 +2401,58 @@ final class SkydiveAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func startStdinRpcLoop() {
-        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
-            let decoder = JSONDecoder()
-            while let line = readLine() {
+    private func startRpcLoop() {
+        let decoder = JSONDecoder()
+        emitter.startReadLoop(
+            onLine: { [weak self] line in
                 guard let data = line.data(using: .utf8),
-                      let cmd = try? decoder.decode(RpcCommand.self, from: data) else { continue }
+                      let cmd = try? decoder.decode(RpcCommand.self, from: data) else { return }
                 self?.handleRpc(cmd)
+            },
+            onClose: {
+                DispatchQueue.main.async { NSApp.terminate(nil) }
             }
-            DispatchQueue.main.async { NSApp.terminate(nil) }
+        )
+    }
+
+    func openFirstMissingPrivacyPane() {
+        if !AXIsProcessTrusted() {
+            openPrivacySettingsPane("Privacy_Accessibility")
+        } else if !CGPreflightScreenCaptureAccess() {
+            openPrivacySettingsPane("Privacy_ScreenCapture")
+        } else if !microphoneGranted() {
+            openPrivacySettingsPane("Privacy_Microphone")
+        } else {
+            openPrivacySettingsPane("Privacy_Accessibility")
         }
+    }
+
+    func requestAllMissingPermissions(openSettings: Bool) {
+        let axBefore = AXIsProcessTrusted()
+        let srBefore = CGPreflightScreenCaptureAccess()
+        let micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+
+        if !axBefore {
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(opts)
+        }
+        if !srBefore {
+            _ = CGRequestScreenCaptureAccess()
+        }
+        if micStatus == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] _ in
+                DispatchQueue.main.async {
+                    self?.rebuildMenu()
+                }
+            }
+        }
+        if openSettings && (!axBefore || !srBefore || micStatus == .denied || micStatus == .restricted) {
+            // Brief 0.35s delay lets native macOS TCC dialogs appear first without being covered immediately
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.openFirstMissingPrivacyPane()
+            }
+        }
+        rebuildMenu()
     }
 
     private func handleRpc(_ cmd: RpcCommand) {
@@ -2247,27 +2581,16 @@ final class SkydiveAppDelegate: NSObject, NSApplicationDelegate {
             }
 
         case "check_perms":
-            let out: [String: Any] = [
-                "reqId": cmd.reqId ?? "",
-                "accessibility": AXIsProcessTrusted(),
-                "screenRecording": CGPreflightScreenCaptureAccess(),
-                "screens": NSScreen.screens.count,
-                "eventTap": (eventTap != nil),
-            ]
+            var out = currentPermissionSnapshot(eventTap: eventTap != nil)
+            out["reqId"] = cmd.reqId ?? ""
             emitter.emit(out)
 
         case "request_perms":
             DispatchQueue.main.async {
-                let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-                let ax = AXIsProcessTrustedWithOptions(opts)
-                let sr = CGRequestScreenCaptureAccess()
-                self.rebuildMenu()
-                emitter.emit([
-                    "reqId": cmd.reqId ?? "",
-                    "accessibility": ax,
-                    "screenRecording": sr,
-                    "screens": NSScreen.screens.count,
-                ])
+                self.requestAllMissingPermissions(openSettings: true)
+                var out = currentPermissionSnapshot(eventTap: self.eventTap != nil)
+                out["reqId"] = cmd.reqId ?? ""
+                emitter.emit(out)
             }
 
         case "get_context":
@@ -2352,51 +2675,103 @@ final class SkydiveAppDelegate: NSObject, NSApplicationDelegate {
         emitter.emit(["event": "select_mic", "micId": sender.tag])
     }
 
+    @objc private func onRequestAllPermsMenu() {
+        requestAllMissingPermissions(openSettings: true)
+    }
+
+    @objc private func onRevealAppMenu() {
+        revealAppBundleInFinder()
+    }
+
     @objc private func openAccessibilitySettings() {
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(opts)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
+        if !AXIsProcessTrusted() {
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(opts)
         }
+        openPrivacySettingsPane("Privacy_Accessibility")
     }
 
     @objc private func openScreenRecordingSettings() {
-        _ = CGRequestScreenCaptureAccess()
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
+        if !CGPreflightScreenCaptureAccess() {
+            _ = CGRequestScreenCaptureAccess()
         }
+        openPrivacySettingsPane("Privacy_ScreenCapture")
+    }
+
+    @objc private func openMicrophoneSettings() {
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] _ in
+                DispatchQueue.main.async { self?.rebuildMenu() }
+            }
+        }
+        openPrivacySettingsPane("Privacy_Microphone")
     }
 
     @objc private func onQuitClicked() {
         emitter.emit(["event": "quit_requested"])
+        emitter.close()
         NSApp.terminate(nil)
     }
 }
 
 // MARK: - CLI Entrypoint
 
+func argValue(_ flag: String, in args: [String]) -> String? {
+    guard let idx = args.firstIndex(of: flag), idx + 1 < args.count else { return nil }
+    return args[idx + 1]
+}
+
 let args = CommandLine.arguments
 if args.contains("--request-perms") {
-    let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-    let ax = AXIsProcessTrustedWithOptions(opts)
-    let screen = CGRequestScreenCaptureAccess()
-    let out: [String: Any] = ["accessibility": ax, "screenRecording": screen, "screens": NSScreen.screens.count]
-    if let d = try? JSONSerialization.data(withJSONObject: out), let s = String(data: d, encoding: .utf8) {
-        print(s)
+    // Run on a live AppKit run loop briefly so macOS TCC prompts & System Settings actually open cleanly!
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    DispatchQueue.main.async {
+        if !AXIsProcessTrusted() {
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(opts)
+        }
+        if !CGPreflightScreenCaptureAccess() {
+            _ = CGRequestScreenCaptureAccess()
+        }
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+        }
+        if !AXIsProcessTrusted() {
+            openPrivacySettingsPane("Privacy_Accessibility")
+        } else if !CGPreflightScreenCaptureAccess() {
+            openPrivacySettingsPane("Privacy_ScreenCapture")
+        } else if !microphoneGranted() {
+            openPrivacySettingsPane("Privacy_Microphone")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            let out = currentPermissionSnapshot(eventTap: false)
+            if let d = try? JSONSerialization.data(withJSONObject: out), let s = String(data: d, encoding: .utf8) {
+                print(s)
+            }
+            NSApp.terminate(nil)
+        }
     }
-    exit(0)
+    app.run()
 } else if args.contains("--check-perms") {
-    let ax = AXIsProcessTrusted()
-    let screen = CGPreflightScreenCaptureAccess()
-    let out: [String: Any] = ["accessibility": ax, "screenRecording": screen, "screens": NSScreen.screens.count]
+    let out = currentPermissionSnapshot(eventTap: false)
     if let d = try? JSONSerialization.data(withJSONObject: out), let s = String(data: d, encoding: .utf8) {
         print(s)
     }
     exit(0)
 } else {
+    if let sockPath = argValue("--socket", in: args) {
+        if !emitter.connectUnixSocket(path: sockPath) {
+            fputs("SkydiveLive: failed to connect Unix socket at \(sockPath)\n", stderr)
+            exit(2)
+        }
+    }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let delegate = SkydiveAppDelegate()
+    if let ppidStr = argValue("--parent-pid", in: args), let ppid = Int32(ppidStr) {
+        delegate.parentPid = ppid
+    }
     app.delegate = delegate
     app.run()
 }

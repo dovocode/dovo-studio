@@ -27,6 +27,7 @@ import queue
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -746,23 +747,120 @@ def detect_lang_hint(text: str) -> str:
 # MARK: - Imperative Shell: Persistent Native SkydiveLive.app Bidirectional RPC Bridge
 
 class NativeBridge:
-    """Persistent bidirectional JSON-lines bridge to SkydiveLive.app (0ms spawn overhead)."""
+    """Persistent bidirectional JSON-lines bridge to SkydiveLive.app (LaunchServices Unix socket for clean TCC identity, stdio fallback)."""
 
     def __init__(self, binary_path: Path | None, enabled: bool = True, on_event: Callable[[dict[str, Any]], None] | None = None):
         self.binary = binary_path
         self.enabled = enabled and binary_path is not None and binary_path.exists()
         self.on_event = on_event
         self.proc: subprocess.Popen[str] | None = None
+        self._srv_sock: socket.socket | None = None
+        self._cli_sock: socket.socket | None = None
+        self._sock_path: Path | None = None
+        self._connected = False
         self._write_lock = threading.Lock()
         self._pending_lock = threading.Lock()
         self._pending: dict[str, tuple[threading.Event, dict[str, Any]]] = {}
         self._reader_thread: threading.Thread | None = None
         self._ready_event = threading.Event()
         self.ready_info: dict[str, Any] = {}
+        self.launch_mode: str = "none"
+
+    def _app_bundle_path(self) -> Path | None:
+        if not self.binary:
+            return None
+        # Check .../SkydiveLive.app/Contents/MacOS/SkydiveLive
+        parts = self.binary.resolve().parts
+        if len(parts) >= 4 and parts[-3] == "Contents" and parts[-2] == "MacOS" and parts[-4].endswith(".app"):
+            return Path(*parts[:-3])
+        return None
+
+    def _is_alive(self) -> bool:
+        if self._cli_sock is not None and self._connected:
+            return True
+        return self.proc is not None and self.proc.poll() is None
+
+    def _start_via_launch_services(self, app_bundle: Path) -> bool:
+        sock_dir = Path(tempfile.gettempdir()) / "skydive-mac"
+        sock_dir.mkdir(parents=True, exist_ok=True)
+        sock_path = sock_dir / f"bridge-{os.getpid()}-{uuid.uuid4().hex[:6]}.sock"
+        try:
+            if sock_path.exists():
+                sock_path.unlink()
+        except Exception:
+            pass
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            srv.bind(str(sock_path))
+            srv.listen(1)
+            srv.settimeout(4.0)
+        except Exception:
+            try:
+                srv.close()
+            except Exception:
+                pass
+            return False
+
+        self._srv_sock = srv
+        self._sock_path = sock_path
+
+        try:
+            res = subprocess.run(
+                [
+                    "/usr/bin/open", "-n", "-g", str(app_bundle),
+                    "--args", "--socket", str(sock_path), "--parent-pid", str(os.getpid()),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=4.0,
+                check=False,
+            )
+            if res.returncode != 0:
+                raise RuntimeError(f"open returned {res.returncode}")
+            conn, _ = srv.accept()
+            conn.settimeout(None)
+            self._cli_sock = conn
+            self._connected = True
+            self.launch_mode = "launchservices_socket"
+            try:
+                srv.close()
+            except Exception:
+                pass
+            self._srv_sock = None
+            self._reader_thread = threading.Thread(target=self._read_socket_loop, daemon=True)
+            self._reader_thread.start()
+            self._ready_event.wait(timeout=3.0)
+            return True
+        except Exception:
+            self._cleanup_sockets()
+            return False
+
+    def _cleanup_sockets(self) -> None:
+        self._connected = False
+        for s in (self._cli_sock, self._srv_sock):
+            if s is not None:
+                try:
+                    s.close()
+                except Exception:
+                    pass
+        self._cli_sock = None
+        self._srv_sock = None
+        if self._sock_path is not None:
+            try:
+                if self._sock_path.exists():
+                    self._sock_path.unlink()
+            except Exception:
+                pass
+            self._sock_path = None
 
     def start(self) -> None:
         if not self.enabled or not self.binary:
             return
+        app_bundle = self._app_bundle_path()
+        if app_bundle is not None and shutil.which("open"):
+            if self._start_via_launch_services(app_bundle):
+                return
+        # Fallback: direct stdio pipe (works even in headless environments where LaunchServices is unavailable)
         self.proc = subprocess.Popen(
             [str(self.binary)],
             stdin=subprocess.PIPE,
@@ -771,53 +869,79 @@ class NativeBridge:
             text=True,
             bufsize=1,
         )
+        self.launch_mode = "stdio_pipe"
         self._reader_thread = threading.Thread(target=self._read_loop, daemon=True)
         self._reader_thread.start()
         self._ready_event.wait(timeout=3.0)
 
+    def _dispatch_line(self, line: str) -> None:
+        line = line.strip()
+        if not line:
+            return
+        try:
+            msg = json.loads(line)
+        except Exception:
+            return
+        if not isinstance(msg, dict):
+            return
+        req_id = msg.get("reqId")
+        if req_id:
+            with self._pending_lock:
+                entry = self._pending.get(str(req_id))
+            if entry is not None:
+                ev, box = entry
+                box["res"] = msg
+                ev.set()
+                return
+        if msg.get("event") == "ready":
+            self.ready_info = msg
+            self._ready_event.set()
+        if self.on_event is not None:
+            try:
+                self.on_event(msg)
+            except Exception:
+                pass
+
+    def _read_socket_loop(self) -> None:
+        sock = self._cli_sock
+        if sock is None:
+            return
+        buf = b""
+        try:
+            while True:
+                chunk = sock.recv(8192)
+                if not chunk:
+                    break
+                buf += chunk
+                while b"\n" in buf:
+                    raw_line, buf = buf.split(b"\n", 1)
+                    self._dispatch_line(raw_line.decode("utf-8", errors="replace"))
+        except Exception:
+            pass
+        finally:
+            self._connected = False
+
     def _read_loop(self) -> None:
         assert self.proc is not None and self.proc.stdout is not None
         for line in self.proc.stdout:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                msg = json.loads(line)
-            except Exception:
-                continue
-            if not isinstance(msg, dict):
-                continue
-            req_id = msg.get("reqId")
-            if req_id:
-                with self._pending_lock:
-                    entry = self._pending.get(str(req_id))
-                if entry is not None:
-                    ev, box = entry
-                    box["res"] = msg
-                    ev.set()
-                    continue
-            if msg.get("event") == "ready":
-                self.ready_info = msg
-                self._ready_event.set()
-            if self.on_event is not None:
-                try:
-                    self.on_event(msg)
-                except Exception:
-                    pass
+            self._dispatch_line(line)
 
     def send(self, payload: dict[str, Any]) -> None:
-        if not self.proc or not self.proc.stdin or self.proc.poll() is not None:
+        if not self._is_alive():
             return
         line = json.dumps(payload, ensure_ascii=False) + "\n"
         with self._write_lock:
             try:
-                self.proc.stdin.write(line)
-                self.proc.stdin.flush()
+                if self._cli_sock is not None and self._connected:
+                    self._cli_sock.sendall(line.encode("utf-8"))
+                elif self.proc and self.proc.stdin:
+                    self.proc.stdin.write(line)
+                    self.proc.stdin.flush()
             except Exception:
-                pass
+                self._connected = False
 
     def call(self, payload: dict[str, Any], timeout: float = 4.0) -> dict[str, Any]:
-        if not self.proc or self.proc.poll() is not None:
+        if not self._is_alive():
             return {"ok": False, "error": "bridge_not_running"}
         req_id = uuid.uuid4().hex[:12]
         ev = threading.Event()
@@ -956,23 +1080,30 @@ class NativeBridge:
         return self.call({"type": "act", "action": action_req}, timeout=4.0)
 
     def check_perms(self) -> dict[str, Any]:
-        if self.proc and self.proc.poll() is None:
+        if self._is_alive():
             return self.call({"type": "check_perms"}, timeout=2.0)
         if not self.binary or not self.binary.exists():
-            return {"accessibility": False, "screenRecording": False, "screens": 1}
+            return {"accessibility": False, "screenRecording": False, "microphone": False, "screens": 1}
         try:
             out = subprocess.check_output([str(self.binary), "--check-perms"], timeout=2, text=True)
             return json.loads(out)
         except Exception:
-            return {"accessibility": False, "screenRecording": False, "screens": 1}
+            return {"accessibility": False, "screenRecording": False, "microphone": False, "screens": 1}
+
+    def request_perms(self) -> dict[str, Any]:
+        if self._is_alive():
+            return self.call({"type": "request_perms"}, timeout=4.0)
+        return {"accessibility": False, "screenRecording": False, "microphone": False, "screens": 1}
 
     def stop(self) -> None:
-        if self.proc and self.proc.poll() is None:
+        if self._is_alive():
             self.send({"type": "quit"})
+        if self.proc and self.proc.poll() is None:
             try:
                 self.proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+        self._cleanup_sockets()
 
 
 # MARK: - Voice-Back, STT, Smart-Turn v3.2, and Persistent Audio Engine
@@ -1791,6 +1922,15 @@ class LiveDesktopController:
             cid = str(msg.get("confirmId", ""))
             approved = bool(msg.get("approved", False))
             self._resolve_confirm(cid, approved)
+        elif ev == "perms_changed":
+            ax = bool(msg.get("accessibility", False))
+            sr = bool(msg.get("screenRecording", False))
+            mic = bool(msg.get("microphone", False))
+            tap = bool(msg.get("eventTap", False))
+            print(f"\n[macOS] Permissions updated -> Accessibility={ax}  ScreenRecording={sr}  Microphone={mic}  EventTap={tap}")
+            if ax and sr:
+                self.bridge.sound("Pop")
+                self.bridge.status("idle", "Permissions granted · Ready", self._idle_subtext(), badge="READY")
         elif ev == "quit_requested":
             self.quit_event.set()
 
@@ -2217,7 +2357,7 @@ class LiveDesktopController:
                     self.bridge.sound("Pop")
                 elif res.get("error") == "accessibility_permission_required":
                     self.bridge.sound("Basso")
-                    self.bridge.status("escalate", "Accessibility OFF — macOS blocked click", "Click Menu Bar '◉ Live' -> Accessibility to enable", badge="PERM", display_id=g_did)
+                    self.bridge.status("perms", "Accessibility OFF — macOS blocked click", "Click 'Grant Permissions' below to enable Dovo Live Desktop", badge="PERM", display_id=g_did)
                 print(f"  [{name.upper()}] '{target}' -> ({g['cx']:.0f},{g['cy']:.0f}) display={g_did} via {g['stage']} {g['elapsed_ms']:.0f}ms -> {res}")
                 executed.append({"call": call, "grounding": g, "result": res})
                 ctx_stale = True
@@ -2256,7 +2396,7 @@ class LiveDesktopController:
                 self.bridge.sound("Pop")
             elif res.get("error") == "accessibility_permission_required":
                 self.bridge.sound("Basso")
-                self.bridge.status("escalate", f"Accessibility OFF — blocked {name}", "Click Menu Bar '◉ Live' -> Accessibility to enable", badge="PERM", display_id=target_did)
+                self.bridge.status("perms", f"Accessibility OFF — blocked {name}", "Click 'Grant Permissions' below to enable Dovo Live Desktop", badge="PERM", display_id=target_did)
             print(f"  [{name.upper()}] {args} (display={target_did}, Brain {brain_ms:.0f}ms) -> {res}")
             executed.append({"call": call, "result": res})
             ctx_stale = True
@@ -2409,7 +2549,7 @@ def main() -> None:
     parser.add_argument("--vision-endpoint", type=str, default=None)
     parser.add_argument("--stt-dir", type=Path, default=Path("/tmp/skydive-mac/models/parakeet-redux"))
     parser.add_argument("--smart-turn-model", type=Path, default=Path("/tmp/skydive-mac/models/smart-turn/smart-turn-v3.2-cpu.onnx"))
-    parser.add_argument("--overlay-bin", type=Path, default=Path("/tmp/skydive-mac/SkydiveLive.app/Contents/MacOS/SkydiveLive"))
+    parser.add_argument("--overlay-bin", type=Path, default=Path.home() / "Applications" / "SkydiveLive.app" / "Contents" / "MacOS" / "SkydiveLive")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--mic", type=str, default=None)
     parser.add_argument("--request-perms", action="store_true")
@@ -2430,16 +2570,20 @@ def main() -> None:
         on_event=lambda msg: controller_ref[0].handle_native_event(msg) if controller_ref else None,
     )
 
-    if args.request_perms and args.overlay_bin.exists():
-        subprocess.run([str(args.overlay_bin), "--request-perms"], check=False)
-
     bridge.start()
-    perms = bridge.check_perms()
-    print(f"[macOS] Accessibility={perms.get('accessibility')}  ScreenRecording={perms.get('screenRecording')}  Screens={perms.get('screens', 1)}  EventTap={perms.get('eventTap', False)}")
+    if args.request_perms:
+        perms = bridge.request_perms()
+    else:
+        perms = bridge.check_perms()
+    print(
+        f"[macOS] Mode={bridge.launch_mode}  Accessibility={perms.get('accessibility')}  "
+        f"ScreenRecording={perms.get('screenRecording')}  Microphone={perms.get('microphone')}  "
+        f"Screens={perms.get('screens', 1)}  EventTap={perms.get('eventTap', False)}"
+    )
     if not perms.get("accessibility"):
-        print("  \033[93m[ACTION NEEDED]\033[0m Accessibility is OFF — click '◉ Live' in the macOS Menu Bar -> Accessibility to enable clicks/hotkeys/AX.")
+        print(f"  \033[93m[ACTION NEEDED]\033[0m Accessibility is OFF for {perms.get('bundlePath', args.overlay_bin)} — click 'Grant Permissions' on the Glass HUD or enable Dovo Live Desktop in Accessibility.")
     if not perms.get("screenRecording"):
-        print("  \033[93m[ACTION NEEDED]\033[0m Screen Recording is OFF — enable it in System Settings -> Privacy & Security -> Screen Recording.")
+        print(f"  \033[93m[ACTION NEEDED]\033[0m Screen Recording is OFF — click 'Grant Permissions' on the Glass HUD or enable Dovo Live Desktop in Screen Recording.")
 
     bridge.status("thinking", "Dovo Live Desktop · Starting…", "Loading local Metal + ONNX stack", badge="BOOT")
 
@@ -2514,7 +2658,20 @@ def main() -> None:
     signal.signal(signal.SIGTERM, shutdown)
 
     try:
-        bridge.status("idle", "Dovo Live Desktop · Ready", controller._idle_subtext(), badge="READY")
+        missing_perms = []
+        if not perms.get("accessibility"):
+            missing_perms.append("Accessibility")
+        if not perms.get("screenRecording"):
+            missing_perms.append("Screen Recording")
+        if missing_perms:
+            bridge.status(
+                "perms",
+                f"Permissions needed: {', '.join(missing_perms)}",
+                "Enable 'Dovo Live Desktop' in System Settings (auto-detects live, no restart)",
+                badge="PERMS",
+            )
+        else:
+            bridge.status("idle", "Dovo Live Desktop · Ready", controller._idle_subtext(), badge="READY")
         print("\n=== Dovo Live Desktop · Native macOS Ready ===")
         print("  • Hold Right Option (⌥) : Push-to-Talk + live streaming transcript")
         print("  • Double-tap Right ⌥    : Toggle Push-to-Talk <-> Hands-Free (Smart-Turn v3.2)")
