@@ -37,7 +37,10 @@ export const KeyboardAvoidingView=View;
 export const Platform={OS:'web'};
 export const Alert={alert(){}};
 export const TextInput=({accessibilityLabel,value,onChangeText,editable,placeholder,maxLength,onFocus,onBlur})=><textarea aria-label={accessibilityLabel} value={value} onChange={e=>onChangeText(e.target.value)} disabled={editable===false} placeholder={placeholder} maxLength={maxLength} onFocus={onFocus} onBlur={onBlur}/>;
-export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;`,
+export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
+export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
+export const StyleSheet={create:s=>s,flatten:s=>s};
+export const Linking={openURL:async()=>{}};`,
   },
   { path: 'expo-crypto', contents: 'let id=0;export const randomUUID=()=>`workspace-${++id}`;' },
   {

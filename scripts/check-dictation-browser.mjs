@@ -17,7 +17,7 @@ const built = await build({
       window.statusCalls=0;window.cancelled=[];window.installCalls=0;window.audioBytes=0;window.installed=localStorage.getItem('dictation-test-installed')==='true';window.failInstall=false;window.failTranscribe=false;window.downloading=false;
       const listeners=new Map();
       window.dovo={dictation:{
-        status:async()=>{window.statusCalls++;return {engine:true,appleSpeech:true,model:window.installed,downloading:window.downloading,downloaded:window.downloading?375547120:0}},
+        status:async()=>{window.statusCalls++;return {engine:true,appleSpeech:true,model:window.installed,downloading:window.downloading,downloaded:window.downloading?1176180928:0}},
         install:async()=>{window.installCalls++;if(window.failInstall)throw Error('Download failed');window.downloading=true;try {await new Promise((resolve,reject)=>{window.completeInstall=resolve;window.rejectInstall=reject});window.installed=true;localStorage.setItem('dictation-test-installed','true')}finally{window.downloading=false}},
         start:async(id,language,provider)=>{window.language=language;window.speechEngine=provider;window.audioBytes=0;window.sessionId=id},
         feed:async(id,pcm)=>{window.audioBytes+=pcm.byteLength;listeners.get(id)?.({type:'text',text:'Fix de desktop'})},
@@ -79,7 +79,10 @@ try {
   const composer = page.getByRole('region', { name: 'Active composer' })
   const notice = page.getByRole('complementary', { name: 'Dictation', exact: true })
   const recording = page.getByRole('button', { name: 'Stop dictation', exact: true }).first()
-  const download = page.getByRole('button', { name: 'Download & enable dictation', exact: true })
+  const download = page.getByRole('button', {
+    name: 'Download Cohere Transcribe 2.0 (2.35 GB)',
+    exact: true,
+  })
   const enabled = page.getByRole('switch', { name: 'Enable dictation', exact: true })
   await download.waitFor()
   assert.equal(await mic.count(), 0, 'dictation is opt-in')
@@ -99,7 +102,10 @@ try {
     window.failInstall = false
   })
   await download.click()
-  await page.getByRole('status').filter({ hasText: 'Downloading… 50%' }).waitFor()
+  await page
+    .getByRole('status')
+    .filter({ hasText: 'Downloading Cohere Transcribe 2.0… 50%' })
+    .waitFor()
   await page.getByRole('button', { name: 'Cancel download', exact: true }).click()
   await page.getByRole('alert').filter({ hasText: 'Download cancelled' }).waitFor()
   await download.click()
@@ -264,8 +270,8 @@ try {
   await page.evaluate(() => window.resolveLate('Discard late transcript'))
   assert.equal(await input.inputValue(), confirmed)
   await engine.click()
-  await page.getByRole('option', { name: 'Nemotron 3.5 ASR Streaming' }).click()
-  await page.getByRole('button', { name: 'Download model again' }).waitFor()
+  await page.getByRole('option', { name: 'Local (Cohere Transcribe 2.0)' }).click()
+  await page.getByRole('button', { name: 'Download Cohere Transcribe 2.0 again' }).waitFor()
   assert.deepEqual(errors, [])
   console.log(
     'Desktop dictation settings, recording, draft recovery, engine selection, and quote cancellation and insertion passed.',

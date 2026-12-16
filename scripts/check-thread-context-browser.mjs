@@ -58,7 +58,7 @@ try {
         : [
             {
               path: '@dovo/studio-core',
-              contents: `export const useWorkspace=()=>window.context;`,
+              contents: `export const useWorkspace=()=>window.context;export const readAppPreferences=()=>({});`,
             },
             {
               path: '@dovo/studio-ui',
@@ -228,7 +228,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       },
       {
         path: '@dovo/studio-core',
-        contents: `export * from '@dovo/protocol';export const useWorkspace=()=>window.context;`,
+        contents: `export * from '@dovo/protocol';export const useWorkspace=()=>window.context;export const readAppPreferences=()=>({});`,
       },
       {
         path: '@dovo/studio-core/state',

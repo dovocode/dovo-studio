@@ -24,7 +24,7 @@ function Contents(){const [snapshot,setSnapshot]=useState({revision:1,workspace:
   [
     {
       path: '@dovo/studio-core',
-      contents: `export * from '@dovo/protocol';export {imageEditorDocument,parseImageEditorResult} from '${root}packages/client-runtime/src/images/image-editor';export const useWorkspace=()=>({request:window.request,connected:true,snapshot:window.snapshot});`,
+      contents: `export * from '@dovo/protocol';export {imageEditorDocument,parseImageEditorResult} from '${root}packages/client-runtime/src/images/image-editor';export const useWorkspace=()=>({request:window.request,connected:true,snapshot:window.snapshot});export const readAppPreferences=()=>({});`,
     },
     {
       path: '@dovo/studio-core/state',

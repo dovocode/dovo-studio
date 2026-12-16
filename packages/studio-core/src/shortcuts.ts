@@ -42,8 +42,8 @@ export const applicationShortcuts = {
 } as const
 export type ApplicationShortcut = keyof typeof applicationShortcuts
 type KeyEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>
-export const shortcutBinding = (id: ApplicationShortcut, overrides: ShortcutOverrides) =>
-  overrides[id] === undefined ? applicationShortcuts[id].binding : overrides[id]
+export const shortcutBinding = (id: ApplicationShortcut, overrides?: ShortcutOverrides) =>
+  overrides?.[id] === undefined ? applicationShortcuts[id].binding : overrides[id]
 export const shortcutMac = () =>
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const normalized = (binding: string, mac: boolean) =>
@@ -51,7 +51,7 @@ const normalized = (binding: string, mac: boolean) =>
 export function matchesApplicationShortcut(
   event: KeyEvent,
   id: ApplicationShortcut,
-  overrides: ShortcutOverrides,
+  overrides?: ShortcutOverrides,
   mac = shortcutMac(),
 ) {
   const binding = shortcutBinding(id, overrides)

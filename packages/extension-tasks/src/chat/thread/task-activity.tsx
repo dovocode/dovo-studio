@@ -224,6 +224,7 @@ export function TaskActivity({
   const [choice, setChoice] = useTurnDisclosure(
     tools[0] ? `activity:${toolActivity}:${tools[0].id}` : undefined,
   )
+  const [longTurnExpanded, setLongTurnExpanded] = useApplicationState(false)
   const expanded = choice ?? toolActivity === 'expanded'
   const entries = useMemo(
     () =>
@@ -323,11 +324,10 @@ export function TaskActivity({
   )
   const Icon =
     !expanded && current ? icons[current.presentation.kind] : icons[summaryKind ?? 'tool']
-  const [longTurnExpanded, setLongTurnExpanded] = useApplicationState(false)
-  const longTurnWindow = useMemo(
-    () => computeLongTurnWindow({ itemCount: toolEntries.length, expanded: longTurnExpanded }),
-    [toolEntries.length, longTurnExpanded],
-  )
+  const longTurnWindow = computeLongTurnWindow({
+    itemCount: toolEntries.length,
+    expanded: longTurnExpanded,
+  })
   const headEntries =
     longTurnWindow.mode === 'head-tail'
       ? toolEntries.slice(0, longTurnWindow.visibleHeadEnd)

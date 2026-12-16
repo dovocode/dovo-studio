@@ -11,6 +11,7 @@ export * from '${root}packages/studio-core/src/skins.ts';
 export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';
 export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey} from '${root}packages/studio-core/src/workspace/composer-recovery.ts';
     import {decode,runtimeDefaultsSchema,defaultTaskHarness} from '@dovo/protocol';
+    export {responses} from '@dovo/protocol';
     import {WorkspaceContext} from '${root}packages/studio-core/src/workspace/context.ts';
     // This navigation fixture has no active remote desktop sessions.
     export const useRuntimeSources=()=>[];

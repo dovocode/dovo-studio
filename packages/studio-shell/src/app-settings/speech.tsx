@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { RuntimeSpeechSettings } from './runtime-speech'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   decode,
   desktopDictationBridge,
@@ -31,7 +31,7 @@ export function SpeechSettings() {
 
   const preferences = useAppPreferences()
   const activeModel = resolveDictationModel(preferences.dictationModelId)
-  const bridge = desktopDictationBridge('nemotron', activeModel.id)
+  const bridge = useMemo(() => desktopDictationBridge('nemotron', activeModel.id), [activeModel.id])
   const { taskLauncher } = useStudioHost()
   const [status, setStatus] = useState<DictationStatus | null>(null)
   const [error, setError] = useState('')

@@ -68,7 +68,7 @@ try {
       : [
           {
             path: '@dovo/studio-core',
-            contents: `export * from '@dovo/protocol';export {updateTask} from '${root}packages/studio-core/src/workspace/actions.ts';export const useWorkspace=()=>window.store;export const providers={codex:{short:'Codex'},claude:{short:'Claude'}};`,
+            contents: `export * from '@dovo/protocol';export {updateTask} from '${root}packages/studio-core/src/workspace/actions.ts';export const useWorkspace=()=>window.store;export const providers={codex:{short:'Codex'},claude:{short:'Claude'}};export const useAppPreferences=()=>({shortcutOverrides:{}});export const matchesApplicationShortcut=()=>false;`,
           },
           {
             path: '@dovo/studio-ui',

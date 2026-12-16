@@ -16,6 +16,9 @@ export const Pressable=({children,onPress,onLongPress,accessibilityLabel,accessi
 export const FlatList=forwardRef(({data,renderItem,keyExtractor,ListEmptyComponent},ref)=>{useImperativeHandle(ref,()=>({scrollToOffset(){}}));return <main>{data.length?data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>):ListEmptyComponent}</main>});
 export const Alert={alert:(title,message)=>window.alerts.push({title,message})};
 export const Share={share:async()=>{throw Error('Unexpected share fallback')}};
+export const Platform={OS:'ios'};
+export const StyleSheet={create:s=>s,flatten:s=>s};
+export const Linking={openURL:async()=>{}};
 export const AccessibilityInfo={announceForAccessibility:message=>{window.clipboardAnnouncement=message}};
 export const Icon=({name,size,color})=><i data-icon={name} style={window.previewModes?{width:size,height:size,flexShrink:0,background:color,borderRadius:4}:undefined}/>;
 export const ScreenHeader=({title,buttons})=><header><h1>{title}</h1>{buttons.map(button=><button key={button.label} onClick={button.onPress}>{button.label}</button>)}</header>;
