@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
+  collectGlobalShortcutBindings,
+  conflictsForGlobalShortcut,
+  detectGlobalShortcutConflicts,
   taskLauncherShortcuts,
   type DesktopPaletteSettings,
   type PaletteState,
@@ -15,6 +18,7 @@ import {
   type ApplicationShortcut,
 } from '@dovo/studio-core'
 import { Button, Input } from '@dovo/studio-ui'
+import { AlertTriangle, Search } from 'lucide-react'
 import { SettingRow, SettingsGroup, SettingsPage } from './layout'
 import { SettingsSelect } from './settings-select'
 import { GlobalHotkeyInput, formatGlobalShortcut } from './hotkey-input'
@@ -44,6 +48,7 @@ export default function KeyboardShortcuts() {
   const { sendWith, taskLauncherShortcut, shortcutOverrides } = useAppPreferences()
   const { taskLauncher, navigate } = useStudioHost()
   const [filter, setFilter] = useState<ShortcutFilter>('all')
+  const [shortcutQuery, setShortcutQuery] = useState('')
   const [error, setError] = useState('')
   const [globalError, setGlobalError] = useState('')
   const [paletteState, setPaletteState] = useState<PaletteState | null>(null)
@@ -143,8 +148,24 @@ export default function KeyboardShortcuts() {
     ],
   ]
 
+  const globalConflicts = useMemo(
+    () =>
+      detectGlobalShortcutConflicts(
+        collectGlobalShortcutBindings({
+          taskLauncherShortcut,
+          paletteSettings: paletteState?.settings,
+          apps: paletteState?.apps,
+        }),
+        mac,
+      ),
+    [taskLauncherShortcut, paletteState],
+  )
+  const queryNeedle = shortcutQuery.trim().toLowerCase()
+  const matchesQuery = (...parts: Array<string | undefined>) =>
+    !queryNeedle || parts.some((part) => (part ?? '').toLowerCase().includes(queryNeedle))
+
   const customCommandShortcuts = (paletteState?.settings.commands ?? []).filter(
-    (entry) => entry.shortcut,
+    (entry) => entry.shortcut && matchesQuery(entry.name, entry.alias, entry.shortcut),
   )
   const appShortcuts = (paletteState?.settings.appKeys ?? [])
     .filter((entry) => entry.shortcut)
@@ -152,6 +173,35 @@ export default function KeyboardShortcuts() {
       ...entry,
       name: paletteState?.apps.find((app) => app.id === entry.id)?.name ?? entry.id,
     }))
+    .filter((entry) => matchesQuery(entry.name, entry.shortcut))
+
+  const paletteShortcutRows = (
+    [
+      ['shortcut', 'Command palette'],
+      ['historyShortcut', 'Clipboard history'],
+      ['aiShortcut', 'Quick AI'],
+      ['selectionShortcut', 'Quick AI with selection'],
+      ['dictationShortcut', 'System-wide dictation'],
+    ] as const
+  ).filter(([field, label]) => matchesQuery(label, paletteState?.settings[field]))
+
+  const matchingAppShortcutIds = (
+    Object.keys(applicationShortcuts) as ApplicationShortcut[]
+  ).filter((id) =>
+    matchesQuery(applicationShortcuts[id].label, applicationShortcutLabel(id, shortcutOverrides)),
+  )
+
+  const filteredGroups = queryNeedle
+    ? groups
+        .map(
+          ([title, rows]) =>
+            [title, rows.filter(([label, keys]) => matchesQuery(title, label, keys))] as [
+              string,
+              [string, string][],
+            ],
+        )
+        .filter(([, rows]) => rows.length > 0)
+    : groups
 
   return (
     <SettingsPage
@@ -159,30 +209,71 @@ export default function KeyboardShortcuts() {
       title="Keyboard shortcuts"
       description="All system-wide, in-app, custom command, and app shortcuts on this device."
     >
-      {taskLauncher && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
-          {(
-            [
-              ['all', 'All'],
-              ['system', 'System-wide'],
-              ['app', 'In Dovo'],
-              ['custom', 'Custom & Apps'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={filter === id}
-              onClick={() => setFilter(id)}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                filter === id
-                  ? 'bg-surface-selection text-foreground'
-                  : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
-              }`}
-            >
-              {label}
-            </button>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+        {taskLauncher && (
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="tablist"
+            aria-label="Shortcut scope"
+          >
+            {(
+              [
+                ['all', 'All'],
+                ['system', 'System-wide'],
+                ['app', 'In Dovo'],
+                ['custom', 'Custom & Apps'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={filter === id}
+                onClick={() => setFilter(id)}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                  filter === id
+                    ? 'bg-surface-selection text-foreground'
+                    : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="relative min-w-48 flex-1 sm:max-w-xs">
+          <Search
+            size={13}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            aria-label="Filter shortcuts"
+            placeholder="Filter shortcuts…"
+            className="h-8 pl-8 text-xs"
+            value={shortcutQuery}
+            onChange={(event) => setShortcutQuery(event.target.value)}
+          />
+        </div>
+      </div>
+
+      {globalConflicts.length > 0 && (
+        <div
+          role="alert"
+          className="space-y-1 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+        >
+          <p className="flex items-center gap-1.5 font-medium">
+            <AlertTriangle size={14} aria-hidden="true" />
+            {globalConflicts.length === 1
+              ? '1 global shortcut conflict detected'
+              : `${globalConflicts.length} global shortcut conflicts detected`}
+          </p>
+          {globalConflicts.map((conflict) => (
+            <p key={conflict.canonical} className="text-[0.7rem] text-destructive/90">
+              {formatGlobalShortcut(conflict.bindings[0]?.raw ?? conflict.canonical)} is assigned to{' '}
+              {conflict.bindings.map((entry) => entry.label).join(' and ')}. Change or clear one so
+              both work reliably.
+            </p>
           ))}
         </div>
       )}
@@ -197,50 +288,64 @@ export default function KeyboardShortcuts() {
               {globalError}
             </p>
           )}
-          <SettingRow
-            label="Global new thread shortcut"
-            description="Open the desktop thread launcher from any app."
-          >
-            <SettingsSelect
+          {matchesQuery('Global new thread shortcut', taskLauncherShortcut) && (
+            <SettingRow
               label="Global new thread shortcut"
-              value={taskLauncherShortcut || 'disabled'}
-              options={[
-                ['CommandOrControl+Shift+Space', `${mod} + Shift + Space`],
-                ['CommandOrControl+Alt+N', `${mod} + Alt + N`],
-                ['disabled', 'Disabled'],
-              ]}
-              onChange={(value) => {
-                const shortcut = taskLauncherShortcuts.find(
-                  (entry) => entry === (value === 'disabled' ? '' : value),
-                )
-                if (shortcut === undefined) return
-                updateAppPreferences({ taskLauncherShortcut: shortcut })
-                void taskLauncher.configure(shortcut).then(
-                  (result) => setGlobalError(result.error ?? ''),
-                  (cause: unknown) => setGlobalError(String(cause)),
-                )
-              }}
-            />
-          </SettingRow>
+              description={
+                conflictsForGlobalShortcut('launcher:new-thread', globalConflicts).length
+                  ? `Conflicts with ${conflictsForGlobalShortcut(
+                      'launcher:new-thread',
+                      globalConflicts,
+                    )
+                      .map((entry) => entry.label)
+                      .join(', ')}.`
+                  : 'Open the desktop thread launcher from any app.'
+              }
+            >
+              <SettingsSelect
+                label="Global new thread shortcut"
+                value={taskLauncherShortcut || 'disabled'}
+                options={[
+                  ['CommandOrControl+Shift+Space', `${mod} + Shift + Space`],
+                  ['CommandOrControl+Alt+N', `${mod} + Alt + N`],
+                  ['disabled', 'Disabled'],
+                ]}
+                onChange={(value) => {
+                  const shortcut = taskLauncherShortcuts.find(
+                    (entry) => entry === (value === 'disabled' ? '' : value),
+                  )
+                  if (shortcut === undefined) return
+                  updateAppPreferences({ taskLauncherShortcut: shortcut })
+                  void taskLauncher.configure(shortcut).then(
+                    (result) => setGlobalError(result.error ?? ''),
+                    (cause: unknown) => setGlobalError(String(cause)),
+                  )
+                }}
+              />
+            </SettingRow>
+          )}
           {paletteState &&
-            (
-              [
-                ['shortcut', 'Command palette'],
-                ['historyShortcut', 'Clipboard history'],
-                ['aiShortcut', 'Quick AI'],
-                ['selectionShortcut', 'Quick AI with selection'],
-                ['dictationShortcut', 'System-wide dictation'],
-              ] as const
-            ).map(([field, label]) => (
-              <SettingRow key={field} label={label}>
-                <GlobalHotkeyInput
+            paletteShortcutRows.map(([field, label]) => {
+              const peers = conflictsForGlobalShortcut(`palette:${field}`, globalConflicts)
+              return (
+                <SettingRow
+                  key={field}
                   label={label}
-                  value={paletteState.settings[field] ?? ''}
-                  disabled={savingGlobal}
-                  onChange={(value) => void savePaletteShortcut(field, value)}
-                />
-              </SettingRow>
-            ))}
+                  description={
+                    peers.length
+                      ? `Conflicts with ${peers.map((entry) => entry.label).join(', ')}.`
+                      : undefined
+                  }
+                >
+                  <GlobalHotkeyInput
+                    label={label}
+                    value={paletteState.settings[field] ?? ''}
+                    disabled={savingGlobal}
+                    onChange={(value) => void savePaletteShortcut(field, value)}
+                  />
+                </SettingRow>
+              )
+            })}
         </SettingsGroup>
       )}
 
@@ -257,7 +362,7 @@ export default function KeyboardShortcuts() {
               </p>
             )}
             <div className="divide-y">
-              {(Object.keys(applicationShortcuts) as ApplicationShortcut[]).map((id) => (
+              {matchingAppShortcutIds.map((id) => (
                 <div key={id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
                   <label className="min-w-48 flex-1" htmlFor={`shortcut-${id}`}>
                     {applicationShortcuts[id].label}
@@ -331,7 +436,7 @@ export default function KeyboardShortcuts() {
               Reset all application shortcuts
             </Button>
           </SettingsGroup>
-          {groups.map(([title, rows]) => (
+          {filteredGroups.map(([title, rows]) => (
             <SettingsGroup key={title} title={title}>
               <table className="w-full text-xs">
                 <caption className="sr-only">{title} keyboard shortcuts</caption>

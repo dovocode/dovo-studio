@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { randomUUID, type DesktopPaletteSettings, type PaletteState } from '@dovo/protocol'
-import { useStudioHost, type StudioViewProps } from '@dovo/studio-core'
+import {
+  collectGlobalShortcutBindings,
+  conflictsForGlobalShortcut,
+  detectGlobalShortcutConflicts,
+  randomUUID,
+  type DesktopPaletteSettings,
+  type PaletteState,
+} from '@dovo/protocol'
+import { useAppPreferences, useStudioHost, type StudioViewProps } from '@dovo/studio-core'
 import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
-import { Plus, Search, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Plus, Search, Trash2, X } from 'lucide-react'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
 import { GlobalHotkeyInput, formatGlobalShortcut } from './hotkey-input'
@@ -60,6 +67,8 @@ const STARTER_QUICKLINKS = [
 
 export default function LauncherSettings({ entityId, navigationKey }: StudioViewProps) {
   const { taskLauncher, navigate } = useStudioHost()
+  const { taskLauncherShortcut } = useAppPreferences()
+  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
   const paletteApi = taskLauncher?.paletteSettings ?? taskLauncher?.palette
   const [tab, setTab] = useState<LauncherTab>(() => initialTabFor(entityId))
   const [state, setState] = useState<PaletteState | null>(null)
@@ -157,6 +166,18 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
   }
 
   const settings = state?.settings
+  const globalConflicts = useMemo(
+    () =>
+      detectGlobalShortcutConflicts(
+        collectGlobalShortcutBindings({
+          taskLauncherShortcut,
+          paletteSettings: settings,
+          apps: state?.apps,
+        }),
+        mac,
+      ),
+    [taskLauncherShortcut, settings, state?.apps, mac],
+  )
   const excludedDirty =
     settings !== undefined && excludedDraft.trim() !== settings.excluded.join(', ').trim()
 
@@ -202,6 +223,25 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
           {notice}
         </p>
       )}
+      {globalConflicts.length > 0 && (
+        <div
+          role="alert"
+          className="space-y-1 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+        >
+          <p className="flex items-center gap-1.5 font-medium">
+            <AlertTriangle size={14} aria-hidden="true" />
+            {globalConflicts.length === 1
+              ? '1 global shortcut conflict detected'
+              : `${globalConflicts.length} global shortcut conflicts detected`}
+          </p>
+          {globalConflicts.map((conflict) => (
+            <p key={conflict.canonical} className="text-[0.7rem] text-destructive/90">
+              {formatGlobalShortcut(conflict.bindings[0]?.raw ?? conflict.canonical)} is assigned to{' '}
+              {conflict.bindings.map((entry) => entry.label).join(' and ')}.
+            </p>
+          ))}
+        </div>
+      )}
 
       {loading && !settings ? (
         <p className="text-xs text-muted-foreground">Loading launcher settings…</p>
@@ -222,16 +262,27 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                       ['selectionShortcut', 'Quick AI with selection'],
                       ['dictationShortcut', 'System-wide dictation'],
                     ] as const
-                  ).map(([field, label]) => (
-                    <SettingRow key={field} label={label}>
-                      <GlobalHotkeyInput
+                  ).map(([field, label]) => {
+                    const peers = conflictsForGlobalShortcut(`palette:${field}`, globalConflicts)
+                    return (
+                      <SettingRow
+                        key={field}
                         label={label}
-                        value={settings[field] ?? ''}
-                        disabled={saving}
-                        onChange={(value) => void commit({ [field]: value })}
-                      />
-                    </SettingRow>
-                  ))}
+                        description={
+                          peers.length
+                            ? `Conflicts with ${peers.map((entry) => entry.label).join(', ')}.`
+                            : undefined
+                        }
+                      >
+                        <GlobalHotkeyInput
+                          label={label}
+                          value={settings[field] ?? ''}
+                          disabled={saving}
+                          onChange={(value) => void commit({ [field]: value })}
+                        />
+                      </SettingRow>
+                    )
+                  })}
                   <SettingRow
                     label="All keyboard shortcuts"
                     description="Manage system-wide hotkeys, in-app shortcuts, custom commands, and app shortcuts together."

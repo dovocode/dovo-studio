@@ -1,7 +1,18 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { nativeTooltipWindow } from './native-tooltip.js'
 import { studioContents, createStudioWindow } from './studio-window.js'
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron'
-import { decode, settingsWindowTargetSchema, type SettingsWindowTarget } from '@dovo/protocol'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen } from 'electron'
+import {
+  clampSettingsWindowBounds,
+  decode,
+  decodeResult,
+  SETTINGS_WINDOW_DEFAULTS,
+  settingsWindowBoundsSchema,
+  settingsWindowTargetSchema,
+  type SettingsWindowBounds,
+  type SettingsWindowTarget,
+} from '@dovo/protocol'
 import { requireTrustedRenderer, trustedRendererUrl } from './renderer-trust.js'
 import { defaultWindowColors, readWindowColors, titleBarOverlay } from './window-colors.js'
 import { offerLink } from './links.js'
@@ -10,10 +21,49 @@ import { registerWindowUnload } from './window-unload.js'
 
 const RELOAD_INTERVAL = 60_000
 
+function boundsPath() {
+  try {
+    return join(app.getPath('userData'), 'settings-window-bounds.json')
+  } catch {
+    return undefined
+  }
+}
+
+function readPersistedBounds(): SettingsWindowBounds | undefined {
+  const path = boundsPath()
+  if (!path) return undefined
+  try {
+    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
+    const decoded = decodeResult(settingsWindowBoundsSchema, raw)
+    return decoded.success ? decoded.data : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function writePersistedBounds(bounds: SettingsWindowBounds) {
+  const path = boundsPath()
+  if (!path) return
+  try {
+    writeFileSync(path, JSON.stringify(bounds), 'utf8')
+  } catch {
+    // Ignore transient disk write failures when saving window geometry.
+  }
+}
+
+function displayWorkAreas() {
+  try {
+    if (typeof screen?.getAllDisplays !== 'function') return []
+    return screen.getAllDisplays().map((display) => display.workArea)
+  } catch {
+    return []
+  }
+}
+
 /** Single reusable desktop Settings window. Repeated requests focus and deep-link it in place. */
 export function registerSettingsWindow(rendererPath: string, preload: string) {
   let active: { window: BrowserWindow; ready: Promise<void> } | undefined
-  let lastBounds: Electron.Rectangle | undefined
+  let lastBounds: SettingsWindowBounds | undefined = readPersistedBounds()
 
   const focus = (window: BrowserWindow) => {
     if (window.isDestroyed()) return
@@ -67,12 +117,15 @@ export function registerSettingsWindow(rendererPath: string, preload: string) {
     const colors =
       readWindowColors(app.getPath('userData')) ??
       defaultWindowColors(nativeTheme.shouldUseDarkColors)
+    const clampedBounds = lastBounds
+      ? clampSettingsWindowBounds(lastBounds, displayWorkAreas(), SETTINGS_WINDOW_DEFAULTS)
+      : undefined
     const window = createStudioWindow({
-      width: 1040,
-      height: 720,
-      ...lastBounds,
-      minWidth: 740,
-      minHeight: 520,
+      width: SETTINGS_WINDOW_DEFAULTS.width,
+      height: SETTINGS_WINDOW_DEFAULTS.height,
+      ...clampedBounds,
+      minWidth: SETTINGS_WINDOW_DEFAULTS.minWidth,
+      minHeight: SETTINGS_WINDOW_DEFAULTS.minHeight,
       title: `${app.getName()} · Settings`,
       show: false,
       backgroundColor: colors.background,
@@ -85,6 +138,7 @@ export function registerSettingsWindow(rendererPath: string, preload: string) {
     const rememberBounds = () => {
       if (!window.isDestroyed() && !window.isMinimized() && !window.isMaximized()) {
         lastBounds = window.getBounds()
+        writePersistedBounds(lastBounds)
       }
     }
     window.on('resize', rememberBounds)

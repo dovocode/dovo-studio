@@ -1,6 +1,7 @@
 export * from './workspace.js'
 export * from './settings-catalog.js'
 export * from './settings-window.js'
+export * from './shortcut-conflicts.js'
 export * from './conversation/encrypted-sharing.js'
 export * from './browser-transfer.js'
 export * from './auth/sharing-client.js'

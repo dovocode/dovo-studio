@@ -5,6 +5,7 @@ import type { StudioCommand } from './frontend'
 const binding = Schema.optional(Schema.NullOr(Schema.String))
 export const shortcutOverridesSchema = mutableStruct({
   palette: binding,
+  settings: binding,
   shortcuts: binding,
   newThread: binding,
   goToThread: binding,
@@ -24,6 +25,7 @@ export const shortcutOverridesSchema = mutableStruct({
 export type ShortcutOverrides = typeof shortcutOverridesSchema.Type
 export const applicationShortcuts = {
   palette: { label: 'Open the command palette', binding: 'Mod+k' },
+  settings: { label: 'Open settings', binding: 'Mod+,' },
   shortcuts: { label: 'Show keyboard shortcuts', binding: 'Mod+/' },
   newThread: { label: 'New thread', binding: 'Mod+n' },
   goToThread: { label: 'Go to a thread', binding: 'Mod+p' },

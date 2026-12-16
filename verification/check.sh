@@ -58,3 +58,4 @@ check_cases TerminalBrowserOpen.lean terminal-browser-open-cases.jsonl
 check_cases AgentWidgetsAndStacks.lean agent-widgets-and-stacks-cases.jsonl
 check_cases LongTurnAndGroups.lean long-turn-and-groups-cases.jsonl
 check_cases SubthreadPromotion.lean subthread-promotion-cases.jsonl
+check_cases SettingsWindowAndShortcuts.lean settings-window-and-shortcuts-cases.jsonl

@@ -158,11 +158,13 @@ export function SettingsNav({
   onSelect,
   initialField,
   showHeading = true,
+  focusSearchOnFind = false,
 }: {
   views: readonly StudioView[]
   activeId: string
   initialField?: string
   showHeading?: boolean
+  focusSearchOnFind?: boolean
   onSelect: (viewId: string) => boolean | void | Promise<boolean | void>
 }) {
   const uiText = useInterfaceText()
@@ -354,9 +356,17 @@ export function SettingsNav({
   }, [query, sidebarVisible, views])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
+      const isSlash = event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey
+      const isFind =
+        focusSearchOnFind &&
+        event.key.toLowerCase() === 'f' &&
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey
+      if (!isSlash && !isFind) return
       const target = event.target as HTMLElement | null
       if (
+        isSlash &&
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
@@ -371,7 +381,7 @@ export function SettingsNav({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [focusSearchOnFind])
   return (
     <nav
       ref={navigation}

@@ -12,6 +12,7 @@ import {
 import {
   parseStudioLink,
   recordClientAction,
+  reduceSettingsWindowNavigation,
   resolveTerminalBrowserOpen,
   STUDIO_TERMINAL_SCOPE,
 } from '@dovo/protocol'
@@ -538,21 +539,34 @@ function WorkbenchContent({
     if (!settingsWindow || !onSettingsWindowNavigate) return
     return onSettingsWindowNavigate((nextTarget) => {
       void (async () => {
-        if (!(await canLeave('settings')) || !mounted.current) return
+        const allowDiscard = await canLeave('settings')
+        if (!mounted.current) return
         const currentScope = settingsScopeTargetRef.current
+        const currentNav = settingsNavigation.current.settingsTarget
+        const transition = reduceSettingsWindowNavigation(
+          {
+            viewId: currentNav?.viewId || settingsWindow.viewId || 'general',
+            entityId: currentNav?.entityId,
+            environmentId: currentScope?.target.environmentId ?? '',
+            projectId: currentScope?.target.projectId ?? '',
+            dirty: !allowDiscard,
+          },
+          nextTarget,
+          allowDiscard,
+        )
+        if (!transition.accepted) return
         if (
           currentScope &&
           (nextTarget.environmentId !== undefined || nextTarget.projectId !== undefined)
         ) {
           await currentScope.setTarget({
-            environmentId: nextTarget.environmentId ?? currentScope.target.environmentId,
-            projectId: nextTarget.projectId ?? currentScope.target.projectId,
+            environmentId: transition.state.environmentId,
+            projectId: transition.state.projectId,
           })
         }
         const nav: StudioNavigation = {
-          viewId:
-            nextTarget.viewId || settingsNavigation.current.settingsTarget?.viewId || 'general',
-          entityId: nextTarget.entityId,
+          viewId: transition.state.viewId,
+          entityId: transition.state.entityId,
         }
         settingsNavigation.current.settingsTarget = nav
         setSettingsTarget(nav)
@@ -560,6 +574,23 @@ function WorkbenchContent({
       })()
     })
   }, [settingsWindow, onSettingsWindowNavigate, canLeave, setSettingsTarget])
+  useEffect(() => {
+    if (!settingsWindow) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'w' &&
+        !event.defaultPrevented
+      ) {
+        event.preventDefault()
+        window.close()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [settingsWindow])
   const isSettingsView = useCallback(
     (viewId: string) =>
       [appSettingsExtension, ...settingsNavigation.current.extensions].some((extension) =>
@@ -1343,6 +1374,21 @@ function WorkbenchContent({
         return
       }
       if (
+        matchesApplicationShortcut(event, 'settings', overrides) &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !event.repeat &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest('[role="dialog"], [role="alertdialog"]')
+        )
+      ) {
+        event.preventDefault()
+        setPalette(false)
+        void navigate({ viewId: 'general' })
+        return
+      }
+      if (
         matchesApplicationShortcut(event, 'shortcuts', overrides) &&
         !event.defaultPrevented &&
         !event.isComposing &&
@@ -1463,6 +1509,14 @@ function WorkbenchContent({
       view.navigationGroup === 'settings' &&
       (view.id !== 'studio-extensions' || studioExtensionsEnabled),
   )
+  const activeSettingsTitle =
+    settingsViews.find(
+      (view) => view.id === (settingsTarget?.viewId || settingsWindow?.viewId || 'general'),
+    )?.title ?? 'Settings'
+  useEffect(() => {
+    if (!settingsWindow || typeof document === 'undefined') return
+    document.title = `Settings · ${uiText(activeSettingsTitle)}`
+  }, [settingsWindow, activeSettingsTitle, uiText])
   const liveWorkspace = workspaceRef.current
   const currentTask =
     target.viewId === 'tasks' && targetTaskMeta
@@ -1600,17 +1654,30 @@ function WorkbenchContent({
       viewId: settingsWindow.viewId || 'general',
       entityId: settingsWindow.entityId,
     }
+    const settingsHeaderBrand = (
+      <header className="studio-titlebar" data-platform={desktopPlatform} data-sidebar-brand="true">
+        <span className="studio-titlebar-brand">{uiText('Settings')}</span>
+      </header>
+    )
     return (
       <StudioHostProvider api={api}>
-        <div
-          className="studio flex h-dvh w-screen flex-col overflow-hidden bg-background text-foreground"
-          data-platform={desktopPlatform}
-          data-settings-window="true"
-        >
-          <SidebarHeaderLayout brand={null} collapsible={false}>
+        <SidebarHeaderLayout brand={settingsHeaderBrand} collapsible={false}>
+          <div
+            className="studio flex h-dvh w-screen flex-col overflow-hidden bg-background text-foreground"
+            data-platform={desktopPlatform}
+            data-settings-window="true"
+          >
+            <StudioSkinOverlay />
+            <HeaderFallback>
+              <header className="studio-titlebar" data-platform={desktopPlatform}>
+                <span className="studio-titlebar-brand">{uiText('Settings')}</span>
+              </header>
+            </HeaderFallback>
+            <PreferenceSaveNotice />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
               <SettingsNav
-                showHeading
+                showHeading={false}
+                focusSearchOnFind
                 views={settingsViews}
                 activeId={activeSettings.viewId}
                 initialField={
@@ -1641,8 +1708,8 @@ function WorkbenchContent({
                 </ErrorBoundary>
               </div>
             </div>
-          </SidebarHeaderLayout>
-        </div>
+          </div>
+        </SidebarHeaderLayout>
       </StudioHostProvider>
     )
   }

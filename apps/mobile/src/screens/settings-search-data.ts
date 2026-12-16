@@ -51,6 +51,7 @@ export const mobileSettingsFields: Readonly<Record<string, readonly string[]>> =
   ],
   '/settings/battery': ['Other computer refresh', 'Update widgets'],
   '/settings/updates': ['Check for updates', 'App version', 'Release channel'],
+  '/settings/report-problem': ['Local diagnostics', 'Copy diagnostics'],
   '/settings/task-preferences': [
     'Snooze durations',
     'Morning time',
@@ -133,6 +134,9 @@ export const mobileSettingsFields: Readonly<Record<string, readonly string[]>> =
     'Linked projects',
   ],
   '/settings/activity-retention': ['Keep activity history'],
+  '/settings/archived': ['Archived threads', 'Restore archived threads'],
+  '/settings/automations': ['Automations', 'Routines'],
+  '/settings/studio-extensions': ['Studio extensions', 'Extension manifests'],
   '/settings/resources': ['MCP servers', 'Skills', 'Agent loop hooks'],
   '/settings/device-hosts': ['Device Hub', 'Default device host'],
 }
