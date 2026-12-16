@@ -991,7 +991,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'subagent_spawn_many',
       description:
-        'Launch 1-6 independent subagents in parallel in one call (same fields as subagent_spawn). Returns per-child results.',
+        'Launch 1-6 parallel subagents in one call: pass { children: [{ key, name, prompt, permission?, ... }] }. Returns per-child results.',
       inputSchema: {
         type: 'object' as const,
         properties: {

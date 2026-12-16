@@ -290,7 +290,70 @@ export function summarizeCodeTool(tool: CodeCatalogTool): Record<string, unknown
   return summary
 }
 
-export function formatToolSchemaHint(tool: CodeCatalogTool): string {
+function findActionBranch(
+  schema: Record<string, unknown> | undefined,
+  action: string,
+): Record<string, unknown> | undefined {
+  if (!schema || typeof schema !== 'object') return undefined
+  for (const key of ['anyOf', 'oneOf'] as const) {
+    const branches = schema[key]
+    if (!Array.isArray(branches)) continue
+    for (const branch of branches) {
+      if (!branch || typeof branch !== 'object') continue
+      const props = (branch as Record<string, unknown>).properties
+      if (!props || typeof props !== 'object') continue
+      const actionSchema = (props as Record<string, unknown>).action
+      if (!actionSchema || typeof actionSchema !== 'object') continue
+      const rec = actionSchema as Record<string, unknown>
+      if (rec.const === action) return branch as Record<string, unknown>
+      if (Array.isArray(rec.enum) && rec.enum.includes(action)) {
+        return branch as Record<string, unknown>
+      }
+    }
+  }
+  return undefined
+}
+
+export function formatToolSchemaHint(
+  tool: CodeCatalogTool,
+  suppliedArgs?: Record<string, unknown>,
+): string {
+  if (suppliedArgs && tool.inputSchema && typeof tool.inputSchema === 'object') {
+    const topAction = typeof suppliedArgs.action === 'string' ? suppliedArgs.action : undefined
+    const cmdRecord =
+      suppliedArgs.command &&
+      typeof suppliedArgs.command === 'object' &&
+      !Array.isArray(suppliedArgs.command)
+        ? (suppliedArgs.command as Record<string, unknown>)
+        : undefined
+    const cmdAction = typeof cmdRecord?.action === 'string' ? cmdRecord.action : undefined
+    const rootProps = tool.inputSchema.properties as Record<string, unknown> | undefined
+    const cmdSchema =
+      rootProps?.command && typeof rootProps.command === 'object'
+        ? (rootProps.command as Record<string, unknown>)
+        : undefined
+    const branch = topAction
+      ? findActionBranch(tool.inputSchema, topAction)
+      : cmdAction
+        ? findActionBranch(cmdSchema, cmdAction)
+        : undefined
+    if (branch) {
+      const actionLabel = topAction ? `action='${topAction}'` : `command.action='${cmdAction}'`
+      const req = Array.isArray(branch.required)
+        ? branch.required.filter((item): item is string => typeof item === 'string')
+        : []
+      const fields =
+        branch.properties && typeof branch.properties === 'object'
+          ? Object.keys(branch.properties as Record<string, unknown>)
+          : []
+      const parts: string[] = []
+      if (req.length) parts.push(`Required: ${req.join(', ')}`)
+      if (fields.length) {
+        parts.push(`Fields: ${fields.slice(0, 12).join(', ')}${fields.length > 12 ? ', …' : ''}`)
+      }
+      if (parts.length) return `For ${actionLabel}: ${parts.join('. ')}`
+    }
+  }
   const schema = extractToolSchemaSummary(tool)
   const parts: string[] = []
   if (schema.required.length) parts.push(`Required: ${schema.required.join(', ')}`)
@@ -611,11 +674,24 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
 ]
 
 const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
+  studio_threads: 'command:{action:list/read/create}',
   studio_automations: 'command:{action:create/list/validate/run}',
+  studio_browsers: 'command:{action:list/snapshot/batch}',
+  studio_ui: 'command:{action:list/snapshot/theme-read}',
+  studio_diagnostics: 'command:{action:health/activity}',
+  studio_extensions: 'list/install',
   bot_intelligence: 'scorecard/world_state/rollup',
   bot_mcp: 'list/toggle/upsert',
   forge_work: 'pr_summary/issues',
+  git_context: 'summary/diff/log',
+  diff_hunks: 'list/discard',
+  pr_stack_merge: 'targetNumber+members',
+  second_model_review: 'start/read',
+  pipeline_ci: 'failed-logs/retry-failed',
   doc_extract: 'xlsx/pdf/rtf',
+  live_preview: 'status/open',
+  workspace_intel: 'blast_radius/linked_pr_plan/env_doctor',
+  context_control: 'inspect/compact',
   usage_telemetry: 'thread_spend/quota',
   studio_leapfrog: 'triage_deck/evals',
   terminal_query: 'blocks/search',
@@ -626,6 +702,10 @@ const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
   visual_diff: 'compare images',
   env_doctor: 'git/gh/disk check',
   recall_context: 'past sessions',
+  subagent_spawn_many: 'children:[...]',
+  workflow: 'create/read/list/attach',
+  linked_projects: 'list/projects/worktrees/add',
+  device_deploy: 'start/status',
 }
 
 export function formatDeferredToolsDirectory(deferred: readonly string[]): string {

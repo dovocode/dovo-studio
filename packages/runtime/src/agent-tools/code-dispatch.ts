@@ -366,7 +366,7 @@ export async function executeCodeTool(options: {
         const args = isBash ? { check: true, ...callArgs } : (callArgs ?? {})
         const validation = validator.getValidator(ToolSchema.parse(tool).inputSchema)(args)
         if (!validation.valid) {
-          const schemaHint = formatToolSchemaHint(tool)
+          const schemaHint = formatToolSchemaHint(tool, args)
           throw new Error(
             `Arguments do not match the ${tool.name} input schema${validation.errorMessage ? `: ${validation.errorMessage.slice(0, 320)}` : ''}${schemaHint ? `. ${schemaHint}` : ''}`,
           )

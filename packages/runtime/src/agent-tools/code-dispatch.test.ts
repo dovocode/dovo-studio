@@ -373,3 +373,41 @@ it('returns self-healing action-owner and schema hints on missed tool names and 
     output: [['hi', 123]],
   })
 })
+
+it('reports the exact matching anyOf branch required fields when a union-schema action omits arguments', async () => {
+  const unionTool: Parameters<typeof executeCodeTool>[0]['tools'][number] = {
+    name: 'linked_projects',
+    description: 'Manage linked projects.',
+    inputSchema: {
+      type: 'object',
+      anyOf: [
+        {
+          type: 'object',
+          properties: { action: { const: 'list' } },
+          required: ['action'],
+          additionalProperties: false,
+        },
+        {
+          type: 'object',
+          properties: {
+            action: { const: 'worktrees' },
+            repositoryId: { type: 'string' },
+          },
+          required: ['action', 'repositoryId'],
+          additionalProperties: false,
+        },
+      ],
+    },
+  }
+  const missingRepo = await executeCodeTool({
+    code: `await tools.dovo.linked_projects({ action: 'worktrees' })`,
+    signal: new AbortController().signal,
+    tools: [codeToolDefinition, unionTool],
+    dovo: async () => ({ content: [] }),
+    remote: async () => ({}),
+  })
+  expect(missingRepo.isError).toBe(true)
+  expect((missingRepo.content[0] as { text: string }).text).toContain(
+    "For action='worktrees': Required: action, repositoryId",
+  )
+})
