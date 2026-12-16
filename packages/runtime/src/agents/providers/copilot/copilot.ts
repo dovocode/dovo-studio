@@ -342,7 +342,7 @@ export function createCopilotAdapter(): AgentAdapter {
               parts.set(event.data.messageId, event.data.content)
             }
             if (event.type === 'tool.execution_start')
-              run.onActivity(`Using ${event.data.toolName}`)
+              run.onActivity(`Using ${event.data.toolName}`, 'tool')
             if (event.type === 'session.error') reject(new Error(event.data.message))
             if (event.type === 'session.idle') {
               // The SDK's idle contract includes background agents and attached shells.
@@ -411,6 +411,7 @@ export function createCopilotAdapter(): AgentAdapter {
             await nativeWait(session.abort(), new AbortController().signal, 2000).catch((error) =>
               run.onActivity(
                 `Copilot interrupt: ${error instanceof Error ? error.message : String(error)}`,
+                'status',
               ),
             )
           if (run.ephemeral && session)

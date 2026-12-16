@@ -766,6 +766,7 @@ it('reuses a warm initialized utility process across back-to-back ephemeral runs
     const starts = rows.filter((row) => row.method === 'thread/start')
     expect(starts).toHaveLength(2)
     expect(starts.map((row) => row.params?.cwd)).toEqual([firstDir, secondDir])
+    expect(starts[0]?.params?.config).toMatchObject({ project_doc_max_bytes: 0 })
     expect(rows.some((row) => row.method === 'account/read')).toBe(false)
     expect(rows.some((row) => row.method === 'account/rateLimits/read')).toBe(false)
   } finally {

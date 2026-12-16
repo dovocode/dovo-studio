@@ -103,7 +103,7 @@ export async function runPiSession(run: AgentRun) {
     let assistantError: string | undefined
     removeEvent = rpc.onEvent((event) => {
       if (event.type === 'tool_execution_start') {
-        run.onActivity(text(event.toolName) || 'Pi tool')
+        run.onActivity(text(event.toolName) || 'Pi tool', 'tool')
         run.onEvent?.('pi/tool', event)
       }
       if (event.type === 'message_update') {

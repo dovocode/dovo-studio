@@ -74,8 +74,8 @@ export function journalProvider(
           onEvent: (name, payload, retainedOutput) => {
             if (active()) input.onEvent?.(name, payload, retainedOutput)
           },
-          onActivity: (text) => {
-            if (active()) input.onActivity(text)
+          onActivity: (text, kind) => {
+            if (active()) input.onActivity(text, kind)
           },
           onSession: (sessionId) => {
             if (active()) input.onSession(sessionId)

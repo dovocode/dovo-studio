@@ -32,6 +32,8 @@ export interface AcpLaunch {
   /** Start this agent inside a thread's container sandbox. */
   sandbox?: SandboxSession
 }
+export type AgentActivityKind = 'status' | 'tool'
+
 export interface AgentRun {
   /** New user input, before history and other context are added to the provider prompt. */
   nativeSkillText?: string
@@ -78,7 +80,7 @@ export interface AgentRun {
   /** Replace the last `previousLength` characters emitted by this execution with canonical text. */
   onTextReplace?: (text: string, previousLength: number) => void
   onTextBoundary?: () => void
-  onActivity: (text: string) => void
+  onActivity: (text: string, kind?: AgentActivityKind) => void
   /** A progress receipt can supply its complete display output if this execution stops
    * before its final receipt. The reader must return only data accepted at this event. */
   onEvent?: (name: string, payload: unknown, retainedOutput?: () => string) => void

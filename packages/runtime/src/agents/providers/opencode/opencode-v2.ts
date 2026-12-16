@@ -396,7 +396,7 @@ export const opencodeV2Adapter = {
           sessionID,
           streamController.signal,
           () => ({ submitted, parentFinished, children: native.activeSessions() }),
-          (text) => run.onActivity(text),
+          (text) => run.onActivity(text, 'status'),
         )) {
           if (event.type === 'dovo/replay/completed') {
             replaying = false
@@ -809,7 +809,7 @@ export const opencodeV2Adapter = {
         )
         results.forEach((result, index) => {
           if (result.status === 'rejected')
-            run.onActivity(`Could not remove managed MCP server ${registered[index]}`)
+            run.onActivity(`Could not remove managed MCP server ${registered[index]}`, 'status')
         })
         if (ephemeralSessionId)
           await api.session.remove(

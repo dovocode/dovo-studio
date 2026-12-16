@@ -179,7 +179,7 @@ export function opencodeJobs(
     async drain(stream: Promise<unknown>) {
       await refresh()
       while ([...jobs.values()].some((job) => job.info.status === 'running')) {
-        run.onActivity('Waiting for native background jobs')
+        run.onActivity('Waiting for native background jobs', 'status')
         await Promise.race([
           delay(1000, undefined, { signal: run.signal }),
           stream.then(() => {

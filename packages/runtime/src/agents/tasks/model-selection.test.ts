@@ -791,3 +791,100 @@ it('rejects an unsupported ACP mode returned by model selection', async () => {
     await s.close()
   }
 })
+
+it('isolates Tune settings, constrains outputSchema, and ignores non-tool status activity', async () => {
+  const s = setup('auto')
+  try {
+    const original = s.get.getMockImplementation()!
+    let observedRun: AgentRun | undefined
+    s.get.mockImplementation(async (provider) => {
+      const adapter = await original(provider)
+      return {
+        ...adapter,
+        run: async (run) => {
+          observedRun = run
+          run.onActivity('Retrying API request (1/3)', 'status')
+          run.onActivity('Model rerouted: a → b', 'status')
+          run.onActivity('StructuredOutput', 'status')
+          run.onActivity('ACP session cleanup failed: unsupported', 'status')
+          expect(run.signal.aborted).toBe(false)
+          const input = JSON.parse(run.prompt)
+          run.onText('thinking...')
+          run.onTextBoundary?.()
+          run.onText(
+            JSON.stringify({
+              id: input.candidates[0]?.id,
+              reasoning: input.candidates[0]?.reasoning[0]?.id ?? '',
+              acpMode: null,
+              reason: 'Selected cleanly after status updates',
+            }),
+          )
+        },
+      }
+    })
+    await runClientEffect(s.selection.resolveEffect('task'))
+    expect(observedRun?.isolateSettings).toBe(true)
+    expect(observedRun?.tools).toBe('none')
+    expect(observedRun?.outputSchema).toMatchObject({
+      type: 'object',
+      required: ['id', 'reasoning', 'acpMode', 'reason'],
+      additionalProperties: false,
+    })
+    expect(s.store.task('task').modelSelection).toBeUndefined()
+  } finally {
+    await s.close()
+  }
+})
+
+it('aborts real tool attempts during Tune and falls back to the default harness instead of blocking startup', async () => {
+  const s = setup('auto')
+  try {
+    const defaults = s.store.taskDefaults(s.store.task('task').repositoryId).harness
+    const original = s.get.getMockImplementation()!
+    let abortedOnTool = false
+    s.get.mockImplementation(async (provider) => {
+      const adapter = await original(provider)
+      return {
+        ...adapter,
+        run: async (run) => {
+          run.onActivity('Read', 'tool')
+          abortedOnTool = run.signal.aborted
+        },
+      }
+    })
+    await runClientEffect(s.selection.resolveEffect('task'))
+    expect(abortedOnTool).toBe(true)
+    expect(s.store.task('task').modelSelection).toBeUndefined()
+    expect(s.store.task('task').harness).toMatchObject({
+      provider: defaults.provider,
+      model: defaults.model,
+    })
+  } finally {
+    await s.close()
+  }
+})
+
+it('does not fall back when the user cancels Tune during model selection', async () => {
+  const s = setup('auto')
+  try {
+    const controller = new AbortController()
+    const original = s.get.getMockImplementation()!
+    s.get.mockImplementation(async (provider) => {
+      const adapter = await original(provider)
+      return {
+        ...adapter,
+        run: async (run) => {
+          controller.abort(new Error('Stopped by user'))
+          run.onActivity('Read', 'tool')
+          run.signal.throwIfAborted()
+        },
+      }
+    })
+    await expect(
+      runClientEffect(s.selection.resolveEffect('task', undefined, controller.signal)),
+    ).rejects.toThrow(/Stopped by user/)
+    expect(s.store.task('task').modelSelection).toBe('auto')
+  } finally {
+    await s.close()
+  }
+})

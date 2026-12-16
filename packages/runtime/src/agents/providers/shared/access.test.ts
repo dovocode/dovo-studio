@@ -96,8 +96,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
           ephemeral: true,
           config: {
             'features.apps': false,
-            'features.shell_tool': false,
+            project_doc_max_bytes: 0,
             'features.multi_agent': false,
+            'features.shell_tool': false,
             web_search: 'disabled',
           },
         }

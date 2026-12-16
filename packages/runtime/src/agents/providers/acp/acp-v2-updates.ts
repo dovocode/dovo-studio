@@ -167,7 +167,7 @@ export class AcpV2Updates {
     }
     const label = next.title || next.name
     if (label && this.active && !this.backgroundItems.has(`acp-tool:${update.toolCallId}`))
-      this.run.onActivity(label)
+      this.run.onActivity(label, 'tool')
   }
 
   private terminalReceipt(id: string, text: string, sessionId: string, fullOutput?: string) {
@@ -362,18 +362,18 @@ export class AcpV2Updates {
     if (SessionUpdate.isCompactionUpdate(update)) {
       if (update.status === 'in_progress') {
         this.emit('compaction_update', params, params.sessionId)
-        if (active) this.run.onActivity('Compacting context')
+        if (active) this.run.onActivity('Compacting context', 'status')
       } else if (update.status === 'completed') {
         if (!this.completedCompactions.has(update.compactionId)) {
           this.completedCompactions.add(update.compactionId)
           if (active) this.compactionCompleted = true
           this.emit('compaction_update', params, params.sessionId)
-          if (active) this.run.onActivity('Context compacted')
+          if (active) this.run.onActivity('Context compacted', 'status')
         }
       } else {
         this.emit('compaction_update', params, params.sessionId)
         if (active && update.status === 'failed')
-          this.run.onActivity(update.error || 'Context compaction failed')
+          this.run.onActivity(update.error || 'Context compaction failed', 'status')
       }
     }
     if (SessionUpdate.isStateUpdate(update)) {

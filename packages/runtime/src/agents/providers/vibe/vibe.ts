@@ -198,7 +198,10 @@ export function createVibeAdapter(): AgentAdapter {
         }
         if (entry.type === 'effect') {
           run.onEvent?.('vibe/effect', { entry })
-          run.onActivity(text(entry.title) || text(object(entry.detail).toolName) || 'Vibe tool')
+          run.onActivity(
+            text(entry.title) || text(object(entry.detail).toolName) || 'Vibe tool',
+            'tool',
+          )
         }
         if (entry.type === 'reasoning') run.onEvent?.('vibe/reasoning', { entry })
       }

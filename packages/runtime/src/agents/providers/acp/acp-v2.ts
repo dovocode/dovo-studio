@@ -449,7 +449,7 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
       }
       const waitForIdle = async () => {
         if (!state.foreground || state.foreground === 'idle') return
-        run.onActivity('Waiting for the existing ACP foreground work to finish')
+        run.onActivity('Waiting for the existing ACP foreground work to finish', 'status')
         const ready = new Promise<void>((resolve) => {
           state.idle = resolve
         })
@@ -646,7 +646,10 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
         if (!inserted) return true
         run.onPromptAccepted?.()
         if (!warm.image && run.attachments?.some(isImageAttachment))
-          run.onActivity('ACP v2 attachments are available as files in the prompt context.')
+          run.onActivity(
+            'ACP v2 attachments are available as files in the prompt context.',
+            'status',
+          )
         const result = await Promise.race([finished, connection.exited])
         if (result.reason !== 'end_turn' && !(cancelling && result.reason === 'cancelled'))
           throw new Error(result.error ?? `ACP v2 stopped: ${result.reason}`)
@@ -687,6 +690,7 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
               } catch (error) {
                 run.onActivity(
                   `ACP v2 session cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
+                  'status',
                 )
               }
             }

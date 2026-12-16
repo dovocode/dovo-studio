@@ -35,7 +35,7 @@ import type { AgentRegistry } from '../configuration/registry.js'
 import { agentDiscoveryCache } from '../catalogs/discovery-cache.js'
 import { configuredModelCatalogKey } from '../catalogs/model-cache.js'
 import { HttpError, runtimeOperation, runtimeProgram } from '../../errors.js'
-import type { TitleGeneration } from './title-generation.js'
+import { isUtilityToolUseError, type TitleGeneration } from './title-generation.js'
 import { matchesDirectMessage, type DirectMessage } from './task-queue.js'
 
 type Candidate = {
@@ -173,138 +173,160 @@ export class ModelSelection {
             )
           progress(before.modelSelection === 'auto' ? 'tune' : 'maestro')
           const defaultAcpName = acpHarnessName(defaults, this.installations())
-          const output = yield* this.titles.selectModelEffect(
-            JSON.stringify({
-              request:
-                text ??
-                (
-                  nextQueuedMessage(before) ??
-                  before.messages.find((message) => message.role === 'user')
-                )?.text ??
-                before.draft,
-              project: this.store.get().repositories.find((repo) => repo.id === before.repositoryId)
-                ?.name,
-              linkedProjects: before.linkedCheckouts?.map((link) => ({
-                name: this.store.get().repositories.find((repo) => repo.id === link.repositoryId)
-                  ?.name,
-                access: link.access,
-              })),
-              difficulty: before.modelSelectionDifficulty ?? 'auto',
-              default: {
-                provider: defaults.provider,
-                ...(defaults.acpInstallationId
-                  ? { acpInstallationId: defaults.acpInstallationId }
-                  : {}),
-                ...(defaultAcpName ? { acpName: defaultAcpName } : {}),
-                model: defaults.model,
-                ...(defaults.acpMode ? { acpMode: defaults.acpMode } : {}),
-              },
-              candidates: candidates.map(
-                ({
-                  id,
-                  name,
-                  harness,
-                  description,
-                  specialty,
-                  acpInstallationId,
-                  acpName,
-                  acpModes,
-                  acpCommands,
-                  reasoning,
-                }) => ({
-                  id,
-                  name,
-                  provider: harness.provider,
-                  ...(acpInstallationId ? { acpInstallationId } : {}),
-                  ...(acpName ? { acpName } : {}),
-                  model: harness.model,
-                  description,
-                  specialty,
-                  ...(harness.acpMode ? { acpMode: harness.acpMode } : {}),
-                  ...(acpModes?.length ? { acpModes } : {}),
-                  ...(acpCommands?.length ? { acpCommands } : {}),
-                  reasoning,
-                  defaultReasoning: harness.reasoning,
-                  preferred:
-                    harness.provider === defaults.provider &&
-                    harness.acpInstallationId === defaults.acpInstallationId &&
-                    harness.model === defaults.model,
-                }),
-              ),
-            }),
-            before.modelSelection,
-            signal,
-          )
-          let raw: unknown
-          try {
-            raw = JSON.parse(
-              output
-                .trim()
-                .replace(/^```(?:json)?\s*/, '')
-                .replace(/\s*```$/, ''),
+          const output = yield* this.titles
+            .selectModelEffect(
+              JSON.stringify({
+                request:
+                  text ??
+                  (
+                    nextQueuedMessage(before) ??
+                    before.messages.find((message) => message.role === 'user')
+                  )?.text ??
+                  before.draft,
+                project: this.store
+                  .get()
+                  .repositories.find((repo) => repo.id === before.repositoryId)?.name,
+                linkedProjects: before.linkedCheckouts?.map((link) => ({
+                  name: this.store.get().repositories.find((repo) => repo.id === link.repositoryId)
+                    ?.name,
+                  access: link.access,
+                })),
+                difficulty: before.modelSelectionDifficulty ?? 'auto',
+                default: {
+                  provider: defaults.provider,
+                  ...(defaults.acpInstallationId
+                    ? { acpInstallationId: defaults.acpInstallationId }
+                    : {}),
+                  ...(defaultAcpName ? { acpName: defaultAcpName } : {}),
+                  model: defaults.model,
+                  ...(defaults.acpMode ? { acpMode: defaults.acpMode } : {}),
+                },
+                candidates: candidates.map(
+                  ({
+                    id,
+                    name,
+                    harness,
+                    description,
+                    specialty,
+                    acpInstallationId,
+                    acpName,
+                    acpModes,
+                    acpCommands,
+                    reasoning,
+                  }) => ({
+                    id,
+                    name,
+                    provider: harness.provider,
+                    ...(acpInstallationId ? { acpInstallationId } : {}),
+                    ...(acpName ? { acpName } : {}),
+                    model: harness.model,
+                    description,
+                    specialty,
+                    ...(harness.acpMode ? { acpMode: harness.acpMode } : {}),
+                    ...(acpModes?.length ? { acpModes } : {}),
+                    ...(acpCommands?.length ? { acpCommands } : {}),
+                    reasoning,
+                    defaultReasoning: harness.reasoning,
+                    preferred:
+                      harness.provider === defaults.provider &&
+                      harness.acpInstallationId === defaults.acpInstallationId &&
+                      harness.model === defaults.model,
+                  }),
+                ),
+              }),
+              before.modelSelection,
+              signal,
             )
-          } catch {
-            throw new HttpError(
-              502,
-              'Model selection returned invalid JSON. Choose a model manually or try again.',
+            .pipe(
+              Effect.catch((error) => {
+                if (!signal?.aborted && isUtilityToolUseError(error)) {
+                  return Effect.logWarning(
+                    'Model selection attempted to use tools; falling back to default harness',
+                    error,
+                  ).pipe(Effect.as(undefined))
+                }
+                return Effect.fail(error)
+              }),
             )
-          }
-          const result = decodeResult(
-            mutableStruct({
-              id: Schema.String,
-              reason: Schema.String,
-              reasoning: Schema.optional(Schema.String),
-              acpMode: Schema.optional(Schema.String),
-            }),
-            raw,
-          )
-          const chosen = result.success
-            ? candidates.find((candidate) => candidate.id === result.data.id)
-            : undefined
-          if (!chosen)
-            throw new HttpError(
-              502,
-              'Model selection returned an unavailable model. Choose a model manually or try again.',
-            )
-          if (
-            configuredModelCatalogKey(chosen.discovery, this.registry, this.installations()) !==
-              chosen.generation ||
-            new RuntimeDefaults(this.db).get().modelPreferences?.[
-              modelPreferenceKey(
-                chosen.harness.provider,
-                chosen.harness.model,
-                chosen.harness.acpInstallationId,
+          if (output !== undefined) {
+            let raw: unknown
+            try {
+              raw = JSON.parse(
+                output
+                  .trim()
+                  .replace(/^```(?:json)?\s*/, '')
+                  .replace(/\s*```$/, ''),
               )
-            ]?.disabled
-          )
-            throw new HttpError(409, 'Model availability changed during selection. Try again.')
-          const selectedReasoning = result.success ? result.data.reasoning : undefined
-          if (
-            selectedReasoning &&
-            !chosen.reasoning.some((level) => level.id === selectedReasoning)
-          )
-            throw new HttpError(
-              502,
-              'Model selection returned an unsupported reasoning level. Try again or choose a model manually.',
+            } catch {
+              throw new HttpError(
+                502,
+                'Model selection returned invalid JSON. Choose a model manually or try again.',
+              )
+            }
+            const result = decodeResult(
+              mutableStruct({
+                id: Schema.String,
+                reason: Schema.String,
+                reasoning: Schema.optional(Schema.NullOr(Schema.String)),
+                acpMode: Schema.optional(Schema.NullOr(Schema.String)),
+              }),
+              raw,
             )
-          if (!selectedReasoning && chosen.reasoning.length)
-            throw new HttpError(502, 'Model selection did not choose a reasoning level. Try again.')
-          const selectedAcpMode = result.success ? result.data.acpMode?.trim() : undefined
-          if (selectedAcpMode && !chosen.acpModes?.some((mode) => mode.id === selectedAcpMode))
-            throw new HttpError(
-              502,
-              'Model selection returned an unsupported ACP mode. Try again or choose a model manually.',
-            )
-          harness =
-            selectedReasoning !== undefined && chosen.catalog?.acp
-              ? changeModelSettings(
-                  chosen.harness,
-                  { reasoning: selectedReasoning },
-                  chosen.catalog,
+            const chosen = result.success
+              ? candidates.find((candidate) => candidate.id === result.data.id)
+              : undefined
+            if (!chosen)
+              throw new HttpError(
+                502,
+                'Model selection returned an unavailable model. Choose a model manually or try again.',
+              )
+            if (
+              configuredModelCatalogKey(chosen.discovery, this.registry, this.installations()) !==
+                chosen.generation ||
+              new RuntimeDefaults(this.db).get().modelPreferences?.[
+                modelPreferenceKey(
+                  chosen.harness.provider,
+                  chosen.harness.model,
+                  chosen.harness.acpInstallationId,
                 )
-              : { ...chosen.harness, reasoning: selectedReasoning ?? chosen.harness.reasoning }
-          if (selectedAcpMode)
-            harness = acpModeControl(harness, chosen.catalog).change(selectedAcpMode)
+              ]?.disabled
+            )
+              throw new HttpError(409, 'Model availability changed during selection. Try again.')
+            const selectedReasoning = result.success
+              ? (result.data.reasoning ?? undefined)
+              : undefined
+            if (
+              selectedReasoning &&
+              !chosen.reasoning.some((level) => level.id === selectedReasoning)
+            )
+              throw new HttpError(
+                502,
+                'Model selection returned an unsupported reasoning level. Try again or choose a model manually.',
+              )
+            if (!selectedReasoning && chosen.reasoning.length)
+              throw new HttpError(
+                502,
+                'Model selection did not choose a reasoning level. Try again.',
+              )
+            const selectedAcpMode = result.success
+              ? result.data.acpMode?.trim() || undefined
+              : undefined
+            if (selectedAcpMode && !chosen.acpModes?.some((mode) => mode.id === selectedAcpMode))
+              throw new HttpError(
+                502,
+                'Model selection returned an unsupported ACP mode. Try again or choose a model manually.',
+              )
+            harness =
+              selectedReasoning !== undefined && chosen.catalog?.acp
+                ? changeModelSettings(
+                    chosen.harness,
+                    { reasoning: selectedReasoning },
+                    chosen.catalog,
+                  )
+                : { ...chosen.harness, reasoning: selectedReasoning ?? chosen.harness.reasoning }
+            if (selectedAcpMode)
+              harness = acpModeControl(harness, chosen.catalog).change(selectedAcpMode)
+          }
         }
         signal?.throwIfAborted()
         if (before.modelSelection !== 'inherit') this.requireEnabled()

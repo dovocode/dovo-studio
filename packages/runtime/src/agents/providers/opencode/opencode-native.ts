@@ -61,7 +61,7 @@ export function opencodeNative(
     owns: (id: string) => agents.some((agent) => agent.id === id),
     async drain(stream: Promise<unknown>) {
       run.onNativeTurnEnd?.()
-      if (children().length) run.onActivity('Waiting for native agents')
+      if (children().length) run.onActivity('Waiting for native agents', 'status')
       while (children().length) {
         run.signal.throwIfAborted()
         await refresh()

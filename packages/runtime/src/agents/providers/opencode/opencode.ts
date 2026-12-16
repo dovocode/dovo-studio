@@ -624,7 +624,7 @@ const remoteAdapter = {
         )
         results.forEach((result, index) => {
           if (result.status === 'rejected')
-            run.onActivity(`Could not disconnect managed MCP server ${registered[index]}`)
+            run.onActivity(`Could not disconnect managed MCP server ${registered[index]}`, 'status')
         })
         if (ephemeralSessionId)
           await api.session.delete(

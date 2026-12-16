@@ -608,6 +608,7 @@ export function createMuseAdapter(): AgentAdapter {
               typeof value === 'number' && Number.isFinite(value) ? String(value) : '?'
             run.onActivity(
               `Muse is retrying this turn (attempt ${count(params.nextAttempt)} of ${count(params.maxAttempts)}): ${text(params.reason)}`,
+              'status',
             )
           }
           if (event.method.startsWith('item/')) {
@@ -627,7 +628,7 @@ export function createMuseAdapter(): AgentAdapter {
               }
             }
             if (item.kind === 'toolCall' && event.method === 'item/started')
-              run.onActivity(`Using ${item.tool || 'tool'}`)
+              run.onActivity(`Using ${item.tool || 'tool'}`, 'tool')
             if (item.kind === 'compaction' && event.method === 'item/completed' && run.compact) {
               if (item.outcome !== 'compacted')
                 reject(new Error(item.reason || 'Muse did not install a compacted context'))
@@ -664,6 +665,7 @@ export function createMuseAdapter(): AgentAdapter {
         if (connection.fingerprintWarning)
           run.onActivity(
             'Muse host schema differs from the SDK; using its stable forward-compatible protocol',
+            'status',
           )
         const mcpServers = Object.fromEntries(
           (readOnly ? [] : (run.agent.resources?.mcpServers ?? []))
@@ -949,6 +951,7 @@ export function createMuseAdapter(): AgentAdapter {
               ).catch((error) =>
                 run.onActivity(
                   `Muse interrupt: ${error instanceof Error ? error.message : String(error)}`,
+                  'status',
                 ),
               )
             run.onNativeTurnEnd?.()

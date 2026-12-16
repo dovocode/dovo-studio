@@ -1165,7 +1165,9 @@ it('makes a new turn wait for a woken root agent and keeps the wake result out o
         onSubagentEvent: rebound,
       })
       .finally(() => (settled = true))
-    await vi.waitFor(() => expect(activity).toHaveBeenCalledWith(expect.stringContaining('Wait')))
+    await vi.waitFor(() =>
+      expect(activity).toHaveBeenCalledWith(expect.stringContaining('Wait'), 'status'),
+    )
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(settled).toBe(false)
     expect(submitted).toHaveLength(1)
@@ -1533,5 +1535,63 @@ it('loads reviewed plugin folders with the SDK plugins option and omits them for
     { type: 'local', path: '/data/harness-plugins/dovo-0123456789ab/plugin' },
   ])
   expect(observed[1]?.plugins).toBeUndefined()
+  mocks.query.mockReset()
+})
+
+it('classifies Claude status, StructuredOutput carrier, and real tool activity separately', async () => {
+  mocks.query.mockImplementation(() => ({
+    async *[Symbol.asyncIterator]() {
+      yield {
+        type: 'system',
+        subtype: 'api_retry',
+        attempt: 1,
+        max_retries: 3,
+      }
+      yield {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', id: 'tu_struct', name: 'StructuredOutput', input: { id: '0' } },
+            { type: 'tool_use', id: 'tu_read', name: 'Read', input: { file_path: 'a.ts' } },
+          ],
+        },
+      }
+      yield {
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: '',
+        structured_output: { id: '0' },
+      }
+    },
+    close: vi.fn<() => void>(),
+  }))
+  const activities: Array<[string, string | undefined]> = []
+  await claudeAdapter.run({
+    agent: {
+      id: 'agent',
+      name: 'Claude',
+      provider: 'claude',
+      endpoint: '',
+      model: '',
+      instructions: '',
+      permission: 'read-only',
+    },
+    cwd: '/tmp',
+    prompt: '{}',
+    tools: 'none',
+    outputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    signal: new AbortController().signal,
+    onSession: () => {},
+    onActivity: (text, kind) => activities.push([text, kind]),
+    onText: () => {},
+    approve: async () => 'deny',
+    ask: async () => null,
+  })
+  expect(activities).toEqual([
+    ['Retrying API request (1/3)', 'status'],
+    ['StructuredOutput', 'status'],
+    ['Read', 'tool'],
+  ])
   mocks.query.mockReset()
 })

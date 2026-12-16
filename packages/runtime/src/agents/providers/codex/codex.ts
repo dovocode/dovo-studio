@@ -597,7 +597,7 @@ export function createCodexAdapter(
               params,
             )
             if (!form.success) {
-              run.onActivity('This Codex MCP input request is not a supported form')
+              run.onActivity('This Codex MCP input request is not a supported form', 'status')
               return {
                 action: 'cancel',
                 content: null,
@@ -703,38 +703,52 @@ export function createCodexAdapter(
         }
         if (method === 'item/started') {
           const item = decodeResult(object, value.data.item)
-          if (item.success && typeof item.data.type === 'string') run.onActivity(item.data.type)
+          if (item.success && typeof item.data.type === 'string')
+            run.onActivity(
+              item.data.type,
+              [
+                'reasoning',
+                'agentMessage',
+                'userMessage',
+                'plan',
+                'contextCompaction',
+                'enteredReviewMode',
+                'exitedReviewMode',
+              ].includes(item.data.type)
+                ? 'status'
+                : 'tool',
+            )
         }
         if (method === 'item/mcpToolCall/progress' && typeof value.data.message === 'string')
-          run.onActivity(value.data.message)
+          run.onActivity(value.data.message, 'tool')
         if (method === 'model/rerouted') {
           const from = typeof value.data.fromModel === 'string' ? value.data.fromModel : ''
           const to = typeof value.data.toModel === 'string' ? value.data.toModel : ''
           const reason = typeof value.data.reason === 'string' ? ` (${value.data.reason})` : ''
-          if (from || to) run.onActivity(`Model rerouted: ${from} → ${to}${reason}`)
+          if (from || to) run.onActivity(`Model rerouted: ${from} → ${to}${reason}`, 'status')
         }
         if (
           (method === 'modelProvider/authRecoveryStarted' ||
             method === 'modelProvider/authRecoveryCompleted') &&
           typeof value.data.message === 'string'
         )
-          run.onActivity(value.data.message)
+          run.onActivity(value.data.message, 'status')
         if (
           (method === 'guardianWarning' || method === 'warning') &&
           typeof value.data.message === 'string'
         )
-          run.onActivity(`Warning: ${value.data.message}`)
+          run.onActivity(`Warning: ${value.data.message}`, 'status')
         if (method === 'item/autoApprovalReview/started')
-          run.onActivity('Auto-reviewing approval request')
+          run.onActivity('Auto-reviewing approval request', 'status')
         if (method === 'item/autoApprovalReview/completed') {
           const review = decodeResult(object, value.data.review).data
           const status = typeof review?.status === 'string' ? ` (${review.status})` : ''
-          run.onActivity(`Auto-review completed${status}`)
+          run.onActivity(`Auto-review completed${status}`, 'status')
         }
         if (method === 'autoApprovalReview/strictReviewRequired')
-          run.onActivity('Strict approval review required')
+          run.onActivity('Strict approval review required', 'status')
         if (method === 'thread/compacted') {
-          run.onActivity('Compacted thread context')
+          run.onActivity('Compacted thread context', 'status')
           if (run.compact) {
             compacted = true
             if (compactStarted) resolveTurn()
@@ -866,7 +880,7 @@ export function createCodexAdapter(
                 'features.fast_mode': true,
               }
             : {}),
-          ...(run.isolateSettings
+          ...(run.isolateSettings || run.tools === 'none'
             ? { project_doc_max_bytes: 0, 'features.multi_agent': false }
             : {}),
           ...(run.tools === 'none'
@@ -1048,7 +1062,10 @@ export function createCodexAdapter(
           if ((!model && saved.model) || (!effort && saved.reasoningEffort)) {
             ;({ model, effort } = await codexTurnDefaults(request, run.cwd, model ?? '', effort))
             if (!effort && saved.reasoningEffort)
-              run.onActivity('Codex did not report a default reasoning level for this model')
+              run.onActivity(
+                'Codex did not report a default reasoning level for this model',
+                'status',
+              )
           }
           if (
             startsGoal &&

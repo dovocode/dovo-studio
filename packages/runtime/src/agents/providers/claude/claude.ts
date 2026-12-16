@@ -248,7 +248,7 @@ function claudeOptions(
       const current = binding.activeRun(undefined, options.signal)
       if (!current) return { action: 'decline' }
       if (request.mode !== 'form' && request.mode !== undefined) {
-        current.onActivity('This Claude MCP input request is not a supported form')
+        current.onActivity('This Claude MCP input request is not a supported form', 'status')
         return {
           action: 'cancel',
         }
@@ -319,15 +319,19 @@ function handleMessage(
 ) {
   if (message.type === 'system' && message.subtype === 'compact_boundary') compacted()
   if (message.type === 'system' && message.subtype === 'api_retry')
-    run.onActivity(`Retrying API request (${message.attempt}/${message.max_retries})`)
+    run.onActivity(`Retrying API request (${message.attempt}/${message.max_retries})`, 'status')
   if (message.type === 'system' && message.subtype === 'model_refusal_fallback')
-    run.onActivity(`Model fallback: ${message.original_model} → ${message.fallback_model}`)
+    run.onActivity(
+      `Model fallback: ${message.original_model} → ${message.fallback_model}`,
+      'status',
+    )
   if (message.type === 'system' && message.subtype === 'session_writes_lost')
     run.onActivity(
       `Warning: Claude lost session writes (${message.error_code}: ${message.lost.join(', ')})`,
+      'status',
     )
   if (message.type === 'tool_progress')
-    run.onActivity(`${message.tool_name} (${Math.round(message.elapsed_time_seconds)}s)`)
+    run.onActivity(`${message.tool_name} (${Math.round(message.elapsed_time_seconds)}s)`, 'tool')
   const rejection = rejectedContext(message)
   if (
     (message.type === 'assistant' && !contextErrorAssistant(message)) ||
@@ -358,8 +362,14 @@ function handleMessage(
         block.type === 'tool_use' ||
         block.type === 'server_tool_use' ||
         block.type === 'mcp_tool_use'
-      )
-        run.onActivity(block.name)
+      ) {
+        // Claude Agent SDK implements outputFormat json_schema via a synthetic StructuredOutput tool block.
+        const structuredCarrier =
+          Boolean(run.outputSchema) &&
+          block.type === 'tool_use' &&
+          block.name === 'StructuredOutput'
+        run.onActivity(block.name, structuredCarrier ? 'status' : 'tool')
+      }
   if (intermediate) return
   if (rejection) throw rejection
   if (
@@ -545,7 +555,7 @@ export function createClaudeAdapter(): AgentAdapter {
     // Studio ignores the previous turn's native callbacks once this turn starts.
     const handler = session.onSubagentEvent
     session.onSubagentEvent = run.onSubagentEvent
-    run.onActivity('Waiting for Claude to finish a background task result')
+    run.onActivity('Waiting for Claude to finish a background task result', 'status')
     let timer: ReturnType<typeof setTimeout> | undefined
     let abort = () => {}
     const outcome = await new Promise<'done' | 'timeout' | 'aborted'>((resolve) => {
@@ -1074,7 +1084,7 @@ export function createClaudeAdapter(): AgentAdapter {
         run.sandbox ? Promise.resolve('claude') : claudeCommand(run.agent.endpoint, run.agent.env),
       ])
       run.signal.throwIfAborted()
-      if (restriction) run.onActivity(claudeAutoRestrictionText[restriction])
+      if (restriction) run.onActivity(claudeAutoRestrictionText[restriction], 'status')
       const permissionMode = restriction ? 'default' : requestedMode
       if (run.taskId && run.tools !== 'none') return runWarm(run, command, permissionMode)
       const controller = new AbortController(),

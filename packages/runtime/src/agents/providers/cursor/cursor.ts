@@ -161,7 +161,7 @@ export function createCursorAdapter(openWorker = openCursorWorker): AgentAdapter
             else if (event.type === 'session') run.onSession(event.id)
             else if (event.type === 'run') run.onEvent?.('cursor/run', event)
             else if (event.type === 'event') {
-              if (event.name === 'cursor/tool_call') run.onActivity('Cursor tool activity')
+              if (event.name === 'cursor/tool_call') run.onActivity('Cursor tool activity', 'tool')
               run.onEvent?.(event.name, event.payload)
             } else {
               run.onPromptAccepted?.()
@@ -191,6 +191,7 @@ export function createCursorAdapter(openWorker = openCursorWorker): AgentAdapter
               if (!worker.signal.aborted)
                 run.onActivity(
                   `Cursor cancellation: ${error instanceof Error ? error.message : String(error)}`,
+                  'status',
                 )
             } finally {
               await worker.close()

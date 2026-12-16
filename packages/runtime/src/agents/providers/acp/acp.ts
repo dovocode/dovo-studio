@@ -457,7 +457,7 @@ export function createAcpAdapter(options?: {
       }
       const settleExecutorErrorBufferBeforeActivity = (rearm: boolean) => {
         if (isAntigravityExecutorErrorBanner(executorErrorBuffer)) {
-          run.onActivity(executorErrorBuffer.trim())
+          run.onActivity(executorErrorBuffer.trim(), 'status')
           executorErrorBuffer = ''
           bufferingExecutorError = rearm
           return
@@ -617,7 +617,7 @@ export function createAcpAdapter(options?: {
               params,
             )
             if (!form.success) {
-              run.onActivity('This ACP input request is not a supported form')
+              run.onActivity('This ACP input request is not a supported form', 'status')
               return {
                 action: 'cancel',
               }
@@ -762,13 +762,13 @@ export function createAcpAdapter(options?: {
               completedCompactions.add(update.compactionId)
               compactionCompletedThisTurn = true
               run.onEvent?.('compaction_update', params)
-              run.onActivity('Context compacted')
+              run.onActivity('Context compacted', 'status')
               return
             }
             run.onEvent?.('compaction_update', params)
-            if (update.status === 'in_progress') run.onActivity('Compacting context')
+            if (update.status === 'in_progress') run.onActivity('Compacting context', 'status')
             else if (update.status === 'failed')
-              run.onActivity(update.error || 'Context compaction failed')
+              run.onActivity(update.error || 'Context compaction failed', 'status')
             return
           }
           if (
@@ -783,7 +783,7 @@ export function createAcpAdapter(options?: {
               const banner = candidate.slice(0, newlineIndex).trim()
               const remainder = candidate.slice(newlineIndex + 1)
               if (remainder.trim().length > 0) {
-                run.onActivity(banner)
+                run.onActivity(banner, 'status')
                 executorErrorBuffer = ''
                 bufferingExecutorError = false
                 diagnosticTail = (diagnosticTail + update.content.text.slice(-512)).slice(-512)
@@ -921,7 +921,7 @@ export function createAcpAdapter(options?: {
           }
           if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text')
             run.onText(update.content.text)
-          if (update.sessionUpdate === 'tool_call') run.onActivity(update.title)
+          if (update.sessionUpdate === 'tool_call') run.onActivity(update.title, 'tool')
         },
       }
       nativeState = reusable?.native ?? {
@@ -1309,6 +1309,7 @@ export function createAcpAdapter(options?: {
         if (run.attachments?.some(isImageAttachment) && !supportsImages)
           run.onActivity(
             'This ACP agent does not accept image input; images are available as attached files only.',
+            'status',
           )
         prompting = true
         state.prompting = true
@@ -1502,6 +1503,7 @@ export function createAcpAdapter(options?: {
           } catch (error) {
             run.onActivity(
               `ACP session cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
+              'status',
             )
           }
         }

@@ -232,8 +232,9 @@ export function createHermesAdapter(): AgentAdapter {
             run.onTextBoundary?.()
             segment = ''
           }
-          if (name === 'status.update' && text(payload.text)) run.onActivity(text(payload.text))
-          if (name === 'tool.start') run.onActivity(`Using ${text(payload.name) || 'tool'}`)
+          if (name === 'status.update' && text(payload.text))
+            run.onActivity(text(payload.text), 'status')
+          if (name === 'tool.start') run.onActivity(`Using ${text(payload.name) || 'tool'}`, 'tool')
           if (name === 'error') throw new Error(text(payload.message) || 'Hermes gateway failed')
           if (name === 'message.complete') {
             reconcile(text(payload.text), payload.response_previewed === true)
@@ -366,7 +367,7 @@ export function createHermesAdapter(): AgentAdapter {
             )
           run.onEvent?.('session.usage', { usage: compacted.usage })
           run.onEvent?.('dovo/compaction/completed', { sessionId: owned.stored })
-          run.onActivity('Hermes context compacted')
+          run.onActivity('Hermes context compacted', 'status')
           settled = true
         } else {
           for (const attachment of (run.attachments ?? []).filter(isImageAttachment))
@@ -410,6 +411,7 @@ export function createHermesAdapter(): AgentAdapter {
           } catch (error) {
             run.onActivity(
               `Hermes interrupt: ${error instanceof Error ? error.message : String(error)}`,
+              'status',
             )
           }
         }
