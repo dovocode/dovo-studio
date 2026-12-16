@@ -71,8 +71,18 @@ def test_parse_tool_calls():
     assert mod.parse_tool_calls(raw) == [{"name": "window_manage", "arguments": {"action": "tile_right"}}]
 
 
+def test_direct_app_launch():
+    apps = {"whatsapp": "WhatsApp", "spotify": "Spotify", "safari": "Safari", "google chrome": "Google Chrome"}
+    assert mod.resolve_direct_app_launch("Open WhatsApp.", apps) == {"name": "switch_app", "arguments": {"app": "WhatsApp"}}
+    assert mod.resolve_direct_app_launch("Ga naar Spotify", apps) == {"name": "switch_app", "arguments": {"app": "Spotify"}}
+    assert mod.resolve_direct_app_launch("Öffne Safari", apps) == {"name": "switch_app", "arguments": {"app": "Safari"}}
+    assert mod.resolve_direct_app_launch("Why is WhatsApp crashing?", apps) is None
+    assert mod.resolve_direct_app_launch("Open unknown widget thing", apps) is None
+
+
 if __name__ == "__main__":
     test_fold_and_synonyms()
     test_eu_safety_middleware()
     test_parse_tool_calls()
+    test_direct_app_launch()
     print("ALL_SKYDIVE_MAC_UNIT_TESTS_PASSED")

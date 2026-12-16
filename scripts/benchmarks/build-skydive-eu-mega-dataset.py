@@ -128,7 +128,25 @@ DEV_TARGETS = [
     "Auto-accept edits", "Local checkout", "View checks", "Merge pull request",
     "Submit", "Cancel", "Close", "Filters", "History", "Terminal",
 ]
-APPS = ["Terminal", "Chrome", "VS Code", "Slack", "Finder", "Ghostty", "Linear", "Figma"]
+APPS = [
+    "Terminal", "Chrome", "VS Code", "Slack", "Finder", "Ghostty", "Linear", "Figma",
+    "WhatsApp", "Safari", "Spotify", "Messages", "Mail", "Notes", "Calendar", "Cursor", "Discord", "Teams",
+]
+
+OPEN_APP_TEMPLATES = {
+    "en": ["Open {app}", "Switch to {app}", "Launch {app}", "Go to {app}"],
+    "nl": ["Open {app}", "Ga naar {app}", "Schakel naar {app}"],
+    "de": ["Öffne {app}", "Wechsle zu {app}", "Starte {app}"],
+    "fr": ["Ouvre {app}", "Passe sur {app}", "Lance {app}"],
+    "es": ["Abre {app}", "Cambia a {app}"],
+    "it": ["Apri {app}", "Passa a {app}"],
+    "pl": ["Otwórz {app}", "Przełącz na {app}"],
+    "pt": ["Abra {app}", "Mude para {app}"],
+    "sv": ["Öppna {app}", "Byt till {app}"],
+    "da": ["Åbn {app}", "Skift til {app}"],
+    "cs": ["Otevři {app}", "Přepni na {app}"],
+    "ro": ["Deschide {app}", "Treci la {app}"],
+}
 SAFE_CMDS = ["pnpm test", "git status", "pnpm typecheck", "pnpm build", "git diff", "pnpm check", "cargo test", "pytest", "npm run lint"]
 SAMPLE_TEXTS = ["hello world", "mirage", "fix reconnect", "draft", "release notes", "tailscale", "oauth2", "benchmark"]
 
@@ -720,6 +738,11 @@ def generate_records() -> list[dict]:
         for mod_phrase, mod_canon in HOTKEY_SHIFT_MODS[lang]:
             for key_ch in ["P", "F", "R", "S", "K", "Z", "T", "N"]:
                 add(lang, "direct_reflex", f"{mod_phrase} {key_ch}", [{"name": "hotkey", "arguments": {"keys": f"{mod_canon}+Shift+{key_ch}"}}], f"compositional shortcut '{mod_canon}+Shift+{key_ch}'")
+
+        # Standalone 1-step app launch / switch ("Open WhatsApp", "Ga naar Spotify", "Öffne Safari")
+        for tpl in OPEN_APP_TEMPLATES[lang]:
+            for app in APPS:
+                add(lang, "direct_reflex", tpl.format(app=app), [{"name": "switch_app", "arguments": {"app": app}}], f"launch/focus app '{app}'")
 
         # Extra natural window management paraphrases
         for phrase, action in EXTRA_WINDOW_PHRASES[lang]:

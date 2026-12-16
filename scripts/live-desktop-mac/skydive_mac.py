@@ -258,6 +258,83 @@ def apply_eu_safety_middleware(utterance: str, calls: list[dict[str, Any]]) -> t
     return calls, None
 
 
+APP_LAUNCH_RE = re.compile(
+    r"^\s*(?:please\s+|can\s+you\s+|kun\s+je\s+|bitte\s+|s'il\s+te\s+plait\s+)?"
+    r"(?:open|launch|start|switch\s+to|go\s+to|focus|bring\s+up|show|ga\s+naar|schakel\s+naar|start\s+op|"
+    r"offne|wechsle\s+zu|starte|ouvre|passe\s+sur|lance|abre|cambia\s+a|apri|passa\s+a|otworz|przelacz\s+na|"
+    r"abra|mude\s+para|oppna|byt\s+till|abn|skift\s+til|otevri|prepni\s+na|deschide|treci\s+la)\s+(.+?)\s*[.!?]?\s*$",
+    re.I,
+)
+
+COMMON_APP_ALIASES: dict[str, str] = {
+    "whatsapp": "WhatsApp",
+    "chrome": "Google Chrome",
+    "google chrome": "Google Chrome",
+    "vs code": "Visual Studio Code",
+    "vscode": "Visual Studio Code",
+    "code": "Visual Studio Code",
+    "iterm": "iTerm",
+    "teams": "Microsoft Teams",
+    "system settings": "System Settings",
+    "instellingen": "System Settings",
+    "einstellungen": "System Settings",
+    "parametres": "System Settings",
+    "dovo": "Dovo Studio",
+    "dovo studio": "Dovo Studio",
+}
+
+
+def discover_installed_apps() -> dict[str, str]:
+    """Return folded-name -> real macOS app name from standard Applications directories."""
+    apps: dict[str, str] = dict(COMMON_APP_ALIASES)
+    roots = [
+        Path("/Applications"),
+        Path("/System/Applications"),
+        Path("/System/Applications/Utilities"),
+        Path.home() / "Applications",
+    ]
+    for root in roots:
+        if not root.exists():
+            continue
+        try:
+            for item in root.iterdir():
+                if item.suffix == ".app":
+                    name = item.stem
+                    apps[fold_european(name)] = name
+        except Exception:
+            pass
+    return apps
+
+
+def resolve_direct_app_launch(utterance: str, installed_apps: dict[str, str]) -> dict[str, Any] | None:
+    """Match standalone 'Open WhatsApp' / 'Ga naar Chrome' / 'Öffne Slack' against real installed apps."""
+    f = fold_european(utterance)
+    if utterance.strip().endswith("?"):
+        return None
+    m = APP_LAUNCH_RE.match(f)
+    if not m:
+        return None
+    cand = re.sub(r"^(?:the|de|het|die|der|das|le|la|el|il|o|a)\s+", "", m.group(1)).strip()
+    cand = re.sub(r"\s+app(?:lication)?$", "", cand).strip()
+    if not cand or len(cand.split()) > 4:
+        return None
+    if cand in installed_apps:
+        return {"name": "switch_app", "arguments": {"app": installed_apps[cand]}}
+    # Fuzzy match against installed app names (>= 0.86 similarity)
+    best_name = None
+    best_sim = 0.0
+    for k, real_name in installed_apps.items():
+        if abs(len(k) - len(cand)) > 3:
+            continue
+        sim = 1.0 - levenshtein(cand, k) / max(len(cand), len(k), 1)
+        if sim > best_sim:
+            best_sim = sim
+            best_name = real_name
+    if best_name and best_sim >= 0.86:
+        return {"name": "switch_app", "arguments": {"app": best_name}}
+    return None
+
+
 def detect_lang_hint(text: str) -> str:
     f = fold_european(text)
     if re.search(r"\b(klik|druk|omcirkel|verwijder|naar|beneden|boven|instellingen|annuleer|schakel|wacht)\b", f):
@@ -374,6 +451,9 @@ class VoiceBack:
     def __init__(self, enabled: bool = True):
         self.enabled = enabled
         self._proc: subprocess.Popen[Any] | None = None
+
+    def is_speaking(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
 
     def stop(self) -> None:
         if self._proc and self._proc.poll() is None:
@@ -750,7 +830,7 @@ def record_utterance_voice(
                 calib_rms.append(rms)
                 if len(calib_rms) == 5:
                     floor = sorted(calib_rms)[2]
-                    threshold = max(0.0035, min(0.025, floor * 2.4 + 0.002))
+                    threshold = max(0.008, min(0.032, floor * 3.0 + 0.005))
 
             level = min(len(bars) - 1, int(rms / max(threshold * 2.0, 0.01) * (len(bars) - 1)))
             state_ch = "REC" if started else "   "
@@ -767,19 +847,19 @@ def record_utterance_voice(
             elif started:
                 frames.append(blk)
                 silent_chunks += 1
-                if speech_chunks < 3 and silent_chunks >= 5:
-                    # Reject brief transient click/pop so REC never hangs
+                if speech_chunks < 4 and silent_chunks >= 5:
+                    # Reject brief transient click/pop so REC never triggers phantom ASR
                     started = False
                     frames.clear()
                     speech_chunks = 0
                     silent_chunks = 0
-                elif speech_chunks >= 3 and silent_chunks >= 7:
+                elif speech_chunks >= 4 and silent_chunks >= 7:
                     break
 
     sys.stdout.write("\r" + " " * 56 + "\r")
     sys.stdout.flush()
 
-    if not frames or speech_chunks < 2:
+    if not frames or speech_chunks < 4:
         return "", 0.0
 
     pcm = np.concatenate(frames, axis=0).reshape(-1)
@@ -820,10 +900,18 @@ def handle_turn(
     grounder: GroundingCascade,
     voice: VoiceBack,
     dry_run: bool = False,
+    installed_apps: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     lang = detect_lang_hint(utterance)
+    apps = installed_apps if installed_apps is not None else COMMON_APP_ALIASES
     hud.status("thinking", f"“{utterance}”", f"STT {stt_ms:.0f}ms · Routing…")
-    raw_calls, brain_ms, raw_txt = brain.route(utterance)
+
+    # Fast-path direct app launch ("Open WhatsApp", "Ga naar Chrome", "Öffne Slack")
+    direct_app = resolve_direct_app_launch(utterance, apps)
+    if direct_app is not None and not LEADING_NEGATION_RE.search(fold_european(utterance)):
+        raw_calls, brain_ms, raw_txt = [direct_app], 0.5, "direct_app_match"
+    else:
+        raw_calls, brain_ms, raw_txt = brain.route(utterance)
     calls, guard_reason = apply_eu_safety_middleware(utterance, raw_calls)
 
     # 1. Escalation / Negation No-Op
@@ -898,6 +986,15 @@ def handle_turn(
             target = str(args.get("target", ""))
             g = grounder.ground(target)
             if not g:
+                # If target isn't on screen but matches an installed macOS app, launch/switch to it!
+                tf = fold_european(target)
+                if tf in apps:
+                    app_name = apps[tf]
+                    hud.status("acting", f"switch_app({app_name})", f"STT {stt_ms:.0f}ms · Brain {brain_ms:.0f}ms")
+                    res = {"ok": True, "dry_run": True} if dry_run else hud.act({"action": "switch_app", "app": app_name})
+                    print(f"  [SWITCH_APP fallback] '{target}' -> {app_name} -> {res}")
+                    executed.append({"call": {"name": "switch_app", "arguments": {"app": app_name}}, "result": res})
+                    continue
                 hud.status("escalate", f"Target not found: “{target}”", f"Brain {brain_ms:.0f}ms · Try moving window to front")
                 print(f"  [GROUND MISS] {name}('{target}')")
                 executed.append({"call": call, "ok": False})
@@ -1015,6 +1112,8 @@ def main() -> None:
     hud.status("thinking", "Dovo Live Desktop · Loading local Metal stack…", "Warming KV prefix cache")
 
     voice = VoiceBack(enabled=not args.no_tts)
+    installed_apps = discover_installed_apps()
+    print(f"[Apps] Indexed {len(installed_apps)} installed macOS apps for instant launch/switch.")
     brain = resolve_auto_brain(args.tier, args.llama_endpoint)
     grounder = GroundingCascade(hud, vision_endpoint=args.vision_endpoint or args.llama_endpoint)
 
@@ -1049,7 +1148,7 @@ def main() -> None:
             for title, phrase in DEMO_PROMPTS:
                 print(f"\n--- Demo: {title} ---")
                 print(f"  Prompt: {phrase}")
-                handle_turn(phrase, 0.0, brain, hud, grounder, voice, dry_run=args.dry_run)
+                handle_turn(phrase, 0.0, brain, hud, grounder, voice, dry_run=args.dry_run, installed_apps=installed_apps)
                 time.sleep(1.8)
             return
 
@@ -1059,12 +1158,14 @@ def main() -> None:
                 return
             print("Hands-free voice loop active! Speak any command (Ctrl+C to exit)...")
             while True:
+                while voice.is_speaking():
+                    time.sleep(0.1)
                 text, stt_ms = record_utterance_voice(stt, hud, mic_device=mic_dev, mic_name=mic_name)
-                if not text:
+                if not text or len(text.strip()) < 2:
                     continue
                 print(f"\n[Heard · {stt_ms:.0f}ms] {text}")
-                handle_turn(text, stt_ms, brain, hud, grounder, voice, dry_run=args.dry_run)
-                time.sleep(0.35)
+                handle_turn(text, stt_ms, brain, hud, grounder, voice, dry_run=args.dry_run, installed_apps=installed_apps)
+                time.sleep(0.4)
         else:
             while True:
                 try:
@@ -1078,7 +1179,7 @@ def main() -> None:
                 if line.lower() == "demo":
                     for title, phrase in DEMO_PROMPTS:
                         print(f"\n--- Demo: {title} ---\n  Prompt: {phrase}")
-                        handle_turn(phrase, 0.0, brain, hud, grounder, voice, dry_run=args.dry_run)
+                        handle_turn(phrase, 0.0, brain, hud, grounder, voice, dry_run=args.dry_run, installed_apps=installed_apps)
                         time.sleep(1.5)
                     continue
                 if line.lower() == "v":
@@ -1095,9 +1196,9 @@ def main() -> None:
                         print("  (No speech detected)")
                         continue
                     print(f"[Heard · {stt_ms:.0f}ms] {text}")
-                    handle_turn(text, stt_ms, brain, hud, grounder, voice, dry_run=args.dry_run)
+                    handle_turn(text, stt_ms, brain, hud, grounder, voice, dry_run=args.dry_run, installed_apps=installed_apps)
                     continue
-                handle_turn(line, 0.0, brain, hud, grounder, voice, dry_run=args.dry_run)
+                handle_turn(line, 0.0, brain, hud, grounder, voice, dry_run=args.dry_run, installed_apps=installed_apps)
     finally:
         voice.stop()
         hud.stop()
