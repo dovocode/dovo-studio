@@ -8,6 +8,7 @@ export const titleGenerationSettingsSchema = mutableStruct({
   generator: Schema.optional(textGeneratorSchema),
   /** Only used by the Scope/Tune/Maestro selector settings. */
   inheritTitleModel: Schema.optional(Schema.Boolean),
+  titlePrompt: Schema.optional(maxValue(Schema.String, 12000)),
   scopePrompt: Schema.optional(maxValue(Schema.String, 12000)),
   tunePrompt: Schema.optional(maxValue(Schema.String, 12000)),
   maestroPrompt: Schema.optional(maxValue(Schema.String, 12000)),

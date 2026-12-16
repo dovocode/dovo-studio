@@ -10,7 +10,7 @@ import { Effect } from 'effect'
 import { useApplicationState } from '../runtime/state/application-state'
 import { decode } from '@dovo/protocol'
 import { useEffect, useRef } from 'react'
-import { Alert, Pressable, View } from 'react-native'
+import { Alert, View } from 'react-native'
 import { Text } from '../ui/content/text'
 import {
   agentSchema,
@@ -46,7 +46,6 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
     [loadError, setLoadError] = useApplicationState('')
   const [retry, setRetry] = useApplicationState(0)
   const [saved, setSaved] = useApplicationState(false)
-  const [promptsOpen, setPromptsOpen] = useApplicationState(false)
   const dirty = !!settings && JSON.stringify(settings) !== JSON.stringify(baseline)
   const protectDraft = useRef(false)
   protectDraft.current = dirty
@@ -340,50 +339,78 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
           }
         />
       )}
-      {selection && (
+      {selection ? (
         <View style={{ gap: 12 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={uiText('Additional prompts (optional)')}
-            accessibilityState={{ expanded: promptsOpen }}
-            onPress={() => setPromptsOpen(!promptsOpen)}
-            style={{ minHeight: 44, justifyContent: 'center' }}
-          >
-            <Text style={styles.text}>
-              <InterfaceText values={{ value0: promptsOpen ? '▾' : '▸' }}>
-                {'{value0} Additional prompts (optional)'}
-              </InterfaceText>
-            </Text>
-          </Pressable>
-          {promptsOpen && (
-            <>
-              <Text style={styles.muted}>
-                <InterfaceText>
-                  {
-                    'Add preferences to the built-in selection instructions. Leave blank to use defaults.'
-                  }
-                </InterfaceText>
-              </Text>
-              {(
-                [
-                  ['scopePrompt', 'Scope'],
-                  ['tunePrompt', 'Tune'],
-                  ['maestroPrompt', 'Maestro'],
-                ] as const
-              ).map(([key, label]) => (
-                <Field
-                  key={key}
-                  label={uiText('{value0} additional prompt', { value0: label })}
-                  multiline
-                  maxLength={12000}
-                  editable={!busy}
-                  value={settings[key] ?? ''}
-                  onChangeText={(value) => setSettings({ ...settings, [key]: value || undefined })}
+          <Text style={[styles.text, { fontWeight: '600' }]}>
+            <InterfaceText>{'Custom instructions'}</InterfaceText>
+          </Text>
+          <Text style={styles.muted}>
+            <InterfaceText>
+              {
+                'Added to the built-in selection instructions for each mode. Leave blank to use defaults.'
+              }
+            </InterfaceText>
+          </Text>
+          {(
+            [
+              ['scopePrompt', 'Scope'],
+              ['tunePrompt', 'Tune'],
+              ['maestroPrompt', 'Maestro'],
+            ] as const
+          ).map(([key, label]) => (
+            <View key={key} style={{ gap: 6 }}>
+              <Field
+                label={uiText('{value0} custom instructions', { value0: label })}
+                multiline
+                maxLength={12000}
+                editable={!busy}
+                value={settings[key] ?? ''}
+                onChangeText={(value) => setSettings({ ...settings, [key]: value || undefined })}
+              />
+              {!!settings[key] && (
+                <Action
+                  secondary
+                  label={uiText('Clear {value0} instructions', { value0: label })}
+                  disabled={busy}
+                  onPress={() => setSettings({ ...settings, [key]: undefined })}
                 />
-              ))}
-            </>
+              )}
+            </View>
+          ))}
+        </View>
+      ) : snapshot?.titleCustomInstructionsSupported ? (
+        <View style={{ gap: 10 }}>
+          <Text style={[styles.text, { fontWeight: '600' }]}>
+            <InterfaceText>{'Custom instructions'}</InterfaceText>
+          </Text>
+          <Text style={styles.muted}>
+            <InterfaceText>
+              {'Added to the built-in title generation instructions. Leave blank to use defaults.'}
+            </InterfaceText>
+          </Text>
+          <Field
+            label={uiText('Title custom instructions')}
+            multiline
+            maxLength={12000}
+            editable={!busy}
+            value={settings.titlePrompt ?? ''}
+            onChangeText={(value) => setSettings({ ...settings, titlePrompt: value || undefined })}
+          />
+          {!!settings.titlePrompt && (
+            <Action
+              secondary
+              label={uiText('Clear Title instructions')}
+              disabled={busy}
+              onPress={() => setSettings({ ...settings, titlePrompt: undefined })}
+            />
           )}
         </View>
+      ) : (
+        <Text style={styles.muted}>
+          <InterfaceText>
+            {"Update this computer's runtime to add custom instructions for title generation."}
+          </InterfaceText>
+        </Text>
       )}
       <SettingsSaveBar
         inline

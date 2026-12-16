@@ -1169,6 +1169,60 @@ it('keeps additional selector prompts separate when inheriting the title model',
   }
 })
 
+it('applies custom titlePrompt instructions on both native harness and direct text generator without leaking to selectors', async () => {
+  const s = setup()
+  const runs: AgentRun[] = []
+  vi.spyOn(s.registry, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      runs.push(run)
+      run.onText('Fix billing webhook retries')
+    },
+  })
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        choices: [{ message: { content: 'Fix billing webhook retries' } }],
+      }),
+    ),
+  )
+  try {
+    s.titles.save({
+      agentId: 'harness',
+      model: 'title-model',
+      titlePrompt: 'Keep titles under 6 words and never use em-dashes.',
+    })
+    expect(s.titles.read().titlePrompt).toBe('Keep titles under 6 words and never use em-dashes.')
+    expect(await s.titles.generate({ text: 'Fix webhook retry backoff' })).toEqual({
+      title: 'Fix billing webhook retries',
+    })
+    expect(runs[0]?.agent.instructions).toContain(
+      'Keep titles under 6 words and never use em-dashes.',
+    )
+    expect(runs[0]?.agent.instructions).toContain('apply within the title rules below')
+
+    s.titles.save({
+      generator: { kind: 'openai', model: 'qwen4-35b-a3b', baseUrl: 'http://127.0.0.1:1234/v1' },
+      titlePrompt: 'Use sentence case.',
+    })
+    expect(await s.titles.generate({ text: 'Fix webhook retry backoff' })).toEqual({
+      title: 'Fix billing webhook retries',
+    })
+    const rawBody = fetcher.mock.calls[0]?.[1]?.body
+    const body = JSON.parse(typeof rawBody === 'string' ? rawBody : '{}')
+    expect(body.messages?.[0]?.content).toContain('Use sentence case.')
+
+    expect(() =>
+      s.titles.save({ agentId: 'harness', model: 'title-model', titlePrompt: 'x'.repeat(12001) }),
+    ).toThrow('12000')
+  } finally {
+    fetcher.mockRestore()
+    await s.titles.dispose()
+    await s.registry.dispose()
+    s.db.close()
+  }
+})
+
 it('recovers a committed Scope selection after a lost reply and runtime restart without rerunning the model', async () => {
   const s = autoFixture()
   s.store.update((w) => ({

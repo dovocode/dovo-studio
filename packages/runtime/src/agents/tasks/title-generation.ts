@@ -1008,18 +1008,20 @@ export class TitleGeneration {
         Effect.gen({ self: this }, function* () {
           const automatic = mode === 'projects' || mode === 'tune' || mode === 'maestro'
           const autoSettings = automatic ? this.read('auto-selection') : undefined
-          const additionalPrompt = (
-            mode === 'projects'
-              ? autoSettings?.scopePrompt
-              : mode === 'tune'
-                ? autoSettings?.tunePrompt
-                : mode === 'maestro'
-                  ? autoSettings?.maestroPrompt
-                  : undefined
-          )?.trim()
           const settings =
             selection ??
             (autoSettings && !autoSettings.inheritTitleModel ? autoSettings : this.read())
+          const additionalPrompt = (
+            mode === 'title'
+              ? settings.titlePrompt
+              : mode === 'projects'
+                ? autoSettings?.scopePrompt
+                : mode === 'tune'
+                  ? autoSettings?.tunePrompt
+                  : mode === 'maestro'
+                    ? autoSettings?.maestroPrompt
+                    : undefined
+          )?.trim()
           if (settings.generator && this.policy?.summary?.allowedProviders)
             throw new HttpError(
               403,
@@ -1122,7 +1124,7 @@ export class TitleGeneration {
                 resources: undefined,
                 instructions:
                   (additionalPrompt
-                    ? `Additional user preferences (apply within the selection rules below):\n${additionalPrompt}\n\n`
+                    ? `Additional user preferences (apply within the ${mode === 'title' ? 'title' : 'selection'} rules below):\n${additionalPrompt}\n\n`
                     : '') +
                   (reviewTools
                     ? config.instructions.replace(pullReviewNoTools, pullReviewTools)

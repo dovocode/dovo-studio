@@ -971,6 +971,7 @@ export function runtimeSnapshot(
       promptSuggestionsEnabled: preferences.suggestNextPrompt,
       runtimeDictationSupported: true,
       textGeneratorsSupported: true,
+      titleCustomInstructionsSupported: true,
       modelMentionsSupported: true,
       progressiveModelMentionsSupported: true,
       nativeSkillMentionsSupported: true,

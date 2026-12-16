@@ -30,7 +30,22 @@ export const agentsExtension = defineStudioExtension(
     },
     {
       id: 'text-generation',
-      settingsFields: ['Titles & dictation provider', 'Model', 'Reasoning level'],
+      settingsFields: [
+        'Titles & dictation provider',
+        'Model',
+        'Reasoning level',
+        'Title custom instructions',
+        'Scope custom instructions',
+        'Tune custom instructions',
+        'Maestro custom instructions',
+      ],
+      settingsFieldRequirements: {
+        'Title custom instructions':
+          'Update this computer’s runtime to customize title instructions.',
+        'Scope custom instructions': 'Enable experimental Scope or Tune/Maestro selection first.',
+        'Tune custom instructions': 'Enable experimental Scope or Tune/Maestro selection first.',
+        'Maestro custom instructions': 'Enable experimental Scope or Tune/Maestro selection first.',
+      },
       navigationGroup: 'settings',
       settingsScope: 'computer',
       title: 'Titles & dictation',
@@ -38,7 +53,7 @@ export const agentsExtension = defineStudioExtension(
       order: 2.2,
       settingsSection: 'agents',
       keywords:
-        'text generation title dictation utility speech transcription models reasoning computer',
+        'text generation title dictation utility speech transcription models reasoning computer custom instructions prompts scope tune maestro',
       load: () => import('./text-generation-view'),
     },
     {

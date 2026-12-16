@@ -46,6 +46,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
     smartModelSelectionEnabled,
     autoProjectSelectionEnabled,
     textGeneratorsSupported,
+    titleCustomInstructionsSupported,
   } = useSelectedWorkspace((store) => ({
     agents: store.workspace.agents,
     request: store.request,
@@ -55,6 +56,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
     smartModelSelectionEnabled: store.snapshot?.smartModelSelectionEnabled === true,
     autoProjectSelectionEnabled: store.snapshot?.autoProjectSelectionEnabled === true,
     textGeneratorsSupported: !!store.snapshot?.textGeneratorsSupported,
+    titleCustomInstructionsSupported: !!store.snapshot?.titleCustomInstructionsSupported,
   }))
   const installations = acpInstallations ?? []
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
@@ -449,39 +451,104 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                     The selected profile is no longer available. Choose another provider.
                   </p>
                 )}
-                {selection && (
-                  <div className="px-5 py-3">
-                    <Disclosure title={<> Additional prompts (optional) </>}>
-                      <div className="mt-3 grid gap-3">
-                        <p className="text-xs text-muted-foreground">
-                          Add preferences to the built-in selection instructions. Leave blank to use
-                          defaults.
-                        </p>
-                        {(
-                          [
-                            ['scopePrompt', 'Scope'],
-                            ['tunePrompt', 'Tune'],
-                            ['maestroPrompt', 'Maestro'],
-                          ] as const
-                        ).map(([key, label]) => (
-                          <FormField
-                            key={key}
-                            layout="settings"
-                            label={`${label} additional prompt`}
-                          >
-                            <Textarea
-                              aria-label={`${label} additional prompt`}
-                              maxLength={12000}
-                              value={settings[key] ?? ''}
-                              onChange={(event) =>
-                                edit({ ...settings, [key]: event.target.value || undefined })
-                              }
-                            />
-                          </FormField>
-                        ))}
-                      </div>
-                    </Disclosure>
+              </section>
+              <section aria-label="Custom instructions" className="divide-y divide-border/50">
+                <div className="bg-muted/20 px-5 py-2">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Custom instructions
+                  </h3>
+                </div>
+                {selection ? (
+                  <div className="grid gap-4 px-5 py-3">
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Added to the built-in selection instructions for each mode. Leave blank to use
+                      defaults.
+                    </p>
+                    {(
+                      [
+                        [
+                          'scopePrompt',
+                          'Scope',
+                          'Example: Prefer the implementation owner repo and keep shared schema links read-only unless edits are needed.',
+                        ],
+                        [
+                          'tunePrompt',
+                          'Tune',
+                          'Example: Use lightweight models for typos and docs; reserve high reasoning for concurrency or migrations.',
+                        ],
+                        [
+                          'maestroPrompt',
+                          'Maestro',
+                          'Example: Prefer Claude for UI and architecture, Codex for backend tests, and local Qwen for quick edits.',
+                        ],
+                      ] as const
+                    ).map(([key, label, placeholder]) => (
+                      <FormField key={key} layout="settings" label={`${label} custom instructions`}>
+                        <div className="grid gap-1.5">
+                          <Textarea
+                            aria-label={`${label} custom instructions`}
+                            rows={3}
+                            maxLength={12000}
+                            placeholder={placeholder}
+                            value={settings[key] ?? ''}
+                            onChange={(event) =>
+                              edit({ ...settings, [key]: event.target.value || undefined })
+                            }
+                          />
+                          {settings[key] && (
+                            <div className="flex justify-end">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => edit({ ...settings, [key]: undefined })}
+                              >
+                                Clear {label} instructions
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      </FormField>
+                    ))}
                   </div>
+                ) : titleCustomInstructionsSupported ? (
+                  <div className="grid gap-3 px-5 py-3">
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Added to the built-in title generation instructions. Leave blank to use
+                      defaults.
+                    </p>
+                    <FormField layout="settings" label="Title custom instructions">
+                      <div className="grid gap-1.5">
+                        <Textarea
+                          aria-label="Title custom instructions"
+                          rows={3}
+                          maxLength={12000}
+                          placeholder="Example: Keep titles under 6 words, use sentence case, and avoid em-dashes."
+                          value={settings.titlePrompt ?? ''}
+                          onChange={(event) =>
+                            edit({ ...settings, titlePrompt: event.target.value || undefined })
+                          }
+                        />
+                        {settings.titlePrompt && (
+                          <div className="flex justify-end">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => edit({ ...settings, titlePrompt: undefined })}
+                            >
+                              Clear Title instructions
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </FormField>
+                  </div>
+                ) : (
+                  <p className="px-5 py-3 text-xs leading-relaxed text-muted-foreground">
+                    Update this computer&apos;s runtime to add custom instructions for title
+                    generation.
+                  </p>
                 )}
               </section>
               <div className="px-5 py-3">

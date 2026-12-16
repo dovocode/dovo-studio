@@ -8,7 +8,7 @@ const core = `export {useSecretReferenceCheck} from '${root}/packages/studio-cor
 const ui = `export {SecretReferenceFields} from '${root}/packages/studio-ui/src/secret-reference-fields.tsx';export {Disclosure} from '${root}/packages/studio-ui/src/disclosure.tsx';export {SettingsSaveBar} from '${root}/packages/studio-ui/src/settings-layout.tsx';export {Button} from '${root}/packages/studio-ui/src/components/ui/button.tsx';export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';export {Input} from '${root}/packages/studio-ui/src/components/ui/input.tsx';export {Textarea} from '${root}/packages/studio-ui/src/components/ui/textarea.tsx';export {ChoicePicker} from '${root}/packages/studio-ui/src/choice-picker.tsx';export {FormField} from '${root}/packages/studio-ui/src/components/form-field.tsx';export {ModelSettings} from '${root}/packages/studio-ui/src/model-settings.tsx';`
 const built = await build({
   stdin: {
-    contents: `import {StudioConfirmationProvider} from '${root}/packages/studio-ui/src/confirmation-provider.tsx';import {createRoot} from 'react-dom/client';import {TitleSettings} from '${root}/packages/extension-agents/src/title-settings.tsx';window.documentSettings={harness:{provider:'codex',endpoint:'initial'},agentId:'',model:'title-model',reasoning:''};window.reads=0;window.writes=[];window.workspace={connected:true,workspace:{agents:[]},snapshot:{defaults:{},smartModelSelectionEnabled:true,textGeneratorsSupported:true},request:async(path,input)=>{if(path.endsWith('/read')){window.reads++;return structuredClone(window.documentSettings)}if(path.endsWith('/save')){if(JSON.stringify(input.before)!==JSON.stringify(window.documentSettings))throw Error('Title settings changed on another device. Reload before saving.');window.writes.push(input);window.documentSettings=structuredClone(input.after);return structuredClone(input.after)}if(path==='/api/agents/models')return {models:[]};throw Error(path)}};const app=createRoot(document.getElementById('app'));window.showApi=()=>{window.documentSettings={agentId:'',model:'',reasoning:''};app.render(<StudioConfirmationProvider><TitleSettings key='api'/></StudioConfirmationProvider>)};window.showSelection=()=>app.render(<StudioConfirmationProvider><TitleSettings key='selection' selection/></StudioConfirmationProvider>);app.render(<StudioConfirmationProvider><TitleSettings/></StudioConfirmationProvider>);`,
+    contents: `import {StudioConfirmationProvider} from '${root}/packages/studio-ui/src/confirmation-provider.tsx';import {createRoot} from 'react-dom/client';import {TitleSettings} from '${root}/packages/extension-agents/src/title-settings.tsx';window.documentSettings={harness:{provider:'codex',endpoint:'initial'},agentId:'',model:'title-model',reasoning:''};window.reads=0;window.writes=[];window.workspace={connected:true,workspace:{agents:[]},snapshot:{defaults:{},smartModelSelectionEnabled:true,textGeneratorsSupported:true,titleCustomInstructionsSupported:true},request:async(path,input)=>{if(path.endsWith('/read')){window.reads++;return structuredClone(window.documentSettings)}if(path.endsWith('/save')){if(JSON.stringify(input.before)!==JSON.stringify(window.documentSettings))throw Error('Title settings changed on another device. Reload before saving.');window.writes.push(input);window.documentSettings=structuredClone(input.after);return structuredClone(input.after)}if(path==='/api/agents/models')return {models:[]};throw Error(path)}};const app=createRoot(document.getElementById('app'));window.showApi=()=>{window.documentSettings={agentId:'',model:'',reasoning:''};app.render(<StudioConfirmationProvider><TitleSettings key='api'/></StudioConfirmationProvider>)};window.showSelection=()=>app.render(<StudioConfirmationProvider><TitleSettings key='selection' selection/></StudioConfirmationProvider>);app.render(<StudioConfirmationProvider><TitleSettings/></StudioConfirmationProvider>);`,
     loader: 'tsx',
     resolveDir: root,
   },
@@ -86,11 +86,17 @@ try {
   assert.equal(await page.evaluate(() => window.reads), 3)
   assert.equal(await page.getByRole('alert').count(), 0)
   await endpoint.fill('reconciled edit')
+  const titlePrompt = page.getByRole('textbox', { name: 'Title custom instructions', exact: true })
+  await titlePrompt.fill('Keep titles under 6 words and avoid em-dashes.')
   await page.getByRole('button', { name: 'Save title settings', exact: true }).click()
   await page.getByText('Changes saved.', { exact: true }).waitFor()
   const write = await page.evaluate(() => window.writes.at(-1))
   assert.equal(write.before.harness.endpoint, 'remote edit')
   assert.equal(write.after.harness.endpoint, 'reconciled edit')
+  assert.equal(write.after.titlePrompt, 'Keep titles under 6 words and avoid em-dashes.')
+  await page.getByRole('button', { name: 'Clear Title instructions', exact: true }).click()
+  await page.getByRole('button', { name: 'Save title settings', exact: true }).click()
+  await page.waitForFunction(() => window.documentSettings.titlePrompt === undefined)
   await page.evaluate(() => window.showApi())
   await page.getByRole('button', { name: 'Generate text with', exact: true }).click()
   await page.getByRole('option', { name: 'OpenAI-compatible API', exact: true }).click()
@@ -125,12 +131,11 @@ try {
   await page.getByRole('option', { name: 'Inherit title model', exact: true }).click()
   await page.getByRole('button', { name: 'Save selection model', exact: true }).click()
   await page.waitForFunction(() => window.documentSettings.inheritTitleModel === true)
-  const scopePrompt = page.getByRole('textbox', { name: 'Scope additional prompt', exact: true })
-  assert.equal(await scopePrompt.isVisible(), false)
-  await page.getByText('Additional prompts (optional)', { exact: true }).click()
+  const scopePrompt = page.getByRole('textbox', { name: 'Scope custom instructions', exact: true })
+  assert.equal(await scopePrompt.isVisible(), true)
   for (const name of ['Scope', 'Tune', 'Maestro'])
     await page
-      .getByRole('textbox', { name: name + ' additional prompt', exact: true })
+      .getByRole('textbox', { name: name + ' custom instructions', exact: true })
       .fill(name + ' preference')
   await page.getByRole('button', { name: 'Save selection model', exact: true }).click()
   await page.waitForFunction(() => window.documentSettings.scopePrompt === 'Scope preference')
@@ -139,6 +144,9 @@ try {
     await page.evaluate(() => window.documentSettings.maestroPrompt),
     'Maestro preference',
   )
+  await page.getByRole('button', { name: 'Clear Tune instructions', exact: true }).click()
+  await page.getByRole('button', { name: 'Save selection model', exact: true }).click()
+  await page.waitForFunction(() => window.documentSettings.tunePrompt === undefined)
   assert.deepEqual(errors, [])
   console.log(
     'Title settings: conflict feedback, cancelled reload retains edits, confirmed reload refreshes baseline, and subsequent save passed.',
@@ -162,7 +170,7 @@ try {
   }
   const mobileBuild = await build({
     stdin: {
-      contents: `import {useState} from 'react';import {createRoot} from 'react-dom/client';import {Effect} from 'effect';import {TitleSettings} from '${root}/apps/mobile/src/agents/title-settings.tsx';window.documentSettings={harness:{provider:'opencode',endpoint:'initial'},agentId:'',model:'model',reasoning:''};window.writes=[];const call=async(path,input)=>{if(path.endsWith('/read'))return structuredClone(window.documentSettings);if(JSON.stringify(input.before)!==JSON.stringify(window.documentSettings))throw Error('Settings changed on another device');window.writes.push(input);window.documentSettings=structuredClone(input.after);return structuredClone(input.after)};window.runtime={connected:true,snapshot:{workspace:{agents:[]},defaults:{},smartModelSelectionEnabled:true,textGeneratorsSupported:true},call,callEffect:(path,input)=>Effect.tryPromise({try:()=>call(path,input),catch:error=>error})};function App(){const [,render]=useState(0);window.setConnection=connected=>{window.runtime.connected=connected;render(value=>value+1)};return window.selectionMode?<TitleSettings key='selection' selection/>:<TitleSettings/>}const root=createRoot(document.getElementById('app'));window.showMobileApi=()=>{window.documentSettings={agentId:'',model:'',reasoning:''};root.render(<div data-api-settings><TitleSettings key='api'/></div>)};window.showMobileSelection=()=>{window.selectionMode=true;root.render(<App/>)};root.render(<App/>);`,
+      contents: `import {useState} from 'react';import {createRoot} from 'react-dom/client';import {Effect} from 'effect';import {TitleSettings} from '${root}/apps/mobile/src/agents/title-settings.tsx';window.documentSettings={harness:{provider:'opencode',endpoint:'initial'},agentId:'',model:'model',reasoning:''};window.writes=[];const call=async(path,input)=>{if(path.endsWith('/read'))return structuredClone(window.documentSettings);if(JSON.stringify(input.before)!==JSON.stringify(window.documentSettings))throw Error('Settings changed on another device');window.writes.push(input);window.documentSettings=structuredClone(input.after);return structuredClone(input.after)};window.runtime={connected:true,snapshot:{workspace:{agents:[]},defaults:{},smartModelSelectionEnabled:true,textGeneratorsSupported:true,titleCustomInstructionsSupported:true},call,callEffect:(path,input)=>Effect.tryPromise({try:()=>call(path,input),catch:error=>error})};function App(){const [,render]=useState(0);window.setConnection=connected=>{window.runtime.connected=connected;render(value=>value+1)};return window.selectionMode?<TitleSettings key='selection' selection/>:<TitleSettings/>}const root=createRoot(document.getElementById('app'));window.showMobileApi=()=>{window.documentSettings={agentId:'',model:'',reasoning:''};root.render(<div data-api-settings><TitleSettings key='api'/></div>)};window.showMobileSelection=()=>{window.selectionMode=true;root.render(<App/>)};root.render(<App/>);`,
       loader: 'tsx',
       resolveDir: root,
     },
@@ -229,11 +237,18 @@ try {
   await mobilePage.getByRole('button', { name: 'Reload settings', exact: true }).click()
   await mobilePage.waitForFunction(() => document.querySelector('input').value === 'remote edit')
   await mobileEndpoint.fill('reconciled edit')
+  await mobilePage
+    .getByRole('textbox', { name: 'Title custom instructions', exact: true })
+    .fill('Short plain titles')
   await mobilePage.getByRole('button', { name: 'Save title settings', exact: true }).click()
   await mobilePage.waitForFunction(() => window.writes.length === 1)
   assert.equal(
     (await mobilePage.evaluate(() => window.writes[0])).before.harness.endpoint,
     'remote edit',
+  )
+  assert.equal(
+    (await mobilePage.evaluate(() => window.writes[0])).after.titlePrompt,
+    'Short plain titles',
   )
   await mobilePage.evaluate(() => window.showMobileApi())
   await mobilePage
@@ -253,19 +268,12 @@ try {
     window.documentSettings = { inheritTitleModel: true, agentId: '', model: '', reasoning: '' }
     window.showMobileSelection()
   })
-  const prompts = mobilePage.getByRole('button', {
-    name: 'Additional prompts (optional)',
-    exact: true,
-  })
-  await prompts.waitFor()
-  assert.equal(
-    await mobilePage.getByRole('textbox', { name: 'Scope additional prompt' }).count(),
-    0,
-  )
-  await prompts.click()
+  await mobilePage
+    .getByRole('textbox', { name: 'Scope custom instructions', exact: true })
+    .waitFor()
   for (const name of ['Scope', 'Tune', 'Maestro'])
     await mobilePage
-      .getByRole('textbox', { name: name + ' additional prompt', exact: true })
+      .getByRole('textbox', { name: name + ' custom instructions', exact: true })
       .fill(name + ' mobile preference')
   await mobilePage.getByRole('button', { name: 'Save selection model', exact: true }).click()
   await mobilePage.waitForFunction(
@@ -279,6 +287,9 @@ try {
     await mobilePage.evaluate(() => window.documentSettings.maestroPrompt),
     'Maestro mobile preference',
   )
+  await mobilePage.getByRole('button', { name: 'Clear Scope instructions', exact: true }).click()
+  await mobilePage.getByRole('button', { name: 'Save selection model', exact: true }).click()
+  await mobilePage.waitForFunction(() => window.documentSettings.scopePrompt === undefined)
   assert.deepEqual(mobileErrors, [])
   await mobilePage.close()
   console.log(
