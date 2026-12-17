@@ -6,6 +6,8 @@ import {
   queuedMessageVersion,
   randomUUID,
   turnSettingsBadge,
+  harnessIconData,
+  harnessIconProvider,
   type PendingMessage,
 } from '@dovo/protocol'
 import { WatchMessageCard } from './watch-message'
@@ -42,7 +44,6 @@ import {
   DialogContent,
   DialogTitle,
   DropdownMenu,
-  HarnessIcon,
   IconButton,
   MenuContent,
   MenuItem,
@@ -555,7 +556,7 @@ export function MessageQueue({
                     <GripVertical size={12} />
                   </IconButton>
                 )}
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5 [@media(hover:none)]:min-w-20">
+                <div className="flex min-w-24 flex-1 flex-col gap-0.5">
                   {source && source.kind !== 'user' && (
                     <div className="flex min-w-0 [&>*]:font-medium [&>*]:text-foreground">
                       <MessageSource source={source} />
@@ -590,17 +591,28 @@ export function MessageQueue({
                 {message.turnSettings &&
                   (() => {
                     const badge = turnSettingsBadge(message.turnSettings, acpInstallations)
+                    const iconKey = badge.harness
+                      ? harnessIconProvider(badge.harness)
+                      : badge.iconProvider
+                    const iconData = harnessIconData[iconKey] ?? harnessIconData.acp
                     return (
                       <span
-                        className="inline-flex max-w-44 shrink-0 items-center gap-1 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 text-[0.6875rem] font-medium text-foreground/85"
+                        className="inline-flex max-w-44 min-w-0 shrink items-center gap-1 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 text-[0.6875rem] font-medium text-foreground/85"
                         aria-label={`Custom turn settings: ${badge.fullLabel}`}
                         title={badge.fullLabel}
                       >
-                        <HarnessIcon
-                          provider={badge.iconProvider}
-                          harness={badge.harness}
+                        <svg
+                          aria-hidden="true"
+                          data-harness={iconKey}
+                          data-harness-icon={iconKey}
+                          viewBox={iconData.viewBox}
                           className="size-3 shrink-0"
-                        />
+                          fill={iconData.fill ?? 'currentColor'}
+                        >
+                          {iconData.paths.map((path) => (
+                            <path key={path.d} d={path.d} opacity={path.opacity} />
+                          ))}
+                        </svg>
                         <span className="truncate">{badge.pillLabel}</span>
                       </span>
                     )

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   artifactPreviewHtml,
   briefCommentResponseSchema,
@@ -29,9 +29,7 @@ import {
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import {
-  Badge,
   Button,
-  EmptyState,
   IconButton,
   Input,
   Select,
@@ -42,6 +40,48 @@ import {
   Textarea,
   cn,
 } from '@dovo/studio-ui'
+
+function Badge({
+  variant = 'default',
+  className,
+  children,
+}: {
+  variant?: 'default' | 'secondary' | 'outline'
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
+        variant === 'default' && 'bg-primary text-primary-foreground',
+        variant === 'secondary' && 'bg-secondary text-secondary-foreground',
+        variant === 'outline' && 'border border-border text-foreground',
+        className,
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
+function EmptyState({
+  title,
+  description,
+  action,
+}: {
+  title: string
+  description?: string
+  action?: ReactNode
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border p-6 text-center">
+      <h3 className="text-sm font-medium text-foreground">{title}</h3>
+      {description && <p className="max-w-md text-xs text-muted-foreground">{description}</p>}
+      {action && <div className="pt-1">{action}</div>}
+    </div>
+  )
+}
 import {
   AlertTriangle,
   Check,

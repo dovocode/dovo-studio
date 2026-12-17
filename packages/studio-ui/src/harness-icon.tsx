@@ -14,7 +14,7 @@ export function HarnessIcon({
   className?: string
 }) {
   const iconProvider = harness ? harnessIconProvider(harness) : provider
-  const data = harnessIconData[iconProvider]
+  const data = harnessIconData[iconProvider] ?? harnessIconData.acp
   return (
     <svg
       aria-hidden="true"

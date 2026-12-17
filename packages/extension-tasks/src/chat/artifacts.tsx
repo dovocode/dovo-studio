@@ -78,7 +78,7 @@ const selectArtifactBrowserTransport = (value: WorkspaceValue) => ({
   request: value.request,
   connected: value.connected,
   briefsSupported: value.snapshot?.briefsSupported === true,
-  tasks: value.workspace.tasks,
+  tasks: value.workspace?.tasks,
 })
 
 export const ArtifactCard = memo(function ArtifactCard({
@@ -144,7 +144,7 @@ export function ArtifactBrowser({
     sameWorkspaceFields,
   )
   const [promoteBriefOpen, setPromoteBriefOpen] = useState(false)
-  const ownerTask = tasks.find((entry) => entry.id === taskId)
+  const ownerTask = tasks?.find((entry) => entry.id === taskId)
   const previewTheme = useArtifactPreviewTheme()
   const [items, setItems] = useState<ArtifactMetadata[]>()
   const [links, setLinks] = useState<ArtifactLink[]>([])
