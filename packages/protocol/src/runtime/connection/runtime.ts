@@ -964,6 +964,10 @@ export const snapshotSchema = mutableStruct({
   /** Project-scoped Briefs for durable decisions, living specs, work items, and prototypes. */
   briefsSupported: Schema.optional(Schema.Literal(true)),
   browserNativeFeaturesSupported: Schema.optional(Schema.Literal(true)),
+  /** Composer inline pasted API key/secret review and private file storage. */
+  pastedSecretsSupported: Schema.optional(Schema.Literal(true)),
+  /** Abort in-progress Git push / commit-and-push operations cleanly. */
+  gitPushCancelSupported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),
   projectWorktreeTransfersSupported: Schema.optional(Schema.Boolean),

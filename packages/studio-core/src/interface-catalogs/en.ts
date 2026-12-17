@@ -5533,4 +5533,23 @@ export default {
   'Encrypted copy · v{version}': 'Encrypted copy · v{version}',
   'Unencrypted copy · v{version}': 'Unencrypted copy · v{version}',
   'Sync draft text?': 'Sync draft text?',
+  'Allow camera access in Settings to take a photo or record video.':
+    'Allow camera access in Settings to take a photo or record video.',
+  Archive: 'Archive',
+  'Background commands ({value0})': 'Background commands ({value0})',
+  'Choose the primary (full swipe) and secondary actions when swiping a thread row left.':
+    'Choose the primary (full swipe) and secondary actions when swiping a thread row left.',
+  'Mark read / unread': 'Mark read / unread',
+  'Pin / Unpin': 'Pin / Unpin',
+  'Primary swipe action': 'Primary swipe action',
+  Read: 'Read',
+  'Refresh tail': 'Refresh tail',
+  'Secondary swipe action': 'Secondary swipe action',
+  'Settle / Unsettle': 'Settle / Unsettle',
+  'Show tail': 'Show tail',
+  'Snooze / Unsnooze': 'Snooze / Unsnooze',
+  'Take a photo, hold shutter for video, or choose an attachment':
+    'Take a photo, hold shutter for video, or choose an attachment',
+  'Thread swipe actions': 'Thread swipe actions',
+  'Watched pull requests ({value0})': 'Watched pull requests ({value0})',
 }

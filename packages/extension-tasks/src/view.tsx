@@ -7,7 +7,9 @@ import type { CodeFinding } from '@dovo/protocol'
 import {
   randomUUID,
   checkpointFileCount,
+  hasUnviewedTaskCompletion,
   isBrowserLoopbackAddress,
+  latestCompletedTaskTurn,
   automaticChangesFileCount,
   pushMruThread,
   stepMruIndex,
@@ -1243,6 +1245,7 @@ export default function TasksView({
     task,
     selectedKey: '',
     stop: () => {},
+    toggleRead: () => {},
     split: false,
     closeSplit: () => {},
   })
@@ -1450,6 +1453,26 @@ export default function TasksView({
         setStopError(error instanceof Error ? error.message : String(error)),
       )
     },
+    toggleRead: () => {
+      if (!task || task.archived || task.replica || !connected) return
+      const turn = latestCompletedTaskTurn(task)
+      if (!turn) return
+      const unread = hasUnviewedTaskCompletion(task)
+      void request(
+        '/api/tasks/viewed',
+        {
+          id: task.id,
+          turnId: turn.id,
+          viewed: unread,
+          expectedRevision: task.viewedRevision ?? 0,
+        },
+        responses.ok,
+      )
+        .then(() => {
+          setTranscriptNotice(unread ? 'Marked as read' : 'Marked as unread')
+        })
+        .catch(() => {})
+    },
   }
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -1521,6 +1544,7 @@ export default function TasksView({
         return run(() =>
           current.selectSurface(current.surface === 'changes' ? 'chat' : 'changes', true),
         )
+      if (match('toggleRead') && current.task) return run(current.toggleRead)
       // Ctrl+Tab opens the interactive MRU thread switcher; ⌘⇧]/⌘⇧[ and Alt+Up/Down move linearly.
       const isCtrlTab = e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab'
       if (isCtrlTab) {

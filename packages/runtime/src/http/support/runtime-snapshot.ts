@@ -1009,6 +1009,8 @@ export function runtimeSnapshot(
       agentPrepareProposalsSupported: true,
       briefsSupported: true,
       browserNativeFeaturesSupported: true,
+      pastedSecretsSupported: true,
+      gitPushCancelSupported: true,
       ...(agentWidgets.length ? { agentWidgets } : {}),
       ...(terminalBrowserOpens.length ? { terminalBrowserOpens } : {}),
       projectWorktreeTransfersSupported: true,

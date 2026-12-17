@@ -1556,6 +1556,20 @@ function TaskDetailContent({
                         ),
                     },
                     {
+                      label: task.bot
+                        ? task.pinned
+                          ? uiText('Unpin Bot')
+                          : uiText('Pin Bot')
+                        : task.pinned
+                          ? uiText('Unpin thread')
+                          : uiText('Pin thread'),
+                      group: 'Thread',
+                      icon: 'pin',
+                      overflow: true,
+                      disabled: !lifecycle.enabled || lifecycle.busy,
+                      onPress: lifecycle.togglePinned,
+                    },
+                    {
                       label: task.archived ? uiText('Reopen thread') : uiText('Settle thread'),
                       group: 'Thread',
                       icon: 'check',

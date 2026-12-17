@@ -44,6 +44,7 @@ export function selectComposerWorkspace(
           messageDraftIdentitySupported: snapshot.messageDraftIdentitySupported,
           draftSyncSendSupported: snapshot.draftSyncSendSupported,
           stagedAttachmentUploadsSupported: snapshot.stagedAttachmentUploadsSupported,
+          pastedSecretsSupported: snapshot.pastedSecretsSupported,
           threadBarriersSupported: snapshot.threadBarriersSupported,
           promptSuggestionsEnabled: snapshot.promptSuggestionsEnabled,
         }

@@ -317,6 +317,7 @@ export class GitService {
     return reader.value
   }
   private githubBudget = new GithubBudget()
+  private activePushes = new Map<string, AbortController>()
   private githubCredentials = new GithubCredentials(() => this.settings().gh)
   private githubTransport = new GithubTransport()
   private githubInFlight = new Map<
@@ -1135,13 +1136,13 @@ export class GitService {
         `The checkout at ${canonical} has unfinished preparation (${reason}). Confirm its commands have stopped before unlocking its Git registration; files were preserved.`,
       )
   }
-  async command(cwd: string, args: string[], env?: NodeJS.ProcessEnv) {
+  async command(cwd: string, args: string[], env?: NodeJS.ProcessEnv, signal?: AbortSignal) {
     const changesIdentity = changesRepositoryIdentity(args)
     // Config can be global or shared by linked worktrees. Fence reads on both sides
     // of a write, including partially failed writes; explicit refresh remains available.
     if (changesIdentity) this.identities.clear()
     try {
-      return await this.run(cwd, this.settings().git, args, 30000, 12 * 1024 * 1024, env)
+      return await this.run(cwd, this.settings().git, args, 30000, 12 * 1024 * 1024, env, signal)
     } finally {
       if (changesIdentity) this.identities.clear()
     }
@@ -1315,8 +1316,8 @@ export class GitService {
     }
   }
   /** Git operations that write repository configuration shared by every linked worktree. */
-  sharedConfigCommand(cwd: string, args: string[], env?: NodeJS.ProcessEnv) {
-    return this.withSharedConfig(cwd, () => this.command(cwd, args, env))
+  sharedConfigCommand(cwd: string, args: string[], env?: NodeJS.ProcessEnv, signal?: AbortSignal) {
+    return this.withSharedConfig(cwd, () => this.command(cwd, args, env, signal), signal)
   }
   async withSharedConfig<T>(
     cwd: string,
@@ -1825,21 +1826,41 @@ export class GitService {
     }
     const host = env.GH_HOST || 'github.com'
     const gh = "'" + this.settings().gh.replaceAll("'", "'\"'\"'") + "'"
-    await this.sharedConfigCommand(
-      cwd,
-      [
-        '-c',
-        `credential.https://${host}.helper=`,
-        '-c',
-        `credential.https://${host}.helper=!${gh} auth git-credential`,
-        'push',
-        ...(!remote ? ['--set-upstream'] : []),
-        '--',
-        destination,
-        `HEAD:${ref}`,
-      ],
-      env,
-    )
+    const pushKey = await realpath(cwd).catch(() => cwd)
+    const controller = new AbortController()
+    this.activePushes.set(pushKey, controller)
+    try {
+      await this.sharedConfigCommand(
+        cwd,
+        [
+          '-c',
+          `credential.https://${host}.helper=`,
+          '-c',
+          `credential.https://${host}.helper=!${gh} auth git-credential`,
+          'push',
+          ...(!remote ? ['--set-upstream'] : []),
+          '--',
+          destination,
+          `HEAD:${ref}`,
+        ],
+        env,
+        controller.signal,
+      )
+    } catch (error) {
+      if (controller.signal.aborted)
+        throw new HttpError(499, 'Push canceled. Completed local commits were kept.')
+      throw error
+    } finally {
+      if (this.activePushes.get(pushKey) === controller) this.activePushes.delete(pushKey)
+    }
+  }
+  async cancelPush(path: string): Promise<{ canceled: boolean }> {
+    const cwd = await repositoryPath(path).catch(() => path)
+    const pushKey = await realpath(cwd).catch(() => cwd)
+    const controller = this.activePushes.get(pushKey)
+    if (!controller) return { canceled: false }
+    controller.abort()
+    return { canceled: true }
   }
   private installedOpeners: Promise<InstalledOpener[]> | undefined
   async openTargets() {

@@ -166,6 +166,7 @@ export function TaskProjectPanel({
     releaseDistribution,
     desktopApp,
     chatTerminalHandoffSupported,
+    gitPushCancelSupported,
     threadExecutionOwner,
     connected,
     connection,
@@ -182,6 +183,7 @@ export function TaskProjectPanel({
     releaseDistribution: store.snapshot?.releaseDistribution,
     desktopApp: store.snapshot?.desktopApp,
     chatTerminalHandoffSupported: store.snapshot?.chatTerminalHandoffSupported === true,
+    gitPushCancelSupported: store.snapshot?.gitPushCancelSupported === true,
     threadExecutionOwner: store.snapshot?.threadExecutionOwners?.[task.id],
     connected: store.connected,
     connection: store.connection,
@@ -197,12 +199,22 @@ export function TaskProjectPanel({
   )
   const host = useStudioHost()
   const [commitBusy, setCommitBusy] = useApplicationState(false)
+  const [pushInFlight, setPushInFlight] = useState(false)
+  const [cancelingPush, setCancelingPush] = useState(false)
   const [commitStatus, setCommitStatus] = useApplicationState('')
   const committing = useRef(false)
+  const cancelPush = () => {
+    if (!pushInFlight || cancelingPush || !connected || !repo) return
+    setCancelingPush(true)
+    void request('/api/scm/push/cancel', { repositoryId: repo.id, taskId: task.id }, responses.ok)
+      .catch(() => {})
+      .finally(() => setCancelingPush(false))
+  }
   const commitAndPush = async (push = true) => {
     if (committing.current) return
     committing.current = true
     setCommitBusy(true)
+    if (push) setPushInFlight(true)
     setCommitStatus('')
     try {
       const generated = await request(
@@ -230,6 +242,7 @@ export function TaskProjectPanel({
       } finally {
         committing.current = false
         setCommitBusy(false)
+        setPushInFlight(false)
       }
     }
   }
@@ -350,6 +363,7 @@ export function TaskProjectPanel({
     if (committing.current || !repo) return
     committing.current = true
     setCommitBusy(true)
+    setPushInFlight(true)
     setCommitStatus('')
     try {
       await request('/api/scm/push', { repositoryId: repo.id, taskId: task.id }, responses.ok)
@@ -364,6 +378,7 @@ export function TaskProjectPanel({
       } finally {
         committing.current = false
         setCommitBusy(false)
+        setPushInFlight(false)
       }
     }
   }
@@ -456,6 +471,17 @@ export function TaskProjectPanel({
               {commitBusy ? 'Updating Git status…' : 'Pull upstream changes before pushing'}
             </p>
           ) : null}
+          {pushInFlight && gitPushCancelSupported && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9 shrink-0 px-2.5 text-xs"
+              disabled={cancelingPush || !connected}
+              onClick={cancelPush}
+            >
+              {cancelingPush ? 'Canceling…' : 'Cancel'}
+            </Button>
+          )}
           <DropdownMenu.Root
             onOpenChange={(open) => {
               if (open && gitReady)

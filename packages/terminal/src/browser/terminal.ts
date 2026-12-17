@@ -263,14 +263,13 @@ export class BrowserTerminal {
     this.textarea.addEventListener('keydown', (event) => {
       if (this.composing || event.isComposing || event.keyCode === 229) return
       const key = event.key.toLowerCase()
-      const copy =
-        key === 'c' &&
-        !event.altKey &&
-        (event.metaKey || (event.ctrlKey && (event.shiftKey || this.hasSelection())))
+      const metaOnly = event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+      const ctrlShiftOnly = event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey
+      const ctrlOnly = event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey
+      const shiftOnly = event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+      const copy = key === 'c' && (metaOnly || ctrlShiftOnly || (ctrlOnly && this.hasSelection()))
       const paste =
-        !event.altKey &&
-        ((key === 'v' && (event.metaKey || (event.ctrlKey && event.shiftKey))) ||
-          (event.key === 'Insert' && event.shiftKey))
+        (key === 'v' && (metaOnly || ctrlShiftOnly)) || (event.key === 'Insert' && shiftOnly)
       if (copy && this.hasSelection() && this.onCopy) {
         event.preventDefault()
         void this.onCopy(this.selection).catch((cause) =>
@@ -285,10 +284,8 @@ export class BrowserTerminal {
         )
         return
       }
-      if ((event.metaKey || (event.ctrlKey && event.shiftKey)) && event.key.toLowerCase() === 'v')
-        return
-      if ((event.metaKey || (event.ctrlKey && event.shiftKey)) && event.key.toLowerCase() === 'c')
-        return
+      if ((metaOnly || ctrlShiftOnly) && key === 'v') return
+      if ((metaOnly || ctrlShiftOnly) && key === 'c') return
       if (event.metaKey) return
       if (event.shiftKey && (event.key === 'PageUp' || event.key === 'PageDown')) {
         event.preventDefault()

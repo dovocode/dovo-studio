@@ -48,10 +48,12 @@ function defaultParentDirectory(
 }
 
 function cloneFolderSegment(repositoryInput: string, fallbackName: string) {
-  const cleaned = repositoryInput
-    .trim()
-    .replace(/[\\/]+$/, '')
-    .replace(/\.git$/i, '')
+  const trimmed = repositoryInput.trim()
+  const githubMatch = trimmed.match(
+    /^https:\/\/github\.com\/[^/\s]+\/([^/\s?#]+?)(?:\.git)?(?:\/(?:pull\/\d+|issues\/\d+|commit\/[a-f0-9]{7,40})(?:\/.*)?)?(?:#.*)?$/i,
+  )
+  if (githubMatch?.[1]) return githubMatch[1]
+  const cleaned = trimmed.replace(/[\\/]+$/, '').replace(/\.git$/i, '')
   const segment = cleaned.split(/[/:]/).filter(Boolean).at(-1)
   return segment || fallbackName.trim()
 }

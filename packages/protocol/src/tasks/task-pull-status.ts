@@ -59,3 +59,8 @@ export function fixChecksPrompt(status: TaskPullStatus) {
   const names = status.failedChecks?.length ? `: ${status.failedChecks.join(', ')}` : ''
   return `The checks on pull request #${status.number} are failing${names}. Investigate the failures, fix them, and push the fix.`
 }
+
+/** The follow-up that asks the agent to resolve merge conflicts in the current thread/checkout. */
+export function fixConflictsPrompt(status: TaskPullStatus) {
+  return `Pull request #${status.number} (${status.url}) has merge conflicts or is behind its base branch. Fetch the latest base branch in this checkout, resolve all merge conflicts cleanly, verify tests pass, and push the updated branch.`
+}

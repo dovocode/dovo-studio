@@ -30,7 +30,13 @@ import {
   PanelBottom,
   PanelRight,
 } from 'lucide-react'
-import { canChangeTaskCheckout, responses, useWorkspace } from '@dovo/studio-core'
+import {
+  applicationShortcutLabel,
+  canChangeTaskCheckout,
+  responses,
+  useAppPreferences,
+  useWorkspace,
+} from '@dovo/studio-core'
 import { Button, IconButton, cn, ChoicePicker } from '@dovo/studio-ui'
 import { TerminalCloseDialog } from './terminal-close-dialog'
 import { TerminalRename } from './terminal-rename'
@@ -444,12 +450,18 @@ export function TerminalPane({
       }),
     )
   }, [connected, shellReady, taskId, sessions, focusId, visible])
+  const { shortcutOverrides } = useAppPreferences()
+  const terminalShortcut = applicationShortcutLabel('terminal', shortcutOverrides)
   const dockedRight = dock?.side === 'right'
   return (
     <section
       className={cn(
         'studio-terminal-pane flex h-full min-h-0 min-w-0 flex-col overflow-hidden text-foreground',
-        dockedRight ? 'bg-transparent' : inset ? 'bg-card' : 'border-t bg-background',
+        dockedRight
+          ? 'bg-transparent'
+          : inset
+            ? 'bg-card'
+            : 'border-t border-foreground/15 bg-background',
       )}
       aria-label={uiText('Terminal')}
       onKeyDownCapture={(event) => {
@@ -793,7 +805,16 @@ export function TerminalPane({
           </div>
         )}
         {!dockedRight && (
-          <IconButton label="Hide terminal pane" className="size-6 shrink-0" onClick={onClose}>
+          <IconButton
+            label="Hide terminal pane"
+            title={
+              terminalShortcut !== 'Unassigned'
+                ? `Hide terminal (${terminalShortcut}) — keeps running shells alive`
+                : 'Hide terminal — keeps running shells alive'
+            }
+            className="size-6 shrink-0"
+            onClick={onClose}
+          >
             <ChevronDown size={12} />
           </IconButton>
         )}

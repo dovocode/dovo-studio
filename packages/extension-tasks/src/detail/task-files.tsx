@@ -51,21 +51,74 @@ function rememberFormattedFile(scope: string, view: { scrollTop?: number; format
   }
 }
 
-function FormattedFile({ scope, text }: { scope: string; text: string }) {
+function FormattedFile({
+  scope,
+  path,
+  text,
+  onReference,
+}: {
+  scope: string
+  path: string
+  text: string
+  onReference?: (text: string) => void
+}) {
   const node = useRef<HTMLDivElement>(null)
+  const [selectedQuote, setSelectedQuote] = useState('')
   useLayoutEffect(() => {
     if (node.current) node.current.scrollTop = formattedFileViews.get(scope)?.scrollTop ?? 0
+    setSelectedQuote('')
   }, [scope])
+  const updateSelection = () => {
+    if (!onReference || !node.current) return
+    const sel = window.getSelection()
+    if (!sel || sel.isCollapsed || !sel.rangeCount) {
+      setSelectedQuote('')
+      return
+    }
+    const range = sel.getRangeAt(0)
+    if (!node.current.contains(range.commonAncestorContainer)) {
+      setSelectedQuote('')
+      return
+    }
+    setSelectedQuote(sel.toString().trim().slice(0, 1500))
+  }
   return (
-    <div
-      ref={node}
-      data-formatted-file
-      className="min-h-0 flex-1 overflow-auto px-4 py-3"
-      onScroll={(event) =>
-        rememberFormattedFile(scope, { scrollTop: event.currentTarget.scrollTop })
-      }
-    >
-      <MessageResponse>{text}</MessageResponse>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {selectedQuote && onReference && (
+        <div className="flex items-center justify-between gap-2 border-b bg-surface-l2/70 px-3 py-1 text-xs">
+          <span className="truncate text-muted-foreground">
+            Selected excerpt from <span className="font-mono text-foreground">{path}</span>
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-6 shrink-0 px-2 text-[11px]"
+            onClick={() => {
+              const quoted = selectedQuote
+                .split(/\r?\n/)
+                .map((line) => `> ${line}`)
+                .join('\n')
+              onReference(`From \`${path}\`:\n${quoted}`)
+              setSelectedQuote('')
+              window.getSelection()?.removeAllRanges()
+            }}
+          >
+            Quote selection
+          </Button>
+        </div>
+      )}
+      <div
+        ref={node}
+        data-formatted-file
+        className="min-h-0 flex-1 overflow-auto px-4 py-3"
+        onMouseUp={updateSelection}
+        onKeyUp={updateSelection}
+        onScroll={(event) =>
+          rememberFormattedFile(scope, { scrollTop: event.currentTarget.scrollTop })
+        }
+      >
+        <MessageResponse>{text}</MessageResponse>
+      </div>
     </div>
   )
 }
@@ -428,6 +481,9 @@ export function TaskFiles({
   const [focusedLine, setFocusedLine] = useApplicationState<number | undefined>(initialFile?.line)
   const [focusRevision, setFocusRevision] = useApplicationState(0)
   const [selected, setSelected] = useApplicationState(initialFile?.path ?? '')
+  const [openTabs, setOpenTabs] = useState<Array<{ path: string; pinned: boolean }>>(() =>
+    initialFile?.path ? [{ path: initialFile.path, pinned: false }] : [],
+  )
   const [folder, setFolder] = useApplicationState('')
   const [showTree, setShowTree] = useApplicationState(false)
   const treeVisible = !headerActionsTarget || !selected || showTree
@@ -445,6 +501,46 @@ export function TaskFiles({
     nextCursor?: string
   } | null>(null)
   const [fullRead, setFullRead] = useApplicationState(false)
+  const openFileTab = useCallback(
+    (path: string, pinned: boolean, line?: number) => {
+      setOpenTabs((current) => {
+        const existing = current.find((tab) => tab.path === path)
+        if (existing) {
+          return pinned && !existing.pinned
+            ? current.map((tab) => (tab.path === path ? { ...tab, pinned: true } : tab))
+            : current
+        }
+        if (pinned) return [...current, { path, pinned: true }]
+        const previewIdx = current.findIndex((tab) => !tab.pinned)
+        if (previewIdx >= 0) {
+          const next = [...current]
+          next[previewIdx] = { path, pinned: false }
+          return next
+        }
+        return [...current, { path, pinned: false }]
+      })
+      setSelected(path)
+      setFullRead(false)
+      setFocusedLine(line)
+      setFocusRevision((value) => value + 1)
+      onFileSelected?.({ path, line, checkoutId })
+    },
+    [checkoutId, onFileSelected, setFullRead, setFocusedLine, setFocusRevision, setSelected],
+  )
+  const closeFileTab = useCallback(
+    (path: string) => {
+      setOpenTabs((current) => {
+        const next = current.filter((tab) => tab.path !== path)
+        if (selected === path) {
+          const fallback = next.at(-1)?.path ?? ''
+          setSelected(fallback)
+          onFileSelected?.(fallback ? { path: fallback, checkoutId } : null)
+        }
+        return next
+      })
+    },
+    [checkoutId, onFileSelected, selected, setSelected],
+  )
   const [tablePreviewKey, setTablePreviewKey] = useApplicationState('')
   const [rtfSourceKey, setRtfSourceKey] = useApplicationState('')
   const [rtfPages, setRtfPages] = useApplicationState<readonly (readonly RtfSpan[])[] | undefined>(
@@ -823,6 +919,50 @@ export function TaskFiles({
           aria-label={uiText('File preview')}
           className={selected ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
         >
+          {openTabs.length > 1 && (
+            <div
+              role="tablist"
+              aria-label="Open project files"
+              className="flex shrink-0 items-center gap-1 overflow-x-auto border-b bg-surface-l2/50 px-2 py-1"
+            >
+              {openTabs.map((tab) => {
+                const isActive = tab.path === selected
+                const name = tab.path.split('/').at(-1) || tab.path
+                return (
+                  <div
+                    key={tab.path}
+                    className={`group flex max-w-44 shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${
+                      isActive
+                        ? 'border-border-default bg-background font-medium text-foreground'
+                        : 'border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      title={
+                        tab.pinned ? tab.path : `${tab.path} (preview — double-click to keep open)`
+                      }
+                      className={`min-w-0 truncate text-left ${tab.pinned ? '' : 'italic'}`}
+                      onClick={() => openFileTab(tab.path, tab.pinned)}
+                      onDoubleClick={() => openFileTab(tab.path, true)}
+                    >
+                      {name}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Close ${name}`}
+                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      onClick={() => closeFileTab(tab.path)}
+                    >
+                      <X size={11} aria-hidden="true" />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
           {selected ? (
             <>
               {rtfFile && !drafts.get(draftKey) && (
@@ -891,7 +1031,12 @@ export function TaskFiles({
                   refreshRevision={revision}
                 />
               ) : formatted && !drafts.get(draftKey) ? (
-                <FormattedFile scope={fileViewKey} text={formattedText ?? ''} />
+                <FormattedFile
+                  scope={fileViewKey}
+                  path={selected}
+                  text={formattedText ?? ''}
+                  onReference={onReference}
+                />
               ) : rtfPreview && rtfPages ? (
                 <div
                   className="min-h-0 flex-1 overflow-auto px-4 py-3"
@@ -1071,13 +1216,8 @@ export function TaskFiles({
               onPreviewFolder={previewFolder}
               selected={selected}
               changedFiles={checkoutId ? [] : task.files}
-              onSelect={(path, line) => {
-                setSelected(path)
-                setFullRead(false)
-                setFocusedLine(line)
-                setFocusRevision((value) => value + 1)
-                onFileSelected?.({ path, line, checkoutId })
-              }}
+              onSelect={(path, line) => openFileTab(path, false, line)}
+              onOpenInNewTab={(path) => openFileTab(path, true)}
             />
           </div>
         </ResizableSidebar>

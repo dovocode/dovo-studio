@@ -156,7 +156,10 @@ const schema = mutableStruct({
   inboxReadKeys: mutableArray(Schema.String),
   inboxDismissedKeys: mutableArray(Schema.String),
   recentThreadSearches: mutableArray(Schema.String),
+  threadSwipePrimary: Schema.Literals(['settle', 'snooze', 'pin', 'read', 'archive', 'none']),
+  threadSwipeSecondary: Schema.Literals(['settle', 'snooze', 'pin', 'read', 'archive', 'none']),
 })
+export type ThreadSwipeAction = MobilePreferences['threadSwipePrimary']
 export type MobilePreferences = Schema.Schema.Type<typeof schema>
 const defaults: MobilePreferences = {
   savedFilterViews: [],
@@ -165,6 +168,8 @@ const defaults: MobilePreferences = {
   inboxReadKeys: [],
   inboxDismissedKeys: [],
   recentThreadSearches: [],
+  threadSwipePrimary: 'settle',
+  threadSwipeSecondary: 'snooze',
   connectOrigin: '',
   artifactsOrigin: '',
   motion: 'system',
@@ -421,6 +426,12 @@ export function useMobilePreferenceStorage() {
 export const carZoom = 1.3
 export function useCarMode() {
   return useSyncExternalStore(subscribe, () => current.carMode)
+}
+export function useThreadSwipePrimary(): ThreadSwipeAction {
+  return useSyncExternalStore(subscribe, () => current.threadSwipePrimary)
+}
+export function useThreadSwipeSecondary(): ThreadSwipeAction {
+  return useSyncExternalStore(subscribe, () => current.threadSwipeSecondary)
 }
 export function useMobilePreferences() {
   const preferences = useSyncExternalStore(subscribe, () => current)

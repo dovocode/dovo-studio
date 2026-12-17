@@ -806,6 +806,10 @@ export function scmRoute(request: IncomingMessage, path: string) {
           yield* serviceResult(s.checkouts.invalidateOriginFreshness(cwd))
           return { ok: true }
         }
+        if (path === '/api/scm/push/cancel') {
+          const result = yield* serviceResult(s.git.cancelPush(cwd))
+          return { ok: true, canceled: result.canceled }
+        }
         if (path === '/api/scm/open-folder') {
           const { target } = decode(openRepositorySchema, input)
           yield* serviceResult(s.git.openFolder(cwd, target))

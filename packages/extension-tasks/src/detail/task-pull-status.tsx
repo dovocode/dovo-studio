@@ -1,8 +1,17 @@
 import { useState } from 'react'
-import { Layers, Wrench, CircleCheck, CircleX, CircleDashed, GitMerge } from 'lucide-react'
+import {
+  Layers,
+  Wrench,
+  CircleCheck,
+  CircleX,
+  CircleDashed,
+  GitMerge,
+  GitCompareArrows,
+} from 'lucide-react'
 import {
   randomUUID,
   fixChecksPrompt,
+  fixConflictsPrompt,
   pullStatusLabel,
   pullStackLabel,
   taskPullStatusFor,
@@ -44,18 +53,16 @@ export function TaskPullStatus({
         : status.checks === 'passed'
           ? 'text-status-success'
           : 'text-muted-foreground'
-  const fix = () => {
+  const sendPrompt = (text: string) => {
     if (busy) return
     setBusy(true)
     setError('')
-    void request(
-      '/api/tasks/message',
-      { id: task.id, messageId: randomUUID(), text: fixChecksPrompt(status) },
-      responses.ok,
-    )
+    void request('/api/tasks/message', { id: task.id, messageId: randomUUID(), text }, responses.ok)
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setBusy(false))
   }
+  const fix = () => sendPrompt(fixChecksPrompt(status))
+  const resolveConflicts = () => sendPrompt(fixConflictsPrompt(status))
   return (
     <span
       className={
@@ -128,11 +135,24 @@ export function TaskPullStatus({
           variant="ghost"
           className="h-5 gap-1 px-1.5 text-[0.625rem]"
           disabled={!connected || busy}
-          title={error || 'Ask the agent to fix the failing checks'}
+          title={error || 'Ask the agent to fix the failing checks in this thread'}
           onClick={fix}
         >
           <Wrench className="size-3" />
-          Fix
+          Fix checks
+        </Button>
+      )}
+      {panel && status.state === 'open' && task.status !== 'running' && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-5 gap-1 px-1.5 text-[0.625rem]"
+          disabled={!connected || busy}
+          title="Ask the agent to resolve merge conflicts in this thread without creating a new worktree"
+          onClick={resolveConflicts}
+        >
+          <GitCompareArrows className="size-3" />
+          Resolve conflicts
         </Button>
       )}
       {error && (

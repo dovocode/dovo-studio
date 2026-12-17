@@ -469,7 +469,7 @@ export function useAttachmentPicker(
             if (!permission.granted) {
               Alert.alert(
                 uiText('Camera access needed'),
-                uiText('Allow camera access in Settings to take a photo.'),
+                uiText('Allow camera access in Settings to take a photo or record video.'),
                 [
                   { text: uiText('Cancel'), style: 'cancel' },
                   { text: uiText('Open Settings'), onPress: () => void Linking.openSettings() },
@@ -480,9 +480,12 @@ export function useAttachmentPicker(
           }
           const photos =
             source === 'camera'
-              ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 })
+              ? await ImagePicker.launchCameraAsync({
+                  mediaTypes: ['images', 'videos'],
+                  quality: 1,
+                })
               : await ImagePicker.launchImageLibraryAsync({
-                  mediaTypes: ['images'],
+                  mediaTypes: ['images', 'videos'],
                   allowsMultipleSelection: true,
                   quality: 1,
                 })
@@ -492,7 +495,10 @@ export function useAttachmentPicker(
               photos.assets?.map((asset) => ({
                 uri: asset.uri,
                 mimeType: asset.mimeType,
-                name: asset.fileName ?? asset.uri.split('/').pop() ?? 'photo.jpg',
+                name:
+                  asset.fileName ??
+                  asset.uri.split('/').pop() ??
+                  (asset.type === 'video' ? 'video.mp4' : 'photo.jpg'),
               })) ?? [],
           }
         })
@@ -511,7 +517,7 @@ export function useAttachmentPicker(
     ]
     Alert.alert(
       uiText('Add attachment'),
-      uiText('Take a photo or choose an attachment'),
+      uiText('Take a photo, hold shutter for video, or choose an attachment'),
       Platform.OS === 'android' ? choices : [...choices, { text: 'Cancel', style: 'cancel' }],
       { cancelable: true },
     )

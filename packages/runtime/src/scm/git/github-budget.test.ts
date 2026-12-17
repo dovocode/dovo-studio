@@ -230,3 +230,47 @@ it('tracks REST reserves and ignores out-of-order readings without pausing Graph
     budget.run('account', async () => 'ready', quota, { background: true }),
   ).resolves.toBe('ready')
 })
+
+it('keeps interactive PR requests running ahead of queued background PR syncs', async () => {
+  const budget = new GithubBudget()
+  const quota = vi.fn<() => Promise<string>>(async () => '{}')
+  const releases: Array<() => void> = []
+  const order: string[] = []
+  const startBackground = (label: string) =>
+    budget.run(
+      'account',
+      async () => {
+        order.push(`start:${label}`)
+        await new Promise<void>((resolve) => releases.push(resolve))
+        return label
+      },
+      quota,
+      { background: true },
+    )
+
+  const bg1 = startBackground('bg1')
+  const bg2 = startBackground('bg2')
+  const bg3 = startBackground('bg3')
+  await Promise.resolve()
+  // Only 2 background syncs may occupy slots; bg3 waits while interactive work runs immediately.
+  expect(order).toEqual(['start:bg1', 'start:bg2'])
+
+  const fg = await budget.run(
+    'account',
+    async () => {
+      order.push('start:fg')
+      return 'interactive-comment'
+    },
+    quota,
+    { background: false },
+  )
+  expect(fg).toBe('interactive-comment')
+  expect(order).toEqual(['start:bg1', 'start:bg2', 'start:fg'])
+
+  releases.shift()?.()
+  releases.shift()?.()
+  await expect(Promise.all([bg1, bg2])).resolves.toEqual(['bg1', 'bg2'])
+  await vi.waitFor(() => expect(releases.length).toBe(1))
+  releases.shift()?.()
+  await expect(bg3).resolves.toBe('bg3')
+})

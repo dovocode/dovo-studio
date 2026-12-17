@@ -23,3 +23,15 @@ it('does not turn URLs, invalid line numbers and bare words into file links', ()
     ),
   ).toEqual([])
 })
+
+it('matches pydocstyle, cpplint, and Python traceback locations', () => {
+  const text =
+    'pkg/mod.py:14 in public function run:\n  D103: Missing docstring\nsrc/parser.cc:88:  Missing space\n  File "src/worker.py", line 27, in main'
+  expect(terminalFileLinks(text).map(({ path, line, column }) => ({ path, line, column }))).toEqual(
+    [
+      { path: 'pkg/mod.py', line: 14, column: undefined },
+      { path: 'src/parser.cc', line: 88, column: undefined },
+      { path: 'src/worker.py', line: 27, column: undefined },
+    ],
+  )
+})

@@ -24,6 +24,7 @@ export function ProjectFileBrowser({
   revision,
   disabled,
   onSelect,
+  onOpenInNewTab,
   folder = '',
   onPreviewFolder,
   selected,
@@ -36,6 +37,7 @@ export function ProjectFileBrowser({
   selected: string
   changedFiles: readonly ChangedFile[]
   onSelect: (path: string, line?: number) => void
+  onOpenInNewTab?: (path: string) => void
   folder?: string
   onPreviewFolder: (path: string) => void
 }) {
@@ -218,6 +220,7 @@ export function ProjectFileBrowser({
             disabled={disabled}
             changed={changed}
             onSelect={onSelect}
+            onOpenInNewTab={onOpenInNewTab}
             onPreviewFolder={onPreviewFolder}
           />
         </div>

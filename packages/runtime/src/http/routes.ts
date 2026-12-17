@@ -599,6 +599,52 @@ export function route(
           ),
         )
       }
+      if (method === 'POST' && path === '/api/tasks/secure-secrets') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Storing pasted secrets requires a paired human client.')
+        const input = decode(
+          mutableStruct({
+            taskId: idSchema,
+            secrets: mutableArray(
+              mutableStruct({
+                name: Schema.String,
+                value: Schema.String,
+              }),
+            ),
+          }),
+          yield* serviceResult(body(request, 256 * 1024)),
+        )
+        if (!input.secrets.length || input.secrets.length > 32)
+          throw new HttpError(400, 'Provide between 1 and 32 secrets.')
+        return yield* serviceResult(
+          (async () => {
+            const { mkdir, writeFile } = await import('node:fs/promises')
+            const { homedir } = await import('node:os')
+            const { join } = await import('node:path')
+            const safeTask = input.taskId.replace(/[^a-zA-Z0-9._-]/g, '_')
+            const dir = join(
+              process.env.DOVO_DATA_ROOT ?? join(homedir(), '.dovo'),
+              'secrets',
+              safeTask,
+            )
+            await mkdir(dir, { recursive: true, mode: 0o700 })
+            const seen = new Set<string>()
+            const files: Array<{ name: string; path: string }> = []
+            for (const entry of input.secrets) {
+              const name = entry.name.trim()
+              if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,79}$/.test(name))
+                throw new HttpError(400, `Invalid secret name: ${name}`)
+              const lower = name.toLowerCase()
+              if (seen.has(lower)) throw new HttpError(400, `Duplicate secret name: ${name}`)
+              seen.add(lower)
+              const filePath = join(dir, `${name}.secret`)
+              await writeFile(filePath, `${entry.value}\n`, { mode: 0o600 })
+              files.push({ name, path: filePath })
+            }
+            return { files }
+          })(),
+        )
+      }
       if (
         method === 'POST' &&
         (path === '/api/secure-input/cancel' || path === '/api/secure-input/status')

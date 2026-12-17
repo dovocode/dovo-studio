@@ -21,7 +21,9 @@ export class GithubBudget {
     string,
     {
       active: number
-      waiting: Array<() => void>
+      backgroundActive: number
+      foregroundWaiting: Array<() => void>
+      backgroundWaiting: Array<() => void>
       until: number
       failures: number
       resources: Map<string, ResourceBudget>
@@ -35,12 +37,21 @@ export class GithubBudget {
         for (const [oldKey, entry] of this.accounts)
           if (
             !entry.active &&
-            !entry.waiting.length &&
+            !entry.foregroundWaiting.length &&
+            !entry.backgroundWaiting.length &&
             entry.until <= Date.now() &&
             [...entry.resources.values()].every((resource) => resource.until <= Date.now())
           )
             this.accounts.delete(oldKey)
-      account = { active: 0, waiting: [], until: 0, failures: 0, resources: new Map() }
+      account = {
+        active: 0,
+        backgroundActive: 0,
+        foregroundWaiting: [],
+        backgroundWaiting: [],
+        until: 0,
+        failures: 0,
+        resources: new Map(),
+      }
       this.accounts.set(key, account)
     }
     return account
@@ -87,8 +98,21 @@ export class GithubBudget {
     const entry = this.entry(key)
     const name = options.resource ?? 'core'
     const resource = this.resource(key, name)
-    if (entry.active >= 4) await new Promise<void>((resolve) => entry.waiting.push(resolve))
-    else entry.active++
+    const isBackground = options.background === true
+    // Cap background PR syncs at 2 concurrent calls so 2 slots stay open for interactive
+    // PR comments, edits, and explicit refreshes, and always drain foreground waiters first.
+    if (isBackground) {
+      if (entry.active >= 4 || entry.backgroundActive >= 2)
+        await new Promise<void>((resolve) => entry.backgroundWaiting.push(resolve))
+      else {
+        entry.active++
+        entry.backgroundActive++
+      }
+    } else if (entry.active >= 4) {
+      await new Promise<void>((resolve) => entry.foregroundWaiting.push(resolve))
+    } else {
+      entry.active++
+    }
     try {
       const until = Math.max(entry.until, resource.until)
       if (until > Date.now())
@@ -160,9 +184,20 @@ export class GithubBudget {
         )
       }
     } finally {
-      const next = entry.waiting.shift()
-      if (next) next()
-      else entry.active--
+      entry.active--
+      if (isBackground) entry.backgroundActive--
+      const nextForeground = entry.foregroundWaiting.shift()
+      if (nextForeground) {
+        entry.active++
+        nextForeground()
+      } else if (entry.active < 4 && entry.backgroundActive < 2) {
+        const nextBackground = entry.backgroundWaiting.shift()
+        if (nextBackground) {
+          entry.active++
+          entry.backgroundActive++
+          nextBackground()
+        }
+      }
     }
   }
 }

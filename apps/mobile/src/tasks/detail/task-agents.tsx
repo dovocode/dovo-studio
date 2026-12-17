@@ -27,7 +27,9 @@ import {
   subagentElapsed,
   subagentMetadata,
   indexTaskSubagents,
+  pullStatusLabel,
   taskFamilyRunToken,
+  terminalScreenSchema,
   responses,
   type Task,
   type Subagent,
@@ -220,13 +222,69 @@ export function TaskAgents({
         )
       : nativeFailureKey(ownerFor(agent)?.id ?? task.id, agent)
   }
-  const visibleAgents = agents.filter((agent) =>
-    subagentVisible(
-      agent,
-      hideFinishedSubagents,
-      task.acknowledgedSubagentFailures?.includes(failureKey(agent)),
-    ),
+  const waitingChildIds = useMemo(
+    () =>
+      new Set(
+        (snapshot?.questions ?? [])
+          .map((q) => q.taskId)
+          .concat(
+            (snapshot?.workspace.tasks ?? [])
+              .filter((item) => item.waitingForFeedback)
+              .map((item) => item.id),
+          ),
+      ),
+    [snapshot?.questions, snapshot?.workspace.tasks],
   )
+  const visibleAgents = agents
+    .filter((agent) =>
+      subagentVisible(
+        agent,
+        hideFinishedSubagents,
+        task.acknowledgedSubagentFailures?.includes(failureKey(agent)),
+      ),
+    )
+    .sort((a, b) => {
+      const aWaiting = waitingChildIds.has(a.taskId ?? a.id) ? 0 : 1
+      const bWaiting = waitingChildIds.has(b.taskId ?? b.id) ? 0 : 1
+      return aWaiting - bWaiting
+    })
+  const activeTerminals = useMemo(
+    () => (snapshot?.terminals ?? []).filter((term) => term.taskId === task.id && !term.exited),
+    [snapshot?.terminals, task.id],
+  )
+  const watchedPulls = useMemo(() => {
+    const entries = task.pullStatuses?.length
+      ? task.pullStatuses
+      : task.pullStatus
+        ? [task.pullStatus]
+        : []
+    const rank = (status: NonNullable<Task['pullStatus']>) =>
+      status.state === 'open' && status.checks === 'failed'
+        ? 0
+        : status.state === 'open' && status.checks === 'pending'
+          ? 1
+          : status.state === 'open'
+            ? 2
+            : 3
+    return [...entries].sort((a, b) => rank(a) - rank(b))
+  }, [task.pullStatuses, task.pullStatus])
+  const [commandTails, setCommandTails] = useApplicationState<Record<string, string>>({})
+  const loadCommandTail = (terminalId: string) => {
+    if (!connected || !snapshot?.terminalScreenSupported) return
+    void Effect.runPromise(
+      callEffect('/api/terminals/screen', { id: terminalId, lines: 24 }, terminalScreenSchema),
+    )
+      .then((screen) => {
+        const tail = screen.text
+          .split('\n')
+          .map((line) => line.trimEnd())
+          .filter((line) => line.length > 0)
+          .slice(-12)
+          .join('\n')
+        setCommandTails((current) => ({ ...current, [terminalId]: tail || '(no output yet)' }))
+      })
+      .catch(() => {})
+  }
   const hidden = agents.length - visibleAgents.length + remote.length - visibleRemote.length
   const activeAgents = new Set(connected ? indexed(task, true) : [])
   const family = taskFamilyIds(snapshot?.workspace.tasks ?? [], task.id)
@@ -731,6 +789,67 @@ export function TaskAgents({
                 status: agent.status,
               }))}
             />
+          </View>
+        )}
+        {activeTerminals.length > 0 && (
+          <View style={[styles.card, { gap: 8 }]}>
+            <Text style={styles.title}>
+              {uiText('Background commands ({value0})', { value0: activeTerminals.length })}
+            </Text>
+            {activeTerminals.map((term) => (
+              <View key={term.id} style={{ gap: 6 }}>
+                <View style={[styles.row, { justifyContent: 'space-between' }]}>
+                  <Text style={[styles.text, { flex: 1 }]} numberOfLines={1}>
+                    {term.title}
+                  </Text>
+                  {connected && snapshot?.terminalScreenSupported && (
+                    <Action
+                      secondary
+                      label={commandTails[term.id] ? uiText('Refresh tail') : uiText('Show tail')}
+                      onPress={() => loadCommandTail(term.id)}
+                    />
+                  )}
+                </View>
+                {!!commandTails[term.id] && (
+                  <Text
+                    selectable
+                    style={[
+                      styles.muted,
+                      {
+                        fontFamily: 'Courier',
+                        fontSize: 11,
+                        lineHeight: 16,
+                      },
+                    ]}
+                  >
+                    {commandTails[term.id]}
+                  </Text>
+                )}
+              </View>
+            ))}
+          </View>
+        )}
+        {watchedPulls.length > 0 && (
+          <View style={[styles.card, { gap: 8 }]}>
+            <Text style={styles.title}>
+              {uiText('Watched pull requests ({value0})', { value0: watchedPulls.length })}
+            </Text>
+            {watchedPulls.map((pr) => (
+              <View key={pr.url} style={[styles.row, { justifyContent: 'space-between' }]}>
+                <Text
+                  style={[
+                    styles.text,
+                    {
+                      flex: 1,
+                      color: pr.checks === 'failed' ? colors.error : colors.text,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {pullStatusLabel(pr)}
+                </Text>
+              </View>
+            ))}
           </View>
         )}
       </ScrollView>

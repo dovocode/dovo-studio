@@ -5,7 +5,7 @@ import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import type { ChangedFile, ProjectDirectory } from '@dovo/protocol'
 import { Button, FileChangeCounts, FileTypeIcon, IconButton } from '@dovo/studio-ui'
-import { ChevronRight, Folder, FolderOpen, PanelRightOpen } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, PanelRightOpen, PlusSquare } from 'lucide-react'
 import { Copy } from 'lucide-react'
 import { projectFilePath } from '@dovo/protocol'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
@@ -19,6 +19,7 @@ type Props = {
   disabled?: boolean
   changed: ReadonlyMap<string, ChangedFile>
   onSelect: (path: string) => void
+  onOpenInNewTab?: (path: string) => void
   onPreviewFolder?: (path: string) => void
   active: boolean
 } & ({ taskId: string; terminalId?: never } | { terminalId: string; taskId?: never })
@@ -133,11 +134,22 @@ function Directory({ path, active, ...props }: BranchProps & { path: string; act
               disabled={props.disabled}
               className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-transparent py-1.5 pl-6 pr-2 text-left text-xs hover:bg-accent disabled:opacity-50 ${props.selected === entry.path ? 'studio-selected-surface' : ''}`}
               onClick={() => props.onSelect(entry.path)}
+              onDoubleClick={() => props.onOpenInNewTab?.(entry.path)}
             >
               <FileTypeIcon path={entry.path} />
               <span className="min-w-0 flex-1 truncate">{entry.path.split('/').at(-1)}</span>
               <EntryStats path={entry.path} changed={props.changed} />
             </button>
+            {props.onOpenInNewTab && (
+              <IconButton
+                label="Open in new tab"
+                className="size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                disabled={props.disabled}
+                onClick={() => props.onOpenInNewTab?.(entry.path)}
+              >
+                <PlusSquare size={13} aria-hidden="true" />
+              </IconButton>
+            )}
             <IconButton
               label={uiText(result.root ? 'Copy path' : 'Copy relative path')}
               className="size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"

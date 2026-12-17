@@ -1,5 +1,7 @@
 import { browserSnapshotPaste } from '../../browser/browser-snapshot-clipboard'
 import { pasteAttachmentFiles } from './attachment-paste'
+import { detectPastedSecrets, type PastedSecret } from './pasted-secrets'
+import { PastedSecretsBar } from './pasted-secrets-bar'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
 import { useNextPrompt } from '@dovo/studio-core/next-prompt'
@@ -441,6 +443,49 @@ export function Composer({
     task.id,
     requestEffect,
   ])
+  const [pendingSecrets, setPendingSecrets] = useState<PastedSecret[]>([])
+  const [securingSecrets, setSecuringSecrets] = useState(false)
+  const [secretsError, setSecretsError] = useState('')
+  const prevSecretTaskId = useRef(task.id)
+  if (prevSecretTaskId.current !== task.id) {
+    prevSecretTaskId.current = task.id
+    if (pendingSecrets.length) setPendingSecrets([])
+    if (secretsError) setSecretsError('')
+  }
+  const secureAllPastedSecrets = async () => {
+    if (
+      !pendingSecrets.length ||
+      securingSecrets ||
+      !connected ||
+      !snapshot?.pastedSecretsSupported
+    )
+      return
+    setSecuringSecrets(true)
+    setSecretsError('')
+    try {
+      const response = (await request(
+        '/api/tasks/secure-secrets',
+        {
+          taskId: task.id,
+          secrets: pendingSecrets.map((item) => ({
+            name: item.name.trim(),
+            value: item.value,
+          })),
+        },
+        Schema.Unknown,
+      )) as { files?: Array<{ name: string; path: string }> }
+      const files = response.files ?? []
+      if (files.length) {
+        const refs = files.map((file) => `${file.name}: ${file.path}`).join('\n')
+        composerDraft.appendOnce(`Secured secrets stored in private files:\n${refs}`)
+      }
+      setPendingSecrets([])
+    } catch (cause) {
+      setSecretsError(cause instanceof Error ? cause.message : 'Could not store pasted secrets.')
+    } finally {
+      setSecuringSecrets(false)
+    }
+  }
   const editingChatImage = useChatImageUploader(
     (file) => attachments.upload([file], undefined, true),
     connected &&
@@ -786,6 +831,45 @@ export function Composer({
   const pendingQuestion = !!snapshot?.questions.some(
     (question) => question.taskId === task.id && question.prompt.blocking !== false,
   )
+  const canUploadAttachments =
+    connected &&
+    !sending &&
+    !awaitingQueuedSubmission &&
+    !task.archivedAt &&
+    (!editing || snapshot?.fullTurnSettingsSupported)
+  const globalPasteState = useRef({
+    canUploadAttachments,
+    pendingQuestion,
+    upload: attachments.upload,
+  })
+  globalPasteState.current = {
+    canUploadAttachments,
+    pendingQuestion,
+    upload: attachments.upload,
+  }
+  useEffect(() => {
+    const onWindowPaste = (event: ClipboardEvent) => {
+      const current = globalPasteState.current
+      if (!current.canUploadAttachments || current.pendingQuestion) return
+      const target = event.target
+      if (
+        target instanceof Element &&
+        target.closest(
+          'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .xterm, [data-terminal], .cm-editor, .monaco-editor, [role="dialog"], [role="alertdialog"], form[data-composer-form]',
+        )
+      )
+        return
+      if (!event.clipboardData) return
+      const files = Array.from(event.clipboardData.files)
+      const text = event.clipboardData.getData('text/plain')
+      const browserSnapshot = browserSnapshotPaste(files, text)
+      if (!browserSnapshot && !pasteAttachmentFiles(event.clipboardData, files)) return
+      event.preventDefault()
+      void current.upload(browserSnapshot ?? files)
+    }
+    window.addEventListener('paste', onWindowPaste)
+    return () => window.removeEventListener('paste', onWindowPaste)
+  }, [])
   const hasInput = composerDraft.hasText || attachments.submissionFiles.length > 0
   const attempt = useRef<
     | (MessageDraft & {
@@ -2246,6 +2330,7 @@ export function Composer({
           )
             void attachments.upload(Array.from(event.dataTransfer.files))
         }}
+        data-composer-form=""
         onPasteCapture={(event) => {
           const files = Array.from(event.clipboardData.files)
           const text = event.clipboardData.getData('text/plain')
@@ -2253,18 +2338,28 @@ export function Composer({
           if (browserSnapshot) {
             event.preventDefault()
             event.stopPropagation()
-          } else if (!pasteAttachmentFiles(event.clipboardData, files)) {
+          } else if (pasteAttachmentFiles(event.clipboardData, files)) {
+            if (canUploadAttachments) {
+              event.preventDefault()
+              void attachments.upload(files)
+            }
+            return
+          } else {
+            if (!pendingQuestion && text) {
+              const detected = detectPastedSecrets(text)
+              if (detected.secrets.length) {
+                event.preventDefault()
+                event.stopPropagation()
+                setSecretsError('')
+                setPendingSecrets((current) => [...current, ...detected.secrets])
+                if (detected.remainingText) composerDraft.appendOnce(detected.remainingText)
+              }
+            }
             return
           }
-          if (
-            connected &&
-            !sending &&
-            !awaitingQueuedSubmission &&
-            !task.archivedAt &&
-            (!editing || snapshot?.fullTurnSettingsSupported)
-          ) {
+          if (canUploadAttachments) {
             event.preventDefault()
-            void attachments.upload(browserSnapshot ?? files)
+            void attachments.upload(browserSnapshot)
           }
         }}
         onKeyDown={(e) => {
@@ -2306,6 +2401,27 @@ export function Composer({
           >
             Drop files to attach
           </div>
+        )}
+        {!pendingQuestion && pendingSecrets.length > 0 && (
+          <PastedSecretsBar
+            secrets={pendingSecrets}
+            supported={snapshot?.pastedSecretsSupported === true && connected}
+            busy={securingSecrets}
+            error={secretsError}
+            onRename={(id, name) =>
+              setPendingSecrets((current) =>
+                current.map((item) => (item.id === id ? { ...item, name } : item)),
+              )
+            }
+            onRemove={(id) =>
+              setPendingSecrets((current) => current.filter((item) => item.id !== id))
+            }
+            onPasteAsText={(secret) => {
+              setPendingSecrets((current) => current.filter((item) => item.id !== secret.id))
+              composerDraft.appendOnce(secret.sourceLine || secret.value)
+            }}
+            onSecureAll={() => void secureAllPastedSecrets()}
+          />
         )}
         <div
           data-composer-attachments

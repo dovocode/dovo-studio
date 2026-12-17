@@ -68,7 +68,10 @@ import type { MobilePreferences } from '../../runtime/preferences/app-preference
 import {
   formatTime,
   useCarMode,
+  useThreadSwipePrimary,
+  useThreadSwipeSecondary,
   useWorkspaceRowLayout,
+  type ThreadSwipeAction,
 } from '../../runtime/preferences/app-preferences'
 import { WorkspaceRowContent, type WorkspaceRowValues } from '../../workspace/row-content'
 import { useTaskListUndo } from './task-list-undo'
@@ -1051,28 +1054,59 @@ function TaskListRowView({
       )}
     </View>
   )
+  const swipePrimary = useThreadSwipePrimary()
+  const swipeSecondary = useThreadSwipeSecondary()
   if (car || task.archivedAt || task.bot) return content
+  const buildSwipe = (kind: ThreadSwipeAction) => {
+    if (kind === 'none') return undefined
+    if (kind === 'settle')
+      return {
+        label: task.archived ? uiText('Unsettle') : uiText('Settle'),
+        icon: (task.archived ? 'reopen' : 'check') as 'reopen' | 'check',
+        disabled: task.status === 'running',
+        run: actions.toggleSettled,
+      }
+    if (kind === 'snooze')
+      return task.archived
+        ? undefined
+        : {
+            label: isSnoozed(task, now) ? uiText('Unsnooze') : uiText('Snooze'),
+            icon: 'snooze' as const,
+            run: () =>
+              isSnoozed(task, Date.now())
+                ? actions.snooze(null)
+                : chooseSnoozeDuration('Snooze thread', (until) => actions.snooze(until)),
+          }
+    if (kind === 'pin')
+      return {
+        label: task.pinned ? uiText('Unpin') : uiText('Pin'),
+        icon: 'pin' as const,
+        run: actions.togglePinned,
+      }
+    if (kind === 'read')
+      return {
+        label: actions.unread ? uiText('Read') : uiText('Unread'),
+        icon: (actions.unread ? 'read' : 'unread') as 'read' | 'unread',
+        disabled: !actions.readStateEnabled,
+        run: actions.toggleRead,
+      }
+    return {
+      label: uiText('Archive'),
+      icon: 'archive' as const,
+      disabled: task.status === 'running',
+      run: actions.toggleArchived,
+    }
+  }
+  const primaryAction = buildSwipe(swipePrimary)
+  const secondaryAction = swipeSecondary !== swipePrimary ? buildSwipe(swipeSecondary) : undefined
+  if (!primaryAction && !secondaryAction) return content
+  const effectivePrimary = primaryAction ?? secondaryAction!
+  const effectiveSecondary = primaryAction ? secondaryAction : undefined
   return (
     <TaskSwipeActions
       enabled={!disabled && !selectionActive && actions.enabled && !actions.busy}
-      primary={{
-        label: task.archived ? uiText('Unsettle') : uiText('Settle'),
-        icon: task.archived ? 'reopen' : 'check',
-        disabled: task.status === 'running',
-        run: actions.toggleSettled,
-      }}
-      secondary={
-        task.archived
-          ? undefined
-          : {
-              label: isSnoozed(task, now) ? uiText('Unsnooze') : uiText('Snooze'),
-              icon: 'snooze',
-              run: () =>
-                isSnoozed(task, Date.now())
-                  ? actions.snooze(null)
-                  : chooseSnoozeDuration('Snooze thread', (until) => actions.snooze(until)),
-            }
-      }
+      primary={effectivePrimary}
+      secondary={effectiveSecondary}
     >
       {content}
     </TaskSwipeActions>

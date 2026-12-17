@@ -31,12 +31,26 @@ export function CommitBar({ task }: { task: Task }) {
     ),
   )
   const [message, setMessage, readDraft] = useReviewDraftText(task, 'commit')
-  const [busy, setBusy] = useState<'' | 'write' | 'commit' | 'push'>('')
+  const [busy, setBusy] = useState<'' | 'write' | 'commit' | 'commit-push' | 'push'>('')
+  const [cancelingPush, setCancelingPush] = useState(false)
   const [status, setStatus] = useState('')
   const [suggestion, setSuggestion] = useState('')
   const [pushPending, setPushPending] = useState(false)
   const [stagedOnly, setStagedOnly] = useState(false)
   const canStageOnly = snapshot?.hunkStagingSupported === true
+  const canCancelPush = snapshot?.gitPushCancelSupported === true
+  const pushing = busy === 'push' || busy === 'commit-push'
+  const cancelPush = () => {
+    if (!pushing || cancelingPush || !connected) return
+    setCancelingPush(true)
+    void request(
+      '/api/scm/push/cancel',
+      { repositoryId: task.repositoryId, taskId: task.id },
+      responses.ok,
+    )
+      .catch(() => {})
+      .finally(() => setCancelingPush(false))
+  }
   if (!task.files.length && !status) return null
   const idle = connected && !busy && task.status !== 'running'
   const write = () => {
@@ -58,7 +72,7 @@ export function CommitBar({ task }: { task: Task }) {
   const commit = (push: boolean) => {
     if (!idle || !message.trim()) return
     const submitted = readDraft()
-    setBusy('commit')
+    setBusy(push ? 'commit-push' : 'commit')
     setStatus('')
     void request(
       '/api/tasks/commit',
@@ -101,7 +115,7 @@ export function CommitBar({ task }: { task: Task }) {
           placeholder="Commit message"
           value={message}
           maxLength={4000}
-          readOnly={busy === 'commit' || busy === 'push'}
+          readOnly={busy === 'commit' || busy === 'commit-push' || busy === 'push'}
           onChange={(event) => setMessage(event.target.value)}
           onKeyDown={(event) => {
             if (
@@ -185,9 +199,20 @@ export function CommitBar({ task }: { task: Task }) {
         >
           Commit &amp; push
         </Button>
-        {pushPending && (
+        {pushPending && !pushing && (
           <Button size="sm" disabled={!idle} onClick={push}>
-            {busy === 'push' ? 'Pushing…' : 'Retry push'}
+            Retry push
+          </Button>
+        )}
+        {pushing && canCancelPush && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            disabled={cancelingPush || !connected}
+            onClick={cancelPush}
+          >
+            {cancelingPush ? 'Canceling…' : 'Cancel push'}
           </Button>
         )}
         {sandboxed && (

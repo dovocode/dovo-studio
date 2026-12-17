@@ -384,6 +384,47 @@ export function TaskPreferencesScreen() {
         <SnoozeDurations minutes={preferences.taskSnoozeMinutes} />
       </SettingsGroup>
       <SettingsGroup
+        title={uiText('Thread swipe actions')}
+        footer={uiText(
+          'Choose the primary (full swipe) and secondary actions when swiping a thread row left.',
+        )}
+      >
+        <Choice
+          label={uiText('Primary swipe action')}
+          value={preferences.threadSwipePrimary}
+          items={[
+            { id: 'settle', name: uiText('Settle / Unsettle') },
+            { id: 'snooze', name: uiText('Snooze / Unsnooze') },
+            { id: 'pin', name: uiText('Pin / Unpin') },
+            { id: 'read', name: uiText('Mark read / unread') },
+            { id: 'archive', name: uiText('Archive') },
+            { id: 'none', name: uiText('Off') },
+          ]}
+          onChange={(threadSwipePrimary) =>
+            updateMobilePreferences({
+              threadSwipePrimary: threadSwipePrimary as typeof preferences.threadSwipePrimary,
+            })
+          }
+        />
+        <Choice
+          label={uiText('Secondary swipe action')}
+          value={preferences.threadSwipeSecondary}
+          items={[
+            { id: 'snooze', name: uiText('Snooze / Unsnooze') },
+            { id: 'settle', name: uiText('Settle / Unsettle') },
+            { id: 'pin', name: uiText('Pin / Unpin') },
+            { id: 'read', name: uiText('Mark read / unread') },
+            { id: 'archive', name: uiText('Archive') },
+            { id: 'none', name: uiText('Off') },
+          ]}
+          onChange={(threadSwipeSecondary) =>
+            updateMobilePreferences({
+              threadSwipeSecondary: threadSwipeSecondary as typeof preferences.threadSwipeSecondary,
+            })
+          }
+        />
+      </SettingsGroup>
+      <SettingsGroup
         title={uiText('Confirmations')}
         footer={uiText(
           'Archived threads can always be restored from Settings → Archived threads. Stopping pauses queued messages.',

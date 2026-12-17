@@ -6,15 +6,20 @@ import {
   projectFolderSlug,
   safeFolderNameSchema,
 } from './repositories.js'
-it.each(['owner/repo', ' https://github.com/owner/repo.git ', 'https://github.com/owner/repo/'])(
-  'normalizes a GitHub repository: %s',
-  (value) => {
-    expect(decode(githubRepositorySchema, value)).toEqual({
-      name: 'repo',
-      url: 'https://github.com/owner/repo.git',
-    })
-  },
-)
+it.each([
+  'owner/repo',
+  ' https://github.com/owner/repo.git ',
+  'https://github.com/owner/repo/',
+  'https://github.com/owner/repo/pull/123',
+  'https://github.com/owner/repo/pull/123/files#diff-1',
+  'https://github.com/owner/repo/issues/45',
+  'https://github.com/owner/repo/commit/0123456789abcdef',
+])('normalizes a GitHub repository: %s', (value) => {
+  expect(decode(githubRepositorySchema, value)).toEqual({
+    name: 'repo',
+    url: 'https://github.com/owner/repo.git',
+  })
+})
 it.each([
   '',
   '../..',

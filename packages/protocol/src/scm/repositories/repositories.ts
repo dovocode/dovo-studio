@@ -29,21 +29,36 @@ export const safeFolderNameSchema = refine(
   'Enter a single folder name without slashes',
 )
 
-// Only repository roots on github.com are accepted, never credentials, refs or arbitrary remotes.
+// Only repository roots or PR/issue/commit links on github.com are accepted, never credentials, query strings, or arbitrary remotes.
 export const githubRepositorySchema = maxValue(
   Schema.String.pipe(Schema.decodeTo(Schema.Trim)),
   500,
 ).pipe(
   Schema.decodeTo(mutableStruct({ name: Schema.String, url: Schema.String }), {
     decode: SchemaGetter.transformEffect((value) => {
-      const slug = value
-        .replace(/^https:\/\/github\.com\//i, '')
-        .replace(/\/$/, '')
-        .replace(/\.git$/, '')
+      const fullGithubUrl = /^https:\/\/github\.com\//i.test(value)
+      let slug = value.replace(/^https:\/\/github\.com\//i, '')
+      if (fullGithubUrl) {
+        if (slug.includes('?')) {
+          return Effect.fail(
+            new SchemaIssue.InvalidValue(undefined, {
+              message: 'Enter owner/repo or https://github.com/owner/repo',
+            }),
+          )
+        }
+        slug = slug.replace(/#.*$/, '')
+      }
+      slug = slug.replace(/\/$/, '').replace(/\.git$/, '')
       const parts = slug.split('/')
-      const [owner, name] = parts
+      const [owner, rawName, resource, target] = parts
+      const isGithubResourceLink =
+        fullGithubUrl &&
+        ((resource === 'pull' && /^\d+$/.test(target ?? '')) ||
+          (resource === 'issues' && /^\d+$/.test(target ?? '')) ||
+          (resource === 'commit' && /^[a-f0-9]{7,40}$/i.test(target ?? '')))
+      const name = rawName?.replace(/\.git$/i, '')
       if (
-        parts.length !== 2 ||
+        (parts.length !== 2 && !isGithubResourceLink) ||
         !owner ||
         !/^[a-z\d](?:[a-z\d-]*[a-z\d])?$/i.test(owner) ||
         !name ||

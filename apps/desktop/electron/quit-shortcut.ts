@@ -9,7 +9,6 @@ const preference = mutableStruct({
 export function registerQuitShortcut(contents: WebContents) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let pressed = false
-  let lastPress = 0
   const reset = () => {
     if (timer) clearTimeout(timer)
     timer = undefined
@@ -32,13 +31,6 @@ export function registerQuitShortcut(contents: WebContents) {
     event.preventDefault()
     if (mode === 'disabled' || pressed) return
     pressed = true
-    const now = Date.now()
-    if (lastPress && now - lastPress <= 500) {
-      reset()
-      app.quit()
-      return
-    }
-    lastPress = now
     timer = setTimeout(() => {
       timer = undefined
       app.quit()

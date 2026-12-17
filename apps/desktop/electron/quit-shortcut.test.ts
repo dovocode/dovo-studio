@@ -39,14 +39,15 @@ it('holds the shortcut, cancels on release, and prevents the menu accelerator', 
   vi.advanceTimersByTime(600)
   expect(f.quit).toHaveBeenCalledTimes(1)
 })
-it('supports double press, disabled shortcuts, and leaving immediate quit to Electron', () => {
+it('blocks rapid double-press in hold mode, respects disabled mode, and leaves immediate quit to Electron', () => {
   const { press } = setup()
   press('keyDown')
   vi.advanceTimersByTime(100)
   press('keyUp')
   press('keyDown')
-  expect(f.quit).toHaveBeenCalledTimes(1)
-  f.quit.mockClear()
+  vi.advanceTimersByTime(100)
+  press('keyUp')
+  expect(f.quit).not.toHaveBeenCalled()
   f.mode = 'disabled'
   expect(press('keyDown')).toHaveBeenCalled()
   vi.advanceTimersByTime(1000)

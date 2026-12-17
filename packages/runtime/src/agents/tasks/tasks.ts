@@ -400,6 +400,30 @@ export class Tasks {
     this.secureInputs = inputs
   }
   private deletionReservations = new Map<string, symbol>()
+  private delegateRateLimits = new Map<string, { until: number; streak: number }>()
+  private recordDelegateRateLimit(provider: string | undefined, message: string) {
+    if (!provider) return
+    if (!/rate.?limit|usage.?limit|quota|too many requests|429|overloaded/i.test(message)) return
+    const now = Date.now()
+    const current = this.delegateRateLimits.get(provider)
+    const streak = current && current.until > now - 60_000 ? current.streak + 1 : 1
+    const delayMs = Math.min(30_000, 1500 * 2 ** (streak - 1))
+    this.delegateRateLimits.set(provider, { until: now + delayMs, streak })
+  }
+  private clearDelegateRateLimit(provider: string | undefined) {
+    if (provider) this.delegateRateLimits.delete(provider)
+  }
+  private delegateBackoffMs(provider: string | undefined): number {
+    if (!provider) return 0
+    const entry = this.delegateRateLimits.get(provider)
+    if (!entry) return 0
+    const remaining = entry.until - Date.now()
+    if (remaining <= 0) {
+      this.delegateRateLimits.delete(provider)
+      return 0
+    }
+    return Math.min(15_000, remaining)
+  }
   setMcpApps(apps: McpApps) {
     this.mcpApps = apps
     this.runner.setMcpApps(apps)
@@ -3155,6 +3179,10 @@ export class Tasks {
                     !(run.controller.signal.reason instanceof TurnStoreFailure) &&
                     !(run.controller.signal.reason instanceof ToolLoopStop)
                   const failure = errorMessage(run.controller.signal.reason ?? error)
+                  if (!cancelled && task.delegation) {
+                    const failedAgent = resolveTaskAgent(task, this.store.get().agents)
+                    this.recordDelegateRateLimit(failedAgent?.provider, failure)
+                  }
                   const continuation =
                     cancelled && task.quotaContinuation?.turnId === run.id
                       ? task.quotaContinuation
@@ -3516,7 +3544,27 @@ export class Tasks {
   }
   cancel(id: string, expectedRunId?: string, reason = new Error(userCancellationMessage)) {
     const run = this.running.get(id)
-    if (!run) throw new HttpError(409, 'Task is not running')
+    if (!run) {
+      const task = this.store.taskSummary(id)
+      const hasPendingWork =
+        Boolean(task.queue?.length && !task.queuePaused) ||
+        Boolean(task.quotaContinuation) ||
+        Boolean(task.startAfter)
+      // Stopping a delegated child that failed with a queued follow-up holds its queue and
+      // settles its delegated parent instead of rejecting as a no-op 409.
+      if (task.delegation?.completion === 'pending' && hasPendingWork) {
+        this.store.updateTask(id, (t) => ({
+          ...t,
+          queue: t.queue?.map((message) => ({ ...message, steering: undefined })),
+          queuePaused: true,
+          quotaContinuation: undefined,
+          startAfter: undefined,
+        }))
+        this.deliverCompletions()
+        return
+      }
+      throw new HttpError(409, 'Task is not running')
+    }
     if (expectedRunId !== undefined && run.id !== expectedRunId)
       throw new HttpError(409, 'This run ended. Refresh before stopping the current run.')
     const errors: unknown[] = []
@@ -5057,18 +5105,40 @@ export class Tasks {
       },
     })
     // Register through the normal executor. Admission closes the race with parent cancellation.
-    void runClientEffect(
-      this.startEffect(
-        child.id,
-        false,
-        () =>
-          !run.controller.signal.aborted &&
-          this.store.taskSummary(child.id).delegation?.completion !== 'disposed' &&
-          this.store.taskSummary(child.id).status === 'draft',
-      ),
-    )
-      .then(({ completion }) => runClientEffect(completion))
+    // Space out launches when the provider recently hit a rate limit to avoid retry storms.
+    const backoffMs = this.delegateBackoffMs(harness.provider)
+    const launchEffect =
+      backoffMs > 0
+        ? Effect.sleep(backoffMs).pipe(
+            Effect.flatMap(() =>
+              this.startEffect(
+                child.id,
+                false,
+                () =>
+                  !run.controller.signal.aborted &&
+                  this.store.taskSummary(child.id).delegation?.completion !== 'disposed' &&
+                  this.store.taskSummary(child.id).status === 'draft',
+              ),
+            ),
+          )
+        : this.startEffect(
+            child.id,
+            false,
+            () =>
+              !run.controller.signal.aborted &&
+              this.store.taskSummary(child.id).delegation?.completion !== 'disposed' &&
+              this.store.taskSummary(child.id).status === 'draft',
+          )
+    void runClientEffect(launchEffect)
+      .then(({ completion }) =>
+        runClientEffect(completion).then(() => {
+          const settled = this.store.get().tasks.find((task) => task.id === child.id)
+          if (settled?.status === 'done' || settled?.status === 'review')
+            this.clearDelegateRateLimit(harness.provider)
+        }),
+      )
       .catch((error: unknown) => {
+        this.recordDelegateRateLimit(harness.provider, errorMessage(error))
         const current = this.store.get().tasks.find((task) => task.id === child.id)
         if (!current) return
         if (current.status === 'draft')

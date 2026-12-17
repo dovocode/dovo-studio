@@ -21,6 +21,7 @@ export const shortcutOverridesSchema = mutableStruct({
   nextTurn: binding,
   decreaseReasoning: binding,
   increaseReasoning: binding,
+  toggleRead: binding,
 })
 export type ShortcutOverrides = typeof shortcutOverridesSchema.Type
 export const applicationShortcuts = {
@@ -41,6 +42,7 @@ export const applicationShortcuts = {
   nextTurn: { label: 'Jump to next turn', binding: 'Mod+Alt+ArrowDown' },
   decreaseReasoning: { label: 'Decrease reasoning effort', binding: 'Control+Shift+,' },
   increaseReasoning: { label: 'Increase reasoning effort', binding: 'Control+Shift+.' },
+  toggleRead: { label: 'Toggle thread read status', binding: 'Mod+Shift+u' },
 } as const
 export type ApplicationShortcut = keyof typeof applicationShortcuts
 type KeyEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>
