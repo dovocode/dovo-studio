@@ -24,7 +24,7 @@ export function useVerifiedRead(target: {
         request: store.request,
         scope: JSON.stringify([
           store.activeRuntimeId,
-          store.connection,
+          store.connection ? [store.connection.address, store.connection.token] : null,
           target.repositoryId,
           target.jiraSourceId,
           target.connectionId,

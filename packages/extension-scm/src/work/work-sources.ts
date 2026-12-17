@@ -106,7 +106,14 @@ export function useIssueSources(includeJira: boolean, deduplicate = true): WorkS
         input: {
           jiraSourceId: jira.id,
         },
-        scope: JSON.stringify([profile.id, profile.connection, jira.id, jira.site, jira.project]),
+        scope: JSON.stringify([
+          profile.id,
+          profile.connection.address,
+          profile.connection.token,
+          jira.id,
+          jira.site,
+          jira.project,
+        ]),
         readCache: runtimeReadCache(profile),
         requestEffect: <T extends Parameters<typeof readRuntimeEffect>[3]>(
           path: string,

@@ -6,7 +6,11 @@ it('lets pure reads and Stop proceed while preserving barriers for writes and un
     '/api/scm/pulls/detail',
     '/api/scm/source/identity',
     '/api/scm/work/issues/list',
+    '/api/scm/file-preview',
     '/api/tasks/history',
+    '/api/tasks/file/preview',
+    '/api/tasks/commits/file-preview',
+    '/api/tasks/side-thread/file-preview',
     '/api/tasks/native-skills',
     '/api/tasks/cancel',
   ])
@@ -29,6 +33,12 @@ it('keeps project and thread prerequisites for pure reads', () => {
   expect(requestReadWorkspaceDependency('/api/tasks/history', { id: 'thread' })?.taskId).toBe(
     'thread',
   )
+  expect(requestReadWorkspaceDependency('/api/tasks/file/preview', { id: 'thread' })?.taskId).toBe(
+    'thread',
+  )
+  expect(
+    requestReadWorkspaceDependency('/api/scm/file-preview', { repositoryId: 'project' }),
+  ).toEqual({ repositoryId: 'project', taskId: undefined })
   expect(requestReadWorkspaceDependency('/api/tasks/native-skills', { id: 'thread' })?.taskId).toBe(
     'thread',
   )

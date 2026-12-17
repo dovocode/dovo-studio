@@ -17,10 +17,11 @@ export async function readSavedCheckpointPreview(
   key: string,
   load: (() => Promise<FilePreview | null>) | undefined,
 ) {
-  const cached = await cache?.read(key, filePreviewSchema).catch(() => null)
+  const cached =
+    cache && !cache.closed ? await cache.read(key, filePreviewSchema).catch(() => null) : null
   if (cached) return cached.value
-  if (!load || cache?.closed) return null
+  if (!load) return null
   const preview = await load()
-  if (preview) void cache?.write(key, preview).catch(() => {})
+  if (preview && cache && !cache.closed) void cache.write(key, preview).catch(() => {})
   return preview
 }

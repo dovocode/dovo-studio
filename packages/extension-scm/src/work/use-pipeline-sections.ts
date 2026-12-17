@@ -112,9 +112,14 @@ function useSection(input: Input, section: Section) {
     const loadSection = async () => {
       const publish = async (value: ForgePipelineDetail, pages: number) => {
         if (stopped) return
-        latestValue.current = value
-        setState((current) => ({ ...current, value, error: value.refreshError ?? '' }))
-        if (matchingPipelineSection(overview, value)) {
+        const unchanged =
+          latestValue.current !== undefined &&
+          depth.current === pages &&
+          JSON.stringify(latestValue.current) === JSON.stringify(value)
+        latestValue.current = unchanged ? latestValue.current : value
+        if (!unchanged)
+          setState((current) => ({ ...current, value, error: value.refreshError ?? '' }))
+        if (!unchanged && matchingPipelineSection(overview, value)) {
           depth.current = pages
           try {
             await readCache?.write(key, { ...value, loadedPages: pages })

@@ -406,6 +406,19 @@ export function SavedFilePreview({
               <Text>{uiText('Retry full diff')}</Text>
             </Pressable>
           </>
+        ) : current && connected ? (
+          <>
+            <Text accessibilityRole="alert" style={styles.muted}>
+              {uiText('Saved diff could not be loaded.')}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setAttempt((value) => value + 1)}
+              style={styles.card}
+            >
+              <Text>{uiText('Retry full diff')}</Text>
+            </Pressable>
+          </>
         ) : (
           <Text accessibilityLiveRegion="polite" style={styles.muted}>
             {current && !connected

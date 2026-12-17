@@ -29,7 +29,6 @@ import { ArrowLeft, GitBranch, Search, CircleDot, MoreHorizontal, RefreshCw } fr
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Effect, Schema } from 'effect'
 import {
-  useWorkspace,
   startPolling,
   issueLabel,
   matchesWorkItem,
@@ -47,7 +46,9 @@ import {
   type ForgeWorkOptions,
   type ForgeIssueDetail,
   type ForgePipelineSection,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
   PageHeader,
@@ -91,7 +92,7 @@ export function WorkContent({
   initialSourceURL?: string
   initialIssue?: ForgeIssue
   mode: Mode
-  request: ReturnType<typeof useWorkspace>['request']
+  request: WorkspaceContextValue['request']
   connected: boolean
   active?: boolean
   onBack?: () => void
@@ -155,7 +156,34 @@ export function WorkContent({
           },
     [jiraSourceId, repositoryId],
   )
-  const { workspace, readCache, activeRuntimeId, snapshot } = useWorkspace()
+  const selectContentWorkspace = useCallback(
+    (store: WorkspaceContextValue) => {
+      const repo = store.workspace.repositories.find((item) => item.id === repositoryId)
+      const jira = store.workspace.jiraSources?.find((source) => source.id === jiraSourceId)
+      return {
+        readCache: store.readCache,
+        activeRuntimeId: store.activeRuntimeId,
+        repositoryPath: repo?.path,
+        repositoryForge: repo?.forge,
+        jiraId: jira?.id,
+        jiraSite: jira?.site,
+        jiraProject: jira?.project,
+        githubPipelineComparisonSupported:
+          store.snapshot?.githubPipelineComparisonSupported === true,
+      }
+    },
+    [repositoryId, jiraSourceId],
+  )
+  const {
+    readCache,
+    activeRuntimeId,
+    repositoryPath,
+    repositoryForge,
+    jiraId,
+    jiraSite,
+    jiraProject,
+    githubPipelineComparisonSupported,
+  } = useSelectedWorkspace(selectContentWorkspace)
   const sources = useIssueSources(true, false)
   const origin = sources.find(
     (source) =>
@@ -213,8 +241,21 @@ export function WorkContent({
   latestReader.current = { reader, destination, originKey: origin?.key, request }
   const keys = workDetailCacheKeys(
     {
-      repository: workspace.repositories.find((repo) => repo.id === repositoryId),
-      jira: workspace.jiraSources?.find((source) => source.id === jiraSourceId),
+      repository:
+        repositoryPath !== undefined || repositoryForge !== undefined
+          ? ({
+              id: repositoryId ?? '',
+              path: repositoryPath ?? '',
+              forge: repositoryForge,
+            } as WorkspaceContextValue['workspace']['repositories'][number])
+          : undefined,
+      jira: jiraId
+        ? ({
+            id: jiraId,
+            site: jiraSite ?? '',
+            project: jiraProject ?? '',
+          } as NonNullable<WorkspaceContextValue['workspace']['jiraSources']>[number])
+        : undefined,
     },
     mode,
     selected,
@@ -355,7 +396,9 @@ export function WorkContent({
           force = false
           consumedOptions.current = { revision, optionsRevision }
           const options = reader && reader.key !== originKey ? { ...value, destination } : value
-          const unchanged = value === lastOptions
+          const unchanged =
+            value === lastOptions ||
+            (lastOptions !== undefined && JSON.stringify(value) === JSON.stringify(lastOptions))
           if (!unchanged) setOptions(options)
           setWorkOptionsError('')
           if (!unchanged) await readCache?.write(optionsKey, options)
@@ -509,13 +552,16 @@ export function WorkContent({
             !existing.refreshError &&
             matchingPipelineSection(existing, data)
           if (!keepFresh) {
-            setPipeline(data)
+            const samePipeline =
+              existing !== undefined && JSON.stringify(existing) === JSON.stringify(data)
+            if (!samePipeline) setPipeline(data)
             setStale(!!data.stale || !!data.refreshError)
+            setError(data.refreshError ?? '')
+            if (!samePipeline) await save(detailKey, { ...data, overviewOnly: true })
           } else {
             setStale(false)
+            setError(data.refreshError ?? '')
           }
-          setError(data.refreshError ?? '')
-          if (!keepFresh) await save(detailKey, { ...data, overviewOnly: true })
           return
         }
         if (jiraSourceId && mode === 'issues' && selected) {
@@ -638,7 +684,9 @@ export function WorkContent({
                   forgePipelinePageSchema,
                 )
           if (current()) {
-            setRows(data.items)
+            setRows((previous) =>
+              JSON.stringify(previous) === JSON.stringify(data.items) ? previous : data.items,
+            )
             setNext(data.next)
             setStale(!!data.stale || !!data.refreshError)
             setError(data.refreshError ?? '')
@@ -1188,7 +1236,7 @@ export function WorkContent({
               key={pipeline.run.url}
               detail={pipeline}
               comparison={
-                snapshot?.githubPipelineComparisonSupported &&
+                githubPipelineComparisonSupported &&
                 options?.provider === 'github' &&
                 pipelineSignal(pipeline.run.status).tone === 'danger' && (
                   <PipelineComparison

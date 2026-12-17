@@ -239,11 +239,15 @@ export function loadWorkSourcePage(
                 )
         if (number === 0) {
           liveFirstPage = next
+          const sameFirstPage =
+            previous?.liveFirstPage === next ||
+            (previous?.liveFirstPage !== undefined &&
+              JSON.stringify(previous.liveFirstPage) === JSON.stringify(next))
           if (
             !refresh &&
             !next.stale &&
             !next.refreshError &&
-            previous?.liveFirstPage === next &&
+            sameFirstPage &&
             previous.reader.scope === reader.scope &&
             !previous.stale &&
             !previous.error &&

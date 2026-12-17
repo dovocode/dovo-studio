@@ -329,7 +329,12 @@ export function usePulls(repositoryId: string, state: string, visibility = defau
       ),
     )
     void commands.run(hydrated)
-    setBusy(connected && enabled)
+    setBusy(
+      connected &&
+        enabled &&
+        (!!forcedRemotes.current.size ||
+          !repositories.some((entry) => !!pagesRef.current[entry.key])),
+    )
     const firstPages = new Map<string, PullPage>()
     const prefixChecked = new Map<string, number>()
     const savedPages = new Map<string, Page>()

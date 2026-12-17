@@ -163,13 +163,17 @@ function usePullSection(
   enabled: boolean,
   revision?: string,
 ) {
-  const { request, connected, repository, readCache } = useSelectedWorkspace(
-    (store: WorkspaceContextValue) => ({
-      request: store.requestEffect,
-      connected: store.connected,
-      repository: store.workspace.repositories.find((repo) => repo.id === repositoryId),
-      readCache: store.readCache,
-    }),
+  const { request, connected, repositoryPath, repositoryForge, readCache } = useSelectedWorkspace(
+    (store: WorkspaceContextValue) => {
+      const repo = store.workspace.repositories.find((entry) => entry.id === repositoryId)
+      return {
+        request: store.requestEffect,
+        connected: store.connected,
+        repositoryPath: repo?.path ?? '',
+        repositoryForge: repo?.forge,
+        readCache: store.readCache,
+      }
+    },
   )
   // A failed identity lookup must not disable Retry on an online owning computer. Every
   // attempt still verifies the pinned account before requesting any PR data.
@@ -177,13 +181,16 @@ function usePullSection(
     reader && origin && reader.key === origin.key
       ? origin.connected
       : (reader?.connected ?? (!origin && connected))
-  const { cacheKey, legacyCacheKey } = pullSectionKeys(repository, {
-    repositoryId,
-    number,
-    connectionId,
-    section,
-    revision,
-  })
+  const { cacheKey, legacyCacheKey } = pullSectionKeys(
+    { path: repositoryPath, forge: repositoryForge } as Workspace['repositories'][number],
+    {
+      repositoryId,
+      number,
+      connectionId,
+      section,
+      revision,
+    },
+  )
   const [state, setState, stateRef] = useApplicationState({
     scope: cacheKey,
     detail: null as Detail | null,

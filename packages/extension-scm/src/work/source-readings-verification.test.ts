@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import { pullSectionSharedCacheKey } from '../pulls/detail/use-pull-detail'
+import { pullSourceTargetsChanged } from '../pulls/list/use-pulls'
 import { workSourceTargetsChanged, type WorkSourceTargetIdentity } from './use-work-sources'
 
 type LeanCase = {
@@ -127,6 +128,7 @@ describe('SourceReadings formal verification', () => {
       }),
     ]
     if (workSourceTargetsChanged(current, discovered)) restarts++
+    expect(pullSourceTargetsChanged(current, discovered)).toBe(false)
     current = discovered
 
     // 5 subsequent snapshot ticks allocate fresh objects with the same identity -> 0 restarts.
@@ -141,8 +143,21 @@ describe('SourceReadings formal verification', () => {
         }),
       ]
       if (workSourceTargetsChanged(current, next)) restarts++
+      expect(pullSourceTargetsChanged(current, next)).toBe(false)
       current = next
     }
     expect(restarts).toBe(0)
+    // An actual account switch after verification MUST restart.
+    expect(
+      pullSourceTargetsChanged(current, [
+        makeTarget({
+          scope: 'runtime-a',
+          connected: true,
+          readerIdentity: 'acct-2',
+          destination: 'github.com/dovocode/dovo-studio',
+          readCache: sharedCache,
+        }),
+      ]),
+    ).toBe(true)
   })
 })

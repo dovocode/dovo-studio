@@ -8,7 +8,8 @@ import {
   type ForgeSourceIdentity,
   type JiraSource,
 } from '@dovo/protocol'
-import { startPolling, useWorkspace, type RepositorySource } from '@dovo/studio-core'
+import { startPolling, type RepositorySource } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 
 type Source = Omit<RepositorySource, 'repository'> & {
   repository?: RepositorySource['repository']
@@ -293,7 +294,7 @@ export function useSourceReaders<T extends Source>(
   allowHandoff = false,
   active = true,
 ) {
-  const { activeRuntimeId } = useWorkspace()
+  const activeRuntimeId = useSelectedWorkspace((store) => store.activeRuntimeId)
   const discoveryRefresh = useRef<() => void>(() => {})
   const refresh = useCallback(() => discoveryRefresh.current(), [])
   const identityRevision = useSyncExternalStore(subscribe, () => revision)
@@ -417,7 +418,7 @@ export function useSourceReaders<T extends Source>(
       unavailable: new Set([...owners.keys()].filter((key) => !selectedRemotes.has(key))),
       refresh,
     }
-  }, [allSources, namespace, identityRevision, enabled, allowHandoff, refresh])
+  }, [allSources, namespace, identityRevision, enabled, allowHandoff, refresh, activeRuntimeId])
 }
 
 /** Reads, cached data and mutations stay with their originating computer and account.

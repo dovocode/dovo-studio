@@ -138,23 +138,51 @@ export function useWorkSources(
     const current = ++generation.current
     const semaphore = Effect.runSync(Semaphore.make(1))
     const commands = clientTaskScope()
+    const samePage = (
+      previous: WorkSourcePage | undefined,
+      source: WorkListSource,
+      page: Omit<WorkSourcePage, 'source' | 'reader'>,
+    ) => {
+      if (!previous) return false
+      if (
+        previous.source.scope !== source.scope ||
+        previous.reader.scope !== source.reader.scope ||
+        previous.reader.connected !== source.reader.connected ||
+        previous.error !== page.error ||
+        previous.optionsError !== page.optionsError ||
+        previous.optionsMode !== page.optionsMode ||
+        previous.stale !== page.stale ||
+        previous.next !== page.next ||
+        previous.query !== page.query ||
+        previous.loadedPages !== page.loadedPages
+      )
+        return false
+      return (
+        JSON.stringify(previous.options) === JSON.stringify(page.options) &&
+        JSON.stringify(workPageCacheValue(previous)) === JSON.stringify(workPageCacheValue(page))
+      )
+    }
     const update = (source: WorkListSource, page: Omit<WorkSourcePage, 'source' | 'reader'>) => {
       if (current === generation.current)
-        setStored((previous) => ({
-          ...previous,
-          [source.key]: { ...page, source, reader: source.reader },
-        }))
+        setStored((previous) =>
+          samePage(previous[source.key], source, page)
+            ? previous
+            : {
+                ...previous,
+                [source.key]: { ...page, source, reader: source.reader },
+              },
+        )
     }
-    setStored((previous) =>
-      Object.fromEntries(
-        Object.entries(previous).filter(
-          ([key, page]) =>
-            lastCollection.current === collection &&
-            (sources.some((source) => source.key === key && source.scope === page.source.scope) ||
-              unavailable.has(workRemoteKey(page.source))),
-        ),
-      ),
-    )
+    setStored((previous) => {
+      const entries = Object.entries(previous)
+      const kept = entries.filter(
+        ([key, page]) =>
+          lastCollection.current === collection &&
+          (sources.some((source) => source.key === key && source.scope === page.source.scope) ||
+            unavailable.has(workRemoteKey(page.source))),
+      )
+      return kept.length === entries.length ? previous : Object.fromEntries(kept)
+    })
     lastCollection.current = collection
     const liveSources = new Set<string>()
     const hydrated = Effect.runSync(
@@ -211,15 +239,18 @@ export function useWorkSources(
         ),
       ),
     )
-    setBusy(sources.some((source) => source.reader.connected))
     let force = forceNext.current
     forceNext.current = false
+    const shouldShowBusy = (refresh: boolean) =>
+      sources.some((source) => source.reader.connected) &&
+      (refresh || !sources.some((source) => !!pagesRef.current[source.key]))
+    setBusy(shouldShowBusy(force))
     void commands.run(hydrated)
     const load = Effect.gen(function* () {
       if (document.visibilityState !== 'visible') return
       const refresh = force
       force = false
-      setBusy(sources.some((source) => source.reader.connected))
+      setBusy(shouldShowBusy(refresh))
       yield* Effect.forEach(
         sources.filter((source) => source.reader.connected),
         (source) =>
@@ -243,8 +274,7 @@ export function useWorkSources(
             yield* Effect.gen(function* () {
               if (
                 page.options &&
-                (!source.jira ||
-                  JSON.stringify(page.options) !== JSON.stringify(previous?.options) ||
+                (JSON.stringify(page.options) !== JSON.stringify(previous?.options) ||
                   previous?.error)
               )
                 yield* source.readCache.writeEffect(
@@ -252,7 +282,6 @@ export function useWorkSources(
                   page.options,
                 )
               if (
-                !source.jira ||
                 previous?.error ||
                 JSON.stringify(workPageCacheValue(page)) !==
                   JSON.stringify(previous && workPageCacheValue(previous))

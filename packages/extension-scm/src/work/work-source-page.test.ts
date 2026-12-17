@@ -568,3 +568,89 @@ it('rechecks older Jira list pages after the bounded interval and keeps the pref
     clock.mockRestore()
   }
 })
+
+it('retains existing pipeline items when a background poll returns equal fresh payloads', async () => {
+  const pipelineOptions = decode(forgeWorkOptionsSchema, {
+    provider: 'github',
+    issues: true,
+    pipelines: true,
+    pipelineActions: ['run'],
+    issueSearch: false,
+  })
+  const calls: { path: string; input: unknown }[] = []
+  const identity = { readerIdentity: 'gh-account', destination: 'github.com/team/app' }
+  const profile = runtimeProfile(
+    { address: 'http://mac.local:51464', token: 'paired-fixture-token' },
+    'Mac',
+  )
+  const requestEffect: WorkSource['requestEffect'] = (path, input, schema) =>
+    Effect.try({
+      try: () => {
+        calls.push({ path, input })
+        if (path === '/api/scm/source/identity') return decode(schema, identity)
+        if (path.endsWith('/options')) return decode(schema, pipelineOptions)
+        const cursor = (input as { cursor?: string }).cursor
+        return decode(schema, {
+          items: [
+            {
+              id: cursor ? 'run-2' : 'run-1',
+              number: cursor ? '2' : '1',
+              title: cursor ? 'Older run' : 'Latest run',
+              status: 'success',
+              ref: 'main',
+              sha: 'a'.repeat(40),
+              actor: 'dev',
+              url: `https://github.com/team/app/actions/runs/${cursor ? 2 : 1}`,
+              createdAt: '2026-10-04T11:55:00.000Z',
+              updatedAt: '2026-10-04T12:00:00.000Z',
+            },
+          ],
+          next: cursor ? undefined : 'page-2',
+        })
+      },
+      catch: (error) => (error instanceof Error ? error : new Error(String(error))),
+    })
+  const baseSource = {
+    key: 'mac-gh-repo',
+    scope: `mac-gh-repo-v1-${++fixtures}`,
+    name: 'app',
+    runtimeId: profile.id,
+    runtimeName: 'Mac',
+    profile,
+    connected: true,
+    input: { repositoryId: 'repo-1' },
+    repository: { id: 'repo-1', name: 'app', path: '/app', branch: 'main' },
+    readCache: cache,
+    requestEffect,
+    request: (path, input, schema) => Effect.runPromise(requestEffect(path, input, schema)),
+  } satisfies WorkSource
+  const source = { ...baseSource, reader: baseSource }
+  let now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  try {
+    const first = await Effect.runPromise(
+      loadWorkSourcePage(source, 'pipelines', '', 'all', false, {
+        source,
+        reader: source.reader,
+        items: [],
+        loadedPages: 2,
+      }),
+    )
+    expect(first.items.map((item) => item.id)).toEqual(['run-1', 'run-2'])
+    expect(calls.filter((call) => call.path.endsWith('/pipelines/list'))).toHaveLength(2)
+
+    now += 30_000
+    const polled = await Effect.runPromise(
+      loadWorkSourcePage(source, 'pipelines', '', 'all', false, {
+        ...first,
+        source,
+        reader: source.reader,
+      }),
+    )
+    // Equal fresh payload from a non-Jira pipeline poll retains items by reference and skips page 2.
+    expect(polled.items).toBe(first.items)
+    expect(calls.filter((call) => call.path.endsWith('/pipelines/list'))).toHaveLength(3)
+  } finally {
+    clock.mockRestore()
+  }
+})

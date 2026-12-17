@@ -23,6 +23,7 @@ import {
   guardedSourceRead,
   chooseSourceReader,
 } from '../../connections/source-readers'
+import { workSourceTargetsChanged } from '../../work/use-work-sources'
 import { refreshPullPage, type CachedPullPage } from './collection-pages'
 type PullSource = RepositorySource & {
   reader: RepositorySource & { readerIdentity?: string }
@@ -36,41 +37,49 @@ const cachedPullPageSchema = mutableStruct({
 const cacheKey = (source: PullSource, state: string) =>
   pullListCacheKey(source.repository, state, source.reader.readerIdentity)
 const readPage = (source: PullSource, input: { state: string; page: number; refresh?: boolean }) =>
-  readPullPage(
-    source.reader.readCache,
-    JSON.stringify([
-      source.reader.scope,
-      source.reader.readerIdentity,
-      source.destination,
-      input.state,
-      input.page,
-    ]),
-    (knownVersion) =>
-      guardedSourceRead(source.reader, (readGuard) =>
-        source.reader.requestEffect(
-          '/api/scm/pulls/overview',
-          {
-            ...input,
-            repositoryId: source.reader.repository.id,
-            ...readGuard,
-            conditional: true,
-            knownVersion,
-          },
-          pullPageReadSchema,
-        ),
-      ).pipe(
-        Effect.map((response) =>
-          'unchanged' in response || source.reader.key === source.key
-            ? response
-            : {
-                ...response,
-                destination: source.destination,
-                pulls: response.pulls.map((pull) => ({ ...pull, destination: source.destination })),
-              },
-        ),
-      ),
-    input.refresh,
-  )
+  guardedSourceRead(source.reader, (readGuard) => {
+    const resolvedDestination = source.destination ?? readGuard.expectedDestination
+    return readPullPage(
+      source.reader.readCache,
+      JSON.stringify([
+        source.reader.scope,
+        source.reader.readerIdentity ?? readGuard.expectedReaderIdentity,
+        resolvedDestination,
+        readGuard,
+        input.state,
+        input.page,
+      ]),
+      (knownVersion) =>
+        source.reader
+          .requestEffect(
+            '/api/scm/pulls/overview',
+            {
+              ...input,
+              repositoryId: source.reader.repository.id,
+              ...readGuard,
+              conditional: true,
+              knownVersion,
+            },
+            pullPageReadSchema,
+          )
+          .pipe(
+            Effect.map((response) =>
+              'unchanged' in response || source.reader.key === source.key
+                ? response
+                : {
+                    ...response,
+                    destination: resolvedDestination,
+                    pulls: response.pulls.map((pull) => ({
+                      ...pull,
+                      destination: resolvedDestination,
+                    })),
+                  },
+            ),
+          ),
+      input.refresh,
+    )
+  })
+export const pullSourceTargetsChanged = workSourceTargetsChanged
 const defaultVisibility: PullProjectVisibility = {}
 export function usePulls(state: string, repositoryId = '', visibility = defaultVisibility) {
   const allSources = useRepositorySources()
@@ -100,76 +109,105 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
       }),
     [readers, origins, destinations],
   )
-  // Keep request workers alive across presentation-only project updates, including Load more.
-  // The returned pages below still use the latest project names and metadata.
-  const targets = useRef(sources)
-  if (
-    targets.current.length !== sources.length ||
-    sources.some((source, index) => {
-      const previous = targets.current[index]
-      return (
-        source.key !== previous?.key ||
-        source.scope !== previous.scope ||
-        source.readCache !== previous.readCache ||
-        source.reader.key !== previous.reader.key ||
-        source.reader.scope !== previous.reader.scope ||
-        source.reader.connected !== previous.reader.connected ||
-        source.reader.readerIdentity !== previous.reader.readerIdentity ||
-        source.reader.readCache !== previous.reader.readCache ||
-        source.destination !== previous.destination
-      )
-    })
-  )
-    targets.current = sources
-  const readSources = targets.current
+  // Keep request workers alive across presentation-only project updates and initial identity
+  // verification completing for the same scope (guardedSourceRead already awaits discovery).
+  const targets = useRef({ version: 0, list: sources })
+  if (pullSourceTargetsChanged(targets.current.list, sources)) {
+    targets.current = { version: targets.current.version + 1, list: sources }
+  } else {
+    targets.current.list = sources
+  }
+  const targetsVersion = targets.current.version
   const unavailableKey = JSON.stringify([...unavailable].sort())
   const [stored, setStored, pagesRef] = useApplicationState<Record<string, Page>>({})
   const [busy, setBusy] = useApplicationState(false)
   const [revision, setRevision] = useApplicationState(0)
   const forcedRemotes = useRef(new Set<string>())
   const generation = useRef(0)
+  const liveSourcesRef = useRef(new Set<string>())
   const lastState = useRef(state)
   const moreRef = useRef<(key: string) => Promise<void>>(async () => {})
   const remoteState = state === 'merged' ? 'closed' : state
+  const hydrateKey = JSON.stringify(
+    sources.map((source) => [
+      source.key,
+      source.scope,
+      source.reader.scope,
+      source.reader.readerIdentity,
+    ]),
+  )
   useEffect(() => {
-    const sources = readSources
+    const sources = targets.current.list
+    const latestSource = (source: PullSource) =>
+      targets.current.list.find((entry) => entry.key === source.key) ?? source
     const unavailable = new Set<string>(JSON.parse(unavailableKey))
     const current = ++generation.current
     const previousPages = pagesRef.current
     const sameState = lastState.current === remoteState
     const semaphore = Effect.runSync(Semaphore.make(1))
     const commands = clientTaskScope()
-    const update = (source: PullSource, page: CachedPullPage, error?: string) => {
-      if (current !== generation.current) return
-      setStored((previous) =>
-        previous[source.key] === page && previous[source.key]?.error === error
-          ? previous
-          : { ...previous, [source.key]: { ...page, source, reader: source.reader, error } },
+    const samePullPage = (
+      previous: Page | undefined,
+      source: PullSource,
+      page: CachedPullPage,
+      error?: string,
+    ) => {
+      if (!previous) return false
+      if (
+        previous.source.scope !== source.scope ||
+        previous.reader.scope !== source.reader.scope ||
+        previous.reader.connected !== source.reader.connected ||
+        previous.error !== error ||
+        previous.page !== page.page ||
+        previous.hasMore !== page.hasMore ||
+        previous.stale !== page.stale ||
+        previous.refreshError !== page.refreshError ||
+        previous.paginationNotice !== page.paginationNotice ||
+        previous.cachedAt !== page.cachedAt
+      )
+        return false
+      return (
+        previous.pulls === page.pulls ||
+        JSON.stringify(previous.pulls) === JSON.stringify(page.pulls)
       )
     }
-    setStored((previous) =>
-      Object.fromEntries(
-        Object.entries(previous).filter(
-          ([key, page]) =>
-            sameState &&
-            (sources.some((source) => source.key === key && source.scope === page.source.scope) ||
-              unavailable.has(pullRepositoryKey(page.source.repository, page.source.key))),
-        ),
-      ),
-    )
+    const update = (source: PullSource, page: CachedPullPage, error?: string) => {
+      if (current !== generation.current) return
+      const resolved = latestSource(source)
+      setStored((previous) =>
+        samePullPage(previous[source.key], resolved, page, error)
+          ? previous
+          : {
+              ...previous,
+              [source.key]: { ...page, source: resolved, reader: resolved.reader, error },
+            },
+      )
+    }
+    setStored((previous) => {
+      const entries = Object.entries(previous)
+      const kept = entries.filter(
+        ([key, page]) =>
+          sameState &&
+          (sources.some((source) => source.key === key && source.scope === page.source.scope) ||
+            unavailable.has(pullRepositoryKey(page.source.repository, page.source.key))),
+      )
+      return kept.length === entries.length ? previous : Object.fromEntries(kept)
+    })
     lastState.current = remoteState
-    const save = (source: PullSource, page: CachedPullPage) =>
-      !source.reader.readerIdentity
+    const save = (source: PullSource, page: CachedPullPage) => {
+      const resolved = latestSource(source)
+      return !resolved.reader.readerIdentity
         ? Effect.void
-        : source.readCache
-            .writeEffect(cacheKey(source, remoteState), page)
+        : resolved.readCache
+            .writeEffect(cacheKey(resolved, remoteState), page)
             .pipe(
               Effect.catch(() =>
                 Effect.sync(() =>
-                  update(source, page, 'PRs loaded, but could not be saved for offline use.'),
+                  update(resolved, page, 'PRs loaded, but could not be saved for offline use.'),
                 ),
               ),
             )
+    }
     // A remote that moved to another computer keeps its last rows until that computer answers.
     for (const source of sources) {
       if (pagesRef.current[source.key]) continue
@@ -192,54 +230,10 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
         )
     }
     const liveSources = new Set<string>()
-    const hydrated = Effect.runSync(
-      Effect.cached(
-        Effect.forEach(
-          sources,
-          (source) =>
-            Effect.gen(function* () {
-              if (!source.reader.readerIdentity) return
-              if (pagesRef.current[source.key]) return
-              const cached = yield* source.readCache.readEffect(
-                cacheKey(source, remoteState),
-                cachedPullPageSchema,
-              )
-              if (
-                cached &&
-                !liveSources.has(source.key) &&
-                !pagesRef.current[source.key]?.pulls.length
-              )
-                update(
-                  source,
-                  {
-                    ...cached.value,
-                    stale: true,
-                    cachedAt: cached.value.cachedAt ?? cached.cachedAt,
-                  },
-                  pagesRef.current[source.key]?.error,
-                )
-            }).pipe(
-              Effect.catch(() =>
-                Effect.sync(
-                  () =>
-                    !liveSources.has(source.key) &&
-                    !pagesRef.current[source.key] &&
-                    update(
-                      source,
-                      { pulls: [], page: 0, hasMore: false },
-                      'Saved PRs could not be read from this device.',
-                    ),
-                ),
-              ),
-            ),
-          { concurrency: 3, discard: true },
-        ),
-      ),
-    )
+    liveSourcesRef.current = liveSources
     const firstPages = new Map<string, PullPage>()
     const prefixChecked = new Map<string, number>()
     const savedPages = new Map<string, CachedPullPage>()
-    void commands.run(hydrated)
     const load = Effect.gen(function* () {
       if (document.visibilityState !== 'visible') return
       setBusy(
@@ -362,7 +356,76 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
       void polling.stop()
       void commands.stop()
     }
-  }, [readSources, unavailableKey, remoteState, revision])
+  }, [targetsVersion, unavailableKey, remoteState, revision])
+  // Hydrate offline pages once readerIdentity is known without restarting live polling.
+  useEffect(() => {
+    const sources = targets.current.list
+    const current = generation.current
+    const commands = clientTaskScope()
+    const hydrated = Effect.forEach(
+      sources,
+      (source) =>
+        Effect.gen(function* () {
+          if (!source.reader.readerIdentity) return
+          if (liveSourcesRef.current.has(source.key) || pagesRef.current[source.key]) return
+          const cached = yield* source.readCache.readEffect(
+            cacheKey(source, remoteState),
+            cachedPullPageSchema,
+          )
+          if (
+            current === generation.current &&
+            cached &&
+            !liveSourcesRef.current.has(source.key) &&
+            !pagesRef.current[source.key]?.pulls.length
+          )
+            setStored((previous) =>
+              previous[source.key]?.pulls.length
+                ? previous
+                : {
+                    ...previous,
+                    [source.key]: {
+                      ...cached.value,
+                      source,
+                      reader: source.reader,
+                      stale: true,
+                      cachedAt: cached.value.cachedAt ?? cached.cachedAt,
+                      error: pagesRef.current[source.key]?.error,
+                    },
+                  },
+            )
+        }).pipe(
+          Effect.catch(() =>
+            Effect.sync(() => {
+              if (
+                current === generation.current &&
+                !liveSourcesRef.current.has(source.key) &&
+                !pagesRef.current[source.key]
+              )
+                setStored((previous) =>
+                  previous[source.key]
+                    ? previous
+                    : {
+                        ...previous,
+                        [source.key]: {
+                          pulls: [],
+                          page: 0,
+                          hasMore: false,
+                          source,
+                          reader: source.reader,
+                          error: 'Saved PRs could not be read from this device.',
+                        },
+                      },
+                )
+            }),
+          ),
+        ),
+      { concurrency: 3, discard: true },
+    )
+    void commands.run(hydrated)
+    return () => {
+      void commands.stop()
+    }
+  }, [hydrateKey, targetsVersion, remoteState, revision])
   const refresh = () => {
     refreshReaders()
     for (const source of eligible)

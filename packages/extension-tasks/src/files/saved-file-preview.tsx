@@ -487,13 +487,22 @@ export function SavedFilePreview({
     )
   }
 
-  if (checkpointKey) {
+  if (checkpointKey && !preview) {
     return (
       <div className="space-y-3 p-4 text-xs">
         {error ? (
           <>
             <p role="alert" className="text-destructive">
               {error}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>
+              Retry
+            </Button>
+          </>
+        ) : current && connected ? (
+          <>
+            <p role="alert" className="text-muted-foreground">
+              Saved diff could not be loaded.
             </p>
             <Button size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>
               Retry

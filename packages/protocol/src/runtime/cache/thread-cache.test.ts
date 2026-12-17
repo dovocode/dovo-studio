@@ -21,6 +21,7 @@ import { snapshotSchema } from '../connection/runtime.js'
 import type { Task } from '../../workspace.js'
 import { taskBudgetUsage } from '../../tasks/task-budget.js'
 import { changedFileFingerprint } from '../../scm/review.js'
+import { savedCheckpointTextPreview } from '../../scm/repositories/file-previews.js'
 import {
   readSavedCheckpointPreview,
   savedCheckpointPreviewKey,
@@ -266,6 +267,20 @@ it('preserves matching inline checkpoint text when a paired runtime starts sendi
         undefined,
       ),
     ).toBeNull()
+    await reopened.close()
+    const livePreview = savedCheckpointTextPreview(inline)
+    let loadedCount = 0
+    expect(
+      await readSavedCheckpointPreview(
+        reopened,
+        savedCheckpointPreviewKey('task', 'turn', undefined, stale.path, fingerprint),
+        async () => {
+          loadedCount++
+          return livePreview
+        },
+      ),
+    ).toEqual(livePreview)
+    expect(loadedCount).toBe(1)
   } finally {
     await reopened.close()
   }

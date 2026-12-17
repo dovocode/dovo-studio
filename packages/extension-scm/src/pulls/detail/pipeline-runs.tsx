@@ -66,6 +66,7 @@ export function usePullPipelineRuns({
   const generation = useRef(0)
   const pending = useRef(false)
   const stored = useRef<ForgePipeline[]>([])
+  const lastSignature = useRef('')
   const depth = useRef(1)
   const hydrated = useRef<Promise<void>>(Promise.resolve())
   const optionsKey = JSON.stringify([ownerKey, repositoryId, repository?.path, repository?.forge])
@@ -84,8 +85,9 @@ export function usePullPipelineRuns({
         return
       pending.current = true
       const current = generation.current
-      setBusy(true)
-      setError('')
+      const showBusy = refresh || !!cursor || stored.current.length === 0
+      if (showBusy) setBusy(true)
+      if (refresh || !!cursor) setError('')
       try {
         const read = jiraPromiseReader(readCache ?? request, ownerKey, (path, input, schema) =>
           readRequest(path, (input ?? {}) as Record<string, unknown>, schema),
@@ -173,21 +175,35 @@ export function usePullPipelineRuns({
             [...(cursor ? stored.current : []), ...matches].map((run) => [run.id, run]),
           ).values(),
         ]
+        const nextDepth = cursor ? Math.min(500, depth.current + 1) : pages
+        const nextFresh = !page.stale && !page.refreshError
+        const nextError = page.refreshError ?? ''
+        const signature = JSON.stringify({
+          items,
+          next: page.next,
+          fresh: nextFresh,
+          error: nextError,
+          loadedPages: nextDepth,
+        })
+        const changed = signature !== lastSignature.current
         stored.current = items
-        depth.current = cursor ? Math.min(500, depth.current + 1) : pages
-        setRuns(items)
-        setNext(page.next)
-        setFresh(!page.stale && !page.refreshError)
-        setError(page.refreshError ?? '')
-        try {
-          await readCache?.write(cacheKey, {
-            ...page,
-            items,
-            loadedPages: depth.current,
-          })
-        } catch {
-          if (current === generation.current)
-            setError('Runs loaded, but could not be saved for offline use.')
+        depth.current = nextDepth
+        if (changed) {
+          lastSignature.current = signature
+          setRuns(items)
+          setNext(page.next)
+          setFresh(nextFresh)
+          setError(nextError)
+          try {
+            await readCache?.write(cacheKey, {
+              ...page,
+              items,
+              loadedPages: depth.current,
+            })
+          } catch {
+            if (current === generation.current)
+              setError('Runs loaded, but could not be saved for offline use.')
+          }
         }
       } catch (cause) {
         if (current === generation.current) {
@@ -210,6 +226,7 @@ export function usePullPipelineRuns({
     pending.current = false
     setBusy(false)
     stored.current = []
+    lastSignature.current = ''
     depth.current = 1
     setRuns([])
     setNext(undefined)

@@ -72,7 +72,8 @@ export function useRepositorySources() {
       connected,
       scope: JSON.stringify([
         profile.id,
-        profile.connection,
+        profile.connection.address,
+        profile.connection.token,
         repository.id,
         repository.path,
         repository.gitIdentity,

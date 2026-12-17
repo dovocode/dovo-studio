@@ -264,3 +264,23 @@ it('retires captured requests after a same-pairing address change and keeps othe
   store = { ...store, connection: replaced.profile.connection }
   expect(useRepositorySources()[0].repository.name).toBe('Unsent rename')
 })
+it('keeps the same content scope when only alternate connection routes change', () => {
+  const initial = useRepositorySources()[1]
+  store = {
+    ...store,
+    runtimes: [
+      mac,
+      {
+        ...linux,
+        profile: {
+          ...linux.profile,
+          connection: {
+            ...linux.profile.connection,
+            alternateAddresses: ['http://100.64.0.9:51464'],
+          },
+        },
+      },
+    ],
+  }
+  expect(useRepositorySources()[1].scope).toBe(initial.scope)
+})
