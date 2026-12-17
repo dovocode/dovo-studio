@@ -11,6 +11,23 @@ import {
 import { guardedSourceRead } from '../connections/source-readers'
 import type { WorkSource } from './work-sources'
 
+const MAX_RETAINED_JIRA_BROWSE = 32
+const retainedJiraBrowse = new WeakMap<object, Map<string, unknown>>()
+function rememberJiraBrowse(owner: object | undefined, key: string, value: unknown) {
+  if (!owner) return
+  let map = retainedJiraBrowse.get(owner)
+  if (!map) {
+    map = new Map()
+    retainedJiraBrowse.set(owner, map)
+  }
+  map.delete(key)
+  map.set(key, value)
+  while (map.size > MAX_RETAINED_JIRA_BROWSE) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
+
 function useBrowseResource<T extends { stale?: boolean; refreshError?: string }, I>(
   key: string,
   cache: RuntimeReadCache | undefined,
@@ -19,11 +36,14 @@ function useBrowseResource<T extends { stale?: boolean; refreshError?: string },
   connected: boolean,
   load: (refresh: boolean) => Effect.Effect<T, Error>,
 ) {
-  const [state, setState] = useState<{ key: string; value?: T; busy: boolean; error: string }>({
-    key,
-    busy: false,
-    error: '',
-  })
+  const [state, setState] = useState<{ key: string; value?: T; busy: boolean; error: string }>(
+    () => ({
+      key,
+      value: (cache ? retainedJiraBrowse.get(cache)?.get(key) : undefined) as T | undefined,
+      busy: false,
+      error: '',
+    }),
+  )
   const [tick, setTick] = useState(0)
   const force = useRef(false)
   useEffect(() => {
@@ -32,7 +52,16 @@ function useBrowseResource<T extends { stale?: boolean; refreshError?: string },
     let stopped = false
     const refresh = force.current
     force.current = false
-    setState({ key, busy: connected, error: '' })
+    const memorySaved = (cache ? retainedJiraBrowse.get(cache)?.get(key) : undefined) as
+      | T
+      | undefined
+    setState((current) => ({
+      key,
+      // Keep existing board/sprint choices visible across reconnects and retries.
+      value: current.key === key ? (current.value ?? memorySaved) : memorySaved,
+      busy: connected && !(current.key === key ? (current.value ?? memorySaved) : memorySaved),
+      error: '',
+    }))
     let liveFinished = false
     let liveLoaded = false
     let forbidden = false
@@ -67,6 +96,7 @@ function useBrowseResource<T extends { stale?: boolean; refreshError?: string },
         if (stopped) return
         liveFinished = true
         liveLoaded = true
+        rememberJiraBrowse(cache, key, value)
         setState({ key, value, busy: false, error: value.refreshError ?? '' })
         if (JSON.stringify(savedValue) !== JSON.stringify(value))
           yield* cache?.writeEffect(key, value) ?? Effect.void

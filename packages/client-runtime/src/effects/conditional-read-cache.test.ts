@@ -94,3 +94,14 @@ it('handles undefined reply values without throwing when sizing cache bytes', as
   }))
   await expect(cache.read('empty', request)).resolves.toBeUndefined()
 })
+
+it('peeks the last versioned live baseline synchronously and ignores unversioned legacy entries', async () => {
+  const cache = new ConditionalReadCache<{ title: string }>()
+  expect(cache.peek('missing')).toBeUndefined()
+  const versioned = { title: 'Versioned PR' }
+  await cache.read('versioned', async () => ({ value: versioned, version: 'v1' }))
+  expect(cache.peek('versioned')).toBe(versioned)
+
+  await cache.read('legacy', async () => ({ value: { title: 'Legacy PR' } }))
+  expect(cache.peek('legacy')).toBeUndefined()
+})

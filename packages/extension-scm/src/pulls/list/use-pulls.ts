@@ -30,6 +30,29 @@ type PullSource = RepositorySource & {
   destination?: string
 }
 type Page = CachedPullPage & { source: RepositorySource; reader: RepositorySource; error?: string }
+const MAX_RETAINED_PULL_COLLECTIONS = 24
+const retainedPullCollections = new Map<string, Record<string, Page>>()
+function rememberPullCollection(key: string, pages: Record<string, Page>) {
+  if (!Object.keys(pages).length) return
+  retainedPullCollections.delete(key)
+  retainedPullCollections.set(key, pages)
+  while (retainedPullCollections.size > MAX_RETAINED_PULL_COLLECTIONS) {
+    const oldest = retainedPullCollections.keys().next().value
+    if (oldest !== undefined) retainedPullCollections.delete(oldest)
+  }
+}
+function seedPullCollection(key: string, sources: readonly PullSource[]): Record<string, Page> {
+  const saved = retainedPullCollections.get(key)
+  if (!saved) return {}
+  const seeded: Record<string, Page> = {}
+  for (const source of sources) {
+    const page = saved[source.key]
+    if (page && page.source.scope === source.scope) {
+      seeded[source.key] = { ...page, source, reader: source.reader }
+    }
+  }
+  return seeded
+}
 const cachedPullPageSchema = mutableStruct({
   ...pullPageSchema.fields,
   firstPageIds: Schema.optional(mutableArray(Schema.String)),
@@ -119,15 +142,22 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
   }
   const targetsVersion = targets.current.version
   const unavailableKey = JSON.stringify([...unavailable].sort())
-  const [stored, setStored, pagesRef] = useApplicationState<Record<string, Page>>({})
-  const [busy, setBusy] = useApplicationState(false)
+  const remoteState = state === 'merged' ? 'closed' : state
+  const retainKey = JSON.stringify(['pulls', repositoryId, remoteState])
+  const [stored, setStored, pagesRef] = useApplicationState<Record<string, Page>>(() =>
+    seedPullCollection(retainKey, sources),
+  )
+  const [busy, setBusy] = useApplicationState(
+    () =>
+      sources.some((source) => source.reader.connected) &&
+      !Object.keys(seedPullCollection(retainKey, sources)).length,
+  )
   const [revision, setRevision] = useApplicationState(0)
   const forcedRemotes = useRef(new Set<string>())
   const generation = useRef(0)
   const liveSourcesRef = useRef(new Set<string>())
-  const lastState = useRef(state)
+  const lastState = useRef(remoteState)
   const moreRef = useRef<(key: string) => Promise<void>>(async () => {})
-  const remoteState = state === 'merged' ? 'closed' : state
   const hydrateKey = JSON.stringify(
     sources.map((source) => [
       source.key,
@@ -162,8 +192,7 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
         previous.hasMore !== page.hasMore ||
         previous.stale !== page.stale ||
         previous.refreshError !== page.refreshError ||
-        previous.paginationNotice !== page.paginationNotice ||
-        previous.cachedAt !== page.cachedAt
+        previous.paginationNotice !== page.paginationNotice
       )
         return false
       return (
@@ -174,16 +203,21 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
     const update = (source: PullSource, page: CachedPullPage, error?: string) => {
       if (current !== generation.current) return
       const resolved = latestSource(source)
-      setStored((previous) =>
-        samePullPage(previous[source.key], resolved, page, error)
-          ? previous
-          : {
-              ...previous,
-              [source.key]: { ...page, source: resolved, reader: resolved.reader, error },
-            },
-      )
+      setStored((previous) => {
+        if (samePullPage(previous[source.key], resolved, page, error)) return previous
+        const next = {
+          ...previous,
+          [source.key]: { ...page, source: resolved, reader: resolved.reader, error },
+        }
+        rememberPullCollection(retainKey, next)
+        return next
+      })
     }
     setStored((previous) => {
+      if (!sameState) {
+        const seeded = seedPullCollection(retainKey, sources)
+        if (Object.keys(seeded).length) return seeded
+      }
       const entries = Object.entries(previous)
       const kept = entries.filter(
         ([key, page]) =>
@@ -247,9 +281,12 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
           Effect.gen(function* () {
             const remote = pullRepositoryKey(source.repository, source.key)
             const refresh = forcedRemotes.current.has(remote)
-            const previous = pagesRef.current[source.key]
+            const previousBeforeRead = pagesRef.current[source.key]
             const response = yield* readPage(source, { state: remoteState, page: 1, refresh })
             liveSources.add(source.key)
+            // Re-read current stored depth after page 1 returns so disk hydration that finished
+            // while page 1 was in flight cannot be collapsed back to a single page.
+            const previous = pagesRef.current[source.key] ?? previousBeforeRead
             // Stage every opened page before publishing. Page boundaries move as PRs change.
             const laterPages: PullPage[] = []
             const changed =
@@ -311,10 +348,23 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
         }),
       ),
     )
-    const polling = startPolling(semaphore.withPermits(1)(load), {
-      interval: 30000,
-      onError: () => {},
-    })
+    const pendingMore = new Set<string>()
+    const drainPendingMore = () => {
+      if (current !== generation.current || !pendingMore.size) return
+      const [nextKey] = pendingMore
+      if (!nextKey) return
+      pendingMore.delete(nextKey)
+      void commands.run(semaphore.withPermits(1)(more(nextKey)).pipe(Effect.asVoid))
+    }
+    const polling = startPolling(
+      semaphore
+        .withPermits(1)(load)
+        .pipe(Effect.ensuring(Effect.sync(drainPendingMore))),
+      {
+        interval: 30000,
+        onError: () => {},
+      },
+    )
     const more = (key: string) =>
       Effect.gen(function* () {
         const previous = pagesRef.current[key]
@@ -345,9 +395,20 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
             }),
           ),
         )
-      })
-    moreRef.current = (key) =>
-      commands.run(semaphore.withPermitsIfAvailable(1)(more(key)).pipe(Effect.asVoid))
+      }).pipe(Effect.ensuring(Effect.sync(drainPendingMore)))
+    moreRef.current = (key) => {
+      pendingMore.add(key)
+      return commands.run(
+        semaphore
+          .withPermitsIfAvailable(1)(
+            Effect.suspend(() => {
+              if (!pendingMore.delete(key)) return Effect.void
+              return more(key)
+            }),
+          )
+          .pipe(Effect.asVoid),
+      )
+    }
     document.addEventListener('visibilitychange', polling.refresh)
     return () => {
       generation.current++
@@ -432,27 +493,30 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
       forcedRemotes.current.add(pullRepositoryKey(source.repository, source.key))
     setRevision((value) => value + 1)
   }
+  const stateTransitioning = lastState.current !== remoteState
+  const activeStored = stateTransitioning ? seedPullCollection(retainKey, sources) : stored
+  const displayStored =
+    stateTransitioning && !Object.keys(activeStored).length ? stored : activeStored
   const selectedPages = sources.flatMap((source) => {
-    const page = stored[source.key]
-    return page && page.source.scope === source.scope && lastState.current === remoteState
+    const page = displayStored[source.key]
+    return page && page.source.scope === source.scope
       ? [
           {
             ...page,
             source,
             reader: source.reader,
-            stale: page.stale || !source.reader.connected,
+            stale:
+              page.stale ||
+              !source.reader.connected ||
+              (stateTransitioning && !Object.keys(activeStored).length),
           },
         ]
       : []
   })
   const pages = [
     ...selectedPages,
-    ...Object.values(stored)
-      .filter(
-        (page) =>
-          unavailable.has(pullRepositoryKey(page.source.repository, page.source.key)) &&
-          lastState.current === remoteState,
-      )
+    ...Object.values(displayStored)
+      .filter((page) => unavailable.has(pullRepositoryKey(page.source.repository, page.source.key)))
       .map((page) => ({
         ...page,
         stale: true,
@@ -505,7 +569,7 @@ export function usePulls(state: string, repositoryId = '', visibility = defaultV
             }
           : page,
       ),
-    busy,
+    busy: busy || (stateTransitioning && sources.some((source) => source.reader.connected)),
     connected: sources.some((source) => source.reader.connected),
     chooseReader: async (key: string) => {
       const source = allSources.find((source) => source.key === key)

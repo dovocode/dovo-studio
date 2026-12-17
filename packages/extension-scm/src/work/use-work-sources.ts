@@ -42,6 +42,33 @@ export type WorkSourceTargetIdentity = {
   }
 }
 
+const MAX_RETAINED_WORK_COLLECTIONS = 24
+const retainedWorkCollections = new Map<string, Record<string, WorkSourcePage>>()
+function rememberWorkCollection(key: string, pages: Record<string, WorkSourcePage>) {
+  if (!Object.keys(pages).length) return
+  retainedWorkCollections.delete(key)
+  retainedWorkCollections.set(key, pages)
+  while (retainedWorkCollections.size > MAX_RETAINED_WORK_COLLECTIONS) {
+    const oldest = retainedWorkCollections.keys().next().value
+    if (oldest !== undefined) retainedWorkCollections.delete(oldest)
+  }
+}
+function seedWorkCollection(
+  key: string,
+  sources: readonly WorkListSource[],
+): Record<string, WorkSourcePage> {
+  const saved = retainedWorkCollections.get(key)
+  if (!saved) return {}
+  const seeded: Record<string, WorkSourcePage> = {}
+  for (const source of sources) {
+    const page = saved[source.key]
+    if (page && page.source.scope === source.scope) {
+      seeded[source.key] = { ...page, source, reader: source.reader }
+    }
+  }
+  return seeded
+}
+
 /** Keep request workers alive across presentation-only project updates and initial identity
  * verification completing for the same scope (sourceReadGuard already awaits discovery). */
 export function workSourceTargetsChanged(
@@ -124,12 +151,19 @@ export function useWorkSources(
   }
   const targetsVersion = targets.current.version
   const unavailableKey = JSON.stringify([...unavailable].sort())
-  const [stored, setStored, pagesRef] = useApplicationState<Record<string, WorkSourcePage>>({})
+  const collection = JSON.stringify([mode, search, state, jiraFilters])
+  const retainKey = JSON.stringify(['work', mode, sourceKind, collection])
+  const [stored, setStored, pagesRef] = useApplicationState<Record<string, WorkSourcePage>>(() =>
+    seedWorkCollection(retainKey, sources),
+  )
   const generation = useRef(0)
   const moreRef = useRef<(key: string) => Promise<void>>(async () => {})
-  const collection = JSON.stringify([mode, search, state, jiraFilters])
   const lastCollection = useRef(collection)
-  const [busy, setBusy] = useApplicationState(false)
+  const [busy, setBusy] = useApplicationState(
+    () =>
+      sources.some((source) => source.reader.connected) &&
+      !Object.keys(seedWorkCollection(retainKey, sources)).length,
+  )
   const [revision, setRevision] = useApplicationState(0)
   const forceNext = useRef(false)
   useEffect(() => {
@@ -164,22 +198,32 @@ export function useWorkSources(
     }
     const update = (source: WorkListSource, page: Omit<WorkSourcePage, 'source' | 'reader'>) => {
       if (current === generation.current)
-        setStored((previous) =>
-          samePage(previous[source.key], source, page)
-            ? previous
-            : {
-                ...previous,
-                [source.key]: { ...page, source, reader: source.reader },
-              },
-        )
+        setStored((previous) => {
+          if (samePage(previous[source.key], source, page)) return previous
+          const next = {
+            ...previous,
+            [source.key]: { ...page, source, reader: source.reader },
+          }
+          rememberWorkCollection(retainKey, next)
+          return next
+        })
     }
+    const collectionChanged = lastCollection.current !== collection
     setStored((previous) => {
+      if (collectionChanged) {
+        const seeded = seedWorkCollection(retainKey, sources)
+        if (Object.keys(seeded).length) return seeded
+        // Keep previous collection rows visible as stale-while-revalidate until the new
+        // collection's disk/live page arrives instead of flashing an empty list.
+        return Object.fromEntries(
+          Object.entries(previous).map(([key, page]) => [key, { ...page, stale: true }]),
+        )
+      }
       const entries = Object.entries(previous)
       const kept = entries.filter(
         ([key, page]) =>
-          lastCollection.current === collection &&
-          (sources.some((source) => source.key === key && source.scope === page.source.scope) ||
-            unavailable.has(workRemoteKey(page.source))),
+          allSources.some((source) => source.key === key && source.scope === page.source.scope) ||
+          unavailable.has(workRemoteKey(page.source)),
       )
       return kept.length === entries.length ? previous : Object.fromEntries(kept)
     })
@@ -191,7 +235,7 @@ export function useWorkSources(
           sources,
           (source) =>
             Effect.gen(function* () {
-              if (pagesRef.current[source.key]) return
+              if (!collectionChanged && pagesRef.current[source.key]) return
               const [options, page] = yield* Effect.all([
                 source.readCache.readEffect(
                   workSourceCacheKey(source, mode, 'options'),
@@ -209,7 +253,7 @@ export function useWorkSources(
               ])
               if (
                 !liveSources.has(source.key) &&
-                !pagesRef.current[source.key]?.items.length &&
+                (collectionChanged || !pagesRef.current[source.key]?.items.length) &&
                 (options || page)
               )
                 update(source, {
@@ -321,17 +365,30 @@ export function useWorkSources(
         }),
       ),
     )
-    const polling = startPolling(semaphore.withPermits(1)(load), {
-      interval: () =>
-        sourceKind !== 'jira'
-          ? 30_000
-          : Object.values(pagesRef.current).some((page) => page.error || page.optionsError)
-            ? 60_000
-            : Object.values(pagesRef.current).some((page) => page.stale)
-              ? 2_000
-              : 30_000,
-      onError: () => {},
-    })
+    const pendingMore = new Set<string>()
+    const drainPendingMore = () => {
+      if (current !== generation.current || !pendingMore.size) return
+      const [nextKey] = pendingMore
+      if (!nextKey) return
+      pendingMore.delete(nextKey)
+      void commands.run(semaphore.withPermits(1)(more(nextKey)).pipe(Effect.asVoid))
+    }
+    const polling = startPolling(
+      semaphore
+        .withPermits(1)(load)
+        .pipe(Effect.ensuring(Effect.sync(drainPendingMore))),
+      {
+        interval: () =>
+          sourceKind !== 'jira'
+            ? 30_000
+            : Object.values(pagesRef.current).some((page) => page.error || page.optionsError)
+              ? 60_000
+              : Object.values(pagesRef.current).some((page) => page.stale)
+                ? 2_000
+                : 30_000,
+        onError: () => {},
+      },
+    )
     const more = (key: string) =>
       Effect.gen(function* () {
         const previous = pagesRef.current[key]
@@ -401,9 +458,20 @@ export function useWorkSources(
             }),
           ),
         )
-      })
-    moreRef.current = (key) =>
-      commands.run(semaphore.withPermitsIfAvailable(1)(more(key)).pipe(Effect.asVoid))
+      }).pipe(Effect.ensuring(Effect.sync(drainPendingMore)))
+    moreRef.current = (key) => {
+      pendingMore.add(key)
+      return commands.run(
+        semaphore
+          .withPermitsIfAvailable(1)(
+            Effect.suspend(() => {
+              if (!pendingMore.delete(key)) return Effect.void
+              return more(key)
+            }),
+          )
+          .pipe(Effect.asVoid),
+      )
+    }
     document.addEventListener('visibilitychange', polling.refresh)
     return () => {
       generation.current++
@@ -417,12 +485,22 @@ export function useWorkSources(
     forceNext.current = true
     setRevision((value) => value + 1)
   }
+  const collectionTransitioning = lastCollection.current !== collection
+  const seededForCollection = collectionTransitioning
+    ? seedWorkCollection(retainKey, sources)
+    : stored
+  const displayStored =
+    collectionTransitioning && !Object.keys(seededForCollection).length
+      ? stored
+      : seededForCollection
+  const showingStaleCollection = collectionTransitioning && !Object.keys(seededForCollection).length
   const selectedPages = sources.flatMap((source) => {
-    const page = stored[source.key]
-    return page && page.source.scope === source.scope && lastCollection.current === collection
+    const page = displayStored[source.key]
+    return page && page.source.scope === source.scope
       ? [
           {
             ...page,
+            stale: page.stale || showingStaleCollection,
             source,
             reader: source.reader,
           },
@@ -431,11 +509,8 @@ export function useWorkSources(
   })
   const pages = [
     ...selectedPages,
-    ...Object.values(stored)
-      .filter(
-        (page) =>
-          unavailable.has(workRemoteKey(page.source)) && lastCollection.current === collection,
-      )
+    ...Object.values(displayStored)
+      .filter((page) => unavailable.has(workRemoteKey(page.source)))
       .map((page) => ({
         ...page,
         stale: true,
@@ -448,17 +523,23 @@ export function useWorkSources(
   return {
     sources: allSources,
     pages,
-    busy,
+    busy: busy || (collectionTransitioning && sources.some((source) => source.reader.connected)),
     refresh,
     chooseReader: async (key: string) => {
       const source = allSources.find((source) => source.key === key)
       if (!source?.connected) return
+      const previousIdentity = sources.find((entry) => entry.key === key)?.reader.readerIdentity
       await Effect.runPromise(
         chooseSourceReader(source, `work:${mode}:${sourceKind}:${key}`, workRemoteKey(source)),
       )
-      setStored((previous) =>
-        Object.fromEntries(Object.entries(previous).filter(([entryKey]) => entryKey !== key)),
-      )
+      const nextIdentity = targets.current.list.find((entry) => entry.key === key)?.reader
+        .readerIdentity
+      // Only discard cached rows if the verified account identity actually changed.
+      if (previousIdentity !== undefined && nextIdentity !== previousIdentity) {
+        setStored((previous) =>
+          Object.fromEntries(Object.entries(previous).filter(([entryKey]) => entryKey !== key)),
+        )
+      }
     },
     more: (key: string) => moreRef.current(key),
   }

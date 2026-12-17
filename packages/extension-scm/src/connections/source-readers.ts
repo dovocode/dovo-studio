@@ -8,8 +8,11 @@ import {
   type ForgeSourceIdentity,
   type JiraSource,
 } from '@dovo/protocol'
-import { startPolling, type RepositorySource } from '@dovo/studio-core'
+import { startPolling, type RepositorySource, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
+
+const selectActiveRuntimeId = (store: WorkspaceContextValue) => store.activeRuntimeId
+const LIVE_IDENTITY_FRESH_MS = 30_000
 
 type Source = Omit<RepositorySource, 'repository'> & {
   repository?: RepositorySource['repository']
@@ -19,10 +22,10 @@ type Source = Omit<RepositorySource, 'repository'> & {
 const identities = new Map<string, ForgeSourceIdentity>()
 // Accounts that discovery verified on each live transport in this session. A saved identity
 // never enters this map. `identity` is undefined for older runtimes without identity discovery.
-const liveIdentities = new Map<string, { identity?: ForgeSourceIdentity }>()
+const liveIdentities = new Map<string, { identity?: ForgeSourceIdentity; checkedAt: number }>()
 const rememberLive = (scope: string, identity: ForgeSourceIdentity | undefined) => {
   liveIdentities.delete(scope)
-  liveIdentities.set(scope, { identity })
+  liveIdentities.set(scope, { identity, checkedAt: Date.now() })
   while (liveIdentities.size > 256) {
     const oldest = liveIdentities.keys().next().value
     if (oldest !== undefined) liveIdentities.delete(oldest)
@@ -294,15 +297,22 @@ export function useSourceReaders<T extends Source>(
   allowHandoff = false,
   active = true,
 ) {
-  const activeRuntimeId = useSelectedWorkspace((store) => store.activeRuntimeId)
+  const activeRuntimeId = useSelectedWorkspace(selectActiveRuntimeId)
   const discoveryRefresh = useRef<() => void>(() => {})
-  const refresh = useCallback(() => discoveryRefresh.current(), [])
+  const forceDiscovery = useRef(false)
+  const refresh = useCallback(() => {
+    forceDiscovery.current = true
+    discoveryRefresh.current()
+  }, [])
   const identityRevision = useSyncExternalStore(subscribe, () => revision)
   const sourcesKey = JSON.stringify(allSources.map((source) => [source.scope, source.connected]))
   useEffect(() => {
     if (!enabled || !active) return
     let stopped = false
     const load = Effect.gen(function* () {
+      const forced = forceDiscovery.current
+      forceDiscovery.current = false
+      const now = Date.now()
       yield* Effect.forEach(
         allSources.filter((source) => !source.connected && !identities.has(source.scope)),
         (source) =>
@@ -320,7 +330,12 @@ export function useSourceReaders<T extends Source>(
         { concurrency: 3, discard: true },
       )
       yield* Effect.forEach(
-        allSources.filter((source) => source.connected),
+        allSources.filter((source) => {
+          if (!source.connected) return false
+          if (forced) return true
+          const live = liveIdentities.get(source.scope)
+          return !live || now - live.checkedAt >= LIVE_IDENTITY_FRESH_MS
+        }),
         (source) => discoverSourceIdentity(source).pipe(Effect.catch(() => Effect.void)),
         { concurrency: 3, discard: true },
       )

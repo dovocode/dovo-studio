@@ -10,6 +10,11 @@ export class ConditionalReadCache<T> {
   private pending = new Map<string, { promise: Promise<T>; forced: boolean }>()
   private bytes = 0
   constructor(private readonly maxBytes = 8 * 1024 * 1024) {}
+  /** Return the last versioned live value for synchronous frame-0 rendering without triggering a read. */
+  peek(key: string): T | undefined {
+    const entry = this.entries.get(key)
+    return entry?.version ? entry.value : undefined
+  }
   read(
     key: string,
     request: (version?: string) => Promise<ConditionalReadReply<T>>,

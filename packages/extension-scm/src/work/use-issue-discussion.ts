@@ -37,9 +37,37 @@ const cachedSchema = mutableStruct({
     ),
   ),
 })
+const MAX_RETAINED_ISSUE_DISCUSSIONS = 64
+const retainedIssueDiscussions = new WeakMap<object, Map<string, ForgeIssueDetail>>()
+function rememberIssueDiscussion(
+  owner: object | null | undefined,
+  key: string,
+  value: ForgeIssueDetail,
+) {
+  if (!owner) return
+  let map = retainedIssueDiscussions.get(owner)
+  if (!map) {
+    map = new Map()
+    retainedIssueDiscussions.set(owner, map)
+  }
+  map.delete(key)
+  map.set(key, value)
+  while (map.size > MAX_RETAINED_ISSUE_DISCUSSIONS) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
+
 function useSection(input: Input, section: Section) {
   const { overview, cacheKey, readCache, enabled, refreshToken, load } = input
   const revision = overview?.issue.revision ?? ''
+  const identityKey = JSON.stringify([
+    cacheKey,
+    'section',
+    section,
+    overview?.destination,
+    overview?.issue.url,
+  ])
   const key = JSON.stringify([
     cacheKey,
     'section',
@@ -50,16 +78,23 @@ function useSection(input: Input, section: Section) {
   ])
   const [state, setState, stateRef] = useApplicationState<{
     scope: string
+    identity: string
     value?: ForgeIssueDetail
     error: string
     busy: boolean
     tick: number
-  }>({
-    scope: key,
-    value: undefined,
-    error: '',
-    busy: false,
-    tick: 0,
+  }>(() => {
+    const initial =
+      (readCache ? retainedIssueDiscussions.get(readCache)?.get(key) : undefined) ??
+      (readCache ? retainedIssueDiscussions.get(readCache)?.get(identityKey) : undefined)
+    return {
+      scope: key,
+      identity: identityKey,
+      value: initial,
+      error: '',
+      busy: false,
+      tick: 0,
+    }
   })
   const live = useRef<{ key: string; first?: ForgeIssueDetail; sweptAt: number }>({
     key,
@@ -74,8 +109,14 @@ function useSection(input: Input, section: Section) {
   const token = useRef(refreshToken)
   const loadRef = useRef(load)
   loadRef.current = load
-  const currentValue = state.scope === key ? state.value : undefined
+  const currentValue =
+    state.scope === key || state.identity === identityKey ? state.value : undefined
+  const mountedKeyRef = useRef({ key, identityKey, readCache })
   useEffect(() => {
+    const prev = mountedKeyRef.current
+    if (prev.key === key && prev.readCache === readCache) return
+    const sameIssue = prev.identityKey === identityKey && prev.readCache === readCache
+    mountedKeyRef.current = { key, identityKey, readCache }
     if (
       previousDepthScope.current.key !== depthScope ||
       previousDepthScope.current.readCache !== readCache
@@ -83,8 +124,25 @@ function useSection(input: Input, section: Section) {
       depth.current = 1
     previousDepthScope.current = { key: depthScope, readCache }
     moreNext.current = undefined
-    setState((current) => ({ ...current, scope: key, value: undefined, error: '', busy: false }))
-  }, [key, readCache])
+    setState((current) => {
+      const retained =
+        (readCache ? retainedIssueDiscussions.get(readCache)?.get(key) : undefined) ??
+        (sameIssue && current.value
+          ? { ...current.value, stale: true }
+          : readCache
+            ? retainedIssueDiscussions.get(readCache)?.get(identityKey)
+            : undefined)
+      return {
+        ...current,
+        scope: key,
+        identity: identityKey,
+        // Retain existing comments across issue revision bumps so Jira updates don't flash blank.
+        value: retained,
+        error: '',
+        busy: false,
+      }
+    })
+  }, [key, identityKey, readCache])
   useEffect(() => {
     let stopped = false
     let liveLoaded = false
@@ -138,9 +196,11 @@ function useSection(input: Input, section: Section) {
         if (stopped) return
         liveLoaded = true
         const unchanged = stateRef.current.scope === key && stateRef.current.value === value
-        if (!unchanged)
+        if (!unchanged) {
+          rememberIssueDiscussion(readCache, key, value)
+          rememberIssueDiscussion(readCache, identityKey, value)
           setState((current) => ({ ...current, value, error: value.refreshError ?? '' }))
-        else setState((current) => ({ ...current, error: value.refreshError ?? '' }))
+        } else setState((current) => ({ ...current, error: value.refreshError ?? '' }))
         if (matchingIssueSection(overview, value)) {
           depth.current = pages
           if (!unchanged) await readCache?.write(key, { ...value, loadedPages: pages })
@@ -270,7 +330,10 @@ export function useIssueDiscussion(input: Input) {
   const refresh = useRef(input.refreshOverview)
   refresh.current = input.refreshOverview
   const discovered =
-    discussion.detail && input.overview && !matchingIssueSection(input.overview, discussion.detail)
+    discussion.detail &&
+    !discussion.detail.stale &&
+    input.overview &&
+    !matchingIssueSection(input.overview, discussion.detail)
       ? discussion.detail
       : undefined
   const discoveredKey = discovered

@@ -27,6 +27,29 @@ const savedRunsSchema = mutableStruct({
     ),
   ),
 })
+const MAX_RETAINED_PR_RUNS = 48
+const retainedPrRuns = new WeakMap<
+  object,
+  Map<string, { items: ForgePipeline[]; next?: string; loadedPages: number }>
+>()
+function rememberPrRuns(
+  owner: object | null | undefined,
+  key: string,
+  entry: { items: ForgePipeline[]; next?: string; loadedPages: number },
+) {
+  if (!owner) return
+  let map = retainedPrRuns.get(owner)
+  if (!map) {
+    map = new Map()
+    retainedPrRuns.set(owner, map)
+  }
+  map.delete(key)
+  map.set(key, entry)
+  while (map.size > MAX_RETAINED_PR_RUNS) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
 export function usePullPipelineRuns({
   repositoryId,
   sha,
@@ -56,8 +79,12 @@ export function usePullPipelineRuns({
     repository?.forge,
     sha,
   ])
-  const [runs, setRuns] = useApplicationState<ForgePipeline[]>([])
-  const [next, setNext] = useApplicationState<string | undefined>(undefined)
+  const prRunsIdentity = JSON.stringify(['pull-pipelines', ownerKey, repositoryId])
+  const initialSaved =
+    (readCache ? retainedPrRuns.get(readCache)?.get(cacheKey) : undefined) ??
+    (readCache ? retainedPrRuns.get(readCache)?.get(prRunsIdentity) : undefined)
+  const [runs, setRuns] = useApplicationState<ForgePipeline[]>(() => initialSaved?.items ?? [])
+  const [next, setNext] = useApplicationState<string | undefined>(() => initialSaved?.next)
   const [selected, setSelected] = useRetainedPullState(selectedRunCache, cacheKey, null)
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
@@ -65,10 +92,11 @@ export function usePullPipelineRuns({
   const [fresh, setFresh] = useApplicationState(false)
   const generation = useRef(0)
   const pending = useRef(false)
-  const stored = useRef<ForgePipeline[]>([])
+  const stored = useRef<ForgePipeline[]>(initialSaved?.items ?? [])
   const lastSignature = useRef('')
-  const depth = useRef(1)
+  const depth = useRef(initialSaved?.loadedPages ?? 1)
   const hydrated = useRef<Promise<void>>(Promise.resolve())
+  const mountedRunsRef = useRef({ cacheKey, prRunsIdentity, readCache })
   const optionsKey = JSON.stringify([ownerKey, repositoryId, repository?.path, repository?.forge])
   const capabilities = useRef<{ key: string; value: typeof forgeWorkOptionsSchema.Type } | null>(
     null,
@@ -188,6 +216,12 @@ export function usePullPipelineRuns({
         const changed = signature !== lastSignature.current
         stored.current = items
         depth.current = nextDepth
+        rememberPrRuns(readCache, cacheKey, { items, next: page.next, loadedPages: nextDepth })
+        rememberPrRuns(readCache, prRunsIdentity, {
+          items,
+          next: page.next,
+          loadedPages: nextDepth,
+        })
         if (changed) {
           lastSignature.current = signature
           setRuns(items)
@@ -223,13 +257,23 @@ export function usePullPipelineRuns({
   loadRef.current = load
   useEffect(() => {
     const current = ++generation.current
+    const prev = mountedRunsRef.current
+    const samePr = prev.prRunsIdentity === prRunsIdentity && prev.readCache === readCache
+    mountedRunsRef.current = { cacheKey, prRunsIdentity, readCache }
     pending.current = false
     setBusy(false)
-    stored.current = []
+    const retained =
+      (readCache ? retainedPrRuns.get(readCache)?.get(cacheKey) : undefined) ??
+      (samePr && stored.current.length
+        ? { items: stored.current, next, loadedPages: depth.current }
+        : readCache
+          ? retainedPrRuns.get(readCache)?.get(prRunsIdentity)
+          : undefined)
+    stored.current = retained?.items ?? []
     lastSignature.current = ''
-    depth.current = 1
-    setRuns([])
-    setNext(undefined)
+    depth.current = retained?.loadedPages ?? 1
+    setRuns(retained?.items ?? [])
+    setNext(retained?.next)
     setError('')
     setNotice('')
     setFresh(false)
@@ -250,7 +294,7 @@ export function usePullPipelineRuns({
     return () => {
       generation.current++
     }
-  }, [cacheKey, readCache])
+  }, [cacheKey, prRunsIdentity, readCache])
   useEffect(() => {
     if (!active || !connected) return
     const polling = startPolling(

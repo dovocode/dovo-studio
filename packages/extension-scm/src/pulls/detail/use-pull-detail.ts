@@ -7,7 +7,7 @@ import {
   type PullArtifactCommitScope,
   type PullArtifactType,
 } from '@dovo/protocol'
-import { readPullDetail } from '@dovo/studio-core/pull-reads'
+import { peekPullDetail, readPullDetail } from '@dovo/studio-core/pull-reads'
 import { pullDetailReadSchema, pullSectionInterval } from '@dovo/protocol'
 import {
   combinePullSections,
@@ -191,13 +191,35 @@ function usePullSection(
       revision,
     },
   )
-  const [state, setState, stateRef] = useApplicationState({
-    scope: cacheKey,
-    detail: null as Detail | null,
-    error: '',
-    busy: false,
-    refreshing: false,
-    revision: 0,
+  const baseIdentity = JSON.stringify([repositoryId, number, connectionId, section])
+  const readGuard = reader ? liveSourceReadGuard(reader) : undefined
+  const sharedOwner = reader?.readCache ?? readCache ?? request
+  const seedDetail = (): Detail | null => {
+    const resolvedDestination = destination ?? readGuard?.expectedDestination
+    return (
+      peekPullDetail(
+        sharedOwner,
+        pullSectionSharedCacheKey(
+          cacheKey,
+          reader?.scope,
+          reader?.readerIdentity,
+          resolvedDestination,
+          readGuard ?? {},
+        ),
+      ) ?? null
+    )
+  }
+  const [state, setState, stateRef] = useApplicationState(() => {
+    const initial = seedDetail()
+    return {
+      scope: cacheKey,
+      base: baseIdentity,
+      detail: initial,
+      error: '',
+      busy: false,
+      refreshing: false,
+      revision: 0,
+    }
   })
   // A PR URL without a project pins the first verified account and destination for this detail.
   const urlIdentity = useRef<ForgeSourceIdentity | undefined>(undefined)
@@ -246,10 +268,23 @@ function usePullSection(
   const latestRead = useRef({ origin, reader, destination, request })
   latestRead.current = { origin, reader, destination, request }
   const setError = (error: string) => setState((current) => ({ ...current, error }))
+  const mountedCacheRef = useRef({ cacheKey, baseIdentity, readCache })
   useEffect(() => {
+    const prev = mountedCacheRef.current
+    if (prev.cacheKey === cacheKey && prev.readCache === readCache) return
+    const samePrSection = prev.baseIdentity === baseIdentity && prev.readCache === readCache
+    mountedCacheRef.current = { cacheKey, baseIdentity, readCache }
     urlIdentity.current = undefined
-    setState((current) => ({ ...current, scope: cacheKey, detail: null, error: '' }))
-  }, [cacheKey, readCache])
+    const seeded = seedDetail()
+    setState((current) => ({
+      ...current,
+      scope: seeded ? cacheKey : samePrSection && current.detail ? current.scope : cacheKey,
+      base: baseIdentity,
+      detail:
+        seeded ?? (samePrSection && current.detail ? { ...current.detail, stale: true } : null),
+      error: '',
+    }))
+  }, [cacheKey, baseIdentity, readCache])
   useEffect(() => {
     let stopped = false
     setState((current) => ({ ...current, busy: false, refreshing: false }))
@@ -369,9 +404,11 @@ function usePullSection(
                 !value.warnings.length
               )
               setState((current) =>
-                current.detail === value && current.error === (value.refreshError ?? '')
+                current.scope === cacheKey &&
+                current.detail === value &&
+                current.error === (value.refreshError ?? '')
                   ? current
-                  : { ...current, detail: value, error: value.refreshError ?? '' },
+                  : { ...current, scope: cacheKey, detail: value, error: value.refreshError ?? '' },
               )
             }
           }),
@@ -465,13 +502,16 @@ function usePullSection(
       )
     refresh()
   }
+  const hasDetail =
+    state.detail !== null && (state.scope === cacheKey || state.base === baseIdentity)
+  const detailStaleRevision = hasDetail && state.scope !== cacheKey
   return {
     enabled,
     ready: !!(state.scope === cacheKey && state.detail),
     readConnected,
     detail:
-      state.scope === cacheKey && state.detail
-        ? readConnected
+      hasDetail && state.detail
+        ? readConnected && !detailStaleRevision
           ? state.detail
           : { ...state.detail, stale: true }
         : null,
@@ -653,7 +693,10 @@ export function usePullDetail(
   // for that discovered revision; never attach the mismatched comments or diff in the meantime.
   const discovered = [status, discussion, changes, checks, stack]
     .map((value) => value.detail)
-    .find((value) => value && overview.detail && !matchingPullSection(overview.detail, value))
+    .find(
+      (value) =>
+        value && !value.stale && overview.detail && !matchingPullSection(overview.detail, value),
+    )
   const discoveredRevision = discovered ? pullRevision(discovered) : undefined
   const lastDiscovered = useRef<string | undefined>(undefined)
   useEffect(() => {

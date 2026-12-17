@@ -63,6 +63,38 @@ import {
 } from '@dovo/studio-ui'
 type Mode = 'issues' | 'pipelines'
 type PipelineDetail = Schema.Schema.Type<typeof forgePipelineDetailSchema>
+type RetainedWorkDetail = {
+  options?: ForgeWorkOptions
+  issue?: ForgeIssueDetail
+  pipeline?: PipelineDetail
+}
+const MAX_RETAINED_WORK_DETAILS = 64
+const retainedWorkDetails = new WeakMap<object, Map<string, RetainedWorkDetail>>()
+function rememberWorkDetail(
+  owner: object | null | undefined,
+  key: string,
+  patch: RetainedWorkDetail,
+) {
+  if (!owner) return
+  let map = retainedWorkDetails.get(owner)
+  if (!map) {
+    map = new Map()
+    retainedWorkDetails.set(owner, map)
+  }
+  const merged = { ...map.get(key), ...patch }
+  map.delete(key)
+  map.set(key, merged)
+  while (map.size > MAX_RETAINED_WORK_DETAILS) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
+function peekRetainedWorkDetail(
+  owner: object | null | undefined,
+  key: string,
+): RetainedWorkDetail | undefined {
+  return owner ? retainedWorkDetails.get(owner)?.get(key) : undefined
+}
 export function WorkContent({
   repositoryId,
   jiraSourceId,
@@ -73,6 +105,7 @@ export function WorkContent({
   initialSearch,
   initialSourceURL,
   initialIssue,
+  initialPipeline,
   mode,
   request,
   connected,
@@ -91,6 +124,7 @@ export function WorkContent({
   initialSearch?: string
   initialSourceURL?: string
   initialIssue?: ForgeIssue
+  initialPipeline?: ForgePipeline
   mode: Mode
   request: WorkspaceContextValue['request']
   connected: boolean
@@ -116,7 +150,11 @@ export function WorkContent({
         ? { issue: initialIssue, comments: [], stale: true }
         : undefined,
   )
-  const [pipelineOverview, setPipeline] = useApplicationState<PipelineDetail | undefined>(undefined)
+  const [pipelineOverview, setPipeline] = useApplicationState<PipelineDetail | undefined>(() =>
+    initialPipeline && initialSelected === initialPipeline.id
+      ? { run: initialPipeline, jobs: [], stale: true }
+      : undefined,
+  )
   const pipelineRef = useRef<PipelineDetail | undefined>(pipelineOverview)
   pipelineRef.current = pipelineOverview
   const [revision, reload] = useApplicationState(0)
@@ -446,25 +484,36 @@ export function WorkContent({
     const sameSource =
       cacheScope.current.detailKey === detailKey && cacheScope.current.readCache === readCache
     cacheScope.current = { detailKey, readCache }
+    const memoryCached = peekRetainedWorkDetail(readCache, detailKey)
     const hasLoadedDetail =
-      sameSource &&
+      (sameSource &&
+        (mode === 'pipelines'
+          ? pipelineRef.current?.run.id === selected
+          : issueRef.current?.issue.id === selected)) ||
       (mode === 'pipelines'
-        ? pipelineRef.current?.run.id === selected
-        : issueRef.current?.issue.id === selected)
+        ? memoryCached?.pipeline?.run.id === selected
+        : memoryCached?.issue?.issue.id === selected)
     if (!hasLoadedDetail || force) {
       setStale(true)
       setBusy(true)
     }
-    setError('')
+    if (!sameSource || force) setError('')
     setIssue((value) => {
       if (sameSource && value?.issue.id === selected) return value
+      if (memoryCached?.issue?.issue.id === selected) return memoryCached.issue
       if (initialIssue && selected === initialIssue.id)
         return { issue: initialIssue, comments: [], stale: true }
       return undefined
     })
-    setPipeline((value) => (sameSource && value?.run.id === selected ? value : undefined))
+    setPipeline((value) => {
+      if (sameSource && value?.run.id === selected) return value
+      if (memoryCached?.pipeline?.run.id === selected) return memoryCached.pipeline
+      if (initialPipeline && selected === initialPipeline.id)
+        return { run: initialPipeline, jobs: [], stale: true }
+      return undefined
+    })
     if (!sameSource) {
-      setOptions(undefined)
+      setOptions(memoryCached?.options)
       setWorkOptionsError('')
       loadedDetailPages.current = 1
     }
@@ -554,7 +603,10 @@ export function WorkContent({
           if (!keepFresh) {
             const samePipeline =
               existing !== undefined && JSON.stringify(existing) === JSON.stringify(data)
-            if (!samePipeline) setPipeline(data)
+            if (!samePipeline) {
+              setPipeline(data)
+              rememberWorkDetail(readCache, detailKey, { pipeline: data })
+            }
             setStale(!!data.stale || !!data.refreshError)
             setError(data.refreshError ?? '')
             if (!samePipeline) await save(detailKey, { ...data, overviewOnly: true })
@@ -584,7 +636,10 @@ export function WorkContent({
           if (reader && reader.key !== originKey)
             data = { ...data, destination, issue: { ...data.issue, destination } }
           liveDetail = true
-          if (!unchanged) setIssue(data)
+          if (!unchanged) {
+            setIssue(data)
+            rememberWorkDetail(readCache, detailKey, { issue: data })
+          }
           setStale(!!data.stale || !!data.refreshError)
           setError(data.refreshError ?? '')
           if (raw !== savedIssue && (await save(detailKey, { ...data, overviewOnly: true })))
@@ -604,6 +659,7 @@ export function WorkContent({
         const opts =
           reader && reader.key !== originKey ? { ...loadedOptions, destination } : loadedOptions
         setOptions(opts)
+        if (selected) rememberWorkDetail(readCache, detailKey, { options: opts })
         if (!(mode === 'issues' ? opts.issues : opts.pipelines)) {
           setRows([])
           return
@@ -656,6 +712,7 @@ export function WorkContent({
                 data = { ...data, destination, issue: { ...data.issue, destination } }
               liveDetail = true
               setIssue(data)
+              rememberWorkDetail(readCache, detailKey, { issue: data })
               setStale(!!data.stale || !!data.refreshError)
               setError(data.refreshError ?? '')
               await save(detailKey, { ...data, loadedPages: loadedDetailPages.current })

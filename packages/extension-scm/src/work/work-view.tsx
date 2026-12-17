@@ -316,7 +316,10 @@ function WorkView({
     returnScroll.current = compact ? (list.current?.scrollTop ?? null) : null
     try {
       if (context !== openContext.current) return
-      transition(() => setSelected({ source, id, url }))
+      // Only animate opening the detail pane from closed state; item-to-item switches update
+      // immediately so ViewTransition never cross-fades through a blank frame.
+      if (selected) setSelected({ source, id, url })
+      else transition(() => setSelected({ source, id, url }))
     } catch (error) {
       setError(String(error))
     } finally {
@@ -473,6 +476,8 @@ function WorkView({
         ?.items.find((item) => item.id === selected.id)
     : undefined
   const initialSelectedIssue = selectedItem && 'state' in selectedItem ? selectedItem : undefined
+  const initialSelectedPipeline =
+    selectedItem && 'status' in selectedItem ? selectedItem : undefined
   const detail = selected ? (
     selectedSource ? (
       <WorkspaceRuntimeScope runtimeId={selectedSource.runtimeId}>
@@ -486,6 +491,7 @@ function WorkView({
           initialSelected={selected.id}
           initialSourceURL={selected.url}
           initialIssue={initialSelectedIssue}
+          initialPipeline={initialSelectedPipeline}
           mode={mode}
           pane
           connected={selectedSource.connected}
@@ -682,14 +688,13 @@ function WorkView({
                       sources={sources}
                       source={project}
                       onSource={(value) => {
-                        void (chooseReader?.(value) ?? Promise.resolve())
-                          .then(() => {
-                            setProject(value)
-                            setSelected(null)
-                          })
-                          .catch((cause: unknown) =>
+                        setProject(value)
+                        setSelected(null)
+                        if (value && chooseReader) {
+                          void chooseReader(value).catch((cause: unknown) =>
                             setError(cause instanceof Error ? cause.message : String(cause)),
                           )
+                        }
                       }}
                       linked={linked}
                       onLinked={setLinked}
@@ -814,12 +819,13 @@ function WorkView({
                           className={filterSelectClass}
                           value={project}
                           onValueChange={(value) => {
-                            void (chooseReader?.(value) ?? Promise.resolve())
-                              .then(() => setProject(value))
-                              .catch((cause: unknown) =>
+                            setProject(value)
+                            setState('all')
+                            if (value && chooseReader) {
+                              void chooseReader(value).catch((cause: unknown) =>
                                 setError(cause instanceof Error ? cause.message : String(cause)),
                               )
-                            setState('all')
+                            }
                           }}
                         >
                           <option value="">All sources</option>

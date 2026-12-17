@@ -35,6 +35,10 @@ function read<T, E>(
     catch: (error) => (error instanceof Error ? error : new Error(String(error))),
   })
 }
+export const peekPullDetail = (owner: object | null | undefined, key: string) =>
+  owner ? details.get(owner)?.peek(key) : undefined
+export const peekPullPage = (owner: object | null | undefined, key: string) =>
+  owner ? pages.get(owner)?.peek(key) : undefined
 export const readPullDetail = <E>(
   owner: object,
   key: string,
