@@ -295,7 +295,7 @@ try {
           window.navigate('/settings')
           window.setInterfaceLanguage(language)
         }, language)
-        await page.getByText(text['Agents & tools'], { exact: true }).waitFor()
+        await page.getByRole('tab', { name: text['Agents & tools'], exact: true }).waitFor()
         assert.equal(
           await page.locator('#app>div').evaluate((element) => getComputedStyle(element).direction),
           language.startsWith('ar') ? 'rtl' : 'ltr',
