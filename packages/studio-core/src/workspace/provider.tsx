@@ -2149,6 +2149,8 @@ export function WorkspaceProvider({
         ),
       )
     })
+    const overview = overviewsRef.current[id]
+    const hasWarmConnection = Boolean(overview?.connected && overview.snapshot && overview.lastSeen)
     const polling = startPolling(poll, {
       enabled: () =>
         !unauthorized &&
@@ -2156,7 +2158,9 @@ export function WorkspaceProvider({
         !live.online() &&
         (inputPreview || document.visibilityState === 'visible'),
       interval: 1000,
-      immediate: false,
+      // Skip an immediate redundant HTTP /api/snapshot when switching to an already-connected
+      // runtime so startRuntimeSync can connect first; cold or offline starts poll immediately.
+      immediate: !hasWarmConnection,
       // An unreachable host is not hammered every second; returning or reconnecting retries at once.
       backoff: connection.token === localOwnerToken.current ? 2000 : 10000,
       onError: () => {},

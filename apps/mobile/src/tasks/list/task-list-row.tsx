@@ -64,15 +64,18 @@ import { taskRowPresentation, workingThreadAge } from './task-row-status'
 import { memo, useCallback, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react'
 import { useAppActive } from '../../runtime/state/app-active'
 import type { TaskListOwner } from './task-list-projection'
-import type { MobilePreferences } from '../../runtime/preferences/app-preferences'
+import * as mobilePreferences from '../../runtime/preferences/app-preferences'
+import type {
+  MobilePreferences,
+  ThreadSwipeAction,
+} from '../../runtime/preferences/app-preferences'
 import {
   formatTime,
   useCarMode,
-  useThreadSwipePrimary,
-  useThreadSwipeSecondary,
   useWorkspaceRowLayout,
-  type ThreadSwipeAction,
 } from '../../runtime/preferences/app-preferences'
+const defaultPrimarySwipe = (): ThreadSwipeAction => 'settle'
+const defaultSecondarySwipe = (): ThreadSwipeAction => 'snooze'
 import { WorkspaceRowContent, type WorkspaceRowValues } from '../../workspace/row-content'
 import { useTaskListUndo } from './task-list-undo'
 import { taskListActionHandlers } from './task-list-action'
@@ -1054,8 +1057,10 @@ function TaskListRowView({
       )}
     </View>
   )
-  const swipePrimary = useThreadSwipePrimary()
-  const swipeSecondary = useThreadSwipeSecondary()
+  const usePrimarySwipe = mobilePreferences.useThreadSwipePrimary ?? defaultPrimarySwipe
+  const useSecondarySwipe = mobilePreferences.useThreadSwipeSecondary ?? defaultSecondarySwipe
+  const swipePrimary = usePrimarySwipe()
+  const swipeSecondary = useSecondarySwipe()
   if (car || task.archivedAt || task.bot) return content
   const buildSwipe = (kind: ThreadSwipeAction) => {
     if (kind === 'none') return undefined

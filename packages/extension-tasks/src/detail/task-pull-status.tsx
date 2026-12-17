@@ -139,7 +139,7 @@ export function TaskPullStatus({
           onClick={fix}
         >
           <Wrench className="size-3" />
-          Fix checks
+          Fix
         </Button>
       )}
       {panel && status.state === 'open' && task.status !== 'running' && (
