@@ -249,9 +249,13 @@ export const DISCOVERY_CASES = [
       'Open the Studio morning triage deck of pending reviews and failed runs using Dovo tools. Stop after getting the result.',
     match: (events) =>
       events.some(
-        (e) => e.endpoint === '/api/agent/studio-leapfrog' && payloadOf(e).action === 'triage_deck',
+        (e) =>
+          (e.endpoint === '/api/agent/studio-leapfrog' && payloadOf(e).action === 'triage_deck') ||
+          (e.endpoint === '/api/studio/tools' &&
+            e.body?.part === 'threads' &&
+            payloadOf(e).action === 'triage_deck'),
       ),
-    expected: 'studio_leapfrog(action="triage_deck")',
+    expected: 'studio_threads(action="triage_deck") / studio_leapfrog(action="triage_deck")',
   },
   {
     id: 'terminal-blocks',
