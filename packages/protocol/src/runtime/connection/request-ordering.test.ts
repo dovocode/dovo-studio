@@ -12,9 +12,24 @@ it('lets pure reads and Stop proceed while preserving barriers for writes and un
     '/api/tasks/commits/file-preview',
     '/api/tasks/side-thread/file-preview',
     '/api/tasks/native-skills',
+    '/api/tasks/barriers/list',
+    '/api/tasks/completion-watch/list',
+    '/api/agents/availability',
+    '/api/notifications/viewer-presence',
+    '/api/review/task/read',
     '/api/tasks/cancel',
   ])
     expect(requestNeedsWorkspaceSync(path)).toBe(false)
+  expect(
+    requestNeedsWorkspaceSync('/api/tasks/selective-compact', 'POST', { action: 'list' }),
+  ).toBe(false)
+  expect(
+    requestNeedsWorkspaceSync('/api/tasks/selective-compact', 'POST', { action: 'restore' }),
+  ).toBe(true)
+  expect(
+    requestNeedsWorkspaceSync('/api/agents/mcp/oauth', 'POST', { action: 'thread-warnings' }),
+  ).toBe(false)
+  expect(requestNeedsWorkspaceSync('/api/agents/mcp/oauth', 'POST', { action: 'start' })).toBe(true)
   expect(requestNeedsWorkspaceSync('/api/snapshot', 'GET')).toBe(false)
   for (const path of [
     '/api/tasks/message',

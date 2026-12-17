@@ -85,6 +85,22 @@ function settledLimit(value: Registration) {
 const replacementGrace = 10000
 const selectionIdentity = (tasks: Iterable<string>, limit: number | undefined) =>
   JSON.stringify([[...tasks].sort(), limit ?? null])
+function snapshotCoversSelection(
+  snapshot: RuntimeSnapshot | undefined,
+  snapshotTasks: string,
+  tasks: Iterable<string>,
+  limit: number | undefined,
+  taskIdentity: string,
+) {
+  if (snapshotTasks === taskIdentity) return true
+  if (!snapshot) return false
+  const snapshotLimit = snapshot.olderSettled?.limit
+  if (limit !== undefined && snapshotLimit !== undefined && snapshotLimit < limit) return false
+  if (limit === undefined && snapshotLimit !== undefined) return false
+  if (!snapshot.detailTaskIds) return true
+  for (const id of tasks) if (!snapshot.detailTaskIds.includes(id)) return false
+  return true
+}
 /** Task lists opt in; a simultaneous full-list consumer always wins. */
 export function watchRuntimeSettled(connection: RuntimeConnection, limit?: number) {
   const value = registration(connection)
@@ -142,6 +158,14 @@ export function prepareRuntimeTask(connection: RuntimeConnection, taskId: string
   if ((active?.tasks.size ?? 0) >= 8) return false
   const stop = watchRuntimeTask(connection, taskId)
   const timer = setTimeout(() => lease.release(), 3000)
+  const unrefTimer: unknown = timer
+  if (
+    unrefTimer &&
+    typeof unrefTimer === 'object' &&
+    'unref' in unrefTimer &&
+    typeof unrefTimer.unref === 'function'
+  )
+    unrefTimer.unref()
   const lease = {
     taskId,
     release() {
@@ -1023,7 +1047,13 @@ export function startRuntimeSync(
             selectionThrough = undefined
           if (
             selectionThrough === undefined &&
-            snapshotTasks === taskIdentity &&
+            snapshotCoversSelection(
+              snapshot,
+              snapshotTasks,
+              value.tasks.keys(),
+              listLimit,
+              taskIdentity,
+            ) &&
             (becameOnline || frame.type !== 'heartbeat' || Date.now() - publishedAt >= 30000)
           ) {
             publishedAt = Date.now()

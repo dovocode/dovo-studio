@@ -440,7 +440,7 @@ class RuntimeSync {
                 clearTimeout(current.expiry)
                 current.clients.add(client)
                 this.trimViews()
-                await this.refresh(current)
+                await this.refresh(current, undefined, true)
                 if (this.controller.signal.aborted || socket.readyState !== WebSocket.OPEN) return
                 const resume = incremental ? input.resume : undefined
                 const replay = current.history.filter(
@@ -767,10 +767,16 @@ class RuntimeSync {
   private refresh(
     view: View,
     signatures?: { signature: string; stateSignature: string },
+    preferFastReproject = false,
   ): Promise<void> {
     if (view.pending) return view.pending
     const next = signatures ?? this.signatures()
-    const pending = this.build(view, next.signature, next.stateSignature).finally(() => {
+    const pending = this.build(
+      view,
+      next.signature,
+      next.stateSignature,
+      preferFastReproject,
+    ).finally(() => {
       if (view.pending === pending) view.pending = undefined
     })
     view.pending = pending
@@ -812,17 +818,24 @@ class RuntimeSync {
       stateSignature,
     }
   }
-  private async build(view: View, signature: string, stateSignature: string) {
+  private async build(
+    view: View,
+    signature: string,
+    stateSignature: string,
+    preferFastReproject = false,
+  ) {
     const s = this.services
-    if (signature === view.signature && Date.now() - view.checked < 15000) return
+    if (signature === view.signature && (preferFastReproject || Date.now() - view.checked < 15000))
+      return
     // Share the expensive workspace projection/hash across desktop and phone, but filter
     // trust metadata before serializing each authenticated device's own view.
     const key = this.projectionKey(view)
     let projection = this.projections.get(key)
+    let baseChecked: number | undefined
     if (
       !projection ||
       projection.signature !== signature ||
-      Date.now() - projection.checked >= 15000
+      (!preferFastReproject && Date.now() - projection.checked >= 15000)
     ) {
       const now = Date.now()
       let reusableBase: RuntimeSnapshot | undefined
@@ -831,17 +844,19 @@ class RuntimeSync {
         if (
           this.lastOwnerSnapshot &&
           this.lastOwnerSnapshot.stateSignature === stateSignature &&
-          now - this.lastOwnerSnapshot.checked < 15000
+          (preferFastReproject || now - this.lastOwnerSnapshot.checked < 15000)
         ) {
           reusableBase = this.lastOwnerSnapshot.snapshot
+          baseChecked = this.lastOwnerSnapshot.checked
         } else {
           for (const sibling of this.projections.values()) {
             if (
               sibling.stateSignature === stateSignature &&
-              now - sibling.checked < 15000 &&
+              (preferFastReproject || now - sibling.checked < 15000) &&
               sibling.resolved
             ) {
               reusableBase = sibling.resolved
+              baseChecked = sibling.checked
               break
             }
           }
@@ -849,13 +864,15 @@ class RuntimeSync {
             !reusableBase &&
             this.inflightBase &&
             this.inflightBase.stateSignature === stateSignature &&
-            now - this.inflightBase.checked < 15000 &&
+            (preferFastReproject || now - this.inflightBase.checked < 15000) &&
             (!this.inflightBase.hasDetailTasks || view.taskIds.length > 0)
           ) {
             pendingBase = this.inflightBase.pending
+            baseChecked = this.inflightBase.checked
           }
         }
       }
+      const effectiveChecked = baseChecked ?? now
       const isBaseBuild = !reusableBase && !pendingBase
       const pending = (async () => {
         let base = reusableBase
@@ -904,7 +921,7 @@ class RuntimeSync {
       } = {
         signature,
         stateSignature,
-        checked: now,
+        checked: effectiveChecked,
         pending,
       }
       projection = nextProjection
@@ -928,7 +945,7 @@ class RuntimeSync {
           this.lastOwnerSnapshot = {
             signature,
             stateSignature,
-            checked: now,
+            checked: effectiveChecked,
             snapshot: resolved,
           }
         },
@@ -951,7 +968,7 @@ class RuntimeSync {
         }
     const tag = memoryAttribution(s).measure('sync tag', () => snapshotTag(next))
     view.signature = signature
-    view.checked = Date.now()
+    view.checked = Math.min(Date.now(), projection.checked)
     if (!tag || tag === view.tag) return
     const previous = view.snapshot
     const base = view.sequence

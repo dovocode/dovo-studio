@@ -246,6 +246,21 @@ export default function TasksView({
     store.ready && !store.connection && !store.runtimeRegistry.profiles.length && !localTasks.length
   const pairComputer = () => host.navigate({ viewId: 'runtime', entityId: 'pair' })
   const [selectedId, setSelectedId] = useApplicationState(entityId ?? '')
+  // Track which computer owns selectedId/splitId so switching computers never watches the
+  // previous computer's thread ID on the new connection during its initial WebSocket handshake.
+  const selectionRuntimeRef = useRef<string | null>(activeRuntimeId)
+  const pendingRemoteTargetRef = useRef<{ runtimeId: string; taskId: string } | null>(null)
+  if (
+    pendingRemoteTargetRef.current &&
+    pendingRemoteTargetRef.current.runtimeId === activeRuntimeId &&
+    selectedId === pendingRemoteTargetRef.current.taskId
+  )
+    pendingRemoteTargetRef.current = null
+  if (
+    selectionRuntimeRef.current !== activeRuntimeId &&
+    (entityId === selectedId || !selectedId || localTasks.some((t) => t.id === selectedId))
+  )
+    selectionRuntimeRef.current = activeRuntimeId
   const [startupDraft, setStartupDraft] = useState<{
     task: Task
     runtimeId: string | null
@@ -316,11 +331,19 @@ export default function TasksView({
   useEffect(() => {
     const connection = store.connection
     if (!connection) return
-    const stops = [deselected ? undefined : selectedId || entityId, splitId]
+    const pendingTarget =
+      pendingRemoteTargetRef.current?.runtimeId === activeRuntimeId
+        ? pendingRemoteTargetRef.current.taskId
+        : undefined
+    const sameRuntime = selectionRuntimeRef.current === activeRuntimeId
+    const primaryWatch =
+      pendingTarget ?? (deselected ? undefined : sameRuntime ? selectedId || entityId : undefined)
+    const secondaryWatch = sameRuntime ? splitId : undefined
+    const stops = [primaryWatch, secondaryWatch]
       .filter((id): id is string => !!id)
       .map((id) => watchRuntimeTask(connection, id))
     return () => stops.forEach((stop) => stop())
-  }, [store.connection, deselected, selectedId, entityId, splitId])
+  }, [store.connection, activeRuntimeId, deselected, selectedId, entityId, splitId])
   // A side chat shown beside its parent returns with that parent, and only with it. Other
   // side-by-side threads keep their usual behavior.
   const runtimeIdentity = snapshot?.runtimeId
@@ -970,6 +993,7 @@ export default function TasksView({
     try {
       const runtimeId = entry.source.runtimeId
       const remote = !!runtimeId && runtimeId !== activeRuntimeId
+      if (remote && runtimeId) pendingRemoteTargetRef.current = { runtimeId, taskId: entry.task.id }
       const openRemoteThread = remote ? host.openThread : undefined
       if (openRemoteThread) {
         const opened = await openRemoteThread({
@@ -978,11 +1002,17 @@ export default function TasksView({
           title: entry.task.title,
           messageId,
         })
-        if (opened === false) return
+        if (opened === false) {
+          if (pendingRemoteTargetRef.current?.taskId === entry.task.id)
+            pendingRemoteTargetRef.current = null
+          return
+        }
       } else if (remote) {
         await switchRuntime(runtimeId)
       }
       if (!mounted.current || attempt !== selectAttempt.current) return
+      selectionRuntimeRef.current = runtimeId ?? activeRuntimeId
+      pendingRemoteTargetRef.current = null
       setSelectedId(entry.task.id)
       setDeselected(false)
       if (!openRemoteThread)
@@ -994,6 +1024,7 @@ export default function TasksView({
       setListOpen(false)
       if (compact) setSidebar(false)
     } catch (error) {
+      pendingRemoteTargetRef.current = null
       if (attempt === selectAttempt.current)
         setError(error instanceof Error ? error.message : String(error))
     }

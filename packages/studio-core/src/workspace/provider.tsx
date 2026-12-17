@@ -1248,7 +1248,7 @@ export function WorkspaceProvider({
         const check = Effect.try({ try: () => assertProfile(profile), catch: connectionError })
         yield* check
         if (
-          requestNeedsWorkspaceSync(path, method) &&
+          requestNeedsWorkspaceSync(path, method, input) &&
           connectionRef.current?.address === profile.connection.address &&
           connectionRef.current.token === profile.connection.token
         ) {
@@ -1303,7 +1303,7 @@ export function WorkspaceProvider({
         })
         yield* check
         if (!target) return yield* Effect.fail(new Error('Connect to a runtime first'))
-        if (requestNeedsWorkspaceSync(path, method)) {
+        if (requestNeedsWorkspaceSync(path, method, input)) {
           const taskId = requestWorkspaceTask(path, input)
           yield* taskId ? synchronization.flushTaskEffect(taskId) : synchronization.flushEffect()
         } else {

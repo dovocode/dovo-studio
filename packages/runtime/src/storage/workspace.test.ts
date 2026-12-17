@@ -1637,6 +1637,8 @@ it('offloads settled and archived task file bodies out of workspace_tasks and re
     expect(offloaded?.value).toContain('const after = 2')
 
     // On-demand detail reads and reopening hydrate the exact original files losslessly.
+    const settledSummary = store.taskSummary(task.id)
+    expect(store.hydrateTaskFiles(settledSummary)).toBe(store.hydrateTaskFiles(settledSummary))
     expect(store.task(task.id).files).toEqual(files)
     store.updateTask(task.id, (current) => ({ ...current, archived: false }))
     expect(store.taskSummary(task.id).files).toEqual(files)

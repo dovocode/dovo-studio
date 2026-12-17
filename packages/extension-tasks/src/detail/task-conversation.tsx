@@ -126,6 +126,9 @@ function LinkParentSubthreadsModal({
   )
 }
 
+const sharedViewerClientId = `desk-${randomUUID()}`
+const pendingViewerPresenceClears = new Map<string, ReturnType<typeof setTimeout>>()
+
 export function TaskConversation({
   task,
   historyLoaded,
@@ -245,7 +248,7 @@ export function TaskConversation({
   const [linkParentError, setLinkParentError] = useState('')
   const [splitGridMode, setSplitGridMode] = useState(false)
   const [dismissedReasoningWarnTurn, setDismissedReasoningWarnTurn] = useState('')
-  const viewerClientId = useRef(`desk-${randomUUID()}`)
+  const viewerClientId = useRef(sharedViewerClientId)
   const [followRequest, setFollowRequest] = useState(0)
   const followLatest = useCallback(() => setFollowRequest((revision) => revision + 1), [])
   const [pending, setPending] = useApplicationState<
@@ -355,13 +358,14 @@ export function TaskConversation({
     snapshotRevision,
     snapshotRuntimeInstanceId,
   } = useSelectedWorkspace(selectConversationWorkspace)
+  const loaded = historyLoaded ?? detailLoaded
   const activeSessionGrants = useMemo(
     () => (snapshotActiveSessionGrants ?? []).filter((g) => g.taskId === task.id),
     [snapshotActiveSessionGrants, task.id],
   )
   const [compactionRecords, setCompactionRecords] = useState<SelectiveCompactionRecord[]>([])
   useEffect(() => {
-    if (!connected || !selectiveCompactionSupported || temporary) return
+    if (!connected || !selectiveCompactionSupported || temporary || !visible || !loaded) return
     let live = true
     void request(
       '/api/tasks/selective-compact',
@@ -377,7 +381,7 @@ export function TaskConversation({
     return () => {
       live = false
     }
-  }, [connected, selectiveCompactionSupported, temporary, request, task.id])
+  }, [connected, selectiveCompactionSupported, temporary, visible, loaded, request, task.id])
   const pendingRecovery =
     recoveryInsert?.taskId === task.id && recoveryInsert.scope === runtimeRecoveryScope(connection)
       ? recoveryInsert
@@ -403,9 +407,19 @@ export function TaskConversation({
   const { id, messages, queue, turns, status, compactions } = task
 
   // Active-viewer push suppression lease (Tier 1 #3): mute phone pushes while focused on desktop/web.
+  // Coalesce unmount clears across immediate thread switches so clicking another thread sends one lease.
   useEffect(() => {
     if (!connected || !activeViewerPresenceSupported || temporary) return
+    const presenceKey = `${connection?.address ?? ''}\0${connection?.token ?? ''}`
+    const clearPending = () => {
+      const pendingTimer = pendingViewerPresenceClears.get(presenceKey)
+      if (pendingTimer !== undefined) {
+        clearTimeout(pendingTimer)
+        pendingViewerPresenceClears.delete(presenceKey)
+      }
+    }
     const sendLease = (focused: boolean) => {
+      clearPending()
       void request(
         '/api/notifications/viewer-presence',
         {
@@ -431,13 +445,39 @@ export function TaskConversation({
       window.removeEventListener('focus', sync)
       window.removeEventListener('blur', onBlur)
       document.removeEventListener('visibilitychange', sync)
-      sendLease(false)
+      clearPending()
+      pendingViewerPresenceClears.set(
+        presenceKey,
+        setTimeout(() => {
+          pendingViewerPresenceClears.delete(presenceKey)
+          void request(
+            '/api/notifications/viewer-presence',
+            {
+              clientId: viewerClientId.current,
+              taskId: null,
+              focused: false,
+              surface: 'desktop',
+              ttlMs: 30_000,
+            },
+            Schema.Unknown,
+          ).catch(() => undefined)
+        }, 0),
+      )
     }
-  }, [connected, activeViewerPresenceSupported, temporary, task.id, visible, request])
+  }, [
+    connected,
+    activeViewerPresenceSupported,
+    temporary,
+    task.id,
+    visible,
+    request,
+    connection?.address,
+    connection?.token,
+  ])
 
   // Load active completion watches for this thread when supported.
   useEffect(() => {
-    if (!connected || !threadBarriersSupported || !visible || temporary) return
+    if (!connected || !threadBarriersSupported || !visible || !loaded || temporary) return
     let active = true
     const loadBarriers = () => {
       void request(
@@ -456,10 +496,10 @@ export function TaskConversation({
       active = false
       window.removeEventListener('dovo:barriers-changed', loadBarriers)
     }
-  }, [connected, threadBarriersSupported, temporary, task.id, visible, request])
+  }, [connected, threadBarriersSupported, temporary, task.id, visible, loaded, request])
 
   useEffect(() => {
-    if (!connected || !threadLaunchNotifySupported || !visible || temporary) return
+    if (!connected || !threadLaunchNotifySupported || !visible || !loaded || temporary) return
     let active = true
     void request(
       '/api/tasks/completion-watch/list',
@@ -475,7 +515,7 @@ export function TaskConversation({
     return () => {
       active = false
     }
-  }, [connected, threadLaunchNotifySupported, temporary, task.id, visible, request])
+  }, [connected, threadLaunchNotifySupported, temporary, task.id, visible, loaded, request])
 
   const latestTurn = turns?.at(-1)
   const reasoningWarning = useMemo(() => {
@@ -665,7 +705,6 @@ export function TaskConversation({
     !task.historyBefore &&
     !compactions?.length &&
     !historyError
-  const loaded = historyLoaded ?? detailLoaded
   const viewed = useTaskViewed(task, visible && loaded && !temporary)
   const preparation = taskPreparation(task)
   const startup = providerStartupLabel(task)

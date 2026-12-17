@@ -2222,3 +2222,51 @@ it('catches up a slightly lagging client via replay before sending a selection d
   expect(lagging.frames.filter((f) => f.type === 'snapshot')).toHaveLength(0)
   expect(lagging.frames.some((f) => f.type === 'delta')).toBe(true)
 })
+
+it('reuses fast snapshot reprojection on thread switch even after 15s idle', async () => {
+  const { runtime, open } = await setup()
+  runtime.services.store.update((workspace) => ({
+    ...workspace,
+    tasks: [
+      ...workspace.tasks,
+      {
+        id: 'other',
+        title: 'Other thread',
+        repositoryId: workspace.tasks[0]!.repositoryId,
+        agentId: '',
+        status: 'done',
+        createdAt: '2026-12-10T10:00:00.000Z',
+        draft: '',
+        example: false,
+        files: [],
+        messages: [{ id: 'other-msg', role: 'assistant', text: 'Idle switch reply' }],
+      },
+    ],
+  }))
+  const client = await open(token, 6, ['task'], true, true)
+  client.socket.send(JSON.stringify({ type: 'resume' }))
+  await client.wait('snapshot')
+  await client.wait('heartbeat')
+
+  const sampleSpy = vi.spyOn(runtime.services.hostResources, 'sample')
+  const baseNow = Date.now()
+  const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(baseNow + 20_000)
+  cleanup.push(() => {
+    nowSpy.mockRestore()
+    sampleSpy.mockRestore()
+  })
+
+  client.socket.send(
+    JSON.stringify({
+      type: 'watch',
+      tasks: ['other'],
+      selectionDelta: true,
+      scopes: ['other'],
+      watchId: 1,
+    }),
+  )
+  const selection = await client.wait('selection')
+  expect(selection.type).toBe('selection')
+  // Thread selection must reproject instead of blocking on a full runtimeSnapshot().
+  expect(sampleSpy).not.toHaveBeenCalled()
+})

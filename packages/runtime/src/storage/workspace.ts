@@ -898,12 +898,18 @@ export class WorkspaceStore {
   ) {
     this.taskWatchLifecycle = reconcile
   }
+  private readonly hydratedFiles = new WeakMap<
+    TaskSummary,
+    { stored: TaskSummary['files']; task: TaskSummary }
+  >()
   /** Hydrate full file bodies for an inactive task from out-of-line storage when needed. */
   hydrateTaskFiles(summary: TaskSummary): TaskSummary {
     if (!isInactiveTask(summary) || !summary.files.length || hasInlineTaskFileBodies(summary.files))
       return summary
     const stored = this.documents.taskFiles(summary.id)
     if (!stored?.length) return summary
+    const cached = this.hydratedFiles.get(summary)
+    if (cached && cached.stored === stored) return cached.task
     const byPath = new Map(stored.map((file) => [file.path, file]))
     const files = summary.files.map((stub) => {
       const full = byPath.get(stub.path)
@@ -917,7 +923,9 @@ export class WorkspaceStore {
           }
         : stub
     })
-    return { ...summary, files }
+    const hydrated = { ...summary, files }
+    this.hydratedFiles.set(summary, { stored, task: hydrated })
+    return hydrated
   }
   /** The complete task for a committed summary, without retaining it. */
   private loadComplete(summary: TaskSummary): Task {

@@ -1931,3 +1931,121 @@ it('retries once with a fresh ticket when a delayed ticket fails upgrade instead
     vi.useRealTimers()
   }
 })
+
+it('publishes an in-flight superset prefetch frame immediately after click narrows to the prepared thread', async () => {
+  const address = 'http://superset-prefetch.local'
+  const connection = { address, token: 'stalled-socket-test-token' }
+  const stopA = watchRuntimeTask(connection, 'a')
+  stopped.push(stopA)
+  const { Socket, receive } = await stalledSocketFixture(address, 6)
+  const socket = Socket.instances[0]!
+  socket.readyState = 1
+  socket.onopen?.()
+  const makeSnap = (
+    detailTaskIds: string[],
+    tasks: Array<{
+      id: string
+      title: string
+      messages: Array<{ id: string; role: 'assistant'; text: string }>
+    }>,
+  ) =>
+    decode(snapshotSchema, {
+      revision: 1,
+      detailTaskIds,
+      workspace: {
+        version: 1,
+        runtimeAddress: '',
+        agents: [],
+        repositories: [],
+        automations: [],
+        tasks: tasks.map((task) => ({
+          ...task,
+          agentId: '',
+          repositoryId: '',
+          status: 'review' as const,
+          createdAt: '2026-10-01T00:00:00.000Z',
+          files: [],
+          draft: '',
+          example: false,
+        })),
+      },
+      approvals: [],
+      questions: [],
+      terminals: [],
+      runs: [],
+      devices: [],
+      pendingDevices: [],
+      owner: false,
+    })
+  const baseA = makeSnap(
+    ['a'],
+    [
+      { id: 'a', title: 'A', messages: [{ id: 'm-a', role: 'assistant', text: 'Reply A' }] },
+      { id: 'b', title: 'B', messages: [] },
+    ],
+  )
+  const supersetAB = makeSnap(
+    ['a', 'b'],
+    [
+      { id: 'a', title: 'A', messages: [{ id: 'm-a', role: 'assistant', text: 'Reply A' }] },
+      { id: 'b', title: 'B', messages: [{ id: 'm-b', role: 'assistant', text: 'Reply B' }] },
+    ],
+  )
+  const staleAC = makeSnap(
+    ['a', 'c'],
+    [
+      { id: 'a', title: 'A', messages: [{ id: 'm-a', role: 'assistant', text: 'Reply A' }] },
+      { id: 'b', title: 'B', messages: [] },
+    ],
+  )
+  socket.onmessage?.({
+    data: JSON.stringify({
+      type: 'snapshot',
+      epoch: 'epoch-a',
+      sequence: 1,
+      tag: 'tag-a',
+      snapshot: baseA,
+    }),
+  })
+  expect(receive).toHaveBeenCalledTimes(1)
+  receive.mockClear()
+
+  // Mousedown prepares B ([a, b]), then click selects B and drops A ([b]) before [a, b] arrives.
+  prepareRuntimeTask(connection, 'b')
+  await Promise.resolve()
+  const stopB = watchRuntimeTask(connection, 'b')
+  stopped.push(stopB)
+  stopA()
+  await Promise.resolve()
+
+  // Unrelated selection [a, c] does not cover B and stays suppressed.
+  socket.onmessage?.({
+    data: JSON.stringify({
+      type: 'selection',
+      previousEpoch: 'epoch-a',
+      base: 1,
+      epoch: 'epoch-ac',
+      sequence: 1,
+      tag: 'tag-ac',
+      delta: snapshotDelta(baseA, staleAC, true, true, true),
+    }),
+  })
+  expect(receive).not.toHaveBeenCalled()
+
+  // Superset frame [a, b] already carries B's detail and publishes immediately without waiting for [b].
+  socket.onmessage?.({
+    data: JSON.stringify({
+      type: 'selection',
+      previousEpoch: 'epoch-ac',
+      base: 1,
+      epoch: 'epoch-ab',
+      sequence: 1,
+      tag: 'tag-ab',
+      delta: snapshotDelta(staleAC, supersetAB, true, true, true),
+    }),
+  })
+  expect(receive).toHaveBeenCalledTimes(1)
+  const published = receive.mock.calls[0]![0]
+  expect(published.detailTaskIds).toEqual(['a', 'b'])
+  expect(published.workspace.tasks.find((t) => t.id === 'b')?.messages).toHaveLength(1)
+})

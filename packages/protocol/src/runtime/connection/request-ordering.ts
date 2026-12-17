@@ -14,6 +14,9 @@ const independentReads = new Set([
   '/api/scm/work/pipelines/definitions',
   '/api/scm/file-preview',
   '/api/scm/jira/projects/read',
+  '/api/agents/availability',
+  '/api/activity',
+  '/api/review/task/read',
   '/api/tasks/history',
   '/api/tasks/file/preview',
   '/api/tasks/commits/file-preview',
@@ -21,21 +24,44 @@ const independentReads = new Set([
   '/api/tasks/message-observations',
   '/api/tasks/native-skills',
   '/api/tasks/waiting',
+  '/api/tasks/barriers/list',
+  '/api/tasks/completion-watch/list',
+  '/api/tasks/media',
+  '/api/tasks/composer-history',
+  '/api/notifications/viewer-presence',
+  '/api/workflows/dynamic/list',
+  '/api/swarms/list',
+  '/api/artifacts/list',
+  '/api/terminals/servers',
   '/api/attachments/read',
   '/api/attachments/ocr',
 ])
 
-export function requestNeedsWorkspaceSync(path: string, method = 'POST') {
+const independentReadActions: Readonly<Record<string, ReadonlySet<string>>> = {
+  '/api/tasks/selective-compact': new Set(['list']),
+  '/api/agents/mcp/oauth': new Set(['thread-warnings']),
+}
+
+function isIndependentRead(path: string, input: unknown, method = 'POST') {
+  if (method !== 'POST') return false
+  if (independentReads.has(path)) return true
+  const actions = independentReadActions[path]
+  if (!actions || !input || typeof input !== 'object' || !('action' in input)) return false
+  return typeof input.action === 'string' && actions.has(input.action)
+}
+
+export function requestNeedsWorkspaceSync(path: string, method = 'POST', input?: unknown) {
   return (
     method !== 'GET' &&
-    !(method === 'POST' && (path === '/api/tasks/cancel' || independentReads.has(path)))
+    !(method === 'POST' && (path === '/api/tasks/cancel' || isIndependentRead(path, input, method)))
   )
 }
 
 /** A pure read still depends on a project or thread this editor has just changed. */
 export function requestReadWorkspaceDependency(path: string, input: unknown, method = 'POST') {
-  if (method !== 'POST' || !independentReads.has(path) || !input || typeof input !== 'object')
+  if (!isIndependentRead(path, input, method) || !input || typeof input !== 'object')
     return undefined
+  if (path === '/api/notifications/viewer-presence') return undefined
   return {
     repositoryId:
       'repositoryId' in input && typeof input.repositoryId === 'string'
