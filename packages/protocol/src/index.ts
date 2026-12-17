@@ -1,4 +1,6 @@
 export * from './workspace.js'
+export * from './briefs/briefs.js'
+export * from './briefs/markdown.js'
 export * from './settings-catalog.js'
 export * from './settings-window.js'
 export * from './shortcut-conflicts.js'
@@ -548,6 +550,9 @@ export { botCallReplies } from './tasks/bot-call.js'
 export {
   responseReply,
   responseSelectionReply,
+  parseUserMessageQuotes,
+  userMessagePreview,
+  type UserMessageQuoteSegment,
 } from './conversation/presentation/response-reply.js'
 
 export * from './scm/repositories/spreadsheets.js'

@@ -16,6 +16,7 @@ import {
 import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import { QuestionForm } from '@dovo/studio-ui'
 import { VerifiedElicitationBadge } from '../round3-4-chat-cards'
+import { PromoteToBriefDialog } from '../../briefs/promote-to-brief-dialog'
 import { Schema } from 'effect'
 import { mutableStruct, questionRecoveryDraft } from '@dovo/protocol'
 /** An explicit request ID never falls back to another request. */
@@ -88,7 +89,7 @@ export function TaskQuestions({
     questionsKey && snap?.questions.length
       ? snap.questions.filter((q) => taskInputVisible(snap.workspace.tasks, taskId, q))
       : []
-  void childTitleByIdKey
+  childTitleByIdKey
   const recovery = (
     <RecoveredAnswers
       taskId={taskId}
@@ -300,6 +301,8 @@ const selectRecoveredAnswersState = (value: WorkspaceContextValue) => ({
   request: value.request,
   connected: value.connected,
   questionDraftReuseSupported: Boolean(value.snapshot?.questionDraftReuseSupported),
+  briefsSupported: value.snapshot?.briefsSupported === true,
+  tasks: value.workspace.tasks,
 })
 
 function RecoveredAnswers({
@@ -312,10 +315,14 @@ function RecoveredAnswers({
   onUseDraft: (text: string, done: () => void) => void
 }) {
   const { scope, store } = useQuestionRecovery()
-  const { request, connected, questionDraftReuseSupported } = useWorkspaceSelector(
-    selectRecoveredAnswersState,
-    sameWorkspaceFields,
-  )
+  const { request, connected, questionDraftReuseSupported, briefsSupported, tasks } =
+    useWorkspaceSelector(selectRecoveredAnswersState, sameWorkspaceFields)
+  const [promoteEntry, setPromoteEntry] = useState<{
+    questionId: string
+    title: string
+    ruling: string
+  } | null>(null)
+  const ownerTask = tasks.find((t) => t.id === taskId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const entries = store
@@ -418,8 +425,41 @@ function RecoveredAnswers({
           >
             Discard saved answers
           </button>
+          {briefsSupported && (
+            <button
+              type="button"
+              className="ml-3 text-xs underline"
+              onClick={() =>
+                setPromoteEntry({
+                  questionId: entry.request.id,
+                  title: entry.request.prompt.title,
+                  ruling: questionRecoveryDraft(entry).text,
+                })
+              }
+            >
+              Promote to Brief
+            </button>
+          )}
         </details>
       ))}
+      {promoteEntry && (
+        <PromoteToBriefDialog
+          open={true}
+          onOpenChange={(next) => {
+            if (!next) setPromoteEntry(null)
+          }}
+          repositoryId={ownerTask?.repositoryId}
+          defaultBriefId={ownerTask?.briefId}
+          defaultBriefTitle={ownerTask?.title}
+          mode={{
+            kind: 'decision',
+            title: promoteEntry.title,
+            ruling: promoteEntry.ruling,
+            sourceTaskId: taskId,
+            sourceQuestionId: promoteEntry.questionId,
+          }}
+        />
+      )}
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { acpHarnessName, analyzeThreadContext, nativeGoalSchema } from '@dovo/pr
 import { containerSandboxEnabled, type Agent, type ContainerSandbox } from '@dovo/protocol'
 import { threadContainerSandbox } from '../../sandbox/thread-terminal.js'
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
+import type { BriefService } from '../../briefs/brief-service.js'
 import type { ResourceSettings } from '@dovo/protocol'
 import { sandboxInstructions } from '../../sandbox/instructions.js'
 import { explainProviderFailure, ProviderFailure } from './provider-failure.js'
@@ -278,6 +279,10 @@ export class TaskTurnRunner {
   private sandboxes?: Sandboxes
   setSandboxes(sandboxes: Sandboxes) {
     this.sandboxes = sandboxes
+  }
+  private briefs?: BriefService
+  setBriefs(briefs: BriefService) {
+    this.briefs = briefs
   }
   /** The thread's container sandbox. The first run records the project default, so later
    * project changes never move the thread. Child threads follow their parent. */
@@ -597,6 +602,7 @@ export class TaskTurnRunner {
                 pullRequestWatchingEnabled,
                 ...(pullRequestBabysittingEnabled ? { pullRequestBabysittingEnabled } : {}),
                 pipelineWatchingEnabled,
+                ...(this.briefs ? { briefsEnabled: true } : {}),
                 ...(memoryScopes.length ? { memoryScopes } : {}),
               },
               branch,
@@ -1486,14 +1492,19 @@ export class TaskTurnRunner {
             )
             return { ...replay, attachments: attachmentsFor(replay.messages) }
           }
+          const briefTurn = !compact ? this.briefs?.prepareTurnPromptContext(task) : undefined
+          const briefPrefix = briefTurn?.prefix ?? ''
           if (!goal && !sessionId && currentMessages.length > 1) {
             const replay = yield* runtimeOperation(() => recoveryPrompt())
-            prompt = replay.prompt
+            prompt = [briefPrefix, replay.prompt].filter(Boolean).join('\n\n')
             attachments = replay.attachments
           } else if (!compact) {
-            prompt = [prompt, mentionContext, attachmentPrompt(attachments)]
+            prompt = [briefPrefix, prompt, mentionContext, attachmentPrompt(attachments)]
               .filter(Boolean)
               .join('\n\n')
+          }
+          if (briefTurn?.receipts.length) {
+            this.briefs?.commitTurnReceipts(id, briefTurn.receipts)
           }
           const nativeWorkAtDispatch = nativeWorkActive()
           if (

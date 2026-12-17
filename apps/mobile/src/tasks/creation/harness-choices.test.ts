@@ -497,3 +497,23 @@ it('brands a direct Antigravity launch in the harness picker and preserves the c
     },
   )
 })
+
+it('avoids repeating harness labels on built-in and already-qualified agent presets', () => {
+  const presets: Agent[] = [
+    { ...defaultTaskHarness('claude'), id: 'dovo:claude', name: 'Claude Code' },
+    { ...defaultTaskHarness('vibe'), id: 'dovo:vibe', name: 'Mistral Vibe' },
+    { ...defaultTaskHarness('copilot'), id: 'dovo:copilot', name: 'GitHub Copilot' },
+    { ...defaultTaskHarness('grok'), id: 'dovo:grok', name: 'Grok Build' },
+    { ...defaultTaskHarness('claude'), id: 'custom-claude', name: 'Work Claude' },
+    { ...defaultTaskHarness('claude'), id: 'custom-reviewer', name: 'Reviewer' },
+  ]
+  const choices = taskHarnessChoices(draft, presets)
+  expect(choices.find((choice) => choice.id === 'agent:dovo:claude')?.name).toBe('Claude Code')
+  expect(choices.find((choice) => choice.id === 'agent:dovo:vibe')?.name).toBe('Mistral Vibe')
+  expect(choices.find((choice) => choice.id === 'agent:dovo:copilot')?.name).toBe('GitHub Copilot')
+  expect(choices.find((choice) => choice.id === 'agent:dovo:grok')?.name).toBe('Grok Build')
+  expect(choices.find((choice) => choice.id === 'agent:custom-claude')?.name).toBe('Work Claude')
+  expect(choices.find((choice) => choice.id === 'agent:custom-reviewer')?.name).toBe(
+    'Reviewer · Claude',
+  )
+})

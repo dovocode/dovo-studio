@@ -73,6 +73,7 @@ it.each([false, true])(
         },
         automation_list: { limit: 50 },
         dashboards: { action: 'list' },
+        brief: { action: 'get_context' },
         automation_prepare: {
           key: 'routine',
           title: 'Review run',
@@ -262,7 +263,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 84 : 61)
+      expect(tools).toHaveLength(full ? 85 : 62)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0

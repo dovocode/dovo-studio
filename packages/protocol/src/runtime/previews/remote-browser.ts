@@ -157,6 +157,13 @@ export const remoteBrowserInputSchema = Schema.Union([
     accept: Schema.Boolean,
     text: Schema.optional(maxValue(Schema.String, 16000)),
   }),
+  mutableStruct({
+    type: Schema.Literal('auth'),
+    id: uuidSchema,
+    accept: Schema.Boolean,
+    username: Schema.optional(maxValue(Schema.String, 1024)),
+    password: Schema.optional(maxValue(Schema.String, 4096)),
+  }),
 ])
 export type RemoteBrowserInput = Schema.Schema.Type<typeof remoteBrowserInputSchema>
 export const remoteBrowserCertificateRequestSchema = mutableStruct({
@@ -245,6 +252,38 @@ export const remoteBrowserDialogSchema = mutableStruct({
   message: Schema.String,
   defaultValue: Schema.String,
 })
+export const remoteBrowserAuthChallengeSchema = mutableStruct({
+  type: Schema.Literal('authChallenge'),
+  id: uuidSchema,
+  url: maxValue(Schema.String, 4096),
+  origin: maxValue(Schema.String, 512),
+  host: maxValue(Schema.String, 512),
+  port: Schema.optional(Schema.Number.pipe(Schema.check(Schema.isInt()))),
+  scheme: maxValue(Schema.String, 64),
+  realm: maxValue(Schema.String, 512),
+  isProxy: Schema.Boolean,
+  attempt: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+})
+export type RemoteBrowserAuthChallenge = Schema.Schema.Type<typeof remoteBrowserAuthChallengeSchema>
+export function formatHttpAuthScheme(scheme: string): string {
+  const normalized = scheme.trim().toLowerCase()
+  if (normalized === 'basic') return 'Basic'
+  if (normalized === 'digest') return 'Digest'
+  if (normalized === 'ntlm') return 'NTLM'
+  if (normalized === 'negotiate') return 'Negotiate'
+  if (normalized === 'bearer') return 'Bearer'
+  return scheme.trim() || 'HTTP'
+}
+export function isPlainHttpNonLoopback(urlOrOrigin: string): boolean {
+  try {
+    const parsed = new URL(urlOrOrigin)
+    if (parsed.protocol !== 'http:') return false
+    const host = parsed.hostname.toLowerCase()
+    return host !== 'localhost' && host !== '127.0.0.1' && host !== '::1' && host !== '[::1]'
+  } catch {
+    return false
+  }
+}
 export const remoteBrowserInteractionSchema = mutableStruct({
   type: Schema.Literal('interaction'),
   cursor: Schema.Literals([
@@ -368,5 +407,7 @@ export const remoteBrowserMessageSchema = Schema.Union([
     message: Schema.String,
   }),
   remoteBrowserDialogSchema,
+  remoteBrowserAuthChallengeSchema,
+  mutableStruct({ type: Schema.Literal('authChallengeClosed'), id: uuidSchema }),
 ])
 export type RemoteBrowserMessage = Schema.Schema.Type<typeof remoteBrowserMessageSchema>

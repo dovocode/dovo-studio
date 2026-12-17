@@ -216,9 +216,11 @@ export function TurnMetadataToolCardsStrip({
 export function PinnedChatPlanCard({
   plan,
   onTogglePin,
+  onPromoteToBrief,
 }: {
   plan: PinnedChatPlan
   onTogglePin?: (pinned: boolean) => void
+  onPromoteToBrief?: () => void
 }) {
   const [expanded, setExpanded] = useState(true)
   const completedCount = plan.steps.filter((s) => s.done).length
@@ -239,11 +241,18 @@ export function PinnedChatPlanCard({
             {completedCount}/{plan.steps.length}
           </span>
         </button>
-        {onTogglePin && (
-          <Button size="sm" variant="ghost" onClick={() => onTogglePin(!plan.pinned)}>
-            {plan.pinned ? 'Unpin' : 'Pin plan'}
-          </Button>
-        )}
+        <div className="flex items-center gap-1">
+          {onPromoteToBrief && (
+            <Button size="sm" variant="outline" onClick={onPromoteToBrief}>
+              Promote to Brief
+            </Button>
+          )}
+          {onTogglePin && (
+            <Button size="sm" variant="ghost" onClick={() => onTogglePin(!plan.pinned)}>
+              {plan.pinned ? 'Unpin' : 'Pin plan'}
+            </Button>
+          )}
+        </div>
       </div>
       {plan.summary && <p className="text-[11px] text-muted-foreground">{plan.summary}</p>}
       {expanded && plan.steps.length > 0 && (

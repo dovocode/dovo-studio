@@ -71,6 +71,8 @@ import {
   cn,
 } from '@dovo/studio-ui'
 import TasksView from '../view'
+import { BriefPane } from '../briefs/brief-pane'
+import { ScrollText } from 'lucide-react'
 import {
   BrowserPane,
   restoredSharedBrowserTabs,
@@ -1102,9 +1104,13 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
     if (identity?.availability === 'present' && tab.id) return identity.title
     return tab.kind === 'thread' && !tab.id
       ? 'New thread'
-      : tab.kind === 'terminal'
-        ? 'Terminal session'
-        : `${tab.kind} · ${tab.id === 'new' ? 'New tab' : tab.id}`
+      : tab.kind === 'brief'
+        ? tab.id
+          ? `Brief · ${tab.id.slice(0, 8)}`
+          : 'Briefs'
+        : tab.kind === 'terminal'
+          ? 'Terminal session'
+          : `${tab.kind} · ${tab.id === 'new' ? 'New tab' : tab.id}`
   }
   const browserTabsChanged = useCallback((tabs: BrowserTab[], activeId: string) => {
     // A new-page selection can arrive before its updated browser tab list commits.
@@ -1211,6 +1217,20 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
                   >
                     <Globe2 className="size-3.5" />
                   </IconButton>
+                  {computers.find((entry) => entry.profile.id === store.activeRuntimeId)?.snapshot
+                    ?.briefsSupported && (
+                    <IconButton
+                      label="Open Brief"
+                      title="Open Brief"
+                      className="size-7"
+                      disabled={switching || !store.activeRuntimeId}
+                      onClick={() =>
+                        open({ kind: 'brief', runtimeId: store.activeRuntimeId ?? '', id: '' })
+                      }
+                    >
+                      <ScrollText className="size-3.5" />
+                    </IconButton>
+                  )}
                   <IconButton
                     label="New terminal"
                     title="New terminal"
@@ -1565,6 +1585,25 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
                           onNew={() => setCreatingTerminal(true)}
                           onLifecycleError={setLifecycleError}
                         />
+                      ) : tab.kind === 'brief' ? (
+                        owner ? (
+                          <BriefPane
+                            briefId={tab.id || undefined}
+                            repositoryId={
+                              projectFilter?.runtimeId === owner.profile.id
+                                ? projectFilter.repositoryId
+                                : undefined
+                            }
+                            onSelectThread={(threadId) =>
+                              open({ kind: 'thread', runtimeId: owner.profile.id, id: threadId })
+                            }
+                            onClose={() => setState((previous) => closeWorkspaceTab(previous, key))}
+                          />
+                        ) : (
+                          <p role="status" className="p-6 text-sm text-muted-foreground">
+                            This Brief’s computer is no longer paired.
+                          </p>
+                        )
                       ) : owner ? (
                         <WorkspaceThreadView
                           embedded
@@ -1581,7 +1620,7 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
                 )
                 // Keep the scope outside Activity so host ownership guards stay current while
                 // the hidden body retains its last snapshot and local editor state.
-                return tab.kind === 'thread' && owner ? (
+                return (tab.kind === 'thread' || tab.kind === 'brief') && owner ? (
                   <WorkspaceScope key={key} profile={owner.profile} suspended={!visible}>
                     {content}
                   </WorkspaceScope>

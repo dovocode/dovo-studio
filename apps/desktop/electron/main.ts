@@ -1,4 +1,9 @@
 import { registerFileDrag } from './file-drag.js'
+import {
+  createBrowserAuthCoordinator,
+  openBrowserAuthPrompt,
+  resolveAuthPromptParent,
+} from './browser-auth-prompt.js'
 import { nativeTooltipWindow, setNativeTooltipVisible } from './native-tooltip.js'
 import { studioContents, createStudioWindow } from './studio-window.js'
 import { useLinuxXWayland } from './linux-window-backend.js'
@@ -747,6 +752,15 @@ const startup = Effect.gen(function* () {
   }
   startupProfile?.('local runtime attempt finished')
   yield* activateOnStartup
+
+  const browserAuth = createBrowserAuthCoordinator({
+    openPrompt: openBrowserAuthPrompt,
+    findParentWindow: (contents) => resolveAuthPromptParent(contents as never),
+  })
+  app.on('login', (event, webContents, details, authInfo, callback) => {
+    browserAuth.handleLogin(event, webContents, details, authInfo, callback)
+  })
+  app.once('before-quit', () => browserAuth.dispose())
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

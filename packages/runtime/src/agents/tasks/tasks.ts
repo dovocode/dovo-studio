@@ -1,4 +1,5 @@
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
+import type { BriefService } from '../../briefs/brief-service.js'
 import type { BackgroundCompactionCoordinator } from './background-compaction.js'
 import { WorkerCapacity } from './worker-capacity.js'
 import { totalmem } from 'node:os'
@@ -407,6 +408,9 @@ export class Tasks {
   setSandboxes(sandboxes: Sandboxes) {
     this.sandboxes = sandboxes
     this.runner.setSandboxes(sandboxes)
+  }
+  setBriefs(briefs: BriefService) {
+    this.runner.setBriefs(briefs)
   }
   taskToolsAddress() {
     return this.taskTools
@@ -5458,6 +5462,7 @@ export class Tasks {
   create(
     input: Pick<Task, 'title' | 'agentId' | 'repositoryId' | 'execution' | 'pullRequest'> & {
       objective: string
+      briefId?: Task['briefId']
       harness?: Task['harness']
       modelSelection?: Task['modelSelection']
       modelSelectionDifficulty?: Task['modelSelectionDifficulty']

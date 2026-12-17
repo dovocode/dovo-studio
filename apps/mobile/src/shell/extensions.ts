@@ -46,6 +46,12 @@ const contributions: NativeContribution[] = [
     load: () => import('../screens/artifacts'),
   },
   {
+    id: 'briefs',
+    title: 'Briefs',
+    hidden: true,
+    load: () => import('../screens/briefs'),
+  },
+  {
     id: 'settings',
     title: 'Settings',
     load: () => import('../screens/settings'),

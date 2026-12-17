@@ -58,6 +58,10 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     },
     { path: '../../ui/controls/icon', contents: `export const Icon=()=>null;` },
     {
+      path: '../../agents/harness-icon',
+      contents: `export const HarnessIcon=({provider})=><span data-harness-icon={provider}/>;`,
+    },
+    {
       path: '../../ui/controls/icon-button',
       contents: `export const IconButton=({label,disabled,onPress})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
     },
@@ -447,6 +451,39 @@ try {
       ).disabled,
   )
   assert.equal(await page.getByText('Send immediately', { exact: true }).first().isDisabled(), true)
+  await page.evaluate(() => {
+    window.setTask((task) => ({
+      ...task,
+      queue: [
+        {
+          id: 'quoted',
+          role: 'user',
+          text: 'Try these as well\n\n[Reply to assistant message "53b0088a-2c8e-42ce-a3af-11c351563075". Use conversation_read with this messageId for more context.]\n> refund with the parent field pointing at the original payment.',
+          turnSettings: {
+            provider: 'acp',
+            model: 'gemini-4-neon',
+            reasoning: 'xhigh',
+            harness: {
+              provider: 'acp',
+              endpoint: 'agy',
+              args: ['acp'],
+              model: 'gemini-4-neon',
+              reasoning: 'xhigh',
+              instructions: '',
+              permission: 'full-access',
+            },
+          },
+        },
+      ],
+    }))
+  })
+  await page.getByText('4 Neon · Extra', { exact: true }).waitFor()
+  assert.equal(await page.locator('[data-harness-icon="antigravity"]').count(), 1)
+  assert.equal(await page.getByText(/conversation_read/).count(), 0)
+  await page.getByRole('button', { name: /View queued message 1:/ }).click()
+  await page.getByText('Antigravity · 4 Neon · Extra', { exact: true }).waitFor()
+  await page.getByText('Reply', { exact: true }).waitFor()
+  assert.equal(await page.getByText(/conversation_read/).count(), 0)
   assert.deepEqual(errors, [])
   console.log(
     'Mobile queue actions: capability-gated full-order CAS, synchronous admission, optimistic presentation and rollback, snapshot handoff lock, confirmed duplicate reveal, fresh duplicate IDs and steering anchor guards passed.',

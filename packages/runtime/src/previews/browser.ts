@@ -150,6 +150,13 @@ type Session = {
   frame?: BrowserFrame
   liveFrame?: Uint8Array
   dialog?: Dialog
+  authChallenge?: {
+    id: string
+    requestId: string
+    attemptKey: string
+    message: Extract<RemoteBrowserMessage, { type: 'authChallenge' }>
+  }
+  authAttempts?: Map<string, { count: number; updatedAt: number }>
   failedNavigation?: string
   downloadErrors?: Array<{ message: string; at: string }>
   agentEvents?: BrowserAgentEvent[]
@@ -891,6 +898,64 @@ export class RemoteBrowsers {
         (frameId) => frameIds.has(frameId),
       )
       await session.downloads.start()
+      session.cdp.on('Fetch.requestPaused', ({ requestId }) => {
+        void session.cdp.send('Fetch.continueRequest', { requestId }).catch(() => {})
+      })
+      session.cdp.on('Fetch.authRequired', (event) => {
+        if (!session.listeners.size || session.closing) {
+          void session.cdp
+            .send('Fetch.continueWithAuth', {
+              requestId: event.requestId,
+              authChallengeResponse: { response: 'CancelAuth' },
+            })
+            .catch(() => {})
+          return
+        }
+        this.cancelAuthChallenge(session)
+        const challenge = event.authChallenge
+        const rawUrl = event.request?.url || challenge.origin || ''
+        let host = ''
+        let port: number | undefined
+        try {
+          const parsed = new URL(challenge.origin || rawUrl)
+          host = parsed.hostname
+          if (parsed.port) {
+            const parsedPort = Number.parseInt(parsed.port, 10)
+            if (Number.isSafeInteger(parsedPort) && parsedPort > 0) port = parsedPort
+          }
+        } catch {
+          host = challenge.origin || 'unknown host'
+        }
+        const isProxy = challenge.source === 'Proxy'
+        const realm = (challenge.realm || '').slice(0, 512)
+        const scheme = (challenge.scheme || 'basic').slice(0, 64)
+        const origin = (challenge.origin || '').slice(0, 512)
+        const attemptKey = JSON.stringify([isProxy, origin || host, port ?? 0, realm])
+        const attempts = (session.authAttempts ??= new Map())
+        const now = Date.now()
+        const prev = attempts.get(attemptKey)
+        const attempt = prev && now - prev.updatedAt <= 60_000 ? prev.count + 1 : 1
+        attempts.set(attemptKey, { count: attempt, updatedAt: now })
+        const id = randomUUID()
+        const message: Extract<RemoteBrowserMessage, { type: 'authChallenge' }> = {
+          type: 'authChallenge',
+          id,
+          url: rawUrl.slice(0, 4096),
+          origin,
+          host: (host || 'unknown host').slice(0, 512),
+          ...(port !== undefined ? { port } : {}),
+          scheme,
+          realm,
+          isProxy,
+          attempt,
+        }
+        session.authChallenge = { id, requestId: event.requestId, attemptKey, message }
+        this.emit(session, message)
+      })
+      await session.cdp.send('Fetch.enable', {
+        handleAuthRequests: true,
+        patterns: [{ urlPattern: '*' }],
+      })
       await page.exposeBinding('__dovoBrowserFavicon', (source, value: unknown) => {
         if (source.frame !== page.mainFrame()) return
         const parsed = decodeResult(browserFaviconUpdateSchema, value)
@@ -1221,6 +1286,18 @@ export class RemoteBrowsers {
       }
     }
   }
+  private cancelAuthChallenge(session: Session) {
+    const pendingAuth = session.authChallenge
+    if (!pendingAuth) return
+    session.authChallenge = undefined
+    this.emit(session, { type: 'authChallengeClosed', id: pendingAuth.id })
+    void session.cdp
+      .send('Fetch.continueWithAuth', {
+        requestId: pendingAuth.requestId,
+        authChallengeResponse: { response: 'CancelAuth' },
+      })
+      .catch(() => {})
+  }
   private report(session: Session, error: unknown) {
     if (!session.page.isClosed())
       this.emit(session, {
@@ -1255,7 +1332,7 @@ export class RemoteBrowsers {
   }
   private async state(session: Session) {
     if (session.page.isClosed()) return
-    if (session.dialog) {
+    if (session.dialog || session.authChallenge) {
       this.emit(session, session.state)
       return
     }
@@ -1433,6 +1510,9 @@ export class RemoteBrowsers {
       if (session.dialog) {
         listener(session.state)
         listener(dialogMessage(session.dialog))
+      } else if (session.authChallenge) {
+        listener(session.state)
+        listener(session.authChallenge.message)
       } else {
         await session.page.bringToFront()
         await this.syncStream(session)
@@ -1481,6 +1561,7 @@ export class RemoteBrowsers {
         const dialog = session.dialog
         session.dialog = undefined
         if (dialog) void dialog.dismiss().catch((error) => this.report(session, error))
+        this.cancelAuthChallenge(session)
         this.scheduleClose(taskId, session)
       }
     }
@@ -1752,12 +1833,36 @@ export class RemoteBrowsers {
     if (!pending)
       throw new HttpError(404, 'Host browser session expired. Reconnect to start again.')
     const session = await pending
-    // Dialog responses must bypass the navigation queue: navigation may be waiting on them.
+    // Dialog and HTTP auth responses must bypass the navigation queue: navigation may be waiting on them.
     if (input.type === 'dialog') {
       authorize()
       const dialog = session.dialog
       session.dialog = undefined
       if (dialog) await (input.accept ? dialog.accept(input.text) : dialog.dismiss())
+      await this.syncStream(session)
+      this.scheduleState(session)
+      this.scheduleSharpFrame(session)
+      return
+    }
+    if (input.type === 'auth') {
+      authorize()
+      const pendingAuth = session.authChallenge
+      if (!pendingAuth || pendingAuth.id !== input.id) return
+      session.authChallenge = undefined
+      if (!input.accept) session.authAttempts?.delete(pendingAuth.attemptKey)
+      this.emit(session, { type: 'authChallengeClosed', id: pendingAuth.id })
+      await session.cdp
+        .send('Fetch.continueWithAuth', {
+          requestId: pendingAuth.requestId,
+          authChallengeResponse: input.accept
+            ? {
+                response: 'ProvideCredentials',
+                username: input.username ?? '',
+                password: input.password ?? '',
+              }
+            : { response: 'CancelAuth' },
+        })
+        .catch((error) => this.report(session, error))
       await this.syncStream(session)
       this.scheduleState(session)
       this.scheduleSharpFrame(session)

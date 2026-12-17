@@ -16,13 +16,14 @@ it('keeps different kinds and computers separate even when resource IDs collide'
   for (const tab of [
     { kind: 'thread', runtimeId: 'local', id: 'one' },
     { kind: 'terminal', runtimeId: 'local', id: 'one' },
+    { kind: 'brief', runtimeId: 'local', id: 'one' },
     { kind: 'thread', runtimeId: 'remote', id: 'one' },
     { kind: 'browser', runtimeId: '', id: 'one' },
   ] as const)
     state = openWorkspaceTab(state, tab)
-  expect(state.tabs).toHaveLength(4)
+  expect(state.tabs).toHaveLength(5)
   state = openWorkspaceTab(state, state.tabs[0])
-  expect(state.tabs).toHaveLength(4)
+  expect(state.tabs).toHaveLength(5)
   expect(state.active).toBe(workspaceTabKey(state.tabs[0]))
 })
 it('selects the neighboring tab when closing the active tab and preserves other selections', () => {

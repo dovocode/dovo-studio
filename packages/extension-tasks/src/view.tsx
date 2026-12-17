@@ -61,6 +61,9 @@ const LinkedProjects = lazy(() =>
 const ThreadArtifacts = lazy(() =>
   import('./chat/artifacts').then((mod) => ({ default: mod.ThreadArtifacts })),
 )
+const BriefPane = lazy(() =>
+  import('./briefs/brief-pane').then((mod) => ({ default: mod.BriefPane })),
+)
 const BrowserPane = lazy(() =>
   import('./browser/browser-pane').then((mod) => ({ default: mod.BrowserPane })),
 )
@@ -597,6 +600,7 @@ export default function TasksView({
     agents: null,
     projects: null,
     artifacts: null,
+    brief: null,
     'side-chats': null,
   })
   const lastFocus = useRef<Partial<Record<TaskSurface, HTMLElement>>>({})
@@ -620,6 +624,7 @@ export default function TasksView({
       'agents',
       'projects',
       'artifacts',
+      'brief',
       'side-chats',
     ] as const) {
       const focused = document.activeElement
@@ -1673,6 +1678,7 @@ export default function TasksView({
         terminalDockedRight={terminalDockedRight}
         onBottomTerminal={toggleBottomTerminal}
         artifactsEnabled={!!snapshot?.artifactsEnabled}
+        briefsSupported={!!snapshot?.briefsSupported}
       />
     )
     const paneHeader = !compact && !(fileViewer && viewerExpanded)
@@ -2356,6 +2362,25 @@ export default function TasksView({
                             ? artifactSelection.id
                             : undefined
                         }
+                        onClose={compact ? () => selectSurface('chat', true) : undefined}
+                      />
+                    </Suspense>
+                  </div>
+                )}
+                {surface === 'brief' && snapshot?.briefsSupported && (
+                  <div
+                    ref={(element) => {
+                      panes.current.brief = element
+                    }}
+                    tabIndex={-1}
+                    className="min-h-0 min-w-0 flex-1 overflow-hidden"
+                  >
+                    <Suspense fallback={null}>
+                      <BriefPane
+                        key={`${threadKey}:brief`}
+                        briefId={task.briefId}
+                        repositoryId={task.repositoryId}
+                        taskId={task.id}
                         onClose={compact ? () => selectSurface('chat', true) : undefined}
                       />
                     </Suspense>

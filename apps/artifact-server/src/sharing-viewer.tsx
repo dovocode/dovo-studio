@@ -12,6 +12,7 @@ import {
   decryptSharedContent,
   encryptSuggestion,
   artifactPrintDocument,
+  artifactPreviewHtml,
   artifactSourceMarkdown,
   type SharedContent,
   artifactFeedGuestScript,
@@ -304,7 +305,12 @@ function App() {
     }
     return turns
   }, [content])
-  const title = content?.kind === 'thread' ? content.title : content?.artifact.title
+  const title =
+    content?.kind === 'thread'
+      ? content.title
+      : content?.kind === 'brief'
+        ? content.brief.brief.title
+        : content?.artifact.title
   return (
     <div className={content?.kind === 'thread' ? 'app-shell shared-thread-shell' : 'app-shell'}>
       <header className="site-header">
@@ -391,6 +397,173 @@ function App() {
           </p>
         )}
         {content?.kind === 'artifact' && <Artifact content={content} />}
+        {content?.kind === 'brief' && (
+          <section
+            className="mx-auto flex w-full max-w-[52rem] flex-col gap-6 px-4 py-6"
+            aria-label="Shared Brief"
+          >
+            {content.brief.brief.summary && (
+              <p className="text-sm text-muted-foreground">{content.brief.brief.summary}</p>
+            )}
+            <div className="flex flex-col gap-3">
+              <h2 className="text-base font-semibold">
+                Decisions ({content.brief.decisions.length})
+              </h2>
+              {content.brief.decisions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No published decisions yet.</p>
+              ) : (
+                content.brief.decisions.map((decision) => (
+                  <article
+                    key={decision.decisionKey}
+                    className="rounded-lg border border-border bg-card p-4"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline">#{decision.decisionKey}</Badge>
+                      <Badge variant={decision.status === 'superseded' ? 'secondary' : 'default'}>
+                        {decision.status}
+                      </Badge>
+                      <h3 className="text-sm font-medium">{decision.title}</h3>
+                      {decision.supersededBy && (
+                        <span className="text-xs text-muted-foreground">
+                          Superseded by #{decision.supersededBy}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-2 text-sm">{decision.ruling}</p>
+                    {decision.body && (
+                      <div className="studio-markdown mt-3 text-sm">
+                        <Markdown text={decision.body} />
+                      </div>
+                    )}
+                  </article>
+                ))
+              )}
+            </div>
+            {content.brief.pages.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <h2 className="text-base font-semibold">Pages ({content.brief.pages.length})</h2>
+                {content.brief.pages.map((page) => (
+                  <article key={page.slug} className="rounded-lg border border-border bg-card p-4">
+                    <h3 className="text-sm font-semibold">{page.title}</h3>
+                    <div className="studio-markdown mt-2 text-sm">
+                      <Markdown text={page.body} />
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+            {content.brief.workItems.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <h2 className="text-base font-semibold">
+                  Work items ({content.brief.workItems.length})
+                </h2>
+                <ul className="flex flex-col gap-2">
+                  {content.brief.workItems.map((item, idx) => (
+                    <li
+                      key={`${item.title}:${idx}`}
+                      className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm"
+                    >
+                      <span>{item.title}</span>
+                      <Badge variant="outline">{item.status}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {content.brief.prototypes.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <h2 className="text-base font-semibold">
+                  Prototypes ({content.brief.prototypes.length})
+                </h2>
+                {content.brief.prototypes.map((proto) => {
+                  const entry =
+                    proto.files.find((f) => f.path === proto.entryPath) ?? proto.files[0]
+                  return (
+                    <article
+                      key={`${proto.title}:${proto.version}`}
+                      className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4"
+                    >
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-medium">{proto.title}</h3>
+                        <Badge variant="outline">v{proto.version}</Badge>
+                        <Badge variant="secondary">{proto.status}</Badge>
+                      </div>
+                      {entry && (
+                        <iframe
+                          title={`${proto.title} v${proto.version}`}
+                          sandbox="allow-scripts"
+                          srcDoc={artifactPreviewHtml(entry.content)}
+                          className="h-[360px] w-full rounded border border-border bg-white"
+                        />
+                      )}
+                    </article>
+                  )
+                })}
+              </div>
+            )}
+            <section className="sharing-suggestion" aria-labelledby="brief-feedback-heading">
+              <div className="sharing-composer">
+                <h2 id="brief-feedback-heading">Send private feedback to owner</h2>
+                <p className="sharing-composer-hint" id="brief-feedback-hint">
+                  Read-only snapshot. Feedback is encrypted and visible only to the Brief owner.
+                </p>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void act(async () => {
+                      if (!keys || !view)
+                        throw new Error('Reload this Brief before sending feedback')
+                      await request(
+                        path + '/suggestions?access=' + encodeURIComponent(access),
+                        'POST',
+                        encryptSuggestion(
+                          {
+                            shareId: id,
+                            revision: view.packet.revision,
+                            name: name.trim(),
+                            text: text.trim(),
+                          },
+                          keys.suggestionKey,
+                        ),
+                      )
+                      setText('')
+                      setNotice('Feedback sent to the Brief owner.')
+                    })
+                  }}
+                >
+                  <label>
+                    <span className="sr-only">Feedback</span>
+                    <Textarea
+                      aria-label="Brief feedback"
+                      required
+                      maxLength={12000}
+                      value={text}
+                      onChange={(event) => setText(event.target.value)}
+                      rows={2}
+                      placeholder="Leave private feedback on this Brief…"
+                      aria-describedby="brief-feedback-hint"
+                    />
+                  </label>
+                  <div className="sharing-composer-actions">
+                    <label className="sharing-name">
+                      <span className="sr-only">Your name (optional)</span>
+                      <Input
+                        aria-label="Your name (optional)"
+                        placeholder="Your name (optional)"
+                        value={name}
+                        maxLength={100}
+                        onChange={(event) => setName(event.target.value)}
+                      />
+                    </label>
+                    <Button type="submit" disabled={busy || !text.trim()}>
+                      {busy ? 'Sending…' : 'Send feedback'}
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            </section>
+          </section>
+        )}
         {content?.kind === 'thread' && (
           <>
             <Conversation className="min-h-0" aria-label="Shared thread messages" aria-live="off">

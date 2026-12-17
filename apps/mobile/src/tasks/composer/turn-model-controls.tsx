@@ -3,7 +3,10 @@ import { View } from 'react-native'
 import { HarnessModelPicker } from '../../agents/harness-model-picker'
 import {
   agentTurnSettings,
+  builtInAgentDefinition,
   harnessChoiceId,
+  harnessIconProvider,
+  harnessShortName,
   applyTurnSettings,
   modelCatalogChoices,
   modelReasoningLevels,
@@ -22,8 +25,10 @@ import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 
-const selectPersistentTurnModelsSupported = (runtime: Runtime) =>
-  runtime.snapshot?.persistentTurnModelsSupported === true
+const selectTurnModelRuntime = (runtime: Runtime) => ({
+  persistentTurnModelsSupported: runtime.snapshot?.persistentTurnModelsSupported === true,
+  acpInstallations: runtime.snapshot?.acpInstallations,
+})
 
 export function TurnModelControls({
   agent,
@@ -41,10 +46,9 @@ export function TurnModelControls({
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
-  const persistentTurnModelsSupported = useSelectedRuntime(
+  const { persistentTurnModelsSupported, acpInstallations } = useSelectedRuntime(
     runtimeProvider,
-    selectPersistentTurnModelsSupported,
-    Object.is,
+    selectTurnModelRuntime,
   )
   const [custom, setCustom] = useState(false)
   const [customId, setCustomId] = useState('')
@@ -70,7 +74,17 @@ export function TurnModelControls({
           modelsOnly
           task={task}
           agents={[]}
-          choices={[{ id: harnessChoiceId(agent), name: agent.name, provider: agent.provider }]}
+          choices={[
+            {
+              id: harnessChoiceId(agent),
+              name:
+                task.agentId && !builtInAgentDefinition(task.agentId)
+                  ? agent.name
+                  : harnessShortName(agent, acpInstallations),
+              provider: agent.provider,
+              iconProvider: harnessIconProvider(agent),
+            },
+          ]}
           selection={harnessChoiceId(agent)}
           agent={selected}
           disabled={!!disabled}

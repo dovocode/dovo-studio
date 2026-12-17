@@ -12,6 +12,7 @@ import {
   uuidSchema,
 } from '../shared/schema.js'
 import { artifactPublicationInputSchema } from './artifact-sharing.js'
+import { briefPublishedSnapshotSchema } from '../briefs/briefs.js'
 
 export const SHARE_MAX_BYTES = 28 * 1024 * 1024
 const hex = (length: number) =>
@@ -44,6 +45,10 @@ export const sharedContentSchema = Schema.Union([
     title: maxValue(Schema.String, 1000),
     messages: maxValue(mutableArray(sharedMessageSchema), 100000),
   }),
+  mutableStruct({
+    kind: Schema.Literal('brief'),
+    brief: briefPublishedSnapshotSchema,
+  }),
 ])
 export type SharedContent = typeof sharedContentSchema.Type
 export const sharePacketSchema = mutableStruct({
@@ -64,7 +69,7 @@ export const shareGrantSchema = mutableStruct({
 export const shareRecordSchema = mutableStruct({
   id: uuidSchema,
   source: hex(64),
-  kind: Schema.Literals(['artifact', 'thread']),
+  kind: Schema.Literals(['artifact', 'thread', 'brief']),
   version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   updatedAt: Schema.Number,
   signingKey: sharingKeySchema,

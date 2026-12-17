@@ -4,6 +4,8 @@ import { createBrowserDownloads } from './browser-download-viewer'
 import { decode, decodeResult } from './shared/schema.js'
 // Browser-only entry point, bundled into a self-contained canvas viewer by build-browser-viewer.mjs.
 import {
+  formatHttpAuthScheme,
+  isPlainHttpNonLoopback,
   remoteBrowserInputSchema,
   remoteBrowserMessageSchema,
   browserEndReasonSchema,
@@ -152,6 +154,22 @@ const dialogText = element('dialogText', HTMLParagraphElement)
 const dialogValue = element('dialogValue', HTMLInputElement)
 const cancelDialog = element('cancelDialog', HTMLButtonElement)
 let discardDialog: (() => void) | undefined
+const authDialog = element('authDialog', HTMLDialogElement)
+const authTitle = element('authTitle', HTMLHeadingElement)
+const authMeta = element('authMeta', HTMLParagraphElement)
+const authWarning = element('authWarning', HTMLParagraphElement)
+const authRetry = element('authRetry', HTMLParagraphElement)
+const authUsername = element('authUsername', HTMLInputElement)
+const authPassword = element('authPassword', HTMLInputElement)
+const authTogglePassword = element('authTogglePassword', HTMLButtonElement)
+let discardAuth: (() => void) | undefined
+let activeAuthId: string | undefined
+authTogglePassword.addEventListener('click', () => {
+  const show = authPassword.type === 'password'
+  authPassword.type = show ? 'text' : 'password'
+  authTogglePassword.textContent = show ? 'Hide' : 'Show'
+  authTogglePassword.setAttribute('aria-label', show ? 'Hide password' : 'Show password')
+})
 let socket: WebSocket | undefined
 const certificate = createBrowserCertificateViewer(
   element('siteInfo', HTMLButtonElement),
@@ -316,6 +334,8 @@ function enabled(value: boolean) {
     uploadPicker.disconnect()
     discardDialog?.()
     discardDialog = undefined
+    discardAuth?.()
+    discardAuth = undefined
     primaryModifier = undefined
     keyboardGestureUntil = 0
     canvas.style.cursor = ''
@@ -707,6 +727,67 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
         dialog.returnValue = ''
         dialog.addEventListener('close', respond)
         dialog.showModal()
+      } else if (message.type === 'authChallengeClosed') {
+        if (activeAuthId === message.id) {
+          discardAuth?.()
+          discardAuth = undefined
+        }
+      } else if (message.type === 'authChallenge') {
+        discardAuth?.()
+        const challengeId = message.id
+        activeAuthId = challengeId
+        const respondAuth = () => {
+          if (authDialog.open) return
+          authDialog.removeEventListener('close', respondAuth)
+          const accepted = authDialog.returnValue === 'accept'
+          const username = authUsername.value
+          const password = authPassword.value
+          authPassword.value = ''
+          authPassword.type = 'password'
+          authTogglePassword.textContent = 'Show'
+          authTogglePassword.setAttribute('aria-label', 'Show password')
+          if (activeAuthId === challengeId) activeAuthId = undefined
+          if (socket !== next || !online) return
+          send(
+            accepted
+              ? { type: 'auth', id: challengeId, accept: true, username, password }
+              : { type: 'auth', id: challengeId, accept: false },
+          )
+        }
+        discardAuth = () => {
+          authDialog.removeEventListener('close', respondAuth)
+          authPassword.value = ''
+          authPassword.type = 'password'
+          authTogglePassword.textContent = 'Show'
+          authTogglePassword.setAttribute('aria-label', 'Show password')
+          if (activeAuthId === challengeId) activeAuthId = undefined
+          if (authDialog.open) authDialog.close()
+        }
+        const schemeLabel = formatHttpAuthScheme(message.scheme)
+        const targetLabel = message.port ? `${message.host}:${message.port}` : message.host
+        authTitle.textContent = message.isProxy
+          ? 'Proxy authentication required'
+          : `Sign in to ${targetLabel}`
+        authMeta.textContent = message.realm
+          ? `${schemeLabel} authentication · “${message.realm}”`
+          : `${schemeLabel} authentication required`
+        const insecure = isPlainHttpNonLoopback(message.origin || message.url)
+        authWarning.hidden = !insecure
+        authWarning.textContent = insecure
+          ? 'Your connection to this site is not private (HTTP). Credentials are sent unencrypted.'
+          : ''
+        authRetry.hidden = message.attempt <= 1
+        authRetry.textContent =
+          message.attempt > 1 ? 'The server rejected your previous credentials. Try again.' : ''
+        if (message.attempt <= 1) authUsername.value = ''
+        authPassword.value = ''
+        authPassword.type = 'password'
+        authTogglePassword.textContent = 'Show'
+        authTogglePassword.setAttribute('aria-label', 'Show password')
+        authDialog.returnValue = ''
+        authDialog.addEventListener('close', respondAuth)
+        authDialog.showModal()
+        authUsername.focus()
       }
     } catch {
       notice('The host sent an invalid browser response.', true)

@@ -497,7 +497,9 @@ export function SharingPanel({
                               `${message.role === 'user' ? 'User' : 'Agent'}\n${message.text}`,
                           )
                           .join('\n\n')
-                      : `${sharing.preview.artifact.title}\n\n${sharing.preview.artifact.content}${sharing.preview.artifact.files?.map((file) => `\n\n${file.path}\n${file.content}`).join('') ?? ''}`}
+                      : sharing.preview.kind === 'brief'
+                        ? `${sharing.preview.brief.brief.title}\n\n${sharing.preview.brief.brief.summary}\n\n${sharing.preview.brief.decisions.map((decision) => `#${decision.decisionKey} ${decision.title}: ${decision.ruling}`).join('\n')}`
+                        : `${sharing.preview.artifact.title}\n\n${sharing.preview.artifact.content}${sharing.preview.artifact.files?.map((file) => `\n\n${file.path}\n${file.content}`).join('') ?? ''}`}
                   </Text>
                 </ScrollView>
               )}

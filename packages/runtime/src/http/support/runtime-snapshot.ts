@@ -1007,6 +1007,7 @@ export function runtimeSnapshot(
       agentRoomParticipationSupported: true,
       agentDesktopCuaSupported: true,
       agentPrepareProposalsSupported: true,
+      briefsSupported: true,
       ...(agentWidgets.length ? { agentWidgets } : {}),
       ...(terminalBrowserOpens.length ? { terminalBrowserOpens } : {}),
       projectWorktreeTransfersSupported: true,

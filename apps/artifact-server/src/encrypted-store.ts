@@ -443,7 +443,8 @@ export class EncryptedShareStore {
       const recovered = this.recoverMetadata(id, true)
       if (!recovered) throw unavailable()
       const { metadata, owner } = recovered
-      if (metadata.kind !== 'thread') throw new ShareError(400, 'Only threads accept suggestions')
+      if (metadata.kind !== 'thread' && metadata.kind !== 'brief')
+        throw new ShareError(400, 'Only threads and Briefs accept suggestions')
       const previous = this.artifacts.db
         .prepare('SELECT body FROM encrypted_suggestions WHERE share=? AND id=?')
         .get(id, input.id)

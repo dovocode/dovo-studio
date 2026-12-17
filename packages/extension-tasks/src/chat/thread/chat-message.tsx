@@ -13,6 +13,7 @@ import {
 import {
   responseReply,
   responseSelectionReply,
+  parseUserMessageQuotes,
   artifactReferences,
   watchMessage,
   hasToolImages,
@@ -354,14 +355,87 @@ export const ChatMessage = memo(function ChatMessage({
                 </span>
               )}
               {message.text ? (
-                <TaskMessageResponse
-                  onUseTemplate={onUseTemplate}
-                  taskId={taskId}
-                  preserveLineBreaks
-                  userMessage={message.role === 'user'}
-                >
-                  {message.text}
-                </TaskMessageResponse>
+                message.role === 'user' ? (
+                  (() => {
+                    const segments = parseUserMessageQuotes(message.text)
+                    if (!segments.some((segment) => segment.kind === 'quote')) {
+                      return (
+                        <TaskMessageResponse
+                          onUseTemplate={onUseTemplate}
+                          taskId={taskId}
+                          preserveLineBreaks
+                          userMessage
+                        >
+                          {message.text}
+                        </TaskMessageResponse>
+                      )
+                    }
+                    return (
+                      <div className="flex min-w-0 flex-col gap-2">
+                        {segments.map((segment, index) =>
+                          segment.kind === 'quote' ? (
+                            <blockquote
+                              key={`quote-${index}`}
+                              className="m-0 flex min-w-0 flex-col gap-1 rounded-lg border border-border/40 border-l-2 border-l-primary/70 bg-background/45 px-3 py-2 text-[0.8125rem] leading-relaxed text-foreground/85"
+                            >
+                              {segment.label &&
+                                (segment.messageId ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const target = document.getElementById(
+                                        `message-${taskId}-${segment.messageId}`,
+                                      )
+                                      target?.scrollIntoView({
+                                        behavior: 'smooth',
+                                        block: 'center',
+                                      })
+                                    }}
+                                    className="inline-flex w-fit items-center gap-1.5 text-[0.6875rem] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                                  >
+                                    <Quote
+                                      className="size-3 shrink-0 text-primary/80"
+                                      aria-hidden
+                                    />
+                                    <span>{segment.label}</span>
+                                  </button>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-medium text-muted-foreground">
+                                    <Quote
+                                      className="size-3 shrink-0 text-primary/80"
+                                      aria-hidden
+                                    />
+                                    <span>{segment.label}</span>
+                                  </span>
+                                ))}
+                              <p className="m-0 whitespace-pre-wrap break-words text-foreground/85">
+                                {segment.quote}
+                              </p>
+                            </blockquote>
+                          ) : (
+                            <TaskMessageResponse
+                              key={`text-${index}`}
+                              onUseTemplate={onUseTemplate}
+                              taskId={taskId}
+                              preserveLineBreaks
+                              userMessage
+                            >
+                              {segment.text}
+                            </TaskMessageResponse>
+                          ),
+                        )}
+                      </div>
+                    )
+                  })()
+                ) : (
+                  <TaskMessageResponse
+                    onUseTemplate={onUseTemplate}
+                    taskId={taskId}
+                    preserveLineBreaks
+                  >
+                    {message.text}
+                  </TaskMessageResponse>
+                )
               ) : (
                 <span className="text-xs text-muted-foreground">
                   {message.attachments?.length ? '' : 'No response text'}

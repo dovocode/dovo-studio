@@ -1,4 +1,5 @@
 import { pipelineSignal, type PipelineSignal } from '../scm/work/work-presentation.js'
+import { userMessagePreview } from '../conversation/presentation/response-reply.js'
 import type { MessageSource } from './message-source.js'
 
 export type WatchThreadInfo = {
@@ -208,7 +209,7 @@ export function watchMessage(message: {
 
 export function watchMessagePreview(message: { id: string; text: string }) {
   const watch = watchMessage(message)
-  return watch ? `${watch.label} · ${watch.title}` : message.text
+  return watch ? `${watch.label} · ${watch.title}` : userMessagePreview(message.text)
 }
 
 export type WatchPipelineJob = {

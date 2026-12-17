@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react'
+import { View } from 'react-native'
 import {
   composerBotAvatarSignature,
   composerReferenceBots,
@@ -7,6 +8,7 @@ import {
   messageReferences,
   parseBotAvatarSignature,
   parseStudioItemsSignature,
+  parseUserMessageQuotes,
   resolveScopedAgents,
   runtimeComputerName,
   taskResources,
@@ -18,6 +20,7 @@ import {
   type useRuntime,
 } from '../../../runtime/connection/provider'
 import { Text } from '../../../ui/content/text'
+import { Icon } from '../../../ui/controls/icon'
 import { useTheme } from '../../../ui/theme'
 import { useConversationSelector } from '../state/provider'
 import { threadLocalPreviewOrigin } from '../../preview/thread-local-browser-preview'
@@ -229,7 +232,7 @@ const ReferencedUserMessageText = memo(function ReferencedUserMessageText({
   )
 })
 
-export const UserMessageText = memo(function UserMessageText({
+const UserMessageSegmentText = memo(function UserMessageSegmentText({
   text,
   onLink,
 }: {
@@ -238,4 +241,90 @@ export const UserMessageText = memo(function UserMessageText({
 }) {
   if (!referenceSigil.test(text)) return <PlainUserMessageText text={text} onLink={onLink} />
   return <ReferencedUserMessageText text={text} onLink={onLink} />
+})
+
+const UserMessageQuoteBlock = memo(function UserMessageQuoteBlock({
+  quote,
+  label,
+}: {
+  quote: string
+  label?: string
+}) {
+  const { colors, mode, styles } = useTheme()
+  const backdrop = mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.045)'
+  return (
+    <View
+      accessible
+      accessibilityLabel={label ? `${label}: ${quote}` : quote}
+      style={{
+        borderRadius: 10,
+        borderLeftWidth: 3,
+        borderLeftColor: colors.accent,
+        backgroundColor: backdrop,
+        paddingVertical: 8,
+        paddingHorizontal: 10,
+        gap: 4,
+      }}
+    >
+      {!!label && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <Icon name="quote" size={11} color={colors.accent} />
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.muted,
+              {
+                fontSize: 11.5,
+                fontWeight: '600',
+                letterSpacing: 0.1,
+                color: colors.muted,
+              },
+            ]}
+          >
+            {label}
+          </Text>
+        </View>
+      )}
+      <Text
+        selectable
+        style={[
+          styles.chatText,
+          {
+            fontSize: 13.5,
+            lineHeight: 19,
+            opacity: 0.86,
+          },
+        ]}
+      >
+        {quote}
+      </Text>
+    </View>
+  )
+})
+
+export const UserMessageText = memo(function UserMessageText({
+  text,
+  onLink,
+}: {
+  text: string
+  onLink: (url: string) => void
+}) {
+  const segments = useMemo(() => parseUserMessageQuotes(text), [text])
+  const hasQuote = segments.some((segment) => segment.kind === 'quote')
+  if (!hasQuote) return <UserMessageSegmentText text={text} onLink={onLink} />
+  return (
+    <View style={{ gap: 8 }}>
+      {segments.map((segment, index) =>
+        segment.kind === 'quote' ? (
+          <UserMessageQuoteBlock
+            key={`quote-${index}`}
+            quote={segment.quote}
+            label={segment.label}
+          />
+        ) : (
+          <UserMessageSegmentText key={`text-${index}`} text={segment.text} onLink={onLink} />
+        ),
+      )}
+    </View>
+  )
 })

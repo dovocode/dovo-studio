@@ -1,5 +1,6 @@
 import { decode } from '@dovo/protocol'
 import {
+  agentChoiceDisplayName,
   builtInAgentDefinition,
   harnessIconProvider,
   isAntigravityAcp,
@@ -87,15 +88,12 @@ export function taskHarnessChoices(
         ? 'antigravity'
         : 'acp') as HarnessIconProvider,
     })),
-    ...agents.map((agent) => {
-      const label = acpHarnessName(agent, installations) ?? harnessNames[agent.provider]
-      return {
-        id: `agent:${agent.id}`,
-        name: agent.name === label ? agent.name : `${agent.name} · ${label}`,
-        provider: agent.provider,
-        iconProvider: harnessIconProvider(agent),
-      }
-    }),
+    ...agents.map((agent) => ({
+      id: `agent:${agent.id}`,
+      name: agentChoiceDisplayName(agent, installations),
+      provider: agent.provider,
+      iconProvider: harnessIconProvider(agent),
+    })),
   ]
     .filter((choice) => {
       // Discovery gates switching harnesses, not editing the task's existing configuration.

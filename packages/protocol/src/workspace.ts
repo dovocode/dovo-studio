@@ -31,6 +31,7 @@ import { resourceSettingsSchema } from './shared/resources.js'
 import { containerSandboxSchema } from './tasks/container-sandbox.js'
 import { attachmentSchema, MAX_ATTACHMENTS } from './shared/attachments.js'
 import { messageCitationsSchema, replyToReferenceSchema } from './conversation/citations.js'
+import { modelDisplayName, reasoningShortLabel } from './tasks/model-display-name.js'
 import { Schema, Struct } from 'effect'
 import { forgeBindingSchema, forgeProviderSchema } from './scm/forges/forges.js'
 import type { TaskSummary, TaskTurnSummary } from './tasks/task-summary.js'
@@ -510,7 +511,9 @@ export function queuedModelAgent<T extends TaskHarness>(
   return selected
 }
 export function turnSettingsLabel(settings: TurnSettings) {
-  return `${settings.model || 'Provider default'} · ${settings.reasoning || 'Default reasoning'}`
+  const model = settings.model ? modelDisplayName(settings.model) : 'Provider default'
+  const reasoning = settings.reasoning ? reasoningShortLabel(settings.reasoning) : ''
+  return reasoning ? `${model} · ${reasoning}` : model
 }
 export const messageSchema = mutableStruct({
   /** Runtime-authored source; client sends cannot choose another sender. */
@@ -748,6 +751,8 @@ export const linkedPullRequestSchema = mutableStruct({
   title: maxValue(Schema.String, 2000),
 })
 export const taskSchema = mutableStruct({
+  /** Optional Brief bound to this thread for durable decisions, specs, prototypes, and work. */
+  briefId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
   /** An isolated automation worker owned by a Bot, never the coordinator itself. */
   botJob: Schema.optional(mutableStruct({ botId: Schema.String, runId: Schema.String })),
   /** A saved Bot invocation. Human mentions copy the source on its computer. */

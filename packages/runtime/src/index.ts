@@ -15,6 +15,11 @@ export { startupProfile } from './diagnostics/startup-profile.js'
 export * from './server-maintenance.js'
 export { recordLastCrash } from './storage/last-crash.js'
 export { checkAdapterUpdates, type AdapterDiagnostic } from './agents/execution/diagnostics.js'
+export {
+  createExternalBriefMcpServer,
+  runExternalBriefMcpStdio,
+  type ExternalBriefMcpOptions,
+} from './briefs/external-mcp.js'
 
 export interface RuntimeOptions {
   databasePath: string

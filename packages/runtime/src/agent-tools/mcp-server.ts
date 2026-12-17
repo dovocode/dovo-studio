@@ -295,6 +295,7 @@ const subagentCompactCoreTools = new Set([
 const strictInputs = new Set([
   'studio_extensions',
   'dashboards',
+  'brief',
   'subagent_spawn',
   'subagent_spawn_many',
   'pipeline_watch',
@@ -676,6 +677,45 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           manifest: { type: 'object' as const },
           marketplace: { type: 'object' as const },
           plugins: { type: 'object' as const },
+        },
+        required: ['action'],
+      },
+    },
+    {
+      name: 'brief',
+      description:
+        'Read project Brief decisions, pages, and work items; propose draft decisions or claim/update work. Agents cannot self-approve decisions.',
+      inputSchema: {
+        type: 'object' as const,
+        properties: {
+          action: {
+            type: 'string' as const,
+            enum: readOnly
+              ? ['get_context', 'changes_since', 'list_work', 'get_decision', 'get_page']
+              : [
+                  'get_context',
+                  'changes_since',
+                  'list_work',
+                  'get_decision',
+                  'get_page',
+                  'propose_decision',
+                  'claim_work',
+                  'post_progress',
+                  'submit_result',
+                ],
+          },
+          briefId: { type: 'string' as const },
+          since: { type: 'string' as const },
+          decisionKey: { type: 'string' as const },
+          pageSlug: { type: 'string' as const },
+          workItemId: { type: 'string' as const },
+          expectedRevision: { type: 'integer' as const, minimum: 0 },
+          title: { type: 'string' as const },
+          ruling: { type: 'string' as const },
+          body: { type: 'string' as const },
+          supersedes: { type: 'array' as const, items: { type: 'string' as const } },
+          summary: { type: 'string' as const },
+          status: { type: 'string' as const, enum: ['in_progress', 'in_review', 'blocked'] },
         },
         required: ['action'],
       },
@@ -2634,6 +2674,16 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               parentRunId,
               command: input,
             }),
+          )
+        case 'brief':
+          if (
+            !['get_context', 'changes_since', 'list_work', 'get_decision', 'get_page'].includes(
+              String(input.action ?? ''),
+            )
+          )
+            writable()
+          return text(
+            await post('/api/agent/briefs', { taskId: task, parentRunId, command: input }),
           )
         case 'dashboards':
           if (input.action !== 'list' && input.action !== 'read') writable()

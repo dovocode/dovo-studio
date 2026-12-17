@@ -961,6 +961,8 @@ export const snapshotSchema = mutableStruct({
   agentDesktopCuaSupported: Schema.optional(Schema.Literal(true)),
   /** Review-card proposals for MCP servers, Bots, redacted problem reports, and guest shares. */
   agentPrepareProposalsSupported: Schema.optional(Schema.Literal(true)),
+  /** Project-scoped Briefs for durable decisions, living specs, work items, and prototypes. */
+  briefsSupported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),
   projectWorktreeTransfersSupported: Schema.optional(Schema.Boolean),

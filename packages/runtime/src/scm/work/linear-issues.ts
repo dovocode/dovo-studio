@@ -83,6 +83,40 @@ const updateState = `mutation DovoIssueStatus($id: String!, $input: IssueUpdateI
 const createComment = `mutation DovoIssueComment($input: CommentCreateInput!) {
   commentCreate(input: $input) { success }
 }`
+const createIssueMutation = `mutation DovoIssueCreate($input: IssueCreateInput!) {
+  issueCreate(input: $input) {
+    success
+    issue { id identifier title url state { name } }
+  }
+}`
+const firstTeamQuery = `query DovoFirstLinearTeam { teams(first: 1) { nodes { id key } } }`
+const createIssueResponse = mutableStruct({
+  data: mutableStruct({
+    issueCreate: Schema.optional(
+      mutableStruct({
+        success: Schema.Boolean,
+        issue: Schema.optional(
+          Schema.NullOr(
+            mutableStruct({
+              id: Schema.String,
+              identifier: Schema.String,
+              title: Schema.String,
+              url: Schema.String,
+              state: Schema.optional(Schema.NullOr(mutableStruct({ name: Schema.String }))),
+            }),
+          ),
+        ),
+      }),
+    ),
+  }),
+})
+const firstTeamResponse = mutableStruct({
+  data: mutableStruct({
+    teams: mutableStruct({
+      nodes: mutableArray(mutableStruct({ id: Schema.String, key: Schema.String })),
+    }),
+  }),
+})
 const mutationResponse = mutableStruct({
   data: mutableStruct({
     issueUpdate: Schema.optional(mutableStruct({ success: Schema.Boolean })),
@@ -404,6 +438,31 @@ export class LinearSettings {
   remove() {
     this.db.prepare("DELETE FROM documents WHERE id = 'linear-api-key'").run()
     this.invalidate()
+  }
+  async createIssue(input: { title: string; description: string; teamId?: string }) {
+    const key = this.key()
+    if (!key) throw new HttpError(400, 'Configure a Linear API key before creating Linear issues.')
+    let teamId = input.teamId?.trim()
+    if (!teamId) {
+      const teamData = await linearGraphQL(key, firstTeamQuery, {})
+      teamId = decodeResult(firstTeamResponse, teamData).data?.data.teams.nodes[0]?.id
+      if (!teamId) throw new HttpError(400, 'No Linear team is available for this API key.')
+    }
+    const response = await linearGraphQL(key, createIssueMutation, {
+      input: { teamId, title: input.title, description: input.description },
+    })
+    const created = decodeResult(createIssueResponse, response).data?.data.issueCreate
+    if (!created?.success || !created.issue) {
+      throw new HttpError(422, 'Linear could not create this issue.')
+    }
+    return {
+      provider: 'linear' as const,
+      issueId: created.issue.id,
+      issueKey: created.issue.identifier,
+      title: created.issue.title,
+      url: created.issue.url,
+      state: created.issue.state?.name,
+    }
   }
 }
 

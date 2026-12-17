@@ -1,4 +1,5 @@
 import type { RunPolicy } from './run-credentials.js'
+import { AGENT_BRIEF_READ_ACTIONS } from '@dovo/protocol'
 import { agentDashboardAction, agentDashboardReadActions } from '../dashboards/agent-command.js'
 
 export type AgentDenialReason =
@@ -110,6 +111,15 @@ export const AGENT_ENDPOINT_POLICIES: readonly AgentOperationPolicy[] = [
     scope: 'runtime',
     approval: 'none',
     readOnlyActions: agentDashboardReadActions,
+  },
+  {
+    endpoint: '/api/agent/briefs',
+    tool: 'brief',
+    access: 'mixed',
+    scope: 'project',
+    approval: 'none',
+    readOnlyActions: AGENT_BRIEF_READ_ACTIONS,
+    capabilityFlag: 'briefsSupported',
   },
   {
     endpoint: '/api/agent/studio-extensions',

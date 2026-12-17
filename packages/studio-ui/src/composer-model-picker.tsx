@@ -41,6 +41,7 @@ import {
   harnessChoiceId,
   acpHarnessChoiceId,
   isAntigravityAcp,
+  isAntigravityHarness,
   isNamedModelId,
   modelCatalogChoices,
   modelDisplayName,
@@ -61,11 +62,19 @@ type PickerItem = {
   sourceAgentId?: string
 }
 /** `harness:claude` or `agent:<id>`, as a short label for a sandbox note. */
-function harnessNoteLabel(id: string) {
-  const [kind, value = id] = id.split(':')
-  return kind === 'harness' && value in providers
-    ? providers[value as keyof typeof providers].short
-    : value
+function harnessNoteLabel(id: string, agents: readonly Agent[] = []) {
+  const colon = id.indexOf(':')
+  const kind = colon >= 0 ? id.slice(0, colon) : ''
+  const value = colon >= 0 ? id.slice(colon + 1) : id
+  if (kind === 'harness' && value in providers)
+    return providers[value as keyof typeof providers].short
+  if (kind === 'agent') {
+    const matched = agents.find((agent) => agent.id === value)
+    if (matched?.name) return matched.name
+    const preset = builtInAgentDefinition(value)
+    if (preset?.name) return preset.name
+  }
+  return value
 }
 
 const selectModelPickerWorkspace = (store: WorkspaceContextValue) => ({
@@ -790,13 +799,15 @@ export function ComposerModelPicker({
                       !browsedAgent &&
                       p === activeProvider &&
                       !activeInstallationId
+                    const directAntigravity = p === 'acp' && isAntigravityHarness(value)
+                    const label = directAntigravity ? 'Antigravity' : providers[p].short
                     return (
                       <button
                         key={p}
                         type="button"
-                        aria-label={`${providers[p].short} models`}
+                        aria-label={`${label} models`}
                         aria-pressed={activeHarness}
-                        title={`${providers[p].short} · available on this computer`}
+                        title={`${label} · available on this computer`}
                         className={cn(
                           'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-inner)] border px-2 text-xs transition-[background-color,border-color,color] duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus',
                           activeHarness
@@ -813,8 +824,11 @@ export function ComposerModelPicker({
                           userNavigated.current = false
                         }}
                       >
-                        <HarnessIcon provider={p} className="size-3.5 shrink-0" />
-                        <span className="truncate">{providers[p].short}</span>
+                        <HarnessIcon
+                          provider={directAntigravity ? 'antigravity' : p}
+                          className="size-3.5 shrink-0"
+                        />
+                        <span className="truncate">{label}</span>
                       </button>
                     )
                   })}
@@ -865,13 +879,15 @@ export function ComposerModelPicker({
                       !browsedAgent &&
                       activeProvider === 'acp' &&
                       activeInstallationId === installation.id
+                    const antigravity = isAntigravityAcp(installation.id, '', [])
+                    const label = antigravity ? 'Antigravity' : installation.name
                     return (
                       <button
                         key={installation.id}
                         type="button"
-                        aria-label={`${installation.name} models`}
+                        aria-label={`${label} models`}
                         aria-pressed={activeHarness}
-                        title={installation.name}
+                        title={label}
                         className={cn(
                           'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-inner)] border px-2 text-xs transition-[background-color,border-color,color] duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus',
                           activeHarness
@@ -889,12 +905,10 @@ export function ComposerModelPicker({
                         }}
                       >
                         <HarnessIcon
-                          provider={
-                            isAntigravityAcp(installation.id, '', []) ? 'antigravity' : 'acp'
-                          }
+                          provider={antigravity ? 'antigravity' : 'acp'}
                           className="size-3.5 shrink-0"
                         />
-                        <span className="max-w-36 truncate">{installation.name}</span>
+                        <span className="max-w-36 truncate">{label}</span>
                       </button>
                     )
                   })}
@@ -1022,13 +1036,22 @@ export function ComposerModelPicker({
                             <span className="min-w-0 flex-1 truncate">{item.name}</span>
                             {selected && <Check className="size-3.5 shrink-0 text-ink-accent" />}
                           </span>
-                          {item.agent && (
-                            <span className="mt-0.5 block truncate text-[length:var(--type-caption-meta-size)] text-ink-secondary">
-                              {acpHarnessName(item.agent, installations) ??
-                                providers[item.provider].short}{' '}
-                              · {modelDisplayName(item.agent.model) || 'Default model'}
-                            </span>
-                          )}
+                          {item.agent &&
+                            (() => {
+                              const harnessText =
+                                acpHarnessName(item.agent, installations) ??
+                                providers[item.provider].short
+                              const modelText =
+                                modelDisplayName(item.agent.model) || 'Default model'
+                              const redundantHarness =
+                                !!builtInAgentDefinition(item.agent.id) ||
+                                item.name.toLowerCase().includes(harnessText.toLowerCase())
+                              return (
+                                <span className="mt-0.5 block truncate text-[length:var(--type-caption-meta-size)] text-ink-secondary">
+                                  {redundantHarness ? modelText : `${harnessText} · ${modelText}`}
+                                </span>
+                              )
+                            })()}
                         </button>
                         {!item.agent && manageModels && (
                           <button
@@ -1100,7 +1123,7 @@ export function ComposerModelPicker({
                       item.supported ? 'text-ink-secondary' : 'text-status-danger',
                     )}
                   >
-                    {uiText('Sandbox')} · {harnessNoteLabel(item.id)}: {item.note}
+                    {uiText('Sandbox')} · {harnessNoteLabel(item.id, agents)}: {item.note}
                   </p>
                 ))}
                 {availability.error && (

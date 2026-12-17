@@ -464,7 +464,7 @@ export class SharingClient {
       await this.request(origin, '/v2/shares'),
     ).shares
   }
-  source(kind: 'artifact' | 'thread', id: string, key: string) {
+  source(kind: SharedContent['kind'], id: string, key: string) {
     // Opaque source IDs keep local task and artifact IDs off the public service.
     return sharingHash(JSON.stringify(['dovo-share-source-v1', key, kind, id]))
   }

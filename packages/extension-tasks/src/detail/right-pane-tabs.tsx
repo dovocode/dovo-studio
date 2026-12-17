@@ -17,6 +17,7 @@ const labels = {
   projects: 'Linked projects',
   devices: 'Devices',
   artifacts: 'Artifacts',
+  brief: 'Brief',
   'bot-settings': 'Bot settings',
   'bot-mcp': 'MCP servers',
   'bot-skills': 'Skills',
@@ -28,6 +29,7 @@ export type RightPaneTab = keyof typeof labels
 export const rightPaneTabsToAdd = [
   'changes',
   'files',
+  'brief',
   'browser',
   'terminal',
   'side-chats',

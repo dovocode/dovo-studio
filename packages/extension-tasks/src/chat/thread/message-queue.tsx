@@ -5,7 +5,7 @@ import {
   canSendQueuedImmediately,
   queuedMessageVersion,
   randomUUID,
-  turnSettingsLabel,
+  turnSettingsBadge,
   type PendingMessage,
 } from '@dovo/protocol'
 import { WatchMessageCard } from './watch-message'
@@ -18,7 +18,6 @@ import {
   Ellipsis,
   Eye,
   Clock3,
-  SlidersHorizontal,
   Copy,
   CornerUpRight,
   GripVertical,
@@ -43,6 +42,7 @@ import {
   DialogContent,
   DialogTitle,
   DropdownMenu,
+  HarnessIcon,
   IconButton,
   MenuContent,
   MenuItem,
@@ -70,6 +70,7 @@ export function MessageQueue({
     request,
     connected,
     taskQueue,
+    acpInstallations,
     queueSendNowSupported,
     promptQueueStagingSupported,
     queueRestorePlanSupported,
@@ -77,6 +78,7 @@ export function MessageQueue({
     request: store.request,
     connected: store.connected,
     taskQueue: store.workspace.tasks.find((item) => item.id === task.id)?.queue,
+    acpInstallations: store.snapshot?.acpInstallations,
     queueSendNowSupported: store.snapshot?.queueSendNowSupported === true,
     promptQueueStagingSupported: store.snapshot?.promptQueueStagingSupported === true,
     queueRestorePlanSupported: store.snapshot?.queueRestorePlanSupported === true,
@@ -579,22 +581,30 @@ export function MessageQueue({
                 </div>
                 {message.plan && (
                   <span
-                    className="shrink-0 rounded bg-primary/15 px-1 text-[0.625rem] font-medium text-primary"
+                    className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[0.625rem] font-medium text-primary"
                     title="Runs read-only and replies with a plan"
                   >
                     Plan
                   </span>
                 )}
-                {message.turnSettings && (
-                  <span
-                    className="flex size-3 shrink-0 items-center text-muted-foreground"
-                    role="img"
-                    aria-label={`Custom turn settings: ${turnSettingsLabel(message.turnSettings)}`}
-                    title={turnSettingsLabel(message.turnSettings)}
-                  >
-                    <SlidersHorizontal size={12} />
-                  </span>
-                )}
+                {message.turnSettings &&
+                  (() => {
+                    const badge = turnSettingsBadge(message.turnSettings, acpInstallations)
+                    return (
+                      <span
+                        className="inline-flex max-w-44 shrink-0 items-center gap-1 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 text-[0.6875rem] font-medium text-foreground/85"
+                        aria-label={`Custom turn settings: ${badge.fullLabel}`}
+                        title={badge.fullLabel}
+                      >
+                        <HarnessIcon
+                          provider={badge.iconProvider}
+                          harness={badge.harness}
+                          className="size-3 shrink-0"
+                        />
+                        <span className="truncate">{badge.pillLabel}</span>
+                      </span>
+                    )
+                  })()}
                 {pending?.some((item) => item.message.id === message.id) && (
                   <span
                     role="status"

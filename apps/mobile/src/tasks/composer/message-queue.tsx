@@ -9,17 +9,19 @@ import { Effect } from 'effect'
 import {
   watchMessage,
   watchMessagePreview,
+  parseUserMessageQuotes,
   messageSourceLabel,
   messageSourceFor,
   queuedMessageVersion,
   canSendQueuedImmediately,
   randomUUID,
-  turnSettingsLabel,
+  turnSettingsBadge,
   responses,
   type Task,
 } from '@dovo/protocol'
 import { WatchMessageCard } from '../conversation/components/watch-message'
 import { MessageSource } from '../conversation/components/message-source'
+import { HarnessIcon } from '../../agents/harness-icon'
 import { pendingQueue } from './pending-send'
 import { ScrollView, View } from 'react-native'
 import { GestureDetector, Pressable } from 'react-native-gesture-handler'
@@ -39,6 +41,7 @@ import { Sheet } from '../../ui/layout/sheet'
 const selectMessageQueueRuntime = (runtime: Runtime) => ({
   connected: runtime.connected,
   callEffect: runtime.callEffect,
+  acpInstallations: runtime.snapshot?.acpInstallations,
   queueSendNowSupported: runtime.snapshot?.queueSendNowSupported === true,
   promptQueueStagingSupported: runtime.snapshot?.promptQueueStagingSupported === true,
 })
@@ -56,11 +59,16 @@ export function MessageQueue({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, mode, styles } = useTheme()
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const { connected, callEffect, queueSendNowSupported, promptQueueStagingSupported } =
-      useSelectedRuntime(runtimeProvider, selectMessageQueueRuntime),
+  const {
+      connected,
+      callEffect,
+      acpInstallations,
+      queueSendNowSupported,
+      promptQueueStagingSupported,
+    } = useSelectedRuntime(runtimeProvider, selectMessageQueueRuntime),
     { run, busy: requestBusy, error } = useAction()
   const admitted = useRef(false)
   const pendingOrderRef = useRef<string | null>(null)
@@ -589,8 +597,66 @@ export function MessageQueue({
                             uiText(' · {value0} files', { value0: message.attachments.length })}
                         </Text>
                       </View>
-                      {message.plan && <Icon name="checklist" size={12} color={colors.accent} />}
-                      {message.turnSettings && <Icon name="tune" size={12} color={colors.muted} />}
+                      {message.plan && (
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 3,
+                            borderRadius: 999,
+                            backgroundColor: colors.selection,
+                            paddingHorizontal: 7,
+                            paddingVertical: 2,
+                          }}
+                        >
+                          <Icon name="checklist" size={11} color={colors.accent} />
+                          <Text
+                            numberOfLines={1}
+                            style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}
+                          >
+                            {uiText('Plan')}
+                          </Text>
+                        </View>
+                      )}
+                      {message.turnSettings &&
+                        (() => {
+                          const badge = turnSettingsBadge(message.turnSettings, acpInstallations)
+                          return (
+                            <View
+                              accessibilityLabel={badge.fullLabel}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 4,
+                                maxWidth: 148,
+                                borderRadius: 999,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                backgroundColor: colors.surface,
+                                paddingHorizontal: 7,
+                                paddingVertical: 2,
+                              }}
+                            >
+                              <HarnessIcon
+                                provider={badge.iconProvider}
+                                harness={badge.harness}
+                                size={12}
+                              />
+                              <Text
+                                numberOfLines={1}
+                                ellipsizeMode="tail"
+                                style={{
+                                  flexShrink: 1,
+                                  fontSize: 11,
+                                  fontWeight: '500',
+                                  color: colors.text,
+                                }}
+                              >
+                                {badge.pillLabel}
+                              </Text>
+                            </View>
+                          )
+                        })()}
                     </Pressable>
                   </QueueDragTarget>
 
@@ -751,9 +817,61 @@ export function MessageQueue({
                     : undefined
                 }
               />
+            ) : selected.text ? (
+              (() => {
+                const segments = parseUserMessageQuotes(selected.text)
+                if (!segments.some((segment) => segment.kind === 'quote')) {
+                  return (
+                    <Text selectable style={styles.text}>
+                      {selected.text}
+                    </Text>
+                  )
+                }
+                const quoteBg =
+                  mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.045)'
+                return (
+                  <View style={{ gap: 8 }}>
+                    {segments.map((segment, segmentIndex) =>
+                      segment.kind === 'quote' ? (
+                        <View
+                          key={`quote-${segmentIndex}`}
+                          style={{
+                            borderRadius: 10,
+                            borderLeftWidth: 3,
+                            borderLeftColor: colors.accent,
+                            backgroundColor: quoteBg,
+                            paddingVertical: 8,
+                            paddingHorizontal: 10,
+                            gap: 4,
+                          }}
+                        >
+                          {!!segment.label && (
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                              <Icon name="quote" size={11} color={colors.accent} />
+                              <Text style={[styles.muted, { fontSize: 11.5, fontWeight: '600' }]}>
+                                {segment.label}
+                              </Text>
+                            </View>
+                          )}
+                          <Text
+                            selectable
+                            style={[styles.text, { fontSize: 13.5, lineHeight: 19, opacity: 0.86 }]}
+                          >
+                            {segment.quote}
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text key={`text-${segmentIndex}`} selectable style={styles.text}>
+                          {segment.text}
+                        </Text>
+                      ),
+                    )}
+                  </View>
+                )
+              })()
             ) : (
               <Text selectable style={styles.text}>
-                {selected.text || selected.attachments?.map((file) => file.name).join(', ')}
+                {selected.attachments?.map((file) => file.name).join(', ')}
               </Text>
             )}
             {!!selected.text && !!selected.attachments?.length && (
@@ -761,9 +879,31 @@ export function MessageQueue({
                 {selected.attachments.map((file) => file.name).join(', ')}
               </Text>
             )}
-            {selected.turnSettings && (
-              <Text style={styles.muted}>{turnSettingsLabel(selected.turnSettings)}</Text>
-            )}
+            {selected.turnSettings &&
+              (() => {
+                const badge = turnSettingsBadge(selected.turnSettings, acpInstallations)
+                return (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      alignSelf: 'flex-start',
+                      gap: 6,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      backgroundColor: colors.surface,
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                    }}
+                  >
+                    <HarnessIcon provider={badge.iconProvider} harness={badge.harness} size={14} />
+                    <Text style={[styles.text, { fontSize: 12.5, fontWeight: '500' }]}>
+                      {badge.fullLabel}
+                    </Text>
+                  </View>
+                )
+              })()}
             {selected.turnSettings && (
               <Text style={styles.muted}>
                 <InterfaceText>

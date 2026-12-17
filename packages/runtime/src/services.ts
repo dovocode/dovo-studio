@@ -4,6 +4,11 @@ import { studioDataDirectory } from './dashboards/data-sources.js'
 import { StudioExtensions } from './studio-extensions/extensions.js'
 import { HarnessPlugins } from './agents/plugins/harness-plugins.js'
 import { Dashboards } from './dashboards/dashboards.js'
+import { BriefStore } from './storage/briefs.js'
+import { BriefGitReader } from './briefs/git-reader.js'
+import { BriefService } from './briefs/brief-service.js'
+import { runClientEffect } from '@dovo/client-runtime'
+import { forgeWorkOptionsSchema, forgeWorkResultSchema, SCRATCH_PROJECT_ID } from '@dovo/protocol'
 import { QueueTemplates } from './agents/tasks/queue-templates.js'
 import { piSessionStorage, recoverPiSessionCopies } from './agents/providers/pi/session-copies.js'
 import { reconcileTransferOwnership } from './scm/repositories/project-transfer-fences.js'
@@ -739,6 +744,112 @@ export function createServices(
   git.retrieval = retrieval
   pulls.communication = retrieval
   const forgeWork = new ForgeWork(db, store, git, forges, pulls, () => commands.get())
+  const linearSettings = new LinearSettings(db)
+  const briefStore = new BriefStore(db)
+  const briefs = new BriefService(
+    briefStore,
+    new BriefGitReader(() => commands.get().git),
+    {
+      listTasks: () => store.get().tasks.map((task) => store.taskSummary(task.id)),
+      listRepositories: () => store.get().repositories,
+      getTask: (taskId) => {
+        try {
+          return store.taskSummary(taskId)
+        } catch {
+          return undefined
+        }
+      },
+      bindTaskToBrief: (taskId, briefId) => {
+        try {
+          store.updateTask(taskId, (current) => ({ ...current, briefId }))
+        } catch {
+          // Ignore if task no longer exists.
+        }
+      },
+      enqueueUpdate: async ({ taskId, messageId, text, wakeIdle }) => {
+        try {
+          const current = store.taskSummary(taskId)
+          await runClientEffect(
+            tasks.sendEffect(
+              taskId,
+              messageId,
+              text,
+              [],
+              false,
+              false,
+              undefined,
+              { kind: 'user' },
+              false,
+              !wakeIdle && current.status !== 'running',
+              true,
+            ),
+          )
+          return true
+        } catch {
+          return false
+        }
+      },
+      spawnWorkItemThread: async ({ brief, workItem, prompt, execution }) => {
+        const defaultAgentId = store.get().agents[0]?.id ?? ''
+        const created = tasks.create({
+          title: workItem.title,
+          briefId: brief.id,
+          agentId: defaultAgentId,
+          repositoryId: brief.repositoryId ?? SCRATCH_PROJECT_ID,
+          execution,
+          objective: '',
+        })
+        await runClientEffect(
+          tasks.sendEffect(created.id, randomUUID(), prompt, [], false, false, undefined, {
+            kind: 'user',
+          }),
+        )
+        return { taskId: created.id }
+      },
+    },
+    artifacts,
+    {
+      createIssue: async ({ repositoryId, provider, title, body, issueType, linearTeamId }) => {
+        if (provider === 'linear') {
+          return await linearSettings.createIssue({
+            title,
+            description: body,
+            teamId: linearTeamId,
+          })
+        }
+        const rawOptions = await forgeWork.request(repositoryId, 'options', {})
+        const options = decode(forgeWorkOptionsSchema, rawOptions)
+        if (!options.issues) {
+          throw new HttpError(
+            400,
+            options.issueNotice ??
+              'This project forge does not support native issue creation. Link an external issue or choose Linear.',
+          )
+        }
+        const rawCreated = await forgeWork.request(repositoryId, 'issues/create', {
+          title,
+          body,
+          ...(issueType ? { issueType } : {}),
+        })
+        const created = decode(forgeWorkResultSchema, rawCreated)
+        return {
+          provider: options.provider,
+          issueId: created.id ?? randomUUID(),
+          title,
+          url: created.url ?? '',
+        }
+      },
+    },
+  )
+  tasks.setBriefs(briefs)
+  let knownRepoIds = new Set(store.get().repositories.map((repo) => repo.id))
+  store.onCommitted(() => {
+    const currentIds = new Set(store.get().repositories.map((repo) => repo.id))
+    for (const prevId of knownRepoIds) {
+      if (!currentIds.has(prevId)) briefStore.detachRepository(prevId)
+    }
+    knownRepoIds = currentIds
+  })
   const pullRequestWatch = new PullRequestWatch(db, {
     pulls,
     store,
@@ -991,6 +1102,7 @@ export function createServices(
     peers: (peerConnections = new PeerConnections(db, devices, policy)),
     mcpApps,
     dashboards: new Dashboards(db, mcpApps, store, dataDirectory),
+    briefs,
     queueTemplates: new QueueTemplates(db),
     harnessPlugins,
     studioExtensions: new StudioExtensions(
@@ -1038,7 +1150,7 @@ export function createServices(
     forges,
     forgeCli,
     forgeWork,
-    linearSettings: new LinearSettings(db),
+    linearSettings,
     retrieval,
     retrievalPeers,
     stateReplication: new SharedStateReplication(
@@ -1322,6 +1434,7 @@ export interface Services {
   revisionChecks: RevisionCheckStore
   mcpApps: McpApps
   dashboards: Dashboards
+  briefs: BriefService
   studioExtensions: StudioExtensions
   harnessPlugins: HarnessPlugins
   instanceId: string

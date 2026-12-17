@@ -65,6 +65,7 @@ import { InlineArtifact } from './inline-artifact'
 import { useArtifactPreviewTheme } from './preview-theme'
 import { ArtifactOpenContext } from './artifact-open-context'
 import { ArtifactSharing } from './artifact-sharing'
+import { PromoteToBriefDialog } from '../briefs/promote-to-brief-dialog'
 
 type WorkspaceValue = ReturnType<typeof useWorkspace>
 
@@ -76,6 +77,8 @@ const selectArtifactsEnabled = (value: WorkspaceValue) => Boolean(value.snapshot
 const selectArtifactBrowserTransport = (value: WorkspaceValue) => ({
   request: value.request,
   connected: value.connected,
+  briefsSupported: value.snapshot?.briefsSupported === true,
+  tasks: value.workspace.tasks,
 })
 
 export const ArtifactCard = memo(function ArtifactCard({
@@ -136,10 +139,12 @@ export function ArtifactBrowser({
 } & ({ embedded: true; onClose?: () => void } | { embedded?: false; onClose: () => void })) {
   const uiText = useInterfaceText()
 
-  const { request, connected } = useWorkspaceSelector(
+  const { request, connected, briefsSupported, tasks } = useWorkspaceSelector(
     selectArtifactBrowserTransport,
     sameWorkspaceFields,
   )
+  const [promoteBriefOpen, setPromoteBriefOpen] = useState(false)
+  const ownerTask = tasks.find((entry) => entry.id === taskId)
   const previewTheme = useArtifactPreviewTheme()
   const [items, setItems] = useState<ArtifactMetadata[]>()
   const [links, setLinks] = useState<ArtifactLink[]>([])
@@ -514,6 +519,33 @@ export function ArtifactBrowser({
             </Select>
             {artifact && (
               <ArtifactSharing key={`${artifact.id}:${artifact.revision}`} artifact={artifact} />
+            )}
+            {artifact && briefsSupported && (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => setPromoteBriefOpen(true)}
+                >
+                  Save to Brief
+                </Button>
+                <PromoteToBriefDialog
+                  open={promoteBriefOpen}
+                  onOpenChange={setPromoteBriefOpen}
+                  repositoryId={ownerTask?.repositoryId}
+                  defaultBriefId={ownerTask?.briefId}
+                  defaultBriefTitle={ownerTask?.title}
+                  mode={{
+                    kind: 'prototype',
+                    taskId,
+                    artifactId: artifact.id,
+                    artifactRevision: artifact.revision,
+                    title: artifact.title,
+                  }}
+                />
+              </>
             )}
             <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border-hairline" />
             <div className="flex shrink-0 items-center gap-0.5">

@@ -100,6 +100,7 @@ export function TaskTools({
   terminalDockedRight = false,
   onBottomTerminal,
   artifactsEnabled = false,
+  briefsSupported = false,
 }: {
   task: Task
   picker?: boolean
@@ -113,6 +114,7 @@ export function TaskTools({
   terminalDockedRight?: boolean
   onBottomTerminal?: () => void
   artifactsEnabled?: boolean
+  briefsSupported?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const selectToolsState = useCallback(
@@ -277,6 +279,7 @@ export function TaskTools({
             label: 'Thread workspace',
             tools: [
               ...(task.bot ? [] : [['files', 'Files', 0] as const]),
+              ...(briefsSupported && !task.bot ? [['brief', 'Brief', 0] as const] : []),
               ...(task.bot ? [] : [['projects', 'Linked projects', 0] as const]),
               ...(hasArtifacts ? [['artifacts', 'Artifacts', 0] as const] : []),
               ...(hasDiff ? [['changes', 'Diff', task.files?.length ?? 0] as const] : []),

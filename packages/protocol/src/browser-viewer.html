@@ -528,6 +528,45 @@
       dialog button[value='accept'] {
         background: var(--field);
       }
+      #authDialog h2 {
+        margin: 0 0 6px;
+        font-size: 16px;
+      }
+      #authMeta {
+        margin: 0 0 10px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .auth-banner {
+        margin: 0 0 10px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        font-size: 12px;
+        background: var(--field);
+      }
+      .auth-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-top: 10px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .auth-password-row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .auth-password-row input {
+        flex: 1;
+      }
+      .auth-password-row button {
+        flex-shrink: 0;
+        height: 40px;
+        padding: 0 10px;
+        border-radius: 8px;
+        background: var(--field);
+      }
       [hidden] {
         display: none !important;
       }
@@ -807,6 +846,41 @@
         <input id="dialogValue" aria-label="Website prompt response" />
         <footer>
           <button id="cancelDialog" value="cancel">Cancel</button><button value="accept">OK</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="authDialog" aria-labelledby="authTitle">
+      <form method="dialog">
+        <h2 id="authTitle">Sign in</h2>
+        <p id="authMeta"></p>
+        <p id="authWarning" class="auth-banner" hidden></p>
+        <p id="authRetry" class="auth-banner" role="alert" hidden></p>
+        <label class="auth-field">
+          <span>Username</span>
+          <input
+            id="authUsername"
+            aria-label="Username"
+            autocomplete="username"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+          />
+        </label>
+        <label class="auth-field">
+          <span>Password</span>
+          <span class="auth-password-row">
+            <input
+              id="authPassword"
+              type="password"
+              aria-label="Password"
+              autocomplete="current-password"
+            />
+            <button id="authTogglePassword" type="button" aria-label="Show password">Show</button>
+          </span>
+        </label>
+        <footer>
+          <button id="cancelAuth" value="cancel" type="submit" formnovalidate>Cancel</button
+          ><button id="submitAuth" value="accept" type="submit">Sign in</button>
         </footer>
       </form>
     </dialog>

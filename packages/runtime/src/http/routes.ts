@@ -185,6 +185,8 @@ import { botPluginCommand, botPluginToolSchema } from '../agents/plugins/bot-plu
 import { terminalsRoute } from './endpoints/terminals-routes.js'
 import { jobsRoute } from './endpoints/jobs-routes.js'
 import { dashboardsRoute } from './endpoints/dashboards-routes.js'
+import { briefsRoute } from './endpoints/briefs-routes.js'
+import { AGENT_BRIEF_READ_ACTIONS, agentBriefCommandSchema } from '@dovo/protocol'
 import {
   agentDashboardAction,
   agentDashboardCommand,
@@ -509,6 +511,21 @@ export function route(
             },
           ),
         )
+      }
+      if (method === 'POST' && path === '/api/briefs/external/command') {
+        const grant = s.briefs.store.authenticateGrant(token)
+        if (!grant) {
+          throw new HttpError(401, 'Valid per-Brief external grant token required.')
+        }
+        const input = decode(
+          Schema.Struct({ command: agentBriefCommandSchema }),
+          yield* serviceResult(body(request, 256 * 1024)),
+        )
+        return s.briefs.executeAgentCommand(input.command, {
+          boundBriefId: grant.briefId,
+          readOnly: false,
+          actorLabel: `external:${grant.label}`,
+        })
       }
       const device = run ? { id: `run:${run.runId}`, owner: false } : s.devices.authenticate(token)
       if (
@@ -896,6 +913,27 @@ export function route(
         )
           throw new HttpError(403, 'This agent has read-only access to dashboards')
         return agentDashboardCommand(s.dashboards, input.command)
+      }
+      if (method === 'POST' && path === '/api/agent/briefs') {
+        if (!run) throw new HttpError(403, 'Brief tools require an active agent run')
+        const input = decode(
+          Schema.Struct({ taskId: Schema.String, command: agentBriefCommandSchema }),
+          yield* serviceResult(body(request, 256 * 1024)),
+        )
+        if (
+          run.readOnly &&
+          !(AGENT_BRIEF_READ_ACTIONS as readonly string[]).includes(input.command.action)
+        ) {
+          throw new HttpError(403, 'This agent has read-only access to Briefs.')
+        }
+        const task = s.store.taskSummary(run.taskId)
+        return s.briefs.executeAgentCommand(input.command, {
+          taskId: run.taskId,
+          repositoryId: task.repositoryId,
+          boundBriefId: task.briefId,
+          readOnly: run.readOnly,
+          actorLabel: `thread:${run.taskId.slice(0, 8)}`,
+        })
       }
       if (method === 'POST' && path === '/api/agent/a2ui') {
         if (!run) throw new HttpError(403, 'A2UI tools require an active agent run')
@@ -3614,6 +3652,8 @@ export function route(
       }
       if (path.startsWith('/api/dashboards/'))
         return yield* dashboardsRoute(request, path, token, agentDeviceAccess)
+      if (path.startsWith('/api/briefs/'))
+        return yield* briefsRoute(request, path, token, agentDeviceAccess)
       if (path.startsWith('/api/jobs/'))
         return yield* jobsRoute(
           request,

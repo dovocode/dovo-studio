@@ -100,6 +100,7 @@ export type TaskSurface =
   | 'side-chats'
   | 'projects'
   | 'artifacts'
+  | 'brief'
 
 function ThreadHeaderIcon({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -174,6 +175,7 @@ export function TaskHeader({
     defaults,
     acpInstallations,
     artifactsEnabled,
+    briefsSupported,
     runningSubagents,
     terminals,
     parentKey,
@@ -215,6 +217,7 @@ export function TaskHeader({
       defaults: snap?.defaults,
       acpInstallations: snap?.acpInstallations,
       artifactsEnabled: snap?.artifactsEnabled === true,
+      briefsSupported: snap?.briefsSupported === true,
       threadBehaviorSupported: snap?.threadBehaviorSupported === true,
       worktreeDeletionOverrideSupported: snap?.worktreeDeletionOverrideSupported === true,
       threadHandoffsSupported: snap?.threadHandoffsSupported === true,
@@ -414,6 +417,7 @@ export function TaskHeader({
           ] as const,
         ]),
     ...(artifactsEnabled ? [['artifacts', 'Artifacts', Shapes, 0] as const] : []),
+    ...(briefsSupported ? [['brief', 'Brief', BookOpen, 0] as const] : []),
     ...(hasDiff ? [['changes', 'Diff', FileCode2, task.files.length] as const] : []),
     ...(linkedPulls.length
       ? [['linked-pulls', 'Linked PRs', GitPullRequest, linkedPulls.length] as const]

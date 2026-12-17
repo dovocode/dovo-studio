@@ -19,7 +19,7 @@ import {
 } from '@dovo/protocol'
 import { mobileWorkflow } from '../../runtime/state/native-effect'
 import { workspacePatchResultSchema } from '@dovo/protocol'
-import { resolveScopedAgents, decode, harnessDisplayName } from '@dovo/protocol'
+import { resolveScopedAgents, decode, harnessDisplayName, harnessShortName } from '@dovo/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { Action } from '../../ui/controls/action'
 import { View } from 'react-native'
@@ -472,7 +472,7 @@ export function HarnessSettings({
       {handoff.pending && (
         <View style={{ gap: 8 }}>
           <Text style={styles.muted}>
-            <InterfaceText values={{ value0: harnessNames[handoff.pending.provider] }}>
+            <InterfaceText values={{ value0: harnessShortName(handoff.pending, installations) }}>
               {'Continue with {value0}. Your saved conversation stays in this thread.'}
             </InterfaceText>
           </Text>
@@ -533,14 +533,20 @@ export function HarnessSettings({
               {autoLimit && (
                 <Text style={styles.muted}>{uiText(claudeAutoRestrictionText[autoLimit])}</Text>
               )}
-              {availability.sandboxNotes.map((item) => (
-                <Text
-                  key={item.id}
-                  style={item.supported ? styles.muted : [styles.muted, { color: colors.error }]}
-                >
-                  {uiText('Sandbox')} · {item.id.replace(/^(harness|agent):/, '')}: {item.note}
-                </Text>
-              ))}
+              {availability.sandboxNotes.map((item) => {
+                const label =
+                  choices.find((choice) => choice.id === item.id)?.name ??
+                  agents.find((entry) => `agent:${entry.id}` === item.id)?.name ??
+                  item.id.replace(/^(harness|agent):/, '')
+                return (
+                  <Text
+                    key={item.id}
+                    style={item.supported ? styles.muted : [styles.muted, { color: colors.error }]}
+                  >
+                    {uiText('Sandbox')} · {label}: {item.note}
+                  </Text>
+                )
+              })}
               {(availability.loading || availability.error || !choices.length) && (
                 <Text style={styles.muted}>
                   {availability.loading

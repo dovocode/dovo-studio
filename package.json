@@ -277,6 +277,7 @@
     "prepare:workspace-router": "node scripts/packaging/workspace-router-model.mjs",
     "test:workspace-router:model": "pnpm --filter @dovo/runtime... -r build && node scripts/check-workspace-router-model.mjs",
     "test:t3-features:browser": "node scripts/check-t3-features-browser.mjs && node scripts/check-runtime-dictation-browser.mjs",
+    "test:briefs:browser": "node scripts/check-briefs-browser.mjs",
     "test:weekly-features:browser": "node scripts/check-weekly-features-browser.mjs && node scripts/check-response-replies-browser.mjs"
   },
   "devDependencies": {

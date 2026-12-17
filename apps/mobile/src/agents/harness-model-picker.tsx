@@ -4,6 +4,7 @@ import { Pressable, View } from 'react-native'
 import {
   modelCatalogChoices,
   changeModelSettings,
+  harnessShortName,
   modelReasoningLevels,
   modelServiceTiers,
   serviceTierValue,
@@ -171,7 +172,9 @@ function ComputerModelPicker({
     <View
       accessibilityLabel={uiText('Selected on {value0}: {value1}, {value2}', {
         value0: computer,
-        value1: choices.find((choice) => choice.id === selection)?.name ?? agent.name,
+        value1:
+          choices.find((choice) => choice.id === selection)?.name ??
+          harnessShortName(agent, acpInstallations),
         value2: agent.model ? modelName : 'Provider default',
       })}
       style={{ gap: 12 }}
@@ -194,18 +197,28 @@ function ComputerModelPicker({
                 setCustom(false)
               }}
               style={{
-                minHeight: 44,
+                minHeight: 40,
                 maxWidth: '100%',
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 6,
                 paddingHorizontal: 12,
-                borderRadius: 12,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: filter === choice.id ? colors.accent : colors.border,
                 backgroundColor: filter === choice.id ? colors.selection : colors.surface,
               }}
             >
-              <HarnessIcon provider={choice.iconProvider ?? choice.provider} size={18} />
-              <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.text }}>
+              <HarnessIcon provider={choice.iconProvider ?? choice.provider} size={16} />
+              <Text
+                numberOfLines={1}
+                style={{
+                  flexShrink: 1,
+                  fontSize: 13.5,
+                  fontWeight: filter === choice.id ? '600' : '500',
+                  color: colors.text,
+                }}
+              >
                 {choice.name}
               </Text>
             </Pressable>

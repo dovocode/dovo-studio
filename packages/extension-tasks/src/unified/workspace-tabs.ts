@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import { decodeResult } from '@dovo/protocol'
 
 const tabSchema = Schema.Struct({
-  kind: Schema.Literals(['thread', 'browser', 'terminal']),
+  kind: Schema.Literals(['thread', 'browser', 'terminal', 'brief']),
   runtimeId: Schema.String,
   id: Schema.String,
 })
@@ -14,7 +14,7 @@ export const workspaceTabKey = (tab: WorkspaceTab) =>
 function validWorkspaceTab(tab: WorkspaceTab) {
   return tab.kind === 'browser'
     ? tab.runtimeId === '' && !!tab.id
-    : !!tab.runtimeId && (tab.kind === 'thread' || !!tab.id)
+    : !!tab.runtimeId && (tab.kind === 'thread' || tab.kind === 'brief' || !!tab.id)
 }
 /** Home is a selection, not a request to discard mounted tabs. */
 export function showWorkspaceOverview(state: WorkspaceTabs): WorkspaceTabs {
