@@ -28,6 +28,7 @@ try {
       './image-editor': `export const useImageEditor=()=>({edit:async file=>file,editor:null});`,
       './optimize-attachment-image': `export const optimizeAttachmentImage=async asset=>asset;`,
       '../../agents/secret-reference-fields': `export const SecretReferenceFields=()=>null;`,
+      '../../briefs/promote-to-brief-dialog': `export const PromoteToBriefDialog=()=>null;`,
       '@react-native-async-storage/async-storage': `const records=new Map();window.nativeRecoveryStorage=records;export default {getAllKeys:async()=>[...records.keys()],getItem:async key=>records.get(key)??null,setItem:async(key,value)=>{records.set(key,value)}};`,
       'react-native': native,
       '../../ui/content/text': native,

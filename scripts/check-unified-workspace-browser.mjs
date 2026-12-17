@@ -119,6 +119,8 @@ export {Button};
 export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export * as ContextMenu from '@radix-ui/react-context-menu';
 export {Input} from '${root}/packages/studio-ui/src/components/ui/input';
 export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox';
+export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '${root}/packages/studio-ui/src/components/ui/select';
+export {Textarea} from '${root}/packages/studio-ui/src/components/ui/textarea';
 export {FormField} from '${root}/packages/studio-ui/src/components/form-field';
 export {ComposerSurface,ComposerTextarea,ComposerSubmit,ComposerWorkspaceBar} from '${root}/packages/studio-ui/src/composer-surface';
 export {HarnessIcon} from '${root}/packages/studio-ui/src/harness-icon';

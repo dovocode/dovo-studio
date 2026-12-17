@@ -30,7 +30,6 @@ import {
 } from '@dovo/studio-core'
 import {
   Button,
-  IconButton,
   Input,
   Select,
   SelectContent,
@@ -38,8 +37,9 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
-  cn,
 } from '@dovo/studio-ui'
+
+const cn = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ')
 
 function Badge({
   variant = 'default',
@@ -636,9 +636,13 @@ export function BriefPane({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {detail && (
-            <IconButton
-              label="Sync Brief from Git"
-              className="size-7"
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="Sync Brief from Git"
+              title="Sync Brief from Git"
+              className="size-7 p-0"
               disabled={busy || !connected}
               onClick={() =>
                 void runAction(async () => {
@@ -648,12 +652,20 @@ export function BriefPane({
               }
             >
               <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
-            </IconButton>
+            </Button>
           )}
           {onClose && (
-            <IconButton label="Close Brief" className="size-7" onClick={onClose}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="Close Brief"
+              title="Close Brief"
+              className="size-7 p-0"
+              onClick={onClose}
+            >
               <X className="size-3.5" />
-            </IconButton>
+            </Button>
           )}
         </div>
       </header>

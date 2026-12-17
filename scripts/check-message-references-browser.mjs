@@ -76,7 +76,12 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     },
     {
       path: 'react-native',
-      contents: `export const Keyboard={dismiss:()=>{}};export const Text=({children,style,accessibilityLabel,accessibilityRole,onPress,onLongPress})=>onPress?<a href="#" role={accessibilityRole} style={style} onClick={e=>{e.preventDefault();onPress()}} onContextMenu={e=>{e.preventDefault();onLongPress?.()}}>{children}</a>:<span aria-label={accessibilityLabel} style={style}>{children}</span>;export const Image=({source,style})=><img alt="" aria-hidden="true" src={source.uri} style={style}/>;`,
+      contents: `export const Keyboard={dismiss:()=>{}};export const View=({children,style,...props})=><div style={style} {...props}>{children}</div>;export const Text=({children,style,accessibilityLabel,accessibilityRole,onPress,onLongPress})=>onPress?<a href="#" role={accessibilityRole} style={style} onClick={e=>{e.preventDefault();onPress()}} onContextMenu={e=>{e.preventDefault();onLongPress?.()}}>{children}</a>:<span aria-label={accessibilityLabel} style={style}>{children}</span>;export const Image=({source,style})=><img alt="" aria-hidden="true" src={source.uri} style={style}/>;`,
+    },
+    {
+      path: '../../../ui/controls/icon',
+      importer: `${root}apps/mobile/src/tasks/conversation/components`,
+      contents: `export const Icon = () => null;`,
     },
   ],
 )

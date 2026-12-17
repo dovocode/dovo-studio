@@ -86,6 +86,10 @@ createRoot(document.getElementById('app')).render(<TooltipProvider><App/></Toolt
           path: 'attachments',
           namespace: 'recovery',
         }))
+        builder.onResolve({ filter: /^\.\.\/\.\.\/briefs\/promote-to-brief-dialog$/ }, () => ({
+          path: 'promote-brief',
+          namespace: 'recovery',
+        }))
         builder.onLoad({ filter: /.*/, namespace: 'recovery' }, ({ path }) => ({
           loader: 'tsx',
           resolveDir: root,
@@ -102,7 +106,9 @@ export {cn} from './packages/studio-ui/src/lib/utils';`
                   ? 'export const useFileMentions = () => ({track(){},onKeyDown(){},open:false,menu:null});'
                   : path === 'attachments'
                     ? 'export const QuestionAttachments = () => null;'
-                    : `
+                    : path === 'promote-brief'
+                      ? 'export const PromoteToBriefDialog = () => null;'
+                      : `
 import {useSyncExternalStore} from 'react';
 export {useSecretReferenceCheck} from './packages/studio-core/src/use-secret-reference-check';
 export {composerCaretRecoveryKey,composerRecoveryKey,createComposerRecovery} from './packages/studio-core/src/workspace/composer-recovery';
