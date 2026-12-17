@@ -160,3 +160,122 @@ it('shares a real HTTP runtime stream, unions thread histories, and keeps the po
   )
   expect(start).toHaveBeenCalledOnce()
 })
+
+it('keeps a real runtime WebSocket pool warm when switching to another machine and back with settledLimit set', async () => {
+  const tokenA = 'machine-a-runtime-owner-token-at-least-32-characters'
+  const tokenB = 'machine-b-runtime-owner-token-at-least-32-characters'
+  const runtimeA = await startRuntime({ databasePath: ':memory:', ownerToken: tokenA, port: 0 })
+  const runtimeB = await startRuntime({ databasePath: ':memory:', ownerToken: tokenB, port: 0 })
+  cleanups.push(runtimeA.close, runtimeB.close)
+  runtimeA.services.store.update((workspace) => ({
+    ...workspace,
+    tasks: ['alpha', 'beta'].map((id) => ({
+      id,
+      title: id,
+      agentId: '',
+      repositoryId: '',
+      status: 'draft',
+      createdAt: '2026-10-12',
+      messages: [{ id: `${id}-m1`, role: 'assistant', text: `${id} on A` }],
+      files: [],
+      draft: '',
+      example: false,
+    })),
+  }))
+  runtimeB.services.store.update((workspace) => ({
+    ...workspace,
+    tasks: [
+      {
+        id: 'gamma',
+        title: 'gamma',
+        agentId: '',
+        repositoryId: '',
+        status: 'draft',
+        createdAt: '2026-10-12',
+        messages: [{ id: 'gamma-m1', role: 'assistant', text: 'gamma on B' }],
+        files: [],
+        draft: '',
+        example: false,
+      },
+    ],
+  }))
+
+  const connA = { address: `http://127.0.0.1:${runtimeA.port}`, token: tokenA }
+  const connB = { address: `http://127.0.0.1:${runtimeB.port}`, token: tokenB }
+  const start = vi.fn<typeof startRuntimeSync>((...args) => startRuntimeSync(...args))
+  const manager = new RuntimeConnections(start, undefined, undefined, {
+    idlePoolMs: 60_000,
+    initialPollDelayMs: 2500,
+  })
+  cleanups.push(() => manager.dispose())
+
+  const eventsA: DesktopSyncEvent[] = []
+  manager.subscribe(
+    'main',
+    {
+      id: 'main',
+      connection: connA,
+      tasks: ['alpha'],
+      settledLimit: 30,
+      scopes: [],
+      detailScopes: [],
+    },
+    (event) => eventsA.push(event),
+  )
+  await vi.waitFor(() =>
+    expect(
+      eventsA.some(
+        (event) => event.type === 'snapshot' && event.snapshot.detailTaskIds?.includes('alpha'),
+      ),
+    ).toBe(true),
+  )
+
+  // Switch the window to Machine B — Machine A's live WebSocket pool must stay warm (not close).
+  const eventsB: DesktopSyncEvent[] = []
+  manager.subscribe(
+    'main',
+    {
+      id: 'main',
+      connection: connB,
+      tasks: ['gamma'],
+      settledLimit: 30,
+      scopes: [],
+      detailScopes: [],
+    },
+    (event) => eventsB.push(event),
+  )
+  await vi.waitFor(() =>
+    expect(
+      eventsB.some(
+        (event) => event.type === 'snapshot' && event.snapshot.detailTaskIds?.includes('gamma'),
+      ),
+    ).toBe(true),
+  )
+  expect(start).toHaveBeenCalledTimes(2)
+
+  // Switch back to Machine A (different thread 'beta') — must reuse the warm pool without calling start() again!
+  const eventsA2: DesktopSyncEvent[] = []
+  manager.subscribe(
+    'main',
+    {
+      id: 'main',
+      connection: connA,
+      tasks: ['beta'],
+      settledLimit: 30,
+      scopes: [],
+      detailScopes: [],
+    },
+    (event) => eventsA2.push(event),
+  )
+  await vi.waitFor(() =>
+    expect(
+      eventsA2.some(
+        (event) =>
+          event.type === 'snapshot' &&
+          event.snapshot.workspace.tasks.find((t) => t.id === 'beta')?.messages[0]?.text ===
+            'beta on A',
+      ),
+    ).toBe(true),
+  )
+  expect(start).toHaveBeenCalledTimes(2)
+})

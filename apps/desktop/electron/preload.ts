@@ -163,6 +163,9 @@ contextBridge.exposeInMainWorld('dovo', {
         .invoke('runtime:sync-refresh', id, retry, cursor)
         .catch((error: unknown) => runtimeSyncError(id, error))
     },
+    prepare: (input: import('@dovo/protocol').DesktopSyncPrepare) => {
+      void ipcRenderer.invoke('runtime:sync-prepare', input).catch(() => undefined)
+    },
   },
   popOutThread: (target: import('@dovo/protocol').ThreadWindowTarget): Promise<void> =>
     ipcRenderer.invoke('thread:pop-out', target),

@@ -868,3 +868,47 @@ it('keeps live pools warm during idlePoolMs across computer switches and defers 
     vi.useRealTimers()
   }
 })
+
+it('pre-warms a cold or idle pool via prepare() and hands off to subscribe() without reconnecting', async () => {
+  vi.useFakeTimers()
+  try {
+    const f = fixture()
+    const manager = new RuntimeConnections(f.start, f.read, undefined, {
+      idlePoolMs: 30_000,
+      initialPollDelayMs: 2500,
+    })
+    const connB = { address: 'http://second.lan:8787', token: 'second-device-token-1234567890' }
+    manager.prepare(connB, 'prefetched-thread', 30)
+    expect(f.start).toHaveBeenCalledTimes(1)
+    expect(f.read).not.toHaveBeenCalled()
+
+    f.online.add(connB.address)
+    f.options.get(connB.address)!.onStatus?.('live')
+    f.options.get(connB.address)!.onSnapshot(f.snapshot(['prefetched-thread']))
+
+    const eventsB: DesktopSyncEvent[] = []
+    manager.subscribe(
+      'main',
+      {
+        id: 'main',
+        connection: connB,
+        tasks: ['prefetched-thread'],
+        settledLimit: 30,
+        scopes: [],
+        detailScopes: [],
+      },
+      (event) => eventsB.push(event),
+    )
+    expect(f.start).toHaveBeenCalledTimes(1)
+    expect(
+      eventsB.some(
+        (event) =>
+          event.type === 'snapshot' && event.snapshot.detailTaskIds?.includes('prefetched-thread'),
+      ),
+    ).toBe(true)
+
+    manager.dispose()
+  } finally {
+    vi.useRealTimers()
+  }
+})

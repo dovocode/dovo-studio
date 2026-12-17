@@ -31,6 +31,17 @@ export const desktopSyncCursorSchema = mutableStruct({
   sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })
 export type DesktopSyncCursor = typeof desktopSyncCursorSchema.Type
+export const desktopSyncPrepareSchema = mutableStruct({
+  connection: connectionSchema,
+  taskId: id,
+  settledLimit: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 1, maximum: 100000 })),
+    ),
+  ),
+})
+export type DesktopSyncPrepare = typeof desktopSyncPrepareSchema.Type
 export type DesktopSyncEvent =
   | { type: 'snapshot'; snapshot: RuntimeSnapshot; tag?: string; epoch?: string; sequence?: number }
   | {
@@ -53,6 +64,7 @@ export type DesktopRuntimeSyncBridge = {
   ) => () => void
   update: (input: DesktopSyncSubscription) => void
   refresh: (id: string, retry: boolean, cursor?: DesktopSyncCursor) => void
+  prepare?: (input: DesktopSyncPrepare) => void
 }
 const bridgeSchema = mutableStruct({
   dovo: mutableStruct({

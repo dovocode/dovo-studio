@@ -33,6 +33,7 @@ type Pool = {
   connection: RuntimeConnection
   subscribers: Map<string, Subscriber>
   tasks: Map<string, () => void>
+  prepared?: { taskId: string; timer: ReturnType<typeof setTimeout> }
   settled?: { limit: number | undefined; stop: () => void }
   scopes: Map<string, { detailed: boolean; stop: () => void }>
   live?: ReturnType<typeof startRuntimeSync>
@@ -54,7 +55,8 @@ type Pool = {
 }
 const key = (connection: RuntimeConnection) =>
   JSON.stringify([connection.address, connection.token])
-const MAX_IDLE_POOLS = 4
+const MAX_IDLE_POOLS = 6
+const PREPARE_LEASE_MS = 10_000
 export type RuntimeConnectionsOptions = {
   /** Keep live WebSocket pools warm briefly after their last window unsubscribes so switching
    * back across computers reuses the open socket instead of re-handshaking. */
@@ -160,43 +162,13 @@ export class RuntimeConnections {
     }
     pool.subscribers.set(id, subscriber)
     this.subscriptions.set(id, pool)
+    if (pool.prepared && input.tasks.includes(pool.prepared.taskId)) {
+      clearTimeout(pool.prepared.timer)
+      pool.prepared = undefined
+    }
     this.watch(pool)
-    if (!pool.live) {
-      const owner = pool
-      pool.live = this.start(pool.connection, {
-        onSnapshot: (snapshot) => {
-          if (owner.stopped) return
-          owner.streamVersion++
-          owner.reachable = true
-          owner.unauthorized = false
-          owner.pollFailures = 0
-          owner.nextPollAt = 0
-          owner.request?.abort()
-          this.publishSnapshot(owner, snapshot)
-        },
-        onStatus: (status) => {
-          owner.status = status
-          if (status === 'unauthorized') owner.unauthorized = true
-          else if (status === 'live') {
-            owner.unauthorized = false
-            owner.pollFailures = 0
-            owner.nextPollAt = 0
-            clearTimeout(owner.timer)
-            owner.timer = undefined
-          }
-          if (status !== 'live') {
-            owner.reachable = false
-            if (!owner.subscribers.size) {
-              this.closePool(owner)
-              return
-            }
-          }
-          this.broadcast(owner, { type: 'status', status, online: status === 'live' })
-          this.poll(owner, false)
-        },
-        onStreamRoute: (route) => this.broadcast(owner, { type: 'stream-route', route }),
-        onWake: () => this.poll(owner, false),
-      })
+    this.ensureLive(pool)
+    if (!pool.live!.online() && !pool.timer && !pool.request) {
       if (this.initialPollDelayMs > 0) {
         pool.timer = setTimeout(() => {
           pool.timer = undefined
@@ -207,7 +179,7 @@ export class RuntimeConnections {
         this.poll(pool, true)
       }
     }
-    publish({ type: 'status', status: pool.status, online: pool.live.online() })
+    publish({ type: 'status', status: pool.status, online: pool.live!.online() })
     const route = activeRuntimeStreamRoute(pool.connection)
     if (route) publish({ type: 'stream-route', route })
     if (
@@ -228,6 +200,114 @@ export class RuntimeConnections {
       !(this.initialPollDelayMs > 0 && pool.timer && !pool.snapshot)
     )
       this.poll(pool, true)
+  }
+  /** Pre-warm a runtime WebSocket pool and prefetch a thread's detail before switching computers. */
+  prepare(connection: RuntimeConnection, taskId: string, settledLimit?: number) {
+    const poolKey = key(connection)
+    let pool = this.pools.get(poolKey)
+    if (!pool) {
+      pool = {
+        connection: { ...connection },
+        subscribers: new Map(),
+        tasks: new Map(),
+        scopes: new Map(),
+        status: 'connecting',
+        activities: new Map(),
+        pollFailures: 0,
+        nextPollAt: 0,
+        unauthorized: false,
+        stopped: false,
+        reachable: false,
+        epoch: crypto.randomUUID(),
+        sequence: 0,
+        streamVersion: 0,
+      }
+      this.pools.set(poolKey, pool)
+      if (settledLimit !== undefined) {
+        pool.settled = {
+          limit: settledLimit,
+          stop: watchRuntimeSettled(pool.connection, settledLimit),
+        }
+      }
+    }
+    if (pool.stopped || pool.unauthorized) return
+    if (pool.prepared?.taskId === taskId) {
+      clearTimeout(pool.prepared.timer)
+    } else if (pool.prepared) {
+      clearTimeout(pool.prepared.timer)
+      pool.prepared = undefined
+    }
+    // Avoid exceeding the 8-task cap when other windows already hold 8 threads on this computer.
+    if (!pool.tasks.has(taskId) && pool.tasks.size >= 8) return
+    const owner = pool
+    const timer = setTimeout(() => {
+      if (owner.prepared?.timer !== timer) return
+      owner.prepared = undefined
+      if (!owner.stopped) this.watch(owner)
+    }, PREPARE_LEASE_MS)
+    timer.unref?.()
+    pool.prepared = { taskId, timer }
+    if (!pool.subscribers.size) {
+      pool.idleSince = Date.now()
+      clearTimeout(pool.idleTimer)
+      const ttl = this.idlePoolMs > 0 ? this.idlePoolMs : PREPARE_LEASE_MS
+      pool.idleTimer = setTimeout(() => this.closePool(owner), ttl)
+      pool.idleTimer.unref?.()
+      this.trimIdlePools()
+    }
+    this.watch(pool)
+    this.ensureLive(pool)
+  }
+  private ensureLive(pool: Pool) {
+    if (pool.live) return
+    const owner = pool
+    pool.live = this.start(pool.connection, {
+      onSnapshot: (snapshot) => {
+        if (owner.stopped) return
+        owner.streamVersion++
+        owner.reachable = true
+        owner.unauthorized = false
+        owner.pollFailures = 0
+        owner.nextPollAt = 0
+        owner.request?.abort()
+        this.publishSnapshot(owner, snapshot)
+      },
+      onStatus: (status) => {
+        owner.status = status
+        if (status === 'unauthorized') owner.unauthorized = true
+        else if (status === 'live') {
+          owner.unauthorized = false
+          owner.pollFailures = 0
+          owner.nextPollAt = 0
+          clearTimeout(owner.timer)
+          owner.timer = undefined
+        }
+        if (status !== 'live') {
+          owner.reachable = false
+          if (!owner.subscribers.size && !owner.prepared) {
+            this.closePool(owner)
+            return
+          }
+        }
+        this.broadcast(owner, { type: 'status', status, online: status === 'live' })
+        if (owner.subscribers.size) this.poll(owner, false)
+      },
+      onStreamRoute: (route) => this.broadcast(owner, { type: 'stream-route', route }),
+      onWake: () => {
+        if (owner.subscribers.size) this.poll(owner, false)
+      },
+    })
+    if (pool.subscribers.size) {
+      if (this.initialPollDelayMs > 0) {
+        pool.timer = setTimeout(() => {
+          pool.timer = undefined
+          this.poll(pool, true)
+        }, this.initialPollDelayMs)
+        pool.timer.unref?.()
+      } else {
+        this.poll(pool, true)
+      }
+    }
   }
   private covers(snapshot: RuntimeSnapshot, tasks: string[]) {
     return !snapshot.detailTaskIds || tasks.every((id) => snapshot.detailTaskIds?.includes(id))
@@ -332,15 +412,18 @@ export class RuntimeConnections {
   }
   private watch(pool: Pool) {
     const inputs = [...pool.subscribers.values()].map((item) => item.input)
-    const limit = inputs.some((input) => input.settledLimit === undefined)
-      ? undefined
-      : Math.max(...inputs.map((input) => input.settledLimit ?? 0))
-    if (!pool.settled || pool.settled.limit !== limit) {
-      const stop = watchRuntimeSettled(pool.connection, limit)
-      pool.settled?.stop()
-      pool.settled = { limit, stop }
+    if (inputs.length > 0) {
+      const limit = inputs.some((input) => input.settledLimit === undefined)
+        ? undefined
+        : Math.max(...inputs.map((input) => input.settledLimit ?? 0))
+      if (!pool.settled || pool.settled.limit !== limit) {
+        const stop = watchRuntimeSettled(pool.connection, limit)
+        pool.settled?.stop()
+        pool.settled = { limit, stop }
+      }
     }
     const tasks = new Set(inputs.flatMap((input) => input.tasks))
+    if (pool.prepared) tasks.add(pool.prepared.taskId)
     const scopes = new Set(inputs.flatMap((input) => input.scopes))
     for (const [task, stop] of pool.tasks)
       if (!tasks.has(task)) {
@@ -545,6 +628,10 @@ export class RuntimeConnections {
     clearTimeout(pool.idleTimer)
     pool.idleTimer = undefined
     pool.idleSince = undefined
+    if (pool.prepared) {
+      clearTimeout(pool.prepared.timer)
+      pool.prepared = undefined
+    }
     pool.request?.abort()
     pool.live?.stop()
     pool.settled?.stop()

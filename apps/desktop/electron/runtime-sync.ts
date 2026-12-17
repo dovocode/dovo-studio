@@ -3,6 +3,7 @@ import {
   decode,
   desktopSyncSubscriptionSchema,
   desktopSyncCursorSchema,
+  desktopSyncPrepareSchema,
   type DesktopSyncEvent,
   type RuntimeConnection,
 } from '@dovo/protocol'
@@ -14,8 +15,8 @@ export function registerRuntimeSync(
   onResumeWake?: () => void,
 ) {
   const connections = new RuntimeConnections(undefined, undefined, recover, {
-    idlePoolMs: 120_000,
-    initialPollDelayMs: 250,
+    idlePoolMs: 10 * 60_000,
+    initialPollDelayMs: 2500,
   })
   const listening = new WeakSet<WebContents>()
   const owners = new Map<WebContents, Set<string>>()
@@ -60,6 +61,11 @@ export function registerRuntimeSync(
       cursor === undefined ? undefined : decode(desktopSyncCursorSchema, cursor),
     )
   })
+  ipcMain.handle('runtime:sync-prepare', (event, value: unknown) => {
+    requireTrustedRenderer(event, rendererPath)
+    const input = decode(desktopSyncPrepareSchema, value)
+    connections.prepare(input.connection, input.taskId, input.settledLimit)
+  })
   const onResume = () => {
     connections.retryAll()
     onResumeWake?.()
@@ -70,6 +76,7 @@ export function registerRuntimeSync(
       ipcMain.removeHandler?.('runtime:sync-watch')
       ipcMain.removeHandler?.('runtime:sync-unwatch')
       ipcMain.removeHandler?.('runtime:sync-refresh')
+      ipcMain.removeHandler?.('runtime:sync-prepare')
       powerMonitor.off('resume', onResume)
       connections.dispose()
       owners.clear()

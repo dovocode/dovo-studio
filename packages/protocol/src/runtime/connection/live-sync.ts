@@ -157,6 +157,16 @@ export function prepareRuntimeTask(connection: RuntimeConnection, taskId: string
   if (active?.tasks.has(taskId)) return true
   if ((active?.tasks.size ?? 0) >= 8) return false
   const stop = watchRuntimeTask(connection, taskId)
+  const bridge = desktopRuntimeSyncBridge()
+  if (bridge?.prepare && !active?.live) {
+    const value = registrations.get(id)
+    const limit = value ? settledLimit(value) : undefined
+    bridge.prepare({
+      connection,
+      taskId,
+      ...(limit !== undefined ? { settledLimit: limit } : {}),
+    })
+  }
   const timer = setTimeout(() => lease.release(), 3000)
   const unrefTimer: unknown = timer
   if (

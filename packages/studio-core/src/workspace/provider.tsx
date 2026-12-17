@@ -885,8 +885,10 @@ export function WorkspaceProvider({
                 )
               outbox = oldOutbox ?? outbox
             }
-            const switchMaxAgeMs =
-              readAppPreferences().backgroundActivity === 'reduced' ? 180_000 : 60_000
+            // When switching to an already-connected saved computer, adopt its live overview
+            // snapshot immediately instead of blocking navigation on a full HTTP /api/snapshot;
+            // startRuntimeSync delivers live deltas right after adopt().
+            const switchMaxAgeMs = 15 * 60_000
             const cached =
               !proof && !replacing
                 ? recentSnapshot(
@@ -2154,6 +2156,7 @@ export function WorkspaceProvider({
         !live.online() &&
         (inputPreview || document.visibilityState === 'visible'),
       interval: 1000,
+      immediate: false,
       // An unreachable host is not hammered every second; returning or reconnecting retries at once.
       backoff: connection.token === localOwnerToken.current ? 2000 : 10000,
       onError: () => {},
