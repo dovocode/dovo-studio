@@ -809,19 +809,20 @@ export function Composer({
         },
       ]
     : []
-  const forkMenuActions: MenuAction[] = showFork
-    ? [
-        {
-          title: uiText('Fork'),
-          label: uiText('Fork'),
-          icon: 'changes' as const,
-          disabled: !canSend || busy || !!turnSettings || plan,
-          onPress: fork.start,
-        },
-      ]
-    : []
   const isRunningBucket =
     actionPolicy.bucket === 'running' || actionPolicy.bucket === 'running_stopping'
+  const forkMenuActions: MenuAction[] =
+    showFork && (stageSupported || isRunningBucket)
+      ? [
+          {
+            title: uiText('Fork'),
+            label: uiText('Fork'),
+            icon: 'changes' as const,
+            disabled: !canSend || busy || !!turnSettings || plan,
+            onPress: fork.start,
+          },
+        ]
+      : []
   const pausedQueueActions: MenuAction[] =
     actionPolicy.bucket === 'idle_paused_queue'
       ? [

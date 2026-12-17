@@ -15,6 +15,7 @@ export const useAppPreferences=()=>useSyncExternalStore(fn=>{listeners.add(fn);r
 export const useMobilePreferences=useAppPreferences;export const readMobilePreferences=readAppPreferences;
 export const updateMobilePreferences=value=>{updateAppPreferences(value)};
 export const retryMobilePreferences=async()=>{if(window.failSave)throw Error('Storage unavailable')};
+export const useStudioHost=()=>({navigate:()=>{},openSettings:()=>{}});
 export * from '${root}packages/studio-core/src/shortcuts.ts';
 `
 const native = `

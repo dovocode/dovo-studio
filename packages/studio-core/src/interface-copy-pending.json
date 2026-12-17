@@ -908,6 +908,7 @@
   "Saved MCP App",
   "Saved answers · {value0} · For child thread: {value1}",
   "Saved app or A2UI card",
+  "Saved diff could not be loaded.",
   "Saved drafts could not be read. They stay on this phone. Retry to load them.",
   "Saved on this computer.",
   "Saved on this phone. Choose whether dictation runs on this phone or on a paired computer by default across your threads. No cloud fallback. Tip: hold the microphone button in any chat to switch quickly.",

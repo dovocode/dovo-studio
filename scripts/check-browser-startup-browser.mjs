@@ -147,7 +147,10 @@ try {
   const entry = readFileSync(root + 'apps/desktop/src/main.tsx', 'utf8')
   const workbench = readFileSync(root + 'apps/desktop/src/desktop-workbench.tsx', 'utf8')
   assert.match(entry, /<DesktopWorkbench\s*\/>/)
-  assert.match(workbench, /!threadWindow && !browserWindowId && <BrowserStartup/)
+  assert.match(
+    workbench,
+    /!threadWindow && !browserWindowId && !settingsWindow &&[\s\S]*?<BrowserStartup/,
+  )
   console.log(
     'Browser startup: saved awake pages restore in Threads, cold renderer restart, StrictMode single launch, defaults/opt-outs, profile/native identity, disabled workspace and failed-page isolation pass. Native bridge is scripted.',
   )

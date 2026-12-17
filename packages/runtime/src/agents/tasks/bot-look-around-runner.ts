@@ -46,7 +46,7 @@ export async function runBotLookAround(
     return { started: false, skippedReason: 'Bot is paused.' }
   }
   const config = botTask.bot.lookAround
-  const storedConfig = s.botSuggestions?.getConfig?.(botId)
+  const storedConfig = s.botSuggestions?.getSavedConfig?.(botId)
   if (!options.manual && (!config?.enabled || storedConfig?.enabled === false)) {
     return { started: false, skippedReason: 'Look around is disabled.' }
   }
