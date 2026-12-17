@@ -92,6 +92,18 @@ export const browserProfileEmojiSchema = Schema.String.pipe(
   Schema.check(Schema.isMaxLength(32)),
   Schema.check(Schema.makeFilter(isSingleEmoji)),
 )
+export const browserProxyConfigSchema = mutableStruct({
+  mode: Schema.Literals(['system', 'direct', 'fixed_servers', 'pac_script']),
+  proxyRules: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(1024)))),
+  proxyBypassRules: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(1024)))),
+  pacScript: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(2048)))),
+})
+export type BrowserProxyConfig = Schema.Schema.Type<typeof browserProxyConfigSchema>
+export const browserSpellcheckConfigSchema = mutableStruct({
+  enabled: Schema.Boolean,
+  languages: mutableArray(browserLanguageSchema).pipe(Schema.check(Schema.isMaxLength(12))),
+})
+export type BrowserSpellcheckConfig = Schema.Schema.Type<typeof browserSpellcheckConfigSchema>
 export const browserProfileSchema = mutableStruct({
   timezone: Schema.optional(
     Schema.String.pipe(
@@ -118,6 +130,8 @@ export const browserProfileSchema = mutableStruct({
   language: Schema.optional(browserLanguageSchema),
   keepSessionCookies: Schema.optional(Schema.Boolean),
   doNotTrack: Schema.optional(Schema.Boolean),
+  proxy: Schema.optional(browserProxyConfigSchema),
+  spellcheck: Schema.optional(browserSpellcheckConfigSchema),
   search: Schema.optional(browserSearchEngineSchema),
   linkDomains: Schema.optional(
     mutableArray(browserLinkDomainSchema).pipe(

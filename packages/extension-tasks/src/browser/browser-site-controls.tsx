@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRef, useState, type Ref } from 'react'
+import { useEffect, useRef, useState, type Ref } from 'react'
 import {
   LockKeyhole,
   Globe2,
@@ -27,6 +27,7 @@ import { useStudioHost, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import {
   Button,
+  Checkbox,
   IconButton,
   Popover,
   Select,
@@ -37,8 +38,12 @@ import {
 } from '@dovo/studio-ui'
 import {
   browserCertificateEntries,
+  type BrowserCertBypass,
   type BrowserCommand,
   type BrowserPageCertificate,
+  type BrowserProtocolHandler,
+  type BrowserProxyConfig,
+  type BrowserSavedCredentialSummary,
   type BrowserSitePermissions,
 } from '@dovo/protocol'
 
@@ -311,10 +316,458 @@ export function BrowserSiteControls({
               {error}
             </p>
           )}
-          <BrowserCookieImportSection origin={origin} />
+          {browser && <BrowserProfileNativeSection tabKey={tabKey} origin={page?.origin} />}
+          <BrowserCookieImportSection origin={page?.origin} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  )
+}
+
+function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origin?: string }) {
+  const { browser } = useStudioHost()
+  const [certBypasses, setCertBypasses] = useState<BrowserCertBypass[]>([])
+  const [credentials, setCredentials] = useState<BrowserSavedCredentialSummary[]>([])
+  const [encAvailable, setEncAvailable] = useState<boolean | undefined>(undefined)
+  const [addingLogin, setAddingLogin] = useState(false)
+  const [newUser, setNewUser] = useState('')
+  const [newPass, setNewPass] = useState('')
+  const [spellcheck, setSpellcheck] = useState<{
+    enabled: boolean
+    languages: string[]
+    availableLanguages: string[]
+  }>()
+  const [proxy, setProxy] = useState<BrowserProxyConfig>({ mode: 'system' })
+  const [proxyRules, setProxyRules] = useState('')
+  const [proxyBypass, setProxyBypass] = useState('')
+  const [pacScript, setPacScript] = useState('')
+  const [handlers, setHandlers] = useState<BrowserProtocolHandler[]>([])
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!browser) return
+    let cancelled = false
+    const load = async () => {
+      try {
+        const [bypassesRes, credsRes, spellRes, proxyRes, handlersRes] = await Promise.all([
+          browser({ action: 'cert-bypasses', key: tabKey }).catch(() => undefined),
+          browser({ action: 'passwords-list', key: tabKey, ...(origin ? { origin } : {}) }).catch(
+            () => undefined,
+          ),
+          browser({ action: 'spellcheck-info', key: tabKey }).catch(() => undefined),
+          browser({ action: 'proxy-get', key: tabKey }).catch(() => undefined),
+          browser({ action: 'protocol-handlers-list', key: tabKey }).catch(() => undefined),
+        ])
+        if (cancelled) return
+        if (bypassesRes?.certBypasses) setCertBypasses(bypassesRes.certBypasses)
+        if (credsRes?.savedCredentials) setCredentials(credsRes.savedCredentials)
+        if (credsRes?.passwordsEncryptionAvailable !== undefined)
+          setEncAvailable(credsRes.passwordsEncryptionAvailable)
+        if (spellRes?.spellcheck) setSpellcheck(spellRes.spellcheck)
+        if (proxyRes?.proxy) {
+          setProxy(proxyRes.proxy)
+          setProxyRules(proxyRes.proxy.proxyRules ?? '')
+          setProxyBypass(proxyRes.proxy.proxyBypassRules ?? '')
+          setPacScript(proxyRes.proxy.pacScript ?? '')
+        }
+        if (handlersRes?.protocolHandlers) setHandlers(handlersRes.protocolHandlers)
+      } catch {
+        // Older desktop bridges omit these commands.
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [browser, tabKey, origin])
+
+  if (!browser) return null
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true)
+    setNotice('')
+    try {
+      await fn()
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-3 border-t pt-3 text-xs">
+      {certBypasses.length > 0 && (
+        <section aria-label="TLS certificate bypasses" className="space-y-1.5">
+          <div className="font-medium text-amber-600 dark:text-amber-400">Session TLS bypasses</div>
+          {certBypasses.map((item) => (
+            <div
+              key={`${item.host}:${item.fingerprint}`}
+              className="flex items-center justify-between gap-2 rounded border border-amber-500/30 bg-amber-500/5 px-2 py-1"
+            >
+              <span className="truncate font-mono text-[11px]">{item.host}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-xs"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const res = await browser({
+                      action: 'cert-bypass',
+                      key: tabKey,
+                      host: item.host,
+                      fingerprint: item.fingerprint,
+                      allow: false,
+                    })
+                    setCertBypasses(res?.certBypasses ?? [])
+                    setNotice(`Revoked TLS bypass for ${item.host}.`)
+                  })
+                }
+              >
+                Revoke
+              </Button>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {origin && (
+        <section aria-label="Saved logins" className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">Saved logins</span>
+            {encAvailable !== false && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-xs"
+                onClick={() => setAddingLogin((v) => !v)}
+              >
+                {addingLogin ? 'Cancel' : 'Add'}
+              </Button>
+            )}
+          </div>
+          {encAvailable === false && (
+            <p className="text-[11px] text-muted-foreground">
+              OS keychain encryption is unavailable; password storage is disabled.
+            </p>
+          )}
+          {addingLogin && (
+            <div className="space-y-1.5 rounded-lg border p-2">
+              <input
+                type="text"
+                value={newUser}
+                onChange={(e) => setNewUser(e.target.value)}
+                placeholder="Username or email"
+                className="h-7 w-full rounded border bg-background px-2 text-xs"
+              />
+              <input
+                type="password"
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
+                placeholder="Password"
+                className="h-7 w-full rounded border bg-background px-2 text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 w-full"
+                disabled={busy || !newUser.trim() || !newPass}
+                onClick={() =>
+                  void run(async () => {
+                    const res = await browser({
+                      action: 'passwords-save-manual',
+                      key: tabKey,
+                      origin,
+                      username: newUser.trim(),
+                      password: newPass,
+                    })
+                    setCredentials(
+                      (res?.savedCredentials ?? []).filter((item) => item.origin === origin),
+                    )
+                    setNewUser('')
+                    setNewPass('')
+                    setAddingLogin(false)
+                    setNotice('Saved login encrypted in OS keychain.')
+                  })
+                }
+              >
+                Save login
+              </Button>
+            </div>
+          )}
+          {credentials.length > 0 ? (
+            <div className="space-y-1">
+              {credentials.map((cred) => (
+                <div
+                  key={cred.id}
+                  className="flex items-center justify-between gap-1.5 rounded border px-2 py-1"
+                >
+                  <span className="min-w-0 flex-1 truncate">{cred.username}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-xs"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        const res = await browser({
+                          action: 'passwords-fill',
+                          key: tabKey,
+                          id: cred.id,
+                        })
+                        setNotice(
+                          res?.filledFields
+                            ? `Filled ${res.filledFields} field(s).`
+                            : 'No matching login fields visible on this page.',
+                        )
+                      })
+                    }
+                  >
+                    Fill
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-1.5 text-xs text-muted-foreground"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        const res = await browser({
+                          action: 'passwords-delete',
+                          key: tabKey,
+                          id: cred.id,
+                        })
+                        setCredentials(
+                          (res?.savedCredentials ?? []).filter((item) => item.origin === origin),
+                        )
+                      })
+                    }
+                  >
+                    Remove
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            !addingLogin &&
+            encAvailable !== false && (
+              <p className="text-[11px] text-muted-foreground">No saved logins for this origin.</p>
+            )
+          )}
+        </section>
+      )}
+
+      {spellcheck && (
+        <details className="rounded-lg border p-2">
+          <summary className="cursor-pointer font-medium">
+            Spellcheck ({spellcheck.enabled ? spellcheck.languages.join(', ') : 'Off'})
+          </summary>
+          <div className="mt-2 space-y-2">
+            <label className="flex items-center gap-2">
+              <Checkbox
+                checked={spellcheck.enabled}
+                disabled={busy}
+                onCheckedChange={(checked) =>
+                  void run(async () => {
+                    const res = await browser({
+                      action: 'spellcheck-set',
+                      key: tabKey,
+                      enabled: checked === true,
+                      languages: spellcheck.languages,
+                    })
+                    if (res?.spellcheck) setSpellcheck(res.spellcheck)
+                  })
+                }
+              />
+              Enable spellcheck for this profile
+            </label>
+            {spellcheck.enabled && spellcheck.availableLanguages.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {spellcheck.availableLanguages.slice(0, 16).map((lang) => {
+                  const active = spellcheck.languages.includes(lang)
+                  return (
+                    <button
+                      key={lang}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const next = active
+                          ? spellcheck.languages.filter((l) => l !== lang)
+                          : [...spellcheck.languages, lang]
+                        if (!next.length) return
+                        void run(async () => {
+                          const res = await browser({
+                            action: 'spellcheck-set',
+                            key: tabKey,
+                            enabled: true,
+                            languages: next,
+                          })
+                          if (res?.spellcheck) setSpellcheck(res.spellcheck)
+                        })
+                      }}
+                      className={`rounded border px-1.5 py-0.5 text-[11px] ${
+                        active
+                          ? 'border-primary bg-primary/10 font-medium text-primary'
+                          : 'border-border text-muted-foreground'
+                      }`}
+                    >
+                      {lang}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </details>
+      )}
+
+      <details className="rounded-lg border p-2">
+        <summary className="cursor-pointer font-medium">
+          Profile proxy ({proxy.mode === 'system' ? 'System' : proxy.mode})
+        </summary>
+        <div className="mt-2 space-y-2">
+          <Select
+            value={proxy.mode}
+            onValueChange={(value) =>
+              setProxy({ ...proxy, mode: value as BrowserProxyConfig['mode'] })
+            }
+          >
+            <SelectTrigger className="h-7 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="system">System proxy</SelectItem>
+              <SelectItem value="direct">Direct (no proxy)</SelectItem>
+              <SelectItem value="fixed_servers">Manual proxy servers</SelectItem>
+              <SelectItem value="pac_script">PAC script URL</SelectItem>
+            </SelectContent>
+          </Select>
+          {proxy.mode === 'fixed_servers' && (
+            <input
+              type="text"
+              value={proxyRules}
+              onChange={(e) => setProxyRules(e.target.value)}
+              placeholder="http=127.0.0.1:8080;https=127.0.0.1:8080"
+              className="h-7 w-full rounded border bg-background px-2 font-mono text-[11px]"
+            />
+          )}
+          {proxy.mode === 'pac_script' && (
+            <input
+              type="text"
+              value={pacScript}
+              onChange={(e) => setPacScript(e.target.value)}
+              placeholder="http://127.0.0.1:8080/proxy.pac"
+              className="h-7 w-full rounded border bg-background px-2 font-mono text-[11px]"
+            />
+          )}
+          {(proxy.mode === 'fixed_servers' || proxy.mode === 'pac_script') && (
+            <input
+              type="text"
+              value={proxyBypass}
+              onChange={(e) => setProxyBypass(e.target.value)}
+              placeholder="Bypass rules (e.g. localhost,127.0.0.1)"
+              className="h-7 w-full rounded border bg-background px-2 font-mono text-[11px]"
+            />
+          )}
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              className="h-7"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const next: BrowserProxyConfig =
+                    proxy.mode === 'fixed_servers'
+                      ? {
+                          mode: 'fixed_servers',
+                          proxyRules: proxyRules.trim(),
+                          ...(proxyBypass.trim() ? { proxyBypassRules: proxyBypass.trim() } : {}),
+                        }
+                      : proxy.mode === 'pac_script'
+                        ? {
+                            mode: 'pac_script',
+                            pacScript: pacScript.trim(),
+                            ...(proxyBypass.trim() ? { proxyBypassRules: proxyBypass.trim() } : {}),
+                          }
+                        : { mode: proxy.mode }
+                  const res = await browser({ action: 'proxy-set', key: tabKey, proxy: next })
+                  if (res?.proxy) setProxy(res.proxy)
+                  setNotice('Profile proxy updated.')
+                })
+              }
+            >
+              Apply
+            </Button>
+            {proxy.mode !== 'system' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const res = await browser({
+                      action: 'proxy-set',
+                      key: tabKey,
+                      proxy: { mode: 'system' },
+                    })
+                    if (res?.proxy) setProxy(res.proxy)
+                    setNotice('Proxy reset to System.')
+                  })
+                }
+              >
+                Reset
+              </Button>
+            )}
+          </div>
+        </div>
+      </details>
+
+      {handlers.length > 0 && (
+        <section aria-label="Protocol handlers" className="space-y-1">
+          <div className="font-medium">Protocol handlers</div>
+          {handlers.map((handler) => (
+            <div
+              key={handler.scheme}
+              className="flex items-center justify-between gap-2 rounded border px-2 py-1"
+            >
+              <span className="truncate font-mono text-[11px]">
+                {handler.scheme}: → {handler.origin}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-xs"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const res = await browser({
+                      action: 'protocol-handler-remove',
+                      key: tabKey,
+                      scheme: handler.scheme,
+                    })
+                    setHandlers(res?.protocolHandlers ?? [])
+                  })
+                }
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {notice && <p className="text-[11px] text-muted-foreground">{notice}</p>}
+    </div>
   )
 }
 

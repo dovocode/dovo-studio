@@ -1008,6 +1008,7 @@ export function runtimeSnapshot(
       agentDesktopCuaSupported: true,
       agentPrepareProposalsSupported: true,
       briefsSupported: true,
+      browserNativeFeaturesSupported: true,
       ...(agentWidgets.length ? { agentWidgets } : {}),
       ...(terminalBrowserOpens.length ? { terminalBrowserOpens } : {}),
       projectWorktreeTransfersSupported: true,

@@ -111,6 +111,72 @@ if (process.isMainFrame) {
     },
     args: [(origin, tools) => ipcRenderer.send('browser:webmcp-tools', { origin, tools })],
   })
+  contextBridge.executeInMainWorld({
+    func: (registerHandler, unregisterHandler) => {
+      if (!navigator || typeof navigator !== 'object') return
+      try {
+        Object.defineProperty(navigator, 'registerProtocolHandler', {
+          configurable: true,
+          writable: true,
+          value: function(scheme, url) {
+            if (typeof scheme !== 'string' || typeof url !== 'string')
+              throw new TypeError('Scheme and URL template must be strings.')
+            registerHandler(scheme, url, document.title || '')
+          },
+        })
+        Object.defineProperty(navigator, 'unregisterProtocolHandler', {
+          configurable: true,
+          writable: true,
+          value: function(scheme, url) {
+            if (typeof scheme !== 'string' || typeof url !== 'string') return
+            unregisterHandler(scheme, url)
+          },
+        })
+      } catch {
+        // Ignore pages with non-configurable navigator overrides.
+      }
+    },
+    args: [
+      (scheme, urlTemplate, title) =>
+        ipcRenderer.send('browser:protocol-handler-register', { scheme, urlTemplate, title }),
+      (scheme, urlTemplate) =>
+        ipcRenderer.send('browser:protocol-handler-unregister', { scheme, urlTemplate }),
+    ],
+  })
+  window.addEventListener(
+    'submit',
+    (event) => {
+      if (!event.isTrusted) return
+      const form = event.target
+      if (!form || typeof form.querySelectorAll !== 'function') return
+      const localhost =
+        location.hostname === 'localhost' ||
+        location.hostname === '127.0.0.1' ||
+        location.hostname === '::1'
+      if (!isSecureContext && !localhost) return
+      const passwords = [...form.querySelectorAll('input[type="password"]')].filter(
+        (el) => !el.disabled && typeof el.value === 'string' && el.value.length > 0,
+      )
+      if (!passwords.length) return
+      const password = passwords[passwords.length - 1].value
+      const users = [
+        ...form.querySelectorAll(
+          'input[autocomplete~="username"], input[type="email"], input[type="text"], input:not([type])',
+        ),
+      ].filter((el) => !el.disabled && typeof el.value === 'string' && el.value.trim().length > 0)
+      const userEl =
+        users.find((el) => /username|email/i.test(el.autocomplete || '')) ||
+        users.find((el) => el.type === 'email') ||
+        users.find((el) => /user|email|login|account/i.test((el.name || '') + ' ' + (el.id || ''))) ||
+        users[0]
+      if (!userEl) return
+      ipcRenderer.send('browser:credential-submit', {
+        username: userEl.value.trim().slice(0, 512),
+        password: password.slice(0, 4096),
+      })
+    },
+    true,
+  )
 }
 `
 

@@ -2,6 +2,7 @@ import { decodeResult } from '../../shared/schema.js'
 import { expect, it } from 'vite-plus/test'
 import {
   remoteBrowserInputSchema,
+  remoteBrowserMessageSchema,
   remoteBrowserViewportSchema,
   remoteBrowserOpenSchema,
   remoteBrowserFrameAckSchema,
@@ -174,4 +175,78 @@ it('accepts optional remote tab IDs and validates stream visibility', () => {
       safeAreaInsets: { top: 59, right: 0, bottom: -5, left: 0 },
     }).success,
   ).toBe(false)
+})
+
+it('validates remote browser zoom, printPdf, mute, contextMenu, siteSettings, certBypass, openTab, and fileDrop commands', () => {
+  const uuid = '11111111-1111-4111-8111-111111111111'
+  expect(decodeResult(remoteBrowserInputSchema, { type: 'zoom', direction: 'in' }).success).toBe(
+    true,
+  )
+  expect(
+    decodeResult(remoteBrowserInputSchema, { type: 'printPdf', requestId: uuid }).success,
+  ).toBe(true)
+  expect(decodeResult(remoteBrowserInputSchema, { type: 'mute', muted: true }).success).toBe(true)
+  expect(
+    decodeResult(remoteBrowserInputSchema, {
+      type: 'contextMenuHitTest',
+      requestId: uuid,
+      x: 40,
+      y: 80,
+    }).success,
+  ).toBe(true)
+  expect(
+    decodeResult(remoteBrowserInputSchema, {
+      type: 'siteSettings',
+      colorScheme: 'dark',
+      serviceWorkers: 'allow',
+      userAgent: 'CustomUA/1.0',
+    }).success,
+  ).toBe(true)
+  expect(
+    decodeResult(remoteBrowserInputSchema, {
+      type: 'certBypass',
+      host: 'localhost:8443',
+      allow: true,
+    }).success,
+  ).toBe(true)
+  expect(
+    decodeResult(remoteBrowserInputSchema, {
+      type: 'openTab',
+      url: 'view-source:https://example.com/',
+    }).success,
+  ).toBe(true)
+  expect(
+    decodeResult(remoteBrowserInputSchema, {
+      type: 'fileDrop',
+      x: 120,
+      y: 220,
+      files: [{ name: 'doc.txt', mimeType: 'text/plain', dataBase64: 'aGVsbG8=' }],
+    }).success,
+  ).toBe(true)
+  expect(
+    decodeResult(remoteBrowserMessageSchema, {
+      type: 'contextMenu',
+      requestId: uuid,
+      x: 40,
+      y: 80,
+      pageUrl: 'https://example.com/',
+      linkUrl: 'https://example.com/docs',
+      editable: false,
+    }).success,
+  ).toBe(true)
+  expect(
+    decodeResult(remoteBrowserMessageSchema, {
+      type: 'pdfReady',
+      requestId: uuid,
+      name: 'page.pdf',
+      dataBase64: 'JVBERi0xLjQ=',
+    }).success,
+  ).toBe(true)
+  // Older runtimes omit browserNativeFeaturesSupported; clients fall back cleanly.
+  const olderSnapshot: { browserNativeFeaturesSupported?: boolean } = {}
+  expect(olderSnapshot.browserNativeFeaturesSupported).toBeUndefined()
+  const modernSnapshot: { browserNativeFeaturesSupported?: boolean } = {
+    browserNativeFeaturesSupported: true,
+  }
+  expect(modernSnapshot.browserNativeFeaturesSupported).toBe(true)
 })

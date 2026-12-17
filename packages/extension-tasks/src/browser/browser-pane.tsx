@@ -14,6 +14,12 @@ import { WebMcpToolsBadge } from '../chat/competitive-workspace-ui'
 import type { WebMcpTool } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { BrowserErrorNotice } from './browser-error-notice'
+import {
+  BrowserActionBanners,
+  BrowserClientCertDialog,
+  BrowserLoadErrorPage,
+} from './browser-native-overlays'
+import { BrowserPdfAnnotator } from './browser-pdf-annotator'
 import { BrowserElementFeedback } from './browser-element-feedback'
 import { browserElementCaptureSchema, browserElementResultSchema } from '@dovo/protocol'
 import { BrowserDownloadsPanel } from './browser-downloads-panel'
@@ -92,6 +98,11 @@ import {
   localFilePathToBrowserUrl,
   type BrowserTabState,
   type BrowserWebsiteCustomization,
+  type BrowserClientCertificateRequest,
+  type BrowserCredentialSavePrompt,
+  type BrowserLoadError,
+  type BrowserProtocolHandlerRequest,
+  type BrowserTranslationState,
 } from '@dovo/protocol'
 import { Effect } from 'effect'
 import { useCommittedCallback } from '../detail/use-committed-callback'
@@ -154,6 +165,9 @@ import {
   CreditCard,
   Download,
   Layers,
+  Languages,
+  Highlighter,
+  FileCode2,
 } from 'lucide-react'
 import {
   useWorkspace,
@@ -831,6 +845,24 @@ function BrowserContent({
   const [findOpen, setFindOpen] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [findRequest, setFindRequest] = useState(0)
+  const [nativeLoadError, setNativeLoadError] = useState<BrowserLoadError | null>(null)
+  const [clientCertRequests, setClientCertRequests] = useState<BrowserClientCertificateRequest[]>(
+    [],
+  )
+  const [protocolHandlerRequests, setProtocolHandlerRequests] = useState<
+    BrowserProtocolHandlerRequest[]
+  >([])
+  const [credentialSavePrompts, setCredentialSavePrompts] = useState<BrowserCredentialSavePrompt[]>(
+    [],
+  )
+  const [translation, setTranslation] = useState<BrowserTranslationState | undefined>(undefined)
+  const [translateOpen, setTranslateOpen] = useState(false)
+  const [translateLanguage, setTranslateLanguage] = useState('en')
+  const [translateBusy, setTranslateBusy] = useState(false)
+  const [translateError, setTranslateError] = useState('')
+  const [pdfAnnotator, setPdfAnnotator] = useState<
+    { filename: string; dataBase64: string } | undefined
+  >(undefined)
   const [tracking, setTracking] = useState<{ key: string; count: number }>()
   const trackedErrors = tracking?.key === browserKey ? tracking.count : undefined
   const [pageRevision, setPageRevision] = useState(0)
@@ -843,6 +875,16 @@ function BrowserContent({
             if (action.action === 'find' && action.key === browserKey) {
               setFindOpen(true)
               setFindRequest((value) => value + 1)
+            }
+            if (action.action === 'translate' && action.key === browserKey) {
+              setTranslateOpen(true)
+              setTranslateError('')
+            }
+            if (action.action === 'save-page' && action.key === browserKey && browser) {
+              void act(() => browser({ action: 'save-page', key: browserKey }))
+            }
+            if (action.action === 'view-source' && action.key === browserKey && browser) {
+              void act(() => browser({ action: 'view-source', key: browserKey }))
             }
           })
         : undefined,
@@ -1793,6 +1835,11 @@ function BrowserContent({
           if (!alive || !state) return
           if (state.zoomFactor !== undefined) setZoomFactor(state.zoomFactor)
           setPageRevision(state.documentRevision ?? 0)
+          setNativeLoadError(state.loadError ?? null)
+          setClientCertRequests(state.clientCertRequests ?? [])
+          setProtocolHandlerRequests(state.protocolHandlerRequests ?? [])
+          setCredentialSavePrompts(state.credentialSavePrompts ?? [])
+          setTranslation(state.translation)
           const count = state.trackedErrors
           setTracking((previous) =>
             count === undefined
@@ -2192,7 +2239,14 @@ function BrowserContent({
       let backgroundRect: DOMRect | undefined
       batchNativeBrowserHoles(() => {
         rect =
-          !failed && paneVisible && slot.current ? nativeBrowserBounds(slot.current) : undefined
+          !failed &&
+          !nativeLoadError &&
+          !clientCertRequests.length &&
+          !pdfAnnotator &&
+          paneVisible &&
+          slot.current
+            ? nativeBrowserBounds(slot.current)
+            : undefined
         occlusion = slot.current && rect ? hole.occlusion(rect) : undefined
         backgroundRect =
           paneVisible && previewSourceKey && backgroundSlot.current
@@ -2346,6 +2400,9 @@ function BrowserContent({
     previewSourceKey,
     loadTarget,
     reload,
+    nativeLoadError,
+    clientCertRequests.length,
+    pdfAnnotator,
   ])
   const deviceAction = (
     device: PreviewDevice,
@@ -2764,9 +2821,11 @@ function BrowserContent({
       )
         return
       const key = event.key.toLowerCase()
-      if (mode === 'web' && browser && url && ['+', '=', '-', '0', 'p'].includes(key)) {
+      if (mode === 'web' && browser && url && ['+', '=', '-', '0', 'p', 's', 'u'].includes(key)) {
         event.preventDefault()
         if (key === 'p') void act(() => browser({ action: 'print', key: browserKey }))
+        else if (key === 's') void act(() => browser({ action: 'save-page', key: browserKey }))
+        else if (key === 'u') void act(() => browser({ action: 'view-source', key: browserKey }))
         else
           void act(async () => {
             const result = await browser({
@@ -3406,17 +3465,91 @@ function BrowserContent({
                     </Popover.Close>
                   )}
                   {mode === 'web' && browser && url && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
-                      disabled={busy}
-                      onClick={() => void act(() => browser({ action: 'print', key: browserKey }))}
-                    >
-                      <Printer size={14} className="shrink-0 text-ink-secondary" />
-                      <span className="truncate">Print…</span>
-                    </Button>
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                        disabled={busy}
+                        onClick={() =>
+                          void act(() => browser({ action: 'print', key: browserKey }))
+                        }
+                      >
+                        <Printer size={14} className="shrink-0 text-ink-secondary" />
+                        <span className="truncate">Print…</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                        disabled={busy}
+                        onClick={() =>
+                          void act(() => browser({ action: 'save-page', key: browserKey }))
+                        }
+                      >
+                        <FileDown size={14} className="shrink-0 text-ink-secondary" />
+                        <span className="truncate">Save page as…</span>
+                      </Button>
+                      {/^https?:\/\//i.test(url) && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                            disabled={busy}
+                            onClick={() =>
+                              void act(() => browser({ action: 'view-source', key: browserKey }))
+                            }
+                          >
+                            <FileCode2 size={14} className="shrink-0 text-ink-secondary" />
+                            <span className="truncate">View page source</span>
+                          </Button>
+                          <Popover.Close asChild>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                              disabled={busy}
+                              onClick={() => {
+                                setTranslateOpen(true)
+                                setTranslateError('')
+                              }}
+                            >
+                              <Languages size={14} className="shrink-0 text-ink-secondary" />
+                              <span className="truncate">Translate page…</span>
+                            </Button>
+                          </Popover.Close>
+                        </>
+                      )}
+                      {(/\.pdf(?:[?#]|$)/i.test(url) || url.startsWith('file://')) && (
+                        <Popover.Close asChild>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                            disabled={busy}
+                            onClick={() =>
+                              void act(async () => {
+                                const res = await browser({ action: 'pdf-read', key: browserKey })
+                                if (res?.pdfDocument)
+                                  setPdfAnnotator({
+                                    filename: res.pdfDocument.filename,
+                                    dataBase64: res.pdfDocument.dataBase64,
+                                  })
+                              })
+                            }
+                          >
+                            <Highlighter size={14} className="shrink-0 text-ink-secondary" />
+                            <span className="truncate">Annotate PDF…</span>
+                          </Button>
+                        </Popover.Close>
+                      )}
+                    </>
                   )}
                   {threadPreview &&
                     ((mode === 'remote' && true) || (mode === 'web' && browser && url)) && (
@@ -5330,7 +5463,77 @@ function BrowserContent({
           }
         />
       )}
-      {mode === 'web' && failedLoad && !failedLoad.dismissed && (
+      {mode === 'web' && browser && (
+        <BrowserActionBanners
+          credentialPrompt={credentialSavePrompts.find((item) => item.key === browserKey)}
+          onRespondCredential={(id, decision) =>
+            void act(async () => {
+              const res = await browser({ action: 'passwords-save-respond', id, decision })
+              setCredentialSavePrompts(res?.credentialSavePrompts ?? [])
+            })
+          }
+          protocolRequest={protocolHandlerRequests.find((item) => item.key === browserKey)}
+          onRespondProtocol={(id, allow) =>
+            void act(async () => {
+              const res = await browser({ action: 'protocol-handler-respond', id, allow })
+              setProtocolHandlerRequests(res?.protocolHandlerRequests ?? [])
+            })
+          }
+          translateOpen={translateOpen}
+          translation={translation}
+          translateBusy={translateBusy}
+          translateError={translateError}
+          targetLanguage={translateLanguage}
+          onTargetLanguageChange={setTranslateLanguage}
+          onTranslate={() => {
+            if (!browser) return
+            setTranslateBusy(true)
+            setTranslateError('')
+            void (async () => {
+              try {
+                const extracted = await browser({ action: 'translate-extract', key: browserKey })
+                const segments = extracted?.translateSegments ?? []
+                if (!segments.length) throw new Error('No translatable text found on this page.')
+                if (!connected) throw new Error('Connect a Studio runtime to translate pages.')
+                if (!store.snapshot?.browserNativeFeaturesSupported)
+                  throw new Error('Update this computer’s Studio runtime to translate pages.')
+                const translated = (await request(
+                  '/api/previews/browser/translate',
+                  { targetLanguage: translateLanguage, segments },
+                  Schema.Unknown,
+                )) as { translations?: { id: number; text: string }[] }
+                const applied = await browser({
+                  action: 'translate-apply',
+                  key: browserKey,
+                  targetLanguage: translateLanguage,
+                  translations: translated.translations ?? [],
+                })
+                if (applied?.translation) setTranslation(applied.translation)
+              } catch (cause) {
+                setTranslateError(cause instanceof Error ? cause.message : String(cause))
+              } finally {
+                setTranslateBusy(false)
+              }
+            })()
+          }}
+          onRestoreTranslation={() => {
+            if (!browser) return
+            setTranslateBusy(true)
+            setTranslateError('')
+            void browser({ action: 'translate-restore', key: browserKey })
+              .then((res) => {
+                setTranslation(res?.translation)
+                setTranslateOpen(false)
+              })
+              .catch((cause) =>
+                setTranslateError(cause instanceof Error ? cause.message : String(cause)),
+              )
+              .finally(() => setTranslateBusy(false))
+          }}
+          onCloseTranslate={() => setTranslateOpen(false)}
+        />
+      )}
+      {mode === 'web' && failedLoad && !failedLoad.dismissed && !nativeLoadError && (
         <BrowserErrorNotice
           message={failedLoad.message}
           recovery={nativePageLost}
@@ -5585,10 +5788,80 @@ function BrowserContent({
       )}
       {mode === 'web' ? (
         <div
-          className={splitLeft ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1 overflow-auto'}
+          className={
+            splitLeft || nativeLoadError || clientCertRequests.length > 0 || pdfAnnotator
+              ? 'flex min-h-0 flex-1 flex-col'
+              : 'min-h-0 flex-1 overflow-auto'
+          }
           hidden={!url}
         >
-          {!url ? null : (
+          {!url ? null : clientCertRequests[0] && browser ? (
+            <BrowserClientCertDialog
+              request={clientCertRequests[0]}
+              onRespond={(id, fingerprint, remember) =>
+                void act(async () => {
+                  const res = await browser({
+                    action: 'client-cert-respond',
+                    id,
+                    ...(fingerprint ? { fingerprint } : {}),
+                    ...(remember !== undefined ? { remember } : {}),
+                  })
+                  setClientCertRequests(res?.clientCertRequests ?? [])
+                })
+              }
+            />
+          ) : pdfAnnotator && browser ? (
+            <BrowserPdfAnnotator
+              filename={pdfAnnotator.filename}
+              dataBase64={pdfAnnotator.dataBase64}
+              onSave={async (annotatedBase64, suggestedName) => {
+                await browser({
+                  action: 'pdf-save',
+                  key: browserKey,
+                  dataBase64: annotatedBase64,
+                  suggestedName,
+                })
+              }}
+              onClose={() => setPdfAnnotator(undefined)}
+            />
+          ) : nativeLoadError && browser ? (
+            <BrowserLoadErrorPage
+              loadError={nativeLoadError}
+              canGoBack={history.back}
+              onGoBack={() => {
+                setNativeLoadError(null)
+                void act(() => browser({ action: 'back', key: browserKey }))
+              }}
+              onRetry={() => {
+                setNativeLoadError(null)
+                retryLoad()
+              }}
+              onProceedCertBypass={
+                nativeLoadError.certificate
+                  ? (host, fingerprint) =>
+                      void act(async () => {
+                        setNativeLoadError(null)
+                        await browser({
+                          action: 'cert-bypass',
+                          key: browserKey,
+                          host,
+                          fingerprint,
+                          allow: true,
+                        })
+                      })
+                  : undefined
+              }
+              onAskAgent={
+                onSendToThread
+                  ? () => {
+                      onSendToThread(
+                        `Browser failed to load ${nativeLoadError.url} (${nativeLoadError.errorDescription}, code ${nativeLoadError.errorCode}). Please help diagnose and fix this.`,
+                      )
+                    }
+                  : undefined
+              }
+            />
+          ) : (
             <>
               {!browser && (
                 <p className="px-3 py-2 text-xs text-muted-foreground">

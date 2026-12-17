@@ -10,8 +10,27 @@ import {
   isAborted,
   openableLocalFileUrl,
   openableUrl,
+  openableViewSourceUrl,
   postNavigation,
 } from './browser-navigation.js'
+import {
+  classifyBrowserLoadError,
+  createBrowserTlsController,
+  extractElectronCertSummary,
+  normalizeHost,
+} from './browser-tls.js'
+import { createBrowserProxyStore } from './browser-proxy.js'
+import {
+  buildSpellcheckContextMenuItems,
+  createBrowserSpellcheckStore,
+} from './browser-spellcheck.js'
+import { createBrowserProtocolHandlerStore } from './browser-protocol-handlers.js'
+import { createBrowserPasswordStore, fillBrowserCredential } from './browser-passwords.js'
+import {
+  applyTranslatedSegments,
+  extractTranslatableSegments,
+  restoreTranslatedPage,
+} from './browser-translate.js'
 import { ExternalAppHandoffController } from './browser-external-handoff.js'
 import { openBrowserPageInChrome } from './browser-chrome.js'
 import { studioContents, raiseStudioOverlay } from './studio-window.js'
@@ -59,6 +78,8 @@ import {
   type BrowserWorkspaceTab,
   type BrowserWorkspaceState,
   type BrowserTabState,
+  type BrowserLoadError,
+  type BrowserTranslationState,
 } from '@dovo/protocol'
 import { observeBrowserCertificate } from './browser-certificate.js'
 import { createBrowserCdp, retainBrowserDebugger } from './browser-cdp.js'
@@ -72,6 +93,7 @@ import {
   Menu,
   clipboard,
   dialog,
+  safeStorage,
   session,
 } from 'electron'
 import { trustedRendererUrl } from './renderer-trust.js'
@@ -170,6 +192,14 @@ type Entry = {
   fullscreenWindowWasFullscreen?: boolean
   /** Page-initiated navigation awaiting its method-aware request check. */
   routeNavigation?: string
+  /** Latest hovered link target reported by Chromium's `update-target-url`. */
+  targetUrl?: string
+  /** Structured main-frame load or TLS certificate failure. */
+  loadError?: BrowserLoadError
+  /** Most recent TLS certificate error details for this tab before `did-fail-load`. */
+  lastCertError?: NonNullable<BrowserLoadError['certificate']>
+  /** Active DOM translation state for the current document. */
+  translation?: BrowserTranslationState
 }
 const MAX_OPENED_LINKS = 20
 const MAX_POPUPS = 2
@@ -397,6 +427,80 @@ export function registerBrowser(
         else reject(new Error(reason || 'Printing failed.'))
       })
     })
+  const tls = createBrowserTlsController()
+  const proxyStore = createBrowserProxyStore(join(app.getPath('userData'), 'browser-proxy'))
+  const spellcheckStore = createBrowserSpellcheckStore(
+    join(app.getPath('userData'), 'browser-spellcheck'),
+  )
+  const protocolHandlers = createBrowserProtocolHandlerStore(
+    join(app.getPath('userData'), 'browser-protocol-handlers'),
+  )
+  const passwordStore = createBrowserPasswordStore(
+    join(app.getPath('userData'), 'browser-passwords'),
+    {
+      isEncryptionAvailable: () => safeStorage?.isEncryptionAvailable?.() ?? false,
+      encryptString: (plain) => safeStorage.encryptString(plain),
+      decryptString: (encrypted) => safeStorage.decryptString(encrypted),
+    },
+  )
+  const savePageAs = async (entry: Entry): Promise<string | undefined> => {
+    if (typeof dialog.showSaveDialog !== 'function')
+      throw new Error('Save Page As is unavailable in this environment.')
+    const rawTitle = (entry.contents.getTitle() || 'page')
+      .replace(/[<>:"/\\|?*\p{Cc}]/gu, '_')
+      .trim()
+      .slice(0, 80)
+    const defaultName = rawTitle || 'page'
+    const result = await dialog.showSaveDialog(entry.window, {
+      title: 'Save Page As',
+      defaultPath: `${defaultName}.html`,
+      filters: [
+        { name: 'Webpage, Complete', extensions: ['html', 'htm'] },
+        { name: 'Webpage, Single File', extensions: ['mhtml'] },
+        { name: 'Webpage, HTML Only', extensions: ['html'] },
+      ],
+    })
+    if (result.canceled || !result.filePath) return undefined
+    const lower = result.filePath.toLowerCase()
+    const saveType = lower.endsWith('.mhtml')
+      ? 'MHTML'
+      : lower.endsWith('.htm')
+        ? 'HTMLOnly'
+        : 'HTMLComplete'
+    await entry.contents.savePage(result.filePath, saveType)
+    return result.filePath
+  }
+  const viewPageSource = (entry: Entry) => {
+    const current = openableUrl(entry.contents.getURL())
+    if (!current) throw new Error('Page source is available for HTTP(S) pages only.')
+    const sourceUrl = `view-source:${current}`
+    openContextTab(entry, sourceUrl)
+    return sourceUrl
+  }
+  const updateHoverLinkOverlay = (contents: Electron.WebContents, url: string) => {
+    if (contents.isDestroyed() || typeof contents.executeJavaScriptInIsolatedWorld !== 'function')
+      return
+    const display = url.trim().slice(0, 2048)
+    const code = `(() => {
+      const id = '__dovo_hover_link_preview';
+      let host = document.getElementById(id);
+      const url = ${JSON.stringify(display)};
+      if (!url) { if (host) host.remove(); return; }
+      if (!host) {
+        host = document.createElement('div');
+        host.id = id;
+        host.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;max-width:min(70vw,540px);';
+        const shadow = host.attachShadow({ mode: 'closed' });
+        const pill = document.createElement('div');
+        pill.style.cssText = 'background:rgba(20,20,24,0.92);color:#f4f4f6;font:500 11px/1.35 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;padding:4px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 8px rgba(0,0,0,0.28);border:1px solid rgba(255,255,255,0.12);';
+        shadow.appendChild(pill);
+        host.__pill = pill;
+        (document.documentElement || document.body)?.appendChild(host);
+      }
+      if (host.__pill) host.__pill.textContent = url;
+    })()`
+    void contents.executeJavaScriptInIsolatedWorld(1004, [{ code }]).catch(() => {})
+  }
   const sessionCookies = createBrowserSessionCookies()
   const faviconObserver = createNativeFaviconObserver(observeBrowserFavicons)
   const routingSessions = new Set<Electron.Session>()
@@ -986,6 +1090,9 @@ export function registerBrowser(
       extensions.removeTab(entry.profileId, entry.contents)
       media.releaseTab(entry.contents)
     }
+    tls.cancelForTab(entry.windowId, entry.key)
+    protocolHandlers.clearForTab(entry.windowId, entry.key)
+    passwordStore.clearForTab(entry.windowId, entry.key)
     closePopups(entry)
     entry.window.contentView.removeChildView(entry.view)
     if (!entry.contents.isDestroyed()) entry.contents.close()
@@ -1036,6 +1143,9 @@ export function registerBrowser(
     tabCounts.delete(window.id)
     workspaceStates.delete(window.id)
     persistedKeys.delete(window.id)
+    tls.cancelForWindow(window.id)
+    protocolHandlers.clearForWindow(window.id)
+    passwordStore.clearForWindow(window.id)
     pendingReturns.delete(window.id)
     activeViews.delete(window.id)
     windowTabs.delete(window.id)
@@ -1158,9 +1268,13 @@ export function registerBrowser(
     return true
   }
   const openContextTab = (source: Entry, input: string) => {
-    const url = openableUrl(input)
+    const httpUrl = openableUrl(input)
+    const viewSourceUrl = httpUrl ? undefined : openableViewSourceUrl(input)
+    const url = httpUrl ?? viewSourceUrl
     if (!url || source.openedTabLinks.length >= MAX_OPENED_LINKS) return
-    const profileId = websiteLinkProfile(source.profileId, url) ?? source.profileId
+    const profileId = httpUrl
+      ? (websiteLinkProfile(source.profileId, httpUrl) ?? source.profileId)
+      : source.profileId
     source.openedTabLinks.push({ url, profileId })
   }
   const createEntry = (
@@ -1358,6 +1472,10 @@ export function registerBrowser(
     view.webContents.on('did-navigate', () => {
       created.formEdited = false
       created.rendererLost = false
+      created.loadError = undefined
+      created.lastCertError = undefined
+      created.translation = undefined
+      created.targetUrl = ''
       try {
         applyZoom(created)
       } catch (error) {
@@ -1383,6 +1501,99 @@ export function registerBrowser(
     })
     // Profile language belongs to the session; site compatibility belongs to each view.
     configureBrowserLanguage(view.webContents.session, profileId, nativeUserAgent)
+    spellcheckStore.applyToSession(view.webContents.session, profileId)
+    void proxyStore.applyToSession(view.webContents.session, profileId).catch(() => {})
+    view.webContents.on('certificate-error', (event, url, error, certificate, callback) => {
+      const summary = extractElectronCertSummary(url, error, certificate)
+      if (tls.isBypassed(created.profileId, url, summary.fingerprint)) {
+        event.preventDefault()
+        callback(true)
+        return
+      }
+      created.lastCertError = summary
+      callback(false)
+    })
+    view.webContents.on('select-client-certificate', (event, url, certificateList, callback) => {
+      event.preventDefault()
+      tls.requestClientCertificate(
+        created.windowId,
+        created.key,
+        created.profileId,
+        url,
+        certificateList,
+        (certificate) => callback(certificate as Electron.Certificate),
+      )
+    })
+    view.webContents.on(
+      'did-fail-load',
+      (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        if (!isMainFrame || errorCode === -3) return
+        const matchedCert =
+          created.lastCertError && normalizeHost(validatedURL) === created.lastCertError.host
+            ? created.lastCertError
+            : undefined
+        created.loadError = classifyBrowserLoadError(
+          errorCode,
+          errorDescription,
+          validatedURL || created.url,
+          matchedCert,
+        )
+      },
+    )
+    view.webContents.on('will-prevent-unload', (event) => {
+      if (!created.workspace || typeof dialog.showMessageBoxSync !== 'function') return
+      const response = dialog.showMessageBoxSync(created.window, {
+        type: 'warning',
+        message: 'Leave site?',
+        detail: 'Changes you made may not be saved.',
+        buttons: ['Stay', 'Leave'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      })
+      if (response === 1) event.preventDefault()
+    })
+    view.webContents.on('update-target-url', (_event, url) => {
+      created.targetUrl = url
+      if (created.workspace) updateHoverLinkOverlay(view.webContents, url)
+    })
+    view.webContents.ipc.on('browser:protocol-handler-register', (event, payload: unknown) => {
+      if (!created.workspace || event.senderFrame !== view.webContents.mainFrame) return
+      if (!payload || typeof payload !== 'object') return
+      const { scheme, urlTemplate, title } = payload as Record<string, unknown>
+      if (typeof scheme !== 'string' || typeof urlTemplate !== 'string') return
+      protocolHandlers.requestRegistration({
+        windowId: created.windowId,
+        key: created.key,
+        profileId: created.profileId,
+        pageUrl: view.webContents.getURL(),
+        scheme,
+        urlTemplate,
+        title: typeof title === 'string' ? title : undefined,
+      })
+    })
+    view.webContents.ipc.on('browser:protocol-handler-unregister', (event, payload: unknown) => {
+      if (!created.workspace || event.senderFrame !== view.webContents.mainFrame) return
+      if (!payload || typeof payload !== 'object') return
+      const { scheme } = payload as Record<string, unknown>
+      if (typeof scheme !== 'string') return
+      protocolHandlers.remove(created.profileId, scheme)
+    })
+    view.webContents.ipc.on('browser:credential-submit', (event, payload: unknown) => {
+      if (!created.workspace || event.senderFrame !== view.webContents.mainFrame) return
+      if (isPrivateBrowserProfile(created.profileId)) return
+      if (!payload || typeof payload !== 'object') return
+      const { username, password } = payload as Record<string, unknown>
+      if (typeof username !== 'string' || typeof password !== 'string') return
+      passwordStore.queueSavePrompt({
+        windowId: created.windowId,
+        key: created.key,
+        profileId: created.profileId,
+        pageUrl: view.webContents.getURL(),
+        username,
+        password,
+      })
+    })
     view.webContents.on('dom-ready', () => {
       // A new document's preload has no memory of its predecessor's selection state.
       reportVisibility(created)
@@ -1434,6 +1645,10 @@ export function registerBrowser(
     view.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
       if (!isMainFrame || inPlace) return
       navigationRevision++
+      created.loadError = undefined
+      created.lastCertError = undefined
+      created.translation = undefined
+      created.targetUrl = ''
       faviconLoader.reset()
       faviconCandidates = []
       declaredFavicons = undefined
@@ -1630,8 +1845,41 @@ export function registerBrowser(
               }),
           },
         )
-      if (params.isEditable)
+      if (params.isEditable) {
+        const spellItems = buildSpellcheckContextMenuItems({
+          misspelledWord: params.misspelledWord,
+          dictionarySuggestions: params.dictionarySuggestions,
+          live,
+          replaceMisspelling: (suggestion) => view.webContents.replaceMisspelling(suggestion),
+          addWord: (word) => view.webContents.session.addWordToSpellCheckerDictionary?.(word),
+        })
+        if (spellItems.length) items.unshift(...spellItems)
         items.push({ role: 'cut', enabled: !!text }, { role: 'paste' }, { role: 'selectAll' })
+        const pageUrl = openableUrl(view.webContents.getURL())
+        if (pageUrl && !isPrivateBrowserProfile(profileId)) {
+          const matchingCreds = passwordStore.listSummaries(profileId, pageUrl)
+          if (matchingCreds.length) {
+            items.push({
+              label: 'Fill saved login',
+              submenu: matchingCreds.slice(0, 10).map((cred) => ({
+                label: cred.username,
+                click: () => {
+                  if (!live()) return
+                  const secret = passwordStore.decryptCredential(profileId, cred.id)
+                  if (!secret) return
+                  void view.webContents
+                    .executeJavaScriptInIsolatedWorld(1005, [
+                      {
+                        code: `(${fillBrowserCredential.toString()})(${JSON.stringify(secret.origin)}, ${JSON.stringify(secret.username)}, ${JSON.stringify(secret.password)})`,
+                      },
+                    ])
+                    .catch(() => {})
+                },
+              })),
+            })
+          }
+        }
+      }
       items.push(
         { type: 'separator' },
         { label: 'Copy page address', click: () => clipboard.writeText(view.webContents.getURL()) },
@@ -1672,6 +1920,42 @@ export function registerBrowser(
       }
       items.push(
         { type: 'separator' },
+        {
+          label: 'Save page as…',
+          click: () => {
+            if (live())
+              void savePageAs(created).catch((error: unknown) => {
+                console.error('Could not save page.', error)
+              })
+          },
+        },
+        ...(page
+          ? [
+              {
+                label: 'View page source',
+                click: () => {
+                  if (live()) {
+                    try {
+                      viewPageSource(created)
+                    } catch (error) {
+                      console.error('Could not open page source.', error)
+                    }
+                  }
+                },
+              },
+              {
+                label: 'Translate page…',
+                click: () =>
+                  studioContents(created.window).send('browser:context-action', {
+                    key,
+                    action: 'translate',
+                    text: '',
+                    url: page,
+                    title: view.webContents.getTitle().slice(0, 500),
+                  }),
+              },
+            ]
+          : []),
         {
           label: 'Print…',
           click: () => {
@@ -2071,7 +2355,7 @@ export function registerBrowser(
       }
       if (created.workspace && input.type === 'keyDown' && primaryModifier(input)) {
         const key = input.key.toLowerCase()
-        if (['+', '=', '-', '0', 'p'].includes(key)) {
+        if (['+', '=', '-', '0', 'p', 's', 'u'].includes(key)) {
           event.preventDefault()
           syncMenuShortcuts(view.webContents, input)
           if (key === 'p') {
@@ -2079,6 +2363,19 @@ export function registerBrowser(
               void printPage(created).catch((error: unknown) =>
                 console.error('Could not print browser page.', error),
               )
+          } else if (key === 's') {
+            if (!input.isAutoRepeat)
+              void savePageAs(created).catch((error: unknown) =>
+                console.error('Could not save browser page.', error),
+              )
+          } else if (key === 'u') {
+            if (!input.isAutoRepeat) {
+              try {
+                viewPageSource(created)
+              } catch (error) {
+                console.error('Could not open page source.', error)
+              }
+            }
           } else {
             try {
               changeZoom(created, key === '0' ? 'reset' : key === '-' ? 'out' : 'in')
@@ -2135,10 +2432,15 @@ export function registerBrowser(
         ? (url, kind) =>
             (created.pageCreated && url === 'about:blank') ||
             extensions.ownsUrl(profileId, url) ||
-            (kind === 'navigate' && !!openableLocalFileUrl(url))
+            (kind === 'navigate' && (!!openableLocalFileUrl(url) || !!openableViewSourceUrl(url)))
         : undefined,
       workspace
         ? (targetUrl) => {
+            const handledUrl = protocolHandlers.resolveUrl(created.profileId, targetUrl)
+            if (handledUrl) {
+              openContextTab(created, handledUrl)
+              return
+            }
             void externalHandoff
               .handle({
                 window: created.window,
@@ -2481,6 +2783,34 @@ export function registerBrowser(
     if (command.action === 'clear-history') {
       clearLocalBrowserHistory(command.since)
       return
+    }
+    if (command.action === 'client-cert-respond') {
+      tls.respondClientCertificate(command.id, command.fingerprint, command.remember)
+      return {
+        url: '',
+        back: false,
+        forward: false,
+        clientCertRequests: tls.listClientCertRequests(window.id),
+      }
+    }
+    if (command.action === 'protocol-handler-respond') {
+      const updated = protocolHandlers.respondRegistration(command.id, command.allow)
+      return {
+        url: '',
+        back: false,
+        forward: false,
+        protocolHandlerRequests: protocolHandlers.listPending(window.id),
+        ...(updated ? { protocolHandlers: updated } : {}),
+      }
+    }
+    if (command.action === 'passwords-save-respond') {
+      passwordStore.respondSavePrompt(command.id, command.decision)
+      return {
+        url: '',
+        back: false,
+        forward: false,
+        credentialSavePrompts: passwordStore.listPrompts(window.id),
+      }
     }
     if (command.action === 'sync-tabs' || command.action === 'detach-tabs') {
       validateWorkspaceState(command)
@@ -2964,6 +3294,7 @@ export function registerBrowser(
         extensionPage.url === command.url &&
         extensions.ownsUrl(profileId, command.url)
       const localFileUrl = workspace ? openableLocalFileUrl(command.url) : undefined
+      const viewSourceUrl = workspace ? openableViewSourceUrl(command.url) : undefined
       const url =
         extensionUrl ||
         (entry?.pageCreated &&
@@ -2971,7 +3302,7 @@ export function registerBrowser(
           entry.profileId === profileId &&
           command.url === 'about:blank')
           ? command.url
-          : (localFileUrl ?? previewUrl(command.url))
+          : (localFileUrl ?? viewSourceUrl ?? previewUrl(command.url))
       const showing = { key: viewKey }
       activeViews.set(window.id, showing)
       const background = command.background
@@ -3731,12 +4062,29 @@ export function registerBrowser(
       const openedTabLinks = entry.openedTabLinks.splice(0)
       const focusedTabKey = command.tabCount !== undefined ? focusedTabs.get(window.id) : undefined
       if (command.tabCount !== undefined) focusedTabs.delete(window.id)
+      const currentPageUrl = entry.view.webContents.getURL() || entry.url
+      const clientCertRequests = tls.listClientCertRequests(window.id)
+      const protocolHandlerRequests = protocolHandlers.listPending(window.id)
+      const credentialSavePrompts = passwordStore.listPrompts(window.id)
+      const certBypasses = tls.listBypasses(entry.profileId)
+      const savedCredentialsCount =
+        entry.workspace && !isPrivateBrowserProfile(entry.profileId) && openableUrl(currentPageUrl)
+          ? passwordStore.listSummaries(entry.profileId, currentPageUrl).length
+          : 0
       return {
         // A replacement profile's renderer can be polled before its first URL commits.
-        url: entry.view.webContents.getURL() || entry.url,
+        url: currentPageUrl,
         title: entry.view.webContents.getTitle(),
         favicon: entry.favicon,
         ...(entry.themeColor !== undefined ? { themeColor: entry.themeColor } : {}),
+        ...(entry.targetUrl ? { targetUrl: entry.targetUrl } : {}),
+        loadError: entry.loadError ?? null,
+        ...(certBypasses.length ? { certBypasses } : {}),
+        ...(clientCertRequests.length ? { clientCertRequests } : {}),
+        ...(protocolHandlerRequests.length ? { protocolHandlerRequests } : {}),
+        ...(credentialSavePrompts.length ? { credentialSavePrompts } : {}),
+        ...(savedCredentialsCount > 0 ? { savedCredentialsCount } : {}),
+        ...(entry.translation ? { translation: entry.translation } : {}),
         documentRevision: entry.documentRevision,
         zoomFactor: entry.contents.getZoomFactor(),
         trackedErrors: healthByPage.get(entry.contents)?.trackedErrors,
@@ -3749,6 +4097,267 @@ export function registerBrowser(
         ...(openedTabLinks.length ? { openedTabLinks } : {}),
         ...drainTabEvents(window.id, entry.workspace || command.tabCount !== undefined),
         ...media.snapshot(window.id),
+      }
+    }
+    if (command.action === 'cert-bypass') {
+      const subjectName = entry.lastCertError?.subjectName ?? command.host
+      const certBypasses = tls.setBypass(
+        entry.profileId,
+        command.host,
+        command.fingerprint,
+        subjectName,
+        command.allow,
+      )
+      if (command.allow) {
+        const retryUrl = entry.loadError?.url || entry.url
+        entry.loadError = undefined
+        if (openableUrl(retryUrl)) void entry.contents.loadURL(retryUrl).catch(() => {})
+      }
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        certBypasses,
+      }
+    }
+    if (command.action === 'cert-bypasses') {
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        certBypasses: tls.listBypasses(entry.profileId),
+      }
+    }
+    if (command.action === 'save-page') {
+      const savedPath = await savePageAs(entry)
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        ...(savedPath ? { savedPath } : {}),
+      }
+    }
+    if (command.action === 'view-source') {
+      viewPageSource(entry)
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        openedTabLinks: entry.openedTabLinks.splice(0),
+      }
+    }
+    if (command.action === 'spellcheck-info') {
+      const spellcheck = spellcheckStore.applyToSession(entry.browserSession, entry.profileId)
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        spellcheck,
+      }
+    }
+    if (command.action === 'spellcheck-set') {
+      const spellcheck = spellcheckStore.set(
+        entry.browserSession,
+        entry.profileId,
+        command.enabled,
+        command.languages,
+      )
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        spellcheck,
+      }
+    }
+    if (command.action === 'proxy-get') {
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        proxy: proxyStore.get(entry.profileId),
+      }
+    }
+    if (command.action === 'proxy-set') {
+      const proxy = proxyStore.set(entry.profileId, command.proxy)
+      await proxyStore.applyToSession(entry.browserSession, entry.profileId)
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        proxy,
+      }
+    }
+    if (command.action === 'protocol-handlers-list') {
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        protocolHandlers: protocolHandlers.list(entry.profileId),
+      }
+    }
+    if (command.action === 'protocol-handler-remove') {
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        protocolHandlers: protocolHandlers.remove(entry.profileId, command.scheme),
+      }
+    }
+    if (command.action === 'passwords-list') {
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        passwordsEncryptionAvailable: passwordStore.isEncryptionAvailable(),
+        savedCredentials: passwordStore.listSummaries(entry.profileId, command.origin),
+      }
+    }
+    if (command.action === 'passwords-fill') {
+      const secret = passwordStore.decryptCredential(entry.profileId, command.id)
+      if (!secret) throw new Error('Saved login not found.')
+      const filledFields: unknown = await entry.contents.executeJavaScriptInIsolatedWorld(1005, [
+        {
+          code: `(${fillBrowserCredential.toString()})(${JSON.stringify(secret.origin)}, ${JSON.stringify(secret.username)}, ${JSON.stringify(secret.password)})`,
+        },
+      ])
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        filledFields: typeof filledFields === 'number' ? filledFields : 0,
+      }
+    }
+    if (command.action === 'passwords-save-manual') {
+      passwordStore.saveCredential(
+        entry.profileId,
+        command.origin,
+        command.username,
+        command.password,
+      )
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        passwordsEncryptionAvailable: passwordStore.isEncryptionAvailable(),
+        savedCredentials: passwordStore.listSummaries(entry.profileId),
+      }
+    }
+    if (command.action === 'passwords-delete') {
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        passwordsEncryptionAvailable: passwordStore.isEncryptionAvailable(),
+        savedCredentials: passwordStore.deleteCredential(entry.profileId, command.id),
+      }
+    }
+    if (command.action === 'translate-extract') {
+      const rawSegments: unknown = await entry.contents.executeJavaScriptInIsolatedWorld(1006, [
+        { code: `(${extractTranslatableSegments.toString()})()` },
+      ])
+      const translateSegments = Array.isArray(rawSegments)
+        ? rawSegments.filter(
+            (item): item is { id: number; text: string } =>
+              !!item &&
+              typeof item === 'object' &&
+              typeof (item as { id?: unknown }).id === 'number' &&
+              typeof (item as { text?: unknown }).text === 'string',
+          )
+        : []
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        translateSegments,
+      }
+    }
+    if (command.action === 'translate-apply') {
+      const applied: unknown = await entry.contents.executeJavaScriptInIsolatedWorld(1006, [
+        {
+          code: `(${applyTranslatedSegments.toString()})(${JSON.stringify(command.translations)})`,
+        },
+      ])
+      const translatedNodes = typeof applied === 'number' ? applied : 0
+      entry.translation = {
+        active: translatedNodes > 0,
+        targetLanguage: command.targetLanguage,
+        translatedNodes,
+      }
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        translation: entry.translation,
+      }
+    }
+    if (command.action === 'translate-restore') {
+      await entry.contents.executeJavaScriptInIsolatedWorld(1006, [
+        { code: `(${restoreTranslatedPage.toString()})()` },
+      ])
+      entry.translation = undefined
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        translation: { active: false, targetLanguage: '', translatedNodes: 0 },
+      }
+    }
+    if (command.action === 'pdf-read') {
+      const pageUrl = entry.contents.getURL()
+      let data: Buffer
+      let filename = 'document.pdf'
+      if (openableLocalFileUrl(pageUrl)) {
+        const localPath = decodeURIComponent(new URL(pageUrl).pathname)
+        data = await readFile(localPath)
+        filename = localPath.split('/').pop() || filename
+      } else if (openableUrl(pageUrl)) {
+        const res = await entry.browserSession.fetch(pageUrl)
+        if (!res.ok) throw new Error(`Could not read PDF (HTTP ${res.status}).`)
+        const buf = Buffer.from(await res.arrayBuffer())
+        if (buf.length > 25 * 1024 * 1024)
+          throw new Error('PDF is larger than 25 MB and cannot be annotated inline.')
+        data = buf
+        const pathName = new URL(pageUrl).pathname.split('/').pop()
+        if (pathName && /\.pdf$/i.test(pathName)) filename = pathName
+      } else {
+        throw new Error('Open an HTTP(S) or local PDF file to annotate it.')
+      }
+      if (!data.subarray(0, 5).equals(Buffer.from('%PDF-')))
+        throw new Error('The current page is not a PDF document.')
+      return {
+        url: pageUrl,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        pdfDocument: {
+          url: pageUrl,
+          filename,
+          dataBase64: data.toString('base64'),
+        },
+      }
+    }
+    if (command.action === 'pdf-save') {
+      if (typeof dialog.showSaveDialog !== 'function')
+        throw new Error('Saving annotated PDFs is unavailable in this environment.')
+      const suggested = (command.suggestedName || 'annotated.pdf')
+        .replace(/[<>:"/\\|?*\p{Cc}]/gu, '_')
+        .trim()
+      const result = await dialog.showSaveDialog(entry.window, {
+        title: 'Save Annotated PDF',
+        defaultPath: suggested.endsWith('.pdf') ? suggested : `${suggested}.pdf`,
+        filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+      })
+      if (result.canceled || !result.filePath)
+        return {
+          url: entry.contents.getURL() || entry.url,
+          back: navigation.canGoBack(),
+          forward: navigation.canGoForward(),
+        }
+      await writeFile(result.filePath, Buffer.from(command.dataBase64, 'base64'))
+      return {
+        url: entry.contents.getURL() || entry.url,
+        back: navigation.canGoBack(),
+        forward: navigation.canGoForward(),
+        savedPath: result.filePath,
       }
     }
     if (command.action === 'back' && navigation.canGoBack()) navigation.goBack()

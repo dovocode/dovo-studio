@@ -963,6 +963,7 @@ export const snapshotSchema = mutableStruct({
   agentPrepareProposalsSupported: Schema.optional(Schema.Literal(true)),
   /** Project-scoped Briefs for durable decisions, living specs, work items, and prototypes. */
   briefsSupported: Schema.optional(Schema.Literal(true)),
+  browserNativeFeaturesSupported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),
   projectWorktreeTransfersSupported: Schema.optional(Schema.Boolean),

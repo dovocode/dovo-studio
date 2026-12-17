@@ -302,6 +302,118 @@
       #menu #close {
         color: var(--error);
       }
+      .zoom-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 0 6px;
+      }
+      .zoom-row button {
+        width: auto !important;
+        min-width: 32px;
+        height: 30px !important;
+        justify-content: center;
+        padding: 0 8px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+      .zoom-row #zoomReset {
+        flex: 1;
+      }
+      #contextMenu {
+        position: fixed;
+        z-index: 40;
+        min-width: 200px;
+        max-width: 280px;
+        padding: 6px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        box-shadow: 0 12px 32px var(--shadow);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      #contextMenu[hidden] {
+        display: none;
+      }
+      #contextMenu button {
+        width: 100%;
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 7px;
+        text-align: left;
+        font-size: 12px;
+        justify-content: flex-start;
+      }
+      #contextMenu hr {
+        border: 0;
+        border-top: 1px solid var(--border);
+        margin: 4px 0;
+      }
+      #dropOverlay {
+        position: absolute;
+        inset: 12px;
+        z-index: 25;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 2px dashed var(--accent, #3b82f6);
+        border-radius: 14px;
+        background: rgba(24, 24, 28, 0.72);
+        color: #f8fafc;
+        font-size: 14px;
+        font-weight: 600;
+        pointer-events: none;
+      }
+      #dropOverlay[hidden] {
+        display: none;
+      }
+      #certErrorBanner {
+        position: absolute;
+        inset: 0;
+        z-index: 18;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: var(--bg);
+      }
+      #certErrorBanner[hidden] {
+        display: none;
+      }
+      .cert-card {
+        width: 100%;
+        max-width: 460px;
+        padding: 20px;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        box-shadow: 0 10px 28px var(--shadow);
+      }
+      .cert-card h2 {
+        margin: 0 0 8px;
+        font-size: 16px;
+      }
+      .cert-card p {
+        margin: 0 0 10px;
+        font-size: 12px;
+        color: var(--muted);
+        word-break: break-word;
+      }
+      .cert-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .cert-actions button {
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        font-size: 12px;
+      }
       #viewport {
         flex: 1;
         min-height: 0;
@@ -790,9 +902,39 @@
               </button>
             </div>
             <div class="menu-section">
+              <label>Zoom</label>
+              <div class="zoom-row">
+                <button id="zoomOut" type="button" aria-label="Zoom out">−</button>
+                <button id="zoomReset" type="button" aria-label="Reset zoom">100%</button>
+                <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
+              </div>
+              <button id="muteAudio" type="button" aria-label="Mute page audio">
+                <span id="muteAudioLabel">Mute audio</span>
+              </button>
+              <button id="printPdf" type="button" aria-label="Print or save as PDF">
+                <span>Save as PDF…</span>
+              </button>
               <button id="screenshot" type="button" aria-label="Take screenshot">
                 __SCREENSHOT_ICON__<span>Attach screenshot</span>
               </button>
+            </div>
+            <div class="menu-section" id="siteSettingsSection">
+              <label for="colorScheme">Color scheme</label>
+              <select id="colorScheme" aria-label="Color scheme">
+                <option value="no-preference">System default</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+              <label for="userAgentPreset">User agent</label>
+              <select id="userAgentPreset" aria-label="User agent">
+                <option value="">Default browser</option>
+                <option value="mobile">Mobile (iPhone Safari)</option>
+                <option value="desktop">Desktop (Chrome macOS)</option>
+              </select>
+              <button id="toggleServiceWorkers" type="button" aria-label="Toggle service workers">
+                <span id="serviceWorkersLabel">Service workers: Blocked</span>
+              </button>
+              <div id="remoteBypassList" hidden></div>
               <details id="streamPerformance" aria-label="Browser stream performance">
                 <summary id="streamSummary">Measuring stream…</summary>
                 <div id="streamDetails">Waiting for stream measurements.</div>
@@ -815,6 +957,19 @@
         hidden
       ></canvas>
       <div id="linkPreview" hidden></div>
+      <div id="dropOverlay" hidden>Drop files to upload to this page</div>
+      <div id="certErrorBanner" role="alert" hidden>
+        <div class="cert-card">
+          <h2>Your connection is not private</h2>
+          <p id="certErrorMessage"></p>
+          <p id="certErrorMeta"></p>
+          <div class="cert-actions">
+            <button id="certErrorBack" type="button">Go back</button>
+            <button id="certErrorProceed" type="button">Proceed anyway (this session)</button>
+          </div>
+        </div>
+      </div>
+      <div id="contextMenu" role="menu" hidden></div>
       <div id="empty">
         <div class="empty-icon">__HOME_ICON__</div>
         <h1 id="emptyTitle">Your project, live.</h1>

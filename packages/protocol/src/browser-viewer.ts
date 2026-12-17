@@ -63,6 +63,7 @@ document.addEventListener(
     if (
       simulator ||
       dialog.open ||
+      authDialog.open ||
       uploadPicker.open ||
       event.isComposing ||
       !(event.metaKey || event.ctrlKey)
@@ -84,6 +85,13 @@ document.addEventListener(
         )
       return
     }
+    if (['+', '=', '-', '0', 'p'].includes(key) && online && !event.altKey) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (key === 'p') send({ type: 'printPdf', requestId: crypto.randomUUID() })
+      else send({ type: 'zoom', direction: key === '0' ? 'reset' : key === '-' ? 'out' : 'in' })
+      return
+    }
     if (key !== 'l' && (key !== 'r' || !online)) return
     event.preventDefault()
     event.stopPropagation()
@@ -98,7 +106,18 @@ document.addEventListener(
   true,
 )
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && more.open && !dialog.open && !uploadPicker.open) {
+  if (event.key === 'Escape' && !contextMenu.hidden) {
+    event.preventDefault()
+    contextMenu.hidden = true
+    return
+  }
+  if (
+    event.key === 'Escape' &&
+    more.open &&
+    !dialog.open &&
+    !authDialog.open &&
+    !uploadPicker.open
+  ) {
     event.preventDefault()
     more.open = false
     more.querySelector('summary')?.focus()
@@ -158,6 +177,70 @@ const authDialog = element('authDialog', HTMLDialogElement)
 const authTitle = element('authTitle', HTMLHeadingElement)
 const authMeta = element('authMeta', HTMLParagraphElement)
 const authWarning = element('authWarning', HTMLParagraphElement)
+const zoomOutBtn = element('zoomOut', HTMLButtonElement)
+const zoomResetBtn = element('zoomReset', HTMLButtonElement)
+const zoomInBtn = element('zoomIn', HTMLButtonElement)
+const muteAudioBtn = element('muteAudio', HTMLButtonElement)
+const muteAudioLabel = element('muteAudioLabel', HTMLSpanElement)
+const printPdfBtn = element('printPdf', HTMLButtonElement)
+const colorSchemeSelect = element('colorScheme', HTMLSelectElement)
+const userAgentSelect = element('userAgentPreset', HTMLSelectElement)
+const toggleServiceWorkersBtn = element('toggleServiceWorkers', HTMLButtonElement)
+const serviceWorkersLabel = element('serviceWorkersLabel', HTMLSpanElement)
+const remoteBypassList = element('remoteBypassList', HTMLDivElement)
+const dropOverlay = element('dropOverlay', HTMLDivElement)
+const certErrorBanner = element('certErrorBanner', HTMLDivElement)
+const certErrorMessage = element('certErrorMessage', HTMLParagraphElement)
+const certErrorMeta = element('certErrorMeta', HTMLParagraphElement)
+const certErrorBack = element('certErrorBack', HTMLButtonElement)
+const certErrorProceed = element('certErrorProceed', HTMLButtonElement)
+const contextMenu = element('contextMenu', HTMLDivElement)
+
+let currentMuted = false
+let currentServiceWorkers: 'allow' | 'block' = 'block'
+let currentCertErrorHost = ''
+let pendingContextMenuPoint: { requestId: string; clientX: number; clientY: number } | undefined
+
+const USER_AGENT_PRESETS: Record<string, string> = {
+  mobile:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+  desktop:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36',
+}
+
+zoomOutBtn.onclick = () => send({ type: 'zoom', direction: 'out' })
+zoomResetBtn.onclick = () => send({ type: 'zoom', direction: 'reset' })
+zoomInBtn.onclick = () => send({ type: 'zoom', direction: 'in' })
+muteAudioBtn.onclick = () => send({ type: 'mute', muted: !currentMuted })
+printPdfBtn.onclick = () => {
+  more.open = false
+  notice('Generating PDF…')
+  send({ type: 'printPdf', requestId: crypto.randomUUID() })
+}
+colorSchemeSelect.onchange = () => {
+  const val = colorSchemeSelect.value as 'no-preference' | 'light' | 'dark'
+  send({ type: 'siteSettings', colorScheme: val })
+}
+userAgentSelect.onchange = () => {
+  const ua = USER_AGENT_PRESETS[userAgentSelect.value] ?? ''
+  send({ type: 'siteSettings', userAgent: ua })
+}
+toggleServiceWorkersBtn.onclick = () => {
+  const next = currentServiceWorkers === 'block' ? 'allow' : 'block'
+  send({ type: 'siteSettings', serviceWorkers: next })
+}
+certErrorBack.onclick = () => {
+  certErrorBanner.hidden = true
+  send({ type: 'back' })
+}
+certErrorProceed.onclick = () => {
+  if (!currentCertErrorHost) return
+  certErrorBanner.hidden = true
+  send({ type: 'certBypass', host: currentCertErrorHost, allow: true })
+}
+document.addEventListener('pointerdown', (event) => {
+  if (event.target instanceof Node && !contextMenu.contains(event.target)) contextMenu.hidden = true
+})
 const authRetry = element('authRetry', HTMLParagraphElement)
 const authUsername = element('authUsername', HTMLInputElement)
 const authPassword = element('authPassword', HTMLInputElement)
@@ -673,6 +756,41 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
         keyboard.title = message.editable ? 'Type into focused field' : 'Keyboard'
         editableFocus(message.editable)
         document.title = message.title || 'Host browser'
+        if (message.zoomFactor !== undefined) {
+          zoomResetBtn.textContent = `${Math.round(message.zoomFactor * 100)}%`
+        }
+        if (message.muted !== undefined) {
+          currentMuted = message.muted
+          muteAudioLabel.textContent = currentMuted ? 'Unmute audio' : 'Mute audio'
+        }
+        if (message.colorScheme) colorSchemeSelect.value = message.colorScheme
+        if (message.serviceWorkers) {
+          currentServiceWorkers = message.serviceWorkers
+          serviceWorkersLabel.textContent =
+            currentServiceWorkers === 'allow'
+              ? 'Service workers: Allowed'
+              : 'Service workers: Blocked'
+        }
+        if (message.certError) {
+          currentCertErrorHost = message.certError.host
+          certErrorMessage.textContent = `This host could not verify the TLS certificate for ${message.certError.host}.`
+          certErrorMeta.textContent = `${message.certError.url} · ${message.certError.error}`
+          certErrorBanner.hidden = false
+        } else if (message.certError === null) {
+          currentCertErrorHost = ''
+          certErrorBanner.hidden = true
+        }
+        if (message.bypassedHosts) {
+          remoteBypassList.replaceChildren()
+          remoteBypassList.hidden = message.bypassedHosts.length === 0
+          for (const host of message.bypassedHosts) {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.textContent = `Revoke TLS bypass: ${host}`
+            btn.onclick = () => send({ type: 'certBypass', host, allow: false })
+            remoteBypassList.appendChild(btn)
+          }
+        }
         if (window.ReactNativeWebView)
           window.ReactNativeWebView.postMessage(
             JSON.stringify({ channel: 'dovo-browser', ...message }),
@@ -788,6 +906,72 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
         authDialog.addEventListener('close', respondAuth)
         authDialog.showModal()
         authUsername.focus()
+      } else if (message.type === 'pdfReady') {
+        const binary = atob(message.dataBase64)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+        const blob = new Blob([bytes], { type: 'application/pdf' })
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = message.name
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 10_000)
+        notice(`Saved ${message.name}.`)
+      } else if (message.type === 'pdfError') {
+        notice(message.message, true)
+      } else if (message.type === 'contextMenu') {
+        const pending = pendingContextMenuPoint
+        if (!pending || pending.requestId !== message.requestId) return
+        pendingContextMenuPoint = undefined
+        contextMenu.replaceChildren()
+        const addBtn = (label: string, onClick: () => void, disabled = false) => {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.role = 'menuitem'
+          btn.disabled = disabled
+          btn.textContent = label
+          btn.onclick = () => {
+            contextMenu.hidden = true
+            onClick()
+          }
+          contextMenu.appendChild(btn)
+        }
+        const addSep = () => contextMenu.appendChild(document.createElement('hr'))
+        if (message.linkUrl) {
+          const link = message.linkUrl
+          addBtn('Open link in new tab', () => send({ type: 'openTab', url: link }))
+          addBtn('Copy link address', () => void navigator.clipboard?.writeText(link))
+          addSep()
+        }
+        if (message.imageUrl) {
+          const img = message.imageUrl
+          addBtn('Open image in new tab', () => send({ type: 'openTab', url: img }))
+          addBtn('Copy image address', () => void navigator.clipboard?.writeText(img))
+          addSep()
+        }
+        if (message.selectionText) {
+          const selected = message.selectionText
+          addBtn('Copy', () => void navigator.clipboard?.writeText(selected))
+          addSep()
+        }
+        addBtn('Back', () => send({ type: 'back' }), back.disabled)
+        addBtn('Forward', () => send({ type: 'forward' }), forward.disabled)
+        addBtn('Reload', () => send({ type: 'reload' }))
+        addSep()
+        addBtn('Save as PDF…', () => send({ type: 'printPdf', requestId: crypto.randomUUID() }))
+        if (/^https?:\/\//i.test(message.pageUrl)) {
+          addBtn('View page source', () =>
+            send({ type: 'openTab', url: `view-source:${message.pageUrl}` }),
+          )
+        }
+        contextMenu.hidden = false
+        const menuW = contextMenu.offsetWidth || 220
+        const menuH = contextMenu.offsetHeight || 240
+        contextMenu.style.left = `${Math.max(8, Math.min(pending.clientX, window.innerWidth - menuW - 8))}px`
+        contextMenu.style.top = `${Math.max(8, Math.min(pending.clientY, window.innerHeight - menuH - 8))}px`
       }
     } catch {
       notice('The host sent an invalid browser response.', true)
@@ -1347,7 +1531,54 @@ canvas.onpointercancel = cancelPointer
 // Losing capture must release the host and clear the local pointer lock. Otherwise
 // every later swipe is ignored until the viewer reconnects.
 canvas.onlostpointercapture = cancelPointer
-canvas.oncontextmenu = (event) => event.preventDefault()
+canvas.oncontextmenu = (event) => {
+  event.preventDefault()
+  if (simulator || !online) return
+  if (event.shiftKey) return
+  const pt = position(event)
+  const requestId = crypto.randomUUID()
+  pendingContextMenuPoint = { requestId, clientX: event.clientX, clientY: event.clientY }
+  send({ type: 'contextMenuHitTest', requestId, ...pt })
+}
+viewport.addEventListener('dragover', (event) => {
+  if (simulator || !online || !event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  dropOverlay.hidden = false
+})
+viewport.addEventListener('dragleave', (event) => {
+  if (event.target === viewport || !viewport.contains(event.relatedTarget as Node | null))
+    dropOverlay.hidden = true
+})
+viewport.addEventListener('drop', (event) => {
+  dropOverlay.hidden = true
+  if (simulator || !online) return
+  const dropped = [...(event.dataTransfer?.files ?? [])].slice(0, 5)
+  if (!dropped.length) return
+  event.preventDefault()
+  const pt = position(event)
+  void (async () => {
+    try {
+      const files: { name: string; mimeType: string; dataBase64: string }[] = []
+      for (const file of dropped) {
+        if (file.size > 10 * 1024 * 1024)
+          throw new Error(`${file.name} exceeds the 10 MB drag-and-drop upload limit.`)
+        const buf = new Uint8Array(await file.arrayBuffer())
+        let binary = ''
+        for (let i = 0; i < buf.length; i += 0x8000)
+          binary += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+        files.push({
+          name: file.name || 'file',
+          mimeType: file.type || 'application/octet-stream',
+          dataBase64: btoa(binary),
+        })
+      }
+      send({ type: 'fileDrop', ...pt, files })
+      notice(`Dropped ${files.length} file(s) onto page.`)
+    } catch (cause) {
+      notice(cause instanceof Error ? cause.message : String(cause), true)
+    }
+  })()
+})
 canvas.onpointerleave = () => {
   linkPreview.hidden = true
 }

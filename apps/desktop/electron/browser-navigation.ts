@@ -39,6 +39,13 @@ export function openableLocalFileUrl(input: string) {
   }
 }
 
+/** `view-source:` URLs strictly wrapping a credential-free HTTP(S) destination. */
+export function openableViewSourceUrl(input: string) {
+  if (input.length > 4108 || !input.toLowerCase().startsWith('view-source:')) return
+  const inner = openableUrl(input.slice('view-source:'.length))
+  return inner ? `view-source:${inner}` : undefined
+}
+
 /** A newer navigation replaced this one; that is not a failure to report. */
 export const isAborted = (error: unknown) =>
   error instanceof Error &&

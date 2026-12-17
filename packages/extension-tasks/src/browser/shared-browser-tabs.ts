@@ -77,6 +77,18 @@ export function browserAddressIntent(
   // Local HTML, PDF, or image files entered as an absolute OS path or `file://` URL.
   const localFileUrl = localFilePathToBrowserUrl(value)
   if (localFileUrl) return { kind: 'navigate', url: localFileUrl }
+  if (/^view-source:/i.test(value)) {
+    let inner: URL
+    try {
+      inner = new URL(value.slice('view-source:'.length))
+    } catch {
+      throw new Error('Enter a valid HTTP or HTTPS address after view-source:.')
+    }
+    if (!['http:', 'https:'].includes(inner.protocol))
+      throw new Error('Only HTTP and HTTPS addresses are supported for view-source:.')
+    const validated = checked(inner)
+    return { kind: 'navigate', url: `view-source:${validated.url}` }
+  }
   const explicit = /^([a-z][a-z\d+.-]*):/i.exec(value)
   const hostPort =
     /^[^\s/:]+:\d+(?:[/?#]|$)/.test(value) &&

@@ -164,6 +164,49 @@ export const remoteBrowserInputSchema = Schema.Union([
     username: Schema.optional(maxValue(Schema.String, 1024)),
     password: Schema.optional(maxValue(Schema.String, 4096)),
   }),
+  mutableStruct({
+    type: Schema.Literal('zoom'),
+    direction: Schema.Literals(['in', 'out', 'reset']),
+  }),
+  mutableStruct({
+    type: Schema.Literal('printPdf'),
+    requestId: uuidSchema,
+  }),
+  mutableStruct({
+    type: Schema.Literal('mute'),
+    muted: Schema.Boolean,
+  }),
+  mutableStruct({
+    type: Schema.Literal('contextMenuHitTest'),
+    requestId: uuidSchema,
+    ...point,
+  }),
+  mutableStruct({
+    type: Schema.Literal('siteSettings'),
+    userAgent: Schema.optional(maxValue(Schema.String, 512)),
+    colorScheme: Schema.optional(Schema.Literals(['no-preference', 'light', 'dark'])),
+    serviceWorkers: Schema.optional(Schema.Literals(['allow', 'block'])),
+  }),
+  mutableStruct({
+    type: Schema.Literal('certBypass'),
+    host: maxValue(minValue(Schema.String, 1), 255),
+    allow: Schema.Boolean,
+  }),
+  mutableStruct({
+    type: Schema.Literal('openTab'),
+    url: maxValue(minValue(Schema.String, 1), 4096),
+  }),
+  mutableStruct({
+    type: Schema.Literal('fileDrop'),
+    ...point,
+    files: mutableArray(
+      mutableStruct({
+        name: maxValue(minValue(Schema.String, 1), 255),
+        mimeType: maxValue(Schema.String, 255),
+        dataBase64: maxValue(Schema.String, 16 * 1024 * 1024),
+      }),
+    ).pipe(Schema.check(Schema.isMinLength(1)), Schema.check(Schema.isMaxLength(5))),
+  }),
 ])
 export type RemoteBrowserInput = Schema.Schema.Type<typeof remoteBrowserInputSchema>
 export const remoteBrowserCertificateRequestSchema = mutableStruct({
@@ -392,6 +435,44 @@ export const remoteBrowserMessageSchema = Schema.Union([
     primaryModifier: Schema.optional(Schema.Literals(['Control', 'Meta'])),
     /** Epoch milliseconds of the last agent command on this tab, when recent. */
     agentActiveAt: Schema.optional(Schema.Number),
+    zoomFactor: Schema.optional(
+      maxValue(minValue(Schema.Number.pipe(Schema.check(Schema.isFinite())), 0.25), 3),
+    ),
+    muted: Schema.optional(Schema.Boolean),
+    colorScheme: Schema.optional(Schema.Literals(['no-preference', 'light', 'dark'])),
+    userAgent: Schema.optional(maxValue(Schema.String, 512)),
+    serviceWorkers: Schema.optional(Schema.Literals(['allow', 'block'])),
+    certError: Schema.optional(
+      Schema.NullOr(
+        mutableStruct({
+          url: maxValue(Schema.String, 4096),
+          host: maxValue(Schema.String, 255),
+          error: maxValue(Schema.String, 512),
+        }),
+      ),
+    ),
+    bypassedHosts: Schema.optional(mutableArray(maxValue(Schema.String, 255))),
+  }),
+  mutableStruct({
+    type: Schema.Literal('contextMenu'),
+    requestId: uuidSchema,
+    ...point,
+    pageUrl: maxValue(Schema.String, 4096),
+    linkUrl: Schema.optional(maxValue(Schema.String, 4096)),
+    imageUrl: Schema.optional(maxValue(Schema.String, 4096)),
+    selectionText: Schema.optional(maxValue(Schema.String, 4096)),
+    editable: Schema.Boolean,
+  }),
+  mutableStruct({
+    type: Schema.Literal('pdfReady'),
+    requestId: uuidSchema,
+    name: maxValue(minValue(Schema.String, 1), 255),
+    dataBase64: maxValue(minValue(Schema.String, 4), 40 * 1024 * 1024),
+  }),
+  mutableStruct({
+    type: Schema.Literal('pdfError'),
+    requestId: uuidSchema,
+    message: maxValue(Schema.String, 2000),
   }),
   mutableStruct({
     type: Schema.Literal('error'),

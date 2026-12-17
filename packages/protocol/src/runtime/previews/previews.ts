@@ -1,6 +1,11 @@
 import { mutableStruct, mutableArray } from '../../shared/schema.js'
 import { minValue, maxValue, urlSchema } from '../../shared/schema.js'
 import { Schema } from 'effect'
+import {
+  browserLanguageSchema,
+  browserProxyConfigSchema,
+  type BrowserProxyConfig,
+} from './browser-profiles.js'
 import { threadWindowTargetSchema } from '../../thread-window.js'
 import { browserTabLifecycleFields, type BrowserTabGroupColor } from './browser-tab-lifecycle.js'
 import { connectionSchema } from '../connection/runtime.js'
@@ -1029,7 +1034,189 @@ export const browserCommandSchema = Schema.Union([
     key: maxValue(minValue(Schema.String, 1), 500),
     captureId: Schema.String.pipe(Schema.check(Schema.isPattern(/^[0-9a-f-]{36}$/))),
   }),
+  mutableStruct({
+    action: Schema.Literal('cert-bypass'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    host: maxValue(minValue(Schema.String, 1), 255),
+    fingerprint: maxValue(minValue(Schema.String, 1), 256),
+    allow: Schema.Boolean,
+  }),
+  mutableStruct({
+    action: Schema.Literal('cert-bypasses'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+  }),
+  mutableStruct({
+    action: Schema.Literal('client-cert-respond'),
+    id: Schema.String.pipe(Schema.check(Schema.isPattern(/^[0-9a-f-]{36}$/))),
+    fingerprint: Schema.optional(maxValue(minValue(Schema.String, 1), 256)),
+    remember: Schema.optional(Schema.Boolean),
+  }),
+  mutableStruct({
+    action: Schema.Literals(['save-page', 'view-source']),
+    key: maxValue(minValue(Schema.String, 1), 500),
+  }),
+  mutableStruct({
+    action: Schema.Literal('spellcheck-info'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+  }),
+  mutableStruct({
+    action: Schema.Literal('spellcheck-set'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    enabled: Schema.Boolean,
+    languages: Schema.optional(
+      mutableArray(browserLanguageSchema).pipe(Schema.check(Schema.isMaxLength(12))),
+    ),
+  }),
+  mutableStruct({
+    action: Schema.Literal('proxy-get'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+  }),
+  mutableStruct({
+    action: Schema.Literal('proxy-set'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    proxy: browserProxyConfigSchema,
+  }),
+  mutableStruct({
+    action: Schema.Literal('protocol-handlers-list'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+  }),
+  mutableStruct({
+    action: Schema.Literal('protocol-handler-respond'),
+    id: Schema.String.pipe(Schema.check(Schema.isPattern(/^[0-9a-f-]{36}$/))),
+    allow: Schema.Boolean,
+  }),
+  mutableStruct({
+    action: Schema.Literal('protocol-handler-remove'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    scheme: maxValue(minValue(Schema.String, 1), 64),
+  }),
+  mutableStruct({
+    action: Schema.Literal('passwords-list'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    origin: Schema.optional(maxValue(Schema.String, 2048)),
+  }),
+  mutableStruct({
+    action: Schema.Literal('passwords-fill'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    id: maxValue(minValue(Schema.String, 1), 128),
+  }),
+  mutableStruct({
+    action: Schema.Literal('passwords-save-respond'),
+    id: Schema.String.pipe(Schema.check(Schema.isPattern(/^[0-9a-f-]{36}$/))),
+    decision: Schema.Literals(['save', 'dismiss', 'never']),
+  }),
+  mutableStruct({
+    action: Schema.Literal('passwords-save-manual'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    origin: maxValue(minValue(Schema.String, 1), 2048),
+    username: maxValue(minValue(Schema.String, 1), 512),
+    password: maxValue(minValue(Schema.String, 1), 4096),
+  }),
+  mutableStruct({
+    action: Schema.Literal('passwords-delete'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    id: maxValue(minValue(Schema.String, 1), 128),
+  }),
+  mutableStruct({
+    action: Schema.Literal('translate-extract'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+  }),
+  mutableStruct({
+    action: Schema.Literal('translate-apply'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    targetLanguage: maxValue(minValue(Schema.String, 2), 32),
+    translations: mutableArray(
+      mutableStruct({
+        id: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+        text: maxValue(Schema.String, 16000),
+      }),
+    ).pipe(Schema.check(Schema.isMaxLength(1000))),
+  }),
+  mutableStruct({
+    action: Schema.Literal('translate-restore'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+  }),
+  mutableStruct({
+    action: Schema.Literal('pdf-read'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+  }),
+  mutableStruct({
+    action: Schema.Literal('pdf-save'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    dataBase64: maxValue(minValue(Schema.String, 4), 40 * 1024 * 1024),
+    suggestedName: Schema.optional(maxValue(minValue(Schema.String, 1), 255)),
+  }),
 ])
+export type BrowserLoadError = {
+  url: string
+  errorCode: number
+  errorDescription: string
+  category: 'certificate' | 'dns' | 'offline' | 'connection' | 'timeout' | 'other'
+  certificate?: {
+    host: string
+    error: string
+    subjectName: string
+    issuerName: string
+    fingerprint: string
+    validStart: number
+    validExpiry: number
+    selfSigned: boolean
+  }
+}
+export type BrowserCertBypass = {
+  host: string
+  fingerprint: string
+  subjectName: string
+}
+export type BrowserClientCertificateOption = {
+  fingerprint: string
+  subjectName: string
+  issuerName: string
+  serialNumber: string
+  validStart: number
+  validExpiry: number
+}
+export type BrowserClientCertificateRequest = {
+  id: string
+  key: string
+  url: string
+  origin: string
+  certificates: BrowserClientCertificateOption[]
+}
+export type BrowserProtocolHandler = {
+  scheme: string
+  urlTemplate: string
+  origin: string
+  title?: string
+}
+export type BrowserProtocolHandlerRequest = {
+  id: string
+  key: string
+  profileId: string
+  scheme: string
+  urlTemplate: string
+  origin: string
+  title?: string
+}
+export type BrowserSavedCredentialSummary = {
+  id: string
+  origin: string
+  username: string
+  updatedAt: string
+}
+export type BrowserCredentialSavePrompt = {
+  id: string
+  key: string
+  profileId: string
+  origin: string
+  username: string
+  isUpdate: boolean
+}
+export type BrowserTranslationState = {
+  active: boolean
+  targetLanguage: string
+  translatedNodes: number
+}
 /** A page in a shared-browser tab asked to share a tab or use the camera or microphone. */
 export type BrowserMediaRequest = {
   id: string
@@ -1231,6 +1418,28 @@ export type BrowserBridge = (command: BrowserCommand) => Promise<
       /** Exact existing tab to select after a native focus request; consumed only by status. */
       focusedTabKey?: string
       protectedKeys?: string[]
+      /** Currently hovered link destination reported by Chromium's `update-target-url`. */
+      targetUrl?: string
+      /** Structured main-frame load or TLS certificate failure for the active tab. */
+      loadError?: BrowserLoadError | null
+      /** Active session-scoped TLS certificate bypasses for the tab's profile. */
+      certBypasses?: BrowserCertBypass[]
+      /** Pending mTLS client certificate selection prompts for this window. */
+      clientCertRequests?: BrowserClientCertificateRequest[]
+      /** Pending web protocol handler registration requests for this window. */
+      protocolHandlerRequests?: BrowserProtocolHandlerRequest[]
+      protocolHandlers?: BrowserProtocolHandler[]
+      /** Pending save/update password prompts for this window. */
+      credentialSavePrompts?: BrowserCredentialSavePrompt[]
+      savedCredentials?: BrowserSavedCredentialSummary[]
+      savedCredentialsCount?: number
+      passwordsEncryptionAvailable?: boolean
+      spellcheck?: { enabled: boolean; languages: string[]; availableLanguages: string[] }
+      proxy?: BrowserProxyConfig
+      savedPath?: string
+      translation?: BrowserTranslationState
+      translateSegments?: { id: number; text: string }[]
+      pdfDocument?: { url: string; filename: string; dataBase64: string }
       back: boolean
       forward: boolean
     }
@@ -1377,7 +1586,16 @@ export type BrowserExtensionBridge = (
 
 export const browserContextActionSchema = mutableStruct({
   key: maxValue(minValue(Schema.String, 1), 500),
-  action: Schema.Literals(['selection', 'page', 'find', 'close-find']),
+  action: Schema.Literals([
+    'selection',
+    'page',
+    'find',
+    'close-find',
+    'save-page',
+    'view-source',
+    'translate',
+    'annotate-pdf',
+  ]),
   text: maxValue(Schema.String, 32000),
   url: maxValue(Schema.String, 4096),
   title: maxValue(Schema.String, 500),

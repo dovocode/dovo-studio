@@ -41,6 +41,8 @@ import { readBrowserCertificate } from './browser-certificate.js'
 import { BrowserTransferStorage } from './browser-transfer-storage.js'
 import { decode, decodeResult } from '@dovo/protocol'
 import { join } from 'node:path'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
 import type {
   AgentBrowserCommand,
@@ -164,6 +166,13 @@ type Session = {
   network?: BrowserNetworkEntry[]
   /** Epoch milliseconds of the last agent command; mirrored into recent state updates. */
   agentActiveAt?: number
+  zoomFactor?: number
+  muted?: boolean
+  colorScheme?: 'no-preference' | 'light' | 'dark'
+  userAgent?: string
+  serviceWorkers?: 'allow' | 'block'
+  certError?: { url: string; host: string; error: string } | null
+  bypassedHosts?: Set<string>
 }
 // Dots cannot appear in a legacy profile ID, keeping daily-browsing cookies separate.
 const WORKSPACE_PROFILES = 'browser-workspace.profiles'
@@ -690,6 +699,15 @@ export class RemoteBrowsers {
         const profile = this.browserProfiles().find((profile) => profile.id === profileId)
         const extraHTTPHeaders: Record<string, string> =
           profile?.doNotTrack === true ? { DNT: '1' } : {}
+        const proxyConfig =
+          profile?.proxy?.mode === 'fixed_servers' && profile.proxy.proxyRules?.trim()
+            ? {
+                server: profile.proxy.proxyRules.trim(),
+                ...(profile.proxy.proxyBypassRules?.trim()
+                  ? { bypass: profile.proxy.proxyBypassRules.trim() }
+                  : {}),
+              }
+            : undefined
         const options = {
           locale: profile?.language ?? 'en-US',
           extraHTTPHeaders,
@@ -698,6 +716,7 @@ export class RemoteBrowsers {
           acceptDownloads: true,
           serviceWorkers: 'block' as const,
           hasTouch: true,
+          ...(proxyConfig ? { proxy: proxyConfig } : {}),
         }
         const directory =
           this.profileDirectory && !isolated && !isPrivateBrowserProfile(profileId)
@@ -1391,6 +1410,13 @@ export class RemoteBrowsers {
         ...(session.agentActiveAt && Date.now() - session.agentActiveAt < 60000
           ? { agentActiveAt: session.agentActiveAt }
           : {}),
+        ...(session.zoomFactor !== undefined ? { zoomFactor: session.zoomFactor } : {}),
+        ...(session.muted !== undefined ? { muted: session.muted } : {}),
+        ...(session.colorScheme ? { colorScheme: session.colorScheme } : {}),
+        ...(session.userAgent !== undefined ? { userAgent: session.userAgent } : {}),
+        ...(session.serviceWorkers ? { serviceWorkers: session.serviceWorkers } : {}),
+        ...(session.certError !== undefined ? { certError: session.certError } : {}),
+        ...(session.bypassedHosts?.size ? { bypassedHosts: [...session.bypassedHosts] } : {}),
       }
       this.emit(session, session.state)
     } catch (error) {
@@ -1936,10 +1962,24 @@ export class RemoteBrowsers {
         this.emit(session, session.state)
         const started = Date.now()
         try {
-          if (url)
+          if (url) {
+            let host = ''
+            try {
+              host = new URL(url).host.toLowerCase()
+            } catch {
+              // Ignore invalid URL host extraction.
+            }
+            if (session.bypassedHosts?.size) {
+              await session.cdp
+                .send('Security.setIgnoreCertificateErrors', {
+                  ignore: !!host && session.bypassedHosts.has(host),
+                })
+                .catch(() => {})
+            }
             await page.goto(url, {
               waitUntil: 'commit',
             })
+          }
           if (input.type === 'back')
             await page.goBack({
               waitUntil: 'commit',
@@ -1955,10 +1995,43 @@ export class RemoteBrowsers {
               })
             else await page.reload({ waitUntil: 'commit' })
           session.failedNavigation = undefined
+          session.certError = null
+          if (session.muted) {
+            await page
+              .evaluate(() => {
+                for (const el of document.querySelectorAll('audio,video')) {
+                  ;(el as HTMLMediaElement).muted = true
+                }
+              })
+              .catch(() => {})
+          }
+          if (session.zoomFactor && session.zoomFactor !== 1) {
+            await page
+              .evaluate((z: number) => {
+                document.documentElement.style.zoom = String(z)
+              }, session.zoomFactor)
+              .catch(() => {})
+          }
         } catch (error) {
           session.loading = false
+          const errText = error instanceof Error ? error.message : String(error)
+          const targetUrl = url ?? session.state.url
+          if (/ERR_CERT_|ERR_SSL_/i.test(errText)) {
+            let host = targetUrl
+            try {
+              host = new URL(targetUrl).host.toLowerCase()
+            } catch {
+              // Keep target string as fallback host.
+            }
+            const codeMatch = errText.match(/ERR_[A-Z0-9_]+/)
+            session.certError = {
+              url: targetUrl,
+              host,
+              error: codeMatch ? codeMatch[0] : 'ERR_CERT_AUTHORITY_INVALID',
+            }
+          }
           if (!session.downloads?.isNavigationDownload(error, started)) {
-            session.failedNavigation = url ?? session.state.url
+            session.failedNavigation = targetUrl
             throw error
           }
           session.failedNavigation = undefined
@@ -2051,6 +2124,192 @@ export class RemoteBrowsers {
         })
       } else if (input.type === 'text') await page.keyboard.insertText(input.text)
       else if (input.type === 'key') await page.keyboard.press(input.key)
+      else if (input.type === 'zoom') {
+        const current = session.zoomFactor ?? 1
+        const next =
+          input.direction === 'reset'
+            ? 1
+            : Math.max(
+                0.25,
+                Math.min(
+                  3,
+                  Math.round((current + (input.direction === 'in' ? 0.1 : -0.1)) * 100) / 100,
+                ),
+              )
+        session.zoomFactor = next
+        await page
+          .evaluate((z: number) => {
+            document.documentElement.style.zoom = z === 1 ? '' : String(z)
+          }, next)
+          .catch(() => {})
+      } else if (input.type === 'mute') {
+        session.muted = input.muted
+        await page
+          .evaluate((muted: boolean) => {
+            for (const el of document.querySelectorAll('audio,video')) {
+              ;(el as HTMLMediaElement).muted = muted
+            }
+          }, input.muted)
+          .catch(() => {})
+      } else if (input.type === 'printPdf') {
+        try {
+          const result = (await session.cdp.send('Page.printToPDF', {
+            printBackground: true,
+          })) as { data?: string }
+          if (!result?.data) throw new Error('Chromium did not return PDF bytes.')
+          const title = (await page.title().catch(() => 'page'))
+            .replace(/[<>:"/\\|?*\p{Cc}]/gu, '_')
+            .trim()
+            .slice(0, 80)
+          this.emit(session, {
+            type: 'pdfReady',
+            requestId: input.requestId,
+            name: `${title || 'page'}.pdf`,
+            dataBase64: result.data,
+          })
+        } catch (cause) {
+          this.emit(session, {
+            type: 'pdfError',
+            requestId: input.requestId,
+            message: cause instanceof Error ? cause.message : String(cause),
+          })
+        }
+      } else if (input.type === 'contextMenuHitTest') {
+        const hit = await page
+          .evaluate(
+            ({ x, y }: { x: number; y: number }) => {
+              const target = document.elementFromPoint(x, y)
+              const link = target?.closest?.('a[href]') as HTMLAnchorElement | null
+              const img = (
+                target instanceof HTMLImageElement ? target : target?.closest?.('img[src]')
+              ) as HTMLImageElement | null
+              const active = document.activeElement
+              const editable =
+                (target instanceof HTMLInputElement && target.type !== 'password') ||
+                target instanceof HTMLTextAreaElement ||
+                (target instanceof HTMLElement && target.isContentEditable) ||
+                active instanceof HTMLInputElement ||
+                active instanceof HTMLTextAreaElement
+              const selectionText = (window.getSelection()?.toString() ?? '').trim().slice(0, 4096)
+              return {
+                pageUrl: location.href,
+                linkUrl: link?.href || undefined,
+                imageUrl: img?.currentSrc || img?.src || undefined,
+                selectionText: selectionText || undefined,
+                editable: Boolean(editable),
+              }
+            },
+            { x: input.x, y: input.y },
+          )
+          .catch(() => ({
+            pageUrl: page.url(),
+            linkUrl: undefined,
+            imageUrl: undefined,
+            selectionText: undefined,
+            editable: false,
+          }))
+        this.emit(session, {
+          type: 'contextMenu',
+          requestId: input.requestId,
+          x: input.x,
+          y: input.y,
+          pageUrl: hit.pageUrl.slice(0, 4096),
+          ...(hit.linkUrl ? { linkUrl: hit.linkUrl.slice(0, 4096) } : {}),
+          ...(hit.imageUrl ? { imageUrl: hit.imageUrl.slice(0, 4096) } : {}),
+          ...(hit.selectionText ? { selectionText: hit.selectionText } : {}),
+          editable: hit.editable,
+        })
+      } else if (input.type === 'siteSettings') {
+        if (input.colorScheme !== undefined) {
+          session.colorScheme = input.colorScheme
+          await page.emulateMedia({
+            colorScheme: input.colorScheme === 'no-preference' ? null : input.colorScheme,
+          })
+        }
+        if (input.userAgent !== undefined) {
+          session.userAgent = input.userAgent
+          await session.cdp
+            .send('Emulation.setUserAgentOverride', {
+              userAgent: input.userAgent || (await page.evaluate(() => navigator.userAgent)),
+            })
+            .catch(() => {})
+        }
+        if (input.serviceWorkers !== undefined) {
+          session.serviceWorkers = input.serviceWorkers
+          await session.cdp
+            .send('Network.setBypassServiceWorker', {
+              bypass: input.serviceWorkers === 'block',
+            })
+            .catch(() => {})
+        }
+      } else if (input.type === 'certBypass') {
+        session.bypassedHosts ??= new Set()
+        const host = input.host.trim().toLowerCase()
+        if (input.allow) {
+          session.bypassedHosts.add(host)
+          session.certError = null
+          await session.cdp
+            .send('Security.setIgnoreCertificateErrors', { ignore: true })
+            .catch(() => {})
+          const retryUrl = session.failedNavigation ?? session.state.url
+          if (retryUrl && /^https?:\/\//i.test(retryUrl)) {
+            await page.goto(retryUrl, { waitUntil: 'commit' }).catch(() => {})
+            session.failedNavigation = undefined
+          }
+        } else {
+          session.bypassedHosts.delete(host)
+          if (!session.bypassedHosts.size) {
+            await session.cdp
+              .send('Security.setIgnoreCertificateErrors', { ignore: false })
+              .catch(() => {})
+          }
+        }
+      } else if (input.type === 'openTab') {
+        const rawUrl = input.url.trim()
+        const isViewSource = rawUrl.toLowerCase().startsWith('view-source:')
+        const target = isViewSource
+          ? `view-source:${previewUrl(rawUrl.slice('view-source:'.length))}`
+          : previewUrl(rawUrl)
+        const child = await page.context().newPage()
+        await child.goto(target, { waitUntil: 'commit' }).catch(() => {})
+      } else if (input.type === 'fileDrop') {
+        const dropDir = await mkdtemp(join(tmpdir(), 'dovo-browser-drop-'))
+        try {
+          const paths: string[] = []
+          for (const file of input.files.slice(0, 5)) {
+            const safeName =
+              file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'upload.bin'
+            const filePath = join(dropDir, safeName)
+            await writeFile(filePath, Buffer.from(file.dataBase64, 'base64'))
+            paths.push(filePath)
+          }
+          const dragData = { items: [], files: paths, dragOperationsMask: 1 }
+          await session.cdp.send('Input.dispatchDragEvent', {
+            type: 'dragEnter',
+            x: input.x,
+            y: input.y,
+            data: dragData,
+          })
+          await session.cdp.send('Input.dispatchDragEvent', {
+            type: 'dragOver',
+            x: input.x,
+            y: input.y,
+            data: dragData,
+          })
+          await session.cdp.send('Input.dispatchDragEvent', {
+            type: 'drop',
+            x: input.x,
+            y: input.y,
+            data: dragData,
+          })
+        } finally {
+          // Give the page a brief window to read dropped files before cleaning temp files.
+          setTimeout(
+            () => void rm(dropDir, { recursive: true, force: true }).catch(() => {}),
+            30_000,
+          )
+        }
+      }
       if (input.type !== 'scroll' && !(input.type === 'pointer' && input.phase !== 'up'))
         this.scheduleState(session)
     })

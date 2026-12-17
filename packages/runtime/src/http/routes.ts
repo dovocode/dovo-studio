@@ -2675,6 +2675,25 @@ export function route(
           ),
         )
       }
+      if (method === 'POST' && path === '/api/previews/browser/translate') {
+        const raw = yield* serviceResult(body(request))
+        if (!raw || typeof raw !== 'object')
+          throw new HttpError(400, 'Expected translation payload')
+        const { targetLanguage, segments } = raw as {
+          targetLanguage?: unknown
+          segments?: unknown
+        }
+        if (typeof targetLanguage !== 'string' || !Array.isArray(segments))
+          throw new HttpError(400, 'Expected targetLanguage and segments array')
+        const validSegments = segments.filter(
+          (item): item is { id: number; text: string } =>
+            !!item &&
+            typeof item === 'object' &&
+            typeof (item as { id?: unknown }).id === 'number' &&
+            typeof (item as { text?: unknown }).text === 'string',
+        )
+        return yield* s.titles.translatePageSegmentsEffect(targetLanguage, validSegments)
+      }
       if (
         method === 'POST' &&
         (path === '/api/previews/browser/close' ||
