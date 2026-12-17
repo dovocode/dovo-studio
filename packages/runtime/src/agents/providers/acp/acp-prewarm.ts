@@ -64,6 +64,7 @@ export class AcpPrewarmer {
   private stopped = false
   private generation = 0
   private unavailableKey?: string
+  private unavailableUntil = 0
   private pendingKey?: string
   private template?: AcpSpareTemplate
 
@@ -103,7 +104,7 @@ export class AcpPrewarmer {
       this.pending.clear()
       this.pendingKey = undefined
     }
-    if (this.unavailableKey === template.key) return
+    if (this.unavailableKey === template.key && Date.now() < this.unavailableUntil) return
     const needed = desired - matching - this.pending.size
     if (needed <= 0) return
     this.pendingKey = template.key
@@ -134,6 +135,7 @@ export class AcpPrewarmer {
         } catch (error) {
           if (!controller.signal.aborted && !this.stopped) {
             this.unavailableKey = template.key
+            this.unavailableUntil = Date.now() + 60_000
             console.warn(
               'ACP prewarming unavailable:',
               error instanceof Error ? error.message : String(error),

@@ -7,6 +7,8 @@ import { builtInAgentPresets, type Agent } from '@dovo/protocol'
 import { AgentRegistry } from '../../configuration/registry.js'
 import { antigravityAppDataDirs } from './antigravity-profile.js'
 import { watchAntigravityOutcome, watchAntigravityTurn } from './antigravity-outcome.js'
+import { splitAcpModelAndReasoning } from './acp-v1-config.js'
+import { providerFailureKind } from '../../execution/provider-failure.js'
 import { createAcpAdapter } from './acp.js'
 import { readAntigravityTranscript } from './antigravity-transcript.js'
 import { antigravityPluginSkills } from './antigravity-skills.js'
@@ -1014,6 +1016,89 @@ it('watchAntigravityTurn does not report completion while tool calls, unread inb
     // 6. Advancing the baseline on steer resets completion until a newer step arrives.
     watcher!.advanceBaseline()
     expect(watcher!.inspect({ backgroundTaskIds: bg })).toEqual({ kind: 'pending' })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+it('splits compound <model>-<effort> guesses against offered ACP models and classifies ACP config failures', () => {
+  const modelOption = {
+    id: 'model',
+    name: 'Model',
+    type: 'select' as const,
+    category: 'model' as const,
+    currentValue: 'gemini-4-neon',
+    options: [
+      { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+      { value: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
+    ],
+  }
+  expect(splitAcpModelAndReasoning(modelOption, 'gemini-4-neon-high', '')).toEqual({
+    model: 'gemini-4-neon',
+    reasoning: 'high',
+  })
+  expect(splitAcpModelAndReasoning(modelOption, 'gemini-4-carbon-xhigh', 'low')).toEqual({
+    model: 'gemini-4-carbon-xhigh',
+    reasoning: 'low',
+  })
+  expect(splitAcpModelAndReasoning(modelOption, 'unknown-high', '')).toEqual({
+    model: 'unknown-high',
+    reasoning: '',
+  })
+  expect(
+    providerFailureKind(
+      new Error('ACP configuration model does not offer bogus (offered: gemini-4-neon)'),
+    ),
+  ).toBe('configuration')
+})
+
+it('preserves model and upstream details for Antigravity 503 auth_unavailable and auth_not_found step errors', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dovo-agy-error-detail-'))
+  try {
+    const appDir = join(directory, 'antigravity-cli')
+    const convDir = join(appDir, 'conversations')
+    await mkdir(convDir, { recursive: true })
+    const sessionId = 'sess-auth-detail'
+    const dbPath = join(convDir, `${sessionId}.db`)
+    const initDb = new Database(dbPath)
+    initDb.exec(
+      'CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)',
+    )
+    initDb.close()
+
+    const watcher = watchAntigravityTurn(
+      { command: 'agy', args: ['acp', '--gemini-dir', directory], env: {} },
+      sessionId,
+    )
+    expect(watcher).toBeDefined()
+
+    const db1 = new Database(dbPath)
+    db1
+      .prepare('INSERT INTO steps VALUES (1, 17, 4, ?)')
+      .run(
+        Buffer.from(
+          'Error 503, Message: {"error":{"message":"auth_unavailable: no auth available (providers=antigravity, model=gemini-4-neon; last upstream error: {\\"error\\":{\\"code\\":404,\\"message\\":\\"Requested entity was not found.\\",\\"status\\":\\"NOT_FOUND\\"}})"}}',
+        ),
+      )
+    db1.close()
+    const unavailable = watcher!.error()
+    expect(unavailable?.message).toContain('auth_unavailable')
+    expect(unavailable?.message).toContain('model=gemini-4-neon')
+    expect(unavailable?.message).toContain('NOT_FOUND: Requested entity was not found.')
+    expect(providerFailureKind(unavailable)).toBe('unavailable')
+
+    const db2 = new Database(dbPath)
+    db2
+      .prepare('INSERT INTO steps VALUES (2, 17, 4, ?)')
+      .run(
+        Buffer.from(
+          'Error 503, Message: {"error":{"message":"auth_not_found: no auth available (providers=antigravity, model=gemini-4-carbon)"}}',
+        ),
+      )
+    db2.close()
+    const notFound = watcher!.error()
+    expect(notFound?.message).toContain('auth_not_found (model=gemini-4-carbon)')
+    expect(providerFailureKind(notFound)).toBe('authentication')
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

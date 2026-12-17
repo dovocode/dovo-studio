@@ -4916,8 +4916,13 @@ export class Tasks {
     if (!preset && input.provider === 'acp')
       throw new HttpError(400, 'Choose a built-in harness or a named ACP configuration')
     const provider = input.provider ?? preset?.provider ?? parentAgent.provider
+    const hasAcpLaunch = (agent: {
+      acpInstallationId?: string
+      executablePath?: string
+      endpoint: string
+    }) => !!agent.acpInstallationId || !!agent.executablePath?.trim() || !!agent.endpoint.trim()
     const inherited = [parentAgent, this.store.taskDefaults(parent.repositoryId).harness].find(
-      (agent) => agent.provider === provider,
+      (agent) => agent.provider === provider && (provider !== 'acp' || hasAcpLaunch(agent)),
     )
     const inheritParentModel =
       !input.provider && !input.agentId && provider === parentAgent.provider
@@ -4941,6 +4946,11 @@ export class Tasks {
           }
         : {}),
     }
+    if (base.provider === 'acp' && !hasAcpLaunch(base))
+      throw new HttpError(
+        400,
+        'Choose a named ACP agentId (for example dovo:antigravity) or configure an ACP executable',
+      )
     const selectedCheckout = input.checkoutId
       ? parent.linkedCheckouts?.find((item) => item.id === input.checkoutId)
       : undefined
@@ -4955,6 +4965,11 @@ export class Tasks {
         400,
         `${base.provider} has no access mode within the parent's ${ceiling} access`,
       )
+    const modelChanged = input.model !== undefined && input.model !== base.model
+    const resolvedModel = input.model ?? base.model
+    // Do not inherit a preset's saved reasoning level (e.g. xhigh for gemini-4-neon) onto a
+    // different overridden model that may not support it (e.g. gemini-4-carbon / gemini-3.1-pro).
+    const resolvedReasoning = input.reasoning ?? (modelChanged ? '' : base.reasoning)
     const sameProvider = base.provider === parentAgent.provider
     const childCapabilities = permissionPolicyCapabilities(base.provider)
     const strippedApproval =
@@ -4962,7 +4977,10 @@ export class Tasks {
       (parentAgent.approvalPolicy &&
         childCapabilities.approvalPolicies.includes(parentAgent.approvalPolicy))
         ? parentAgent.approvalPolicy
-        : undefined
+        : parentAgent.approvalPolicy === 'on-failure' &&
+            childCapabilities.approvalPolicies.includes('on-request')
+          ? 'on-request'
+          : undefined
     const strippedSandbox =
       sameProvider ||
       (parentAgent.sandboxMode && childCapabilities.sandboxModes.includes(parentAgent.sandboxMode))
@@ -4971,8 +4989,8 @@ export class Tasks {
     const readOnlyCheckout = selectedCheckout?.access === 'read-only'
     const candidateStripped = decode(taskHarnessSchema, {
       ...base,
-      model: input.model ?? base.model,
-      reasoning: input.reasoning ?? base.reasoning,
+      model: resolvedModel,
+      reasoning: resolvedReasoning,
       permission,
       approvalPolicy: input.approvalPolicy ?? strippedApproval,
       sandboxMode: input.sandboxMode ?? strippedSandbox,
@@ -4989,8 +5007,8 @@ export class Tasks {
       ? candidateStripped
       : decode(taskHarnessSchema, {
           ...base,
-          model: input.model ?? base.model,
-          reasoning: input.reasoning ?? base.reasoning,
+          model: resolvedModel,
+          reasoning: resolvedReasoning,
           permission,
           approvalPolicy: input.approvalPolicy ?? parentAgent.approvalPolicy,
           sandboxMode: input.sandboxMode ?? parentAgent.sandboxMode,
@@ -5114,8 +5132,13 @@ export class Tasks {
     if (!preset && input.provider === 'acp')
       throw new HttpError(400, 'Choose a built-in harness or a named ACP configuration')
     const provider = input.provider ?? preset?.provider ?? parentAgent.provider
+    const hasAcpLaunch = (agent: {
+      acpInstallationId?: string
+      executablePath?: string
+      endpoint: string
+    }) => !!agent.acpInstallationId || !!agent.executablePath?.trim() || !!agent.endpoint.trim()
     const inherited = [parentAgent, this.store.taskDefaults(parent.repositoryId).harness].find(
-      (agent) => agent.provider === provider,
+      (agent) => agent.provider === provider && (provider !== 'acp' || hasAcpLaunch(agent)),
     )
     const inheritParentModel =
       !input.provider && !input.agentId && provider === parentAgent.provider
@@ -5139,6 +5162,11 @@ export class Tasks {
           }
         : {}),
     }
+    if (base.provider === 'acp' && !hasAcpLaunch(base))
+      throw new HttpError(
+        400,
+        'Choose a named ACP agentId (for example dovo:antigravity) or configure an ACP executable',
+      )
     const ceiling = parentAgent.permission
     const permission = resolveProviderAccess(
       base.provider,
@@ -5149,14 +5177,45 @@ export class Tasks {
         400,
         `${base.provider} has no access mode within the parent's ${ceiling} access`,
       )
-    const harness = decode(taskHarnessSchema, {
+    const modelChanged = input.model !== undefined && input.model !== base.model
+    const resolvedModel = input.model ?? base.model
+    const resolvedReasoning = input.reasoning ?? (modelChanged ? '' : base.reasoning)
+    const sameProvider = base.provider === parentAgent.provider
+    const childCapabilities = permissionPolicyCapabilities(base.provider)
+    const strippedApproval =
+      sameProvider ||
+      (parentAgent.approvalPolicy &&
+        childCapabilities.approvalPolicies.includes(parentAgent.approvalPolicy))
+        ? parentAgent.approvalPolicy
+        : parentAgent.approvalPolicy === 'on-failure' &&
+            childCapabilities.approvalPolicies.includes('on-request')
+          ? 'on-request'
+          : undefined
+    const strippedSandbox =
+      sameProvider ||
+      (parentAgent.sandboxMode && childCapabilities.sandboxModes.includes(parentAgent.sandboxMode))
+        ? parentAgent.sandboxMode
+        : undefined
+    const candidateStripped = decode(taskHarnessSchema, {
       ...base,
-      model: input.model ?? base.model,
-      reasoning: input.reasoning ?? base.reasoning,
+      model: resolvedModel,
+      reasoning: resolvedReasoning,
       permission,
-      approvalPolicy: parentAgent.approvalPolicy,
-      sandboxMode: parentAgent.sandboxMode,
+      approvalPolicy: strippedApproval,
+      sandboxMode: strippedSandbox,
     })
+    const canDropUnsupportedControls =
+      !sameProvider && permissionPolicyWithinCeiling(parentAgent, candidateStripped, false)
+    const harness = canDropUnsupportedControls
+      ? candidateStripped
+      : decode(taskHarnessSchema, {
+          ...base,
+          model: resolvedModel,
+          reasoning: resolvedReasoning,
+          permission,
+          approvalPolicy: parentAgent.approvalPolicy,
+          sandboxMode: parentAgent.sandboxMode,
+        })
     const policyIssue = permissionPolicyIssue(harness)
     if (policyIssue) throw new HttpError(400, policyIssue)
     if (!permissionPolicyWithinCeiling(parentAgent, harness, false))

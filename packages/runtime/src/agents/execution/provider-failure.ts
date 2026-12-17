@@ -41,7 +41,7 @@ export function providerFailureKind(error: unknown): ProviderFailureKind {
   )
     return 'authentication'
   if (
-    /reasoning start before end|unsupported.{0,30}(?:reasoning|effort)|invalid.{0,20}(?:model|configuration)|model.{0,20}not found/i.test(
+    /reasoning start before end|unsupported.{0,30}(?:reasoning|effort)|invalid.{0,20}(?:model|configuration)|model.{0,20}not found|ACP configuration .+ does not offer|ACP agent does not advertise the selected model|This ACP model does not advertise reasoning configuration/i.test(
       message,
     )
   )

@@ -106,6 +106,7 @@ import {
   acpV1OptionOffers,
   applyAcpV1Option,
   setAcpV1Mode,
+  splitAcpModelAndReasoning,
 } from './acp-v1-config.js'
 import {
   acpPermissionDisposition,
@@ -1185,6 +1186,7 @@ export function createAcpAdapter(options?: {
               updatedConfig ??
               configOptions
           }
+          let resolvedReasoning = run.agent.reasoning
           if (run.agent.model) {
             const model = acpModelOption(configOptions)
             if (!model) {
@@ -1201,17 +1203,19 @@ export function createAcpAdapter(options?: {
                 configOptions = updatedConfig ?? configOptions
               }
             } else if (configOptions) {
+              const resolved = splitAcpModelAndReasoning(model, run.agent.model, resolvedReasoning)
+              resolvedReasoning = resolved.reasoning
               configOptions = await applyAcpV1Option(
                 connection,
                 id,
                 configOptions,
                 model,
-                run.agent.model,
+                resolved.model,
                 'model selection',
               )
             }
           }
-          if (run.agent.reasoning) {
+          if (resolvedReasoning) {
             const option = acpReasoningOption(configOptions)
             if (!option || !configOptions)
               throw new Error('This ACP model does not advertise reasoning configuration')
@@ -1220,7 +1224,7 @@ export function createAcpAdapter(options?: {
               id,
               configOptions,
               option,
-              run.agent.reasoning,
+              resolvedReasoning,
               'reasoning selection',
             )
           }

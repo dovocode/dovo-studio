@@ -1867,3 +1867,90 @@ it('follows up in the same child conversation without duplicate work or stale co
   ).done
   expect(childTurns).toBe(2)
 })
+
+it('resets inherited ACP preset reasoning when overriding model and strips Codex-only controls on manual Antigravity spawn', async () => {
+  const s = await setup()
+  const antigravity = {
+    ...defaultTaskHarness('acp'),
+    id: 'dovo:antigravity',
+    name: 'Antigravity',
+    endpoint: 'agy',
+    args: ['acp'],
+    model: 'gemini-4-neon',
+    reasoning: 'xhigh',
+  }
+  const blankAcp = {
+    ...defaultTaskHarness('acp'),
+    id: 'broken-acp',
+    name: 'Broken ACP',
+    endpoint: '',
+  }
+  s.store.update((workspace) => ({
+    ...workspace,
+    agents: [...workspace.agents, antigravity, blankAcp],
+  }))
+  const seen: AgentRun[] = []
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      if (run.agent.provider === 'acp') {
+        seen.push(run)
+        run.onText('Antigravity reply')
+        return
+      }
+      const parentId = taskId(run)
+      const child = s.tasks.subagentSpawn({
+        taskId: parentId,
+        key: 'carbon-review',
+        name: 'Carbon review',
+        prompt: 'Review',
+        agentId: antigravity.id,
+        model: 'gemini-4-carbon',
+      })
+      await s.tasks.subagentWait(parentId, child.id)
+      expect(() =>
+        s.tasks.subagentSpawn({
+          taskId: parentId,
+          key: 'blank-acp',
+          name: 'Broken ACP',
+          prompt: 'Should fail fast',
+          agentId: blankAcp.id,
+        }),
+      ).toThrow('Choose a named ACP agentId')
+      run.onText('Parent done')
+    },
+  })
+  const parent = s.tasks.create({
+    title: 'Codex parent',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Spawn Antigravity child',
+    harness: {
+      ...defaultTaskHarness('codex'),
+      permission: 'full-access',
+      approvalPolicy: 'on-failure',
+      sandboxMode: 'danger-full-access',
+    },
+  })
+  await (
+    await s.tasks.start(parent.id)
+  ).done
+  expect(seen).toHaveLength(1)
+  expect(seen[0]?.agent.model).toBe('gemini-4-carbon')
+  expect(seen[0]?.agent.reasoning).toBe('')
+  expect(seen[0]?.agent.approvalPolicy).toBe('on-request')
+  expect(seen[0]?.agent.sandboxMode).toBeUndefined()
+
+  const manual = s.tasks.spawnManualSubagent({
+    taskId: parent.id,
+    name: 'Manual Antigravity',
+    prompt: 'Check build',
+    agentId: antigravity.id,
+    model: 'gemini-4-carbon',
+  })
+  const manualTask = s.store.task(manual.id)
+  expect(manualTask.harness?.model).toBe('gemini-4-carbon')
+  expect(manualTask.harness?.reasoning).toBe('')
+  expect(manualTask.harness?.approvalPolicy).toBe('on-request')
+  expect(manualTask.harness?.sandboxMode).toBeUndefined()
+})

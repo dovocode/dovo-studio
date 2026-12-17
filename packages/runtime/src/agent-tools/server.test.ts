@@ -748,6 +748,7 @@ it('keeps read-only providers from sending task terminal or device input', async
       'automation_prepare',
       'todos',
       'studio_extensions',
+      'brief',
       'dashboards',
       'linked_projects',
       'browser',

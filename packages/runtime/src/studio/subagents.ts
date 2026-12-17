@@ -2,11 +2,15 @@ import { createHash } from 'node:crypto'
 import { Schema } from 'effect'
 import {
   decode,
+  decodeResult,
   defaultTaskHarness,
   delegatedAccess,
+  modelReasoningLevels,
   noStudioTools,
+  permissionPolicyCapabilities,
   permissionPolicyReadOnly,
   permissionPolicyWithinCeiling,
+  providerSchema,
   subagentListSchema,
   subagentReadSchema,
   subagentSendSchema,
@@ -26,6 +30,8 @@ import { routedStudioTool, studioComputer, studioComputerName } from './peers.js
 import { requireStudioPart, type StudioPolicy } from './tools.js'
 import { matchesTargetedChild, targetedChildId } from './subagent-target.js'
 import { promoteSubthreadsToNormal } from '../agents/tasks/thread-grouping.js'
+import { agentDiscoveryCache } from '../agents/catalogs/discovery-cache.js'
+import { configuredModelCatalogKey } from '../agents/catalogs/model-cache.js'
 
 const launches = new WeakMap<Services, Map<string, number>>()
 const targetSchema = Schema.Struct({
@@ -192,8 +198,9 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
             )
           if (input.agentId && !discovered.agents.some((agent) => agent.id === input.agentId))
             throw new HttpError(404, 'Named agent configuration not found in the target project')
-          const preset =
-            input.agentId && discovered.agents.find((agent) => agent.id === input.agentId)
+          const preset = input.agentId
+            ? discovered.agents.find((agent) => agent.id === input.agentId)
+            : undefined
           if (preset && input.provider && input.provider !== preset.provider)
             throw new HttpError(400, 'The selected configuration uses another harness')
           if (!input.agentId && input.provider === 'acp')
@@ -206,14 +213,52 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
             policy.permissions.permission,
             input.permission ?? policy.permissions.permission,
           )
+          const parsedPresetProvider = preset
+            ? decodeResult(providerSchema, preset.provider).data
+            : undefined
+          const targetProvider =
+            parsedPresetProvider ?? input.provider ?? policy.permissions.provider
+          const sameTargetProvider = targetProvider === policy.permissions.provider
+          const targetCapabilities = permissionPolicyCapabilities(targetProvider)
+          const strippedTargetApproval = sameTargetProvider
+            ? policy.permissions.approvalPolicy
+            : policy.permissions.approvalPolicy &&
+                targetCapabilities.approvalPolicies.includes(policy.permissions.approvalPolicy)
+              ? policy.permissions.approvalPolicy
+              : policy.permissions.approvalPolicy === 'on-failure' &&
+                  targetCapabilities.approvalPolicies.includes('on-request')
+                ? ('on-request' as const)
+                : undefined
+          const strippedTargetSandbox =
+            sameTargetProvider ||
+            (policy.permissions.sandboxMode &&
+              targetCapabilities.sandboxModes.includes(policy.permissions.sandboxMode))
+              ? policy.permissions.sandboxMode
+              : undefined
+          const canDropTargetControls =
+            !sameTargetProvider &&
+            !input.approvalPolicy &&
+            !input.sandboxMode &&
+            permissionPolicyWithinCeiling(policy.permissions, {
+              provider: targetProvider,
+              permission: requestedPermission,
+              approvalPolicy: strippedTargetApproval,
+              sandboxMode: strippedTargetSandbox,
+            })
+          const effectiveApproval =
+            input.approvalPolicy ??
+            (canDropTargetControls ? strippedTargetApproval : policy.permissions.approvalPolicy)
+          const effectiveSandbox =
+            input.sandboxMode ??
+            (canDropTargetControls ? strippedTargetSandbox : policy.permissions.sandboxMode)
           const harness =
             input.agentId || inheritTarget
               ? undefined
               : decode(taskHarnessSchema, {
                   ...defaultTaskHarness(input.provider ?? policy.permissions.provider),
                   permission: requestedPermission,
-                  approvalPolicy: input.approvalPolicy ?? policy.permissions.approvalPolicy,
-                  sandboxMode: input.sandboxMode ?? policy.permissions.sandboxMode,
+                  approvalPolicy: effectiveApproval,
+                  sandboxMode: effectiveSandbox,
                   ...(input.model !== undefined ? { model: input.model } : {}),
                   ...(input.reasoning !== undefined ? { reasoning: input.reasoning } : {}),
                 })
@@ -223,8 +268,8 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
               !permissionPolicyWithinCeiling(policy.permissions, {
                 ...policy.permissions,
                 permission: requestedPermission,
-                approvalPolicy: input.approvalPolicy ?? policy.permissions.approvalPolicy,
-                sandboxMode: input.sandboxMode ?? policy.permissions.sandboxMode,
+                approvalPolicy: effectiveApproval,
+                sandboxMode: effectiveSandbox,
               }))
           )
             throw new HttpError(403, 'Child permissions cannot exceed their parent')
@@ -254,11 +299,15 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
                   input.agentId || inheritTarget
                     ? {
                         model: input.model,
-                        reasoning: input.reasoning,
+                        reasoning:
+                          input.reasoning !== undefined
+                            ? input.reasoning
+                            : input.model !== undefined
+                              ? ''
+                              : undefined,
                         permission: requestedPermission,
-                        approvalPolicy:
-                          input.approvalPolicy ?? policy.permissions.approvalPolicy ?? null,
-                        sandboxMode: input.sandboxMode ?? policy.permissions.sandboxMode ?? null,
+                        approvalPolicy: effectiveApproval ?? null,
+                        sandboxMode: effectiveSandbox ?? null,
                       }
                     : undefined,
                 start: true,
@@ -346,13 +395,33 @@ export async function listChildren(
     ],
     configurations:
       discovery?.agents ??
-      s.store.agentsFor(parent.repositoryId).map(({ id, name, provider, model, permission }) => ({
-        id,
-        name,
-        provider,
-        model,
-        permission,
-      })),
+      (() => {
+        const installations = s.acpInstallations.list()
+        const { catalogs } = agentDiscoveryCache(s.db, s.agents)
+        return s.store.agentsFor(parent.repositoryId).map((agent) => {
+          let models: Array<{ id: string; reasoning?: string[] }> | undefined
+          try {
+            const cached = catalogs.peek(configuredModelCatalogKey(agent, s.agents, installations))
+            const visible = cached?.models.filter((entry) => !entry.hidden && entry.id) ?? []
+            if (visible.length) {
+              models = visible.slice(0, 16).map((entry) => {
+                const levels = modelReasoningLevels(cached, entry.id).map((level) => level.id)
+                return levels.length ? { id: entry.id, reasoning: levels } : { id: entry.id }
+              })
+            }
+          } catch {
+            // Optional catalog hint: keep configuration listing resilient if a custom launch is incomplete.
+          }
+          return {
+            id: agent.id,
+            name: agent.name,
+            provider: agent.provider,
+            model: agent.model,
+            permission: agent.permission,
+            ...(models ? { models } : {}),
+          }
+        })
+      })(),
     projects:
       discovery?.projects ?? s.store.get().repositories.map(({ id, name }) => ({ id, name })),
     linkedCheckouts: parent.linkedCheckouts,

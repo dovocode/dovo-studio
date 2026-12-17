@@ -17,12 +17,48 @@ export function acpV1ModeOption(options: readonly SessionConfigOption[] | null |
   return options?.find((option) => option.category === 'mode' && option.type === 'select')
 }
 
+export function acpV1OptionValues(option: SessionConfigOption): string[] {
+  if (option.type === 'boolean') return ['true', 'false']
+  return option.options
+    .flatMap((item) => ('options' in item ? item.options : [item]))
+    .map((item) => item.value)
+}
+
 export function acpV1OptionOffers(option: SessionConfigOption, value: string) {
-  return option.type === 'boolean'
-    ? value === 'true' || value === 'false'
-    : option.options
-        .flatMap((item) => ('options' in item ? item.options : [item]))
-        .some((item) => item.value === value)
+  return acpV1OptionValues(option).includes(value)
+}
+
+const COMPOUND_REASONING_SUFFIXES = new Set([
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+])
+
+/**
+ * When another harness guesses `<model>-<effort>` (e.g. `gemini-4-neon-high`) instead of passing
+ * `model` and `reasoning` separately, split it only when the base model is explicitly offered.
+ */
+export function splitAcpModelAndReasoning(
+  option: SessionConfigOption,
+  requestedModel: string,
+  requestedReasoning: string | undefined,
+): { model: string; reasoning: string | undefined } {
+  if (!requestedModel || acpV1OptionOffers(option, requestedModel)) {
+    return { model: requestedModel, reasoning: requestedReasoning }
+  }
+  const dash = requestedModel.lastIndexOf('-')
+  if (dash > 0 && !requestedReasoning) {
+    const base = requestedModel.slice(0, dash)
+    const suffix = requestedModel.slice(dash + 1).toLowerCase()
+    if (COMPOUND_REASONING_SUFFIXES.has(suffix) && acpV1OptionOffers(option, base)) {
+      return { model: base, reasoning: suffix }
+    }
+  }
+  return { model: requestedModel, reasoning: requestedReasoning }
 }
 
 export async function applyAcpV1Option(
@@ -34,12 +70,20 @@ export async function applyAcpV1Option(
   phase = 'configuration',
 ) {
   if (String(option.currentValue) === value) return options
-  if (!acpV1OptionOffers(option, value))
+  if (!acpV1OptionOffers(option, value)) {
+    const offered = acpV1OptionValues(option)
+    const hint =
+      option.type === 'boolean'
+        ? ''
+        : offered.length > 0
+          ? ` (offered: ${offered.slice(0, 12).join(', ')}${offered.length > 12 ? ', …' : ''})`
+          : ''
     throw new Error(
       option.type === 'boolean'
         ? `ACP configuration ${option.id} must be true or false`
-        : `ACP configuration ${option.id} does not offer ${value}`,
+        : `ACP configuration ${option.id} does not offer ${value}${hint}`,
     )
+  }
   const { configOptions } = await acpControl(
     connection,
     connection.rpc.request(methods.agent.session.setConfigOption, {

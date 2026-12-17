@@ -283,11 +283,37 @@ function extractCorruptedHistoryDetail(message: string): string {
   return match?.[0]?.trim() || 'Antigravity reported a corrupted provider history.'
 }
 
+function extractAuthProxyDetail(message: string): string | undefined {
+  const code = /\b(auth_not_found|auth_unavailable)\b/i.exec(message)?.[1]?.toLowerCase()
+  if (!code) return undefined
+  const model = /\bmodel=([a-z0-9._:/-]{1,120})/i.exec(message)?.[1]
+  const upstreamIndex = message.toLowerCase().indexOf('last upstream error')
+  const upstreamSlice = upstreamIndex >= 0 ? message.slice(upstreamIndex) : ''
+  const upstreamStatus = upstreamSlice
+    ? (/"status"\s*:\s*"([A-Z_]{2,40})"/.exec(upstreamSlice)?.[1] ??
+      /\\"status\\"\s*:\s*\\"([A-Z_]{2,40})\\"/.exec(upstreamSlice)?.[1])
+    : undefined
+  const upstreamMessage = upstreamSlice
+    ? (/"message"\s*:\s*"([^"]{1,120})"/.exec(upstreamSlice)?.[1] ??
+      /\\"message\\"\s*:\s*\\"([^\\"]{1,120})\\"/.exec(upstreamSlice)?.[1])
+    : undefined
+  const parts = [
+    model ? `model=${model}` : '',
+    upstreamStatus && upstreamMessage
+      ? `${upstreamStatus}: ${upstreamMessage}`
+      : upstreamMessage || upstreamStatus || '',
+  ].filter(Boolean)
+  return parts.length
+    ? `Antigravity reported 503 ${code} (${parts.join('; ')}).`
+    : `Antigravity reported 503 ${code}.`
+}
+
 function classifyStepError(payload: Buffer): Error {
   const message = payload.subarray(0, MAX_ERROR_PAYLOAD_BYTES).toString('utf8')
   const kind = providerFailureKind(message)
-  const detail = /\bauth_not_found\b/i.test(message)
-    ? 'Antigravity reported 503 auth_not_found.'
+  const authDetail = extractAuthProxyDetail(message)
+  const detail = authDetail
+    ? authDetail
     : isCorruptedProviderHistory(message)
       ? extractCorruptedHistoryDetail(message)
       : 'Antigravity recorded a provider error for this turn.'
