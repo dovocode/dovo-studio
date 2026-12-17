@@ -137,6 +137,7 @@ if (args[0] === 'auth' && args[1] === 'token') {
     expect.any(String),
     expect.arrayContaining(['push']),
     expect.objectContaining({ GH_ACCOUNT: 'work', GH_TOKEN: 'fixture-token-work' }),
+    expect.any(AbortSignal),
   )
   push.mockRestore()
   const runs: AgentRun[] = []
