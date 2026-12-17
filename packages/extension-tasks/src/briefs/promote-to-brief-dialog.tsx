@@ -19,6 +19,11 @@ import {
   DialogDescription,
   DialogTitle,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Textarea,
 } from '@dovo/studio-ui'
 
@@ -205,22 +210,22 @@ export function PromoteToBriefDialog({
         </DialogDescription>
 
         <div className="mt-3 flex flex-col gap-3">
-          <label className="flex flex-col gap-1 text-xs font-medium">
+          <div className="flex flex-col gap-1 text-xs font-medium">
             <span>Target Brief</span>
-            <select
-              aria-label="Target Brief"
-              className="h-9 rounded-md border border-border bg-background px-2.5 text-xs"
-              value={selectedBriefId}
-              onChange={(event) => setSelectedBriefId(event.target.value)}
-            >
-              {briefs.map((entry) => (
-                <option key={entry.brief.id} value={entry.brief.id}>
-                  {entry.brief.title} ({entry.counts.acceptedDecisions} accepted)
-                </option>
-              ))}
-              <option value="__new__">+ Create new Brief</option>
-            </select>
-          </label>
+            <Select value={selectedBriefId} onValueChange={setSelectedBriefId}>
+              <SelectTrigger aria-label="Target Brief" className="h-9 text-xs">
+                <SelectValue placeholder="Choose a Brief" />
+              </SelectTrigger>
+              <SelectContent>
+                {briefs.map((entry) => (
+                  <SelectItem key={entry.brief.id} value={entry.brief.id}>
+                    {entry.brief.title} ({entry.counts.acceptedDecisions} accepted)
+                  </SelectItem>
+                ))}
+                <SelectItem value="__new__">+ Create new Brief</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
 
           {selectedBriefId === '__new__' && (
             <label className="flex flex-col gap-1 text-xs font-medium">

@@ -28,7 +28,20 @@ import {
   useWorkspaceSelector,
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
-import { Badge, Button, EmptyState, IconButton, Input, Textarea, cn } from '@dovo/studio-ui'
+import {
+  Badge,
+  Button,
+  EmptyState,
+  IconButton,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+  cn,
+} from '@dovo/studio-ui'
 import {
   AlertTriangle,
   Check,
@@ -552,18 +565,21 @@ export function BriefPane({
         <div className="flex min-w-0 items-center gap-2">
           <ScrollText className="size-4 shrink-0 text-ink-secondary" />
           {summaries.length > 0 ? (
-            <select
-              aria-label="Select Brief"
-              className="h-7 max-w-[220px] truncate rounded border border-border-hairline bg-surface-l2 px-2 text-xs font-medium"
-              value={selectedId}
-              onChange={(event) => setSelectedId(event.target.value)}
-            >
-              {summaries.map((item) => (
-                <option key={item.brief.id} value={item.brief.id}>
-                  {item.brief.title}
-                </option>
-              ))}
-            </select>
+            <Select value={selectedId} onValueChange={setSelectedId}>
+              <SelectTrigger
+                aria-label="Select Brief"
+                className="h-7 max-w-[220px] px-2 text-xs font-medium"
+              >
+                <SelectValue placeholder="Select Brief" />
+              </SelectTrigger>
+              <SelectContent>
+                {summaries.map((item) => (
+                  <SelectItem key={item.brief.id} value={item.brief.id}>
+                    {item.brief.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : (
             <span className="text-xs font-semibold">Brief</span>
           )}
