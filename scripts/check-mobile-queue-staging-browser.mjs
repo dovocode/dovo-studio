@@ -65,10 +65,11 @@ try {
   await page.evaluate(() => {
     window.draftIdentitySupported = true
   })
-  await input.fill('Send explicitly')
+  await input.fill('Queue behind paused item')
   await page.evaluate(() => void window.actions.run(() => window.actions.submit('queue')))
   await page.waitForFunction(() => window.requests.length === 4)
-  assert.equal(await page.evaluate(() => window.requests[3].input.queueOnly), undefined)
+  // Queuing on a paused queue stages cleanly with queueOnly=true instead of silently resuming held items.
+  assert.equal(await page.evaluate(() => window.requests[3].input.queueOnly), true)
   assert.match(await page.evaluate(() => window.requests[3].input.draftIdentity), /^[a-f0-9]{64}$/)
   assert.equal(await page.evaluate(() => window.requests[3].input.preserveQueuePause), undefined)
   await page.evaluate(() => window.finish())

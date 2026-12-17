@@ -21,6 +21,7 @@ import {
   applyTurnSettings,
   planModeIssue,
   reasoningShortLabel,
+  resolveThreadComposerActions,
   selectedCatalogModel,
   serviceTierValue,
   isFastServiceTier,
@@ -759,11 +760,34 @@ export function Composer({
     !draft.pendingFork &&
     !draft.pendingRestore
   const showFork = !task.bot && hasGit && !!task.repositoryId
+  const actionPolicy =
+    actions.actionPolicy ??
+    resolveThreadComposerActions({
+      threadKind: task.bot ? 'bot' : 'normal',
+      botPaused: task.bot?.state === 'paused',
+      running: task.status === 'running',
+      stopping,
+      queueCount: task.queue?.length ?? 0,
+      queuePaused: task.queuePaused === true,
+      headPaused: task.queue?.[0]?.paused === true,
+      hasMessages: task.messages.length > 0,
+      isDraftStatus: task.status === 'draft' || (task.status as string) === 'idle',
+      hasTurnSettings: Boolean(turnSettings),
+      planMode: plan,
+      pendingSteer: Boolean(task.queue?.some((item) => item.steering)),
+      preferredRunningAction: 'queue',
+      stoppedChildResume: stoppedChildVersion(task) !== undefined,
+      capabilities: {
+        directMessageSupported: snapshot?.directMessageSupported === true,
+        promptQueueStagingSupported: stageSupported,
+        queuePausePreservationSupported: snapshot?.queuePausePreservationSupported === true,
+      },
+    })
   const showBackgroundStart =
-    !!onStartInBackground && !editing && !task.messages.length && task.status !== 'running'
-  const showMessageMenu =
-    !editing && (task.status === 'running' || stageSupported || showBackgroundStart)
-  const normalSendLabel = defaultSendMode === 'stage' ? 'Add and run queue' : 'Add to queue'
+    !!onStartInBackground &&
+    !editing &&
+    !task.messages.length &&
+    actionPolicy.bucket === 'idle_empty'
   const backgroundStartActions: MenuAction[] = showBackgroundStart
     ? [
         {
@@ -785,36 +809,23 @@ export function Composer({
         },
       ]
     : []
-  const messageMenuActions: MenuAction[] =
-    !stageSupported && task.status !== 'running'
-      ? backgroundStartActions
-      : [
-          ...backgroundStartActions,
-          ...(stageSupported
-            ? [
-                {
-                  title: uiText('Add without starting'),
-                  label: uiText('Add without starting'),
-                  icon: 'queue' as const,
-                  disabled: !canSend || busy,
-                  onPress: () => send('stage'),
-                },
-              ]
-            : []),
-          ...(task.status !== 'running'
-            ? [
-                {
-                  title: normalSendLabel,
-                  label: normalSendLabel,
-                  icon: 'send' as const,
-                  disabled: !canSend || busy || !!task.queue?.[0]?.paused,
-                  onPress: () => send('queue'),
-                },
-              ]
-            : []),
-          ...(snapshot?.directMessageSupported === true &&
-          task.status !== 'running' &&
-          (task.queuePaused || task.queue?.[0]?.paused)
+  const forkMenuActions: MenuAction[] = showFork
+    ? [
+        {
+          title: uiText('Fork'),
+          label: uiText('Fork'),
+          icon: 'changes' as const,
+          disabled: !canSend || busy || !!turnSettings || plan,
+          onPress: fork.start,
+        },
+      ]
+    : []
+  const isRunningBucket =
+    actionPolicy.bucket === 'running' || actionPolicy.bucket === 'running_stopping'
+  const pausedQueueActions: MenuAction[] =
+    actionPolicy.bucket === 'idle_paused_queue'
+      ? [
+          ...(actionPolicy.allowedActions.includes('sendNow')
             ? [
                 {
                   title: uiText('Send now'),
@@ -825,45 +836,55 @@ export function Composer({
                 },
               ]
             : []),
-          ...(showFork
+          ...(actionPolicy.allowedActions.includes('queue')
             ? [
                 {
-                  title: uiText('Fork'),
-                  label: uiText('Fork'),
-                  icon: 'changes' as const,
-                  disabled: !canSend || busy || !!turnSettings || plan,
-                  onPress: fork.start,
+                  title: uiText('Add to queue'),
+                  label: uiText('Add to queue'),
+                  icon: 'queue' as const,
+                  disabled: !canSend || busy,
+                  onPress: () => send('stage'),
                 },
               ]
             : []),
-          {
-            title:
-              task.status === 'running' && defaultSendMode === 'stage'
-                ? uiText('Add and run queue')
-                : uiText('Queue follow-up'),
-            label:
-              task.status === 'running' && defaultSendMode === 'stage'
-                ? uiText('Add and run queue')
-                : uiText('Queue follow-up'),
-            icon: 'queue',
-            disabled: !canSend || busy,
-            onPress: () => send('queue'),
-          },
-          {
-            title: uiText('Steer agent'),
-            label: uiText('Steer agent'),
-            icon: 'steer',
-            disabled: !canSend || busy || stopping || !!turnSettings || plan,
-            onPress: () => send('steer'),
-          },
-          {
-            title: uiText('Stop'),
-            label: uiText('Stop'),
-            icon: 'stop',
-            disabled: !connected || stopping || machineMoving,
-            onPress: stop,
-          },
         ]
+      : []
+  const runningMenuActions: MenuAction[] = isRunningBucket
+    ? [
+        {
+          title: uiText('Queue follow-up'),
+          label: uiText('Queue follow-up'),
+          icon: 'queue' as const,
+          disabled: !canSend || busy,
+          onPress: () => send('queue'),
+        },
+        ...(actionPolicy.bucket === 'running'
+          ? [
+              {
+                title: uiText('Steer agent'),
+                label: uiText('Steer agent'),
+                icon: 'steer' as const,
+                disabled: !canSend || busy || !actionPolicy.canSteer,
+                onPress: () => send('steer'),
+              },
+            ]
+          : []),
+        {
+          title: uiText('Stop'),
+          label: uiText('Stop'),
+          icon: 'stop' as const,
+          disabled: !connected || stopping || machineMoving,
+          onPress: stop,
+        },
+      ]
+    : []
+  const messageMenuActions: MenuAction[] = [
+    ...backgroundStartActions,
+    ...pausedQueueActions,
+    ...forkMenuActions,
+    ...runningMenuActions,
+  ]
+  const showMessageMenu = !editing && messageMenuActions.length > 0
   const draftMenuActions: MenuAction[] = [
     {
       title: uiText('Message history'),

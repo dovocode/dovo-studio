@@ -471,17 +471,25 @@ try {
     }
     const input = page.getByRole('textbox', { name: 'Message', exact: true })
     await input.focus()
+    // Idle + empty unpaused: Send only (no Steer, no Queue follow-up, no Add to queue / Add without starting).
     await holdSend()
     const menu = page.getByRole('menu', { name: 'Message actions', exact: true })
     await menu.waitFor()
-    await menu.getByRole('menuitem', { name: 'Add to queue', exact: true }).click()
-    assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), { mode: 'queue' })
-    await holdSend()
-    await menu.getByRole('menuitem', { name: 'Add without starting', exact: true }).click()
-    assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), { mode: 'stage' })
-    assert.equal(await input.evaluate((node) => node === document.activeElement), true)
+    assert.equal(await menu.getByRole('menuitem', { name: 'Add to queue', exact: true }).count(), 0)
+    assert.equal(
+      await menu.getByRole('menuitem', { name: 'Add without starting', exact: true }).count(),
+      0,
+    )
+    assert.equal(await menu.getByRole('menuitem', { name: 'Steer agent', exact: true }).count(), 0)
+    assert.equal(
+      await menu.getByRole('menuitem', { name: 'Queue follow-up', exact: true }).count(),
+      0,
+    )
+    assert.equal(await menu.getByRole('menuitem', { name: 'Stop', exact: true }).count(), 0)
+    await page.getByRole('button', { name: 'Dismiss Message actions', exact: true }).click()
     await send.click()
     assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), { mode: 'queue' })
+    // Idle + paused queue: Send now + Add to queue (staging), no Steer / Stop / Add and run queue.
     await page.evaluate(() =>
       window.setTask({
         queuePaused: true,
@@ -489,14 +497,19 @@ try {
       }),
     )
     await holdSend()
-    await menu.getByRole('menuitem', { name: 'Add without starting', exact: true }).click()
+    await menu.getByRole('menuitem', { name: 'Add to queue', exact: true }).click()
     assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), { mode: 'stage' })
+    assert.equal(await input.evaluate((node) => node === document.activeElement), true)
     await holdSend()
     await menu.getByRole('menuitem', { name: 'Send now', exact: true }).click()
     assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), { mode: 'direct' })
     await holdSend()
-    await menu.getByRole('menuitem', { name: 'Add and run queue', exact: true }).click()
-    assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), { mode: 'queue' })
+    assert.equal(
+      await menu.getByRole('menuitem', { name: 'Add and run queue', exact: true }).count(),
+      0,
+    )
+    assert.equal(await menu.getByRole('menuitem', { name: 'Steer agent', exact: true }).count(), 0)
+    await page.getByRole('button', { name: 'Dismiss Message actions', exact: true }).click()
     await page.evaluate(() => {
       window.stageSupported = false
       window.setTask({})

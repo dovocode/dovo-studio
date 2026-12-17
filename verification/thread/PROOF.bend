@@ -21,6 +21,7 @@ import ./StudioUiSession.bend as SUS
 import ./McpOAuthFlow.bend as MOF
 import ./SharedResourceOpen.bend as SRO
 import ./ScheduledDelivery.bend as SD
+import ./ThreadActions.bend as TA
 
 def Laws.saved_reply_starts_next(reply, next, retry):
   {==}
@@ -435,4 +436,42 @@ def SD.failed_chain_pauses_queue():
   {==}
 
 def SD.failed_follow_up_keeps_queue_state():
+  {==}
+
+def TA.running_allows_queue_or_steer(kind, queue):
+  {==}
+
+def TA.stopping_allows_queue_only(kind, queue):
+  {==}
+
+def TA.idle_paused_empty_allows_send_now_or_queue():
+  {==}
+
+def TA.idle_paused_nonempty_allows_send_now_or_queue():
+  {==}
+
+def TA.idle_empty_allows_send_only():
+  {==}
+
+def TA.active_bot_matches_normal_thread(run, queue):
+  match run:
+    case TA.Running{}: {==}
+    case TA.Stopping{}: {==}
+    case TA.Idle{}:
+      match queue:
+        case TA.EmptyUnpaused{}: {==}
+        case TA.PausedEmpty{}: {==}
+        case TA.PausedNonEmpty{}: {==}
+        case TA.DrainingNonEmpty{}: {==}
+
+def TA.paused_bot_idle_allows_queue_only(queue):
+  {==}
+
+def TA.steer_fallback_preserves_queue_pause(paused):
+  {==}
+
+def TA.send_now_race_stages_without_unpausing(paused):
+  {==}
+
+def TA.send_now_keeps_queue_paused(paused):
   {==}

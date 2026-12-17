@@ -1,4 +1,3 @@
-import { isFinishedTurnSteerError } from '@dovo/client-runtime'
 import { browserSnapshotPaste } from '../../browser/browser-snapshot-clipboard'
 import { pasteAttachmentFiles } from './attachment-paste'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -15,13 +14,19 @@ import { DraftStash } from './draft-stash'
 import {
   DOVO_THREAD_DRAG_MIME,
   canChangeTaskCheckout,
+  composerModeToThreadAction,
   conversationPageSchema,
   decode,
   draftStashScope,
+  encodeThreadActionRequest,
   formatDraggedLinkMention,
   formatDraggedThreadMention,
+  resolveComposerSendRaceFallback,
+  resolveThreadComposerActions,
+  threadActionToComposerMode,
   threadDragPayloadSchema,
   trimComposerMessage,
+  type ThreadComposerAction,
 } from '@dovo/protocol'
 import { Effect } from 'effect'
 import { QueueEditContext } from './queue-edit'
@@ -880,15 +885,56 @@ export function Composer({
   // Settings → General → Follow-ups while a task runs: what Enter does mid-turn.
   const preferences = useAppPreferences()
   const pendingStop = useRef<Promise<unknown> | null>(null)
-  const defaultSteerFirst =
-    !editing &&
-    preferences.followUp === 'steer' &&
-    task.status === 'running' &&
-    !stopping &&
-    !turnSettings &&
-    !plan
+  const retryAutomaticAddition =
+    attempt.current?.preserveQueuePause === true &&
+    attempt.current.text === trimComposerMessage(composerDraft.controller.text) &&
+    sameTurnSettings(attempt.current.turnSettings, turnSettings) &&
+    !!attempt.current.plan === plan &&
+    JSON.stringify(attempt.current.attachmentIds) ===
+      JSON.stringify(attachments.files.map((file) => file.id))
+  const retryMode =
+    attempt.current &&
+    attempt.current.text === trimComposerMessage(composerDraft.controller.text) &&
+    sameTurnSettings(attempt.current.turnSettings, turnSettings) &&
+    !!attempt.current.plan === plan &&
+    JSON.stringify(attempt.current.attachmentIds) ===
+      JSON.stringify(attachments.files.map((file) => file.id))
+      ? attempt.current.mode
+      : undefined
+  const childStop = stoppedChildVersion(task)
+  const actionCapabilities = {
+    directMessageSupported: snapshot?.directMessageSupported === true,
+    promptQueueStagingSupported: snapshot?.promptQueueStagingSupported === true,
+    queuePausePreservationSupported: snapshot?.queuePausePreservationSupported === true,
+  }
+  const actionPolicy = resolveThreadComposerActions({
+    threadKind: task.bot ? 'bot' : 'normal',
+    botPaused: task.bot?.state === 'paused',
+    running: task.status === 'running',
+    stopping,
+    queueCount: task.queue?.length ?? 0,
+    queuePaused: task.queuePaused === true,
+    headPaused: task.queue?.[0]?.paused === true,
+    hasMessages: task.messages.length > 0,
+    isDraftStatus: task.status === 'draft' || (task.status as string) === 'idle',
+    stagingGapActive,
+    hasTurnSettings: Boolean(turnSettings),
+    planMode: plan,
+    pendingSteer: Boolean(task.queue?.some((item) => item.steering)),
+    preferredRunningAction: preferences.followUp === 'steer' ? 'steer' : 'queue',
+    retryMode,
+    retryPreserveQueuePause: retryAutomaticAddition,
+    stoppedChildResume: childStop !== undefined,
+    capabilities: actionCapabilities,
+  })
+  const defaultSteerFirst = !editing && actionPolicy.defaultAction === 'steer'
   const other = defaultSteerFirst ? 'queue' : 'steer'
-  const hasBackgroundAction = !editing && startup && firstMessage && !!onStartBackground
+  const hasBackgroundAction =
+    !editing &&
+    startup &&
+    firstMessage &&
+    !!onStartBackground &&
+    actionPolicy.bucket === 'idle_empty'
   const [altPressed, setAltPressed] = useState(false)
   useEffect(() => {
     if (task.status !== 'running' && !hasBackgroundAction) {
@@ -917,38 +963,17 @@ export function Composer({
     }
   }, [task.status, hasBackgroundAction])
   const alternative =
-    !editing && !stopping && altPressed && task.status === 'running' && !turnSettings && !plan
-  const retryAutomaticAddition =
-    attempt.current?.preserveQueuePause === true &&
-    attempt.current.text === trimComposerMessage(composerDraft.controller.text) &&
-    sameTurnSettings(attempt.current.turnSettings, turnSettings) &&
-    !!attempt.current.plan === plan &&
-    JSON.stringify(attempt.current.attachmentIds) ===
-      JSON.stringify(attachments.files.map((file) => file.id))
-  const steerFirst =
-    !retryAutomaticAddition && (alternative ? !defaultSteerFirst : defaultSteerFirst)
-  const childStop = stoppedChildVersion(task)
-  const pausedQueue = !!task.queue?.length && !!(task.queuePaused || task.queue[0]?.paused)
-  const completedWithPausedQueue =
-    pausedQueue &&
-    !!task.messages.length &&
-    task.status !== 'running' &&
-    task.status !== 'draft' &&
-    (task.status as string) !== 'idle' &&
-    snapshot?.directMessageSupported === true
-  const directFirst =
-    childStop === undefined &&
-    !retryAutomaticAddition &&
-    !stopping &&
-    !stagingGapActive &&
-    completedWithPausedQueue
+    !editing && altPressed && actionPolicy.bucket === 'running' && actionPolicy.canSteer
+  const primaryAction: ThreadComposerAction =
+    alternative && actionPolicy.alternateRunningAction
+      ? actionPolicy.alternateRunningAction
+      : actionPolicy.defaultAction
+  const steerFirst = !editing && primaryAction === 'steer'
+  const directFirst = !editing && primaryAction === 'sendNow'
   const stageFirst =
-    childStop === undefined &&
-    !retryAutomaticAddition &&
-    !stopping &&
-    !directFirst &&
-    snapshot?.promptQueueStagingSupported === true &&
-    (stagingGapActive || pausedQueue)
+    !editing &&
+    primaryAction === 'queue' &&
+    (actionPolicy.bucket === 'idle_paused_queue' || actionPolicy.bucket === 'bot_paused')
   const backgroundPreview = hasBackgroundAction && altPressed
   const submitShortcut = alternative ? 'Alt+Enter' : 'Enter'
   const stopLock = useRef(false)
@@ -1201,13 +1226,22 @@ export function Composer({
         runId: mode === 'steer' ? task.activeRunId : undefined,
         resumeStoppedChild,
         preserveQueuePause:
-          mode === 'queue' &&
-          resumeStoppedChild === undefined &&
           !cancellation &&
           !stopping &&
-          !stageFirst &&
-          !task.queuePaused &&
-          snapshot?.queuePausePreservationSupported === true,
+          (() => {
+            const requestedAction = composerModeToThreadAction(mode, actionPolicy.bucket)
+            const encoded = encodeThreadActionRequest(
+              requestedAction,
+              actionPolicy.bucket,
+              actionCapabilities,
+              {
+                stoppedChildResume: resumeStoppedChild !== undefined,
+                explicitStage: mode === 'stage',
+                retryPreserveQueuePause: retryAutomaticAddition && mode === 'queue',
+              },
+            )
+            return encoded.endpoint === '/api/tasks/message' && encoded.preserveQueuePause === true
+          })(),
         startupConfiguration:
           startup && firstMessage ? { ...task, draftTurnSettings, draftPlan } : undefined,
       }
@@ -1291,7 +1325,18 @@ export function Composer({
       let acknowledged = false
       if (connection) {
         await cancellation?.catch(() => undefined)
-        const basePayload = {
+        const requestedAction = composerModeToThreadAction(mode, actionPolicy.bucket)
+        const encodedRequest = encodeThreadActionRequest(
+          requestedAction,
+          actionPolicy.bucket,
+          actionCapabilities,
+          {
+            stoppedChildResume: attempt.current.resumeStoppedChild !== undefined,
+            explicitStage: mode === 'stage',
+            retryPreserveQueuePause: retryAutomaticAddition && mode === 'queue',
+          },
+        )
+        const sharedPayload = {
           id: task.id,
           messageId: attempt.current.id,
           ...(snapshot?.draftSyncSendSupported && attempt.current.draftSyncVersion
@@ -1310,23 +1355,49 @@ export function Composer({
           ...(attempt.current.plan ? { plan: true } : {}),
           text,
           attachmentIds,
-          ...(mode === 'stage' ? { queueOnly: true } : {}),
-          ...(mode === 'direct' ? { sendNow: true } : {}),
           ...(attempt.current.resumeStoppedChild !== undefined
             ? { resumeStoppedChild: attempt.current.resumeStoppedChild }
             : {}),
-          ...(attempt.current.preserveQueuePause ? { preserveQueuePause: true } : {}),
         }
-        const result = await (mode === 'steer'
-          ? request(
-              '/api/tasks/steer',
-              { ...basePayload, runId: attempt.current.runId },
-              threadStartResultSchema,
-            ).catch((cause: unknown) => {
-              if (!isFinishedTurnSteerError(cause)) throw cause
-              return request('/api/tasks/message', basePayload, threadStartResultSchema)
-            })
-          : request('/api/tasks/message', basePayload, threadStartResultSchema))
+        const messageFlags =
+          encodedRequest.endpoint === '/api/tasks/message'
+            ? {
+                ...(encodedRequest.queueOnly ? { queueOnly: true } : {}),
+                ...(encodedRequest.sendNow ? { sendNow: true } : {}),
+                ...(attempt.current.preserveQueuePause || encodedRequest.preserveQueuePause
+                  ? { preserveQueuePause: true }
+                  : {}),
+              }
+            : {}
+        const result = await (
+          encodedRequest.endpoint === '/api/tasks/steer'
+            ? request(
+                '/api/tasks/steer',
+                { ...sharedPayload, runId: attempt.current.runId },
+                threadStartResultSchema,
+              )
+            : request(
+                '/api/tasks/message',
+                { ...sharedPayload, ...messageFlags },
+                threadStartResultSchema,
+              )
+        ).catch((cause: unknown) => {
+          const fallback = resolveComposerSendRaceFallback(
+            requestedAction,
+            cause,
+            actionCapabilities,
+          )
+          if (!fallback || fallback.endpoint !== '/api/tasks/message') throw cause
+          return request(
+            '/api/tasks/message',
+            {
+              ...sharedPayload,
+              ...(fallback.queueOnly ? { queueOnly: true } : {}),
+              ...(fallback.preserveQueuePause ? { preserveQueuePause: true } : {}),
+            },
+            threadStartResultSchema,
+          )
+        })
         if (result.pending) {
           onPending({ ...pending, state: 'saved' })
           setAwaitingQueuedSubmission(null)
@@ -1567,13 +1638,16 @@ export function Composer({
       Plan
     </Button>
   )
-  const showSendOptions =
+  const hasForkAction =
     !task.bot &&
-    preferences.showSendOptions &&
-    !editing &&
-    (hasBackgroundAction ||
-      task.status === 'running' ||
-      (connected && snapshot?.promptQueueStagingSupported === true))
+    !!task.repositoryId &&
+    !workspace.repositories.find((repo) => repo.id === task.repositoryId)?.kind
+  const hasSecondarySendAction =
+    hasBackgroundAction ||
+    (actionPolicy.bucket === 'running' && !stopping) ||
+    (actionPolicy.bucket === 'idle_paused_queue' && actionPolicy.allowedActions.length > 1) ||
+    hasForkAction
+  const showSendOptions = preferences.showSendOptions && !editing && hasSecondarySendAction
   const extraActions = !pendingQuestion && (
     <>
       {!preferences.showPlanButton && planControl}
@@ -1930,7 +2004,9 @@ export function Composer({
                               ? `Steer agent (${submitShortcut})`
                               : task.status === 'running'
                                 ? `Queue follow-up (${submitShortcut})`
-                                : 'Send message (Enter)'
+                                : directFirst
+                                  ? 'Send now (Enter)'
+                                  : 'Send message (Enter)'
                   }
                   aria-label={
                     editing
@@ -2010,14 +2086,14 @@ export function Composer({
                             </span>
                           </DropdownMenu.Item>
                         )}
-                        {task.status === 'running' && !stopping && (
+                        {actionPolicy.bucket === 'running' && !stopping && (
                           <DropdownMenu.Item
                             className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
                             disabled={
                               !!policyIssue ||
                               !!planIssue ||
                               !!task.archived ||
-                              ((!!turnSettings || plan) && other === 'steer')
+                              (other === 'steer' && !actionPolicy.canSteer)
                             }
                             onSelect={() => void send(other)}
                           >
@@ -2032,25 +2108,9 @@ export function Composer({
                             </span>
                           </DropdownMenu.Item>
                         )}
-                        {task.status !== 'running' && (
-                          <DropdownMenu.Item
-                            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                            disabled={
-                              !!policyIssue ||
-                              !!planIssue ||
-                              !!task.archived ||
-                              !hasInput ||
-                              (stageFirst && !!task.queue?.[0]?.paused)
-                            }
-                            onSelect={() => void send('queue')}
-                          >
-                            <ListPlus className="size-3.5" />
-                            {stageFirst ? 'Add and run queue' : 'Add to queue'}
-                          </DropdownMenu.Item>
-                        )}
-                        {snapshot?.directMessageSupported === true &&
-                          task.status !== 'running' &&
-                          (task.queuePaused || task.queue?.[0]?.paused) && (
+                        {actionPolicy.bucket === 'idle_paused_queue' &&
+                          actionPolicy.allowedActions.includes('sendNow') &&
+                          !directFirst && (
                             <DropdownMenu.Item
                               className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
                               disabled={
@@ -2070,32 +2130,34 @@ export function Composer({
                               </kbd>
                             </DropdownMenu.Item>
                           )}
-                        {snapshot?.promptQueueStagingSupported === true && !stageFirst && (
-                          <DropdownMenu.Item
-                            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                            disabled={!!policyIssue || !!planIssue || !!task.archived || !hasInput}
-                            onSelect={() => void send('stage')}
-                          >
-                            <ListPlus className="size-3.5" />
-                            Add without starting
-                          </DropdownMenu.Item>
-                        )}
-                        {task.repositoryId &&
-                          !workspace.repositories.find((repo) => repo.id === task.repositoryId)
-                            ?.kind && (
+                        {actionPolicy.bucket === 'idle_paused_queue' &&
+                          actionPolicy.allowedActions.includes('queue') &&
+                          !stageFirst && (
                             <DropdownMenu.Item
                               className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                              disabled={!!task.archived || !!turnSettings || plan}
-                              title={
-                                turnSettings || plan
-                                  ? 'Clear next-message settings to fork with this thread’s configuration'
-                                  : undefined
+                              disabled={
+                                !!policyIssue || !!planIssue || !!task.archived || !hasInput
                               }
-                              onSelect={() => void startFork()}
+                              onSelect={() => void send('stage')}
                             >
-                              <GitBranchPlus className="size-3.5" /> Fork
+                              <ListPlus className="size-3.5" />
+                              Add to queue
                             </DropdownMenu.Item>
                           )}
+                        {hasForkAction && (
+                          <DropdownMenu.Item
+                            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                            disabled={!!task.archived || !!turnSettings || plan}
+                            title={
+                              turnSettings || plan
+                                ? 'Clear next-message settings to fork with this thread’s configuration'
+                                : undefined
+                            }
+                            onSelect={() => void startFork()}
+                          >
+                            <GitBranchPlus className="size-3.5" /> Fork
+                          </DropdownMenu.Item>
+                        )}
                       </DropdownMenu.Content>
                     </DropdownMenu.Portal>
                   </DropdownMenu.Root>
@@ -2218,11 +2280,7 @@ export function Composer({
             !planIssue &&
             !task.archived
           ) {
-            if (
-              snapshot?.directMessageSupported === true &&
-              task.status !== 'running' &&
-              (task.queuePaused || task.queue?.[0]?.paused)
-            ) {
+            if (actionPolicy.allowedActions.includes('sendNow')) {
               e.preventDefault()
               void send('direct', backgroundPreview)
             } else if (steerFirst) {
@@ -2234,7 +2292,9 @@ export function Composer({
         onSubmit={(e) => {
           e.preventDefault()
           void send(
-            directFirst ? 'direct' : stageFirst ? 'stage' : steerFirst ? 'steer' : 'queue',
+            threadActionToComposerMode(primaryAction, actionPolicy.bucket, {
+              retryPreserveQueuePause: retryAutomaticAddition,
+            }),
             backgroundPreview,
           )
         }}

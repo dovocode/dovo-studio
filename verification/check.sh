@@ -60,3 +60,4 @@ check_cases LongTurnAndGroups.lean long-turn-and-groups-cases.jsonl
 check_cases SubthreadPromotion.lean subthread-promotion-cases.jsonl
 check_cases SettingsWindowAndShortcuts.lean settings-window-and-shortcuts-cases.jsonl
 check_cases LauncherSafetyAndNavigation.lean launcher-safety-and-navigation-cases.jsonl
+check_cases ThreadActions.lean thread-action-cases.jsonl

@@ -1,7 +1,7 @@
 import { permissionPolicyUIIssue } from '../../../agents/permission-policy'
 import { sendingDraft, sendDestination, type MobilePendingSend } from '../../composer/pending-send'
 import { mobileWorkflow } from '../../../runtime/state/native-effect'
-import { isFinishedTurnSteerError, runClientEffect } from '@dovo/client-runtime'
+import { runClientEffect } from '@dovo/client-runtime'
 import { useApplicationState } from '../../../runtime/state/application-state'
 import { mutableStruct } from '@dovo/protocol'
 import { Alert } from 'react-native'
@@ -28,6 +28,11 @@ import {
   cleanedDictationSchema,
   resolveTaskAgent,
   canChangeTaskCheckout,
+  composerModeToThreadAction,
+  encodeThreadActionRequest,
+  resolveComposerSendRaceFallback,
+  resolveThreadComposerActions,
+  threadActionToComposerMode,
   type Task,
   visiblePendingMessage,
   isPendingMessageReconciledBySnapshot,
@@ -632,29 +637,40 @@ export function useConversationActions(task: Task, visible = true) {
     JSON.stringify(retryAttempt.attachmentIds) ===
       JSON.stringify(task.draftAttachments?.map((file) => file.id) ?? [])
   const childStop = stoppedChildVersion(task)
-  const pausedQueue = !!task.queue?.length && !!(task.queuePaused || task.queue[0]?.paused)
-  const completedWithPausedQueue =
-    pausedQueue &&
-    !!task.messages.length &&
-    task.status !== 'running' &&
-    task.status !== 'draft' &&
-    (task.status as string) !== 'idle' &&
-    snapshot?.directMessageSupported === true
-  const defaultSendMode =
-    childStop === undefined &&
-    !retryAutomaticAddition &&
-    !stopping &&
-    stageSupported &&
-    ((!!stageIntent && !stageIntentObserved) ||
-      retryStage ||
-      (pausedQueue && !completedWithPausedQueue))
-      ? 'stage'
-      : childStop === undefined && !retryAutomaticAddition && !stopping && completedWithPausedQueue
-        ? 'direct'
-        : 'queue'
+  const actionCapabilities = {
+    directMessageSupported: snapshot?.directMessageSupported === true,
+    promptQueueStagingSupported: stageSupported,
+    queuePausePreservationSupported: snapshot?.queuePausePreservationSupported === true,
+  }
+  const actionPolicy = resolveThreadComposerActions({
+    threadKind: task.bot ? 'bot' : 'normal',
+    botPaused: task.bot?.state === 'paused',
+    running: task.status === 'running',
+    stopping,
+    queueCount: task.queue?.length ?? 0,
+    queuePaused: task.queuePaused === true,
+    headPaused: task.queue?.[0]?.paused === true,
+    hasMessages: task.messages.length > 0,
+    isDraftStatus: task.status === 'draft' || (task.status as string) === 'idle',
+    stagingGapActive: Boolean((stageIntent && !stageIntentObserved) || retryStage),
+    hasTurnSettings: Boolean(turnSettings),
+    planMode: plan,
+    pendingSteer: Boolean(task.queue?.some((item) => item.steering)),
+    preferredRunningAction: 'queue',
+    retryMode: retryStage ? 'stage' : retryAttempt?.mode,
+    retryPreserveQueuePause: retryAutomaticAddition,
+    stoppedChildResume: childStop !== undefined,
+    capabilities: actionCapabilities,
+  })
+  const defaultSendMode = threadActionToComposerMode(
+    actionPolicy.defaultAction,
+    actionPolicy.bucket,
+    { retryStage, retryPreserveQueuePause: retryAutomaticAddition },
+  )
   const canStartInBackground =
     !editing &&
     firstMessage &&
+    actionPolicy.bucket === 'idle_empty' &&
     defaultSendMode === 'queue' &&
     (!retryAttempt || retryAttempt.mode === 'queue')
   const confirmQueueEdit = (edit: QueueEdit, attempt: NonNullable<QueueEdit['attempt']>) =>
@@ -763,7 +779,7 @@ export function useConversationActions(task: Task, visible = true) {
         return yield* Effect.fail(
           new Error('Update the task computer to send without resuming the queue.'),
         )
-      if (mode === 'stage' && !stageSupported)
+      if (mode === 'stage' && !stageSupported && actionPolicy.bucket !== 'bot_paused')
         return yield* Effect.fail(new Error('Update the task computer to stage queued messages.'))
       if (storedDraft.pendingFork)
         return yield* Effect.fail(new Error('Resolve the pending fork before sending'))
@@ -835,6 +851,17 @@ export function useConversationActions(task: Task, visible = true) {
       dictation.reset()
       const text = input.trim(),
         attachmentIds = submissionFiles.map((file) => file.id)
+      const requestedAction = composerModeToThreadAction(mode, actionPolicy.bucket)
+      const encodedRequest = encodeThreadActionRequest(
+        requestedAction,
+        actionPolicy.bucket,
+        actionCapabilities,
+        {
+          stoppedChildResume: resumeStoppedChild !== undefined,
+          explicitStage: mode === 'stage',
+          retryPreserveQueuePause: retryAutomaticAddition && mode === 'queue',
+        },
+      )
       const attempt = sendAttempts.begin(scope, {
         text,
         attachmentIds,
@@ -855,13 +882,10 @@ export function useConversationActions(task: Task, visible = true) {
         turnSettings: turnSettings ?? undefined,
         ...(plan ? { plan: true } : {}),
         preserveQueuePause:
-          mode === 'queue' &&
-          resumeStoppedChild === undefined &&
           !stop &&
           !stopping &&
-          defaultSendMode !== 'stage' &&
-          !task.queuePaused &&
-          snapshot?.queuePausePreservationSupported === true,
+          encodedRequest.endpoint === '/api/tasks/message' &&
+          encodedRequest.preserveQueuePause === true,
       })
       if (firstMessage && !task.bot) {
         const summary =
@@ -926,7 +950,7 @@ export function useConversationActions(task: Task, visible = true) {
       return yield* mobileWorkflow(function* () {
         let messageAcknowledged = false
         if (stop) yield* nativeEffect(() => stop)
-        const basePayload = {
+        const sharedPayload = {
           id: task.id,
           messageId: attempt.id,
           ...(snapshot?.draftSyncSendSupported && attempt.draftSyncVersion
@@ -941,41 +965,68 @@ export function useConversationActions(task: Task, visible = true) {
                 ...(task.autoProject ? { selectProject: true } : {}),
               }
             : {}),
-          ...(mode === 'stage' ? { queueOnly: true } : {}),
-          ...(mode === 'direct' ? { sendNow: true } : {}),
           ...(attempt.resumeStoppedChild !== undefined
             ? { resumeStoppedChild: attempt.resumeStoppedChild }
             : {}),
-          ...(attempt.preserveQueuePause ? { preserveQueuePause: true } : {}),
           turnSettings: attempt.turnSettings,
           ...(attempt.plan ? { plan: true } : {}),
           text,
           attachmentIds,
         }
-        const sendRequest =
-          mode === 'steer'
+        const messageFlags =
+          encodedRequest.endpoint === '/api/tasks/message'
+            ? {
+                ...(encodedRequest.queueOnly ? { queueOnly: true } : {}),
+                ...(encodedRequest.sendNow ? { sendNow: true } : {}),
+                ...(attempt.preserveQueuePause || encodedRequest.preserveQueuePause
+                  ? { preserveQueuePause: true }
+                  : {}),
+              }
+            : {}
+        const primarySendEffect =
+          encodedRequest.endpoint === '/api/tasks/steer'
             ? callEffect(
                 '/api/tasks/steer',
-                { ...basePayload, runId: attempt.runId },
+                { ...sharedPayload, runId: attempt.runId },
                 threadStartResultSchema,
                 undefined,
                 { defer: deferSend },
-              ).pipe(
-                Effect.catchIf(isFinishedTurnSteerError, () =>
-                  callEffect(
-                    '/api/tasks/message',
-                    basePayload,
-                    threadStartResultSchema,
-                    undefined,
-                    {
-                      defer: deferSend,
-                    },
-                  ),
-                ),
               )
-            : callEffect('/api/tasks/message', basePayload, threadStartResultSchema, undefined, {
-                defer: deferSend,
-              })
+            : callEffect(
+                '/api/tasks/message',
+                { ...sharedPayload, ...messageFlags },
+                threadStartResultSchema,
+                undefined,
+                { defer: deferSend },
+              )
+        const sendRequest = primarySendEffect.pipe(
+          Effect.catchIf(
+            (cause) =>
+              Boolean(resolveComposerSendRaceFallback(requestedAction, cause, actionCapabilities)),
+            (cause) => {
+              const fallback = resolveComposerSendRaceFallback(
+                requestedAction,
+                cause,
+                actionCapabilities,
+              )!
+              return callEffect(
+                '/api/tasks/message',
+                {
+                  ...sharedPayload,
+                  ...(fallback.endpoint === '/api/tasks/message' && fallback.queueOnly
+                    ? { queueOnly: true }
+                    : {}),
+                  ...(fallback.endpoint === '/api/tasks/message' && fallback.preserveQueuePause
+                    ? { preserveQueuePause: true }
+                    : {}),
+                },
+                threadStartResultSchema,
+                undefined,
+                { defer: deferSend },
+              )
+            },
+          ),
+        )
         const request = sendRequest.pipe(
           Effect.tap((result) =>
             Effect.sync(() => {
@@ -1360,6 +1411,7 @@ export function useConversationActions(task: Task, visible = true) {
     backgroundSubmitting,
     submitting,
     defaultSendMode,
+    actionPolicy,
     stageSupported,
     patch,
     submit,

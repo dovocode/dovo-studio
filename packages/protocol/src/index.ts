@@ -72,6 +72,7 @@ export * from './auth/access.js'
 export * from './auth/external-secrets.js'
 
 export * from './tasks/title-generation.js'
+export * from './tasks/thread-composer-actions.js'
 export * from './tasks/task-message.js'
 export * from './tasks/queue-templates.js'
 export * from './tasks/bot-work.js'
