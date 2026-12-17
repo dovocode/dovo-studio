@@ -1,3 +1,4 @@
+import type { RuntimeSnapshot } from '@dovo/protocol'
 import type { RunPolicy } from './run-credentials.js'
 import { agentDashboardAction, agentDashboardReadActions } from '../dashboards/agent-command.js'
 
@@ -716,13 +717,117 @@ export type EffectiveCapabilityEntry = {
   capabilityFlag?: string
 }
 
+export type AgentCapabilityFlag =
+  | 'agentOperationsSupported'
+  | 'agentOperationCapabilitiesSupported'
+  | 'agentGitMutationsSupported'
+  | 'agentForgeMutationsSupported'
+  | 'agentReviewMutationsSupported'
+  | 'agentThreadControlSupported'
+  | 'agentWorkspaceBundlesSupported'
+  | 'agentEventConditionsSupported'
+  | 'agentUiFlowsSupported'
+  | 'agentRoomParticipationSupported'
+  | 'agentDesktopCuaSupported'
+  | 'agentPrepareProposalsSupported'
+  | 'agentExperimentsSupported'
+
+/**
+ * Checks whether a paired runtime snapshot advertises an agent capability flag,
+ * returning an explicit older-runtime fallback when missing.
+ */
+export function checkAgentSnapshotCapability(
+  snapshot: Partial<RuntimeSnapshot> | undefined,
+  flag: AgentCapabilityFlag,
+): { supported: true } | { supported: false; reason: 'UNSUPPORTED_RUNTIME'; fallback: string } {
+  const unsupported = (message: string) => ({
+    supported: false as const,
+    reason: 'UNSUPPORTED_RUNTIME' as const,
+    fallback: message,
+  })
+  switch (flag) {
+    case 'agentOperationsSupported':
+      if (snapshot?.agentOperationsSupported !== true)
+        return unsupported('Update the runtime to use durable agent operations.')
+      return { supported: true }
+    case 'agentOperationCapabilitiesSupported':
+      if (snapshot?.agentOperationCapabilitiesSupported !== true)
+        return unsupported('Update the runtime to inspect effective agent operation capabilities.')
+      return { supported: true }
+    case 'agentGitMutationsSupported':
+      if (snapshot?.agentGitMutationsSupported !== true)
+        return unsupported('Update the runtime to run structured Git write mutations.')
+      return { supported: true }
+    case 'agentForgeMutationsSupported':
+      if (snapshot?.agentForgeMutationsSupported !== true)
+        return unsupported('Update the runtime to run pull request mutations.')
+      return { supported: true }
+    case 'agentReviewMutationsSupported':
+      if (snapshot?.agentReviewMutationsSupported !== true)
+        return unsupported('Update the runtime to publish structured code review mutations.')
+      return { supported: true }
+    case 'agentThreadControlSupported':
+      if (snapshot?.agentThreadControlSupported !== true)
+        return unsupported('Update the runtime to use structured thread control mutations.')
+      return { supported: true }
+    case 'agentWorkspaceBundlesSupported':
+      if (snapshot?.agentWorkspaceBundlesSupported !== true)
+        return unsupported('Update the runtime to transfer workspace bundles across machines.')
+      return { supported: true }
+    case 'agentEventConditionsSupported':
+      if (snapshot?.agentEventConditionsSupported !== true)
+        return unsupported('Update the runtime to subscribe to agent event watches.')
+      return { supported: true }
+    case 'agentUiFlowsSupported':
+      if (snapshot?.agentUiFlowsSupported !== true)
+        return unsupported('Update the runtime to run structured UI verification flows.')
+      return { supported: true }
+    case 'agentRoomParticipationSupported':
+      if (snapshot?.agentRoomParticipationSupported !== true)
+        return unsupported('Update the runtime to participate in Bot Rooms and Bot asks.')
+      return { supported: true }
+    case 'agentDesktopCuaSupported':
+      if (snapshot?.agentDesktopCuaSupported !== true)
+        return unsupported('Update the runtime to use approval-gated desktop computer use.')
+      return { supported: true }
+    case 'agentPrepareProposalsSupported':
+      if (snapshot?.agentPrepareProposalsSupported !== true)
+        return unsupported('Update the runtime to prepare human-approved proposals.')
+      return { supported: true }
+    case 'agentExperimentsSupported':
+      if (snapshot?.agentExperimentsSupported !== true)
+        return unsupported('Update the runtime to run isolated agent experiments.')
+      return { supported: true }
+  }
+}
+
 /**
  * Compute effective agent-callable capabilities for `studio_discover` so agents can tell
  * whether a tool or action is allowed, read-only, approval-gated, or denied before calling it.
  */
-export function describeEffectiveAgentCapabilities(grant: RunPolicy): EffectiveCapabilityEntry[] {
+export function describeEffectiveAgentCapabilities(
+  grant: RunPolicy,
+  snapshot?: Partial<RuntimeSnapshot>,
+): EffectiveCapabilityEntry[] {
   const unrestricted = isUnrestrictedCommandGrant(grant)
   return AGENT_ENDPOINT_POLICIES.map((policy) => {
+    if (snapshot && policy.capabilityFlag) {
+      const support = checkAgentSnapshotCapability(
+        snapshot,
+        policy.capabilityFlag as AgentCapabilityFlag,
+      )
+      if (!support.supported) {
+        return {
+          tool: policy.tool,
+          endpoint: policy.endpoint,
+          scope: policy.scope,
+          approval: policy.approval,
+          access: 'denied' as const,
+          reason: support.reason,
+          capabilityFlag: policy.capabilityFlag,
+        }
+      }
+    }
     if (policy.requiresBot && !grant.memoryScopes.includes('bot')) {
       return {
         tool: policy.tool,

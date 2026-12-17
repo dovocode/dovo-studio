@@ -88,7 +88,7 @@ export function TaskQuestions({
     questionsKey && snap?.questions.length
       ? snap.questions.filter((q) => taskInputVisible(snap.workspace.tasks, taskId, q))
       : []
-  void childTitleByIdKey
+  childTitleByIdKey
   const recovery = (
     <RecoveredAnswers
       taskId={taskId}

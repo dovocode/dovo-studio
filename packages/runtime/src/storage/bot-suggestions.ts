@@ -89,10 +89,14 @@ export class BotSuggestionStore {
     )
   }
 
-  getConfig(botId: string): BotLookAroundConfig {
+  getSavedConfig(botId: string): BotLookAroundConfig | undefined {
     const row = this.getConfigStmt.get(botId)
-    if (!row) return defaultBotLookAroundConfig()
+    if (!row) return undefined
     return decode(botLookAroundConfigSchema, JSON.parse(row.payload))
+  }
+
+  getConfig(botId: string): BotLookAroundConfig {
+    return this.getSavedConfig(botId) ?? defaultBotLookAroundConfig()
   }
 
   setConfig(botId: string, config: BotLookAroundConfig): BotLookAroundConfig {
