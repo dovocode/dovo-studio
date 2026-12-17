@@ -1,151 +1,168 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORK_DIR="/tmp/skydive-mac"
-VENV_DIR="$WORK_DIR/.venv"
-MODELS_DIR="$WORK_DIR/models"
+SUPPORT_DIR="$HOME/Library/Application Support/DovoLiveDesktop"
+VENV_DIR="$SUPPORT_DIR/venv"
+MODELS_DIR="$SUPPORT_DIR/models"
 APP_DIR="$HOME/Applications/SkydiveLive.app"
-APP_BIN="$APP_DIR/Contents/MacOS/SkydiveLive"
-APP_PLIST="$APP_DIR/Contents/Info.plist"
+LEGACY_DIR="/tmp/skydive-mac"
 
-mkdir -p "$MODELS_DIR/parakeet-redux" "$MODELS_DIR/smart-turn" "$HOME/Applications" "$APP_DIR/Contents/MacOS"
+mkdir -p "$MODELS_DIR"/{parakeet-redux,smart-turn,skydive} "$SUPPORT_DIR/run"
+chmod 700 "$SUPPORT_DIR/run"
 
-echo "=== Dovo Live Desktop · Skydive Native macOS (< 1 GB Local Stack) ==="
+# Only import files from our own cache. Keep the originals usable by older launchers.
+import_model() {
+  local src="$1" dst="$2" tmp
+  [[ ! -s "$dst" && -f "$src" && -O "$src" && ! -L "$src" && -s "$src" ]] || return 0
+  tmp="$(mktemp "$dst.XXXXXX")"
+  if cp -c "$src" "$tmp" 2>/dev/null || cp "$src" "$tmp"; then
+    mv -f "$tmp" "$dst"
+  else
+    rm -f "$tmp"
+    return 1
+  fi
+}
 
-# 1. Build native macOS ~/Applications/SkydiveLive.app bundle (stable TCC location + Team ID signing when available)
-cat > "$APP_PLIST" << 'PLIST'
+download() {
+  local dst="$MODELS_DIR/$1" tmp
+  [[ ! -s "$dst" ]] || return 0
+  tmp="$(mktemp "$dst.XXXXXX")"
+  if curl -fsSL --retry 2 -o "$tmp" "$2" && [[ -s "$tmp" ]]; then
+    mv -f "$tmp" "$dst"
+  else
+    rm -f "$tmp"
+    echo "Failed to download $1" >&2
+    return 1
+  fi
+}
+
+for dir in parakeet-redux smart-turn; do
+  for file in "$LEGACY_DIR/models/$dir/"*; do
+    import_model "$file" "$MODELS_DIR/$dir/${file##*/}"
+  done
+done
+
+# The supervisor runs this in its audio worker after launching the native app.
+if [[ "${1:-}" == --prepare-audio ]]; then
+  base="https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-redux-onnx/resolve/main"
+  download parakeet-redux/encoder-model.onnx "$base/w2a8/encoder-model.w2a8.onnx"
+  download parakeet-redux/decoder_joint-model.onnx "$base/int8/decoder_joint-model.int8.onnx"
+  download parakeet-redux/nemo128.onnx "$base/nemo128.onnx"
+  download parakeet-redux/vocab.txt "$base/vocab.txt"
+  download parakeet-redux/config.json "$base/config.json"
+  download smart-turn/smart-turn-v3.2-cpu.onnx \
+    "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx"
+  exit 0
+fi
+
+if [[ ! -x "$VENV_DIR/bin/python" || ! -f "$VENV_DIR/.ready" ]]; then
+  packages=(mlx-lm onnxruntime onnx-asr numpy pillow transformers)
+  if command -v uv >/dev/null; then
+    [[ -x "$VENV_DIR/bin/python" ]] || uv venv --python 3.12 "$VENV_DIR"
+    uv pip install --python "$VENV_DIR/bin/python" "${packages[@]}"
+  else
+    python3.12 -m venv "$VENV_DIR"
+    "$VENV_DIR/bin/python" -m pip install "${packages[@]}"
+  fi
+  touch "$VENV_DIR/.ready"
+fi
+
+mkdir -p "$HOME/Applications"
+STAGE="$(mktemp -d "$HOME/Applications/.skydive-build.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+BUNDLE="$STAGE/SkydiveLive.app"
+mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
+REVISION="$(git -C "$SCRIPT_DIR" rev-parse --short=12 HEAD 2>/dev/null || echo dev)"
+PLIST="$BUNDLE/Contents/Info.plist"
+cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleExecutable</key>
-  <string>SkydiveLive</string>
-  <key>CFBundleIdentifier</key>
-  <string>dev.dovo.skydive-live</string>
-  <key>CFBundleName</key>
-  <string>Dovo Live Desktop</string>
-  <key>CFBundleDisplayName</key>
-  <string>Dovo Live Desktop</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-  <key>CFBundleShortVersionString</key>
-  <string>0.3.1</string>
-  <key>CFBundleVersion</key>
-  <string>4</string>
-  <key>LSUIElement</key>
-  <true/>
+  <key>CFBundleExecutable</key><string>SkydiveLive</string>
+  <key>CFBundleIdentifier</key><string>dev.dovo.skydive-live</string>
+  <key>CFBundleName</key><string>Dovo Live Desktop</string>
+  <key>CFBundleDisplayName</key><string>Dovo Live Desktop</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.4.0</string>
+  <key>CFBundleVersion</key><string>5</string>
+  <key>DovoBuildRevision</key><string>$REVISION</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Dovo Live Desktop listens for local voice commands processed 100% on-device.</string>
+  <string>Dovo Live Desktop listens for local voice commands processed on-device.</string>
   <key>NSScreenCaptureUsageDescription</key>
-  <string>Dovo Live Desktop reads visible UI elements on your active display to ground voice commands locally.</string>
+  <string>Dovo Live Desktop reads visible controls on your active display to locate targets locally.</string>
 </dict>
 </plist>
 PLIST
 
-if [[ ! -x "$APP_BIN" || "$SCRIPT_DIR/SkydiveOverlay.swift" -nt "$APP_BIN" ]]; then
-  echo "[1/4] Compiling native macOS $APP_DIR (AppKit + AVFoundation + ScreenCaptureKit + Vision ANE + AX)..."
-  swiftc -O \
-    -framework AppKit \
-    -framework ApplicationServices \
-    -framework AVFoundation \
-    -framework CoreGraphics \
-    -framework QuartzCore \
-    -framework Vision \
-    -framework ScreenCaptureKit \
-    "$SCRIPT_DIR/SkydiveOverlay.swift" -o "$APP_BIN"
-  # Prefer an existing stable Developer ID / Apple Development cert hash so macOS TCC persists across rebuilds
-  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application|Apple Development/{print $2; exit}' || true)"
-  if [[ -n "$SIGN_ID" ]]; then
-    codesign --force --sign "$SIGN_ID" --identifier dev.dovo.skydive-live "$APP_DIR" >/dev/null 2>&1 \
-      || codesign --force --sign - --identifier dev.dovo.skydive-live "$APP_DIR" >/dev/null 2>&1 \
-      || true
-  else
-    codesign --force --sign - --identifier dev.dovo.skydive-live "$APP_DIR" >/dev/null 2>&1 || true
-  fi
-else
-  echo "[1/4] SkydiveLive.app up-to-date: $APP_DIR"
-fi
+SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application|Apple Development/{print $2; exit}' || true)"
+SIGN_ID="${SIGN_ID:--}"
+SDK="$(xcrun --sdk macosx --show-sdk-version)"
+SOURCE="$STAGE/SkydiveOverlay.swift"
+cp "$SCRIPT_DIR/SkydiveOverlay.swift" "$SOURCE"
+FINGERPRINT="Contents/Resources/build-fingerprint"
+{
+  shasum -a 256 "$SOURCE" "$PLIST" | awk '{print $1}'
+  printf '%s\n' "$SIGN_ID" "$SDK"
+} > "$BUNDLE/$FINGERPRINT"
 
-# 2. Isolated Python 3.12 venv with Apple Silicon MLX + ONNX Runtime
-if [[ ! -x "$VENV_DIR/bin/python" ]]; then
-  echo "[2/4] Creating isolated Python venv at $VENV_DIR..."
-  if command -v uv >/dev/null 2>&1; then
-    uv venv --python 3.12 "$VENV_DIR"
-    uv pip install --python "$VENV_DIR/bin/python" -q \
-      mlx-lm onnxruntime onnx-asr sounddevice numpy pillow transformers
-  else
-    python3 -m venv "$VENV_DIR"
-    "$VENV_DIR/bin/pip" install -q \
-      mlx-lm onnxruntime onnx-asr sounddevice numpy pillow transformers
-  fi
+if [[ -x "$APP_DIR/Contents/MacOS/SkydiveLive" ]] && cmp -s "$BUNDLE/$FINGERPRINT" "$APP_DIR/$FINGERPRINT" &&
+   codesign --verify --deep --strict "$APP_DIR"; then
+  echo "Using verified $APP_DIR"
 else
-  echo "[2/4] Python venv ready: $VENV_DIR"
-fi
+  swiftc -O -target arm64-apple-macosx14.0 \
+    -framework AppKit -framework ApplicationServices -framework AVFoundation \
+    -framework Accelerate -framework CoreAudio -framework CoreGraphics \
+    -framework QuartzCore -framework Vision -framework ScreenCaptureKit \
+    "$SOURCE" -o "$BUNDLE/Contents/MacOS/SkydiveLive"
+  codesign --force --sign "$SIGN_ID" --identifier dev.dovo.skydive-live "$BUNDLE"
+  codesign --verify --deep --strict "$BUNDLE"
+  # macOS renamex_np(RENAME_SWAP) exchanges two non-empty directories in one operation.
+  "$VENV_DIR/bin/python" - "$BUNDLE" "$APP_DIR" <<'PY'
+import ctypes
+import os
+import sys
 
-# 3. Ensure <160 MB ONNX audio stack (Parakeet-Redux 25-EU + Smart-Turn v3.2) is cached
-if [[ ! -s "$MODELS_DIR/parakeet-redux/encoder-model.onnx" || ! -s "$MODELS_DIR/smart-turn/smart-turn-v3.2-cpu.onnx" ]]; then
-  echo "[3/4] Downloading 25-language Parakeet-Redux ONNX (199 MiB) + Smart-Turn v3.2 (8.7 MB)..."
-  curl -sSL -o "$MODELS_DIR/parakeet-redux/encoder-model.onnx" \
-    "https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-redux-onnx/resolve/main/w2a8/encoder-model.w2a8.onnx" &
-  curl -sSL -o "$MODELS_DIR/parakeet-redux/decoder_joint-model.onnx" \
-    "https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-redux-onnx/resolve/main/int8/decoder_joint-model.int8.onnx" &
-  curl -sSL -o "$MODELS_DIR/parakeet-redux/nemo128.onnx" \
-    "https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-redux-onnx/resolve/main/nemo128.onnx" &
-  curl -sSL -o "$MODELS_DIR/parakeet-redux/vocab.txt" \
-    "https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-redux-onnx/resolve/main/vocab.txt" &
-  curl -sSL -o "$MODELS_DIR/parakeet-redux/config.json" \
-    "https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-redux-onnx/resolve/main/config.json" &
-  curl -sSL -o "$MODELS_DIR/smart-turn/smart-turn-v3.2-cpu.onnx" \
-    "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx" &
-  wait
-else
-  echo "[3/4] Audio models cached: $MODELS_DIR"
+source, dest = map(os.fsencode, sys.argv[1:])
+if os.path.islink(dest):
+    raise SystemExit("Refusing to replace a symlinked app")
+if not os.path.exists(dest):
+    os.rename(source, dest)
+elif ctypes.CDLL(None, use_errno=True).renamex_np(source, dest, 0x00000002):
+    err = ctypes.get_errno()
+    raise OSError(err, os.strerror(err))
+PY
 fi
+rm -rf "$STAGE"
+trap - EXIT
 
-# 4. Auto-wire Metal Unified Qwen3.5-0.8B-Skydive server (port 18310)
-LLAMA_PID=""
-VISION_PID=""
-cleanup() {
-  [[ -n "$LLAMA_PID" ]] && kill "$LLAMA_PID" 2>/dev/null || true
-  [[ -n "$VISION_PID" ]] && kill "$VISION_PID" 2>/dev/null || true
+for file in /tmp/skydive-sub1g/*Skydive*.gguf /tmp/skydive-sub1g/*/*Skydive*.gguf; do
+  import_model "$file" "$MODELS_DIR/skydive/${file##*/}"
+done
+
+mkdir -p "$LEGACY_DIR"
+[[ -O "$LEGACY_DIR" && ! -L "$LEGACY_DIR" ]] || { echo "Unsafe directory: $LEGACY_DIR" >&2; exit 1; }
+launcher() {
+  local path="$SUPPORT_DIR/start-$1.sh" tmp
+  tmp="$(mktemp "$path.XXXXXX")"
+  printf '#!/usr/bin/env bash\nexec %q --mode %s "$@"\n' "$SCRIPT_DIR/run.sh" "$2" > "$tmp"
+  chmod 700 "$tmp"
+  mv -f "$tmp" "$path"
+  ln -sfn "$path" "$LEGACY_DIR/start-$1.sh"
 }
-trap cleanup EXIT INT TERM
+launcher voice ptt
+launcher text text
 
 EXTRA_ARGS=()
-UNIFIED_GGUF="$(ls /tmp/skydive-sub1g/*Skydive*Q5_K_M*.gguf /tmp/skydive-sub1g/*/*Skydive*Q5_K_M*.gguf 2>/dev/null | head -n 1 || true)"
-UNIFIED_MMPROJ="$(ls /tmp/skydive-sub1g/*mmproj*Skydive*.gguf /tmp/skydive-sub1g/*mmproj*.gguf 2>/dev/null | head -n 1 || true)"
-MAI_GGUF="/tmp/skydive-minimal/models/MAI-UI-2B.Q4_K_M.gguf"
-MAI_MMPROJ="/tmp/skydive-minimal/models/MAI-UI-2B.mmproj-Q8_0.gguf"
-
-if curl -sf http://127.0.0.1:18310/health >/dev/null 2>&1; then
-  echo "[4/4] Reusing warm Unified Qwen3.5-0.8B-Skydive Metal server (port 18310)"
-  EXTRA_ARGS+=(--llama-endpoint http://127.0.0.1:18310)
-elif [[ -n "$UNIFIED_GGUF" && -n "$UNIFIED_MMPROJ" ]] && command -v llama-server >/dev/null 2>&1; then
-  echo "[4/4] Starting Unified 711 MB Qwen3.5-0.8B-Skydive Metal server (port 18310)..."
-  llama-server -m "$UNIFIED_GGUF" --mmproj "$UNIFIED_MMPROJ" -ngl 99 --port 18310 --host 127.0.0.1 -c 4096 --jinja --reasoning off --image-min-tokens 1024 >/tmp/skydive-mac/llama-unified.log 2>&1 &
-  LLAMA_PID=$!
-  for _ in $(seq 1 40); do
-    curl -sf http://127.0.0.1:18310/health >/dev/null 2>&1 && break
-    sleep 0.25
-  done
-  EXTRA_ARGS+=(--llama-endpoint http://127.0.0.1:18310)
-elif [[ -s "$MAI_GGUF" && -s "$MAI_MMPROJ" ]] && command -v llama-server >/dev/null 2>&1; then
-  echo "[4/4] Starting MAI-UI-2B Metal unlabeled-icon server (port 18315)..."
-  llama-server -m "$MAI_GGUF" --mmproj "$MAI_MMPROJ" -ngl 99 --port 18315 --host 127.0.0.1 -c 4096 --jinja >/tmp/skydive-mac/llama-mai.log 2>&1 &
-  VISION_PID=$!
-  for _ in $(seq 1 40); do
-    curl -sf http://127.0.0.1:18315/health >/dev/null 2>&1 && break
-    sleep 0.25
-  done
-  EXTRA_ARGS+=(--vision-endpoint http://127.0.0.1:18315)
-else
-  echo "[4/4] Launching with MLX Metal reflex brain + native AX/Vision OCR..."
+if command -v llama-server >/dev/null || curl -fs --max-time 1 --noproxy '*' http://127.0.0.1:18310/health >/dev/null; then
+  EXTRA_ARGS+=(--local-models "$MODELS_DIR/skydive")
 fi
-
-exec "$VENV_DIR/bin/python" "$SCRIPT_DIR/skydive_mac.py" \
-  --overlay-bin "$APP_BIN" \
-  --stt-dir "$MODELS_DIR/parakeet-redux" \
+exec "$VENV_DIR/bin/python" -B "$SCRIPT_DIR/skydive_mac.py" \
+  --overlay-bin "$APP_DIR/Contents/MacOS/SkydiveLive" \
+  --prepare-audio --stt-dir "$MODELS_DIR/parakeet-redux" \
   --smart-turn-model "$MODELS_DIR/smart-turn/smart-turn-v3.2-cpu.onnx" \
-  "${EXTRA_ARGS[@]}" \
-  "$@"
+  ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} "$@"
