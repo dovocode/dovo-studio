@@ -1,7 +1,17 @@
 import type { IncomingMessage } from 'node:http'
-import { Effect } from 'effect'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+import { Effect, Schema } from 'effect'
+import {
+  agentWidgetsToolInputSchema,
+  decode,
+  prStackMergeToolInputSchema,
+  type SandboxMode,
+} from '@dovo/protocol'
 import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError } from '../../errors.js'
+import { isUnrestrictedCommandGrant } from '../../auth/agent-operation-policies.js'
+import { executePrStackMerge } from '../../scm/forges/pr-stack-merge.js'
 import { body } from '../support/body.js'
 import { routeProgram, serviceResult } from '../support/effect.js'
 import { runBotMcpTool } from '../../agent-tools/bot-mcp.js'
@@ -29,6 +39,7 @@ import {
   runVisualDiffTool,
 } from '../../agent-tools/intelligence-tools.js'
 import {
+  resolveToolCheckoutDir,
   runCodeIntelTool,
   runSemanticSearchTool,
   runVerifyRunTool,
@@ -46,6 +57,16 @@ import {
   runWorkspaceIntelTool,
   runWorktreeOpsTool,
 } from '../../agent-tools/mcp-efficiency-tools.js'
+import {
+  runBotAskTool,
+  runDesktopCuaTool,
+  runOperationTool,
+  runPrepareProposalTool,
+  runRoomTool,
+  runUiFlowTool,
+  runWatchTool,
+  runWorkspaceBundleTool,
+} from '../../agent-tools/agent-primitives.js'
 
 const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/bot-mcp',
@@ -55,6 +76,8 @@ const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/model-race',
   '/api/agent/thread-wait-barrier',
   '/api/agent/thread-grouping',
+  '/api/agent/widgets',
+  '/api/agent/pr-stack-merge',
   '/api/agent/diff-hunks',
   '/api/agent/second-model-review',
   '/api/agent/recall-context',
@@ -84,6 +107,14 @@ const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/workspace-intel',
   '/api/agent/studio-leapfrog',
   '/api/agent/bot-intelligence',
+  '/api/agent/operation',
+  '/api/agent/workspace-bundle',
+  '/api/agent/watch',
+  '/api/agent/ui-flow',
+  '/api/agent/room',
+  '/api/agent/bot-ask',
+  '/api/agent/desktop-cua',
+  '/api/agent/prepare-proposal',
 ])
 
 export function isAgentToolsRoute(method: string | undefined, path: string): boolean {
@@ -93,7 +124,23 @@ export function isAgentToolsRoute(method: string | undefined, path: string): boo
 export function agentToolsRoute(
   request: IncomingMessage,
   path: string,
-  run: { taskId: string; readOnly?: boolean } | undefined,
+  run:
+    | {
+        taskId: string
+        runId?: string
+        readOnly?: boolean
+        sandboxMode?: SandboxMode
+        codeDirectories?: {
+          cwd: string
+          linked: Array<{
+            id: string
+            repositoryId: string
+            path: string
+            access: 'read-only' | 'edit'
+          }>
+        }
+      }
+    | undefined,
 ) {
   return routeProgram(
     Effect.gen(function* () {
@@ -130,6 +177,141 @@ export function agentToolsRoute(
       if (path === '/api/agent/thread-grouping') {
         if (!run) throw new HttpError(403, 'Thread grouping requires an active agent run.')
         return runThreadGroupingTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024)))
+      }
+      if (path === '/api/agent/widgets') {
+        if (!run) throw new HttpError(403, 'Agent widgets require an active agent run.')
+        const payload = yield* serviceResult(body(request, 64 * 1024))
+        const wrapper = decode(
+          Schema.Struct({
+            taskId: Schema.String,
+            parentRunId: Schema.optional(Schema.String),
+            command: agentWidgetsToolInputSchema,
+          }),
+          payload,
+        )
+        const command = wrapper.command
+        if (command.action === 'list') {
+          return { widgets: s.agentWidgets.list().filter((w) => w.taskId === run.taskId) }
+        }
+        if (run.readOnly) {
+          throw new HttpError(
+            403,
+            '[READ_ONLY] Widget mutations are disabled in read-only sessions.',
+          )
+        }
+        if (command.action === 'delete') {
+          if (!command.id) throw new HttpError(400, 'id is required for action="delete".')
+          const existing = s.agentWidgets.list().find((w) => w.id === command.id)
+          if (existing && existing.taskId !== run.taskId) {
+            throw new HttpError(
+              403,
+              '[OUTSIDE_THREAD] Cannot delete a widget owned by another thread.',
+            )
+          }
+          const removed = s.agentWidgets.remove(command.id)
+          if (removed) s.store.bumpRevision()
+          return { removed }
+        }
+        if (command.id) {
+          const existing = s.agentWidgets.list().find((w) => w.id === command.id)
+          if (existing && existing.taskId !== run.taskId) {
+            throw new HttpError(
+              403,
+              '[OUTSIDE_THREAD] Cannot update a widget owned by another thread.',
+            )
+          }
+        }
+        const widget = s.agentWidgets.upsert(
+          {
+            id: command.id ?? randomUUID(),
+            title: command.title ?? 'Widget',
+            ...(command.subtitle !== undefined ? { subtitle: command.subtitle } : {}),
+            taskId: run.taskId,
+            ...(command.accentColor !== undefined ? { accentColor: command.accentColor } : {}),
+            ...(command.pinnedToHome !== undefined ? { pinnedToHome: command.pinnedToHome } : {}),
+            elements: command.elements ?? [],
+          },
+          s.runtimeId,
+        )
+        s.store.bumpRevision()
+        return { widget }
+      }
+      if (path === '/api/agent/pr-stack-merge') {
+        if (!run) throw new HttpError(403, 'PR stack merge requires an active agent run.')
+        if (run.readOnly) {
+          throw new HttpError(403, '[READ_ONLY] PR stack merge cannot run in a read-only session.')
+        }
+        const payload = yield* serviceResult(body(request, 64 * 1024))
+        const wrapper = decode(
+          Schema.Struct({
+            taskId: Schema.String,
+            parentRunId: Schema.optional(Schema.String),
+            command: prStackMergeToolInputSchema,
+          }),
+          payload,
+        )
+        const command = wrapper.command
+        const task = s.store.get().tasks.find((item) => item.id === run.taskId)
+        const repo = task?.repositoryId
+          ? s.store.get().repositories.find((item) => item.id === task.repositoryId)
+          : undefined
+        const taskDir = yield* serviceResult(
+          resolveToolCheckoutDir(s, run.taskId).catch(() => undefined),
+        )
+        const allowedDirs = new Set<string>(
+          [
+            taskDir,
+            repo?.path,
+            run.codeDirectories?.cwd,
+            ...(run.codeDirectories?.linked
+              .filter((entry) => entry.access === 'edit')
+              .map((entry) => entry.path) ?? []),
+          ]
+            .filter(
+              (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
+            )
+            .map((entry) => resolve(entry)),
+        )
+        const requestedCwd = resolve(command.cwd)
+        if (!allowedDirs.has(requestedCwd)) {
+          throw new HttpError(
+            403,
+            '[OUTSIDE_SCOPE] pr_stack_merge cwd must match an authorized writable checkout for this thread.',
+          )
+        }
+        return yield* serviceResult(
+          executePrStackMerge({
+            members: command.members,
+            targetNumber: command.targetNumber,
+            defaultBranch: command.defaultBranch,
+            method: command.method,
+            deleteBranches: command.deleteBranches,
+            executor: {
+              mergePull: async (number, method) => {
+                const detail = await s.pulls.detail(requestedCwd, number)
+                const headSha = detail.pull.headSha ?? ''
+                await s.pulls.act(requestedCwd, {
+                  number,
+                  headSha,
+                  action: 'merge',
+                  method,
+                })
+              },
+              retargetPullBase: async (number, newBaseBranch) => {
+                await s.git
+                  .command(requestedCwd, [
+                    'gh',
+                    'pr',
+                    'edit',
+                    String(number),
+                    '--base',
+                    newBaseBranch,
+                  ])
+                  .catch(() => undefined)
+              },
+            },
+          }),
+        )
       }
       if (path === '/api/agent/diff-hunks') {
         if (!run) throw new HttpError(403, 'Diff hunk tools require an active agent run.')
@@ -222,6 +404,10 @@ export function agentToolsRoute(
         return yield* serviceResult(
           runVerifyRunTool(s, run.taskId, yield* serviceResult(body(request, 32 * 1024)), {
             readOnly: Boolean(run.readOnly),
+            terminalsDisabled: !isUnrestrictedCommandGrant({
+              readOnly: Boolean(run.readOnly),
+              sandboxMode: run.sandboxMode,
+            }),
           }),
         )
       }
@@ -348,6 +534,85 @@ export function agentToolsRoute(
           yield* serviceResult(body(request, 64 * 1024)),
           Boolean(run.readOnly),
         )
+      }
+      if (path === '/api/agent/operation') {
+        if (!run) throw new HttpError(403, 'Operation receipts require an active agent run.')
+        return yield* serviceResult(
+          runOperationTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 32 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/workspace-bundle') {
+        if (!run) throw new HttpError(403, 'Workspace bundles require an active agent run.')
+        return yield* serviceResult(
+          runWorkspaceBundleTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 64 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/watch') {
+        if (!run) throw new HttpError(403, 'Event watches require an active agent run.')
+        return yield* serviceResult(
+          runWatchTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 32 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/ui-flow') {
+        if (!run) throw new HttpError(403, 'UI flows require an active agent run.')
+        return yield* serviceResult(
+          runUiFlowTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 64 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/room') {
+        if (!run) throw new HttpError(403, 'Room participation requires an active agent run.')
+        return yield* serviceResult(
+          runRoomTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 32 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/bot-ask') {
+        if (!run) throw new HttpError(403, 'Bot asks require an active agent run.')
+        return runBotAskTool(
+          s,
+          run.taskId,
+          yield* serviceResult(body(request, 32 * 1024)),
+          Boolean(run.readOnly),
+        )
+      }
+      if (path === '/api/agent/desktop-cua') {
+        if (!run) throw new HttpError(403, 'Desktop CUA requires an active agent run.')
+        return yield* serviceResult(
+          runDesktopCuaTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 32 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/prepare-proposal') {
+        if (!run) throw new HttpError(403, 'Prepare proposals require an active agent run.')
+        return runPrepareProposalTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024)))
       }
       throw new HttpError(404, 'Not found')
     }),

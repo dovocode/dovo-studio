@@ -117,6 +117,24 @@ const SYNONYMS: Record<string, readonly string[]> = {
   iphone: ['device', 'ios', 'simulator', 'mobile'],
   android: ['device', 'simulator', 'mobile'],
   ios: ['device', 'iphone', 'simulator', 'mobile'],
+  commit: ['git', 'stage', 'push', 'prepare'],
+  push: ['git', 'commit', 'branch', 'prepare'],
+  publish: ['pr', 'review', 'forge', 'comment', 'artifact'],
+  queue: ['thread', 'schedule', 'steer', 'studio'],
+  steer: ['thread', 'queue', 'studio'],
+  fork: ['thread', 'side', 'branch', 'studio'],
+  handoff: ['thread', 'transfer', 'remote', 'bundle', 'computer'],
+  bundle: ['workspace', 'transfer', 'remote', 'handoff', 'diff'],
+  bisect: ['verify', 'regression', 'commit', 'test'],
+  reserve: ['device', 'lease', 'lock', 'simulator'],
+  lease: ['device', 'reserve', 'lock'],
+  room: ['bot', 'blackboard', 'claim', 'coordination'],
+  ask: ['bot', 'question', 'request'],
+  desktop: ['cua', 'screen', 'remote', 'ui'],
+  cua: ['desktop', 'gui', 'click', 'type'],
+  receipt: ['operation', 'durable', 'wait', 'evidence'],
+  flow: ['ui', 'replay', 'assert', 'browser', 'device'],
+  proposal: ['prepare', 'mcp', 'bot', 'report', 'share'],
 }
 
 function stemToken(token: string): string {
@@ -369,6 +387,93 @@ export function formatToolSchemaHint(
   return parts.join('. ')
 }
 
+export type ActionCatalogEntry = {
+  tool: string
+  action: string
+  actionField: 'action' | 'command.action'
+  source?: string
+  server?: string
+  required: string[]
+  fields: string[]
+  description?: string
+}
+
+export function searchActionEntries(
+  tools: readonly CodeCatalogTool[],
+  query?: string,
+  limit = 20,
+): ActionCatalogEntry[] {
+  const queryTokens = query ? tokenizeCatalogText(query, true) : []
+  const candidates: Array<{ entry: ActionCatalogEntry; score: number }> = []
+  for (const tool of tools) {
+    const summary = extractToolSchemaSummary(tool)
+    if (!summary.actionField || !summary.actions.length) continue
+    const rootProps = tool.inputSchema?.properties as Record<string, unknown> | undefined
+    const cmdSchema =
+      rootProps?.command && typeof rootProps.command === 'object'
+        ? (rootProps.command as Record<string, unknown>)
+        : undefined
+    const branchHost = summary.actionField === 'command.action' ? cmdSchema : tool.inputSchema
+    for (const action of summary.actions) {
+      const branch = findActionBranch(branchHost, action)
+      const required = Array.isArray(branch?.required)
+        ? branch.required.filter((item): item is string => typeof item === 'string')
+        : summary.required
+      const fields =
+        branch?.properties && typeof branch.properties === 'object'
+          ? Object.keys(branch.properties as Record<string, unknown>)
+          : summary.properties
+      const entry: ActionCatalogEntry = {
+        tool: tool.name,
+        action,
+        actionField: summary.actionField,
+        ...(tool.source ? { source: tool.source } : {}),
+        ...(tool.server ? { server: tool.server } : {}),
+        required,
+        fields: fields.slice(0, 14),
+        ...(tool.description
+          ? {
+              description:
+                tool.description.length > 140
+                  ? `${tool.description.slice(0, 139).trimEnd()}…`
+                  : tool.description,
+            }
+          : {}),
+      }
+      if (!queryTokens.length) {
+        candidates.push({ entry, score: 1 })
+        continue
+      }
+      const actionTokens = new Set(tokenizeCatalogText(action))
+      const toolTokens = new Set(tokenizeCatalogText(`${tool.name} ${tool.description ?? ''}`))
+      const fieldTokens = new Set(tokenizeCatalogText(fields.join(' ')))
+      let score = 0
+      for (const token of queryTokens) {
+        if (actionTokens.has(token)) score += 12
+        else if ([...actionTokens].some((t) => t.startsWith(token) || token.startsWith(t)))
+          score += 7
+        if (toolTokens.has(token)) score += 6
+        if (fieldTokens.has(token)) score += 3
+        const syns = SYNONYMS[token]
+        if (syns) {
+          for (const syn of syns) {
+            if (actionTokens.has(syn)) score += 5
+            if (toolTokens.has(syn)) score += 2
+          }
+        }
+      }
+      if (score > 0) candidates.push({ entry, score })
+    }
+  }
+  candidates.sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.entry.tool.localeCompare(b.entry.tool) ||
+      a.entry.action.localeCompare(b.entry.action),
+  )
+  return candidates.slice(0, limit).map((item) => item.entry)
+}
+
 export function findActionOwnerTools(
   tools: readonly CodeCatalogTool[],
   actionName: string,
@@ -580,9 +685,10 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'studio_diagnostics',
       'studio_extensions',
       'dashboards',
-      'studio_leapfrog',
       'bot_intelligence',
       'bot_mcp',
+      'bot_ask',
+      'room',
     ],
   },
   {
@@ -591,39 +697,30 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'forge_work',
       'git_context',
       'code_review',
-      'diff_hunks',
       'worktree_ops',
+      'workspace_bundle',
       'pr_stack_merge',
       'second_model_review',
       'pipeline_ci',
       'checkpoint_rewind',
-      'linked_pr_plan',
-      'guardrails_bench',
     ],
   },
   {
     label: 'Docs/Media/Env',
     names: [
       'doc_extract',
-      'visual_diff',
-      'env_doctor',
       'dev_servers',
-      'live_preview',
       'workspace_intel',
       'usage_telemetry',
       'context_control',
-      'check_file_collisions',
-      'analyze_blast_radius',
-      'propose_project_rule',
+      'ui_flow',
+      'desktop_cua',
     ],
   },
   {
     label: 'Search/Memory/Artifacts',
     names: [
-      'recall_context',
       'semantic_search',
-      'daily_digest',
-      'export_session_brief',
       'conversation_read',
       'dovo_help',
       'memory_delete',
@@ -641,6 +738,9 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'subagent_send',
       'subagent_cancel',
       'subagent_detach',
+      'operation',
+      'watch',
+      'prepare_proposal',
       'workflow',
       'thread_prepare',
       'response_prepare',
@@ -661,12 +761,6 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'device_install',
       'device_deploy',
       'device_forward',
-      'simulator_tap',
-      'simulator_swipe',
-      'simulator_key',
-      'simulator_button',
-      'simulator_gesture',
-      'simulator_text',
       'terminal_query',
       'terminal_rename',
       'terminal_close',
@@ -675,39 +769,44 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
 ]
 
 const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
-  studio_threads: 'command:{action:list/read/create/detach}',
-  studio_automations: 'command:{action:create/list/validate/run}',
+  studio_threads: 'command:{action:list/read/create/queue_add/steer/fork/handoff_prepare/detach}',
+  studio_automations: 'command:{action:create/list/validate/run/draft/explain}',
   studio_browsers: 'command:{action:list/snapshot/batch}',
   studio_ui: 'command:{action:list/snapshot/theme-read}',
   studio_diagnostics: 'command:{action:health/activity}',
   studio_extensions: 'list/install',
   bot_intelligence: 'scorecard/world_state/rollup',
   bot_mcp: 'list/toggle/upsert',
-  forge_work: 'pr_summary/issues',
-  git_context: 'summary/diff/log',
-  diff_hunks: 'list/discard',
+  bot_ask: 'create/list/respond',
+  room: 'list/read/post/claim/compare_and_set',
+  forge_work: 'pr_summary/compare_revisions/prepare_pr/comment_reply/issues',
+  git_context: 'summary/diff/stage_paths/discard_hunk/prepare_commit/prepare_push',
   pr_stack_merge: 'targetNumber+members',
   second_model_review: 'start/read',
   pipeline_ci: 'failed-logs/retry-failed',
   doc_extract: 'xlsx/pdf/rtf',
-  live_preview: 'status/open',
-  workspace_intel: 'blast_radius/linked_pr_plan/env_doctor',
-  context_control: 'inspect/compact',
-  usage_telemetry: 'thread_spend/quota',
-  studio_leapfrog: 'triage_deck/evals',
-  terminal_query: 'blocks/search',
-  code_review: 'list_findings',
-  worktree_ops: 'list_worktrees',
-  dev_servers: 'list/logs',
-  checkpoint_rewind: 'list/restore',
-  visual_diff: 'compare images',
-  env_doctor: 'git/gh/disk check',
-  recall_context: 'past sessions',
+  workspace_intel:
+    'file_collisions/blast_radius/daily_digest/session_brief/linked_pr_plan/propose_project_rule/env_doctor/visual_diff',
+  workspace_bundle: 'create/inspect/transfer/materialize/release',
+  context_control: 'inspect/compact/distill_thread/resume_recap',
+  usage_telemetry: 'thread_spend/quota/model_scorecard',
+  terminal_query: 'blocks/search/delta',
+  code_review: 'list_findings/start/add_finding/prepare_publish',
+  worktree_ops: 'list_worktrees/compare/cherry_pick_files/spawn_shared',
+  dev_servers: 'list/wait_ready/logs_tail/stop',
+  checkpoint_rewind: 'list/rewind',
+  semantic_search: 'code/threads/memory/diffs',
+  operation: 'read/list/wait/cancel/retry/evidence',
+  watch: 'subscribe/list/wait/ack/unsubscribe',
+  ui_flow: 'record/run/assert/compare/replay',
+  desktop_cua: 'status/screenshot/click/type (opt-in)',
+  prepare_proposal: 'mcp_server/bot/problem_report/guest_share',
   subagent_spawn_many: 'children:[...]',
   subagent_detach: 'promote child to normal thread',
-  thread_grouping: 'link/unlink/detach_subthread/list_tree',
+  thread_grouping: 'link/unlink/list_tree/groups',
   workflow: 'create/read/list/attach',
   linked_projects: 'list/projects/worktrees/add',
+  device: 'screenshot/tap/swipe/key/text/reserve/release',
   device_deploy: 'start/status',
 }
 

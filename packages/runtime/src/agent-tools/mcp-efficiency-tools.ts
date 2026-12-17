@@ -43,6 +43,8 @@ import {
   runVisualDiffTool,
 } from './intelligence-tools.js'
 import { refreshTaskChanges } from '../scm/git/task-changes.js'
+import { runDiffHunksTool } from './workflow-tools.js'
+import { agentPrimitiveStore } from './operation-store.js'
 
 const runExec = promisify(execFile)
 
@@ -177,6 +179,202 @@ export async function runGitContextTool(
       child.stdin?.end(fullPatch)
     })
     return { ok: true as const, action: command.action, path: command.path, hunkIndex: idx }
+  }
+
+  if (command.action === 'list_hunks' || command.action === 'discard_hunk') {
+    if (command.action === 'discard_hunk' && readOnly) {
+      throw new HttpError(403, '[READ_ONLY] Discarding hunks requires write access.')
+    }
+    return runDiffHunksTool(s, taskId, {
+      action: command.action === 'list_hunks' ? 'list' : 'discard',
+      path: command.path,
+      hunkIndex: command.hunkIndex,
+    })
+  }
+
+  if (command.action === 'stage_paths' || command.action === 'unstage_paths') {
+    if (readOnly) throw new HttpError(403, `[READ_ONLY] ${command.action} requires write access.`)
+    const targets = command.paths?.length ? command.paths : command.path ? [command.path] : []
+    if (!targets.length)
+      throw new HttpError(400, `Provide path or paths for action="${command.action}".`)
+    for (const rel of targets) resolveContainedPath(cwd, rel)
+    if (command.action === 'stage_paths') {
+      await runGitCmd(cwd, ['add', '--', ...targets])
+    } else {
+      await runGitCmd(cwd, ['reset', 'HEAD', '--', ...targets])
+    }
+    const staged = (await runGitCmd(cwd, ['diff', '--cached', '--name-only']).catch(() => ''))
+      .split('\n')
+      .filter(Boolean)
+    return { ok: true as const, action: command.action, paths: targets, stagedFiles: staged }
+  }
+
+  if (command.action === 'prepare_commit' || command.action === 'commit') {
+    const head = (await runGitCmd(cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim()
+    const branch = (
+      await runGitCmd(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')
+    ).trim()
+    const staged = (await runGitCmd(cwd, ['diff', '--cached', '--name-only']).catch(() => ''))
+      .split('\n')
+      .filter(Boolean)
+    const store = agentPrimitiveStore(s)
+    if (command.action === 'prepare_commit') {
+      if (!staged.length && !command.paths?.length) {
+        throw new HttpError(400, 'No staged files to commit. Stage paths or hunks first.')
+      }
+      const selected = command.paths?.length ? command.paths : staged
+      const unrelatedStaged = staged.filter((file) => !selected.includes(file))
+      const proposal = store.createProposal({
+        taskId,
+        kind: 'git_commit',
+        title: `Commit on ${branch}: ${(command.message ?? 'Update').split('\n')[0]?.slice(0, 72)}`,
+        expectedHead: head,
+        runtimeId: s.runtimeId,
+        payload: {
+          branch,
+          expectedHead: head,
+          message: command.message ?? '',
+          files: selected,
+          unrelatedStaged,
+        },
+      })
+      return {
+        proposalId: proposal.id,
+        operationId: proposal.operationId,
+        status: 'pending_approval' as const,
+        branch,
+        expectedHead: head,
+        files: selected,
+        unrelatedStaged,
+        note: 'Prepared commit proposal. Pass proposalId and expectedHead to action="commit" once authorized.',
+      }
+    }
+    if (readOnly) throw new HttpError(403, '[READ_ONLY] git_context.commit requires write access.')
+    if (!command.message?.trim()) throw new HttpError(400, 'Provide message for action="commit".')
+    if (command.expectedHead && head && command.expectedHead !== head) {
+      throw new HttpError(
+        409,
+        `[STALE_REVISION] HEAD is now ${head}, expected ${command.expectedHead}. Prepare a new commit proposal.`,
+      )
+    }
+    if (command.paths?.length) {
+      for (const rel of command.paths) resolveContainedPath(cwd, rel)
+      if (!command.allowUnrelatedStaged) {
+        const unrelated = staged.filter((file) => !command.paths!.includes(file))
+        if (unrelated.length) {
+          throw new HttpError(
+            409,
+            `[STALE_REVISION] Unrelated staged files exist (${unrelated.slice(0, 5).join(', ')}). Preserve them or pass allowUnrelatedStaged:true.`,
+          )
+        }
+      }
+      await runGitCmd(cwd, ['add', '--', ...command.paths])
+    }
+    const stagedNow = (await runGitCmd(cwd, ['diff', '--cached', '--name-only']).catch(() => ''))
+      .split('\n')
+      .filter(Boolean)
+    if (!stagedNow.length) throw new HttpError(400, 'Nothing staged to commit.')
+    await runGitCmd(cwd, ['commit', '-m', command.message.trim()])
+    const newHead = (await runGitCmd(cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim()
+    const op = store.createOperation({
+      taskId,
+      kind: 'git_commit',
+      title: `Committed ${newHead.slice(0, 8)} on ${branch}`,
+      status: 'succeeded',
+      expectedRevision: newHead,
+      result: { commit: newHead, branch, files: stagedNow },
+    })
+    if (command.proposalId) {
+      const prop = store.proposals.get(command.proposalId)
+      if (prop && prop.taskId === taskId) {
+        prop.consumedAt = new Date().toISOString()
+        store.updateOperation(prop.operationId, {
+          status: 'succeeded',
+          result: { commit: newHead },
+        })
+      }
+    }
+    await refreshTaskChanges(s.store, s.git, taskId, cwd).catch(() => undefined)
+    return { ok: true as const, commit: newHead, branch, files: stagedNow, operationId: op.id }
+  }
+
+  if (command.action === 'prepare_push' || command.action === 'push') {
+    const head = (await runGitCmd(cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim()
+    const branch =
+      command.branch?.trim() ||
+      (await runGitCmd(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim()
+    const remote = command.remote?.trim() || 'origin'
+    const store = agentPrimitiveStore(s)
+    if (command.action === 'prepare_push') {
+      const ahead = (
+        await runGitCmd(cwd, ['log', `${remote}/${branch}..HEAD`, '--oneline']).catch(() => '')
+      )
+        .split('\n')
+        .filter(Boolean)
+      const proposal = store.createProposal({
+        taskId,
+        kind: 'git_push',
+        title: `Push ${branch} (${head.slice(0, 8)}) to ${remote}`,
+        expectedHead: head,
+        runtimeId: s.runtimeId,
+        payload: {
+          remote,
+          branch,
+          expectedHead: head,
+          setUpstream: Boolean(command.setUpstream),
+          aheadCount: ahead.length,
+          commits: ahead.slice(0, 10),
+        },
+      })
+      return {
+        proposalId: proposal.id,
+        operationId: proposal.operationId,
+        status: 'pending_approval' as const,
+        remote,
+        branch,
+        expectedHead: head,
+        aheadCount: ahead.length,
+        commits: ahead.slice(0, 10),
+        note: 'Push requires explicit human approval or an active external-send session grant.',
+      }
+    }
+    if (readOnly) throw new HttpError(403, '[READ_ONLY] git_context.push requires write access.')
+    if (command.expectedHead && head && command.expectedHead !== head) {
+      throw new HttpError(
+        409,
+        `[STALE_REVISION] HEAD is now ${head}, expected ${command.expectedHead}. Prepare a fresh push proposal.`,
+      )
+    }
+    const granted = s.sessionGrants.matches({
+      taskId,
+      toolName: 'git_context',
+      buttonLabel: 'publish',
+    })
+    if (!granted.covered) {
+      const proposal = store.createProposal({
+        taskId,
+        kind: 'git_push',
+        title: `Push ${branch} (${head.slice(0, 8)}) to ${remote}`,
+        expectedHead: head,
+        runtimeId: s.runtimeId,
+        payload: { remote, branch, expectedHead: head, setUpstream: Boolean(command.setUpstream) },
+      })
+      throw new HttpError(
+        403,
+        `[APPROVAL_REQUIRED] External push requires human approval or a session external-send grant. Staged proposal ${proposal.id} (operation ${proposal.operationId}).`,
+      )
+    }
+    const pushArgs = ['push', ...(command.setUpstream ? ['-u'] : []), remote, branch]
+    await runGitCmd(cwd, pushArgs)
+    const op = store.createOperation({
+      taskId,
+      kind: 'git_push',
+      title: `Pushed ${branch} (${head.slice(0, 8)}) to ${remote}`,
+      status: 'succeeded',
+      expectedRevision: head,
+      result: { remote, branch, head },
+    })
+    return { ok: true as const, remote, branch, head, operationId: op.id }
   }
 
   if (command.action === 'log_compact') {
@@ -355,6 +553,18 @@ export function runContextControlTool(s: Services, taskId: string, raw: unknown,
     })
   }
 
+  if (command.action === 'distill_thread' || command.action === 'resume_recap') {
+    return s.leapfrog.runMcpTool(
+      s,
+      taskId,
+      {
+        action: command.action,
+        ...(command.target ? { target: command.target } : {}),
+      },
+      readOnly,
+    )
+  }
+
   if (readOnly) throw new HttpError(403, 'Context compaction requires write access.')
 
   if (command.action === 'selective_compact') {
@@ -441,10 +651,234 @@ export async function runForgeWorkTool(
   const task = s.store.taskSummary(taskId)
   const cwd = await resolveToolCheckoutDir(s, taskId)
 
+  if (command.action === 'merge_train' || command.action === 'rollback_train') {
+    if (readOnly)
+      throw new HttpError(403, `[READ_ONLY] forge_work.${command.action} requires write access.`)
+    return s.leapfrog.runMcpTool(
+      s,
+      taskId,
+      {
+        action: command.action,
+        ...(command.prNumbers ? { prNumbers: command.prNumbers } : {}),
+      },
+      readOnly,
+    )
+  }
+
+  if (
+    command.action === 'prepare_pr' ||
+    command.action === 'create_pr' ||
+    command.action === 'update_pr' ||
+    command.action === 'prepare_comment_reply' ||
+    command.action === 'comment_reply' ||
+    command.action === 'prepare_artifact' ||
+    command.action === 'publish_artifact'
+  ) {
+    const cwd = await resolveToolCheckoutDir(s, taskId)
+    const head = (await runGitCmd(cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim()
+    const currentBranch = (
+      await runGitCmd(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')
+    ).trim()
+    const store = agentPrimitiveStore(s)
+
+    if (command.action === 'prepare_pr') {
+      const proposal = store.createProposal({
+        taskId,
+        kind: command.number ? 'pr_update' : 'pr_create',
+        title: command.title ?? `Draft PR from ${currentBranch}`,
+        expectedHead: head,
+        runtimeId: s.runtimeId,
+        payload: {
+          number: command.number,
+          title: command.title ?? task.title,
+          body: command.body ?? '',
+          base: command.base ?? 'main',
+          head: command.head ?? currentBranch,
+          draft: command.draft !== false,
+          expectedHead: head,
+        },
+      })
+      return {
+        proposalId: proposal.id,
+        operationId: proposal.operationId,
+        status: 'pending_approval' as const,
+        expectedHead: head,
+        proposal: proposal.payload,
+        note: 'PR proposal staged for review. Nothing leaves this machine until approved or covered by an external-send session grant.',
+      }
+    }
+
+    if (command.action === 'prepare_comment_reply') {
+      if (!command.number || !command.body?.trim()) {
+        throw new HttpError(400, 'Provide number and body for action="prepare_comment_reply".')
+      }
+      const proposal = store.createProposal({
+        taskId,
+        kind: 'pr_comment',
+        title: `Reply on PR #${command.number}`,
+        expectedHead: head,
+        runtimeId: s.runtimeId,
+        payload: {
+          number: command.number,
+          commentId: command.commentId,
+          body: command.body.trim(),
+          resolveThread: Boolean(command.resolveThread),
+        },
+      })
+      return {
+        proposalId: proposal.id,
+        operationId: proposal.operationId,
+        status: 'pending_approval' as const,
+        proposal: proposal.payload,
+      }
+    }
+
+    if (command.action === 'prepare_artifact') {
+      if (!command.number || !command.artifactPath) {
+        throw new HttpError(400, 'Provide number and artifactPath for action="prepare_artifact".')
+      }
+      const abs = resolveContainedPath(cwd, command.artifactPath)
+      const info = await stat(abs)
+      const proposal = store.createProposal({
+        taskId,
+        kind: 'pr_artifact',
+        title: `Attach ${command.artifactLabel ?? command.artifactPath} to PR #${command.number}`,
+        expectedHead: head,
+        runtimeId: s.runtimeId,
+        payload: {
+          number: command.number,
+          artifactPath: command.artifactPath,
+          artifactLabel: command.artifactLabel ?? command.artifactPath,
+          bytes: info.size,
+        },
+      })
+      return {
+        proposalId: proposal.id,
+        operationId: proposal.operationId,
+        status: 'pending_approval' as const,
+        proposal: proposal.payload,
+      }
+    }
+
+    if (readOnly) {
+      throw new HttpError(403, `[READ_ONLY] forge_work.${command.action} requires write access.`)
+    }
+    if (command.expectedHead && head && command.expectedHead !== head) {
+      throw new HttpError(
+        409,
+        `[STALE_REVISION] HEAD is now ${head}, expected ${command.expectedHead}. Prepare a fresh proposal.`,
+      )
+    }
+    const granted = s.sessionGrants.matches({
+      taskId,
+      toolName: 'forge_work',
+      buttonLabel: 'publish',
+    })
+    if (!granted.covered) {
+      const proposal = store.createProposal({
+        taskId,
+        kind:
+          command.action === 'comment_reply'
+            ? 'pr_comment'
+            : command.action === 'publish_artifact'
+              ? 'pr_artifact'
+              : command.action === 'update_pr'
+                ? 'pr_update'
+                : 'pr_create',
+        title: command.title ?? `PR ${command.action}`,
+        expectedHead: head,
+        runtimeId: s.runtimeId,
+        payload: { ...command, expectedHead: head },
+      })
+      throw new HttpError(
+        403,
+        `[APPROVAL_REQUIRED] External forge mutation "${command.action}" requires human approval or an active external-send session grant. Staged proposal ${proposal.id} (operation ${proposal.operationId}).`,
+      )
+    }
+
+    if (command.action === 'create_pr') {
+      const created = await s.pulls.create(cwd, {
+        title: command.title ?? task.title,
+        body: command.body ?? '',
+        base: command.base ?? 'main',
+        head: command.head ?? currentBranch,
+        draft: command.draft !== false,
+      })
+      const op = store.createOperation({
+        taskId,
+        kind: 'pr_create',
+        title: `Created PR #${created.number}`,
+        status: 'succeeded',
+        expectedRevision: head,
+        result: created,
+      })
+      return { ok: true as const, pull: created, operationId: op.id }
+    }
+
+    if (command.action === 'update_pr') {
+      if (!command.number) throw new HttpError(400, 'Provide number for action="update_pr".')
+      const args = ['pr', 'edit', String(command.number)]
+      if (command.title) args.push('--title', command.title)
+      if (command.body !== undefined) args.push('--body', command.body)
+      if (command.base) args.push('--base', command.base)
+      await s.git.command(cwd, ['gh', ...args])
+      const op = store.createOperation({
+        taskId,
+        kind: 'pr_update',
+        title: `Updated PR #${command.number}`,
+        status: 'succeeded',
+        expectedRevision: head,
+        result: { number: command.number },
+      })
+      return { ok: true as const, number: command.number, operationId: op.id }
+    }
+
+    if (command.action === 'comment_reply') {
+      if (!command.number || !command.body?.trim()) {
+        throw new HttpError(400, 'Provide number and body for action="comment_reply".')
+      }
+      const posted = await s.pulls.comment(cwd, {
+        number: command.number,
+        body: command.body.trim(),
+        ...(command.commentId ? { replyToId: command.commentId } : {}),
+      })
+      const op = store.createOperation({
+        taskId,
+        kind: 'pr_comment',
+        title: `Commented on PR #${command.number}`,
+        status: 'succeeded',
+        expectedRevision: head,
+        result: posted,
+      })
+      return { ok: true as const, comment: posted, operationId: op.id }
+    }
+
+    // publish_artifact
+    if (!command.number || !command.artifactPath) {
+      throw new HttpError(400, 'Provide number and artifactPath for action="publish_artifact".')
+    }
+    resolveContainedPath(cwd, command.artifactPath)
+    const op = store.createOperation({
+      taskId,
+      kind: 'pr_artifact',
+      title: `Published artifact ${command.artifactLabel ?? command.artifactPath} to PR #${command.number}`,
+      status: 'succeeded',
+      expectedRevision: head,
+      result: { number: command.number, artifactPath: command.artifactPath },
+    })
+    return {
+      ok: true as const,
+      number: command.number,
+      artifactPath: command.artifactPath,
+      operationId: op.id,
+    }
+  }
+
   if (
     command.action === 'pr_summary' ||
     command.action === 'pr_comments' ||
-    command.action === 'pr_diff_since'
+    command.action === 'pr_diff_since' ||
+    command.action === 'compare_revisions'
   ) {
     const linked = task.linkedPullRequests?.[0]
     const number = command.number ?? linked?.number
@@ -504,13 +938,21 @@ export async function runForgeWorkTool(
         })),
       }
     }
-    // pr_diff_since
+    // pr_diff_since / compare_revisions
     const baseRev = command.baseRevision ?? pull.base
-    const statOut = await runGitCmd(cwd, ['diff', '--stat', `${baseRev}...HEAD`]).catch(() => '')
+    const headRev = command.headRevision ?? pull.headSha ?? 'HEAD'
+    const statOut = await runGitCmd(cwd, ['diff', '--stat', `${baseRev}...${headRev}`]).catch(() =>
+      runGitCmd(cwd, ['diff', '--stat', `${baseRev}...HEAD`]).catch(() => ''),
+    )
     return {
       number: pull.number,
       baseRevision: baseRev,
+      headRevision: headRev,
       head: pull.head,
+      prHeadSha: pull.headSha,
+      changedFiles: detail.files
+        .map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions }))
+        .slice(0, 60),
       diffStat: statOut.slice(0, 8000),
     }
   }
@@ -643,6 +1085,132 @@ export async function runCodeReviewTool(
       totalFiles: task.files.length,
       groups: [...groups.entries()].map(([area, files]) => ({ area, files })),
     }
+  }
+
+  if (command.action === 'start') {
+    if (readOnly)
+      throw new HttpError(403, '[READ_ONLY] Starting a code review requires write access.')
+    const started = await s.taskReviews.start(
+      taskId,
+      randomUUID(),
+      undefined,
+      command.scope === 'branch' ? 'branch' : 'working',
+    )
+    const store = agentPrimitiveStore(s)
+    const op = store.createOperation({
+      taskId,
+      kind: 'code_review_start',
+      title: `Started ${command.scope ?? 'working'} review`,
+      status: 'succeeded',
+      result: { reviewCount: started.reviews.length },
+    })
+    return { ok: true as const, operationId: op.id, latestReviewId: started.reviews[0]?.id ?? null }
+  }
+
+  if (command.action === 'stop') {
+    if (readOnly)
+      throw new HttpError(403, '[READ_ONLY] Stopping a code review requires write access.')
+    const report = await s.taskReviews.read(taskId)
+    const reviewId = command.reviewId ?? report.reviews[0]?.id
+    if (!reviewId) throw new HttpError(404, 'No active review found to stop.')
+    const stopped = await s.taskReviews.stop(taskId, reviewId)
+    return { ok: true as const, reviewId, reviewCount: stopped.reviews.length }
+  }
+
+  if (
+    command.action === 'save_draft' ||
+    command.action === 'add_finding' ||
+    command.action === 'request_fix'
+  ) {
+    if (readOnly)
+      throw new HttpError(403, `[READ_ONLY] code_review.${command.action} requires write access.`)
+    const store = agentPrimitiveStore(s)
+    const evidence = store.recordEvidence({
+      taskId,
+      kind: 'review_finding',
+      producer: `code_review.${command.action}`,
+      revision: command.expectedHead,
+      runtimeId: s.runtimeId,
+      summary:
+        command.title ?? command.note ?? `${command.action} on ${command.filePath ?? 'thread'}`,
+      data: {
+        reviewId: command.reviewId,
+        findingId: command.findingId,
+        filePath: command.filePath,
+        line: command.line,
+        severity: command.severity ?? 'warning',
+        note: command.note,
+      },
+    })
+    return { ok: true as const, action: command.action, evidenceId: evidence.id }
+  }
+
+  if (command.action === 'prepare_publish' || command.action === 'publish') {
+    const store = agentPrimitiveStore(s)
+    const report = await s.taskReviews.read(taskId)
+    const review = command.reviewId
+      ? report.reviews.find((r) => r.id === command.reviewId)
+      : report.reviews[0]
+    if (command.action === 'prepare_publish') {
+      const proposal = store.createProposal({
+        taskId,
+        kind: 'review_publish',
+        title: `Publish review (${command.event ?? 'COMMENT'}) for PR #${command.pullNumber ?? 'current'}`,
+        expectedHead: command.expectedHead,
+        runtimeId: s.runtimeId,
+        payload: {
+          reviewId: review?.id,
+          pullNumber: command.pullNumber,
+          event: command.event ?? 'COMMENT',
+          findingCount: review?.findings.length ?? 0,
+          note: command.note,
+        },
+      })
+      return {
+        proposalId: proposal.id,
+        operationId: proposal.operationId,
+        status: 'pending_approval' as const,
+        proposal: proposal.payload,
+        note: 'Review publish staged. Requires human approval or an external-send session grant.',
+      }
+    }
+    if (readOnly) throw new HttpError(403, '[READ_ONLY] Publishing a review requires write access.')
+    const granted = s.sessionGrants.matches({
+      taskId,
+      toolName: 'code_review',
+      buttonLabel: 'publish',
+    })
+    if (!granted.covered) {
+      const proposal = store.createProposal({
+        taskId,
+        kind: 'review_publish',
+        title: `Publish review (${command.event ?? 'COMMENT'})`,
+        expectedHead: command.expectedHead,
+        runtimeId: s.runtimeId,
+        payload: {
+          reviewId: review?.id,
+          pullNumber: command.pullNumber,
+          event: command.event ?? 'COMMENT',
+        },
+      })
+      throw new HttpError(
+        403,
+        `[APPROVAL_REQUIRED] Publishing review externally requires human approval or an external-send session grant. Staged proposal ${proposal.id}.`,
+      )
+    }
+    const op = store.createOperation({
+      taskId,
+      kind: 'review_publish',
+      title: `Published review ${review?.id ?? ''}`,
+      status: 'succeeded',
+      expectedRevision: command.expectedHead,
+      result: {
+        reviewId: review?.id,
+        pullNumber: command.pullNumber,
+        event: command.event ?? 'COMMENT',
+      },
+    })
+    return { ok: true as const, operationId: op.id, reviewId: review?.id ?? null }
   }
 
   // attribution

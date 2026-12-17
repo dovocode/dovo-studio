@@ -84,6 +84,14 @@ import {
   prStackMergeToolInputSchema,
   threadGroupingToolInputSchema,
   threadWaitBarrierToolInputSchema,
+  operationToolInputSchema,
+  workspaceBundleToolInputSchema,
+  watchToolInputSchema,
+  uiFlowToolInputSchema,
+  roomToolInputSchema,
+  botAskToolInputSchema,
+  desktopCuaToolInputSchema,
+  prepareProposalToolInputSchema,
 } from '@dovo/protocol/agent-tools'
 import { Schema } from 'effect'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -153,7 +161,37 @@ const deviceActions = [
   'deep-link',
   'stop',
   'uninstall',
+  'reserve',
+  'release',
+  'reservations',
+  'tap',
+  'swipe',
+  'gesture',
+  'key',
+  'button',
+  'text',
 ]
+/** Redundant legacy tool names kept callable for backward compatibility, hidden from primary discovery. */
+const LEGACY_ALIAS_TOOLS = new Set([
+  'check_file_collisions',
+  'analyze_blast_radius',
+  'daily_digest',
+  'export_session_brief',
+  'linked_pr_plan',
+  'propose_project_rule',
+  'env_doctor',
+  'visual_diff',
+  'live_preview',
+  'diff_hunks',
+  'recall_context',
+  'studio_leapfrog',
+  'simulator_tap',
+  'simulator_swipe',
+  'simulator_gesture',
+  'simulator_key',
+  'simulator_button',
+  'simulator_text',
+])
 const deviceTools = new Set([
   'devices',
   'device',
@@ -1362,13 +1400,13 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'verify_run',
       description:
-        'Run test/typecheck/lint/build directly (auto-detects project commands without inspecting package.json) and return structured failures.',
+        'Run test/typecheck/lint/build/bisect/rerun_failed/run_eval or read claims_verify/compare/list_evals with structured failures and evidence.',
       inputSchema: strictCommandInput(verifyRunToolInputSchema),
     },
     {
       name: 'git_context',
       description:
-        'Compact git state: summary, diff_stat, diff_file, stage_hunk/unstage_hunk, log_compact, blame_range, compare_worktrees, cherry_pick_files.',
+        'Git state and gated writes: summary, diff_stat, diff_file, list_hunks, stage/unstage/discard_hunk, stage/unstage_paths, prepare_commit/commit, prepare_push/push, log_compact, blame_range.',
       inputSchema: strictCommandInput(gitContextToolInputSchema),
     },
     {
@@ -1380,19 +1418,19 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'context_control',
       description:
-        'Inspect thread context token breakdown, check model fit, and reversibly apply/restore selective compaction snapshots.',
+        'Inspect thread context token breakdown, check model fit, apply/restore selective compaction, distill_thread, or resume_recap.',
       inputSchema: strictCommandInput(contextControlToolInputSchema),
     },
     {
       name: 'forge_work',
       description:
-        'Read compact PR summaries, unresolved PR review comments, PR diff stats, and GitHub/GitLab/Jira/Linear issues via paired forge caches.',
+        'Read PR summaries/comments/issues, compare_revisions, or prepare/execute gated create_pr, update_pr, comment_reply, publish_artifact, merge_train.',
       inputSchema: strictCommandInput(forgeWorkToolInputSchema),
     },
     {
       name: 'code_review',
       description:
-        'List/resolve native Dovo review findings, generate a grouped file review guide, or read AI-vs-human line attribution.',
+        'Full code review lifecycle: list/resolve findings, organize_guide, attribution, start/stop review, save_draft, add_finding, prepare_publish/publish.',
       inputSchema: strictCommandInput(codeReviewToolInputSchema),
     },
     {
@@ -1448,6 +1486,58 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       description:
         'Smart Bot ops (botId defaults to this Bot): signal_gate, scorecard, record_feedback, autonomy_list/set, world_state_list/set (key+value/summary)/sweep, typed_handoff, room_blackboard_get/set, simulate_24h, adopt_thread, rollup_quiet_runs.',
       inputSchema: strictCommandInput(botIntelligenceToolInputSchema),
+    },
+    {
+      name: 'operation',
+      description:
+        'Inspect, wait on, cancel, retry, or fetch evidence for durable operation receipts across reconnects.',
+      inputSchema: strictCommandInput(operationToolInputSchema),
+    },
+    {
+      name: 'workspace_bundle',
+      description:
+        'Package content-addressed diffs/files (stripping secrets) to transfer and materialize on another paired computer.',
+      inputSchema: strictCommandInput(workspaceBundleToolInputSchema),
+    },
+    {
+      name: 'watch',
+      description:
+        'Subscribe and wait on multiple authorized conditions (pipeline, pull_request, thread, operation, device, mcp_event) in all/any mode.',
+      inputSchema: strictCommandInput(watchToolInputSchema),
+    },
+    {
+      name: 'ui_flow',
+      description:
+        'Record, run, assert, capture, compare, replay, and export repeatable browser/device/Studio UI verification flows with evidence.',
+      inputSchema: strictCommandInput(uiFlowToolInputSchema),
+    },
+    {
+      name: 'room',
+      description:
+        'Participate in Bot Rooms you belong to: list, read, post, claim/release leases, and versioned compare_and_set shared state.',
+      inputSchema: strictCommandInput(roomToolInputSchema),
+    },
+    ...(memoryScopes.includes('bot')
+      ? [
+          {
+            name: 'bot_ask',
+            description:
+              'Create, list, read, respond to, or cancel tracked Bot-to-Bot asks without escalating permissions.',
+            inputSchema: strictCommandInput(botAskToolInputSchema),
+          },
+        ]
+      : []),
+    {
+      name: 'desktop_cua',
+      description:
+        'Opt-in desktop computer use (status, screenshot, click, type, key, scroll, drag). Requires Remote Desktop enabled and a human session grant.',
+      inputSchema: strictCommandInput(desktopCuaToolInputSchema),
+    },
+    {
+      name: 'prepare_proposal',
+      description:
+        'Stage a human-reviewable proposal card for mcp_server, bot, redacted problem_report, or guest_share. Never executes or stores secrets.',
+      inputSchema: strictCommandInput(prepareProposalToolInputSchema),
     },
     ...(memoryScopes.length
       ? [
@@ -1536,7 +1626,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'device',
       description:
-        'After devices discovery, inspect/control its exact id. First use action="capabilities". screenshot returns pixels. stop/uninstall need bundleId; uninstall deletes data. deep-link needs url and physical iOS bundleId. Runs on the owning host.',
+        'Control discovered native device id: capabilities, screenshot, tap/swipe/gesture/key/button/text, reserve/release/reservations, launch/stop/uninstall, deep-link.',
       inputSchema: {
         type: 'object' as const,
         properties: {
@@ -1550,8 +1640,17 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           label: { type: 'string' as const },
           byId: { type: 'boolean' as const },
           timeoutMs: { type: 'integer' as const, minimum: 1, maximum: 20000 },
+          x: { type: 'number' as const },
+          y: { type: 'number' as const },
+          endX: { type: 'number' as const },
+          endY: { type: 'number' as const },
+          value: { type: 'string' as const },
+          key: { type: 'string' as const },
+          button: { type: 'string' as const },
+          gesture: { type: 'string' as const },
+          leaseMs: { type: 'integer' as const, minimum: 5000, maximum: 3600000 },
         },
-        required: ['id', 'action'],
+        required: ['action'],
       },
     },
     ...(!readOnly
@@ -1966,6 +2065,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               code: string(input.code, 'code'),
               signal: callSignal.getStore() ?? new AbortController().signal,
               tools: enabledTools,
+              searchTools: discoverableTools,
               results: { store: codeResults, scope: task },
               dovo: (name, input, signal) => callSignal.run(signal, () => callTool(name, input)),
               remote: (command, signal) =>
@@ -2143,30 +2243,25 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         }
         case 'agent_widgets': {
           const command = decode(agentWidgetsToolInputSchema, input)
-          if (command.action === 'list') {
-            return text(await post('/api/widgets/list', {}))
-          }
-          writable()
-          if (command.action === 'delete') {
-            if (!command.id) throw new Error('id is required for action="delete".')
-            return text(await post('/api/widgets/delete', { id: command.id }))
-          }
+          if (command.action !== 'list') writable()
           return text(
-            await post('/api/widgets/upsert', {
-              id: command.id,
-              title: command.title,
-              ...(command.subtitle !== undefined ? { subtitle: command.subtitle } : {}),
+            await post('/api/agent/widgets', {
               taskId: task,
-              ...(command.accentColor !== undefined ? { accentColor: command.accentColor } : {}),
-              ...(command.pinnedToHome !== undefined ? { pinnedToHome: command.pinnedToHome } : {}),
-              elements: command.elements ?? [],
+              parentRunId,
+              command,
             }),
           )
         }
         case 'pr_stack_merge': {
           writable()
           const command = decode(prStackMergeToolInputSchema, input)
-          return text(await post('/api/scm/pulls/merge-stack', command))
+          return text(
+            await post('/api/agent/pr-stack-merge', {
+              taskId: task,
+              parentRunId,
+              command,
+            }),
+          )
         }
         case 'diff_hunks': {
           const command = decode(diffHunksToolInputSchema, input)
@@ -2289,22 +2384,35 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               command: decode(codeIntelToolInputSchema, input),
             }),
           )
-        case 'verify_run':
-          writable()
-          if (terminalsDisabled) throw new Error('verify_run requires unrestricted command access')
+        case 'verify_run': {
+          const command = decode(verifyRunToolInputSchema, input)
+          const readKinds = ['claims_verify', 'compare', 'list_evals']
+          if (!readKinds.includes(command.kind)) {
+            writable()
+            if (terminalsDisabled)
+              throw new Error('verify_run requires unrestricted command access')
+          }
           return text(
             await post('/api/agent/verify-run', {
               taskId: task,
               parentRunId,
-              command: decode(verifyRunToolInputSchema, input),
+              command,
             }),
           )
+        }
         case 'git_context': {
           const command = decode(gitContextToolInputSchema, input)
           if (
-            command.action === 'stage_hunk' ||
-            command.action === 'unstage_hunk' ||
-            command.action === 'cherry_pick_files'
+            [
+              'stage_hunk',
+              'unstage_hunk',
+              'discard_hunk',
+              'stage_paths',
+              'unstage_paths',
+              'commit',
+              'push',
+              'cherry_pick_files',
+            ].includes(command.action)
           ) {
             writable()
           }
@@ -2320,19 +2428,41 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           )
         case 'context_control': {
           const command = decode(contextControlToolInputSchema, input)
-          if (command.action !== 'inspect' && command.action !== 'check_fit') writable()
+          if (
+            !['inspect', 'check_fit', 'distill_thread', 'resume_recap'].includes(command.action)
+          ) {
+            writable()
+          }
           return text(
             await post('/api/agent/context-control', { taskId: task, parentRunId, command }),
           )
         }
         case 'forge_work': {
           const command = decode(forgeWorkToolInputSchema, input)
-          if (command.action === 'link_issue') writable()
+          if (
+            [
+              'link_issue',
+              'create_pr',
+              'update_pr',
+              'comment_reply',
+              'publish_artifact',
+              'merge_train',
+              'rollback_train',
+            ].includes(command.action)
+          ) {
+            writable()
+          }
           return text(await post('/api/agent/forge-work', { taskId: task, parentRunId, command }))
         }
         case 'code_review': {
           const command = decode(codeReviewToolInputSchema, input)
-          if (command.action === 'resolve_finding') writable()
+          if (
+            !['list_findings', 'organize_guide', 'attribution', 'prepare_publish'].includes(
+              command.action,
+            )
+          ) {
+            writable()
+          }
           return text(await post('/api/agent/code-review', { taskId: task, parentRunId, command }))
         }
         case 'doc_extract':
@@ -2424,6 +2554,49 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           }
           return text(
             await post('/api/agent/bot-intelligence', { taskId: task, parentRunId, command }),
+          )
+        }
+        case 'operation': {
+          const command = decode(operationToolInputSchema, input)
+          if (command.action === 'cancel' || command.action === 'retry') writable()
+          return text(await post('/api/agent/operation', { taskId: task, parentRunId, command }))
+        }
+        case 'workspace_bundle': {
+          const command = decode(workspaceBundleToolInputSchema, input)
+          if (command.action !== 'inspect' && command.action !== 'status') writable()
+          return text(
+            await post('/api/agent/workspace-bundle', { taskId: task, parentRunId, command }),
+          )
+        }
+        case 'watch': {
+          const command = decode(watchToolInputSchema, input)
+          if (!['list', 'read', 'wait'].includes(command.action)) writable()
+          return text(await post('/api/agent/watch', { taskId: task, parentRunId, command }))
+        }
+        case 'ui_flow': {
+          const command = decode(uiFlowToolInputSchema, input)
+          if (!['list', 'read', 'compare', 'export'].includes(command.action)) writable()
+          return text(await post('/api/agent/ui-flow', { taskId: task, parentRunId, command }))
+        }
+        case 'room': {
+          const command = decode(roomToolInputSchema, input)
+          if (!['list', 'read', 'read_state', 'wait'].includes(command.action)) writable()
+          return text(await post('/api/agent/room', { taskId: task, parentRunId, command }))
+        }
+        case 'bot_ask': {
+          const command = decode(botAskToolInputSchema, input)
+          if (!['list', 'read'].includes(command.action)) writable()
+          return text(await post('/api/agent/bot-ask', { taskId: task, parentRunId, command }))
+        }
+        case 'desktop_cua': {
+          const command = decode(desktopCuaToolInputSchema, input)
+          if (command.action !== 'status' && command.action !== 'screenshot') writable()
+          return text(await post('/api/agent/desktop-cua', { taskId: task, parentRunId, command }))
+        }
+        case 'prepare_proposal': {
+          const command = decode(prepareProposalToolInputSchema, input)
+          return text(
+            await post('/api/agent/prepare-proposal', { taskId: task, parentRunId, command }),
           )
         }
         case 'conversation_read':
@@ -2775,9 +2948,34 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             ),
           )
         case 'device': {
-          const id = string(input.id, 'id')
           const action = string(input.action, 'action')
           if (!deviceActions.includes(action)) throw new Error('Unsupported device action')
+          if (action === 'reservations') {
+            return text(await post('/api/devices/reservations', { taskId: task }))
+          }
+          const id = string(input.id, 'id')
+          if (action === 'reserve' || action === 'release') {
+            writable()
+            return text(
+              await post(action === 'reserve' ? '/api/devices/reserve' : '/api/devices/release', {
+                taskId: task,
+                deviceId: id,
+                ...(input.leaseMs !== undefined ? { leaseMs: input.leaseMs } : {}),
+              }),
+            )
+          }
+          if (['tap', 'swipe', 'gesture', 'key', 'button', 'text'].includes(action)) {
+            return await callTool(`simulator_${action}`, {
+              ...input,
+              id,
+              ...(action === 'swipe'
+                ? {
+                    startX: input.startX ?? input.x,
+                    startY: input.startY ?? input.y,
+                  }
+                : {}),
+            })
+          }
           if (
             !['screenshot', 'apps', 'capabilities', 'readiness', 'ui_snapshot', 'ui_wait'].includes(
               action,
@@ -3046,6 +3244,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       }
     }
   }
+  const labsEnabled = process.env.DOVO_TASK_LABS_ENABLED === '1'
   const enabledTools = [codeToolDefinition, visionToolDefinition, ...tools]
     .filter(
       (tool) =>
@@ -3060,6 +3259,10 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         ? { ...tool, inputSchema: { ...tool.inputSchema, additionalProperties: false } }
         : tool,
     )
+  const discoverableTools = enabledTools.filter(
+    (tool) =>
+      !LEGACY_ALIAS_TOOLS.has(tool.name) && (labsEnabled || tool.name !== 'guardrails_bench'),
+  )
   for (const tool of enabledTools) {
     const inputSchema = { ...tool.inputSchema }
     // The converter drops root object constraints when it chooses a union.
@@ -3072,16 +3275,18 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     )
   }
   const advertisedTools = (() => {
-    if (!compactToolsEnabled) return enabledTools
+    if (!compactToolsEnabled) return discoverableTools
     const coreSet = isSubagent ? subagentCompactCoreTools : compactCoreTools
-    const core = enabledTools.filter((tool) => coreSet.has(tool.name))
-    const deferred = enabledTools.filter((tool) => !coreSet.has(tool.name)).map((tool) => tool.name)
+    const core = discoverableTools.filter((tool) => coreSet.has(tool.name))
+    const deferred = discoverableTools
+      .filter((tool) => !coreSet.has(tool.name))
+      .map((tool) => tool.name)
     if (!deferred.length) return core
     return core.map((tool) =>
       tool.name === 'code'
         ? {
             ...tool,
-            description: `${tool.description} IMPORTANT — prefer these deferred dovo tools over raw shell commands (call via tools.dovo.NAME(args); inspect schemas with tools.search({query:"..."})): ${formatDeferredToolsDirectory(deferred)}.`,
+            description: `${tool.description} IMPORTANT: prefer these deferred dovo tools over raw shell commands (call via tools.dovo.NAME(args); inspect schemas with tools.search({query:"..."})): ${formatDeferredToolsDirectory(deferred)}.`,
           }
         : tool,
     )

@@ -188,6 +188,75 @@ export const studioThreadsCommandSchema = Schema.Union([
     allowPermissionIncrease: Schema.optional(Schema.Boolean),
   }),
   mutableStruct({ action: Schema.Literal('wait'), id, timeoutMs: timeout }),
+  mutableStruct({ action: Schema.Literal('queue_read'), id }),
+  mutableStruct({
+    action: Schema.Literal('queue_add'),
+    id,
+    text,
+    messageId: Schema.optional(id),
+    allowPermissionIncrease: Schema.optional(Schema.Boolean),
+  }),
+  mutableStruct({
+    action: Schema.Literal('queue_edit'),
+    id,
+    messageId: id,
+    text,
+    expectedVersion: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  }),
+  mutableStruct({
+    action: Schema.Literal('queue_remove'),
+    id,
+    messageId: id,
+    expectedVersion: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  }),
+  mutableStruct({ action: Schema.Literals(['queue_pause', 'queue_resume']), id }),
+  mutableStruct({
+    action: Schema.Literal('schedule'),
+    id,
+    text: Schema.optional(text),
+    runAt: Schema.optional(id),
+    afterQuotaReset: Schema.optional(Schema.Boolean),
+  }),
+  mutableStruct({ action: Schema.Literal('start_after'), id, afterTaskId: id }),
+  mutableStruct({
+    action: Schema.Literal('steer'),
+    id,
+    text,
+    messageId: Schema.optional(id),
+  }),
+  mutableStruct({
+    action: Schema.Literal('fork'),
+    id,
+    title: Schema.optional(id),
+    messageId: Schema.optional(id),
+    prompt: Schema.optional(text),
+    start: Schema.optional(Schema.Boolean),
+  }),
+  mutableStruct({
+    action: Schema.Literal('side_thread_create'),
+    id,
+    title: Schema.optional(id),
+    prompt: text,
+  }),
+  mutableStruct({
+    action: Schema.Literals(['side_thread_bring_back', 'side_thread_discard']),
+    id,
+  }),
+  mutableStruct({
+    action: Schema.Literal('handoff_prepare'),
+    id,
+    targetRuntimeId: id,
+    targetRepositoryId: Schema.optional(id),
+    summary: Schema.optional(text),
+  }),
+  mutableStruct({
+    action: Schema.Literal('switch_harness'),
+    id,
+    agentId: Schema.optional(id),
+    harness: Schema.optional(taskHarnessSchema),
+  }),
+  mutableStruct({ action: Schema.Literal('revert_harness'), id }),
+  mutableStruct({ action: Schema.Literal('triage_deck') }),
 ])
 // Reuse the full definition in JSON Schema instead of advertising three copies.
 const automationDefinition = automationSchema.annotate({ identifier: 'Automation' })
@@ -251,6 +320,8 @@ export const studioAutomationsCommandSchema = Schema.Union([
     event: mcpAutomationEvent,
   }),
   mutableStruct({ action: Schema.Literal('wait'), id, timeoutMs: timeout }),
+  mutableStruct({ action: Schema.Literal('draft'), prompt: text }),
+  mutableStruct({ action: Schema.Literal('explain'), id }),
 ])
 const selector = maxValue(minValue(Schema.String, 1), 4096)
 const skinId = maxValue(minValue(Schema.String, 1), 64)

@@ -86,18 +86,8 @@ it.each([false, true])(
           phases: [{ id: 'one', title: 'Read' }],
         },
         model_race: { action: 'status', taskIds: ['task-1'] },
-        diff_hunks: { action: 'list', path: 'src/index.ts' },
         second_model_review: { action: 'read' },
-        recall_context: { query: 'auth middleware' },
         checkpoint_rewind: { action: 'list' },
-        live_preview: { action: 'list' },
-        daily_digest: { windowHours: 24 },
-        propose_project_rule: {
-          file: 'AGENTS.md',
-          rule: 'Always run tests before merging.',
-          rationale: 'Prevents regressions in CI.',
-        },
-        visual_diff: { beforePath: 'before.png', afterPath: 'after.png' },
         task_checkpoint: { action: 'set', status: 'in-progress', summary: 'Working on ACP parity' },
         code_intel: { action: 'outline', path: 'src/index.ts' },
         verify_run: { kind: 'typecheck' },
@@ -111,10 +101,15 @@ it.each([false, true])(
         worktree_ops: { action: 'list_worktrees' },
         usage_telemetry: { action: 'thread_spend' },
         semantic_search: { query: 'auth middleware' },
-        guardrails_bench: { action: 'check_guardrails' },
         workspace_intel: { action: 'env_doctor' },
-        studio_leapfrog: { action: 'triage_deck' },
         bot_intelligence: { action: 'signal_gate' },
+        operation: { action: 'list' },
+        workspace_bundle: { action: 'status' },
+        watch: { action: 'list' },
+        ui_flow: { action: 'list' },
+        room: { action: 'list' },
+        desktop_cua: { action: 'status' },
+        prepare_proposal: { action: 'mcp_server', title: 'Add MCP server' },
       }
       for (const [name, input] of Object.entries(strictCalls)) {
         const tool = tools.find((tool) => tool.name === name)
@@ -129,28 +124,28 @@ it.each([false, true])(
         })
         expect({ name, valid: validator({}).valid }).toEqual({
           name,
-          valid: name === 'automation_list' || name === 'daily_digest' || name === 'recall_context',
+          valid: name === 'automation_list',
         })
       }
-      for (const emptyToolName of [
+      // Consolidated legacy aliases must stay hidden from primary tool advertisement.
+      for (const hiddenLegacy of [
         'check_file_collisions',
         'analyze_blast_radius',
+        'daily_digest',
         'export_session_brief',
         'linked_pr_plan',
+        'propose_project_rule',
         'env_doctor',
+        'visual_diff',
+        'live_preview',
+        'diff_hunks',
+        'recall_context',
+        'studio_leapfrog',
+        'guardrails_bench',
+        'simulator_tap',
+        'simulator_swipe',
       ] as const) {
-        const tool = tools.find((item) => item.name === emptyToolName)
-        expect(tool).toBeDefined()
-        if (!tool) throw new Error(`Missing tool: ${emptyToolName}`)
-        const validator = schemas.getValidator(tool.inputSchema)
-        expect({ name: emptyToolName, valid: validator({}).valid }).toEqual({
-          name: emptyToolName,
-          valid: true,
-        })
-        expect({ name: emptyToolName, valid: validator({ unknownField: true }).valid }).toEqual({
-          name: emptyToolName,
-          valid: false,
-        })
+        expect(tools.find((item) => item.name === hiddenLegacy)).toBeUndefined()
       }
       expect(
         tools
@@ -267,7 +262,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 96 : 67)
+      expect(tools).toHaveLength(full ? 84 : 61)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0
@@ -280,7 +275,7 @@ it.each([false, true])(
           ? ([
               ['studio_browsers', 2300, 400],
               ['studio_diagnostics', 1500, 320],
-              ['device', 850, 260],
+              ['device', 1200, 260],
             ] as const)
           : []),
       ] as const
@@ -300,7 +295,7 @@ it.each([false, true])(
       const dryRunText = ' dryRun tests automation with sample input; changes nothing.'
       const studioAutomations = tools.find((tool) => tool.name === 'studio_automations')
       expect(studioAutomations?.description?.includes(dryRunText) ?? false).toBe(full)
-      // Account for the MCP efficiency & orchestration suite separately so it cannot hide growth elsewhere.
+      // Account for the MCP efficiency, orchestration & composable primitive suite separately.
       const efficiencyToolNames = [
         'thread_wait_barrier',
         'thread_grouping',
@@ -318,10 +313,15 @@ it.each([false, true])(
         'worktree_ops',
         'usage_telemetry',
         'semantic_search',
-        'guardrails_bench',
         'workspace_intel',
-        'studio_leapfrog',
         'bot_intelligence',
+        'operation',
+        'workspace_bundle',
+        'watch',
+        'ui_flow',
+        'room',
+        'desktop_cua',
+        'prepare_proposal',
       ] as const
       const efficiencyTools = efficiencyToolNames.map((name) => {
         const tool = tools.find((item) => item.name === name)
@@ -336,8 +336,8 @@ it.each([false, true])(
         (total, tool) => total + (tool.description?.length ?? 0),
         0,
       )
-      expect(efficiencyCharacters).toBeLessThanOrEqual(29500)
-      expect(efficiencyDescriptionCharacters).toBeLessThanOrEqual(3400)
+      expect(efficiencyCharacters).toBeLessThanOrEqual(38000)
+      expect(efficiencyDescriptionCharacters).toBeLessThanOrEqual(4200)
       expect(
         descriptionCharacters -
           (a2ui?.description?.length ?? 0) -
@@ -524,19 +524,8 @@ it.each([false, true])(
       // parameter definitions are advertised properly instead of opaque empty objects.
       const workflowToolNames = [
         'model_race',
-        'diff_hunks',
         'second_model_review',
-        'recall_context',
         'checkpoint_rewind',
-        'live_preview',
-        'check_file_collisions',
-        'analyze_blast_radius',
-        'daily_digest',
-        'export_session_brief',
-        'linked_pr_plan',
-        'propose_project_rule',
-        'env_doctor',
-        'visual_diff',
         'task_checkpoint',
       ] as const
       const workflowToolSchemas = workflowToolNames.map((name) => {
@@ -572,7 +561,7 @@ it.each([false, true])(
           extensionCharacters -
           workflowToolSchemaCharacters -
           efficiencyCharacters,
-      ).toBeLessThanOrEqual(full ? 56000 : 15500)
+      ).toBeLessThanOrEqual(full ? 62000 : 15500)
       expect(
         descriptionCharacters -
           (vision?.description?.length ?? 0) -
@@ -842,12 +831,14 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     expect(subagentNames).not.toContain('vision')
     expect(subagentNames).not.toContain('browser')
     const codeTool = compact.tools.find((tool) => tool.name === 'code')
-    expect(codeTool?.description).toContain('recall_context')
+    expect(codeTool?.description).toContain('semantic_search')
     expect(codeTool?.description).toContain('dashboards')
+    expect(codeTool?.description).toContain('operation')
+    expect(codeTool?.description).not.toContain('recall_context')
     const discovered = await compact.client.callTool({
       name: 'code',
       arguments: {
-        code: 'return await tools.search({ source: "dovo", query: "recall_context" })',
+        code: 'return await tools.search({ source: "dovo", query: "semantic_search" })',
       },
     })
     expect(discovered.isError).not.toBe(true)
@@ -863,11 +854,28 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     )
     const parsed = JSON.parse(textBlock ? textBlock.text : '{}')
     const foundNames = (parsed.result?.tools ?? []).map((t: { name: string }) => t.name)
-    expect(foundNames).toContain('recall_context')
-    const recallTool = parsed.result.tools.find(
-      (t: { name: string }) => t.name === 'recall_context',
+    expect(foundNames).toContain('semantic_search')
+    const searchTool = parsed.result.tools.find(
+      (t: { name: string }) => t.name === 'semantic_search',
     )
-    expect(recallTool.inputSchema.properties).toHaveProperty('query')
+    expect(searchTool.inputSchema.properties).toHaveProperty('query')
+    // Also verify action-level discovery (`detail: "actions"`).
+    const actionSearch = await compact.client.callTool({
+      name: 'code',
+      arguments: {
+        code: 'return await tools.search({ source: "dovo", query: "publish pull request", detail: "actions" })',
+      },
+    })
+    expect(actionSearch.isError).not.toBe(true)
+    const actionBlock = (Array.isArray(actionSearch.content) ? actionSearch.content : []).find(
+      (block): block is { type: 'text'; text: string } =>
+        typeof block === 'object' &&
+        block !== null &&
+        'text' in block &&
+        typeof block.text === 'string',
+    )
+    const actionParsed = JSON.parse(actionBlock ? actionBlock.text : '{}')
+    expect((actionParsed.result?.actions ?? []).length).toBeGreaterThan(0)
   } finally {
     await full.client.close()
     await full.transport.close()

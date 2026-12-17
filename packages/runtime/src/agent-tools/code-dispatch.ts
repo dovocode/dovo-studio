@@ -15,6 +15,7 @@ import {
   codeFileAliases,
   findActionOwnerTools,
   formatToolSchemaHint,
+  searchActionEntries,
   searchCodeCatalog,
   summarizeCodeTool,
   type CodeCatalogTool,
@@ -49,7 +50,7 @@ const searchSchema = z
     query: codeCatalogQuery,
     q: codeCatalogQuery,
     limit: z.number().int().min(1).max(100).optional(),
-    detail: z.enum(['auto', 'summary', 'full']).optional(),
+    detail: z.enum(['auto', 'summary', 'full', 'actions']).optional(),
   })
   .strict()
 const serverSchema = z.object({ servers: z.array(z.string()) })
@@ -124,6 +125,7 @@ export async function executeCodeTool(options: {
   code: string
   signal: AbortSignal
   tools: CodeTool[]
+  searchTools?: CodeTool[]
   results?: { store: CodeResults; scope: string }
   dovo: (
     name: string,
@@ -141,6 +143,9 @@ export async function executeCodeTool(options: {
   ) => Promise<unknown>
 }): Promise<CallToolResult> {
   const tools = options.tools.filter((tool) => tool.name !== 'code')
+  const searchableTools = (options.searchTools ?? options.tools).filter(
+    (tool) => tool.name !== 'code',
+  )
   const terminalRun = tools.find((tool) => tool.name === 'terminal_run')
   const bash = terminalRun && {
     ...terminalRun,
@@ -195,6 +200,11 @@ export async function executeCodeTool(options: {
             .safeParse(catalog)
           if (retained.success) return { ...retained.data, tools: [] }
           const parsedTools = codeCatalog.parse(catalog).tools
+          if (detail === 'actions') {
+            return {
+              actions: searchActionEntries(parsedTools, query, args.limit ?? 20),
+            }
+          }
           const ranked = query
             ? searchCodeCatalog(parsedTools, query, args.limit ?? DEFAULT_QUERY_LIMIT).map(
                 (m) => m.tool,
@@ -216,7 +226,9 @@ export async function executeCodeTool(options: {
 
         const found: CodeCatalogTool[] = []
         if (!args.source || args.source === 'dovo')
-          found.push(...tools.map((tool) => ({ ...tool, source: 'dovo', origin: 'studio' })))
+          found.push(
+            ...searchableTools.map((tool) => ({ ...tool, source: 'dovo', origin: 'studio' })),
+          )
         if (!args.source || args.source === 'harness') {
           const files = codeCatalog.parse(
             await options.remote({ source: 'harness', name: '__catalog' }, signal),
@@ -278,6 +290,12 @@ export async function executeCodeTool(options: {
           }
         }
 
+        if (detail === 'actions') {
+          return {
+            actions: searchActionEntries(found, query, args.limit ?? 20),
+            ...(servers !== undefined ? { servers } : {}),
+          }
+        }
         const effectiveLimit = args.limit ?? (query ? DEFAULT_QUERY_LIMIT : undefined)
         const rankedMatches = searchCodeCatalog(found, query)
         const totalMatches = rankedMatches.length

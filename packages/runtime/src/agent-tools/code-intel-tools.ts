@@ -1,6 +1,8 @@
 import { execFile, execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, isAbsolute, join, matchesGlob, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
@@ -18,6 +20,7 @@ import {
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { findExecutableOnPath, listInstalledLspServers, sharedLspPool } from './lsp-client.js'
+import { agentPrimitiveStore } from './operation-store.js'
 
 const runExec = promisify(execFile)
 
@@ -700,29 +703,220 @@ async function detectDefaultVerifyCommand(
  * `verify_run` — Runs test/typecheck/lint/build commands and returns a compact structured
  * pass/fail summary (only failures + line/code/message) instead of 30 KB of raw terminal logs.
  */
+export type VerifyRunToolResult = {
+  kind: string
+  ok: boolean
+  command?: string
+  experimentId?: string
+  evidenceId?: string
+  revision?: string
+  durationMs: number
+  exitCode: number
+  passed: number
+  failed: number
+  failures: VerifyFailureItem[]
+  tail?: string
+  [key: string]: unknown
+}
+
 export async function runVerifyRunTool(
   s: Services,
   taskId: string,
   raw: unknown,
   options?: { readOnly?: boolean; terminalsDisabled?: boolean },
-) {
-  if (options?.readOnly || options?.terminalsDisabled) {
-    throw new HttpError(403, 'verify_run requires write/command access in this thread.')
-  }
+): Promise<VerifyRunToolResult> {
   const command = decode(verifyRunToolInputSchema, unwrapCommand(raw))
+  const store = agentPrimitiveStore(s)
+
+  // Read-only verification inspection & eval listing actions work without command access.
+  if (command.kind === 'list_evals') {
+    const data = await s.leapfrog.runMcpTool(
+      s,
+      taskId,
+      { action: 'list_evals' },
+      Boolean(options?.readOnly),
+    )
+    return {
+      kind: 'list_evals',
+      ok: true,
+      durationMs: 0,
+      exitCode: 0,
+      passed: 0,
+      failed: 0,
+      failures: [],
+      ...(data && typeof data === 'object' ? (data as Record<string, unknown>) : { data }),
+    }
+  }
+
+  if (command.kind === 'compare') {
+    const taskExperiments = [...store.experiments.values()].filter((e) => e.taskId === taskId)
+    const baseline = command.baselineId
+      ? store.experiments.get(command.baselineId)
+      : taskExperiments[taskExperiments.length - 2]
+    const current = command.experimentId
+      ? store.experiments.get(command.experimentId)
+      : taskExperiments[taskExperiments.length - 1]
+    if (!baseline || !current || baseline.taskId !== taskId || current.taskId !== taskId) {
+      throw new HttpError(404, 'Need two recorded verification experiments to compare.')
+    }
+    const baseSet = new Set(baseline.failureSignatures)
+    const curSet = new Set(current.failureSignatures)
+    return {
+      kind: 'compare',
+      ok: current.passed,
+      durationMs: current.durationMs,
+      exitCode: current.exitCode,
+      passed: current.passed ? 1 : 0,
+      failed: current.failureCount,
+      failures: [],
+      baselineId: baseline.id,
+      experimentId: current.id,
+      durationDeltaMs: current.durationMs - baseline.durationMs,
+      resolvedFailures: [...baseSet].filter((sig) => !curSet.has(sig)),
+      newFailures: [...curSet].filter((sig) => !baseSet.has(sig)),
+      baselinePassed: baseline.passed,
+      currentPassed: current.passed,
+      sameRevision: Boolean(baseline.revision && baseline.revision === current.revision),
+    }
+  }
+
+  if (command.kind === 'claims_verify') {
+    const task = s.store.get().tasks.find((item) => item.id === taskId)
+    const experiments = [...store.experiments.values()].filter((e) => e.taskId === taskId)
+    const claims = command.claims ?? []
+    const checks = claims.map((claim) => {
+      const lower = claim.toLowerCase()
+      const matchingExp = experiments.find(
+        (exp) =>
+          exp.passed &&
+          (lower.includes(exp.kind) || lower.includes(exp.command.toLowerCase().slice(0, 20))),
+      )
+      return {
+        claim,
+        supported: Boolean(
+          matchingExp || (task?.proofSummary && task.proofSummary.checksFailed === 0),
+        ),
+        evidenceId: matchingExp?.evidenceId ?? null,
+        revision: matchingExp?.revision ?? task?.proofSummary?.revision ?? null,
+      }
+    })
+    return {
+      kind: 'claims_verify',
+      ok: checks.every((c) => c.supported),
+      durationMs: 0,
+      exitCode: 0,
+      passed: checks.filter((c) => c.supported).length,
+      failed: checks.filter((c) => !c.supported).length,
+      failures: [],
+      proofSummary: task?.proofSummary ?? null,
+      experimentCount: experiments.length,
+      checks,
+    }
+  }
+
+  if (options?.readOnly || options?.terminalsDisabled) {
+    throw new HttpError(
+      403,
+      `[${options?.readOnly ? 'READ_ONLY' : 'COMMAND_ACCESS_REQUIRED'}] verify_run.${command.kind} requires unrestricted command access in this thread.`,
+    )
+  }
+
+  if (command.kind === 'run_eval') {
+    const data = await s.leapfrog.runMcpTool(
+      s,
+      taskId,
+      { action: 'run_eval', ...(command.evalId ? { evalId: command.evalId } : {}) },
+      false,
+    )
+    return {
+      kind: 'run_eval',
+      ok: true,
+      durationMs: 0,
+      exitCode: 0,
+      passed: 0,
+      failed: 0,
+      failures: [],
+      ...(data && typeof data === 'object' ? (data as Record<string, unknown>) : { data }),
+    }
+  }
+
   const root = await resolveToolCheckoutDir(s, taskId, command.checkoutId)
+
+  if (command.kind === 'bisect') {
+    if (!command.goodRef || !command.command?.trim()) {
+      throw new HttpError(400, 'Provide goodRef and command for kind="bisect".')
+    }
+    const badRef = command.badRef?.trim() || 'HEAD'
+    const tempDir = await mkdtemp(join(tmpdir(), 'dovo-bisect-'))
+    const started = Date.now()
+    try {
+      await runExec('git', ['worktree', 'add', '--detach', tempDir, badRef], { cwd: root })
+      await runExec('git', ['bisect', 'start', badRef, command.goodRef], { cwd: tempDir })
+      const { stdout, stderr } = await runExec(
+        'git',
+        ['bisect', 'run', 'bash', '-lc', command.command.trim()],
+        { cwd: tempDir, timeout: command.timeoutMs ?? 120_000, maxBuffer: 4 * 1024 * 1024 },
+      )
+      const combined = `${stdout}\n${stderr}`
+      const match = /([0-9a-f]{7,40}) is the first bad commit/i.exec(combined)
+      const evidence = store.recordEvidence({
+        taskId,
+        kind: 'test_result',
+        producer: 'verify_run.bisect',
+        revision: match?.[1],
+        runtimeId: s.runtimeId,
+        summary: match ? `Bisect found first bad commit ${match[1]}` : 'Bisect completed',
+        data: { goodRef: command.goodRef, badRef, command: command.command.trim() },
+      })
+      return {
+        kind: 'bisect',
+        ok: Boolean(match),
+        firstBadCommit: match?.[1] ?? null,
+        durationMs: Date.now() - started,
+        exitCode: match ? 0 : 1,
+        passed: match ? 1 : 0,
+        failed: match ? 0 : 1,
+        failures: [],
+        evidenceId: evidence.id,
+        tail: combined.trim().slice(-1500),
+      }
+    } finally {
+      await runExec('git', ['worktree', 'remove', '--force', tempDir], { cwd: root }).catch(
+        () => undefined,
+      )
+      await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  let effectiveKind: 'test' | 'typecheck' | 'lint' | 'build' | 'custom' =
+    command.kind === 'rerun_failed' ? 'custom' : command.kind
+  let effectiveCommand = command.command?.trim()
+  if (command.kind === 'rerun_failed') {
+    const lastFailed = [...store.experiments.values()]
+      .filter((e) => e.taskId === taskId && !e.passed)
+      .pop()
+    if (!lastFailed && !effectiveCommand) {
+      throw new HttpError(404, 'No failed verification experiment found to rerun.')
+    }
+    effectiveCommand = effectiveCommand ?? lastFailed?.command
+  }
+
   const cmdString =
-    command.command?.trim() ||
-    (command.kind === 'custom'
+    effectiveCommand ||
+    (effectiveKind === 'custom'
       ? (() => {
           throw new HttpError(400, 'Provide command when kind="custom".')
         })()
-      : await detectDefaultVerifyCommand(root, command.kind, command.paths, command.filter))
+      : await detectDefaultVerifyCommand(root, effectiveKind, command.paths, command.filter))
 
   // Only an unmodified project check on the primary checkout can support a
   // whole-revision claim. A custom shell command can print arbitrary test output.
   const bindRevision =
-    !command.command && !command.checkoutId && !command.filter && !command.paths?.length
+    !command.command &&
+    command.kind !== 'rerun_failed' &&
+    !command.checkoutId &&
+    !command.filter &&
+    !command.paths?.length
   const tree = () => s.git.workingTreeId(root).catch(() => undefined)
   const before = bindRevision ? await tree() : undefined
   const started = Date.now()
@@ -750,7 +944,7 @@ export async function runVerifyRunTool(
   }
 
   const durationMs = Date.now() - started
-  const parsed = parseVerifyOutput(command.kind, combined, exitCode, command.maxFailures ?? 25)
+  const parsed = parseVerifyOutput(effectiveKind, combined, exitCode, command.maxFailures ?? 25)
   const after = before ? await tree() : undefined
   const revision = before && before === after ? before : undefined
   if (
@@ -788,9 +982,38 @@ export async function runVerifyRunTool(
     })
   }
   const rawTail = combined.trim().slice(-1200)
+  const experimentId = `exp_${randomUUID().slice(0, 12)}`
+  const evidence = store.recordEvidence({
+    taskId,
+    kind: 'test_result',
+    producer: `verify_run.${command.kind}`,
+    revision,
+    runtimeId: s.runtimeId,
+    summary: `${command.kind} ${parsed.ok && !parsed.failed ? 'passed' : 'failed'} (${durationMs}ms)`,
+    data: { command: cmdString, exitCode, failed: parsed.failed, passed: parsed.passed },
+  })
+  store.experiments.set(experimentId, {
+    id: experimentId,
+    taskId,
+    kind: command.kind,
+    command: cmdString,
+    revision,
+    dirty: !revision,
+    passed: parsed.ok && !parsed.failed,
+    exitCode,
+    durationMs,
+    failureCount: parsed.failures.length,
+    failureSignatures: parsed.failures.map(
+      (f) => `${f.file ?? ''}:${f.line ?? ''}:${f.message.slice(0, 80)}`,
+    ),
+    createdAt: new Date().toISOString(),
+    evidenceId: evidence.id,
+  })
   return {
     kind: command.kind,
     command: cmdString,
+    experimentId,
+    evidenceId: evidence.id,
     ...(revision ? { revision } : {}),
     durationMs,
     ...parsed,

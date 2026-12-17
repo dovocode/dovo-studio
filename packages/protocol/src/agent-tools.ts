@@ -95,3 +95,13 @@ export { threadWaitBarrierToolInputSchema } from './tasks/thread-barriers.js'
 export { threadGroupingToolInputSchema } from './tasks/thread-groups.js'
 export { agentWidgetsToolInputSchema } from './tasks/agent-widgets.js'
 export { prStackMergeToolInputSchema } from './scm/pr-stack-merge.js'
+export {
+  operationToolInputSchema,
+  workspaceBundleToolInputSchema,
+  watchToolInputSchema,
+  uiFlowToolInputSchema,
+  roomToolInputSchema,
+  botAskToolInputSchema,
+  desktopCuaToolInputSchema,
+  prepareProposalToolInputSchema,
+} from './tasks/agent-primitives-schema.js'

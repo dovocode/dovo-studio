@@ -526,7 +526,9 @@ it('routes Android swipes as one native gesture on the owning device session', a
   const coordinates = { startX: 600, startY: 1000, endX: 200, endY: 400 }
   try {
     await client.connect(transport)
-    expect((await client.listTools()).tools.map((tool) => tool.name)).toContain('simulator_swipe')
+    const listedNames = (await client.listTools()).tools.map((tool) => tool.name)
+    expect(listedNames).toContain('device')
+    expect(listedNames).not.toContain('simulator_swipe')
     for (const id of [
       'android:emulator',
       'remote:host:android:emulator',
@@ -758,25 +760,15 @@ it('keeps read-only providers from sending task terminal or device input', async
       'subagent_read',
       'subagent_wait',
       'subagent_cancel',
+      'subagent_detach',
       'task_checkpoint',
       'model_race',
-      'diff_hunks',
       'thread_wait_barrier',
       'thread_grouping',
       'agent_widgets',
       'pr_stack_merge',
       'second_model_review',
-      'recall_context',
       'checkpoint_rewind',
-      'live_preview',
-      'check_file_collisions',
-      'analyze_blast_radius',
-      'daily_digest',
-      'export_session_brief',
-      'linked_pr_plan',
-      'propose_project_rule',
-      'env_doctor',
-      'visual_diff',
       'code_intel',
       'verify_run',
       'git_context',
@@ -789,10 +781,15 @@ it('keeps read-only providers from sending task terminal or device input', async
       'worktree_ops',
       'usage_telemetry',
       'semantic_search',
-      'guardrails_bench',
       'workspace_intel',
-      'studio_leapfrog',
       'bot_intelligence',
+      'operation',
+      'workspace_bundle',
+      'watch',
+      'ui_flow',
+      'room',
+      'desktop_cua',
+      'prepare_proposal',
       'artifact_list',
       'artifact_read',
       'devices',

@@ -935,6 +935,32 @@ export const snapshotSchema = mutableStruct({
   dictationModelSelectionSupported: Schema.optional(Schema.Literal(true)),
   /** Transcribe audio from paired devices even when the thread belongs to another computer. */
   crossRuntimeDictationSupported: Schema.optional(Schema.Literal(true)),
+  /** Unified agent operation policies, effective capability discovery, and action-level search. */
+  agentOperationCapabilitiesSupported: Schema.optional(Schema.Literal(true)),
+  /** Approval-gated structured Git commit/push/staging mutations. */
+  agentGitMutationsSupported: Schema.optional(Schema.Literal(true)),
+  /** Approval-gated PR create/update/comment/artifact/revision-compare mutations. */
+  agentForgeMutationsSupported: Schema.optional(Schema.Literal(true)),
+  /** Full code review lifecycle (start, draft findings, prepare/publish) via MCP. */
+  agentReviewMutationsSupported: Schema.optional(Schema.Literal(true)),
+  /** Durable operation handles, receipts, and reconciliation states across reconnects. */
+  agentOperationsSupported: Schema.optional(Schema.Literal(true)),
+  /** Thread queue, schedule, steer, fork, side-thread, and handoff control via studio_threads. */
+  agentThreadControlSupported: Schema.optional(Schema.Literal(true)),
+  /** Content-addressed workspace bundles and cross-machine verification. */
+  agentWorkspaceBundlesSupported: Schema.optional(Schema.Literal(true)),
+  /** Reproducible verification experiments, bisect, and claim checks on verify_run. */
+  agentExperimentsSupported: Schema.optional(Schema.Literal(true)),
+  /** Repeatable browser/device/Studio UI verification flows and PR visual evidence. */
+  agentUiFlowsSupported: Schema.optional(Schema.Literal(true)),
+  /** Multi-condition durable event watches across CI, PRs, threads, operations, and devices. */
+  agentEventConditionsSupported: Schema.optional(Schema.Literal(true)),
+  /** Scoped Bot Room participation, versioned shared state, and Bot-to-Bot asks. */
+  agentRoomParticipationSupported: Schema.optional(Schema.Literal(true)),
+  /** Opt-in human-granted desktop computer use held under the desktop lock. */
+  agentDesktopCuaSupported: Schema.optional(Schema.Literal(true)),
+  /** Review-card proposals for MCP servers, Bots, redacted problem reports, and guest shares. */
+  agentPrepareProposalsSupported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),
   projectWorktreeTransfersSupported: Schema.optional(Schema.Boolean),

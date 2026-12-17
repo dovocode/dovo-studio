@@ -294,6 +294,40 @@ export class BotRoomStore {
     return { message, dispatches, duplicateMutation: false, depthExceeded: plan.depthExceeded }
   }
 
+  /** Record a room update from an authorized Bot member without triggering owner fanout. */
+  postMemberMessage(input: {
+    roomId: string
+    authorLabel: string
+    authorRuntimeId: string
+    authorBotId: string
+    text: string
+  }): { message: BotRoomMessage } {
+    const room = this.get(input.roomId)
+    if (!room || room.archivedAt) throw new HttpError(404, 'Bot Room not found.')
+    if (!room.members.some((m) => m.botId === input.authorBotId)) {
+      throw new HttpError(403, '[OUTSIDE_SCOPE] Only members of this Bot Room can post updates.')
+    }
+    const now = new Date().toISOString()
+    const message = decode(botRoomMessageSchema, {
+      id: randomUUID(),
+      roomId: room.id,
+      authorKind: 'bot',
+      authorRuntimeId: input.authorRuntimeId,
+      authorBotId: input.authorBotId,
+      authorLabel: input.authorLabel,
+      text: input.text,
+      mentionDepth: 0,
+      createdAt: now,
+    })
+    const updatedRoom = { ...room, updatedAt: now }
+    this.db.transaction(() => {
+      this.insertMessageStmt.run(message.id, room.id, null, JSON.stringify(message), now)
+      this.upsertRoomStmt.run(updatedRoom.id, JSON.stringify(updatedRoom), updatedRoom.updatedAt)
+    })()
+    this.invalidate()
+    return { message }
+  }
+
   updateDispatchStatus(
     roomId: string,
     dispatchId: string,

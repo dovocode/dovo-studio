@@ -118,8 +118,11 @@ it('serves dovo_task tools in-process over Streamable HTTP MCP with run-token au
   expect(names).toContain('todos')
   // Compact tool mode is on by default, deferring secondary tools into `code` discovery.
   const codeDescription = listed.tools.find((tool) => tool.name === 'code')?.description ?? ''
-  expect(codeDescription).toContain('analyze_blast_radius')
-  expect(codeDescription).toContain('recall_context')
+  expect(codeDescription).toContain('workspace_intel')
+  expect(codeDescription).toContain('semantic_search')
+  expect(codeDescription).toContain('operation')
+  expect(names).not.toContain('workspace_intel')
+  expect(names).not.toContain('semantic_search')
   expect(names).not.toContain('analyze_blast_radius')
   expect(names).not.toContain('recall_context')
 
@@ -204,8 +207,11 @@ it('serves dovo_task tools in-process over Streamable HTTP MCP with run-token au
   expect(fullListRes.status).toBe(200)
   const fullListJson = (await fullListRes.json()) as { result: { tools: Array<{ name: string }> } }
   const fullNames = fullListJson.result.tools.map((tool) => tool.name)
-  expect(fullNames).toContain('analyze_blast_radius')
-  expect(fullNames).toContain('recall_context')
+  expect(fullNames).toContain('workspace_intel')
+  expect(fullNames).toContain('semantic_search')
+  expect(fullNames).toContain('operation')
+  expect(fullNames).not.toContain('analyze_blast_radius')
+  expect(fullNames).not.toContain('recall_context')
   finishFull()
   await fullExecution.done
 })

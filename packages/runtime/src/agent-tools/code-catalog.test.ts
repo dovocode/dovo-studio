@@ -171,7 +171,7 @@ describe('code-catalog ranked tool discovery', () => {
     const names = [
       'forge_work',
       'doc_extract',
-      'recall_context',
+      'semantic_search',
       'dashboards',
       'custom_future_tool',
     ]

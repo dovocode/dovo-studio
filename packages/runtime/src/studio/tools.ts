@@ -66,6 +66,8 @@ import {
   uploadAgentBrowserFiles,
 } from '../previews/agent-browser-files.js'
 import { desktopReadiness } from '../computer-use/desktop-lock.js'
+import { describeEffectiveAgentCapabilities } from '../auth/agent-operation-policies.js'
+import { agentPrimitiveStore } from '../agent-tools/operation-store.js'
 
 export type StudioPolicy = Pick<RunPolicy, 'permissions' | 'readOnly' | 'studioTools'> &
   Partial<Pick<RunPolicy, 'taskId' | 'codeDirectories'>>
@@ -238,6 +240,9 @@ export function studioReadAction(part: string, action: unknown, input?: Record<s
         'snapshots',
         'watches',
         'answer-child-question',
+        'queue_read',
+        'triage_deck',
+        'handoff_prepare',
       ].includes(String(action))) ||
     (part === 'automations' &&
       [
@@ -250,6 +255,8 @@ export function studioReadAction(part: string, action: unknown, input?: Record<s
         'eventStatus',
         'runs',
         'wait',
+        'draft',
+        'explain',
       ].includes(String(action))) ||
     (part === 'browsers' &&
       [
@@ -428,6 +435,36 @@ export async function studioTool(
               automationStepPools: 1,
               automationPause: 1,
               automationReviewPrompt: 1,
+              agentOperationCapabilities: 1,
+              agentGitMutations: 1,
+              agentForgeMutations: 1,
+              agentReviewMutations: 1,
+              agentOperations: 1,
+              agentThreadControl: 1,
+              agentWorkspaceBundles: 1,
+              agentExperiments: 1,
+              agentUiFlows: 1,
+              agentEventConditions: 1,
+              agentRoomParticipation: 1,
+            },
+            ...(policy && 'memoryScopes' in policy
+              ? {
+                  operationCapabilities: describeEffectiveAgentCapabilities(policy as RunPolicy),
+                }
+              : {}),
+          }
+        : {}),
+      ...(wants('computers') || wants('capabilities')
+        ? {
+            hostLoad: {
+              runtimeId: s.runtimeId,
+              host: hostname(),
+              resources: s.hostResources.sample(),
+              activeThreads: workspace.tasks.filter((t) => t.status === 'running' && !t.archivedAt)
+                .length,
+              queuedThreads: workspace.tasks.filter(
+                (t) => (t.queue?.length ?? 0) > 0 && !t.archivedAt,
+              ).length,
             },
           }
         : {}),
@@ -471,6 +508,19 @@ export async function studioTool(
       forwardedThreadScope(forwardedCaller.runtimeId, forwardedCaller.threadId) !== taskId
     )
       throw new HttpError(403, 'The forwarded caller does not match the thread scope')
+    if (command.action === 'triage_deck') {
+      const items = workspace.tasks
+        .filter((task) => !task.archivedAt && !task.archived)
+        .filter(
+          (task) =>
+            task.status === 'failed' ||
+            task.status === 'review' ||
+            (task.status === 'running' && task.queuePaused),
+        )
+        .slice(0, 25)
+        .map((task) => threadBrief(s, task))
+      return { count: items.length, items }
+    }
     if (command.action === 'list') {
       const needle = command.query?.toLowerCase()
       const rows = workspace.tasks.filter((task) => {
@@ -716,6 +766,47 @@ export async function studioTool(
         ...(running ? {} : { history: threadHistory(s, thread.id) }),
       }
     }
+    if (command.action === 'queue_read') {
+      const fullTarget = s.store.task(command.id)
+      const queue = fullTarget.queue ?? []
+      return {
+        id: fullTarget.id,
+        paused: Boolean(fullTarget.queuePaused),
+        version: queue.length,
+        queuedMessages: queue.map((m) => ({
+          id: m.id,
+          text: m.text.slice(0, 2000),
+          createdAt: m.createdAt,
+        })),
+      }
+    }
+    if (command.action === 'handoff_prepare') {
+      const fullTarget = s.store.task(command.id)
+      const store = agentPrimitiveStore(s)
+      const proposal = store.createProposal({
+        taskId,
+        kind: 'thread_handoff',
+        title: `Handoff "${fullTarget.title}" to runtime ${command.targetRuntimeId}`,
+        runtimeId: s.runtimeId,
+        payload: {
+          sourceRuntimeId: s.runtimeId,
+          sourceTaskId: fullTarget.id,
+          targetRuntimeId: command.targetRuntimeId,
+          targetRepositoryId: command.targetRepositoryId ?? fullTarget.repositoryId,
+          title: fullTarget.title,
+          summary: command.summary ?? fullTarget.statusCheckpoint?.summary ?? '',
+          changedFiles: fullTarget.files.map((f) => f.path).slice(0, 50),
+          messageCount: fullTarget.messages.length,
+        },
+      })
+      return {
+        proposalId: proposal.id,
+        operationId: proposal.operationId,
+        status: 'pending_approval' as const,
+        proposal: proposal.payload,
+        note: 'Handoff card staged. Credentials, pairings, and secrets are never transferred.',
+      }
+    }
     if (command.id === taskId && !(command.action === 'send' && target.bot))
       throw new HttpError(
         409,
@@ -820,6 +911,162 @@ export async function studioTool(
     if (command.action === 'detach') {
       return promoteSubthreadsToNormal(s, { taskIds: [command.id] })
     }
+    if (
+      command.action === 'queue_add' ||
+      command.action === 'queue_edit' ||
+      command.action === 'queue_remove' ||
+      command.action === 'queue_pause' ||
+      command.action === 'queue_resume' ||
+      command.action === 'schedule' ||
+      command.action === 'start_after' ||
+      command.action === 'steer'
+    ) {
+      const fullTarget = s.store.task(command.id)
+      const currentQueue = fullTarget.queue ?? []
+      if (command.action === 'queue_pause' || command.action === 'queue_resume') {
+        const paused = command.action === 'queue_pause'
+        s.store.updateTask(command.id, (task) => ({ ...task, queuePaused: paused }))
+        return { ok: true as const, id: command.id, paused }
+      }
+      if (
+        command.action === 'queue_add' ||
+        command.action === 'schedule' ||
+        command.action === 'start_after'
+      ) {
+        const prefix =
+          command.action === 'schedule'
+            ? command.afterQuotaReset
+              ? '[Scheduled after quota reset] '
+              : command.runAt
+                ? `[Scheduled ${command.runAt}] `
+                : ''
+            : command.action === 'start_after'
+              ? `[Start after thread ${command.afterTaskId}] `
+              : ''
+        const textValue =
+          command.action === 'start_after'
+            ? `${prefix}Continue once dependency completes.`
+            : `${prefix}${command.text ?? ''}`.trim()
+        if (!textValue) throw new HttpError(400, 'Provide text to queue.')
+        const messageId = ('messageId' in command && command.messageId) || randomUUID()
+        const nextEntry = {
+          id: messageId,
+          role: 'user' as const,
+          text: textValue,
+          createdAt: new Date().toISOString(),
+        }
+        s.store.updateTask(command.id, (task) => ({
+          ...task,
+          queue: [...(task.queue ?? []), nextEntry],
+        }))
+        return {
+          ok: true as const,
+          id: command.id,
+          messageId,
+          queueLength: currentQueue.length + 1,
+          paused: Boolean(fullTarget.queuePaused),
+        }
+      }
+      if (command.action === 'queue_edit' || command.action === 'queue_remove') {
+        if (
+          command.expectedVersion !== undefined &&
+          command.expectedVersion !== currentQueue.length
+        ) {
+          throw new HttpError(
+            409,
+            `[STALE_REVISION] Queue version is ${currentQueue.length}, expected ${command.expectedVersion}. Read queue again.`,
+          )
+        }
+        const exists = currentQueue.some((m) => m.id === command.messageId)
+        if (!exists) throw new HttpError(404, `Queued message "${command.messageId}" not found.`)
+        const updatedQueue =
+          command.action === 'queue_remove'
+            ? currentQueue.filter((m) => m.id !== command.messageId)
+            : currentQueue.map((m) =>
+                m.id === command.messageId ? { ...m, text: command.text } : m,
+              )
+        s.store.updateTask(command.id, (task) => ({ ...task, queue: updatedQueue }))
+        return { ok: true as const, id: command.id, queueLength: updatedQueue.length }
+      }
+      if (command.action === 'steer') {
+        const caller = forwardedCaller ?? studioThreadCaller(s, taskId)
+        const messageId = command.messageId ?? randomUUID()
+        const sent = await runClientEffect(
+          s.tasks.sendFromAgentEffect(
+            command.id,
+            messageId,
+            command.text,
+            agentMessageSource(s, caller),
+          ),
+        )
+        return {
+          ok: true as const,
+          steered: true,
+          id: command.id,
+          messageId,
+          note: 'Steering message delivered. Once consumed by a running turn it cannot be recalled.',
+          result: sent,
+        }
+      }
+    }
+    if (command.action === 'fork' || command.action === 'side_thread_create') {
+      const fullTarget = s.store.task(command.id)
+      const caller = forwardedCaller ?? studioThreadCaller(s, taskId)
+      const isSide = command.action === 'side_thread_create'
+      const forked = s.tasks.create({
+        title: command.title ?? `${isSide ? 'Side' : 'Fork'}: ${fullTarget.title}`.slice(0, 200),
+        repositoryId: fullTarget.repositoryId,
+        agentId: fullTarget.agentId,
+        harness: fullTarget.harness,
+        agentOverrides: fullTarget.agentOverrides,
+        execution: fullTarget.execution,
+        objective: command.prompt ?? '',
+        messageSource: external?.source ?? agentMessageSource(s, caller),
+        spawnParent: {
+          runtimeId: s.runtimeId,
+          threadId: fullTarget.id,
+          title: fullTarget.title.slice(0, 400),
+        },
+      })
+      const started = await startStudioThread(s, forked.id, isSide ? true : Boolean(command.start))
+      return {
+        ...started,
+        sourceTaskId: fullTarget.id,
+        kind: isSide ? 'side_thread' : 'fork',
+        reference: safeReference(s, 'thread', forked.id),
+      }
+    }
+    if (command.action === 'side_thread_bring_back') {
+      const side = s.store.task(command.id)
+      const lastAssistant = [...side.messages].reverse().find((m) => m.role === 'assistant')
+      const summary = lastAssistant?.text.slice(0, 2000) ?? side.statusCheckpoint?.summary ?? ''
+      const parentId = side.spawnParent?.threadId ?? side.delegation?.parentTaskId
+      return {
+        ok: true as const,
+        sideThreadId: side.id,
+        parentTaskId: parentId ?? null,
+        summary,
+        changedFiles: side.files.map((f) => f.path),
+      }
+    }
+    if (command.action === 'side_thread_discard') {
+      return runClientEffect(
+        taskLifecycle(s, command.id, 'archive').pipe(Effect.provideService(RuntimeServices, s)),
+      )
+    }
+    if (command.action === 'switch_harness' || command.action === 'revert_harness') {
+      return s.leapfrog.runMcpTool(
+        s,
+        command.id,
+        {
+          action: command.action,
+          ...(command.action === 'switch_harness' && command.agentId
+            ? { targetAgentId: command.agentId }
+            : {}),
+        },
+        Boolean(policy?.readOnly),
+      )
+    }
     if (target.bot)
       throw new HttpError(403, 'Only a person can archive or restore a Bot from Dovo.')
     return runClientEffect(
@@ -838,6 +1085,43 @@ export async function studioTool(
           enabled: enabled ?? false,
         })),
       }
+    if (command.action === 'draft') {
+      const prompt = command.prompt.trim()
+      const suggestedId = `draft-${randomUUID().slice(0, 8)}`
+      return {
+        draft: true,
+        id: suggestedId,
+        name: prompt.split('\n')[0]?.slice(0, 64) || 'Draft automation',
+        trigger: /every|daily|hourly|cron|schedule/i.test(prompt) ? 'schedule' : 'manual',
+        steps: [{ id: 'step-1', kind: 'task', label: 'Run drafted objective', prompt }],
+        note: 'Draft only. Validate with dryRun or propose to human via automation_prepare.',
+      }
+    }
+    if (command.action === 'explain') {
+      const flow = workspace.automations.find((item) => item.id === command.id)
+      if (!flow) throw new HttpError(404, 'Automation not found')
+      const triggers = flow.nodes
+        .filter((n) => n.data.kind === 'trigger')
+        .map((n) => n.data.trigger)
+      const tasks = flow.nodes
+        .filter((n) => n.data.kind === 'task')
+        .map((n) => ({
+          id: n.id,
+          label: n.data.label,
+          botId: n.data.botId ?? null,
+          repositoryId: n.data.repositoryId ?? null,
+        }))
+      const reviews = flow.nodes.filter((n) => n.data.kind === 'review').map((n) => n.data.label)
+      return {
+        id: flow.id,
+        name: flow.name,
+        enabled: Boolean(flow.enabled),
+        triggers,
+        steps: tasks,
+        reviewGates: reviews,
+        edgeCount: flow.edges.length,
+      }
+    }
     if (command.action === 'readRun') return { run: s.jobs.summary(command.id) }
     if (command.action === 'runsBySubject') return { runs: s.jobs.list(undefined, command.subject) }
     if (command.action === 'definition' || command.action === 'restore') {
@@ -1003,6 +1287,19 @@ export async function studioTool(
     )
     const referenceFor = (id: string) =>
       id.startsWith('[') ? undefined : safeReference(s, 'browser', id)
+    if (command.action === 'triage_deck') {
+      const items = workspace.tasks
+        .filter((task) => !task.archivedAt && !task.archived)
+        .filter(
+          (task) =>
+            task.status === 'failed' ||
+            task.status === 'review' ||
+            (task.status === 'running' && task.queuePaused),
+        )
+        .slice(0, 25)
+        .map((task) => threadBrief(s, task))
+      return { count: items.length, items }
+    }
     if (command.action === 'list') {
       const [runtimeSessions, desktopSessions] = await Promise.all([
         s.browsers.studioList(),

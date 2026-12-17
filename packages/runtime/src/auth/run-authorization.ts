@@ -7,84 +7,11 @@ import { Schema } from 'effect'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { isRunToken } from './run-credentials.js'
-import { agentDashboardAction, agentDashboardReadActions } from '../dashboards/agent-command.js'
+import { AGENT_RUN_ALLOWED_PATHS, evaluateAgentEndpointPolicy } from './agent-operation-policies.js'
 
-const allowed = new Set([
-  '/api/studio/tools',
-  '/api/linked-projects',
-  '/api/agent/question',
-  '/api/agent/a2ui',
-  '/api/agent/mcp-events',
-  '/api/agent/code-tools',
-  '/api/agent/vision',
-  '/api/agent/help',
-  '/api/agent/conversation',
-  '/api/agent/pipeline',
-  '/api/agent/todos',
-  '/api/agent/workflow',
-  '/api/agent/dashboards',
-  '/api/agent/studio-extensions',
-  '/api/agent/secure-input',
-  '/api/agent/skill',
-  '/api/agent/skill-proposal',
-  '/api/agent/bot-wakeup',
-  '/api/agent/bot-mcp',
-  '/api/agent/bot-item',
-  '/api/agent/bot-suggest',
-  '/api/agent/task-checkpoint',
-  '/api/agent/model-race',
-  '/api/agent/diff-hunks',
-  '/api/agent/second-model-review',
-  '/api/agent/recall-context',
-  '/api/agent/checkpoint-rewind',
-  '/api/agent/live-preview',
-  '/api/agent/check-file-collisions',
-  '/api/agent/analyze-blast-radius',
-  '/api/agent/daily-digest',
-  '/api/agent/export-session-brief',
-  '/api/agent/linked-pr-plan',
-  '/api/agent/propose-project-rule',
-  '/api/agent/env-doctor',
-  '/api/agent/visual-diff',
-  '/api/agent/thread-prepare',
-  '/api/subagents/spawn',
-  '/api/subagents/list',
-  '/api/subagents/send',
-  '/api/subagents/answer',
-  '/api/subagents/read',
-  '/api/subagents/wait',
-  '/api/subagents/cancel',
-  '/api/subagents/detach',
-  '/api/memory/agent/list',
-  '/api/memory/agent/history',
-  '/api/memory/agent/read',
-  '/api/memory/agent/write',
-  '/api/memory/agent/delete',
-  '/api/artifacts/list',
-  '/api/artifacts/read',
-  '/api/artifacts/create',
-  '/api/artifacts/update',
-  '/api/pipeline-watch',
-  '/api/pull-request-watch',
-  '/api/previews/browser/agent',
-  '/api/previews/devices',
-  '/api/previews/action',
-  '/api/previews/simulator/open',
-  '/api/previews/simulator/input',
-  '/api/device-hosts/install',
-  '/api/device-hosts/deploy',
-  '/api/device-hosts/forward',
-  '/api/device-hosts/forward/stop',
-  '/api/terminals/run',
-  '/api/terminals/summary',
-  '/api/terminals/send',
-  '/api/terminals/screen',
-  '/api/terminals/close',
-  '/api/terminals/update',
-  '/api/terminals/ticket',
-])
-const denied = () => {
-  throw new HttpError(403, 'Operation is outside this agent run’s scope')
+const allowed = AGENT_RUN_ALLOWED_PATHS
+const denied = (message = 'Operation is outside this agent run’s scope') => {
+  throw new HttpError(403, message)
 }
 const record = (value: unknown) => decode(Schema.Record(Schema.String, Schema.Unknown), value)
 
@@ -144,63 +71,14 @@ export function authorizeRunRoute(
     !ownsRun
   )
     denied()
-  // Conversation questions and progress are allowed in read-only runs. They never
-  // grant filesystem access or change another thread's configuration.
-  if (
-    path === '/api/agent/secure-input' &&
-    (grant.readOnly || (grant.sandboxMode && grant.sandboxMode !== 'danger-full-access'))
-  )
-    denied()
-  if (
-    path === '/api/agent/dashboards' &&
-    grant.readOnly &&
-    !agentDashboardReadActions.includes(agentDashboardAction(input.command))
-  )
-    denied()
-  if (
-    path === '/api/agent/bot-mcp' &&
-    (!grant.memoryScopes.includes('bot') ||
-      (grant.readOnly && record(input.command).action !== 'list'))
-  )
-    denied()
-  if (
-    path === '/api/agent/bot-wakeup' &&
-    (!grant.memoryScopes.includes('bot') ||
-      (grant.readOnly && record(input.command).action !== 'list'))
-  )
-    denied()
-  if (
-    path === '/api/agent/bot-item' &&
-    (!grant.memoryScopes.includes('bot') ||
-      (grant.readOnly && !['list', 'show'].includes(String(record(input.command).action ?? ''))))
-  )
-    denied()
-  if (
-    path === '/api/agent/bot-suggest' &&
-    !(grant.botSuggestEnabled || grant.memoryScopes.includes('bot'))
-  )
-    denied()
-  if (
-    path === '/api/agent/model-race' &&
-    grant.readOnly &&
-    record(input.command).action !== 'status'
-  )
-    denied()
-  if (path === '/api/agent/diff-hunks' && grant.readOnly && record(input.command).action !== 'list')
-    denied()
-  if (
-    path === '/api/agent/second-model-review' &&
-    grant.readOnly &&
-    record(input.command).action !== 'read'
-  )
-    denied()
-  if (
-    path === '/api/agent/checkpoint-rewind' &&
-    grant.readOnly &&
-    record(input.command).action !== 'list'
-  )
-    denied()
-  if (path.startsWith('/api/agent/')) return grant
+  if (path.startsWith('/api/agent/')) {
+    const decision = evaluateAgentEndpointPolicy(path, grant, input.command)
+    if (!decision.allowed) {
+      const suffix = decision.recovery ? ` ${decision.recovery}` : ''
+      denied(`[${decision.reason}] ${decision.message}.${suffix}`)
+    }
+    return grant
+  }
   if (path === '/api/studio/tools') {
     if (!ownsRun) denied()
     const part = typeof input.part === 'string' ? input.part : ''
@@ -310,6 +188,7 @@ export function authorizeRunRoute(
     if (
       grant.readOnly &&
       path !== '/api/previews/devices' &&
+      path !== '/api/devices/reservations' &&
       !(
         path === '/api/previews/action' &&
         ['screenshot', 'apps', 'capabilities', 'readiness', 'ui_snapshot', 'ui_wait'].some(

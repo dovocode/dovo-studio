@@ -779,6 +779,49 @@ export function route(
       if (isAgentToolsRoute(method, path)) {
         return yield* agentToolsRoute(request, path, run)
       }
+      if (
+        run &&
+        method === 'POST' &&
+        (path === '/api/devices/reservations' ||
+          path === '/api/devices/reserve' ||
+          path === '/api/devices/release')
+      ) {
+        const raw = yield* serviceResult(body(request, 16 * 1024))
+        if (path === '/api/devices/reservations') {
+          return { reservations: s.deviceReservations.list() }
+        }
+        const input = decode(
+          mutableStruct({
+            taskId: Schema.String,
+            deviceId: maxValue(minValue(Schema.String, 1), 200),
+            leaseMs: Schema.optional(
+              Schema.Number.pipe(
+                Schema.check(Schema.isInt()),
+                Schema.check(Schema.isBetween({ minimum: 5000, maximum: 3_600_000 })),
+              ),
+            ),
+            generation: Schema.optional(Schema.Int),
+          }),
+          raw,
+        )
+        if (path === '/api/devices/reserve') {
+          const reservation = s.deviceReservations.reserve(
+            input.deviceId,
+            run.taskId,
+            input.leaseMs ?? 10 * 60 * 1000,
+          )
+          return { reservation }
+        }
+        const existing = s.deviceReservations.get(input.deviceId)
+        const released = existing
+          ? s.deviceReservations.release(
+              input.deviceId,
+              run.taskId,
+              input.generation ?? existing.generation,
+            )
+          : false
+        return { released, deviceId: input.deviceId }
+      }
       if (method === 'POST' && path === '/api/agent/skill') {
         if (!run) throw new HttpError(403, 'Skill reads require an active agent run')
         const input = decode(
