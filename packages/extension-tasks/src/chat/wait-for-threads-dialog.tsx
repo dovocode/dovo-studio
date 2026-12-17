@@ -415,64 +415,76 @@ export function ActiveThreadBarriersBanner({
   return (
     <section
       aria-label="Waiting thread barriers"
-      className="space-y-1.5 rounded-xl border border-border bg-muted/25 p-2.5 text-xs"
+      className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/45 p-3 text-xs"
     >
-      <div className="flex items-center gap-1.5 font-medium text-foreground">
-        <Clock className="size-3.5 text-primary" />
-        <span>Waiting to run ({waiting.length})</span>
+      <div className="flex items-center gap-2 font-medium text-ink-primary">
+        <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-border-hairline bg-surface-l3 text-ink-accent">
+          <Clock className="size-3" aria-hidden="true" />
+        </span>
+        <span>Waiting to run</span>
+        <span className="rounded-full border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums text-ink-secondary">
+          {waiting.length}
+        </span>
       </div>
-      {waiting.map((barrier) => {
-        const doneCount = barrier.targets.filter((t) => t.satisfied).length
-        return (
-          <div
-            key={barrier.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-background px-2.5 py-1.5"
-          >
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="truncate font-medium text-foreground">{barrier.action.prompt}</div>
-              <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
-                <span>
-                  {doneCount}/{barrier.targets.length} ready ({barrier.mode})
-                </span>
-                {barrier.targets.map((t) => (
-                  <span
-                    key={t.taskId}
-                    className={`rounded-full border px-1.5 py-0.25 text-[10px] ${
-                      t.satisfied
-                        ? 'border-status-success/40 bg-status-success/10 text-status-success'
-                        : 'border-border bg-muted/40 text-muted-foreground'
-                    }`}
-                  >
-                    {t.title || t.taskId.slice(0, 8)} →{' '}
-                    {t.desiredStates.map((s) => THREAD_DESIRED_STATE_LABELS[s]).join('/')}
-                    {t.satisfied ? ' ✓' : t.observedState ? ` (${t.observedState})` : ''}
+      <div className="space-y-1.5">
+        {waiting.map((barrier) => {
+          const doneCount = barrier.targets.filter((t) => t.satisfied).length
+          return (
+            <div
+              key={barrier.id}
+              className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-border-hairline bg-surface-l1/90 px-3 py-2"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div
+                  className="truncate text-xs font-medium text-ink-primary"
+                  title={barrier.action.prompt}
+                >
+                  {barrier.action.prompt}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-tertiary">
+                  <span className="tabular-nums text-ink-secondary">
+                    {doneCount}/{barrier.targets.length} ready ({barrier.mode})
                   </span>
-                ))}
+                  {barrier.targets.map((t) => (
+                    <span
+                      key={t.taskId}
+                      className={`max-w-full truncate rounded-full border px-2 py-0.5 text-[10px] leading-tight ${
+                        t.satisfied
+                          ? 'border-status-success-border bg-status-success-soft text-status-success'
+                          : 'border-border-hairline bg-surface-l2/70 text-ink-secondary'
+                      }`}
+                    >
+                      {t.title || t.taskId.slice(0, 8)} →{' '}
+                      {t.desiredStates.map((s) => THREAD_DESIRED_STATE_LABELS[s]).join('/')}
+                      {t.satisfied ? ' ✓' : t.observedState ? ` (${t.observedState})` : ''}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 rounded-[var(--radius-control)] px-2.5 text-[11px]"
+                  onClick={() => onTriggerNow(barrier.id)}
+                >
+                  Run now
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 rounded-[var(--radius-control)] px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+                  onClick={() => onCancel(barrier.id)}
+                >
+                  Cancel
+                </Button>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-6 px-2 text-[11px]"
-                onClick={() => onTriggerNow(barrier.id)}
-              >
-                Run now
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-6 px-2 text-[11px]"
-                onClick={() => onCancel(barrier.id)}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )
-      })}
+          )
+        })}
+      </div>
     </section>
   )
 }

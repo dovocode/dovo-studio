@@ -28,6 +28,7 @@ export interface ThreadBarrierRuntimeHooks {
     prompt: string
     messageId: string
   }) => Promise<{ taskId: string; messageId: string }>
+  onChanged?: () => void
 }
 
 interface BarrierRow {
@@ -141,8 +142,28 @@ export class ThreadWaitBarrierStore {
         barrier.updatedAt,
       )
     this.hasWaitingBarriers = true
+    this.hooks?.onChanged?.()
     void this.evaluateAll()
     return this.get(barrier.id) ?? barrier
+  }
+
+  /** Return destination task IDs that currently have at least one waiting `send` barrier. */
+  waitingDestinationTaskIds(): Set<string> {
+    if (this.hasWaitingBarriers === false) return new Set()
+    const rows = this.db
+      .prepare(`SELECT action_json FROM thread_wait_barriers WHERE status = 'waiting'`)
+      .all() as { action_json: string }[]
+    this.hasWaitingBarriers = rows.length > 0
+    const ids = new Set<string>()
+    for (const row of rows) {
+      try {
+        const action = JSON.parse(row.action_json) as ThreadBarrierAction
+        if (action.kind === 'send' && action.taskId) ids.add(action.taskId)
+      } catch {
+        // Ignore malformed action payloads.
+      }
+    }
+    return ids
   }
 
   get(id: string): ThreadWaitBarrier | undefined {
@@ -194,7 +215,10 @@ export class ThreadWaitBarrierStore {
          WHERE id = ? AND status = 'waiting'`,
       )
       .run(now, id)
-    if (info.changes > 0) this.hasWaitingBarriers = undefined
+    if (info.changes > 0) {
+      this.hasWaitingBarriers = undefined
+      this.hooks?.onChanged?.()
+    }
     const found = this.get(id)
     if (!found) throw new HttpError(404, 'Wait barrier not found.')
     if (info.changes === 0 && found.status !== 'cancelled') {
@@ -266,6 +290,8 @@ export class ThreadWaitBarrierStore {
     if (claim.changes === 0) {
       return this.get(barrier.id) ?? barrier
     }
+    this.hasWaitingBarriers = undefined
+    this.hooks?.onChanged?.()
     const messageId = `barrier:${barrier.id}`
     try {
       const result =

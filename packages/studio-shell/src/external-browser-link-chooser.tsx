@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowUpRight, Globe, Laptop, Lock, RotateCw, UserRound } from 'lucide-react'
+import { ArrowUpRight, ExternalLink, Globe, Laptop, Lock, RotateCw, UserRound } from 'lucide-react'
 import {
   previewUrl,
   randomUUID,
@@ -24,9 +24,10 @@ function parseLinkSummary(url: string) {
     return {
       host: parsed.host || url,
       secure: parsed.protocol === 'https:',
+      protocol: parsed.protocol.replace(/:$/, '').toUpperCase(),
     }
   } catch {
-    return { host: '', secure: false }
+    return { host: '', secure: false, protocol: '' }
   }
 }
 
@@ -34,7 +35,7 @@ function ProfileAvatar({ emoji }: { emoji?: string }) {
   return (
     <span
       aria-hidden="true"
-      className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/70 text-sm leading-none text-muted-foreground"
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 text-sm leading-none text-ink-secondary transition-colors group-hover:border-border-default group-hover:text-ink-primary"
     >
       {emoji ? emoji : <UserRound className="size-3.5" />}
     </span>
@@ -60,17 +61,17 @@ function RemoteComputerRow({
 
   if (catalog.loading && profiles.length === 0) {
     return (
-      <div className="flex min-w-0 items-center gap-2.5 px-3 py-2.5">
+      <div className="flex min-w-0 items-center gap-3 px-3.5 py-2.5">
         <span
           aria-hidden="true"
-          className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/60 text-muted-foreground"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 text-ink-secondary"
         >
           <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
         </span>
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-primary">
           {name}
         </span>
-        <span role="status" className="shrink-0 text-xs text-muted-foreground">
+        <span role="status" className="shrink-0 text-[11px] text-ink-tertiary">
           Loading profiles…
         </span>
       </div>
@@ -79,24 +80,24 @@ function RemoteComputerRow({
 
   if (catalog.error) {
     return (
-      <div className="flex min-w-0 flex-col gap-2 px-3 py-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 flex-col gap-2 px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden="true"
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/60 text-muted-foreground"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 text-ink-secondary"
           >
             <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium text-foreground">{name}</p>
-            <p role="alert" className="break-words text-xs text-destructive">
+            <p className="truncate text-[13px] font-medium text-ink-primary">{name}</p>
+            <p role="alert" className="break-words text-[11px] text-status-danger">
               {catalog.error}
             </p>
           </div>
           <Button
             size="sm"
             variant="outline"
-            className="h-7 shrink-0 gap-1.5 px-2.5 text-xs"
+            className="h-7 shrink-0 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[11px]"
             disabled={busy}
             aria-label={`Retry profiles on ${name}`}
             onClick={() => void catalog.refresh()}
@@ -117,24 +118,24 @@ function RemoteComputerRow({
         disabled={disabled}
         aria-label={`${item.name} · ${name}`}
         onClick={() => choose(item.id, profile.id)}
-        className="group flex w-full min-w-0 items-center gap-2.5 px-3 py-2 text-left transition-colors first:rounded-t-[11px] last:rounded-b-[11px] hover:bg-accent/55 focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+        className="group flex w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left transition-colors first:rounded-t-[calc(var(--radius-card)-1px)] last:rounded-b-[calc(var(--radius-card)-1px)] hover:bg-surface-l2/80 focus-visible:bg-surface-l2/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus disabled:pointer-events-none disabled:opacity-50"
       >
         <span
           aria-hidden="true"
-          className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors group-hover:bg-secondary group-hover:text-foreground"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 text-ink-secondary transition-colors group-hover:border-border-default group-hover:text-ink-primary"
         >
           <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
         </span>
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-primary">
           {name}
         </span>
-        <span className="inline-flex max-w-32 shrink-0 items-center gap-1 truncate rounded-md bg-secondary/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+        <span className="inline-flex max-w-32 shrink-0 items-center gap-1 truncate rounded-md border border-border-hairline bg-surface-l3/80 px-2 py-0.5 text-[10px] font-medium leading-none text-ink-secondary">
           {item.emoji && <span aria-hidden="true">{item.emoji}</span>}
           <span className="truncate">{item.name}</span>
         </span>
         <ArrowUpRight
           aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+          className="size-3.5 shrink-0 text-ink-tertiary/70 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ink-primary"
         />
       </button>
     )
@@ -142,17 +143,17 @@ function RemoteComputerRow({
 
   if (profiles.length > 1) {
     return (
-      <div className="min-w-0 px-3 py-2.5">
-        <div className="mb-2 flex min-w-0 items-center gap-2.5">
+      <div className="min-w-0 px-3.5 py-2.5">
+        <div className="mb-2 flex min-w-0 items-center gap-3">
           <span
             aria-hidden="true"
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/60 text-muted-foreground"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 text-ink-secondary"
           >
             <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
           </span>
-          <span className="min-w-0 truncate text-[13px] font-medium text-foreground">{name}</span>
+          <span className="min-w-0 truncate text-[13px] font-medium text-ink-primary">{name}</span>
         </div>
-        <div className="flex flex-wrap gap-1.5 pl-9">
+        <div className="flex flex-wrap gap-1.5 pl-11">
           {profiles.map((item) => (
             <button
               key={item.id}
@@ -160,7 +161,7 @@ function RemoteComputerRow({
               disabled={disabled}
               aria-label={`${item.name} · ${name}`}
               onClick={() => choose(item.id, profile.id)}
-              className="group inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-border/60 bg-background/60 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-border hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              className="group inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l1 px-2.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:border-border-default hover:bg-surface-l2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus disabled:pointer-events-none disabled:opacity-50"
             >
               {item.emoji ? (
                 <span aria-hidden="true" className="text-xs leading-none">
@@ -169,13 +170,13 @@ function RemoteComputerRow({
               ) : (
                 <UserRound
                   aria-hidden="true"
-                  className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground"
+                  className="size-3 shrink-0 text-ink-tertiary group-hover:text-ink-primary"
                 />
               )}
               <span className="truncate">{item.name}</span>
               <ArrowUpRight
                 aria-hidden="true"
-                className="size-3 shrink-0 text-muted-foreground/60 group-hover:text-foreground"
+                className="size-3 shrink-0 text-ink-tertiary/70 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ink-primary"
               />
             </button>
           ))}
@@ -316,36 +317,65 @@ function ExternalBrowserLinkChooserDialog({
         if (!open) dismiss()
       }}
     >
-      <DialogContent className="flex max-h-[85dvh] max-w-md min-w-0 flex-col gap-0 overflow-hidden p-0">
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden p-5 [&>*]:min-w-0">
-          <div className="space-y-3">
-            <DialogTitle className="pr-8">Open external link</DialogTitle>
-            <DialogDescription asChild>
-              <div className="flex min-w-0 items-start gap-2.5 rounded-xl border border-border/60 bg-muted/40 px-3 py-2.5">
-                <span
-                  aria-hidden="true"
-                  className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
-                >
-                  {summary.secure ? <Lock className="size-3.5" /> : <Globe className="size-3.5" />}
-                </span>
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  {summary.host && (
-                    <p className="truncate text-xs font-medium text-foreground">{summary.host}</p>
-                  )}
-                  <p className="font-mono text-[11px] leading-4 text-muted-foreground [overflow-wrap:anywhere]">
-                    {link.url}
-                  </p>
-                </div>
-              </div>
-            </DialogDescription>
+      <DialogContent className="studio-menu-surface flex max-h-[85dvh] max-w-md min-w-0 flex-col gap-0 overflow-hidden rounded-[var(--radius-overlay)] border-border-default bg-[var(--surface-overlay-effective)] p-0 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]">
+        <header className="flex shrink-0 items-center gap-3 border-b border-border-hairline bg-surface-l2/60 px-5 py-4 pr-16">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-accent">
+            <ExternalLink className="size-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="pr-0 text-sm font-semibold tracking-tight text-ink-primary">
+              Open external link
+            </DialogTitle>
+            <p className="truncate text-xs text-ink-tertiary">
+              Choose a browser profile or connected computer.
+            </p>
           </div>
+          {queuedCount > 1 && (
+            <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2 py-0.5 text-[10px] font-medium tabular-nums text-ink-secondary">
+              +{queuedCount - 1} more
+            </span>
+          )}
+        </header>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden p-4 [&>*]:min-w-0">
+          <DialogDescription asChild>
+            <div className="flex min-w-0 items-start gap-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 px-3.5 py-2.5">
+              <span
+                aria-hidden="true"
+                className={
+                  summary.secure
+                    ? 'mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-status-success-border bg-status-success-soft text-status-success'
+                    : 'mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-secondary'
+                }
+              >
+                {summary.secure ? <Lock className="size-3.5" /> : <Globe className="size-3.5" />}
+              </span>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                {summary.host && (
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <p className="min-w-0 truncate text-xs font-medium text-ink-primary">
+                      {summary.host}
+                    </p>
+                    {summary.protocol && (
+                      <span className="shrink-0 rounded-md border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-ink-tertiary">
+                        {summary.protocol}
+                      </span>
+                    )}
+                  </div>
+                )}
+                <p className="max-h-20 overflow-y-auto font-mono text-[11px] leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
+                  {link.url}
+                </p>
+              </div>
+            </div>
+          </DialogDescription>
 
           <section className="min-w-0 space-y-1.5">
-            <h3 className="flex items-center gap-1.5 px-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <h3 className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
               <Laptop className="size-3 shrink-0" aria-hidden="true" />
               On this computer
             </h3>
-            <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-card/40">
+            <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/30">
               {localProfiles.map((profile, index) => (
                 <button
                   key={profile.id}
@@ -353,20 +383,20 @@ function ExternalBrowserLinkChooserDialog({
                   disabled={busy}
                   aria-label={`${profile.name} · This computer`}
                   onClick={() => void choose(profile.id)}
-                  className="group flex w-full min-w-0 items-center gap-2.5 px-3 py-2.5 text-left transition-colors first:rounded-t-[11px] last:rounded-b-[11px] hover:bg-accent/55 focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                  className="group flex w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left transition-colors first:rounded-t-[calc(var(--radius-card)-1px)] last:rounded-b-[calc(var(--radius-card)-1px)] hover:bg-surface-l2/80 focus-visible:bg-surface-l2/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus disabled:pointer-events-none disabled:opacity-50"
                 >
                   <ProfileAvatar emoji={profile.emoji} />
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-primary">
                     {profile.name}
                   </span>
                   {index === 0 && (
-                    <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                    <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2 py-0.5 text-[10px] font-medium leading-none text-ink-accent">
                       Primary
                     </span>
                   )}
                   <ArrowUpRight
                     aria-hidden="true"
-                    className="size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+                    className="size-3.5 shrink-0 text-ink-tertiary/70 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ink-primary"
                   />
                 </button>
               ))}
@@ -375,12 +405,12 @@ function ExternalBrowserLinkChooserDialog({
 
           {connectedRuntimes.length > 0 && (
             <section className="min-w-0 space-y-1.5">
-              <h3 className="flex items-center gap-1.5 px-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              <h3 className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
                 <Globe className="size-3 shrink-0" aria-hidden="true" />
                 Remote browsers
                 <span className="tabular-nums opacity-70">{connectedRuntimes.length}</span>
               </h3>
-              <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-card/40">
+              <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/30">
                 {connectedRuntimes.map((runtime) => (
                   <RemoteComputerRow
                     key={runtime.profile.id}
@@ -396,24 +426,33 @@ function ExternalBrowserLinkChooserDialog({
           )}
 
           {error && (
-            <p role="alert" className="break-words text-xs text-destructive">
+            <p
+              role="alert"
+              className="rounded-[var(--radius-inner)] border border-status-danger-border bg-status-danger-soft px-3 py-2 break-words text-xs text-status-danger"
+            >
               {error}
             </p>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 px-5 py-3.5">
+        <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border-hairline bg-surface-l1/60 px-5 py-3">
           <div className="min-w-0">
             {queuedCount > 1 && (
-              <p role="status" className="truncate text-xs text-muted-foreground">
+              <p role="status" className="truncate text-[11px] tabular-nums text-ink-tertiary">
                 {queuedCount} links waiting
               </p>
             )}
           </div>
-          <Button variant="outline" size="sm" disabled={busy} onClick={dismiss}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0 rounded-[var(--radius-control)] px-2.5 text-xs"
+            disabled={busy}
+            onClick={dismiss}
+          >
             Cancel this link
           </Button>
-        </div>
+        </footer>
       </DialogContent>
     </Dialog>
   )

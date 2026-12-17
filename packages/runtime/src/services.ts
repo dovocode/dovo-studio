@@ -942,6 +942,7 @@ export function createServices(
     const familyWorking = indexTaskFamilyWorking(
       entries.map((task) => ({ ...task, threadWatches: remote.get(task.id) })),
     )
+    const waitingBarrierTasks = threadBarriers.waitingDestinationTaskIds()
     return entries.map((task) => {
       const threadWatches = remote.get(task.id)
       const rolledCounts = rolled.get(task.id)
@@ -957,23 +958,25 @@ export function createServices(
           (watch.offline || watch.snapshot?.phase !== 'completed'),
       )
 
+      const waitingOnBarrier = waitingBarrierTasks.has(task.id)
       const waiting =
         !task.archived &&
         !task.archivedAt &&
-        (task.status === 'review' || task.status === 'done') &&
         !task.runPhase &&
         !task.activeRunId &&
         !taskIsWorking({ ...task, threadWatches }) &&
-        !task.queue?.length &&
-        !task.draft.trim() &&
-        !task.draftAttachments?.length &&
-        !task.error &&
-        (familyWorking(task.id) ||
-          (!permissionPolicyReadOnly(resolveTaskAgent(task, agents)) &&
-            ((settings.enablePullRequestWatching && pulls.has(task.id)) ||
-              (settings.enablePipelineWatching && pipelines.has(task.id)) ||
-              (settings.enableStudioThreads && remoteWaiting) ||
-              !!(watchCounts?.pipelines || watchCounts?.pullRequests))))
+        (waitingOnBarrier ||
+          ((task.status === 'review' || task.status === 'done') &&
+            !task.queue?.length &&
+            !task.draft.trim() &&
+            !task.draftAttachments?.length &&
+            !task.error &&
+            (familyWorking(task.id) ||
+              (!permissionPolicyReadOnly(resolveTaskAgent(task, agents)) &&
+                ((settings.enablePullRequestWatching && pulls.has(task.id)) ||
+                  (settings.enablePipelineWatching && pipelines.has(task.id)) ||
+                  (settings.enableStudioThreads && remoteWaiting) ||
+                  !!(watchCounts?.pipelines || watchCounts?.pullRequests))))))
       if (
         !!task.waitingForFeedback === waiting &&
         isDeepStrictEqual(task.threadWatches, threadWatches) &&
@@ -1382,6 +1385,9 @@ export function createServices(
       }))
       await tasks.send(taskId, messageId, prompt)
       return { taskId, messageId }
+    },
+    onChanged: () => {
+      store.update((workspace) => workspace)
     },
   })
   // Auto-deliver opt-in cross-thread completion watches & evaluate Thread Wait Barriers.

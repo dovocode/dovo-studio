@@ -84,7 +84,7 @@ export function ActiveBarriersPill({
                   onClick={() => {
                     void request(
                       '/api/tasks/barriers/trigger-now',
-                      { id: barrier.id },
+                      { barrierId: barrier.id },
                       Schema.Unknown,
                     )
                       .then(() => window.dispatchEvent(new CustomEvent('dovo:barriers-changed')))
@@ -99,7 +99,11 @@ export function ActiveBarriersPill({
                   variant="ghost"
                   className="h-5 px-1.5 text-[10px]"
                   onClick={() => {
-                    void request('/api/tasks/barriers/cancel', { id: barrier.id }, Schema.Unknown)
+                    void request(
+                      '/api/tasks/barriers/cancel',
+                      { barrierId: barrier.id },
+                      Schema.Unknown,
+                    )
                       .then(() => window.dispatchEvent(new CustomEvent('dovo:barriers-changed')))
                       .catch(() => undefined)
                   }}

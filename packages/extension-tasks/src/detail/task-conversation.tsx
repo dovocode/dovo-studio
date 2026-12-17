@@ -1022,7 +1022,7 @@ export function TaskConversation({
               <ReviewCommentsTray task={task} className="px-5 pb-2" />
               <ActiveSubagentsStrip task={task} onOpenAgents={onOpenAgents} />
               {!temporary && !welcome && (
-                <div className="space-y-2 px-5 pb-2 empty:hidden">
+                <div className="mx-auto w-full max-w-[var(--chat-max)] space-y-2 px-5 pb-2 empty:hidden">
                   <ActiveThreadBarriersBanner
                     barriers={threadBarriers}
                     onTriggerNow={(barrierId) => {

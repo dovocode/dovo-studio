@@ -88,18 +88,23 @@ export function BookmarkManager({
     }
   }
   return (
-    <details className="studio-browser-disclosure px-3 py-2 text-xs">
-      <summary className="flex cursor-pointer items-center gap-2 font-medium text-ink-primary">
-        <FolderCog size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-        <span className="flex-1 truncate">Manage bookmarks · {name}</span>
+    <details className="studio-browser-disclosure text-xs">
+      <summary className="flex cursor-pointer items-center gap-2.5 px-3.5 py-2.5 font-medium text-ink-primary transition-colors hover:bg-surface-l2/70">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border-hairline bg-surface-l1 text-ink-secondary">
+          <FolderCog size={12} aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1 truncate">Manage bookmarks</span>
+        <span className="max-w-32 shrink-0 truncate rounded-md border border-border-hairline bg-surface-l3/80 px-2 py-0.5 text-[10px] font-medium leading-none text-ink-secondary">
+          {name}
+        </span>
         <ChevronDown
           size={13}
           className="studio-browser-disclosure-chevron shrink-0 text-ink-tertiary"
           aria-hidden="true"
         />
       </summary>
-      <div className="mt-2.5 space-y-2 pb-1">
-        <p className="text-muted-foreground">
+      <div className="space-y-2.5 border-t border-border-hairline/70 bg-surface-l1/40 px-3.5 py-3">
+        <p className="text-[11px] leading-relaxed text-ink-tertiary">
           Only the current profile on this {target.kind === 'remote' ? 'remote computer' : 'device'}
           . Supports HTML bookmarks, Chrome Bookmarks JSON, exported history JSON/CSV, open tabs
           JSON, and Dovo backups. Login data, passwords, cookies, and secret files are never

@@ -10,15 +10,16 @@ import {
   taskHasParentLink,
   taskSnoozeMenuChoices,
   taskIsWorking,
+  threadWaitBarrierListResponseSchema,
   threadWaitBarrierSingleResponseSchema,
   watchRuntimeSettled,
   settledSummaryPageSize,
   supportsSettledSummaryPaging,
   omittedSettledCount,
+  type ThreadWaitBarrier,
 } from '@dovo/protocol'
 import { WaitForThreadsDialog } from '../chat/wait-for-threads-dialog'
 import { LinkSubthreadsDialog } from './link-subthreads-dialog'
-import { ActiveBarriersPill } from './active-barriers-pill'
 import { Schema } from 'effect'
 import { orderThreadSections, settledThreadPreviewLimit } from '@dovo/protocol'
 import { SectionOrderDialog } from './section-order-dialog'
@@ -59,6 +60,7 @@ import {
   collectTasks,
   retainTaskOwner,
   hiddenSideDraft,
+  taskCollectionKey,
   type TaskEntry,
   type TaskOwner,
   type TaskSource,
@@ -143,6 +145,91 @@ export function TaskList({
   const canCreateBarriers = sources.some(
     (source) => source.online && source.snapshot?.threadBarriersSupported === true,
   )
+  const [waitingBarriers, setWaitingBarriers] = useState<
+    { runtimeId: string | null; barrier: ThreadWaitBarrier }[]
+  >([])
+  const barrierSourcesKey = sources
+    .filter((source) => source.online && source.snapshot?.threadBarriersSupported === true)
+    .map((source) => source.runtimeId ?? '')
+    .join('|')
+  const watchedBarrierTargetKey = useMemo(() => {
+    if (!waitingBarriers.length) return ''
+    const statusByTaskKey = new Map(
+      sources.flatMap((source) =>
+        source.workspace.tasks.map(
+          (task) => [taskCollectionKey(source.runtimeId, task.id), task.status] as const,
+        ),
+      ),
+    )
+    return waitingBarriers
+      .flatMap(({ runtimeId, barrier }) =>
+        barrier.targets.map((target) => {
+          const key = taskCollectionKey(runtimeId, target.taskId)
+          return `${key}:${statusByTaskKey.get(key) ?? ''}`
+        }),
+      )
+      .join('|')
+  }, [waitingBarriers, sources])
+  const sourcesRef = useRef(sources)
+  sourcesRef.current = sources
+  const storeRef = useRef(store)
+  storeRef.current = store
+  useEffect(() => {
+    const supportedSources = sourcesRef.current.filter(
+      (source) => source.online && source.snapshot?.threadBarriersSupported === true,
+    )
+    if (!supportedSources.length) {
+      setWaitingBarriers((previous) => (previous.length ? [] : previous))
+      return
+    }
+    let active = true
+    const load = () => {
+      const currentSources = sourcesRef.current.filter(
+        (source) => source.online && source.snapshot?.threadBarriersSupported === true,
+      )
+      void Promise.all(
+        currentSources.map((source) =>
+          taskActionClient(storeRef.current, source)
+            .request(
+              '/api/tasks/barriers/list',
+              { status: 'waiting' },
+              threadWaitBarrierListResponseSchema,
+            )
+            .then((res) =>
+              res.barriers
+                .filter((barrier) => barrier.status === 'waiting')
+                .map((barrier) => ({ runtimeId: source.runtimeId, barrier })),
+            )
+            .catch(() => [] as { runtimeId: string | null; barrier: ThreadWaitBarrier }[]),
+        ),
+      ).then((results) => {
+        if (!active) return
+        const next = results.flat()
+        setWaitingBarriers((previous) =>
+          previous.length === 0 && next.length === 0
+            ? previous
+            : JSON.stringify(previous) === JSON.stringify(next)
+              ? previous
+              : next,
+        )
+      })
+    }
+    load()
+    window.addEventListener('dovo:barriers-changed', load)
+    return () => {
+      active = false
+      window.removeEventListener('dovo:barriers-changed', load)
+    }
+  }, [barrierSourcesKey, watchedBarrierTargetKey])
+  const waitingBarrierTaskKeys = useMemo(() => {
+    const keys = new Set<string>()
+    for (const { runtimeId, barrier } of waitingBarriers) {
+      if (barrier.action.kind === 'send') {
+        keys.add(taskCollectionKey(runtimeId, barrier.action.taskId))
+      }
+    }
+    return keys
+  }, [waitingBarriers])
   const [linkDialogOpen, setLinkDialogOpen] = useState(false)
   const [linkBusy, setLinkBusy] = useState(false)
   const [linkError, setLinkError] = useState('')
@@ -535,15 +622,45 @@ export function TaskList({
           },
         ]
       : []
+    const isEntryWaiting = (entry: TaskEntry) =>
+      Boolean(entry.task.waitingForFeedback || waitingBarrierTaskKeys.has(entry.key))
     const active = tasks.filter(
-      ({ task, needsInput }) =>
-        !task.pinned &&
-        !needsInput &&
-        !task.archived &&
-        !task.archivedAt &&
-        !isSnoozed(task, now) &&
-        (!task.waitingForFeedback || taskIsWorking(task)),
+      (entry) =>
+        !entry.task.pinned &&
+        !entry.needsInput &&
+        !entry.task.archived &&
+        !entry.task.archivedAt &&
+        !isSnoozed(entry.task, now) &&
+        (!isEntryWaiting(entry) || taskIsWorking(entry.task)),
     )
+    const waitingTasks = tasks.filter(
+      (entry) =>
+        !entry.task.pinned &&
+        isEntryWaiting(entry) &&
+        !taskIsWorking(entry.task) &&
+        !entry.needsInput &&
+        !entry.task.archived &&
+        !entry.task.archivedAt &&
+        !isSnoozed(entry.task, now),
+    )
+    const waitingTaskKeySet = new Set(waitingTasks.map((entry) => entry.key))
+    const normalizedQuery = query.trim().toLowerCase()
+    const visibleStandaloneBarriers = waitingBarriers.filter(({ runtimeId, barrier }) => {
+      if (environment && JSON.stringify(runtimeId) !== environment) return false
+      if (
+        barrier.action.kind === 'send' &&
+        waitingTaskKeySet.has(taskCollectionKey(runtimeId, barrier.action.taskId))
+      ) {
+        return false
+      }
+      if (normalizedQuery) {
+        const title = barrier.action.kind === 'new-thread' ? (barrier.action.title ?? '') : ''
+        const haystack =
+          `${title} ${barrier.action.prompt} ${barrier.targets.map((t) => t.title ?? t.taskId).join(' ')}`.toLowerCase()
+        if (!haystack.includes(normalizedQuery)) return false
+      }
+      return true
+    })
     const settledTasks = tasks.filter(
       ({ task }) => !task.pinned && (task.archived || !!task.archivedAt),
     )
@@ -579,16 +696,10 @@ export function TaskList({
       {
         id: 'waiting',
         name: 'Waiting',
-        tasks: tasks.filter(
-          ({ task, needsInput }) =>
-            !task.pinned &&
-            task.waitingForFeedback &&
-            !taskIsWorking(task) &&
-            !needsInput &&
-            !task.archived &&
-            !task.archivedAt &&
-            !isSnoozed(task, now),
-        ),
+        tasks: waitingTasks,
+        ...(visibleStandaloneBarriers.length
+          ? { total: waitingTasks.length + visibleStandaloneBarriers.length }
+          : {}),
         open: false,
       },
       {
@@ -614,7 +725,12 @@ export function TaskList({
         total: settledTasks.length + omittedSettled,
         open: false,
       },
-    ].filter((group) => group.tasks.length || (group.id === 'settled' && omittedSettled > 0))
+    ].filter(
+      (group) =>
+        group.tasks.length ||
+        (group.id === 'waiting' && visibleStandaloneBarriers.length > 0) ||
+        (group.id === 'settled' && omittedSettled > 0),
+    )
     const collapsedGroups = statusGroups
       .filter(
         (group) =>
@@ -700,7 +816,31 @@ export function TaskList({
     omittedSettled,
     query,
     selecting,
+    environment,
+    waitingBarriers,
+    waitingBarrierTaskKeys,
   ])
+  const standaloneWaitingBarriers = useMemo(() => {
+    const waitingGroup = groups.find((group) => group.id === 'waiting')
+    const waitingTaskKeySet = new Set(waitingGroup?.tasks.map((entry) => entry.key) ?? [])
+    const normalizedQuery = query.trim().toLowerCase()
+    return waitingBarriers.filter(({ runtimeId, barrier }) => {
+      if (environment && JSON.stringify(runtimeId) !== environment) return false
+      if (
+        barrier.action.kind === 'send' &&
+        waitingTaskKeySet.has(taskCollectionKey(runtimeId, barrier.action.taskId))
+      ) {
+        return false
+      }
+      if (normalizedQuery) {
+        const title = barrier.action.kind === 'new-thread' ? (barrier.action.title ?? '') : ''
+        const haystack =
+          `${title} ${barrier.action.prompt} ${barrier.targets.map((t) => t.title ?? t.taskId).join(' ')}`.toLowerCase()
+        if (!haystack.includes(normalizedQuery)) return false
+      }
+      return true
+    })
+  }, [groups, waitingBarriers, environment, query])
   useEffect(() => {
     onOrderChange?.(
       groups
@@ -1185,11 +1325,15 @@ export function TaskList({
               group.tasks.map((entry) => {
                 const facts = rowFacts.get(entry.source.runtimeId)
                 const temporary = entry.key === temporaryEntry?.key
+                const rowTask =
+                  waitingBarrierTaskKeys.has(entry.key) && !entry.task.waitingForFeedback
+                    ? { ...entry.task, waitingForFeedback: true }
+                    : entry.task
                 return (
                   <TaskListRow
                     key={entry.key}
                     entryKey={entry.key}
-                    task={entry.task}
+                    task={rowTask}
                     owner={
                       owners.get(entry.source.runtimeId) ?? retainTaskOwner(undefined, entry.source)
                     }
@@ -1275,7 +1419,95 @@ export function TaskList({
                     <span className="ml-auto text-[10px] font-normal text-primary">Current</span>
                   )}
                 </summary>
-                {rows && <div className="studio-thread-section-card mt-0.5">{rows}</div>}
+                {(rows ||
+                  (group.open &&
+                    group.id === 'waiting' &&
+                    standaloneWaitingBarriers.length > 0)) && (
+                  <div className="studio-thread-section-card mt-0.5">
+                    {rows}
+                    {group.open &&
+                      group.id === 'waiting' &&
+                      standaloneWaitingBarriers.map(({ runtimeId, barrier }) => {
+                        const barrierSource = sources.find((s) => s.runtimeId === runtimeId)
+                        const doneCount = barrier.targets.filter((t) => t.satisfied).length
+                        const title =
+                          barrier.action.kind === 'new-thread'
+                            ? barrier.action.title?.trim() || barrier.action.prompt
+                            : barrier.action.prompt
+                        return (
+                          <div
+                            key={`barrier:${runtimeId ?? ''}:${barrier.id}`}
+                            className="space-y-1.5 border-t border-border-hairline/70 px-2.5 py-2 text-xs first:border-t-0"
+                          >
+                            <div className="flex items-start gap-2">
+                              <Clock
+                                size={13}
+                                className="mt-0.5 shrink-0 text-ink-accent"
+                                aria-hidden="true"
+                              />
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <p className="truncate font-medium text-ink-primary" title={title}>
+                                  {title}
+                                </p>
+                                <p className="truncate text-[10px] tabular-nums text-ink-tertiary">
+                                  Waiting to run · {doneCount}/{barrier.targets.length} ready (
+                                  {barrier.mode})
+                                </p>
+                              </div>
+                            </div>
+                            {barrierSource?.online && (
+                              <div className="flex items-center gap-1 pl-5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-5 rounded-[var(--radius-control)] px-2 text-[10px]"
+                                  onClick={() => {
+                                    void taskActionClient(store, barrierSource)
+                                      .request(
+                                        '/api/tasks/barriers/trigger-now',
+                                        { barrierId: barrier.id },
+                                        threadWaitBarrierSingleResponseSchema,
+                                      )
+                                      .then(() =>
+                                        window.dispatchEvent(
+                                          new CustomEvent('dovo:barriers-changed'),
+                                        ),
+                                      )
+                                      .catch(() => undefined)
+                                  }}
+                                >
+                                  Run now
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-5 rounded-[var(--radius-control)] px-1.5 text-[10px] text-ink-secondary hover:text-ink-primary"
+                                  onClick={() => {
+                                    void taskActionClient(store, barrierSource)
+                                      .request(
+                                        '/api/tasks/barriers/cancel',
+                                        { barrierId: barrier.id },
+                                        threadWaitBarrierSingleResponseSchema,
+                                      )
+                                      .then(() =>
+                                        window.dispatchEvent(
+                                          new CustomEvent('dovo:barriers-changed'),
+                                        ),
+                                      )
+                                      .catch(() => undefined)
+                                  }}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                  </div>
+                )}
                 {group.open &&
                   group.id === 'settled' &&
                   (group.total ?? 0) > settledThreadPreviewLimit &&
@@ -1390,21 +1622,6 @@ export function TaskList({
             </div>
           </div>
         )}
-        {(() => {
-          const barrierSource = sources.find(
-            (s) => s.online && s.snapshot?.threadBarriersSupported === true,
-          )
-          if (!barrierSource) return null
-          return (
-            <ActiveBarriersPill
-              supported={canCreateBarriers}
-              connected={barrierSource.online}
-              request={(path, body, schema) =>
-                taskActionClient(store, barrierSource).request(path, body, schema)
-              }
-            />
-          )
-        })()}
         {linkDialogOpen && (
           <LinkSubthreadsDialog
             open={linkDialogOpen}

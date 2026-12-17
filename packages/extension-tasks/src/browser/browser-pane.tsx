@@ -168,6 +168,7 @@ import {
   Languages,
   Highlighter,
   FileCode2,
+  Lock,
 } from 'lucide-react'
 import {
   useWorkspace,
@@ -5229,61 +5230,201 @@ function BrowserContent({
           }}
         />
       )}
-      {!!pendingWindows.length && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) cancelCreatedWindow()
-          }}
-        >
-          <DialogContent>
-            <DialogTitle>Open link in another window</DialogTitle>
-            <DialogDescription>
-              This page stays open. Choose where to open the link.
-            </DialogDescription>
-            <p className="break-all text-xs text-muted-foreground">
-              {pendingWindows[0].url || 'New page'}
-            </p>
-            <div className="flex flex-col gap-2">
-              <Button
-                disabled={windowMoving}
-                onClick={() => void openCreatedWindow(pendingWindows[0], 'main')}
-              >
-                Main window
-              </Button>
-              <Button
-                disabled={windowMoving}
-                onClick={() => void openCreatedWindow(pendingWindows[0], 'new')}
-              >
-                New window
-              </Button>
-              {browserWindows
-                .filter((window) => !window.main)
-                .map((window) => (
+      {!!pendingWindows.length &&
+        (() => {
+          const pendingUrl = pendingWindows[0].url || ''
+          let pendingHost = ''
+          let pendingSecure = false
+          let pendingProtocol = ''
+          if (pendingUrl) {
+            try {
+              const parsed = new URL(pendingUrl)
+              pendingHost = parsed.host
+              pendingSecure = parsed.protocol === 'https:'
+              pendingProtocol = parsed.protocol.replace(/:$/, '').toUpperCase()
+            } catch {
+              pendingHost = ''
+            }
+          }
+          const extraWindows = browserWindows.filter((window) => !window.main)
+          return (
+            <Dialog
+              open
+              onOpenChange={(open) => {
+                if (!open) cancelCreatedWindow()
+              }}
+            >
+              <DialogContent className="studio-menu-surface flex max-h-[85dvh] max-w-md min-w-0 flex-col gap-0 overflow-hidden rounded-[var(--radius-overlay)] border-border-default bg-[var(--surface-overlay-effective)] p-0 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]">
+                <header className="flex shrink-0 items-center gap-3 border-b border-border-hairline bg-surface-l2/60 px-5 py-4 pr-16">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-accent">
+                    <AppWindow size={15} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <DialogTitle className="pr-0 text-sm font-semibold tracking-tight text-ink-primary">
+                      Open link in another window
+                    </DialogTitle>
+                    <DialogDescription className="truncate text-xs text-ink-tertiary">
+                      This page stays open. Choose where to open the link.
+                    </DialogDescription>
+                  </div>
+                </header>
+
+                <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overflow-x-hidden p-4 [&>*]:min-w-0">
+                  <div className="flex min-w-0 items-start gap-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 px-3.5 py-2.5">
+                    <span
+                      aria-hidden="true"
+                      className={
+                        pendingSecure
+                          ? 'mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-status-success-border bg-status-success-soft text-status-success'
+                          : 'mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-secondary'
+                      }
+                    >
+                      {pendingSecure ? <Lock size={14} /> : <Globe2 size={14} />}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      {pendingHost && (
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <p className="min-w-0 truncate text-xs font-medium text-ink-primary">
+                            {pendingHost}
+                          </p>
+                          {pendingProtocol && (
+                            <span className="shrink-0 rounded-md border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-ink-tertiary">
+                              {pendingProtocol}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <p className="max-h-20 overflow-y-auto font-mono text-[11px] leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
+                        {pendingUrl || 'New page'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/30">
+                    <button
+                      type="button"
+                      aria-label="Main window"
+                      disabled={windowMoving}
+                      onClick={() => void openCreatedWindow(pendingWindows[0], 'main')}
+                      className="group flex w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left transition-colors first:rounded-t-[calc(var(--radius-card)-1px)] last:rounded-b-[calc(var(--radius-card)-1px)] hover:bg-surface-l2/80 focus-visible:bg-surface-l2/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-default bg-surface-l3 text-ink-accent transition-colors group-hover:bg-surface-l1"
+                      >
+                        <AppWindow size={14} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-medium text-ink-primary">
+                          Main window
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="block truncate text-[11px] text-ink-tertiary"
+                        >
+                          Open as a tab in your primary Studio window
+                        </span>
+                      </span>
+                      <ArrowUpRight
+                        aria-hidden="true"
+                        size={14}
+                        className="shrink-0 text-ink-tertiary/70 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ink-primary"
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="New window"
+                      disabled={windowMoving}
+                      onClick={() => void openCreatedWindow(pendingWindows[0], 'new')}
+                      className="group flex w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left transition-colors first:rounded-t-[calc(var(--radius-card)-1px)] last:rounded-b-[calc(var(--radius-card)-1px)] hover:bg-surface-l2/80 focus-visible:bg-surface-l2/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 text-ink-secondary transition-colors group-hover:border-border-default group-hover:text-ink-primary"
+                      >
+                        <Plus size={14} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-medium text-ink-primary">
+                          New window
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="block truncate text-[11px] text-ink-tertiary"
+                        >
+                          Launch a separate browser window
+                        </span>
+                      </span>
+                      <ArrowUpRight
+                        aria-hidden="true"
+                        size={14}
+                        className="shrink-0 text-ink-tertiary/70 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ink-primary"
+                      />
+                    </button>
+
+                    {extraWindows.map((window) => (
+                      <button
+                        key={window.id}
+                        type="button"
+                        aria-label={window.title}
+                        disabled={windowMoving}
+                        onClick={() => void openCreatedWindow(pendingWindows[0], window.id)}
+                        className="group flex w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left transition-colors first:rounded-t-[calc(var(--radius-card)-1px)] last:rounded-b-[calc(var(--radius-card)-1px)] hover:bg-surface-l2/80 focus-visible:bg-surface-l2/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus disabled:pointer-events-none disabled:opacity-50"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 text-ink-secondary transition-colors group-hover:border-border-default group-hover:text-ink-primary"
+                        >
+                          <Monitor size={14} />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-primary">
+                          {window.title}
+                        </span>
+                        <ArrowUpRight
+                          aria-hidden="true"
+                          size={14}
+                          className="shrink-0 text-ink-tertiary/70 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ink-primary"
+                        />
+                      </button>
+                    ))}
+                  </div>
+
+                  {!!windowMoveError && (
+                    <p
+                      role="alert"
+                      className="rounded-[var(--radius-inner)] border border-status-danger-border bg-status-danger-soft px-3 py-2 text-xs text-status-danger"
+                    >
+                      {windowMoveError}
+                    </p>
+                  )}
+                </div>
+
+                <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border-hairline bg-surface-l1/60 px-5 py-3">
                   <Button
-                    key={window.id}
                     disabled={windowMoving}
-                    variant="outline"
-                    onClick={() => void openCreatedWindow(pendingWindows[0], window.id)}
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-xs text-ink-secondary hover:text-ink-primary"
+                    onClick={loadBrowserWindows}
                   >
-                    {window.title}
+                    <RotateCw size={12} aria-hidden="true" />
+                    Refresh windows
                   </Button>
-                ))}
-              <Button disabled={windowMoving} variant="ghost" onClick={loadBrowserWindows}>
-                Refresh windows
-              </Button>
-              <Button disabled={windowMoving} variant="ghost" onClick={cancelCreatedWindow}>
-                {uiText('Cancel')}
-              </Button>
-            </div>
-            {!!windowMoveError && (
-              <p role="alert" className="text-xs text-destructive">
-                {windowMoveError}
-              </p>
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
+                  <Button
+                    disabled={windowMoving}
+                    size="sm"
+                    variant="outline"
+                    className="h-7 rounded-[var(--radius-control)] px-2.5 text-xs"
+                    onClick={cancelCreatedWindow}
+                  >
+                    {uiText('Cancel')}
+                  </Button>
+                </footer>
+              </DialogContent>
+            </Dialog>
+          )
+        })()}
       {homeEditor && (
         <Dialog
           open

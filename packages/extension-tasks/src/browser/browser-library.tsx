@@ -8,7 +8,7 @@ import { useBrowserProfileName } from './browser-profile-label'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { runtimeComputerName } from '@dovo/protocol'
 import { useState, type ReactNode } from 'react'
-import { Bookmark, Folder, History, Search, Trash2 } from 'lucide-react'
+import { Bookmark, Folder, Globe, History, Laptop, Search, Trash2, X } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -24,6 +24,16 @@ import {
   Input,
 } from '@dovo/studio-ui'
 import { browserPageKey, type BrowserTab } from './shared-browser-tabs'
+
+function formatBookmarkUrl(url: string): string {
+  try {
+    const parsed = new URL(url)
+    const path = parsed.pathname === '/' && !parsed.search && !parsed.hash ? '' : parsed.pathname
+    return `${parsed.host}${path}${parsed.search}${parsed.hash}`
+  } catch {
+    return url
+  }
+}
 
 export type BrowserLibraryProps = {
   bookmarkSync?: ReactNode
@@ -74,20 +84,21 @@ function BrowserLibraryEntry({
       .includes(query.trim().toLowerCase())
   )
     return null
+  const displayUrl = formatBookmarkUrl(tab.url)
   return (
-    <div className="group flex items-center gap-2 rounded-[var(--radius-inner)] border border-transparent px-2.5 py-2 transition-colors hover:border-border-hairline hover:bg-surface-l2/70">
+    <div className="group flex min-w-0 items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-surface-l2/75">
       <button
         type="button"
-        className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none"
+        className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-border-focus/60 focus-visible:rounded-[var(--radius-inner)]"
         onClick={onOpen}
       >
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 shadow-2xs transition-colors group-hover:border-border-default">
           <BrowserFavicon tab={tab} />
         </span>
         <span className="min-w-0 flex-1 space-y-0.5">
-          <span className="flex items-center gap-1.5">
-            <span className="truncate text-xs font-medium text-ink-primary">
-              {tab.title || tab.url || 'Untitled page'}
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[13px] font-medium text-ink-primary">
+              {tab.title || displayUrl || 'Untitled page'}
             </span>
             {tab.folder && (
               <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
@@ -96,20 +107,27 @@ function BrowserLibraryEntry({
               </Badge>
             )}
           </span>
-          <span className="block truncate text-[11px] text-ink-tertiary">{tab.url}</span>
-          <span className="flex items-center gap-1.5 text-[10px] text-ink-tertiary">
+          <span className="block truncate font-mono text-[11px] text-ink-tertiary" title={tab.url}>
+            {displayUrl}
+          </span>
+          <span className="flex min-w-0 items-center gap-1.5 pt-0.5 text-[10px] text-ink-tertiary">
+            {tab.kind === 'web' ? (
+              <Laptop size={10} className="shrink-0 opacity-75" aria-hidden="true" />
+            ) : (
+              <Globe size={10} className="shrink-0 opacity-75" aria-hidden="true" />
+            )}
             <span className="truncate">{computer}</span>
-            <span>·</span>
-            <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex max-w-36 shrink-0 items-center truncate rounded-md border border-border-hairline bg-surface-l3/80 px-1.5 py-0.5 text-[10px] font-medium leading-none text-ink-secondary">
               {profile}
-            </Badge>
+            </span>
           </span>
         </span>
       </button>
       {onMove &&
         (editing ? (
           <form
-            className="flex w-44 flex-col gap-1.5 rounded-[var(--radius-inner)] border border-border-default bg-surface-l1 p-2"
+            className="flex w-44 shrink-0 flex-col gap-1.5 rounded-[var(--radius-inner)] border border-border-default bg-surface-l1 p-2 shadow-xs"
             onSubmit={(event) => {
               event.preventDefault()
               const value = new FormData(event.currentTarget).get('folder')
@@ -145,7 +163,7 @@ function BrowserLibraryEntry({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 shrink-0 rounded-[var(--radius-control)] border-border-hairline bg-surface-l2/60 px-2.5 text-[11px] text-ink-secondary hover:text-ink-primary"
+            className="h-7 shrink-0 rounded-[var(--radius-control)] border-border-hairline bg-surface-l2/70 px-2.5 text-[11px] text-ink-secondary transition-colors hover:border-border-default hover:bg-surface-l3 hover:text-ink-primary"
             aria-label={'Move bookmark ' + tab.title}
             onClick={() => setEditing(true)}
           >
@@ -156,7 +174,7 @@ function BrowserLibraryEntry({
         <Button
           size="icon-sm"
           variant="ghost"
-          className="shrink-0 text-ink-tertiary hover:text-destructive"
+          className="shrink-0 text-ink-tertiary hover:bg-status-danger-soft hover:text-status-danger"
           aria-label={`Remove bookmark ${tab.title || tab.url}`}
           onClick={onRemove}
         >
@@ -212,40 +230,52 @@ export function BrowserLibrary({
         if (!open) onClose()
       }}
     >
-      <DialogContent className="studio-menu-surface flex max-h-[85dvh] max-w-2xl flex-col gap-0 overflow-hidden rounded-[var(--radius-overlay)] border-border-default bg-[var(--surface-overlay-effective)] p-0 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]">
-        <header className="flex shrink-0 items-center gap-2.5 border-b border-border-hairline bg-surface-l2/60 px-5 py-3.5 pr-12">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-accent">
-            {view === 'history' ? <History size={14} /> : <Bookmark size={14} />}
+      <DialogContent className="studio-menu-surface flex max-h-[85dvh] max-w-2xl min-w-0 flex-col gap-0 overflow-hidden rounded-[var(--radius-overlay)] border-border-default bg-[var(--surface-overlay-effective)] p-0 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]">
+        <header className="flex shrink-0 items-center gap-3 border-b border-border-hairline bg-surface-l2/60 px-5 py-4 pr-16">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-accent">
+            {view === 'history' ? <History size={15} /> : <Bookmark size={15} />}
           </span>
           <div className="min-w-0 flex-1">
-            <DialogTitle className="text-sm font-semibold tracking-tight text-ink-primary">
+            <DialogTitle className="pr-0 text-sm font-semibold tracking-tight text-ink-primary">
               {title}
             </DialogTitle>
             <DialogDescription className="truncate text-xs text-ink-tertiary">
-              Open a saved page on its original computer and browser profile.
+              {view === 'history'
+                ? 'Revisit recent pages or reopen recently closed tabs.'
+                : 'Open a saved page on its original computer and browser profile.'}
             </DialogDescription>
           </div>
-          <Badge variant="secondary" className="shrink-0 px-2 py-0.5 text-[11px] font-normal">
+          <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
             {view === 'bookmarks' ? `${bookmarks.length} saved` : `${visits.length} visits`}
-          </Badge>
+          </span>
         </header>
-        <div className="shrink-0 border-b border-border-hairline bg-surface-l1/60 px-4 py-2.5">
+        <div className="shrink-0 border-b border-border-hairline bg-surface-l1/50 px-4 py-3">
           <div className="relative">
             <Search
               size={14}
               aria-hidden="true"
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-tertiary"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-tertiary"
             />
             <Input
               aria-label={`Search ${title.toLowerCase()}`}
-              className="h-8 rounded-[var(--radius-control)] border-border-hairline bg-surface-l0 pl-8 text-xs text-ink-primary placeholder:text-ink-tertiary"
+              className="h-9 rounded-[var(--radius-control)] border-border-hairline bg-surface-l2/60 pl-9 pr-8 text-xs text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-default focus-visible:bg-surface-l1"
               placeholder="Search pages, computers or profiles…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery('')}
+                className="absolute right-2 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-ink-tertiary transition-colors hover:bg-surface-l3 hover:text-ink-primary"
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4 [&>*]:min-w-0">
           {view === 'history' && (
             <div className="space-y-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/40 p-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -334,7 +364,7 @@ export function BrowserLibrary({
                     {sectionTitle}
                   </h3>
                 )}
-                <div className="space-y-1">
+                <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/30">
                   {tabs.map((tab, index) => (
                     <BrowserLibraryEntry
                       key={`${browserPageKey(tab)}:${index}`}
@@ -353,7 +383,7 @@ export function BrowserLibrary({
                     />
                   ))}
                   {/* Profile catalogs load in each entry; show this only when no entries match. */}
-                  <p className="hidden rounded-[var(--radius-card)] border border-dashed border-border-hairline px-4 py-8 text-center text-xs text-ink-tertiary only:block">
+                  <p className="hidden px-4 py-8 text-center text-xs text-ink-tertiary only:block">
                     {query.trim() ? 'No matching pages.' : `No ${sectionTitle.toLowerCase()} yet.`}
                   </p>
                 </div>

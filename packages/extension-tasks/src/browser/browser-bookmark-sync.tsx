@@ -123,130 +123,160 @@ export function useBookmarkSync(
           refresh,
         } = sync
         return (
-          <details
-            key={scope + i}
-            className="studio-browser-disclosure space-y-2 px-3 py-2 text-xs"
-          >
-            <summary className="flex cursor-pointer items-center gap-2 font-medium text-ink-primary">
-              <Lock size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-              <span className="flex-1 truncate">
-                {groups ? 'Encrypted tab group sync' : 'Encrypted bookmark sync'}
-                {session ? (conflicts.length ? ' · Review conflicts' : ' · On') : ''}
+          <details key={scope + i} className="studio-browser-disclosure text-xs">
+            <summary className="flex cursor-pointer items-center gap-2.5 px-3.5 py-2.5 font-medium text-ink-primary transition-colors hover:bg-surface-l2/70">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border-hairline bg-surface-l1 text-ink-secondary">
+                <Lock size={12} aria-hidden="true" />
               </span>
+              <span className="min-w-0 flex-1 truncate">
+                {groups ? 'Encrypted tab group sync' : 'Encrypted bookmark sync'}
+              </span>
+              {session && (
+                <span
+                  className={
+                    conflicts.length
+                      ? 'shrink-0 rounded-full border border-status-warning-border bg-status-warning-soft px-2 py-0.5 text-[10px] font-medium leading-none text-status-warning'
+                      : 'inline-flex shrink-0 items-center gap-1 rounded-full border border-status-success-border bg-status-success-soft px-2 py-0.5 text-[10px] font-medium leading-none text-status-success'
+                  }
+                >
+                  {!conflicts.length && (
+                    <span className="size-1.5 rounded-full bg-status-success" aria-hidden="true" />
+                  )}
+                  {conflicts.length ? 'Review conflicts' : 'On'}
+                </span>
+              )}
               <ChevronDown
                 size={13}
                 className="studio-browser-disclosure-chevron shrink-0 text-ink-tertiary"
                 aria-hidden="true"
               />
             </summary>
-            <p>
-              {groups
-                ? 'Sync names, colors and full URLs as you browse in grouped tabs. Ungrouping keeps pages open.'
-                : 'Sync web bookmarks, full URLs, folders and deletions.'}{' '}
-              Share this profile through {runtimeHost ?? 'the active computer'} every 15 seconds.
-              Use a separate passphrase on both devices. Sync pauses when you leave this profile.
-              Automatic resume saves a device key for this profile. Stop sync to forget it.
-            </p>
-            {forgotFailed && <Button onClick={stop}>Retry forgetting key</Button>}
-            {!session ? (
-              <AutoOrManualBookmarkSync
-                groups={groups}
-                busy={busy}
-                connected={connected}
-                supportsAuto={deviceSyncKeySupported}
-                start={start}
-                setStatus={setStatus}
-                fetchKey={() =>
-                  request('/api/device-sync-key', undefined, deviceSyncKeySchema, 'GET').then(
-                    (res) => res.key,
-                  )
-                }
-              />
-            ) : (
-              <>
-                {conflicts.map((conflict) => (
-                  <div key={conflict.url} className="space-y-1">
-                    <p className="break-all">{conflict.url}</p>
-                    {(['local', 'remote'] as const).map((keep) => (
-                      <Button
-                        key={keep}
-                        size="sm"
-                        variant="outline"
-                        className="h-auto max-w-full whitespace-normal break-all"
-                        onClick={() => resolve(conflict, keep)}
-                      >
-                        {keep === 'local' ? 'Keep local' : 'Use synced'} · {label(conflict[keep])}
-                      </Button>
-                    ))}
-                  </div>
-                ))}
-                <div className="flex flex-wrap gap-1">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!connected || busy || !!conflicts.length}
-                    onClick={refresh}
-                  >
-                    {groups ? 'Sync groups now' : 'Sync now'}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={stop}>
-                    {groups ? 'Stop group sync' : 'Stop sync'}
-                  </Button>
-                  {session.version && (
+            <div className="space-y-2.5 border-t border-border-hairline/70 bg-surface-l1/40 px-3.5 py-3 text-ink-secondary">
+              <p className="text-[11px] leading-relaxed text-ink-tertiary">
+                {groups
+                  ? 'Sync names, colors and full URLs as you browse in grouped tabs. Ungrouping keeps pages open.'
+                  : 'Sync web bookmarks, full URLs, folders and deletions.'}{' '}
+                Share this profile through {runtimeHost ?? 'the active computer'} every 15 seconds.
+                Use a separate passphrase on both devices. Sync pauses when you leave this profile.
+                Automatic resume saves a device key for this profile. Stop sync to forget it.
+              </p>
+              {forgotFailed && (
+                <Button size="sm" variant="outline" onClick={stop}>
+                  Retry forgetting key
+                </Button>
+              )}
+              {!session ? (
+                <AutoOrManualBookmarkSync
+                  groups={groups}
+                  busy={busy}
+                  connected={connected}
+                  supportsAuto={deviceSyncKeySupported}
+                  start={start}
+                  setStatus={setStatus}
+                  fetchKey={() =>
+                    request('/api/device-sync-key', undefined, deviceSyncKeySchema, 'GET').then(
+                      (res) => res.key,
+                    )
+                  }
+                />
+              ) : (
+                <>
+                  {conflicts.map((conflict) => (
+                    <div
+                      key={conflict.url}
+                      className="space-y-1.5 rounded-[var(--radius-inner)] border border-status-warning-border bg-status-warning-soft/50 p-2.5"
+                    >
+                      <p className="break-all font-mono text-[11px] text-ink-primary">
+                        {conflict.url}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(['local', 'remote'] as const).map((keep) => (
+                          <Button
+                            key={keep}
+                            size="sm"
+                            variant="outline"
+                            className="h-auto max-w-full whitespace-normal break-all py-1 text-[11px]"
+                            onClick={() => resolve(conflict, keep)}
+                          >
+                            {keep === 'local' ? 'Keep local' : 'Use synced'} ·{' '}
+                            {label(conflict[keep])}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  <div className="flex flex-wrap gap-1.5">
                     <Button
                       size="sm"
-                      variant="ghost"
-                      disabled={!connected || busy}
-                      onClick={remove}
+                      variant="outline"
+                      disabled={!connected || busy || !!conflicts.length}
+                      onClick={refresh}
                     >
-                      {groups ? 'Remove synced groups' : 'Remove synced copy'}
+                      {groups ? 'Sync groups now' : 'Sync now'}
                     </Button>
-                  )}
-                </div>
-                {!groups && !!removed.length && (
-                  <details>
-                    <summary>Deleted bookmarks ({removed.length})</summary>
-                    <div className="max-h-40 overflow-auto">
-                      {removed.map((link) => (
-                        <Button
-                          key={link.url}
-                          size="sm"
-                          variant="ghost"
-                          title={link.url}
-                          disabled={busy || !connected || !!conflicts.length}
-                          onClick={() =>
-                            void run(async (valid) => {
-                              const updated = await updateSharedBrowserLibrary((state) => {
-                                if (!valid()) throw new Error('Sync stopped.')
-                                return {
-                                  ...state,
-                                  bookmarks: mergeBookmarks(state.bookmarks, [link], target),
+                    <Button size="sm" variant="outline" onClick={stop}>
+                      {groups ? 'Stop group sync' : 'Stop sync'}
+                    </Button>
+                    {session.version && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!connected || busy}
+                        onClick={remove}
+                      >
+                        {groups ? 'Remove synced groups' : 'Remove synced copy'}
+                      </Button>
+                    )}
+                  </div>
+                  {!groups && !!removed.length && (
+                    <details className="rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/40 px-2.5 py-2">
+                      <summary className="cursor-pointer font-medium text-ink-secondary">
+                        Deleted bookmarks ({removed.length})
+                      </summary>
+                      <div className="mt-1.5 max-h-40 space-y-1 overflow-auto">
+                        {removed.map((link) => (
+                          <Button
+                            key={link.url}
+                            size="sm"
+                            variant="ghost"
+                            title={link.url}
+                            disabled={busy || !connected || !!conflicts.length}
+                            onClick={() =>
+                              void run(async (valid) => {
+                                const updated = await updateSharedBrowserLibrary((state) => {
+                                  if (!valid()) throw new Error('Sync stopped.')
+                                  return {
+                                    ...state,
+                                    bookmarks: mergeBookmarks(state.bookmarks, [link], target),
+                                  }
+                                })
+                                if (valid()) {
+                                  onChange(updated)
+                                  setStatus(
+                                    'Restored locally. The next sync will share the change.',
+                                  )
                                 }
                               })
-                              if (valid()) {
-                                onChange(updated)
-                                setStatus('Restored locally. The next sync will share the change.')
-                              }
-                            })
-                          }
-                        >
-                          Restore {link.title}
-                        </Button>
-                      ))}
-                    </div>
-                  </details>
-                )}
-              </>
-            )}
-            <p role="status">
-              {!connected && session
-                ? 'Offline. Local changes stay on this device until reconnect.'
-                : busy
-                  ? groups
-                    ? 'Checking groups…'
-                    : 'Checking bookmarks…'
-                  : status}
-            </p>
+                            }
+                          >
+                            Restore {link.title}
+                          </Button>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </>
+              )}
+              <p role="status" className="text-[11px] text-ink-secondary">
+                {!connected && session
+                  ? 'Offline. Local changes stay on this device until reconnect.'
+                  : busy
+                    ? groups
+                      ? 'Checking groups…'
+                      : 'Checking bookmarks…'
+                    : status}
+              </p>
+            </div>
           </details>
         )
       })}

@@ -119,4 +119,49 @@ describe('ThreadWaitBarrierStore & MCP tool', () => {
     })) as { barrier: { status: string } }
     expect(cancelled.barrier.status).toBe('cancelled')
   })
+
+  it('tracks waiting destination task IDs and notifies onChanged across create, cancel, and trigger', async () => {
+    const db = new Database(':memory:')
+    const store = new ThreadWaitBarrierStore(db)
+    const snapshots = new Map<string, ThreadObservedSnapshot>([
+      ['dep-1', { taskId: 'dep-1', status: 'running' }],
+    ])
+    let changes = 0
+
+    store.attachHooks({
+      lookupTask: (id) => snapshots.get(id),
+      resolveTaskTitle: (id) => id,
+      sendPromptToTask: async (taskId, messageId) => ({ taskId, messageId }),
+      createThreadAndSend: async ({ messageId }) => ({ taskId: 'created', messageId }),
+      onChanged: () => {
+        changes += 1
+      },
+    })
+
+    expect([...store.waitingDestinationTaskIds()]).toEqual([])
+
+    const b1 = store.create({
+      mode: 'all',
+      targets: [{ taskId: 'dep-1', desiredStates: ['done'] }],
+      action: { kind: 'send', taskId: 'target-thread', prompt: 'Run after dep-1.' },
+    })
+    expect([...store.waitingDestinationTaskIds()]).toEqual(['target-thread'])
+    expect(changes).toBe(1)
+
+    const b2 = store.create({
+      mode: 'all',
+      targets: [{ taskId: 'dep-1', desiredStates: ['done'] }],
+      action: { kind: 'new-thread', title: 'New', prompt: 'Follow-up thread.' },
+    })
+    expect([...store.waitingDestinationTaskIds()]).toEqual(['target-thread'])
+    expect(changes).toBe(2)
+
+    store.cancel(b1.id)
+    expect([...store.waitingDestinationTaskIds()]).toEqual([])
+    expect(changes).toBe(3)
+
+    await store.triggerNow(b2.id)
+    expect([...store.waitingDestinationTaskIds()]).toEqual([])
+    expect(changes).toBe(4)
+  })
 })
