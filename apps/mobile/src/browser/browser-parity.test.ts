@@ -86,7 +86,7 @@ export const WebView=forwardRef(({source,contentMode,userAgent,onMessage,onLoad,
 });
 export const Surface=View;
 export const Icon=()=>null;
-export const IconButton=Action;
+export const IconButton=({label,disabled,onPress,size=44})=><button type="button" aria-label={label} disabled={disabled} onClick={onPress} style={{width:size,height:size,flexShrink:0,overflow:'hidden',padding:0,fontSize:10}}>{label}</button>;
 export const TextInput=({accessibilityLabel,placeholder,value,onChangeText,onSubmitEditing,onFocus,onBlur,style,ref,testID})=><input ref={ref} data-testid={testID} aria-label={accessibilityLabel} placeholder={placeholder} value={value} onChange={e=>onChangeText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')onSubmitEditing?.()}} onFocus={onFocus} onBlur={onBlur} style={css(style)}/>;
 export const Keyboard={dismiss:()=>{},addListener:()=>({remove(){}})};
 export const KeyboardAvoidingView=View;
