@@ -8,7 +8,7 @@ import WebKit
 final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
   enum Event {
     case ready
-    case start
+    case start(UUID)
     case recording
     case audio(samples: [Float], peak: Float)
     case stopped
@@ -19,12 +19,9 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
   let webView: WKWebView
 
   private var pageReady = false
-  private var cancelling = false
   private var captureSession: String?
   private var waitingForStop = false
   private var captureObservation: NSKeyValueObservation?
-  private var pendingDarkTheme = true
-  private var pendingReadyEnabled = false
 
   override init() {
     let configuration = WKWebViewConfiguration()
@@ -32,7 +29,8 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
     configuration.mediaTypesRequiringUserActionForPlayback = []
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
-    configuration.userContentController.add(WeakHandler(self), name: "capture")
+    webView.configuration.userContentController.add(WeakHandler(self), name: "capture")
+    webView.isUserInteractionEnabled = false
     webView.uiDelegate = self
     webView.navigationDelegate = self
     webView.isOpaque = false
@@ -57,30 +55,25 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
     captureObservation?.invalidate()
   }
 
-  func setTheme(dark: Bool) {
-    pendingDarkTheme = dark
-    command("setTheme(\(dark ? "true" : "false"))")
-  }
-
-  func setReady(_ enabled: Bool) {
-    pendingReadyEnabled = enabled
-    command(enabled ? "ready()" : "disable()")
-  }
-
-  func startCapture(session: UUID) {
-    cancelling = false
+  func setReady(_ enabled: Bool, hasPendingDictation: Bool = false) {
+    webView.isUserInteractionEnabled = enabled && pageReady
     waitingForStop = false
-    captureSession = session.uuidString
-    command("startCapture('\(session.uuidString)')")
+    guard enabled, pageReady else {
+      captureSession = nil
+      command("disable()")
+      return
+    }
+    let id = UUID().uuidString
+    captureSession = id
+    command("ready('\(id)', \(hasPendingDictation))")
   }
 
   func finishCapture() {
-    cancelling = false
     command("stopCapture()")
   }
 
   func abort() {
-    cancelling = true
+    captureSession = nil
     waitingForStop = false
     webView.setMicrophoneCaptureState(.none)
     guard pageReady else { return }
@@ -89,8 +82,10 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
 
   private func command(_ js: String) {
     guard pageReady else { return }
+    let session = captureSession
     webView.evaluateJavaScript("void (() => { \(js); })()") { [weak self] _, error in
-      if let error {
+      if let error, self?.captureSession == session {
+        self?.pageReady = false
         self?.onEvent(.error(error.localizedDescription))
       }
     }
@@ -99,6 +94,8 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
   private func completeStopIfInactive() {
     guard waitingForStop, webView.microphoneCaptureState == .none else { return }
     waitingForStop = false
+    captureSession = nil
+    webView.isUserInteractionEnabled = false
     onEvent(.stopped)
   }
 
@@ -115,21 +112,16 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
       let kind = body["kind"] as? String
     else { return }
 
-    if kind != "ready" && kind != "start" {
-      guard (body["session"] as? String) == captureSession else { return }
-    }
-    if cancelling && (kind == "error" || kind == "recording" || kind == "audio") {
+    if kind == "ready" {
+      pageReady = true
+      onEvent(.ready)
       return
     }
-
+    guard let captureSession, (body["session"] as? String) == captureSession else { return }
     switch kind {
-    case "ready":
-      pageReady = true
-      command("setTheme(\(pendingDarkTheme ? "true" : "false"))")
-      command(pendingReadyEnabled ? "ready()" : "disable()")
-      onEvent(.ready)
     case "start":
-      onEvent(.start)
+      guard let session = UUID(uuidString: captureSession) else { return }
+      onEvent(.start(session))
     case "recording":
       onEvent(.recording)
     case "audio":
@@ -140,6 +132,7 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
         return
       }
       let peak = (body["peak"] as? NSNumber)?.floatValue ?? 0
+      guard peak.isFinite, (0...1).contains(peak) else { return }
       onEvent(.audio(samples: samples, peak: peak))
     case "stopped":
       waitingForStop = true
@@ -165,7 +158,10 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
     initiatedBy frame: WKFrameInfo,
     type: WKMediaCaptureType
   ) async -> WKPermissionDecision {
-    (origin.protocol == "file" && frame.isMainFrame && type == .microphone) ? .grant : .deny
+    guard captureSession != nil, origin.protocol == "file", frame.isMainFrame,
+      frame.request.url == Bundle.main.url(forResource: "microphone", withExtension: "html"),
+      type == .microphone else { return .deny }
+    return .grant
   }
 
   func webView(
@@ -191,7 +187,8 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     pageReady = false
-    onEvent(.error("Microphone interrupted. Reopen the keyboard to try again."))
+    onEvent(.error("Microphone interrupted. Try again."))
+    webView.reload()
   }
 
   private final class WeakHandler: NSObject, WKScriptMessageHandler {

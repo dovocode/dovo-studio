@@ -23,10 +23,20 @@ struct KeyboardSnippet: Codable {
 struct KeyboardConfig: Codable {
   var language: String
   var secondaryLanguage: String
+  var keyHeight: String
+  var showNumberRow: Bool
+  var keyPreviewPopup: Bool
+  var autoCapitalization: Bool
+  var doubleSpacePeriod: Bool
+  var textReplacements: Bool
+  var quickPasteBar: Bool
+  var spacebarTrackpad: Bool
   var showToolbar: Bool
   var showSuggestions: Bool
   var clipboardCaptureEnabled: Bool
   var hapticFeedback: Bool
+  var hapticStrength: String
+  var dictationEnabled: Bool
   var quickAiEnabled: Bool
   var quickThreadEnabled: Bool
   var defaultMachineId: String?
@@ -36,16 +46,100 @@ struct KeyboardConfig: Codable {
   static let defaultValue = KeyboardConfig(
     language: "en",
     secondaryLanguage: "nl",
+    keyHeight: "normal",
+    showNumberRow: false,
+    keyPreviewPopup: true,
+    autoCapitalization: true,
+    doubleSpacePeriod: true,
+    textReplacements: true,
+    quickPasteBar: true,
+    spacebarTrackpad: true,
     showToolbar: true,
     showSuggestions: true,
     clipboardCaptureEnabled: true,
     hapticFeedback: true,
+    hapticStrength: "light",
+    dictationEnabled: true,
     quickAiEnabled: true,
     quickThreadEnabled: true,
     defaultMachineId: nil,
     defaultProjectId: nil,
     defaultModelId: nil
   )
+
+  init(
+    language: String,
+    secondaryLanguage: String,
+    keyHeight: String,
+    showNumberRow: Bool,
+    keyPreviewPopup: Bool,
+    autoCapitalization: Bool,
+    doubleSpacePeriod: Bool,
+    textReplacements: Bool,
+    quickPasteBar: Bool,
+    spacebarTrackpad: Bool,
+    showToolbar: Bool,
+    showSuggestions: Bool,
+    clipboardCaptureEnabled: Bool,
+    hapticFeedback: Bool,
+    hapticStrength: String,
+    dictationEnabled: Bool,
+    quickAiEnabled: Bool,
+    quickThreadEnabled: Bool,
+    defaultMachineId: String?,
+    defaultProjectId: String?,
+    defaultModelId: String?
+  ) {
+    self.language = language
+    self.secondaryLanguage = secondaryLanguage
+    self.keyHeight = keyHeight
+    self.showNumberRow = showNumberRow
+    self.keyPreviewPopup = keyPreviewPopup
+    self.autoCapitalization = autoCapitalization
+    self.doubleSpacePeriod = doubleSpacePeriod
+    self.textReplacements = textReplacements
+    self.quickPasteBar = quickPasteBar
+    self.spacebarTrackpad = spacebarTrackpad
+    self.showToolbar = showToolbar
+    self.showSuggestions = showSuggestions
+    self.clipboardCaptureEnabled = clipboardCaptureEnabled
+    self.hapticFeedback = hapticFeedback
+    self.hapticStrength = hapticStrength
+    self.dictationEnabled = dictationEnabled
+    self.quickAiEnabled = quickAiEnabled
+    self.quickThreadEnabled = quickThreadEnabled
+    self.defaultMachineId = defaultMachineId
+    self.defaultProjectId = defaultProjectId
+    self.defaultModelId = defaultModelId
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    let def = Self.defaultValue
+    language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? def.language
+    secondaryLanguage = (try? c.decodeIfPresent(String.self, forKey: .secondaryLanguage)) ?? def.secondaryLanguage
+    keyHeight = (try? c.decodeIfPresent(String.self, forKey: .keyHeight)) ?? def.keyHeight
+    showNumberRow = (try? c.decodeIfPresent(Bool.self, forKey: .showNumberRow)) ?? def.showNumberRow
+    keyPreviewPopup = (try? c.decodeIfPresent(Bool.self, forKey: .keyPreviewPopup)) ?? def.keyPreviewPopup
+    autoCapitalization = (try? c.decodeIfPresent(Bool.self, forKey: .autoCapitalization)) ?? def.autoCapitalization
+    doubleSpacePeriod = (try? c.decodeIfPresent(Bool.self, forKey: .doubleSpacePeriod)) ?? def.doubleSpacePeriod
+    textReplacements = (try? c.decodeIfPresent(Bool.self, forKey: .textReplacements)) ?? def.textReplacements
+    quickPasteBar = (try? c.decodeIfPresent(Bool.self, forKey: .quickPasteBar)) ?? def.quickPasteBar
+    spacebarTrackpad = (try? c.decodeIfPresent(Bool.self, forKey: .spacebarTrackpad)) ?? def.spacebarTrackpad
+    showToolbar = (try? c.decodeIfPresent(Bool.self, forKey: .showToolbar)) ?? def.showToolbar
+    showSuggestions = (try? c.decodeIfPresent(Bool.self, forKey: .showSuggestions)) ?? def.showSuggestions
+    clipboardCaptureEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .clipboardCaptureEnabled)) ?? def.clipboardCaptureEnabled
+    let legacyHaptic = (try? c.decodeIfPresent(Bool.self, forKey: .hapticFeedback)) ?? def.hapticFeedback
+    let strength = (try? c.decodeIfPresent(String.self, forKey: .hapticStrength)) ?? (legacyHaptic ? "light" : "off")
+    hapticStrength = strength
+    hapticFeedback = strength != "off"
+    dictationEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .dictationEnabled)) ?? def.dictationEnabled
+    quickAiEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .quickAiEnabled)) ?? def.quickAiEnabled
+    quickThreadEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .quickThreadEnabled)) ?? def.quickThreadEnabled
+    defaultMachineId = try? c.decodeIfPresent(String.self, forKey: .defaultMachineId)
+    defaultProjectId = try? c.decodeIfPresent(String.self, forKey: .defaultProjectId)
+    defaultModelId = try? c.decodeIfPresent(String.self, forKey: .defaultModelId)
+  }
 }
 
 struct KeyboardProjectItem: Codable {
@@ -56,19 +150,53 @@ struct KeyboardProjectItem: Codable {
   let pinned: Bool
 }
 
+struct KeyboardReasoningOption: Codable {
+  let id: String
+  let name: String
+}
+
 struct KeyboardModelItem: Codable {
   let id: String
   let label: String
+  let harnessName: String?
+  let iconProvider: String?
+  let favorite: Bool?
+  let reasoningOptions: [KeyboardReasoningOption]?
   let agentId: String
   let provider: String
   let model: String
   let reasoning: String
   let acpInstallationId: String?
+  let args: [String]?
   let instructions: String
   let endpoint: String
   let permission: String
   let approvalPolicy: String?
   let sandboxMode: String?
+
+  func validReasoning(_ value: String) -> String {
+    guard !value.isEmpty else { return "" }
+    guard let options = reasoningOptions, !options.isEmpty else { return reasoning }
+    if options.contains(where: { $0.id == value }) { return value }
+    return options.contains(where: { $0.id == reasoning }) ? reasoning : ""
+  }
+}
+
+struct KeyboardThemeModeColors: Codable {
+  let background: String
+  let surface: String
+  let elevated: String
+  let border: String
+  let text: String
+  let muted: String
+  let accent: String
+  let selection: String
+  let onAccent: String
+}
+
+struct KeyboardThemePalette: Codable {
+  let dark: KeyboardThemeModeColors
+  let light: KeyboardThemeModeColors
 }
 
 struct KeyboardQuickAiModel: Codable {
@@ -101,6 +229,7 @@ struct KeyboardRuntimeCatalog: Codable {
   let dictationMachineId: String?
   let dictationModelId: String?
   let dictationLanguage: String?
+  let theme: KeyboardThemePalette?
   let machines: [KeyboardMachineItem]
 }
 
@@ -110,7 +239,7 @@ struct KeyboardPendingDictation: Codable {
   let createdAt: String
 }
 
-struct KeyboardAttachmentPayload {
+struct KeyboardAttachmentPayload: Equatable {
   let name: String
   let base64Data: String
   let summary: String
@@ -204,6 +333,7 @@ final class KeyboardSharedStore {
     try? data.write(to: url, options: .atomic)
   }
 
+  @MainActor
   @discardableResult
   func captureSystemClipboardIfNeeded(hasFullAccess: Bool, enabled: Bool) -> [KeyboardClipboardEntry] {
     var entries = loadClipboardHistory()
@@ -306,6 +436,7 @@ final class KeyboardSharedStore {
   }
 
   /// Reads the current system clipboard image (PNG/JPEG) or text clip for Quick-Start Thread attachment.
+  @MainActor
   func readClipboardAttachment(hasFullAccess: Bool) -> KeyboardAttachmentPayload? {
     guard hasFullAccess else { return nil }
     if let image = UIPasteboard.general.image {
@@ -441,6 +572,7 @@ final class KeyboardSharedStore {
     machine: KeyboardMachineItem,
     project: KeyboardProjectItem,
     model: KeyboardModelItem,
+    reasoningOverride: String? = nil,
     promptText: String,
     attachment: KeyboardAttachmentPayload?,
     completion: @escaping (Result<String, Error>) -> Void
@@ -456,17 +588,21 @@ final class KeyboardSharedStore {
     let title = String((trimmed.isEmpty ? "New thread" : trimmed).prefix(80))
     let isAuto = project.kind == "auto"
     let repositoryId = project.kind == "project" ? project.id : machine.scratchRepositoryId
+    let effectiveReasoning = model.validReasoning(reasoningOverride ?? model.reasoning)
 
     var harness: [String: Any] = [
       "provider": model.provider,
       "model": model.model,
-      "reasoning": model.reasoning,
+      "reasoning": effectiveReasoning,
       "instructions": model.instructions,
       "permission": model.permission,
       "endpoint": model.endpoint,
     ]
     if let acpId = model.acpInstallationId, !acpId.isEmpty {
       harness["acpInstallationId"] = acpId
+    }
+    if let args = model.args, !args.isEmpty {
+      harness["args"] = args
     }
     if let approval = model.approvalPolicy, !approval.isEmpty {
       harness["approvalPolicy"] = approval
@@ -496,7 +632,7 @@ final class KeyboardSharedStore {
     var turnSettings: [String: Any] = [
       "provider": model.provider,
       "model": model.model,
-      "reasoning": model.reasoning,
+      "reasoning": effectiveReasoning,
     ]
     if let acpId = model.acpInstallationId, !acpId.isEmpty {
       turnSettings["acpInstallationId"] = acpId

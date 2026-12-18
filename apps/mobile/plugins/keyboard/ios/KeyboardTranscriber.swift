@@ -125,46 +125,38 @@ actor KeyboardLocalSpeechTranscriber {
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = false
     request.addsPunctuation = true
-    if recognizer.supportsOnDeviceRecognition {
-      request.requiresOnDeviceRecognition = true
+    guard recognizer.supportsOnDeviceRecognition else {
+      throw TranscriberError.speechUnavailable("On-device speech is unavailable for \(localeIdentifier).")
     }
+    request.requiresOnDeviceRecognition = true
 
-    return try await withCheckedThrowingContinuation { continuation in
-      var settled = false
-      var latestText = ""
-      var recognitionTask: SFSpeechRecognitionTask?
-      recognitionTask = recognizer.recognitionTask(with: request) { result, error in
-        if let result {
-          latestText = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
-          if result.isFinal && !settled {
-            settled = true
-            recognitionTask = nil
-            continuation.resume(returning: latestText)
-          }
+    // The callback and timeout can finish concurrently. A stream accepts only the first finish.
+    let (results, continuation) = AsyncThrowingStream<String, Error>.makeStream()
+    let task = recognizer.recognitionTask(with: request) { result, error in
+      if let result {
+        continuation.yield(result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines))
+        if result.isFinal {
+          continuation.finish()
           return
         }
-        if let error, !settled {
-          settled = true
-          recognitionTask = nil
-          if !latestText.isEmpty {
-            continuation.resume(returning: latestText)
-          } else {
-            continuation.resume(throwing: error)
-          }
-        }
       }
-      request.append(buffer)
-      request.endAudio()
-      // Safety timeout so the extension never hangs waiting on a quiet audio clip.
-      DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 15) {
-        if !settled {
-          settled = true
-          recognitionTask?.cancel()
-          recognitionTask = nil
-          continuation.resume(returning: latestText)
-        }
-      }
+      if let error { continuation.finish(throwing: error) }
     }
+    request.append(buffer)
+    request.endAudio()
+    let timeout = DispatchWorkItem { continuation.finish() }
+    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 15, execute: timeout)
+    defer {
+      timeout.cancel()
+      task.cancel()
+    }
+    var latestText = ""
+    do {
+      for try await text in results { latestText = text }
+    } catch {
+      if latestText.isEmpty { throw error }
+    }
+    return latestText
   }
 
   private func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {

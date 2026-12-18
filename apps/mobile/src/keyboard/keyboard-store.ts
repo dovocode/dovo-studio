@@ -1,16 +1,28 @@
 import {
   SCRATCH_PROJECT_ID,
+  acpInstallationHarness,
+  acpInstallationLabel,
   computeProjectUsageMap,
   defaultTaskHarness,
+  harnessIconProvider,
+  harnessShortName,
+  isNamedModelId,
+  modelCatalogChoices,
+  modelDisplayName,
+  modelPreferenceKey,
+  modelReasoningLevels,
   projectMachineGroups,
   projectOrganization,
+  providerSchema,
   resolveDefaultDictationTarget,
   runtimeComputerName,
   sortProjectGroupsByUsage,
   type Agent,
   type DictationRuntimeCandidate,
+  type ModelCatalog,
   type RuntimeOverview,
   type RuntimeProfile,
+  type RuntimeSnapshot,
   type Task,
   type TaskHarness,
   type TurnSettings,
@@ -22,6 +34,8 @@ export const KEYBOARD_SNIPPET_MAX_ITEMS = 60
 export const KEYBOARD_AUTO_PROJECT_ID = '__dovo_auto__'
 
 export type KeyboardLanguage = 'en' | 'nl'
+export type KeyboardKeyHeight = 'compact' | 'normal' | 'tall'
+export type KeyboardHapticStrength = 'off' | 'light' | 'medium'
 
 export type KeyboardClipboardSource = 'local' | 'synced'
 
@@ -47,10 +61,20 @@ export type KeyboardSnippet = {
 export type KeyboardConfig = {
   readonly language: KeyboardLanguage
   readonly secondaryLanguage: KeyboardLanguage
+  readonly keyHeight: KeyboardKeyHeight
+  readonly showNumberRow: boolean
+  readonly keyPreviewPopup: boolean
+  readonly autoCapitalization: boolean
+  readonly doubleSpacePeriod: boolean
+  readonly textReplacements: boolean
+  readonly quickPasteBar: boolean
+  readonly spacebarTrackpad: boolean
   readonly showToolbar: boolean
   readonly showSuggestions: boolean
   readonly clipboardCaptureEnabled: boolean
   readonly hapticFeedback: boolean
+  readonly hapticStrength: KeyboardHapticStrength
+  readonly dictationEnabled: boolean
   readonly quickAiEnabled: boolean
   readonly quickThreadEnabled: boolean
   readonly defaultMachineId?: string
@@ -66,19 +90,46 @@ export type KeyboardProjectItem = {
   readonly pinned: boolean
 }
 
+export type KeyboardReasoningOption = {
+  readonly id: string
+  readonly name: string
+}
+
 export type KeyboardModelItem = {
   readonly id: string
   readonly label: string
+  readonly harnessName?: string
+  readonly iconProvider?: string
+  readonly favorite?: boolean
+  readonly reasoningOptions?: readonly KeyboardReasoningOption[]
   readonly agentId: string
   readonly provider: string
   readonly model: string
   readonly reasoning: string
   readonly acpInstallationId?: string
+  readonly args?: readonly string[]
   readonly instructions: string
   readonly endpoint: string
   readonly permission: string
   readonly approvalPolicy?: string
   readonly sandboxMode?: string
+}
+
+export type KeyboardThemeModeColors = {
+  readonly background: string
+  readonly surface: string
+  readonly elevated: string
+  readonly border: string
+  readonly text: string
+  readonly muted: string
+  readonly accent: string
+  readonly selection: string
+  readonly onAccent: string
+}
+
+export type KeyboardThemePalette = {
+  readonly dark: KeyboardThemeModeColors
+  readonly light: KeyboardThemeModeColors
 }
 
 export type KeyboardQuickAiModel = {
@@ -111,6 +162,7 @@ export type KeyboardRuntimeCatalog = {
   readonly dictationMachineId?: string
   readonly dictationModelId?: string
   readonly dictationLanguage?: string
+  readonly theme?: KeyboardThemePalette
   readonly machines: readonly KeyboardMachineItem[]
 }
 
@@ -123,10 +175,20 @@ export type KeyboardPendingDictation = {
 export const DEFAULT_KEYBOARD_CONFIG: KeyboardConfig = {
   language: 'en',
   secondaryLanguage: 'nl',
+  keyHeight: 'normal',
+  showNumberRow: false,
+  keyPreviewPopup: true,
+  autoCapitalization: true,
+  doubleSpacePeriod: true,
+  textReplacements: true,
+  quickPasteBar: true,
+  spacebarTrackpad: true,
   showToolbar: true,
   showSuggestions: true,
   clipboardCaptureEnabled: true,
   hapticFeedback: true,
+  hapticStrength: 'light',
+  dictationEnabled: true,
   quickAiEnabled: true,
   quickThreadEnabled: true,
 }
@@ -168,13 +230,34 @@ export function parseKeyboardConfig(raw: string | null | undefined): KeyboardCon
         : language === 'en'
           ? 'nl'
           : 'en'
+    const keyHeight: KeyboardKeyHeight =
+      parsed.keyHeight === 'compact' || parsed.keyHeight === 'tall' ? parsed.keyHeight : 'normal'
+    const hapticFeedback = parsed.hapticFeedback !== false
+    const hapticStrength: KeyboardHapticStrength =
+      parsed.hapticStrength === 'off' ||
+      parsed.hapticStrength === 'light' ||
+      parsed.hapticStrength === 'medium'
+        ? parsed.hapticStrength
+        : hapticFeedback
+          ? 'light'
+          : 'off'
     return {
       language,
       secondaryLanguage,
+      keyHeight,
+      showNumberRow: parsed.showNumberRow === true,
+      keyPreviewPopup: parsed.keyPreviewPopup !== false,
+      autoCapitalization: parsed.autoCapitalization !== false,
+      doubleSpacePeriod: parsed.doubleSpacePeriod !== false,
+      textReplacements: parsed.textReplacements !== false,
+      quickPasteBar: parsed.quickPasteBar !== false,
+      spacebarTrackpad: parsed.spacebarTrackpad !== false,
       showToolbar: parsed.showToolbar !== false,
       showSuggestions: parsed.showSuggestions !== false,
       clipboardCaptureEnabled: parsed.clipboardCaptureEnabled !== false,
-      hapticFeedback: parsed.hapticFeedback !== false,
+      hapticFeedback: hapticStrength !== 'off',
+      hapticStrength,
+      dictationEnabled: parsed.dictationEnabled !== false,
       quickAiEnabled: parsed.quickAiEnabled !== false,
       quickThreadEnabled: parsed.quickThreadEnabled !== false,
       ...(typeof parsed.defaultMachineId === 'string' && parsed.defaultMachineId
@@ -380,33 +463,353 @@ export function removeSnippet(snippets: readonly KeyboardSnippet[], id: string):
   return snippets.filter((item) => item.id !== id)
 }
 
-function modelLabelFromAgent(agent: Agent): string {
-  if (agent.name?.trim()) return agent.name.trim()
-  const base = agent.model?.trim() || agent.provider
-  return agent.reasoning?.trim() ? `${base} (${agent.reasoning.trim()})` : base
+export function keyboardHarnessKey(
+  harness: Pick<TaskHarness, 'provider' | 'acpInstallationId' | 'endpoint'>,
+): string {
+  return `${harness.provider}:${harness.acpInstallationId ?? ''}:${harness.endpoint ?? ''}`
 }
 
-function buildMachineModels(agents: readonly Agent[]): KeyboardModelItem[] {
-  const items: KeyboardModelItem[] = agents.map((agent) => ({
-    id: agent.id,
-    label: modelLabelFromAgent(agent),
-    agentId: agent.id,
-    provider: agent.provider,
-    model: agent.model || '',
-    reasoning: agent.reasoning || '',
-    ...(agent.acpInstallationId ? { acpInstallationId: agent.acpInstallationId } : {}),
-    instructions: agent.instructions || '',
-    endpoint: agent.endpoint || '',
-    permission: agent.permission,
-    ...(agent.approvalPolicy ? { approvalPolicy: agent.approvalPolicy } : {}),
-    ...(agent.sandboxMode ? { sandboxMode: agent.sandboxMode } : {}),
-  }))
-  if (items.length > 0) return items
-  const fallback = defaultTaskHarness('codex')
-  return [
-    {
+const VALID_PROVIDERS = new Set<string>(providerSchema.literals)
+
+export function keyboardDiscoveryHarnesses(snapshot: RuntimeSnapshot | null | undefined): Agent[] {
+  const byKey = new Map<string, Agent>()
+  const addBase = (agent: Agent) => {
+    const key = keyboardHarnessKey(agent)
+    if (!byKey.has(key)) byKey.set(key, agent)
+  }
+
+  const installations = snapshot?.acpInstallations ?? []
+  const defaultsHarness = snapshot?.defaults?.harness
+  if (defaultsHarness) {
+    addBase({
+      ...defaultsHarness,
+      id: '',
+      name: harnessShortName(defaultsHarness, installations),
+    })
+  }
+
+  for (const agent of snapshot?.workspace.agents ?? []) {
+    addBase(agent)
+  }
+
+  const acpPermission = defaultsHarness?.permission
+
+  for (const installation of installations) {
+    const h = acpInstallationHarness(installation, acpPermission)
+    addBase({
+      ...h,
+      id: '',
+      name: acpInstallationLabel(installation),
+    })
+  }
+
+  // Include providers that appear in recent tasks or favorites.
+  const recentTasks = [...(snapshot?.workspace.tasks ?? [])].sort((a, b) =>
+    (b.createdAt ?? '').localeCompare(a.createdAt ?? ''),
+  )
+  for (const task of recentTasks.slice(0, 30)) {
+    if (!task.harness) continue
+    addBase({
+      ...task.harness,
+      id: task.agentId ?? '',
+      name: harnessShortName(task.harness, installations),
+    })
+  }
+
+  const prefs = snapshot?.defaults?.modelPreferences ?? {}
+  for (const [prefKey, pref] of Object.entries(prefs)) {
+    if (!pref?.favorite || pref.disabled) continue
+    const parts = prefKey.split(':')
+    const provider = parts[0]
+    if (!provider || !VALID_PROVIDERS.has(provider)) continue
+    if (provider === 'acp' && parts.length >= 3) {
+      const installId = parts[1]
+      const inst = installations.find((item) => item.id === installId)
+      if (inst) {
+        const h = acpInstallationHarness(inst, acpPermission)
+        addBase({ ...h, id: '', name: acpInstallationLabel(inst) })
+      }
+      continue
+    }
+    const base = defaultTaskHarness(provider as TaskHarness['provider'])
+    addBase({ ...base, id: '', name: harnessShortName(base, installations) })
+  }
+
+  // Always include Codex and Claude as baseline discovery candidates if none were present.
+  if (byKey.size === 0) {
+    for (const provider of ['codex', 'claude'] as const) {
+      const base = defaultTaskHarness(provider)
+      addBase({ ...base, id: '', name: harnessShortName(base, installations) })
+    }
+  }
+
+  return [...byKey.values()]
+}
+
+function buildMachineModels(
+  snapshot: RuntimeSnapshot | null | undefined,
+  catalogs?: ReadonlyMap<string, ModelCatalog>,
+): { models: KeyboardModelItem[]; defaultModelId?: string } {
+  const installations = snapshot?.acpInstallations ?? []
+  const preferences = snapshot?.defaults?.modelPreferences ?? {}
+  const defaultHarness = snapshot?.defaults?.harness
+  const baseHarnesses = keyboardDiscoveryHarnesses(snapshot)
+  const itemsByDedupKey = new Map<string, KeyboardModelItem>()
+
+  const isDisabled = (provider: string, model: string, acpInstallationId?: string) =>
+    Boolean(preferences[modelPreferenceKey(provider, model, acpInstallationId)]?.disabled)
+
+  const isFavorite = (provider: string, model: string, acpInstallationId?: string) =>
+    Boolean(preferences[modelPreferenceKey(provider, model, acpInstallationId)]?.favorite)
+
+  const upsertModel = (item: KeyboardModelItem) => {
+    const dedupKey = `${item.provider}:${item.acpInstallationId ?? ''}:${item.endpoint}:${item.model}`
+    const existing = itemsByDedupKey.get(dedupKey)
+    if (!existing) {
+      itemsByDedupKey.set(dedupKey, item)
+      return
+    }
+    itemsByDedupKey.set(dedupKey, {
+      ...existing,
+      label: existing.label || item.label,
+      harnessName: existing.harnessName || item.harnessName,
+      iconProvider: existing.iconProvider || item.iconProvider,
+      favorite: Boolean(existing.favorite || item.favorite),
+      reasoning: existing.reasoning || item.reasoning,
+      reasoningOptions:
+        (existing.reasoningOptions?.length ?? 0) >= (item.reasoningOptions?.length ?? 0)
+          ? existing.reasoningOptions
+          : item.reasoningOptions,
+      args: (existing.args?.length ?? 0) > 0 ? existing.args : item.args,
+      agentId: existing.agentId || item.agentId,
+    })
+  }
+
+  const makeItem = (
+    base: Agent,
+    modelId: string,
+    opts?: {
+      displayName?: string
+      reasoning?: string
+      reasoningOptions?: readonly KeyboardReasoningOption[]
+      favorite?: boolean
+      agentId?: string
+    },
+  ): KeyboardModelItem => {
+    const harnessName = harnessShortName(base, installations)
+    const iconProvider = harnessIconProvider(base)
+    const cleanLabel =
+      opts?.displayName?.trim() || (modelId ? modelDisplayName(modelId) : harnessName)
+    const fav =
+      opts?.favorite ??
+      (modelId ? isFavorite(base.provider, modelId, base.acpInstallationId) : false)
+    const itemId = `${keyboardHarnessKey(base)}::${modelId || '__default__'}`
+    return {
+      id: itemId,
+      label: cleanLabel,
+      harnessName,
+      iconProvider,
+      ...(fav ? { favorite: true } : {}),
+      ...(opts?.reasoningOptions && opts.reasoningOptions.length > 0
+        ? { reasoningOptions: opts.reasoningOptions }
+        : {}),
+      agentId: opts?.agentId ?? base.id ?? '',
+      provider: base.provider,
+      model: modelId,
+      reasoning: opts?.reasoning ?? base.reasoning ?? '',
+      ...(base.acpInstallationId ? { acpInstallationId: base.acpInstallationId } : {}),
+      ...(base.args && base.args.length > 0 ? { args: base.args } : {}),
+      instructions: base.instructions || '',
+      endpoint: base.endpoint || '',
+      permission: base.permission,
+      ...(base.approvalPolicy ? { approvalPolicy: base.approvalPolicy } : {}),
+      ...(base.sandboxMode ? { sandboxMode: base.sandboxMode } : {}),
+    }
+  }
+
+  // 1. Add models from discovered/cached runtime model catalogs.
+  for (const base of baseHarnesses) {
+    const hKey = keyboardHarnessKey(base)
+    const catalog = catalogs?.get(hKey)
+    if (catalog && catalog.models.length > 0) {
+      const choices = modelCatalogChoices(catalog.models)
+      for (const choice of choices) {
+        if (!isNamedModelId(choice.id, base.provider)) continue
+        const fav = isFavorite(base.provider, choice.id, base.acpInstallationId)
+        const isCurrentDefault =
+          defaultHarness?.provider === base.provider &&
+          (defaultHarness.acpInstallationId ?? '') === (base.acpInstallationId ?? '') &&
+          defaultHarness.model === choice.id
+        if (isDisabled(base.provider, choice.id, base.acpInstallationId) && !isCurrentDefault) {
+          continue
+        }
+        if (choice.hidden && !fav && !isCurrentDefault) continue
+        const reasoningOptions = modelReasoningLevels(catalog, choice.id).map((effort) => ({
+          id: effort.id,
+          name: effort.name,
+        }))
+        upsertModel(
+          makeItem(base, choice.id, {
+            displayName: modelDisplayName(choice.id, choice.name),
+            reasoning: isCurrentDefault
+              ? (defaultHarness?.reasoning ?? '')
+              : (base.reasoning ?? ''),
+            reasoningOptions,
+            favorite: fav,
+          }),
+        )
+      }
+    }
+  }
+
+  // 2. Always include favorited models from defaults.modelPreferences (even before catalog fetch).
+  for (const [prefKey, pref] of Object.entries(preferences)) {
+    if (!pref?.favorite || pref.disabled) continue
+    const parts = prefKey.split(':')
+    const provider = parts[0]
+    if (!provider || !VALID_PROVIDERS.has(provider)) continue
+    let acpInstallationId: string | undefined
+    let modelId = ''
+    if (provider === 'acp' && parts.length >= 3) {
+      acpInstallationId = parts[1]
+      modelId = parts.slice(2).join(':')
+    } else {
+      modelId = parts.slice(1).join(':')
+    }
+    if (!modelId || !isNamedModelId(modelId, provider as TaskHarness['provider'])) continue
+    const matchingBase =
+      baseHarnesses.find(
+        (b) => b.provider === provider && (b.acpInstallationId ?? '') === (acpInstallationId ?? ''),
+      ) ??
+      ({
+        ...defaultTaskHarness(provider as TaskHarness['provider']),
+        ...(acpInstallationId ? { acpInstallationId } : {}),
+        id: '',
+        name: provider,
+      } as Agent)
+    const catalog = catalogs?.get(keyboardHarnessKey(matchingBase))
+    const catalogModel = catalog?.models.find((m) => m.id === modelId)
+    const reasoningOptions = modelReasoningLevels(catalog, modelId).map((effort) => ({
+      id: effort.id,
+      name: effort.name,
+    }))
+    upsertModel(
+      makeItem(matchingBase, modelId, {
+        displayName: modelDisplayName(modelId, catalogModel?.name),
+        reasoningOptions,
+        favorite: true,
+      }),
+    )
+  }
+
+  // 3. Include the computer's default harness & model.
+  if (defaultHarness) {
+    const matchingBase =
+      baseHarnesses.find(
+        (b) =>
+          b.provider === defaultHarness.provider &&
+          (b.acpInstallationId ?? '') === (defaultHarness.acpInstallationId ?? '') &&
+          (b.endpoint ?? '') === (defaultHarness.endpoint ?? ''),
+      ) ??
+      ({
+        ...defaultHarness,
+        id: '',
+        name: harnessShortName(defaultHarness, installations),
+      } as Agent)
+    const catalog = catalogs?.get(keyboardHarnessKey(matchingBase))
+    const catalogModel = catalog?.models.find((m) => m.id === defaultHarness.model)
+    const reasoningOptions = defaultHarness.model
+      ? modelReasoningLevels(catalog, defaultHarness.model).map((effort) => ({
+          id: effort.id,
+          name: effort.name,
+        }))
+      : []
+    upsertModel(
+      makeItem(matchingBase, defaultHarness.model || '', {
+        displayName: defaultHarness.model
+          ? modelDisplayName(defaultHarness.model, catalogModel?.name)
+          : harnessShortName(matchingBase, installations),
+        reasoning: defaultHarness.reasoning ?? '',
+        reasoningOptions,
+      }),
+    )
+  }
+
+  // 4. Include recently used models from workspace tasks.
+  const recentTasks = [...(snapshot?.workspace.tasks ?? [])].sort((a, b) =>
+    (b.createdAt ?? '').localeCompare(a.createdAt ?? ''),
+  )
+  for (const task of recentTasks.slice(0, 25)) {
+    const h = task.harness
+    if (!h?.model || !isNamedModelId(h.model, h.provider)) continue
+    if (isDisabled(h.provider, h.model, h.acpInstallationId)) continue
+    const matchingBase =
+      baseHarnesses.find(
+        (b) =>
+          b.provider === h.provider &&
+          (b.acpInstallationId ?? '') === (h.acpInstallationId ?? '') &&
+          (b.endpoint ?? '') === (h.endpoint ?? ''),
+      ) ??
+      ({
+        ...h,
+        id: task.agentId ?? '',
+        name: harnessShortName(h, installations),
+      } as Agent)
+    const catalog = catalogs?.get(keyboardHarnessKey(matchingBase))
+    const catalogModel = catalog?.models.find((m) => m.id === h.model)
+    const reasoningOptions = modelReasoningLevels(catalog, h.model).map((effort) => ({
+      id: effort.id,
+      name: effort.name,
+    }))
+    upsertModel(
+      makeItem(matchingBase, h.model, {
+        displayName: modelDisplayName(h.model, catalogModel?.name),
+        reasoning: h.reasoning ?? '',
+        reasoningOptions,
+      }),
+    )
+  }
+
+  // 5. Ensure every configured workspace agent / harness has at least one selectable entry.
+  for (const agent of snapshot?.workspace.agents ?? []) {
+    const hasEntryForHarness = [...itemsByDedupKey.values()].some(
+      (item) =>
+        item.provider === agent.provider &&
+        (item.acpInstallationId ?? '') === (agent.acpInstallationId ?? '') &&
+        item.endpoint === (agent.endpoint || ''),
+    )
+    if (!hasEntryForHarness || (agent.model && isNamedModelId(agent.model, agent.provider))) {
+      const catalog = catalogs?.get(keyboardHarnessKey(agent))
+      const catalogModel = agent.model
+        ? catalog?.models.find((m) => m.id === agent.model)
+        : undefined
+      const reasoningOptions = agent.model
+        ? modelReasoningLevels(catalog, agent.model).map((effort) => ({
+            id: effort.id,
+            name: effort.name,
+          }))
+        : []
+      upsertModel(
+        makeItem(agent, agent.model || '', {
+          displayName: agent.model
+            ? modelDisplayName(agent.model, catalogModel?.name)
+            : agent.name?.trim() || harnessShortName(agent, installations),
+          reasoning: agent.reasoning ?? '',
+          reasoningOptions,
+          agentId: agent.id,
+        }),
+      )
+    }
+  }
+
+  const items = [...itemsByDedupKey.values()]
+  if (items.length === 0) {
+    const fallback = defaultTaskHarness('codex')
+    items.push({
       id: 'default:codex',
       label: 'Codex',
+      harnessName: 'Codex',
+      iconProvider: 'codex',
       agentId: '',
       provider: fallback.provider,
       model: fallback.model,
@@ -414,8 +817,37 @@ function buildMachineModels(agents: readonly Agent[]): KeyboardModelItem[] {
       instructions: fallback.instructions,
       endpoint: fallback.endpoint,
       permission: fallback.permission,
-    },
-  ]
+    })
+  }
+
+  // Sort: favorites first, then default harness first, preserving catalog ordering within each harness.
+  const defaultHarnessKey = defaultHarness ? keyboardHarnessKey(defaultHarness) : ''
+  items.sort((a, b) => {
+    const aFav = a.favorite ? 1 : 0
+    const bFav = b.favorite ? 1 : 0
+    if (aFav !== bFav) return bFav - aFav
+    const aIsDefaultHarness =
+      `${a.provider}:${a.acpInstallationId ?? ''}:${a.endpoint}` === defaultHarnessKey ? 1 : 0
+    const bIsDefaultHarness =
+      `${b.provider}:${b.acpInstallationId ?? ''}:${b.endpoint}` === defaultHarnessKey ? 1 : 0
+    if (aIsDefaultHarness !== bIsDefaultHarness) return bIsDefaultHarness - aIsDefaultHarness
+    return 0
+  })
+
+  const defaultModel =
+    (defaultHarness
+      ? (items.find(
+          (item) =>
+            item.provider === defaultHarness.provider &&
+            (item.acpInstallationId ?? '') === (defaultHarness.acpInstallationId ?? '') &&
+            (!defaultHarness.model || item.model === defaultHarness.model),
+        ) ?? items.find((item) => item.provider === defaultHarness.provider))
+      : undefined) ?? items[0]
+
+  return {
+    models: items.slice(0, 80),
+    ...(defaultModel ? { defaultModelId: defaultModel.id } : {}),
+  }
 }
 
 export type KeyboardDictationPreferencesInput = {
@@ -430,7 +862,9 @@ export function buildKeyboardRuntimeCatalog(input: {
   readonly overviews: readonly RuntimeOverview[]
   readonly selectedRuntimeId?: string | null
   readonly quickAiModelsByRuntime?: ReadonlyMap<string, readonly KeyboardQuickAiModel[]>
+  readonly modelCatalogsByRuntime?: ReadonlyMap<string, ReadonlyMap<string, ModelCatalog>>
   readonly dictationPreferences?: KeyboardDictationPreferencesInput
+  readonly theme?: KeyboardThemePalette
   readonly nowMs?: number
 }): KeyboardRuntimeCatalog {
   const nowMs = input.nowMs ?? Date.now()
@@ -502,16 +936,10 @@ export function buildKeyboardRuntimeCatalog(input: {
       })
     }
 
-    const models = buildMachineModels(snapshot?.workspace.agents ?? [])
-    const defaultHarness = snapshot?.defaults?.harness
-    const defaultModel =
-      (defaultHarness
-        ? models.find(
-            (item) =>
-              item.provider === defaultHarness.provider &&
-              (!defaultHarness.model || item.model === defaultHarness.model),
-          )
-        : undefined) ?? models[0]
+    const { models, defaultModelId } = buildMachineModels(
+      snapshot,
+      input.modelCatalogsByRuntime?.get(profile.id),
+    )
     const quickAiModels = input.quickAiModelsByRuntime?.get(profile.id) ?? []
 
     return {
@@ -529,7 +957,7 @@ export function buildKeyboardRuntimeCatalog(input: {
       projects,
       models,
       quickAiModels,
-      ...(defaultModel ? { defaultModelId: defaultModel.id } : {}),
+      ...(defaultModelId ? { defaultModelId } : {}),
     }
   })
 
@@ -588,6 +1016,7 @@ export function buildKeyboardRuntimeCatalog(input: {
     ...(dictationMachineId ? { dictationMachineId } : {}),
     ...(dictationModelId ? { dictationModelId } : {}),
     ...(dictationLanguage ? { dictationLanguage } : {}),
+    ...(input.theme ? { theme: input.theme } : {}),
     machines,
   }
 }
@@ -620,6 +1049,7 @@ export function buildQuickThreadRequestPlan(input: {
   const harness: TaskHarness = {
     provider: input.model.provider as TaskHarness['provider'],
     ...(input.model.acpInstallationId ? { acpInstallationId: input.model.acpInstallationId } : {}),
+    ...(input.model.args && input.model.args.length > 0 ? { args: [...input.model.args] } : {}),
     model: input.model.model,
     reasoning: input.model.reasoning,
     instructions: input.model.instructions,

@@ -7,6 +7,7 @@ const mobile = root + 'apps/mobile/src/'
 const desktop = root + 'packages/studio-ui/src/'
 const native = `
 export const View=({children,accessibilityLabel})=><div aria-label={accessibilityLabel}>{children}</div>;
+export const ScrollView=({children,accessibilityLabel})=><div aria-label={accessibilityLabel}>{children}</div>;
 export const Text=({children})=><span>{children}</span>;
 export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityState})=><button aria-label={accessibilityLabel} aria-pressed={accessibilityState?.selected} disabled={disabled} onClick={onPress}>{children}</button>;
 export const Choice=({label,items,value,onChange})=><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;

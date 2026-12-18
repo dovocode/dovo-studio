@@ -1,7 +1,9 @@
+import { modelCatalogSchema, modelDiscoveryInput, type ModelCatalog } from '@dovo/protocol'
+import { Schema } from 'effect'
 import { requireOptionalNativeModule } from 'expo'
 import * as ExpoLinking from 'expo-linking'
 import { router } from 'expo-router'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { Platform } from 'react-native'
 import * as runtimeProvider from '../runtime/connection/provider'
 import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
@@ -9,11 +11,20 @@ import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { fetchQuickAiOptions } from '../shell/quick-ai-client'
 import { claimLaunchRoute } from '../shell/launch-route'
 import { taskHref } from '../shell/task-route'
+import { createMobileTheme, useTheme } from '../ui/theme'
 import { writeKeyboardCatalog } from './keyboard-native'
-import { buildKeyboardRuntimeCatalog, type KeyboardQuickAiModel } from './keyboard-store'
+import {
+  buildKeyboardRuntimeCatalog,
+  keyboardDiscoveryHarnesses,
+  keyboardHarnessKey,
+  type KeyboardQuickAiModel,
+  type KeyboardThemePalette,
+} from './keyboard-store'
 import { parseKeyboardDeepLink } from './keyboard-links'
 export { parseKeyboardDeepLink, type KeyboardDeepLink } from './keyboard-links'
 export { recordLocalKeyboardClipboard } from './keyboard-clipboard'
+
+const cachedModelCatalogSchema = Schema.NullOr(modelCatalogSchema)
 
 type ExpoLinkingNativeModule = {
   addListener?: (
@@ -27,18 +38,43 @@ type ExpoLinkingNativeModule = {
  * popularity-sorted projects, models, and Quick AI options, and handles `dovo://keyboard-*` links.
  */
 export function useKeyboardBridge(): void {
-  const { profiles, overviews, selectedId } = useSelectedRuntime(
+  const { profiles, overviews, selectedId, readRuntime } = useSelectedRuntime(
     runtimeProvider,
     (runtime) => ({
       profiles: runtime.profiles,
       overviews: runtime.overviews,
       selectedId: runtime.profile?.id ?? null,
+      readRuntime: runtime.readRuntime,
     }),
     sameRuntimeSlice,
   )
 
   const preferences = useMobilePreferences()
+  const activeTheme = useTheme()
+  const keyboardTheme = useMemo<KeyboardThemePalette>(() => {
+    const opts = {
+      highContrast: activeTheme.highContrast,
+      skin: activeTheme.skin,
+      customSkins: activeTheme.customSkin ? [activeTheme.customSkin] : [],
+    }
+    const darkColors = createMobileTheme(activeTheme.palette, 'dark', undefined, opts).colors
+    const lightColors = createMobileTheme(activeTheme.palette, 'light', undefined, opts).colors
+    const pick = (c: typeof darkColors) => ({
+      background: c.background,
+      surface: c.surface,
+      elevated: c.elevated,
+      border: c.border,
+      text: c.text,
+      muted: c.muted,
+      accent: c.accent,
+      selection: c.selection,
+      onAccent: c.onAccent,
+    })
+    return { dark: pick(darkColors), light: pick(lightColors) }
+  }, [activeTheme.palette, activeTheme.skin, activeTheme.customSkin, activeTheme.highContrast])
+
   const quickAiCacheRef = useRef<Map<string, readonly KeyboardQuickAiModel[]>>(new Map())
+  const modelCatalogCacheRef = useRef<Map<string, Map<string, ModelCatalog>>>(new Map())
 
   useEffect(() => {
     if (Platform.OS === 'web') return
@@ -69,18 +105,66 @@ export function useKeyboardBridge(): void {
           }
         }),
       )
+
+      // Populate real model catalogs (including favorites & reasoning levels) for online runtimes.
+      const onlineRuntimes = profiles.filter((profile) => {
+        const overview = overviews.find((o) => o.profile.id === profile.id)
+        return overview?.connected && Boolean(overview.snapshot)
+      })
+      await Promise.all(
+        onlineRuntimes.map(async (profile) => {
+          const overview = overviews.find((o) => o.profile.id === profile.id)
+          const harnesses = keyboardDiscoveryHarnesses(overview?.snapshot).slice(0, 8)
+          let runtimeMap = modelCatalogCacheRef.current.get(profile.id)
+          if (!runtimeMap) {
+            runtimeMap = new Map()
+            modelCatalogCacheRef.current.set(profile.id, runtimeMap)
+          }
+          const missing = harnesses.filter((h) => !runtimeMap.has(keyboardHarnessKey(h)))
+          await Promise.all(
+            missing.map(async (harness) => {
+              const hKey = keyboardHarnessKey(harness)
+              const discovery = modelDiscoveryInput(harness)
+              try {
+                let catalog = await readRuntime(
+                  profile,
+                  '/api/agents/models/cached',
+                  discovery,
+                  cachedModelCatalogSchema,
+                )
+                if (!catalog || catalog.models.length === 0) {
+                  catalog = await readRuntime(
+                    profile,
+                    '/api/agents/models',
+                    { ...discovery, refresh: false },
+                    modelCatalogSchema,
+                  )
+                }
+                if (active && catalog && catalog.models.length > 0) {
+                  runtimeMap.set(hKey, catalog)
+                }
+              } catch {
+                // Keep syncing catalog even if one harness model discovery fails.
+              }
+            }),
+          )
+        }),
+      )
+
       if (!active) return
       const catalog = buildKeyboardRuntimeCatalog({
         profiles,
         overviews,
         selectedRuntimeId: selectedId,
         quickAiModelsByRuntime: quickAiCacheRef.current,
+        modelCatalogsByRuntime: modelCatalogCacheRef.current,
         dictationPreferences: {
           defaultDictationRuntimeId: preferences.defaultDictationRuntimeId,
           runtimeDictationIds: preferences.runtimeDictationIds,
           dictationModelId: preferences.dictationModelId,
           dictationLanguage: preferences.dictationLanguage,
         },
+        theme: keyboardTheme,
       })
       await writeKeyboardCatalog(catalog)
     }
@@ -93,6 +177,8 @@ export function useKeyboardBridge(): void {
     profiles,
     overviews,
     selectedId,
+    readRuntime,
+    keyboardTheme,
     preferences.defaultDictationRuntimeId,
     preferences.runtimeDictationIds,
     preferences.dictationModelId,

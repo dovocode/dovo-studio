@@ -8,6 +8,7 @@ const desktop = root + 'packages/extension-tasks/src/'
 const native = `
 import {useImperativeHandle} from 'react';
 export const View=({children})=><div>{children}</div>;
+export const ScrollView=({children})=><div>{children}</div>;
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
 export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole})=><button aria-label={accessibilityLabel} role={accessibilityRole} disabled={disabled} onClick={onPress}>{children}</button>;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;

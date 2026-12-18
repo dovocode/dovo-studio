@@ -12,6 +12,8 @@ import {
   upsertSnippet,
   type KeyboardClipboardEntry,
   type KeyboardConfig,
+  type KeyboardHapticStrength,
+  type KeyboardKeyHeight,
   type KeyboardLanguage,
   type KeyboardSnippet,
 } from '../keyboard/keyboard-store'
@@ -272,9 +274,9 @@ export default function KeyboardSettingsScreen() {
           </SettingsGroup>
 
           <SettingsGroup
-            title={uiText('Typing & toolbar')}
+            title={uiText('Layout & typing')}
             description={uiText(
-              'Uses the EN/NL layout with long-press accents, spacebar cursor trackpad, and quick Dovo tools.',
+              'Tune key height, number row, typing helpers, and haptic feedback.',
             )}
           >
             <SettingsChoice
@@ -286,15 +288,99 @@ export default function KeyboardSettingsScreen() {
                 { id: 'nl', name: uiText('Dutch (NL)') },
               ]}
             />
+            <SettingsChoice
+              label={uiText('Key height')}
+              value={config.keyHeight}
+              onChange={(value) => {
+                const keyHeight: KeyboardKeyHeight =
+                  value === 'compact' || value === 'tall' ? value : 'normal'
+                void updateConfig({ keyHeight })
+              }}
+              items={[
+                { id: 'compact', name: uiText('Compact') },
+                { id: 'normal', name: uiText('Normal') },
+                { id: 'tall', name: uiText('Tall') },
+              ]}
+            />
+            <SettingsChoice
+              label={uiText('Haptic feedback')}
+              value={config.hapticStrength}
+              onChange={(value) => {
+                const hapticStrength: KeyboardHapticStrength =
+                  value === 'off' || value === 'medium' ? value : 'light'
+                void updateConfig({
+                  hapticStrength,
+                  hapticFeedback: hapticStrength !== 'off',
+                })
+              }}
+              items={[
+                { id: 'off', name: uiText('Off') },
+                { id: 'light', name: uiText('Light') },
+                { id: 'medium', name: uiText('Medium') },
+              ]}
+            />
+            <SettingsSwitchRow
+              label={uiText('Show number row')}
+              value={config.showNumberRow}
+              onValueChange={(value) => void updateConfig({ showNumberRow: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Key pop-up preview')}
+              value={config.keyPreviewPopup}
+              onValueChange={(value) => void updateConfig({ keyPreviewPopup: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Auto-capitalization')}
+              value={config.autoCapitalization}
+              onValueChange={(value) => void updateConfig({ autoCapitalization: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Double-space period')}
+              value={config.doubleSpacePeriod}
+              onValueChange={(value) => void updateConfig({ doubleSpacePeriod: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Spacebar cursor trackpad')}
+              value={config.spacebarTrackpad}
+              onValueChange={(value) => void updateConfig({ spacebarTrackpad: value })}
+            />
+          </SettingsGroup>
+
+          <SettingsGroup
+            title={uiText('Suggestions & toolbar')}
+            description={uiText(
+              'Choose which suggestions and Dovo tools appear in the keyboard bar.',
+            )}
+          >
             <SettingsSwitchRow
               label={uiText('Show word suggestions')}
               value={config.showSuggestions}
               onValueChange={(value) => void updateConfig({ showSuggestions: value })}
             />
             <SettingsSwitchRow
+              label={uiText('Expand iOS text replacements')}
+              value={config.textReplacements}
+              onValueChange={(value) => void updateConfig({ textReplacements: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Clipboard & OTP quick-paste bar')}
+              value={config.quickPasteBar}
+              onValueChange={(value) => void updateConfig({ quickPasteBar: value })}
+            />
+            <SettingsSwitchRow
               label={uiText('Capture clipboard history')}
               value={config.clipboardCaptureEnabled}
               onValueChange={(value) => void updateConfig({ clipboardCaptureEnabled: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Show keyboard toolbar')}
+              value={config.showToolbar}
+              onValueChange={(value) => void updateConfig({ showToolbar: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Show dictation in keyboard')}
+              value={config.dictationEnabled}
+              onValueChange={(value) => void updateConfig({ dictationEnabled: value })}
             />
             <SettingsSwitchRow
               label={uiText('Show Quick AI in keyboard')}
@@ -305,11 +391,6 @@ export default function KeyboardSettingsScreen() {
               label={uiText('Show Quick-Start Thread in keyboard')}
               value={config.quickThreadEnabled}
               onValueChange={(value) => void updateConfig({ quickThreadEnabled: value })}
-            />
-            <SettingsSwitchRow
-              label={uiText('Key haptic feedback')}
-              value={config.hapticFeedback}
-              onValueChange={(value) => void updateConfig({ hapticFeedback: value })}
             />
           </SettingsGroup>
 

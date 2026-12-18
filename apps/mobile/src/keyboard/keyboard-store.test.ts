@@ -99,13 +99,32 @@ describe('keyboard-store', () => {
     const custom = parseKeyboardConfig(
       JSON.stringify({
         language: 'nl',
+        keyHeight: 'tall',
+        showNumberRow: true,
+        keyPreviewPopup: false,
+        autoCapitalization: false,
+        doubleSpacePeriod: false,
+        textReplacements: false,
+        quickPasteBar: false,
+        spacebarTrackpad: false,
+        dictationEnabled: false,
         hapticFeedback: false,
         defaultMachineId: 'rt-1',
       }),
     )
     expect(custom.language).toBe('nl')
     expect(custom.secondaryLanguage).toBe('en')
+    expect(custom.keyHeight).toBe('tall')
+    expect(custom.showNumberRow).toBe(true)
+    expect(custom.keyPreviewPopup).toBe(false)
+    expect(custom.autoCapitalization).toBe(false)
+    expect(custom.doubleSpacePeriod).toBe(false)
+    expect(custom.textReplacements).toBe(false)
+    expect(custom.quickPasteBar).toBe(false)
+    expect(custom.spacebarTrackpad).toBe(false)
+    expect(custom.dictationEnabled).toBe(false)
     expect(custom.hapticFeedback).toBe(false)
+    expect(custom.hapticStrength).toBe('off')
     expect(custom.defaultMachineId).toBe('rt-1')
   })
 
@@ -257,5 +276,108 @@ describe('keyboard-store', () => {
     expect(planWithAttachment.useAtomicThreadStart).toBe(false)
     expect(planWithAttachment.task.autoProject).toBe(true)
     expect(planWithAttachment.task.repositoryId).toBe(SCRATCH_PROJECT_ID)
+  })
+
+  it('syncs discovered model catalogs, favorites, reasoning options, and active theme colors', () => {
+    const profile: RuntimeProfile = {
+      id: 'mac-studio',
+      name: 'Mac Studio',
+      connection: { address: 'http://100.64.0.10:7777', token: 'tok-mac' },
+    }
+    const overview: RuntimeOverview = {
+      profile,
+      connected: true,
+      lastSeen: null,
+      error: null,
+      pulls: null,
+      pullError: null,
+      snapshot: {
+        runtimeId: 'rt-mac-studio',
+        defaults: {
+          harness: {
+            ...defaultTaskHarness('claude'),
+            model: 'claude-opus-4-6',
+            reasoning: 'high',
+          },
+          modelPreferences: {
+            'codex:gpt-5.4': { favorite: true },
+            'claude:claude-opus-4-6': { favorite: true },
+            'codex:hidden-disabled': { disabled: true },
+          },
+        },
+        workspace: {
+          repositories: [],
+          tasks: [],
+          agents: [],
+        },
+      } as unknown as RuntimeOverview['snapshot'],
+    }
+    const catalogs = new Map([
+      [
+        'codex::',
+        {
+          models: [
+            {
+              id: 'gpt-5.4',
+              name: 'GPT-5.4',
+              reasoning: [
+                { id: 'low', name: 'Low' },
+                { id: 'high', name: 'High' },
+              ],
+            },
+            { id: 'hidden-disabled', name: 'Hidden Disabled' },
+          ],
+          reasoning: [
+            { id: 'low', name: 'Low' },
+            { id: 'high', name: 'High' },
+          ],
+        },
+      ],
+    ])
+    const theme = {
+      dark: {
+        background: '#0d1015',
+        surface: '#141820',
+        elevated: '#1b202a',
+        border: '#272e3b',
+        text: '#f5f7fb',
+        muted: '#8d96a8',
+        accent: '#6fa8e8',
+        selection: '#1a2c40',
+        onAccent: '#091019',
+      },
+      light: {
+        background: '#f7f8fa',
+        surface: '#ffffff',
+        elevated: '#f0f3f7',
+        border: '#dce1e9',
+        text: '#11151c',
+        muted: '#5d6676',
+        accent: '#2563eb',
+        selection: '#e6f0ff',
+        onAccent: '#ffffff',
+      },
+    }
+    const catalog = buildKeyboardRuntimeCatalog({
+      profiles: [profile],
+      overviews: [overview],
+      selectedRuntimeId: 'mac-studio',
+      modelCatalogsByRuntime: new Map([['mac-studio', catalogs]]),
+      theme,
+    })
+
+    const models = catalog.machines[0]?.models ?? []
+    expect(models.some((m) => m.model === 'gpt-5.4' && m.favorite)).toBe(true)
+    expect(models.some((m) => m.model === 'claude-opus-4-6' && m.favorite)).toBe(true)
+    expect(models.some((m) => m.model === 'hidden-disabled')).toBe(false)
+    const gpt = models.find((m) => m.model === 'gpt-5.4')
+    expect(gpt?.reasoningOptions).toEqual([
+      { id: 'low', name: 'Low' },
+      { id: 'high', name: 'High' },
+    ])
+    expect(catalog.machines[0]?.defaultModelId).toBe(
+      models.find((m) => m.model === 'claude-opus-4-6')?.id,
+    )
+    expect(catalog.theme?.dark.accent).toBe('#6fa8e8')
   })
 })

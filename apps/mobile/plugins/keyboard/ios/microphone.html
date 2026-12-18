@@ -25,6 +25,7 @@
         overflow: hidden;
         background: transparent;
       }
+      /* Transparent WebKit hit-target: native UIKit renders the crisp SF Symbol underneath. */
       button {
         appearance: none;
         -webkit-appearance: none;
@@ -33,77 +34,21 @@
         padding: 0;
         width: 100%;
         height: 100%;
-        border-radius: 9px;
-        background: rgba(255, 255, 255, 0.11);
-        color: rgba(250, 250, 252, 0.98);
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        background: transparent;
+        color: transparent;
         cursor: pointer;
-        transition:
-          background 0.12s ease,
-          transform 0.08s ease;
-      }
-      button:active {
-        transform: scale(0.94);
-      }
-      button.light {
-        background: rgba(173, 178, 190, 0.72);
-        color: rgba(20, 20, 26, 0.96);
-      }
-      button.recording {
-        background: #ef4444;
-        color: #ffffff;
-      }
-      button.working {
-        background: rgba(111, 168, 223, 0.28);
-        color: #6fa8df;
-      }
-      button:disabled {
-        opacity: 0.45;
-      }
-      svg {
-        width: 15px;
-        height: 15px;
-        display: block;
-      }
-      .spin {
-        width: 13px;
-        height: 13px;
-        border: 2px solid currentColor;
-        border-top-color: transparent;
-        border-radius: 50%;
-        animation: dovo-spin 0.7s linear infinite;
-      }
-      @keyframes dovo-spin {
-        to {
-          transform: rotate(360deg);
-        }
       }
     </style>
   </head>
   <body>
-    <button
-      id="record"
-      type="button"
-      aria-label="Dovo Dictation"
-      onclick="toggle()"
-      disabled
-    ></button>
+    <button id="record" type="button" aria-label="Dovo Dictation" onclick="toggle()" disabled></button>
     <script>
-      const MIC_SVG =
-        '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a1 1 0 1 1 2 0 7 7 0 0 1-6 6.93V21h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-3.07A7 7 0 0 1 5 11a1 1 0 1 1 2 0 5 5 0 0 0 10 0z"/></svg>'
-      const STOP_SVG =
-        '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>'
-      const SPIN_HTML = '<span class="spin" aria-hidden="true"></span>'
-
       let context, stream, source, worklet
       let generation = 0
       let recording = false
       let busy = false
       let session = null
       let closedSession
-      let darkTheme = true
 
       const button = document.getElementById('record')
       const report = (kind, extra = {}) => {
@@ -112,38 +57,24 @@
         } catch (_) {}
       }
 
-      function renderIcon(mode) {
-        button.className = darkTheme ? '' : 'light'
-        if (mode === 'recording') {
-          button.className = 'recording'
-          button.innerHTML = STOP_SVG
-        } else if (mode === 'working') {
-          button.className = 'working'
-          button.innerHTML = SPIN_HTML
-        } else {
-          button.innerHTML = MIC_SVG
-        }
-      }
+      let insertPending = false
 
-      function setTheme(isDark) {
-        darkTheme = !!isDark
-        if (recording) renderIcon('recording')
-        else if (busy) renderIcon('working')
-        else renderIcon('idle')
-      }
-
-      function ready() {
+      function ready(id, hasPendingDictation) {
+        session = id
+        insertPending = hasPendingDictation
+        button.setAttribute('aria-label', insertPending ? 'Insert dictation' : 'Start dictation')
         recording = false
         busy = false
         button.disabled = false
-        renderIcon('idle')
       }
 
       function disable() {
+        if (recording || busy) abortCapture()
         button.disabled = true
       }
 
       function toggle() {
+        if (button.disabled) return
         if (recording) {
           stopCapture()
           return
@@ -151,23 +82,25 @@
         if (busy) return
         busy = true
         button.disabled = true
-        renderIcon('working')
         report('start')
+        // Request capture in the original click, before a native round trip loses user activation.
+        if (!insertPending) startCapture()
       }
 
-      async function startCapture(id) {
-        session = id
+      async function startCapture() {
         closedSession = undefined
         const token = ++generation
         try {
+          context = new AudioContext()
+          const resumed = context.resume().then(() => null, (error) => error)
           const acquired = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
           if (token !== generation) {
             acquired.getTracks().forEach((t) => t.stop())
             return
           }
           stream = acquired
-          context = new AudioContext()
-          await context.resume()
+          const resumeError = await resumed
+          if (resumeError) throw resumeError
           if (token !== generation) return
           await context.audioWorklet.addModule('microphone-worklet.js')
           if (token !== generation) return
@@ -187,22 +120,22 @@
           }
           source.connect(worklet)
           stream.getAudioTracks()[0].onended = () => {
-            if (recording) {
+            if (token === generation && recording) {
               report('error', { detail: 'Microphone interrupted.' })
               abortCapture()
             }
           }
+          button.setAttribute('aria-label', 'Stop dictation')
           recording = true
           busy = false
           button.disabled = false
-          renderIcon('recording')
           report('recording')
         } catch (e) {
           if (token !== generation) return
           report('error', {
             detail: (e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : String(e)),
           })
-          stopCapture()
+          abortCapture()
         }
       }
 
@@ -236,17 +169,15 @@
         recording = false
         busy = true
         button.disabled = true
-        renderIcon('working')
         finishStop()
       }
 
       function stopCapture() {
-        const wasRecording = recording
+        if (!recording) return
         recording = false
         busy = true
         button.disabled = true
-        renderIcon('working')
-        if (wasRecording && worklet) {
+        if (worklet) {
           // Flush while the input clock still runs; stopping the track first can suspend
           // the worklet before its flush acknowledgement is delivered on iOS.
           const token = generation
@@ -269,7 +200,6 @@
         if (recording || busy) abortCapture()
       })
 
-      renderIcon('idle')
       report('ready')
     </script>
   </body>

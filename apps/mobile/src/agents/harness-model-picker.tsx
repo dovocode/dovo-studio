@@ -279,7 +279,6 @@ function ComputerModelPicker({
             horizontal
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            accessibilityLabel={uiText('Reasoning level')}
             contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
           >
             {[
@@ -735,7 +734,7 @@ function ProviderModels({
 
   const { colors, styles } = useTheme()
   const connected = useSelectedRuntime(runtimeProvider, selectPickerConnected)
-  const [expanded, setExpanded] = useState(selected)
+  const [expanded, setExpanded] = useState(true)
   const [limit, setLimit] = useState(pageSize)
   const open = narrowed || expanded
   const { catalog, loading, error, refresh, canDiscover } = useModelCatalog(candidate, open)
