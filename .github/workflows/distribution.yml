@@ -16,6 +16,9 @@ jobs:
   metadata:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,14 +48,35 @@ jobs:
           cp -R work/distribution/Formula work/distribution/Casks .
           gh release upload "$TAG" work/distribution/mise.toml work/distribution/SHA256SUMS --clobber
       - name: Update tap definitions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add Formula Casks
           if ! git diff --cached --quiet; then
-            git commit -m 'Update Homebrew distribution definitions'
-            git pull --rebase origin "${{ github.event.repository.default_branch }}"
-            git push
+            git commit -m "Update Homebrew distribution definitions (${TAG})"
+            git pull --rebase origin "$DEFAULT_BRANCH"
+            if ! git push origin "HEAD:${DEFAULT_BRANCH}"; then
+              BRANCH="chore/homebrew-distribution"
+              git push --force origin "HEAD:refs/heads/${BRANCH}"
+              PR_URL="$(gh pr list --head "$BRANCH" --base "$DEFAULT_BRANCH" --state open --json url --jq '.[0].url // empty')"
+              if [ -z "$PR_URL" ]; then
+                PR_URL="$(gh pr create \
+                  --base "$DEFAULT_BRANCH" \
+                  --head "$BRANCH" \
+                  --title "Update Homebrew distribution definitions (${TAG})" \
+                  --body "Automated Homebrew Formula and Cask update for published release \`${TAG}\`.")"
+              else
+                gh pr edit "$PR_URL" \
+                  --title "Update Homebrew distribution definitions (${TAG})" \
+                  --body "Automated Homebrew Formula and Cask update for published release \`${TAG}\`."
+              fi
+              gh pr merge "$PR_URL" --merge || echo "::notice::Opened ${PR_URL}; merge manually if ruleset approval is required."
+            fi
           fi
   # Publish the runtime image from the published Linux server archives. The Release workflow only
   # builds drafts. Publishing here keeps unreviewed Stable drafts and unverified nightlies off GHCR.
