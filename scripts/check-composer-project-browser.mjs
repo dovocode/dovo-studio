@@ -308,7 +308,7 @@ try {
   await page.evaluate(() => window.configure({ disabled: true }))
   await page.waitForFunction(() => document.querySelector('[aria-label="Thread project"]').disabled)
   assert.equal(await trigger.isDisabled(), true)
-  // The start screen reuses selection/transfer logic with a joined Scope/project trigger.
+  // The start screen renders No Project (default), Scope (when enabled), and a directly scrollable project list.
   await page.evaluate(() =>
     window.configure({
       prominent: true,
@@ -321,7 +321,7 @@ try {
   )
   const generalStart = page.getByRole('button', { name: 'Start without a project', exact: true })
   const scopeStart = page.getByRole('button', { name: 'Start in Scope', exact: true })
-  const projectStart = page.getByRole('button', { name: 'Choose project', exact: true })
+  const projectsList = page.getByRole('group', { name: 'Projects', exact: true })
   await scopeStart.click()
   assert.equal(await scopeStart.getAttribute('aria-pressed'), 'true')
   assert.equal(await panel.count(), 0)
@@ -329,34 +329,22 @@ try {
   await scopeStart.click()
   await generalStart.click()
   assert.equal(await generalStart.getAttribute('aria-pressed'), 'true')
-  await projectStart.click()
+  const otherRow = projectsList.getByRole('button', { name: 'Other project', exact: true })
   assert.equal(
-    await page
-      .getByRole('button', { name: 'Other project', exact: true })
-      .locator('img')
-      .getAttribute('src'),
+    await otherRow.locator('img').getAttribute('src'),
     await page.evaluate(() => window.projectIcon),
   )
-  await page.getByRole('button', { name: 'Other project', exact: true }).click()
-  const selectedProject = page.getByRole('button', {
-    name: 'Selected project: Other project',
-    exact: true,
-  })
-  await selectedProject.waitFor()
-  assert.equal(await selectedProject.locator('span.truncate').textContent(), 'Other project')
-  assert.equal(
-    await selectedProject.locator('img').getAttribute('src'),
-    await page.evaluate(() => window.projectIcon),
-  )
-  assert.equal(await scopeStart.count(), 0)
-  await selectedProject.click()
-  await page.getByRole('button', { name: 'Scope mode', exact: true }).click()
-  await scopeStart.waitFor()
+  await otherRow.click()
+  assert.equal(await otherRow.getAttribute('aria-pressed'), 'true')
+  assert.equal(await generalStart.getAttribute('aria-pressed'), 'false')
+  await scopeStart.click()
+  assert.equal(await scopeStart.getAttribute('aria-pressed'), 'true')
+  assert.equal(await otherRow.getAttribute('aria-pressed'), 'false')
   await server.click()
   await page.getByRole('button', { name: 'remote machine', exact: true }).click()
   await page.waitForFunction(() => window.moving.at(-1) === true)
   assert.equal(await generalStart.isDisabled(), true)
-  assert.equal(await projectStart.isDisabled(), true)
+  assert.equal(await otherRow.isDisabled(), true)
   await page.evaluate(() => window.finish())
   await serverPanel.waitFor({ state: 'hidden' })
   assert.equal(await page.evaluate(() => window.active), 'remote')
@@ -365,12 +353,10 @@ try {
   assert.equal(await scopeStart.getAttribute('aria-pressed'), 'true')
   await page.evaluate(() => window.configure({ autoEnabled: false }))
   await scopeStart.waitFor({ state: 'detached' })
-  assert.equal(await projectStart.textContent(), 'Choose project')
-  assert.equal(await projectStart.isDisabled(), false)
-  await projectStart.click()
-  assert.equal(await page.getByRole('button', { name: 'Scope mode', exact: true }).count(), 0)
-  await page.getByRole('button', { name: 'Remote notes', exact: true }).click()
-  await projectStart.filter({ hasText: 'Remote notes' }).waitFor()
+  const remoteNotes = projectsList.getByRole('button', { name: 'Remote notes', exact: true })
+  assert.equal(await remoteNotes.isDisabled(), false)
+  await remoteNotes.click()
+  assert.equal(await remoteNotes.getAttribute('aria-pressed'), 'true')
   assert.deepEqual(errors, [])
   console.log(
     'Composer projects: all servers, grouped copies, pinned General during search, keyboard navigation, explicit server changes, saved defaults, offline fallback, draft preservation and move failure/retry passed.',

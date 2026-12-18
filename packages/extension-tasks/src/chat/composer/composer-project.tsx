@@ -29,12 +29,14 @@ import {
   Plus,
   MessageCircleDashed,
   ScanSearch,
+  Search,
   Layers,
 } from 'lucide-react'
 import { useRef, useState, type ComponentProps } from 'react'
 import { taskSources, type TaskSource } from '../../list/task-collection'
 import { moveTaskDraft } from './task-machine-selector'
 import { changeTaskProject } from './task-project-selection'
+import { flushTaskComposerDraft } from './composer-draft-flusher'
 
 type ComposerProjectSource = {
   runtimeId: string | null
@@ -163,6 +165,7 @@ export function ComposerProject({
   const projectSelected = !!task.autoProject || !!selectedProject
   const chooseScope = () => {
     if (locked || !autoAvailable || !scratchRepository || !current?.online) return
+    flushTaskComposerDraft(task.id)
     const live = storeRef.current
     if (!task.autoProject)
       live.setWorkspace((workspace) =>
@@ -185,6 +188,7 @@ export function ComposerProject({
     preserveAuto = false,
   ) => {
     if (locked || !source.online || target.gitIdentityError) return
+    flushTaskComposerDraft(task.id)
     const live = storeRef.current
     if (
       source.runtimeId === live.activeRuntimeId &&
@@ -216,24 +220,22 @@ export function ComposerProject({
       } else {
         const fullSource = taskSources(live).find((item) => item.runtimeId === source.runtimeId)
         if (!fullSource) throw new Error('Selected computer is no longer available.')
+        const latestTask = live.workspace.tasks.find((item) => item.id === task.id) ?? task
         if (onSelectRemote)
           await onSelectRemote(
             fullSource,
             target,
-            preserveAuto ? task.autoProject : undefined,
-            preserveAuto ? task.autoProjectExecution : undefined,
-            task.harnessCustomized ? task.modelSelection : undefined,
-            task.modelSelectionDifficulty,
-            task,
+            preserveAuto ? latestTask.autoProject : undefined,
+            preserveAuto ? latestTask.autoProjectExecution : undefined,
+            latestTask.harnessCustomized ? latestTask.modelSelection : undefined,
+            latestTask.modelSelectionDifficulty,
+            latestTask,
           )
         else
-          await moveTaskDraft(
-            live,
-            host,
-            { ...task, autoProject: preserveAuto ? task.autoProject : undefined },
-            fullSource,
-            target,
-          )
+          await moveTaskDraft(live, host, latestTask, fullSource, target, {
+            preserveAuto,
+            getLatestStore: () => storeRef.current,
+          })
       }
       setOpen(false)
       setServerOpen(false)
@@ -255,17 +257,78 @@ export function ComposerProject({
       })),
     ),
   )
+  const allProjectGroups = groups.filter((group) => group.key !== 'scratch')
   const normalizedQuery = query.trim().toLowerCase()
-  const matches = groups.filter(
-    (group) =>
-      group.key !== 'scratch' &&
+  const matches = allProjectGroups
+    .filter((group) =>
       group.entries.some(({ repository, source }) =>
-        `${group.name} ${group.organization ?? ''} ${repository.name} ${repository.path} ${repository.gitIdentity ?? ''} ${source.name}`
+        `${group.name} ${group.organization ?? ''} ${repository.name} ${repository.path} ${repository.branch ?? ''} ${repository.gitIdentity ?? ''} ${source.name}`
           .toLowerCase()
           .includes(normalizedQuery),
       ),
-  )
+    )
+    .sort((left, right) => {
+      const leftReady = preferredProjectEntry(left.entries, activeRuntimeId) ? 0 : 1
+      const rightReady = preferredProjectEntry(right.entries, activeRuntimeId) ? 0 : 1
+      return leftReady - rightReady
+    })
   const scratch = groups.find((group) => group.key === 'scratch')
+  const prominentProjectRow = (group: (typeof groups)[number]) => {
+    const preferred = preferredProjectEntry(group.entries, activeRuntimeId)
+    const defaultId = projectDefaultServer(group.entries)
+    const defaultSource = sources.find((item) => item.runtimeId === defaultId)
+    const selected =
+      !task.autoProject &&
+      group.entries.some(
+        ({ repository, runtimeId }) =>
+          runtimeId === activeRuntimeId && repository.id === task.repositoryId,
+      )
+    const serverCount = new Set(group.entries.map((entry) => entry.runtimeId)).size
+    const displayRepo = preferred?.repository ?? group.entries[0]?.repository
+    const machineSource = defaultSource ?? preferred?.source ?? group.entries[0]?.source
+    const branch = displayRepo?.branch?.trim()
+    const machineName = machineSource?.name ?? 'Offline'
+    return (
+      <button
+        type="button"
+        key={group.key}
+        aria-label={group.name}
+        title={
+          preferred?.repository.path ??
+          group.entries.find((entry) => entry.repository.gitIdentityError)?.repository
+            .gitIdentityError ??
+          'No online copy of this project.'
+        }
+        aria-pressed={selected}
+        data-selected={selected || undefined}
+        disabled={locked || !preferred}
+        onClick={() => {
+          if (preferred) void choose(preferred.source, preferred.repository)
+        }}
+        className="startup-project-row flex w-full items-center gap-3 px-3.5 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-45"
+      >
+        <ProjectIcon repository={displayRepo} className="size-5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate font-medium">{group.name}</span>
+        <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+          {branch && <span className="hidden max-w-28 truncate sm:inline">{branch}</span>}
+          {(multipleMachines || !preferred) && (
+            <span className="startup-project-meta-pill inline-flex max-w-48 items-center gap-1.5 px-2 py-0.5 text-[0.6875rem]">
+              <RuntimeIcon
+                icon={machineSource?.runtimeIcon}
+                className="size-3 shrink-0 opacity-80"
+              />
+              <span className="truncate">{machineName}</span>
+              {preferred && serverCount > 1 && (
+                <span className="shrink-0 opacity-75">+{serverCount - 1}</span>
+              )}
+              {!preferred && <span className="shrink-0 opacity-75">· Offline</span>}
+            </span>
+          )}
+        </span>
+        {selected && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
+      </button>
+    )
+  }
   const projectRow = (group: (typeof groups)[number]) => {
     const preferred = preferredProjectEntry(group.entries, activeRuntimeId)
     const defaultId = projectDefaultServer(group.entries)
@@ -662,9 +725,9 @@ export function ComposerProject({
         <div
           role="group"
           aria-label="Start a thread"
-          className="mt-1 flex max-w-full flex-col items-center gap-1.5"
+          className="startup-project-picker mt-1 flex flex-col items-center gap-3"
         >
-          <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5">
+          <div className="startup-project-modes flex max-w-full flex-wrap items-center justify-center">
             <button
               type="button"
               aria-label="Start without a project"
@@ -676,9 +739,133 @@ export function ComposerProject({
               className="startup-no-project inline-flex min-w-20 items-center justify-center gap-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
             >
               <MessageCircleDashed className="size-4" aria-hidden="true" />
-              Without a project
+              No Project
             </button>
-            {projectControl}
+            {autoAvailable && scratchRepository && (
+              <button
+                type="button"
+                aria-label="Start in Scope"
+                aria-pressed={!!task.autoProject}
+                disabled={locked || !current?.online}
+                title="Find the right projects for your thread"
+                onClick={chooseScope}
+                className="startup-scope-pill inline-flex min-w-20 items-center justify-center gap-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+              >
+                <Layers className="size-4" aria-hidden="true" />
+                Auto Scope
+              </button>
+            )}
+          </div>
+          <div className="flex w-full flex-col gap-1.5 text-left">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+                Projects
+              </span>
+              <div className="flex items-center gap-1.5">
+                {(allProjectGroups.length > 4 || query.length > 0) && (
+                  <label className="flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l1/70 px-2 py-0.5 text-xs text-muted-foreground focus-within:border-border-focus focus-within:text-foreground">
+                    <Search className="size-3 shrink-0" aria-hidden="true" />
+                    <input
+                      ref={search}
+                      type="search"
+                      aria-label="Search projects"
+                      placeholder="Filter…"
+                      value={query}
+                      disabled={locked}
+                      onChange={(event) => setQuery(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                        if (event.key === 'ArrowDown') {
+                          event.preventDefault()
+                          projects.current
+                            ?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+                            ?.focus()
+                        }
+                      }}
+                      className="w-24 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground sm:w-32"
+                    />
+                  </label>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Add project"
+                  title={
+                    multipleMachines
+                      ? `Add project on ${current?.name ?? 'this server'}`
+                      : 'Add project'
+                  }
+                  disabled={locked || !current?.online}
+                  onClick={() => {
+                    if (!current) return
+                    setAdding(current)
+                  }}
+                  className="h-6 gap-1 rounded-[var(--radius-control)] px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Add</span>
+                </Button>
+              </div>
+            </div>
+            <div className="startup-project-list w-full overflow-hidden">
+              <div
+                ref={projects}
+                role="group"
+                aria-label={uiText('Projects')}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+                  const buttons = Array.from(
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                      'button:not(:disabled)',
+                    ),
+                  )
+                  const index = buttons.findIndex((button) => button === event.target)
+                  if (index < 0) return
+                  event.preventDefault()
+                  if (event.key === 'ArrowUp' && index === 0) {
+                    search.current?.focus()
+                    return
+                  }
+                  const next =
+                    event.key === 'Home'
+                      ? 0
+                      : event.key === 'End'
+                        ? buttons.length - 1
+                        : (index + (event.key === 'ArrowDown' ? 1 : -1)) % buttons.length
+                  buttons[next]?.focus()
+                }}
+                className="startup-project-rows max-h-52 overflow-y-auto"
+              >
+                {projectOrganizationSections(matches).map(({ name, projects }) => (
+                  <div key={name ?? ''} className="startup-project-rows">
+                    {name && (
+                      <h3 className="bg-surface-l1/40 px-3.5 py-1.5 text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+                        {name}
+                      </h3>
+                    )}
+                    {projects.map(prominentProjectRow)}
+                  </div>
+                ))}
+                {!matches.length && (
+                  <p
+                    role="status"
+                    className="px-3.5 py-4 text-center text-xs text-muted-foreground"
+                  >
+                    {query.trim() ? 'No matching projects.' : 'No projects yet.'}
+                  </p>
+                )}
+              </div>
+              {busy && (
+                <p
+                  role="status"
+                  className="flex items-center gap-2 border-t border-border-hairline px-3.5 py-2 text-xs text-muted-foreground"
+                >
+                  <LoaderCircle className="size-3.5 animate-spin" /> Selecting project…
+                </p>
+              )}
+            </div>
           </div>
           {serverControl}
         </div>

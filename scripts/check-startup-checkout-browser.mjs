@@ -56,7 +56,10 @@ try {
     0,
   )
   const chooseFolder = async (name) => {
-    await page.getByRole('button', { name: 'Choose project', exact: true }).click()
+    if (name === 'Scope mode') {
+      await page.getByRole('button', { name: 'Start in Scope', exact: true }).click()
+      return
+    }
     await page.getByRole('button', { name, exact: true }).click()
   }
   await chooseFolder('Scope mode')
@@ -147,7 +150,6 @@ try {
   )
   await page.setContent('<div id="app"></div>')
   await page.addScriptTag({ content: built.outputFiles[0].text })
-  await page.getByRole('button', { name: 'Choose project', exact: true }).click()
   await page.getByRole('button', { name: 'Remote Git project', exact: true }).click()
   await page.getByRole('button', { name: 'Working directory', exact: true }).waitFor()
   assert.deepEqual(

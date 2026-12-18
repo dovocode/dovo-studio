@@ -207,21 +207,18 @@ it('Scope projects use their own model default and preserve explicit Tune, Maest
   })
 })
 
-it('defaults unscoped new threads to Scope only on enabled computers', () => {
+it('defaults unscoped new threads to No Project even when Scope is enabled', () => {
   expect(defaultTaskProjectSelection(undefined, source)).toEqual({})
   expect(defaultTaskProjectSelection({ autoProjectSelectionEnabled: false }, source)).toEqual({})
   expect(defaultTaskProjectSelection({ autoProjectSelectionEnabled: true }, target)).toEqual({})
   expect(defaultTaskProjectSelection({ autoProjectSelectionEnabled: true }, undefined)).toEqual({})
-  expect(defaultTaskProjectSelection({ autoProjectSelectionEnabled: true }, source)).toEqual({
-    autoProject: true,
-    modelSelection: 'inherit',
-  })
+  expect(defaultTaskProjectSelection({ autoProjectSelectionEnabled: true }, source)).toEqual({})
   expect(
     defaultTaskProjectSelection(
       { autoProjectSelectionEnabled: true, autoProjectModelSelection: 'smart' },
       source,
     ),
-  ).toEqual({ autoProject: true, modelSelection: 'smart' })
+  ).toEqual({})
 })
 
 it('matches the Lean DraftModelSelection conformance cases', () => {

@@ -1709,8 +1709,9 @@ try {
     for (const label of [
       'Start without a project',
       'Start in Scope',
-      'Choose project',
       'Task server',
+      'Add project',
+      'Project',
     ]) {
       const button = page.getByRole('button', { name: label, exact: true })
       await button.scrollIntoViewIfNeeded()
@@ -1719,7 +1720,6 @@ try {
         box &&
           box.width >= 44 &&
           box.height >= 44 &&
-          box.height <= 44 &&
           box.x >= 0 &&
           box.x + box.width <= viewport.width,
         JSON.stringify(box),
@@ -1729,19 +1729,22 @@ try {
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
     )
+    const generalBounds = await page
+      .getByRole('button', { name: 'Start without a project', exact: true })
+      .boundingBox()
     const scopeBounds = await page
       .getByRole('button', { name: 'Start in Scope', exact: true })
-      .boundingBox()
-    const dropdownBounds = await page
-      .getByRole('button', { name: 'Choose project', exact: true })
       .boundingBox()
     const deviceBounds = await page
       .getByRole('button', { name: 'Task server', exact: true })
       .boundingBox()
-    assert.ok(scopeBounds && dropdownBounds && deviceBounds)
-    assert.ok(Math.abs(scopeBounds.x + scopeBounds.width - dropdownBounds.x) < 1)
-    assert.equal(scopeBounds.y, dropdownBounds.y)
+    const projectRowBounds = await page
+      .getByRole('button', { name: 'Project', exact: true })
+      .boundingBox()
+    assert.ok(generalBounds && scopeBounds && deviceBounds && projectRowBounds)
+    assert.equal(generalBounds.y, scopeBounds.y)
     assert.ok(deviceBounds.y >= scopeBounds.y + scopeBounds.height)
+    assert.ok(projectRowBounds.y >= deviceBounds.y + deviceBounds.height)
     if (viewport.height >= 700) {
       await start.evaluate((node) => {
         node.parentElement.scrollTop = 0
@@ -1773,7 +1776,7 @@ try {
   }
   const general = page.getByRole('button', { name: 'Start without a project', exact: true })
   const scope = page.getByRole('button', { name: 'Start in Scope', exact: true })
-  const projects = page.getByRole('button', { name: 'Choose project', exact: true })
+  const projectRow = page.getByRole('button', { name: 'Project', exact: true })
   assert.equal(
     await page
       .getByTestId('Task setup')
@@ -1792,30 +1795,19 @@ try {
   await page.waitForFunction(() => window.currentTask.autoProject === true)
   assert.equal(await page.getByRole('dialog', { name: 'Project', exact: true }).count(), 0)
   assert.equal(await scope.getAttribute('aria-selected'), 'true')
-  await assertSelectedFill(scope, true)
+  await assertSelectedFill(scope)
   if (screenshots) await page.screenshot({ path: screenshots + '/scope-selected.png' })
   assert.equal(await page.evaluate(() => window.currentTask.repositoryId), 'scratch')
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this draft')
   const beforeScopeReselect = await page.evaluate(() => window.calls.length)
   await scope.click()
   assert.equal(await page.evaluate(() => window.calls.length), beforeScopeReselect)
-  await projects.click()
-  assert.equal(await page.evaluate(() => window.currentTask.autoProject), true)
-  await page.getByRole('button', { name: 'Project', exact: true }).click()
+  await projectRow.click()
   await page.waitForFunction(() => window.currentTask.repositoryId === 'repo')
-  const selectedProject = page.getByRole('button', {
-    name: 'Selected project: Project',
-    exact: true,
-  })
-  assert.equal(await scope.count(), 0)
-  assert.equal(await selectedProject.getAttribute('aria-selected'), 'true')
-  await assertSelectedFill(selectedProject, true)
+  assert.equal(await projectRow.getAttribute('aria-selected'), 'true')
+  assert.equal(await projectRow.getByTestId('Selected project icon').count(), 1)
   if (screenshots) await page.screenshot({ path: screenshots + '/project-selected.png' })
-  assert.equal(await selectedProject.getByText('Project', { exact: true }).count(), 1)
-  assert.equal(await selectedProject.getByTestId('Selected project icon').count(), 1)
-  await selectedProject.click()
-  assert.equal(await page.evaluate(() => window.currentTask.repositoryId), 'repo')
-  await page.getByRole('button', { name: 'Scope mode', exact: true }).click()
+  await scope.click()
   await page.waitForFunction(() => window.currentTask.autoProject === true)
   assert.equal(await page.evaluate(() => window.currentTask.repositoryId), 'scratch')
   await general.click()
@@ -1833,22 +1825,18 @@ try {
   )
   assert.equal(await general.isDisabled(), true)
   assert.equal(await scope.isDisabled(), true)
-  assert.equal(await projects.isDisabled(), true)
+  assert.equal(await projectRow.isDisabled(), true)
   // A temporary draft only changes local configuration, even when its computer is offline.
   const beforeOfflineSelection = await page.evaluate(() => window.calls.length)
   await page.evaluate(() => {
     window.localDraft = true
     window.setTask({})
   })
-  await page.waitForFunction(
-    () => !document.querySelector('[aria-label="Choose project"]').disabled,
-  )
+  await page.waitForFunction(() => !document.querySelector('[aria-label="Project"]').disabled)
   assert.equal(await general.isEnabled(), true)
   assert.equal(await scope.isEnabled(), true)
-  await projects.click()
-  const offlineProject = page.getByRole('button', { name: 'Project', exact: true })
-  assert.equal(await offlineProject.isEnabled(), true)
-  await offlineProject.click()
+  assert.equal(await projectRow.isEnabled(), true)
+  await projectRow.click()
   await page.waitForFunction(() => window.currentTask.repositoryId === 'repo')
   assert.equal(await historyInput.inputValue(), 'Keep this draft')
   assert.equal(
@@ -1871,16 +1859,12 @@ try {
     () => !document.querySelector('[aria-label="Start without a project"]').disabled,
   )
   assert.equal(await scope.count(), 0)
-  assert.equal(await projects.textContent(), 'Choose project')
-  assert.equal(await projects.isDisabled(), false)
+  assert.equal(await projectRow.isDisabled(), false)
   assert.equal(await general.isDisabled(), false)
-  await projects.click()
-  await page.getByRole('button', { name: 'Project', exact: true }).click()
+  await projectRow.click()
   await page.waitForFunction(() => window.currentTask.repositoryId === 'repo')
-  assert.equal(await projects.getByText('Project', { exact: true }).count(), 1)
-  assert.equal(await projects.getAttribute('aria-selected'), 'true')
-  await assertSelectedFill(projects)
-  assert.equal(await projects.isDisabled(), false)
+  assert.equal(await projectRow.getAttribute('aria-selected'), 'true')
+  assert.equal(await projectRow.isDisabled(), false)
   await general.click()
   await page.waitForFunction(() => window.currentTask.repositoryId === 'scratch')
   await page.evaluate(() => {

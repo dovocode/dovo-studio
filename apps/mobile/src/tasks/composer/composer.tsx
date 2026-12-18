@@ -34,6 +34,7 @@ import { changeTaskProject, changeTaskAutoProject } from '@dovo/protocol'
 import { taskUndoBackupId } from '@dovo/protocol'
 import { projectPrompts } from '@dovo/protocol'
 import { useModelCatalog } from '../../agents/use-model-catalog'
+import { useHarnessAvailability } from '../../agents/use-harness-availability'
 import { CheckoutChoice } from '../creation/checkout-choice'
 import { ThreadSandboxChoice } from '../detail/thread-sandbox'
 import { LinkedCheckoutEditor } from '../detail/linked-projects'
@@ -91,6 +92,8 @@ import {
   parseStudioItemsSignature,
   resolveDictationModel,
   runtimeComputerName,
+  containerSandboxEnabled,
+  taskContainerSandbox,
   worktreeChoicesSchema,
   type WorktreeChoices,
   type Task,
@@ -128,70 +131,115 @@ import {
   useCarMode,
   useMobilePreferences,
 } from '../../runtime/preferences/app-preferences'
-const selectComposerRuntime = (runtime: ReturnType<typeof useRuntime>) => ({
-  call: runtime.call,
-  commandCall: runtime.callEffect,
-  activeId: runtime.activeId,
-  legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
-  botAvatarSig: composerBotAvatarSignature(
-    composerReferenceBots([
-      ...(runtime.snapshot
-        ? [
-            {
-              runtimeId: runtime.snapshot.runtimeId ?? runtime.activeId ?? 'local',
-              tasks: runtime.snapshot.workspace.tasks,
-            },
-          ]
-        : []),
-      ...(runtime.overviews ?? []).map((owner) => ({
-        runtimeId:
-          owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
-        tasks: owner.snapshot?.workspace.tasks,
-      })),
-    ]),
-  ),
-  studioItemsSig: composerStudioItemsSignature(
-    composerReferenceStudioItems([
-      ...(runtime.snapshot
-        ? [
-            {
-              runtimeId: runtime.snapshot.runtimeId ?? runtime.activeId ?? 'local',
-              name: (() => {
-                const activeOwner = (runtime.overviews ?? []).find(
-                  (owner) => owner.profile.id === runtime.activeId,
-                )
-                return activeOwner || runtime.snapshot.runtimeHost
-                  ? runtimeComputerName({
-                      profile: activeOwner?.profile,
-                      snapshot: runtime.snapshot ?? activeOwner?.snapshot,
-                    })
-                  : undefined
-              })(),
-              runtimeIcon: runtime.snapshot.runtimeIcon,
-              tasks: runtime.snapshot.workspace.tasks,
-            },
-          ]
-        : []),
-      ...(runtime.overviews ?? []).map((owner) => ({
+type ComposerRuntimeSelection = {
+  call: ReturnType<typeof useRuntime>['call']
+  commandCall: ReturnType<typeof useRuntime>['callEffect']
+  activeId: ReturnType<typeof useRuntime>['activeId']
+  legacyDraftRuntimeId: ReturnType<typeof useRuntime>['legacyDraftRuntimeId']
+  botAvatarSig: string
+  studioItemsSig: string
+  dictationDevicesSig: string
+}
+
+let lastComposerRuntimeInput: {
+  snapshot: ReturnType<typeof useRuntime>['snapshot']
+  overviews: ReturnType<typeof useRuntime>['overviews']
+  activeId: ReturnType<typeof useRuntime>['activeId']
+  call: ReturnType<typeof useRuntime>['call']
+  callEffect: ReturnType<typeof useRuntime>['callEffect']
+  legacyDraftRuntimeId: ReturnType<typeof useRuntime>['legacyDraftRuntimeId']
+} | null = null
+let lastComposerRuntimeSelection: ComposerRuntimeSelection | null = null
+
+const selectComposerRuntime = (
+  runtime: ReturnType<typeof useRuntime>,
+): ComposerRuntimeSelection => {
+  if (
+    lastComposerRuntimeInput &&
+    lastComposerRuntimeSelection &&
+    lastComposerRuntimeInput.snapshot === runtime.snapshot &&
+    lastComposerRuntimeInput.overviews === runtime.overviews &&
+    lastComposerRuntimeInput.activeId === runtime.activeId &&
+    lastComposerRuntimeInput.call === runtime.call &&
+    lastComposerRuntimeInput.callEffect === runtime.callEffect &&
+    lastComposerRuntimeInput.legacyDraftRuntimeId === runtime.legacyDraftRuntimeId
+  )
+    return lastComposerRuntimeSelection
+  const selection: ComposerRuntimeSelection = {
+    call: runtime.call,
+    commandCall: runtime.callEffect,
+    activeId: runtime.activeId,
+    legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
+    botAvatarSig: composerBotAvatarSignature(
+      composerReferenceBots([
+        ...(runtime.snapshot
+          ? [
+              {
+                runtimeId: runtime.snapshot.runtimeId ?? runtime.activeId ?? 'local',
+                tasks: runtime.snapshot.workspace.tasks,
+              },
+            ]
+          : []),
+        ...(runtime.overviews ?? []).map((owner) => ({
+          runtimeId:
+            owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+          tasks: owner.snapshot?.workspace.tasks,
+        })),
+      ]),
+    ),
+    studioItemsSig: composerStudioItemsSignature(
+      composerReferenceStudioItems([
+        ...(runtime.snapshot
+          ? [
+              {
+                runtimeId: runtime.snapshot.runtimeId ?? runtime.activeId ?? 'local',
+                name: (() => {
+                  const activeOwner = (runtime.overviews ?? []).find(
+                    (owner) => owner.profile.id === runtime.activeId,
+                  )
+                  return activeOwner || runtime.snapshot.runtimeHost
+                    ? runtimeComputerName({
+                        profile: activeOwner?.profile,
+                        snapshot: runtime.snapshot ?? activeOwner?.snapshot,
+                      })
+                    : undefined
+                })(),
+                runtimeIcon: runtime.snapshot.runtimeIcon,
+                tasks: runtime.snapshot.workspace.tasks,
+              },
+            ]
+          : []),
+        ...(runtime.overviews ?? []).map((owner) => ({
+          runtimeId:
+            owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+          name: runtimeComputerName(owner),
+          runtimeIcon: owner.snapshot?.runtimeIcon,
+          tasks: owner.snapshot?.workspace.tasks,
+        })),
+      ]),
+    ),
+    dictationDevicesSig: JSON.stringify(
+      (runtime.overviews ?? []).map((owner) => ({
         runtimeId:
           owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
         name: runtimeComputerName(owner),
-        runtimeIcon: owner.snapshot?.runtimeIcon,
-        tasks: owner.snapshot?.workspace.tasks,
+        connected: owner.connected,
+        supported: owner.snapshot?.runtimeDictationSupported === true,
+        modelSelection: owner.snapshot?.dictationModelSelectionSupported === true,
       })),
-    ]),
-  ),
-  dictationDevicesSig: JSON.stringify(
-    (runtime.overviews ?? []).map((owner) => ({
-      runtimeId:
-        owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
-      name: runtimeComputerName(owner),
-      connected: owner.connected,
-      supported: owner.snapshot?.runtimeDictationSupported === true,
-      modelSelection: owner.snapshot?.dictationModelSelectionSupported === true,
-    })),
-  ),
-})
+    ),
+  }
+  lastComposerRuntimeInput = {
+    snapshot: runtime.snapshot,
+    overviews: runtime.overviews,
+    activeId: runtime.activeId,
+    call: runtime.call,
+    callEffect: runtime.callEffect,
+    legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
+  }
+  lastComposerRuntimeSelection = selection
+  return selection
+}
 
 export function Composer({
   task,
@@ -548,6 +596,14 @@ export function Composer({
       botAvatarSig,
       studioItemsSig,
     ],
+  )
+  // Prefetch harness availability while the composer is open so opening the model sheet is instant.
+  useHarnessAvailability(
+    task.bot ? undefined : task.repositoryId,
+    chipResources.agents,
+    containerSandboxEnabled(taskContainerSandbox(task, snapshot?.defaults, agentRepository)),
+    { taskId: task.id },
+    connected && !task.archivedAt && !task.archived,
   )
   const [draftFocus, setDraftFocus] = useState<string>()
   const selection = useRef<DraftSelection | undefined>(undefined)
@@ -1055,7 +1111,7 @@ export function Composer({
       prominent={showStartModes}
       renderControls={
         showStartModes
-          ? (project, server) => (
+          ? (project, server, projectList) => (
               <ThreadStartModes
                 selected={!task.autoProject && repository?.kind === 'scratch'}
                 disabled={
@@ -1064,6 +1120,7 @@ export function Composer({
                 }
                 project={project}
                 server={server}
+                projectList={projectList}
                 onGeneral={() => {
                   const target = snapshot?.workspace.repositories.find(
                     (repo) => repo.kind === 'scratch',
@@ -1077,6 +1134,11 @@ export function Composer({
       }
       task={task}
       text={draft.text}
+      readText={async () =>
+        actions.composerInput?.current
+          ? await actions.composerInput.current.readText().catch(() => latestDraft.current.text)
+          : latestDraft.current.text
+      }
       disabled={startModeDisabled}
       onMoving={setMachineMoving}
       onSelectRemote={
@@ -2399,7 +2461,7 @@ export function Composer({
   return (
     <>
       {renderAbove?.(setup, showStartModes ? machineSelector : null)}
-      <QueueTemplates key={`${actions.threadScope}:${task.repositoryId}`} task={task}>
+      <QueueTemplates key={actions.threadScope} task={task}>
         {(action) => input(action ? [...visibleDraftMenuActions, action] : visibleDraftMenuActions)}
       </QueueTemplates>
     </>

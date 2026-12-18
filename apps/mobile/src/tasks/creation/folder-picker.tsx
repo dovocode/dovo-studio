@@ -11,7 +11,8 @@ import {
   projectDefaultServer,
   type Repository,
 } from '@dovo/protocol'
-import { Image, Pressable, View } from 'react-native'
+import { designTokens } from '@dovo/design'
+import { Image, Pressable, ScrollView, View } from 'react-native'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Sheet } from '../../ui/layout/sheet'
 import { SearchField } from '../../ui/controls/field'
@@ -22,6 +23,7 @@ import { RuntimeScope, useRuntime } from '../../runtime/connection/provider'
 import { Action } from '../../ui/controls/action'
 import { ProjectTransferDialog } from '../../scm/connections/project-transfer'
 import { AddProject } from '../../screens/repositories'
+import { dismissComposerKeyboard } from '../composer/native-composer-input'
 
 export function FolderPicker({
   repositories,
@@ -40,7 +42,7 @@ export function FolderPicker({
   renderControls,
 }: {
   prominent?: boolean
-  renderControls?: (project: ReactNode, server: ReactNode) => ReactNode
+  renderControls?: (project: ReactNode, server: ReactNode, projectList?: ReactNode) => ReactNode
   autoProject?: boolean
   onAuto?: () => Promise<void>
   stacked?: boolean
@@ -62,7 +64,7 @@ export function FolderPicker({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const runtime = useRuntime()
   const [open, setOpen] = useApplicationState(false)
   const [transferring, setTransferring] = useApplicationState(false)
@@ -95,16 +97,20 @@ export function FolderPicker({
     ),
   )
   const scratch = groups.find((group) => group.key === 'scratch')
-  const matches = groups.filter(
-    (group) =>
-      !chatOnly &&
-      group.key !== 'scratch' &&
+  const allProjectGroups = groups.filter((group) => !chatOnly && group.key !== 'scratch')
+  const matches = allProjectGroups
+    .filter((group) =>
       group.entries.some(({ repository, source }) =>
-        `${group.name} ${group.organization ?? ''} ${repository.path} ${repository.gitIdentity ?? ''} ${runtimeComputerName(source)}`
+        `${group.name} ${group.organization ?? ''} ${repository.path} ${repository.branch ?? ''} ${repository.gitIdentity ?? ''} ${runtimeComputerName(source)}`
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
       ),
-  )
+    )
+    .sort((left, right) => {
+      const leftReady = preferredProjectEntry(left.entries, runtime.activeId) ? 0 : 1
+      const rightReady = preferredProjectEntry(right.entries, runtime.activeId) ? 0 : 1
+      return leftReady - rightReady
+    })
   const locked = disabled || busy
   const choose = async (repository: Repository, runtimeId: string, preserveAuto = false) => {
     const source = sources.find((source) => source.profile.id === runtimeId)
@@ -176,6 +182,7 @@ export function FolderPicker({
     )
   }
   const show = (mode: 'projects' | 'servers') => {
+    dismissComposerKeyboard()
     setMode(mode)
     setQuery('')
     setError('')
@@ -183,6 +190,7 @@ export function FolderPicker({
   }
   const chooseAuto = async () => {
     if (locked || !onAuto) return
+    dismissComposerKeyboard()
     if (autoProject) {
       setOpen(false)
       return
@@ -200,37 +208,7 @@ export function FolderPicker({
       onMoving?.(false)
     }
   }
-  const projectSelected = autoProject || (!!selected && selected.kind !== 'scratch')
-  const selectedProject = !autoProject && selected?.kind !== 'scratch' ? selected : undefined
-  const prominentLabel = selectedProject?.name ?? 'Scope'
-  const selectedIcon = projectIcon(selectedProject)
-  const projectMark = selectedProject ? (
-    <View
-      testID="Selected project icon"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{
-        width: 16,
-        height: 16,
-        borderRadius: 4,
-        overflow: 'hidden',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: selectedIcon ? 'transparent' : projectIconColor(selectedProject),
-      }}
-    >
-      {selectedIcon ? (
-        <Image source={{ uri: selectedIcon }} style={{ width: 16, height: 16 }} />
-      ) : (
-        <Text style={{ fontSize: 8, color: colors.onSaturated, fontWeight: '700' }}>
-          {projectIconInitials(selectedProject)}
-        </Text>
-      )}
-    </View>
-  ) : (
-    <Icon name="scope" size={15} color={colors.muted} />
-  )
-  const scopeDisabled = locked || (!selectedProject && !onAuto)
+  const scopeDisabled = locked || !onAuto
   const projectLabel = autoProject
     ? onAuto
       ? 'Scope'
@@ -238,151 +216,80 @@ export function FolderPicker({
     : selected
       ? label(selected)
       : 'Choose project'
-  const projectControl =
-    prominent && onAuto ? (
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          maxWidth: '100%',
-          borderWidth: 1,
-          borderRadius: 10,
-          borderColor: projectSelected ? colors.accent : colors.border,
-          backgroundColor: projectSelected ? colors.selection : 'transparent',
-        }}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            selectedProject
-              ? uiText('Selected project: {value0}', { value0: prominentLabel })
-              : uiText('Start in Scope')
-          }
-          accessibilityState={{ selected: projectSelected, disabled: scopeDisabled }}
-          accessibilityHint={
-            selectedProject
-              ? uiText('Choose a different project or Scope')
-              : uiText('Find the right projects for your task')
-          }
-          disabled={scopeDisabled}
-          onPress={() => (selectedProject ? show('projects') : void chooseAuto())}
-          style={[
-            styles.row,
-            {
-              justifyContent: 'center',
-              flexWrap: 'nowrap',
-              minWidth: 76,
-              maxWidth: 180,
-              flexShrink: 1,
-              minHeight: 44,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              borderWidth: 0,
-              borderRightWidth: 0,
-              borderTopLeftRadius: 10,
-              borderBottomLeftRadius: 10,
-              borderColor: projectSelected ? colors.accent : colors.border,
-              backgroundColor: 'transparent',
-              opacity: scopeDisabled ? 0.45 : 1,
-            },
-          ]}
-        >
-          {projectMark}
-          <Text
-            numberOfLines={1}
-            style={{
-              color: projectSelected ? colors.accent : colors.muted,
-              fontSize: 13,
-              fontWeight: projectSelected ? '600' : '500',
-              flexShrink: 1,
-            }}
-          >
-            {prominentLabel}
-          </Text>
-          {projectSelected && <Icon name="check" size={14} color={colors.accent} />}
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Choose project')}
-          accessibilityValue={{
-            text: prominentLabel,
-          }}
-          accessibilityState={{
-            disabled: locked,
-            expanded: open && mode === 'projects',
-          }}
-          disabled={locked}
-          onPress={() => show('projects')}
-          style={[
-            styles.row,
-            {
-              justifyContent: 'center',
-              flexWrap: 'nowrap',
-              gap: 4,
-              minWidth: 44,
-              flexShrink: 0,
-              minHeight: 44,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              borderWidth: 0,
-              borderTopRightRadius: 10,
-              borderBottomRightRadius: 10,
-              borderColor: projectSelected ? colors.accent : colors.border,
-              backgroundColor: 'transparent',
-              opacity: locked ? 0.45 : 1,
-            },
-          ]}
-        >
-          <Icon name="down" size={14} />
-        </Pressable>
-      </View>
-    ) : (
+  const projectControl = prominent ? (
+    onAuto ? (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={prominent ? uiText('Choose project') : uiText('Folder')}
-        accessibilityValue={{ text: projectLabel }}
-        accessibilityState={{
-          selected: prominent && projectSelected,
-          disabled: locked,
-          expanded: open && mode === 'projects',
+        accessibilityLabel={uiText('Start in Scope')}
+        accessibilityState={{ selected: autoProject, disabled: scopeDisabled }}
+        accessibilityHint={uiText('Find the right projects for your task')}
+        disabled={scopeDisabled}
+        onPress={() => void chooseAuto()}
+        style={{
+          flex: 1,
+          flexDirection: 'row',
+          gap: 6,
+          alignItems: 'center',
+          justifyContent: 'center',
+          minHeight: 44,
+          paddingHorizontal: 14,
+          paddingVertical: 8,
+          borderRadius: designTokens.radius.control,
+          borderWidth: autoProject ? 1 : highContrast ? 1 : 0.5,
+          borderColor: autoProject ? colors.accent : colors.border,
+          backgroundColor: autoProject ? colors.selection : colors.surface,
+          opacity: scopeDisabled ? 0.45 : 1,
         }}
-        disabled={locked}
-        onPress={() => show('projects')}
-        style={[
-          styles.row,
-          {
-            flex: prominent || stacked ? undefined : 1,
-            maxWidth: prominent ? 240 : undefined,
-            flexWrap: 'nowrap',
-            padding: 12,
-            minHeight: 44,
-            borderWidth: prominent ? 1 : 0,
-            borderColor: projectSelected ? colors.accent : colors.border,
-            borderRadius: 12,
-            backgroundColor: prominent
-              ? projectSelected
-                ? colors.selection
-                : 'transparent'
-              : colors.surface,
-            opacity: locked ? 0.45 : 1,
-          },
-        ]}
       >
-        {prominent ? (
-          projectMark
-        ) : (
-          <Icon
-            name={autoProject ? 'scope' : selected?.kind === 'scratch' ? 'noProject' : 'folder'}
-            size={18}
-          />
-        )}
-        <Text numberOfLines={1} style={[styles.text, { flex: 1 }]}>
-          {prominent ? (selectedProject?.name ?? uiText('Choose project')) : projectLabel}
+        <Icon name="scope" size={15} color={autoProject ? colors.accent : colors.muted} />
+        <Text
+          numberOfLines={1}
+          style={{
+            color: autoProject ? colors.accent : colors.text,
+            fontSize: 13,
+            lineHeight: 18,
+            fontWeight: autoProject ? '600' : '500',
+          }}
+        >
+          {uiText('Scope')}
         </Text>
-        {prominent && projectSelected && <Icon name="check" size={14} color={colors.accent} />}
-        <Icon name="down" size={14} />
       </Pressable>
-    )
+    ) : null
+  ) : (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={uiText('Folder')}
+      accessibilityValue={{ text: projectLabel }}
+      accessibilityState={{
+        disabled: locked,
+        expanded: open && mode === 'projects',
+      }}
+      disabled={locked}
+      onPress={() => show('projects')}
+      style={[
+        styles.row,
+        {
+          flex: stacked ? undefined : 1,
+          flexWrap: 'nowrap',
+          padding: 12,
+          minHeight: 44,
+          borderWidth: 0,
+          borderRadius: 12,
+          backgroundColor: colors.surface,
+          opacity: locked ? 0.45 : 1,
+        },
+      ]}
+    >
+      <Icon
+        name={autoProject ? 'scope' : selected?.kind === 'scratch' ? 'noProject' : 'folder'}
+        size={18}
+      />
+      <Text numberOfLines={1} style={[styles.text, { flex: 1 }]}>
+        {projectLabel}
+      </Text>
+      <Icon name="down" size={14} />
+    </Pressable>
+  )
   const serverControl =
     multipleMachines || (stacked && !!runtime.profile) ? (
       <Pressable
@@ -399,31 +306,313 @@ export function FolderPicker({
             minWidth: prominent ? 0 : undefined,
             maxWidth: prominent ? 220 : undefined,
             flexWrap: 'nowrap',
-            padding: prominent ? 8 : 12,
-            gap: prominent ? 4 : 6,
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: prominent ? 6 : 12,
+            gap: prominent ? 5 : 6,
             minHeight: 44,
             borderWidth: 0,
             borderColor: colors.border,
-            borderRadius: prominent ? 10 : 12,
+            borderRadius: prominent ? designTokens.radius.control : 12,
             backgroundColor: prominent ? 'transparent' : colors.surface,
             opacity: locked ? 0.45 : 1,
           },
         ]}
       >
-        <RuntimeIcon icon={runtime.snapshot?.runtimeIcon} size={prominent ? 14 : 18} />
+        <RuntimeIcon icon={runtime.snapshot?.runtimeIcon} size={prominent ? 13 : 18} />
         <Text
           numberOfLines={1}
-          style={[styles.text, { flex: 1 }, prominent ? { fontSize: 12 } : undefined]}
+          style={
+            prominent
+              ? {
+                  color: colors.muted,
+                  fontSize: 12,
+                  lineHeight: 16,
+                  fontWeight: '500',
+                  flexShrink: 1,
+                }
+              : [styles.text, { flex: 1 }]
+          }
         >
           {runtimeComputerName(runtime)}
         </Text>
-        <Icon name="down" size={14} />
+        <Icon name="down" size={prominent ? 12 : 14} color={prominent ? colors.muted : undefined} />
       </Pressable>
     ) : null
+  const prominentProjectRow = (group: (typeof groups)[number], showBorder: boolean) => {
+    const preferred = preferredProjectEntry(group.entries, runtime.activeId)
+    const defaultId = projectDefaultServer(group.entries)
+    const defaultSource = sources.find((entry) => entry.profile.id === defaultId)
+    const identityError =
+      !preferred &&
+      group.entries.find((entry) => entry.repository.gitIdentityError)?.repository.gitIdentityError
+    const isSelected =
+      !autoProject &&
+      group.entries.some(
+        (entry) => entry.runtimeId === runtime.activeId && entry.repository.id === value,
+      )
+    const serverCount = new Set(group.entries.map((entry) => entry.runtimeId)).size
+    const displayRepo = preferred?.repository ?? group.entries[0]?.repository
+    const machineSource = defaultSource ?? preferred?.source ?? group.entries[0]?.source
+    const iconUri = projectIcon(displayRepo)
+    const branch = displayRepo?.branch?.trim()
+    const machineText = preferred
+      ? serverCount > 1
+        ? `${runtimeComputerName(machineSource)} · +${serverCount - 1}`
+        : runtimeComputerName(machineSource)
+      : `${runtimeComputerName(machineSource)}${uiText(' · Unavailable')}`
+    return (
+      <View key={group.key}>
+        {showBorder && (
+          <View
+            style={{
+              height: 0.5,
+              marginLeft: 50,
+              backgroundColor: colors.border,
+            }}
+          />
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={group.name}
+          accessibilityState={{ selected: isSelected, disabled: locked || !preferred }}
+          disabled={locked || !preferred}
+          onPress={() => {
+            dismissComposerKeyboard()
+            if (preferred) void choose(preferred.repository, preferred.runtimeId)
+          }}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            minHeight: 52,
+            backgroundColor: isSelected ? colors.selection : 'transparent',
+            opacity: locked || !preferred ? 0.45 : 1,
+          }}
+        >
+          <View
+            testID={isSelected ? 'Selected project icon' : undefined}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{
+              width: 26,
+              height: 26,
+              borderRadius: 7,
+              overflow: 'hidden',
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: iconUri ? 'transparent' : projectIconColor(displayRepo),
+            }}
+          >
+            {iconUri ? (
+              <Image source={{ uri: iconUri }} style={{ width: 26, height: 26 }} />
+            ) : (
+              <Text style={{ fontSize: 10, color: colors.onSaturated, fontWeight: '700' }}>
+                {projectIconInitials(displayRepo)}
+              </Text>
+            )}
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 2, alignItems: 'flex-start' }}>
+            <Text
+              numberOfLines={1}
+              style={{
+                color: isSelected ? colors.accent : colors.text,
+                fontSize: 15,
+                lineHeight: 20,
+                fontWeight: isSelected ? '600' : '500',
+                textAlign: 'left',
+              }}
+            >
+              {group.name}
+            </Text>
+            {identityError ? (
+              <Text numberOfLines={1} style={[styles.error, { fontSize: 12, lineHeight: 16 }]}>
+                {identityError}
+              </Text>
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                {!!branch && (
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.muted, { fontSize: 12, lineHeight: 16, flexShrink: 1 }]}
+                  >
+                    {branch}
+                  </Text>
+                )}
+                {!!branch && (multipleMachines || !preferred) && (
+                  <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>·</Text>
+                )}
+                {(multipleMachines || !preferred) && (
+                  <>
+                    <RuntimeIcon icon={machineSource?.snapshot?.runtimeIcon} size={11} />
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.muted, { fontSize: 12, lineHeight: 16, flexShrink: 1 }]}
+                    >
+                      {machineText}
+                    </Text>
+                  </>
+                )}
+              </View>
+            )}
+          </View>
+          {isSelected && <Icon name="check" size={16} color={colors.accent} />}
+        </Pressable>
+      </View>
+    )
+  }
+  const projectListControl = prominent ? (
+    <View style={{ width: '100%', gap: 6 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          minHeight: 36,
+          paddingLeft: 14,
+          paddingRight: 2,
+        }}
+      >
+        <Text
+          accessibilityRole="header"
+          style={[
+            styles.muted,
+            {
+              fontSize: 12,
+              lineHeight: 16,
+              fontWeight: '600',
+              letterSpacing: 0.4,
+              textTransform: 'uppercase',
+              color: colors.muted,
+            },
+          ]}
+        >
+          {uiText('Projects')}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 1 }}>
+          {serverControl}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Add project')}
+            accessibilityState={{
+              disabled: locked || !sources.some((source) => source.connected && source.snapshot),
+            }}
+            disabled={locked || !sources.some((source) => source.connected && source.snapshot)}
+            onPress={() => {
+              dismissComposerKeyboard()
+              setMode('add-runtime')
+              setQuery('')
+              setError('')
+              setOpen(true)
+            }}
+            style={{
+              minWidth: 44,
+              minHeight: 44,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: designTokens.radius.control,
+              opacity:
+                locked || !sources.some((source) => source.connected && source.snapshot) ? 0.45 : 1,
+            }}
+          >
+            <Icon name="add" size={16} color={colors.muted} />
+          </Pressable>
+        </View>
+      </View>
+      <View
+        style={{
+          width: '100%',
+          borderRadius: designTokens.radius.card,
+          borderWidth: highContrast ? 1 : 0.5,
+          borderColor: colors.border,
+          backgroundColor: colors.surface,
+          overflow: 'hidden',
+        }}
+      >
+        {!chatOnly && (allProjectGroups.length > 5 || query.length > 0) && (
+          <View
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              borderBottomWidth: 0.5,
+              borderBottomColor: colors.border,
+            }}
+          >
+            <SearchField
+              label={uiText('Search projects')}
+              placeholder={uiText('Search projects')}
+              value={query}
+              onChangeText={setQuery}
+            />
+          </View>
+        )}
+        <ScrollView
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+          accessibilityLabel={uiText('Projects')}
+          style={{ maxHeight: 220 }}
+        >
+          {(() => {
+            let rowIndex = 0
+            return projectOrganizationSections(matches).map(({ name, projects }) => (
+              <View key={name ?? ''}>
+                {name && (
+                  <Text
+                    accessibilityRole="header"
+                    style={[
+                      styles.muted,
+                      {
+                        fontSize: 11,
+                        fontWeight: '600',
+                        paddingHorizontal: 12,
+                        paddingTop: 10,
+                        paddingBottom: 4,
+                      },
+                    ]}
+                  >
+                    {name}
+                  </Text>
+                )}
+                {projects.map((group) => {
+                  const showBorder = rowIndex > 0
+                  rowIndex += 1
+                  return prominentProjectRow(group, showBorder)
+                })}
+              </View>
+            ))
+          })()}
+          {!chatOnly && !matches.length && (
+            <View style={{ padding: 16, alignItems: 'center' }}>
+              <Text style={styles.muted}>
+                {query.trim() ? uiText('No matching projects.') : uiText('No projects yet.')}
+              </Text>
+            </View>
+          )}
+        </ScrollView>
+        {busy && (
+          <View
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderTopWidth: 1,
+              borderTopColor: colors.border,
+            }}
+          >
+            <Text style={[styles.muted, { fontSize: 12 }]}>
+              <InterfaceText>{'Selecting project…'}</InterfaceText>
+            </Text>
+          </View>
+        )}
+      </View>
+    </View>
+  ) : undefined
   return (
     <>
       {renderControls ? (
-        renderControls(projectControl, serverControl)
+        renderControls(projectControl, serverControl, projectListControl)
       ) : (
         <View style={stacked ? { gap: 8 } : [styles.row, { gap: 8 }]}>
           {projectControl}

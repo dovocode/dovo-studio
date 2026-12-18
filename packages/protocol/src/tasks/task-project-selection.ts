@@ -91,15 +91,13 @@ export function changeTaskAutoProject<T extends Task | TaskSummary>(
   }
 }
 
-/** New unscoped threads use Scope only when this computer has enabled the experiment. */
+/** New unscoped threads default to No Project; Scope remains an explicit one-tap option when enabled. */
 export function defaultTaskProjectSelection(
-  snapshot:
+  _snapshot:
     | Pick<RuntimeSnapshot, 'autoProjectSelectionEnabled' | 'autoProjectModelSelection'>
     | null
     | undefined,
-  repository: Repository | undefined,
+  _repository: Repository | undefined,
 ): Pick<Task, 'autoProject' | 'modelSelection'> {
-  return snapshot?.autoProjectSelectionEnabled && repository?.kind === 'scratch'
-    ? { autoProject: true, modelSelection: snapshot.autoProjectModelSelection ?? 'inherit' }
-    : {}
+  return {}
 }

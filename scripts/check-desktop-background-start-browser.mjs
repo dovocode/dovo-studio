@@ -21,7 +21,7 @@ mocks['@dovo/studio-ui'] += "export {ComposerTextarea} from '../studio-ui/src/co
 mocks['./context'] = "export {useWorkspace} from '@dovo/studio-core';";
 mocks['./selector'] = "export {WorkspaceHarness as WorkspaceValueProvider} from '@dovo/studio-core';";
 mocks['../chat/composer/composer-workspace'] = mocks['./composer-workspace'];
-mocks['./task-empty-state'] = "export const TaskEmptyState=()=>null;";
+mocks['./task-empty-state'] = "import {useWorkspace,updateTask,changeTaskAutoProject} from '@dovo/studio-core';export const TaskEmptyState=({task})=>{const store=useWorkspace();const scratch=store.workspace.repositories.find(r=>r.kind==='scratch');return task&&scratch?<button type='button' aria-label='Start in Scope' onClick={()=>store.setWorkspace(w=>updateTask(w,task.id,d=>changeTaskAutoProject(d,w.repositories.find(r=>r.id===d.repositoryId),scratch,store.snapshot?.defaults,w.agents,store.snapshot?.autoProjectModelSelection??'inherit')))}>Scope</button>:null};";
 `
 const test = `
 const browser=await chromium.launch({headless:true});
@@ -33,6 +33,8 @@ try {
  const input=page.getByRole('textbox',{name:'Message thread'});
  await load();
  const original=await page.evaluate(()=>window.draft.id);
+ assert.equal(await page.evaluate(()=>!!window.draft.autoProject),false);
+ await page.getByRole('button',{name:'Start in Scope',exact:true}).click();
  assert.equal(await page.evaluate(()=>window.draft.autoProject),true);
  assert.equal(await page.evaluate(()=>window.draft.modelSelection),'smart');
  await input.fill('First background thread');await start();

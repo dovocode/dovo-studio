@@ -148,10 +148,15 @@
   .startup-draft [aria-label='Start a thread'] {
     margin-top: 0;
   }
-  .startup-draft [aria-label='Start a thread'] > div {
+  .startup-draft .startup-project-picker {
+    width: 100%;
+    max-width: var(--chat-max);
+  }
+  .startup-draft .startup-project-modes {
     gap: var(--space-2);
   }
   .startup-draft .startup-no-project,
+  .startup-draft .startup-scope-pill,
   .startup-draft .startup-project-selector {
     min-height: var(--control-h-lg);
     border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
@@ -166,20 +171,51 @@
       color var(--motion-instant) var(--ease-tactile);
   }
   .startup-draft .startup-no-project:hover:not(:disabled),
+  .startup-draft .startup-scope-pill:hover:not(:disabled),
   .startup-draft .startup-project-selector:hover:not(:has(button:disabled)) {
     border-color: var(--border-strong);
     background-color: var(--control-bg-hover);
   }
-  .startup-draft .startup-no-project {
+  .startup-draft .startup-no-project,
+  .startup-draft .startup-scope-pill {
     min-width: 0;
     gap: var(--space-2);
     padding-inline: var(--space-3);
     font-size: var(--type-label-control-size);
     font-weight: 400;
   }
-  .startup-draft .startup-no-project svg {
+  .startup-draft .startup-no-project svg,
+  .startup-draft .startup-scope-pill svg {
     width: 1rem;
     height: 1rem;
+  }
+  .startup-draft .startup-project-list {
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-hairline);
+    border-radius: var(--radius-card);
+    background-color: color-mix(in oklch, var(--surface-l2-module) 55%, var(--surface-l0-canvas));
+  }
+  .startup-draft .startup-project-rows > * + * {
+    border-top: 1px solid var(--border-hairline);
+  }
+  .startup-draft .startup-project-row {
+    color: var(--ink-primary);
+    font-size: var(--type-label-control-size);
+    transition:
+      background-color var(--motion-instant) var(--ease-tactile),
+      color var(--motion-instant) var(--ease-tactile);
+  }
+  .startup-draft .startup-project-row:hover:not(:disabled) {
+    background-color: var(--control-bg-hover);
+  }
+  .startup-draft .startup-project-row[aria-pressed='true'] {
+    color: var(--ink-accent);
+    background-color: var(--surface-selection);
+  }
+  .startup-draft .startup-project-meta-pill {
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-pill);
+    background-color: color-mix(in oklch, var(--control-bg) 75%, transparent);
+    color: var(--ink-secondary);
   }
   .startup-draft .startup-project-selector {
     min-width: 0;
@@ -222,6 +258,7 @@
     border-radius: 0 var(--radius-control) var(--radius-control) 0;
   }
   .startup-draft .startup-no-project[aria-pressed='true'],
+  .startup-draft .startup-scope-pill[aria-pressed='true'],
   .startup-draft .startup-project-selector[data-selected] {
     color: var(--ink-accent);
     border-color: color-mix(in oklch, var(--ink-accent) 52%, var(--border-default));
@@ -230,6 +267,7 @@
     box-shadow: none;
   }
   .startup-draft .startup-no-project[aria-pressed='true']:hover:not(:disabled),
+  .startup-draft .startup-scope-pill[aria-pressed='true']:hover:not(:disabled),
   .startup-draft .startup-project-selector[data-selected]:hover:not(:has(button:disabled)) {
     border-color: color-mix(in oklch, var(--ink-accent) 68%, var(--border-default));
     background-color: var(--surface-selection);

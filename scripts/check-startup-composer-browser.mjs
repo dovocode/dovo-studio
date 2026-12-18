@@ -272,17 +272,23 @@ try {
   )
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-auto-project'),
+    'false',
+  )
+  assert.equal(await page.evaluate(() => window.saved.length), 1)
+  // Visible start modes switch the temporary draft directly, without opening a picker or sending.
+  const general = page.getByRole('button', { name: 'Start without a project', exact: true })
+  const scope = page.getByRole('button', { name: 'Start in Scope', exact: true })
+  assert.equal(await general.getAttribute('aria-pressed'), 'true')
+  await scope.click()
+  assert.equal(await scope.getAttribute('aria-pressed'), 'true')
+  assert.equal(
+    await page.locator('[data-composer-project]').getAttribute('data-auto-project'),
     'true',
   )
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-model-selection'),
     'smart',
   )
-  assert.equal(await page.evaluate(() => window.saved.length), 1)
-  // Visible start modes switch the temporary draft directly, without opening a picker or sending.
-  const general = page.getByRole('button', { name: 'Start without a project', exact: true })
-  const scope = page.getByRole('button', { name: 'Start in Scope', exact: true })
-  assert.equal(await scope.getAttribute('aria-pressed'), 'true')
   await general.click()
   assert.equal(await general.getAttribute('aria-pressed'), 'true')
   assert.equal(

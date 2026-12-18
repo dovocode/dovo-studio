@@ -57,7 +57,6 @@ appId: com.dovo.studio
     visible:
       id: Message
     timeout: 10000
-- tapOn: Choose project
 - tapOn: Mobile fixture
 - tapOn: Advanced
 - assertVisible: What would you like to work on?

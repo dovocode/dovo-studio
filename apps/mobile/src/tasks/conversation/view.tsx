@@ -1430,41 +1430,56 @@ export function Conversation({
           style={{ flex: 1 }}
           onLayout={viewport.refresh}
         >
-          <FlatList
-            key={positionKey}
-            data={newestFirst}
-            inverted
-            renderItem={renderMessage}
-            onViewableItemsChanged={viewability.current}
-            keyExtractor={messageKey}
-            maintainVisibleContentPosition={
-              following || scrolling ? undefined : preserveReadingPosition
-            }
-            initialNumToRender={10}
-            maxToRenderPerBatch={3}
-            updateCellsBatchingPeriod={30}
-            windowSize={11}
-            onEndReached={handleEndReached}
-            onEndReachedThreshold={0.5}
-            ref={list}
-            onScrollToIndexFailed={handleScrollToIndexFailed}
-            testID="Conversation messages"
-            // Offset zero is the latest reply, independent of older Markdown measurements.
-            onContentSizeChange={handleContentSizeChange}
-            onLayout={handleLayout}
-            onScrollBeginDrag={handleScrollBeginDrag}
-            onMomentumScrollBegin={handleMomentumScrollBegin}
-            onScroll={recordScroll}
-            onScrollEndDrag={handleScrollEndDrag}
-            onMomentumScrollEnd={endInteraction}
-            scrollEventThrottle={64}
-            keyboardDismissMode="interactive"
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={contentContainerStyle}
-            ListEmptyComponent={listEmpty}
-            ListFooterComponent={listFooter}
-            ListHeaderComponent={listHeader}
-          />
+          {emptyDraft && !task.bot && !!startModes && !newestFirst.length ? (
+            <View
+              testID="Conversation messages"
+              style={{
+                flex: 1,
+                paddingTop: 44,
+                paddingHorizontal: 20,
+                paddingBottom: 12,
+              }}
+            >
+              {listEmpty}
+              {listHeader}
+            </View>
+          ) : (
+            <FlatList
+              key={positionKey}
+              data={newestFirst}
+              inverted
+              renderItem={renderMessage}
+              onViewableItemsChanged={viewability.current}
+              keyExtractor={messageKey}
+              maintainVisibleContentPosition={
+                following || scrolling ? undefined : preserveReadingPosition
+              }
+              initialNumToRender={10}
+              maxToRenderPerBatch={3}
+              updateCellsBatchingPeriod={30}
+              windowSize={11}
+              onEndReached={handleEndReached}
+              onEndReachedThreshold={0.5}
+              ref={list}
+              onScrollToIndexFailed={handleScrollToIndexFailed}
+              testID="Conversation messages"
+              // Offset zero is the latest reply, independent of older Markdown measurements.
+              onContentSizeChange={handleContentSizeChange}
+              onLayout={handleLayout}
+              onScrollBeginDrag={handleScrollBeginDrag}
+              onMomentumScrollBegin={handleMomentumScrollBegin}
+              onScroll={recordScroll}
+              onScrollEndDrag={handleScrollEndDrag}
+              onMomentumScrollEnd={endInteraction}
+              scrollEventThrottle={64}
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={contentContainerStyle}
+              ListEmptyComponent={listEmpty}
+              ListFooterComponent={listFooter}
+              ListHeaderComponent={listHeader}
+            />
+          )}
         </View>
       </NotificationViewportContext.Provider>
       {/* Floating status stack just above the composer. */}

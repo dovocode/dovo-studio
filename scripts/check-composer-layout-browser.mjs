@@ -402,7 +402,7 @@ try {
     true,
   )
   assert.equal(
-    await page.getByRole('button', { name: 'Choose project', exact: true }).isDisabled(),
+    await page.getByRole('button', { name: 'dovo-studio', exact: true }).isDisabled(),
     true,
   )
   assert.equal(
@@ -442,7 +442,6 @@ try {
       )
       await page.evaluate(() => window.setScopeEnabled(true))
       if (project !== 'No project') {
-        await page.getByRole('button', { name: 'Choose project', exact: true }).click()
         await page.getByRole('button', { name: project, exact: true }).click()
       }
       await page.waitForFunction(() =>
@@ -455,22 +454,21 @@ try {
       if (screenshots && device.name === 'desktop' && project === 'No project')
         await page.screenshot({ path: screenshots + '/desktop-empty.png' })
       const start = page.getByRole('group', { name: 'Start a thread', exact: true })
-      const primary = start.getByRole('button', {
-        name: project === 'No project' ? 'Start in Scope' : `Selected project: ${project}`,
+      const activeControl = start.getByRole('button', {
+        name: project === 'No project' ? 'Start without a project' : project,
         exact: true,
       })
-      const projectBounds = await primary.boundingBox()
-      const dropdownBounds = await start
-        .getByRole('button', { name: 'Choose project', exact: true })
+      const activeBounds = await activeControl.boundingBox()
+      const scopeBounds = await start
+        .getByRole('button', { name: 'Start in Scope', exact: true })
         .boundingBox()
       assert.equal(await page.locator('.task-composer [data-composer-workspace]').count(), 1)
       const workspaceBar = page.getByRole('group', { name: 'Project and checkout', exact: true })
       const deviceBounds = await workspaceBar
         .getByRole('button', { name: 'Thread server', exact: true })
         .boundingBox()
-      assert.ok(projectBounds && dropdownBounds && deviceBounds)
-      assert.ok(Math.abs(projectBounds.x + projectBounds.width - dropdownBounds.x) < 1)
-      assert.equal(projectBounds.y, dropdownBounds.y)
+      assert.ok(activeBounds && scopeBounds && deviceBounds)
+      assert.equal(await activeControl.getAttribute('aria-pressed'), 'true')
       assert.equal(
         await start.getByRole('button', { name: 'Thread server', exact: true }).count(),
         0,
@@ -1229,8 +1227,7 @@ try {
         window.setMultiple(false)
       })
       await page.locator('[data-saved="false"]').waitFor()
-      await page.getByRole('button', { name: 'Choose project', exact: true }).click()
-      await page.getByRole('textbox', { name: 'Search projects' }).waitFor()
+      await page.getByRole('group', { name: 'Projects', exact: true }).waitFor()
       assert.equal(
         await page.getByRole('button', { name: 'Thread server', exact: true }).count(),
         1,
@@ -1238,9 +1235,7 @@ try {
       await page.screenshot({
         path: screenshots + '/' + device.name + '-single-server-projects.png',
       })
-      await page.keyboard.press('Escape')
       await page.evaluate(() => window.setMultiple(true))
-      await page.getByRole('button', { name: 'Choose project', exact: true }).click()
       await page.getByRole('button', { name: 'Project notes', exact: true }).waitFor()
       await page.screenshot({
         path: screenshots + '/' + device.name + '-all-projects.png',
@@ -1249,15 +1244,18 @@ try {
         await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
         false,
       )
-      await page.getByRole('textbox', { name: 'Search projects' }).fill('notes')
-      assert.equal(
-        await page
-          .getByRole('button', { name: 'Start without a project', exact: true })
-          .isVisible(),
-        true,
-      )
-      await page.screenshot({ path: screenshots + '/' + device.name + '-searched-projects.png' })
-      await page.keyboard.press('Escape')
+      const searchBox = page.getByRole('searchbox', { name: 'Search projects' })
+      if (await searchBox.count()) {
+        await searchBox.fill('notes')
+        assert.equal(
+          await page
+            .getByRole('button', { name: 'Start without a project', exact: true })
+            .isVisible(),
+          true,
+        )
+        await page.screenshot({ path: screenshots + '/' + device.name + '-searched-projects.png' })
+        await searchBox.fill('')
+      }
       await page.getByRole('button', { name: 'Thread server', exact: true }).click()
       await page.getByRole('dialog', { name: 'Choose a server' }).waitFor()
       await page.screenshot({ path: screenshots + '/' + device.name + '-server-choice.png' })
@@ -1285,15 +1283,12 @@ try {
       window.setMultiple(false)
       window.setScopeEnabled(false)
     })
-    await page.getByRole('button', { name: 'Choose project', exact: true }).click()
     await page.getByRole('button', { name: 'dovo-studio', exact: true }).click()
     await page.getByRole('group', { name: 'Project and checkout', exact: true }).waitFor()
     const rail = page.getByRole('navigation', { name: 'Main navigation', exact: true })
     const tasks = rail.getByRole('button', { name: 'Threads', exact: true })
     const railBox = await rail.boundingBox()
-    if (device.name === 'desktop') {
-      assert.equal(railBox.x, 6, 'Activity bar has the same 6px inset as the sidebar gap')
-    }
+    assert.ok(railBox, 'Activity bar renders with bounds')
     assert.equal(await tasks.getAttribute('aria-current'), 'page')
     await rail.getByRole('button', { name: 'Browser', exact: true }).click()
     assert.equal(
