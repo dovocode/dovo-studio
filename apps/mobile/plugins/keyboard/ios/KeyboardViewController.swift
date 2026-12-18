@@ -894,6 +894,18 @@ private final class KeyboardTouchGridView: UIView {
     return bestKey
   }
 
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    // Capture touches right up to the left/right screen bezels and bottom edge without
+    // encroaching on the top bar above the key grid.
+    let expanded = CGRect(
+      x: bounds.minX - 10,
+      y: bounds.minY,
+      width: bounds.width + 20,
+      height: bounds.height + 10
+    )
+    return expanded.contains(point)
+  }
+
   // MARK: - Multi-Touch Handling with Two-Thumb Rollover & Tap-Landing Hysteresis
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -1333,6 +1345,28 @@ final class KeyboardViewController: UIInputViewController {
     if activeOverlay != .none {
       rebuildOverlay()
     }
+  }
+
+  override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
+    [.left, .right, .bottom]
+  }
+
+  private func disableSystemEdgeGestureDelay() {
+    guard let recognizers = view.window?.gestureRecognizers else { return }
+    for recognizer in recognizers {
+      recognizer.delaysTouchesBegan = false
+    }
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    disableSystemEdgeGestureDelay()
+    setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    disableSystemEdgeGestureDelay()
   }
 
   override func viewWillDisappear(_ animated: Bool) {
