@@ -557,7 +557,7 @@ function ShareableThreadStatus({
   tone: ShareableThreadPresentation['tone']
   format?: WorkspaceRowStatusFormat
 }) {
-  const Icon = state ? (statusIcons[state] ?? CircleDashed) : undefined
+  const Icon = state ? statusIcons[state] : undefined
   if (!Icon && !age && !format) return null
   const showLabel = format === 'icon-label-time'
   const description = format ? [label, age].filter(Boolean).join(' · ') : label

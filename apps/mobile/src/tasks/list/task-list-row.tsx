@@ -298,7 +298,7 @@ function TaskListRowView({
     : inputLabel
       ? MessageCircleQuestion
       : state
-        ? (statusIcons[state] ?? CircleDashed)
+        ? statusIcons[state]
         : undefined
   const settled = task.archived || !!task.archivedAt
   const draft = task.status === 'draft' && !settled
@@ -563,7 +563,6 @@ function TaskListRowView({
   const subagentsLabel = runningSubagents
     ? uiText('Running subagents, {value0}', { value0: runningSubagents })
     : undefined
-  const RowStatusIcon = StatusIcon ?? CircleDashed
   const checkpointPrefix = task.statusCheckpoint ? `${task.statusCheckpoint.status} · ` : ''
   const statusLabel = row.online
     ? `${checkpointPrefix}${inputLabel || state || uiText('Ready')}`
@@ -575,7 +574,7 @@ function TaskListRowView({
       text: statusLabel,
       time: age,
       label: [statusLabel, age].filter(Boolean).join(' · '),
-      icon: <RowStatusIcon size={14} color={stateColor} />,
+      icon: StatusIcon ? <StatusIcon size={14} color={stateColor} /> : undefined,
     },
     project: !hideProject || task.bot || general ? { text: projectName } : undefined,
     branch: general

@@ -39,7 +39,7 @@ export function WorkspaceRowContent({
     extraClassName?: string,
   ) => {
     const value = values[item]
-    if (!value || !(value.text || value.icon || value.content)) return null
+    if (!value || !(value.text || value.time || value.icon || value.content)) return null
     const iconOnly = layout.iconOnly.includes(item) && !!value.icon
     const text = item === 'status' && layout.statusFormat === 'icon-time' ? '' : value.text
     return (

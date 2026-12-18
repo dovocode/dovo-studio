@@ -180,7 +180,8 @@ export function LauncherThreadMeta({
 export function LauncherThreadStatus({ entry }: { entry: LauncherEntry }) {
   const tone = inferEntryTone(entry)
   const statusLabel = entry.reason ?? entry.status
-  const Icon = threadStatusIcon(entry.status ?? entry.reason)
+  const statusKey = entry.status ?? entry.reason
+  const Icon = statusKey ? STATUS_ICONS[statusKey] : undefined
   const age = formatThreadAge(entry.updatedAt)
   if (!statusLabel && !age) return null
   return (
@@ -189,15 +190,17 @@ export function LauncherThreadStatus({ entry }: { entry: LauncherEntry }) {
       data-tone={tone}
       title={[statusLabel, age].filter(Boolean).join(' · ')}
     >
-      <Icon
-        size={12}
-        className={
-          tone === 'active'
-            ? 'shrink-0 motion-safe:animate-spin [animation-duration:4s]'
-            : 'shrink-0'
-        }
-        aria-hidden="true"
-      />
+      {Icon && (
+        <Icon
+          size={12}
+          className={
+            tone === 'active'
+              ? 'shrink-0 motion-safe:animate-spin [animation-duration:4s]'
+              : 'shrink-0'
+          }
+          aria-hidden="true"
+        />
+      )}
       {statusLabel && <span className="max-w-32 truncate">{statusLabel}</span>}
       {age && <span className="font-normal text-ink-tertiary">{age}</span>}
     </span>
