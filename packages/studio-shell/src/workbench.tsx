@@ -1017,9 +1017,18 @@ function WorkbenchContent({
   }
   const openSharedBrowserLink = useCallback(
     async (url: string) => {
-      await navigate({ viewId: 'browser', entityId: previewUrl(url) })
+      const address = previewUrl(url)
+      if (browser && !browserWindowId) {
+        const focused = await browser({
+          action: 'focus-detached-browser',
+          key: 'studio:browser:main',
+          url: address,
+        })
+        if (focused?.focusedWindowId) return
+      }
+      await navigate({ viewId: 'browser', entityId: address })
     },
-    [navigate],
+    [browser, browserWindowId, navigate],
   )
   const browserLinkTarget = useRef(openBrowserLink)
   browserLinkTarget.current =

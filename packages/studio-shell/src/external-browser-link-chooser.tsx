@@ -287,7 +287,7 @@ function ExternalBrowserLinkChooserDialog({
     try {
       if (runtimeId && !connectedRuntimes.some((runtime) => runtime.profile.id === runtimeId))
         throw new Error('Reconnect to this computer before opening the link.')
-      await browser({
+      const opened = await browser({
         action: 'open-tab',
         key: `external:${link.id}`,
         tab: {
@@ -301,7 +301,7 @@ function ExternalBrowserLinkChooserDialog({
         },
       })
       updateAppPreferences({ browserWorkspaceEnabled: true })
-      onOpen(link.id)
+      if (!opened?.focusedWindowId) onOpen(link.id)
       onConsume(link.id)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))

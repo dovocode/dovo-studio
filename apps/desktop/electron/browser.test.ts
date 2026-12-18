@@ -4845,3 +4845,143 @@ it('rejects late Reader text even if a reload keeps the same address', async () 
   })
   await expect(call(event, command)).rejects.toThrow('changed during capture')
 })
+
+it('routes openRoutedLink, open-tab, and focus-detached-browser links to the detached browser window instead of the attached main window', async () => {
+  const target = workspaceTarget(2)
+  const create = vi.fn<() => Promise<import('electron').BrowserWindow>>(async () => {
+    mocks.windowFor = target
+    await call(event, placeholderState)
+    mocks.windowFor = undefined
+    return target as never
+  })
+  const bridge = registerBrowser('/app/index.html', undefined, undefined, {
+    create,
+    list: () => [target as never],
+    main: async () => mocks.window as never,
+  })
+  registrations.push(bridge)
+  const call = mocks.handle.mock.calls.at(-1)![1]
+  const tabs = [
+    {
+      key: 'shared',
+      tab: {
+        id: 'tab-1',
+        title: 'Example',
+        url: 'https://example.com/',
+        kind: 'web' as const,
+        profileId: 'default',
+      },
+    },
+  ]
+  await call(event, { ...placeholderState, tabs, activeId: 'tab-1' })
+  await call(event, { action: 'detach-tabs', key: 'workspace', tabs, activeId: 'tab-1' })
+  // Drain initial detach handoff on both windows before testing external link delivery.
+  mocks.windowFor = target
+  await call(event, { action: 'status', key: 'shared', tabCount: 1 })
+  mocks.windowFor = undefined
+  await call(event, { action: 'status', key: 'shared', tabCount: 0 })
+  mocks.window.webContents.send.mockClear()
+  target.webContents.send.mockClear()
+  target.show.mockClear()
+  target.focus.mockClear()
+  mocks.window.show.mockClear()
+  mocks.window.focus.mockClear()
+
+  // 1. OS external link matching a profile rule (openRoutedLink) goes to the detached window.
+  mocks.linkProfile.mockReturnValueOnce('work')
+  expect(await bridge.openRoutedLink(mocks.window as never, 'https://docs.example.com/')).toBe(true)
+  expect(target.webContents.send).toHaveBeenCalledWith('browser:focus-workspace')
+  expect(mocks.window.webContents.send).not.toHaveBeenCalledWith('browser:focus-workspace')
+  expect(target.focus).toHaveBeenCalled()
+  mocks.windowFor = target
+  const afterRouted = (await call(event, { action: 'status', key: 'shared', tabCount: 1 })) as {
+    movedTabs: { key: string; tab: Record<string, unknown> }[]
+    focusedTabKey?: string
+  }
+  expect(afterRouted).toMatchObject({
+    movedTabs: [
+      {
+        tab: expect.objectContaining({
+          url: 'https://docs.example.com/',
+          profileId: 'work',
+          kind: 'web',
+        }),
+      },
+    ],
+  })
+  expect(afterRouted.focusedTabKey).toBe(afterRouted.movedTabs[0].key)
+
+  // 2. ExternalBrowserLinkChooser open-tab from main window routes to detached window and returns focusedWindowId.
+  mocks.windowFor = undefined
+  target.webContents.send.mockClear()
+  const openedTab = await call(event, {
+    action: 'open-tab',
+    key: 'external:chosen-1',
+    tab: {
+      id: 'chosen-1',
+      url: 'https://chosen.example.com/',
+      title: '',
+      kind: 'web',
+      profileId: 'default',
+      visitedAt: Date.now(),
+    },
+  })
+  expect(openedTab).toMatchObject({ focusedWindowId: 2 })
+  expect(target.webContents.send).toHaveBeenCalledWith('browser:focus-workspace')
+  expect(mocks.window.webContents.send).not.toHaveBeenCalledWith('browser:focus-workspace')
+  mocks.windowFor = target
+  const afterChosen = await call(event, { action: 'status', key: 'shared', tabCount: 2 })
+  expect(afterChosen).toMatchObject({
+    movedTabs: [
+      {
+        key: 'external:chosen-1',
+        tab: expect.objectContaining({
+          id: 'chosen-1',
+          url: 'https://chosen.example.com/',
+          profileId: 'default',
+        }),
+      },
+    ],
+    focusedTabKey: 'external:chosen-1',
+  })
+
+  // 3. Thread link "Open in Dovo Browser" (focus-detached-browser with url) opens in detached window.
+  mocks.windowFor = undefined
+  target.webContents.send.mockClear()
+  const focusedWithUrl = await call(event, {
+    action: 'focus-detached-browser',
+    key: 'studio:browser:main',
+    url: 'https://thread-link.example.com/',
+  })
+  expect(focusedWithUrl).toMatchObject({ focusedWindowId: 2 })
+  expect(target.webContents.send).toHaveBeenCalledWith('browser:focus-workspace')
+  mocks.windowFor = target
+  const afterThreadLink = (await call(event, {
+    action: 'status',
+    key: 'shared',
+    tabCount: 3,
+  })) as {
+    movedTabs: { key: string; tab: Record<string, unknown> }[]
+    focusedTabKey?: string
+  }
+  expect(afterThreadLink).toMatchObject({
+    movedTabs: [
+      {
+        tab: expect.objectContaining({
+          url: 'https://thread-link.example.com/',
+          profileId: 'default',
+        }),
+      },
+    ],
+  })
+  expect(afterThreadLink.focusedTabKey).toBe(afterThreadLink.movedTabs[0].key)
+
+  // Main window must have zero queued tabs from any of the three detached link opens.
+  mocks.windowFor = undefined
+  const mainStatus = (await call(event, { action: 'status', key: 'shared', tabCount: 0 })) as {
+    movedTabs?: unknown
+    focusedTabKey?: string
+  }
+  expect(mainStatus.movedTabs).toBeUndefined()
+  expect(mainStatus.focusedTabKey).toBeUndefined()
+})

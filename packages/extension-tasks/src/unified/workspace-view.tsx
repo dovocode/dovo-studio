@@ -495,6 +495,20 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
     async (url: string, target?: { runtimeId: string; profileId: string }) => {
       if (pendingBrowserLink.current) throw new Error('Wait for the current browser link to open.')
       const address = previewUrl(url)
+      if (host.browser) {
+        const remoteRuntimeId =
+          target?.runtimeId && target.runtimeId !== store.localRuntimeId
+            ? target.runtimeId
+            : undefined
+        const focused = await host.browser({
+          action: 'focus-detached-browser',
+          key: 'studio:browser:main',
+          url: address,
+          ...(target?.profileId ? { profileId: target.profileId } : {}),
+          ...(remoteRuntimeId ? { runtimeId: remoteRuntimeId } : {}),
+        })
+        if (focused?.focusedWindowId) return
+      }
       const id = randomUUID()
       await new Promise<void>((resolve, reject) => {
         pendingBrowserLink.current = { id, reject }
@@ -515,7 +529,7 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
         })
       })
     },
-    [selectBrowser],
+    [host.browser, selectBrowser, store.localRuntimeId],
   )
   const reportBrowserError = useCallback(
     (cause: unknown) => setLifecycleError(cause instanceof Error ? cause.message : String(cause)),

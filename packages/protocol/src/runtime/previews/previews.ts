@@ -831,6 +831,11 @@ export const browserCommandSchema = Schema.Union([
   mutableStruct({
     action: Schema.Literals(['browser-windows', 'focus-detached-browser']),
     key: maxValue(minValue(Schema.String, 1), 500),
+    url: Schema.optional(maxValue(minValue(Schema.String, 1), 8192)),
+    profileId: Schema.optional(
+      Schema.String.pipe(Schema.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,100}$/))),
+    ),
+    runtimeId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
   }),
   mutableStruct({
     action: Schema.Literal('move-tab'),

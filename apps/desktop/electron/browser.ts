@@ -381,6 +381,22 @@ export function registerBrowser(
   const detachedWindows = new Map<number, BrowserWindow>()
   // A detached workspace returns even if its source window was closed or reloaded.
   const detachedWorkspaces = new WeakSet<BrowserWindow>()
+  const activeDetachedBrowser = (window: BrowserWindow): BrowserWindow | undefined => {
+    const direct = detachedWindows.get(window.id)
+    if (direct) {
+      if (!direct.isDestroyed()) return direct
+      detachedWindows.delete(window.id)
+    }
+    if (detachedWorkspaces.has(window) || browserWindows?.list().includes(window)) return undefined
+    for (const [sourceId, target] of detachedWindows) {
+      if (target.isDestroyed()) {
+        detachedWindows.delete(sourceId)
+        continue
+      }
+      return target
+    }
+    return undefined
+  }
   const externalHandoff = new ExternalAppHandoffController()
   const detachedPinnedTabs = new Map<string, { source: BrowserWindow; target: BrowserWindow }>()
   const detachedTabKeys = (windowId: number) =>
@@ -2914,7 +2930,19 @@ export function registerBrowser(
         return { url: '', back: false, forward: false, importedChrome: picked }
       return
     }
-    if (command.action === 'open-tab') return openWorkspaceTab(window, command.key, command.tab)
+    if (command.action === 'open-tab') {
+      const target = activeDetachedBrowser(window) ?? window
+      await openWorkspaceTab(target, command.key, command.tab)
+      if (target !== window) {
+        focusedTabs.set(target.id, command.key)
+        studioContents(target).send('browser:focus-workspace')
+        if (target.isMinimized()) target.restore()
+        target.show()
+        target.focus()
+        return { url: '', back: false, forward: false, focusedWindowId: target.id }
+      }
+      return
+    }
     if (command.action === 'external') {
       getSharedBrowserPolicyController().assertMainFrameNavigationAllowed(previewUrl(command.url))
       await shell.openExternal(previewUrl(command.url))
@@ -3126,12 +3154,29 @@ export function registerBrowser(
       tabCounts.set(window.id, command.tabCount)
     if (command.action === 'focus-detached-browser') {
       const target =
-        detachedPin?.source === window ? detachedPin.target : detachedWindows.get(window.id)
+        detachedPin?.source === window ? detachedPin.target : activeDetachedBrowser(window)
       if (!target || target.isDestroyed()) {
         detachedWindows.delete(window.id)
         return { url: '', back: false, forward: false }
       }
-      if (detachedPin?.source === window) {
+      if (command.url) {
+        const url = previewUrl(command.url)
+        const profileId =
+          command.profileId ?? websiteLinkProfile('default', url, 'external') ?? 'default'
+        const id = randomUUID()
+        const tabKey = `external:${id}`
+        await openWorkspaceTab(target, tabKey, {
+          id,
+          url,
+          title: '',
+          kind: command.runtimeId ? 'remote' : 'web',
+          profileId,
+          ...(command.runtimeId ? { runtimeId: command.runtimeId } : {}),
+          visitedAt: Date.now(),
+        })
+        focusedTabs.set(target.id, tabKey)
+        studioContents(target).send('browser:focus-workspace')
+      } else if (detachedPin?.source === window) {
         focusedTabs.set(target.id, command.key)
         studioContents(target).send('browser:focus-workspace')
       }
@@ -4421,8 +4466,10 @@ export function registerBrowser(
       const url = previewUrl(raw)
       const profileId = websiteLinkProfile('default', url, 'external')
       if (!profileId) return false
+      const target = activeDetachedBrowser(window) ?? window
       const id = randomUUID()
-      await openWorkspaceTab(window, `external:${id}`, {
+      const tabKey = `external:${id}`
+      await openWorkspaceTab(target, tabKey, {
         id,
         url,
         title: '',
@@ -4430,9 +4477,11 @@ export function registerBrowser(
         profileId,
         visitedAt: Date.now(),
       })
-      studioContents(window).send('browser:focus-workspace')
-      window.show()
-      window.focus()
+      focusedTabs.set(target.id, tabKey)
+      studioContents(target).send('browser:focus-workspace')
+      if (target.isMinimized()) target.restore()
+      target.show()
+      target.focus()
       return true
     },
     refreshSessionCookies: (settings: unknown) => {
