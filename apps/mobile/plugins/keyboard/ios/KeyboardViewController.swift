@@ -798,9 +798,9 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
   func updateCharacterTitles(uppercase: Bool, layer: KeyboardLayer) {
     let font =
       (layer == .letters && !uppercase)
-      ? UIFont.systemFont(ofSize: 24, weight: .regular)
-      : UIFont.systemFont(ofSize: 22, weight: .regular)
-    let numberRowFont = UIFont.systemFont(ofSize: 17, weight: .regular)
+      ? UIFont.systemFont(ofSize: 25, weight: .regular)
+      : UIFont.systemFont(ofSize: 22.5, weight: .regular)
+    let numberRowFont = UIFont.systemFont(ofSize: 18, weight: .regular)
     let yOffset: CGFloat = (layer == .letters && !uppercase) ? -1.5 : 0
     for key in characterKeys {
       guard case .character(let base) = key.kind else { continue }
@@ -826,11 +826,11 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
     let maxGridW: CGFloat = 680
     let effectiveW = min(bounds.width, maxGridW)
     let xOrigin = floor((bounds.width - effectiveW) * 0.5)
-    let sideInset: CGFloat = 4
+    let sideInset: CGFloat = 3
     let topGrace: CGFloat = 6
     let bottomGrace: CGFloat = 4
-    let hGap: CGFloat = 6
-    let vGap: CGFloat = 12
+    let hGap: CGFloat = effectiveW < 380 ? 5 : 5.5
+    let vGap: CGFloat = 10
     let contentW = effectiveW - sideInset * 2
     let usableH = max(120, bounds.height - topGrace - bottomGrace)
     let unitW = (contentW - 9 * hGap) / 10.0
@@ -868,7 +868,7 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
       let lettersW = 7 * unitW + 6 * hGap
       let lettersStartX = (bounds.width - lettersW) * 0.5
       let sideSpace = lettersStartX - (xOrigin + sideInset)
-      let modW = max(40, min(52, sideSpace - 10))
+      let modW = max(44, min(56, sideSpace - 8))
       row2[0].frame = CGRect(x: xOrigin + sideInset, y: y2, width: modW, height: rowH)
       for i in 0..<7 {
         let x = lettersStartX + CGFloat(i) * (unitW + hGap)
@@ -1734,7 +1734,13 @@ final class KeyboardViewController: UIInputViewController {
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
-    guard isViewLoaded, traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
+    guard isViewLoaded else { return }
+    if traitCollection.verticalSizeClass != previousTraitCollection?.verticalSizeClass
+      || renderedLandscape != isCompactLandscape
+    {
+      updateHeights()
+    }
+    guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
     applyTheme()
     if activeOverlay != .none {
       rebuildOverlay()
@@ -2361,7 +2367,10 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private var isCompactLandscape: Bool {
-    traitCollection.userInterfaceIdiom == .phone && view.bounds.width > view.bounds.height && view.bounds.width > 0
+    // A keyboard extension's view is always wider than it is tall even in portrait (~402x280),
+    // so never compare view.bounds.width > view.bounds.height to detect landscape.
+    traitCollection.userInterfaceIdiom == .phone
+      && (traitCollection.verticalSizeClass == .compact || view.bounds.width >= 520)
   }
 
   private func keyGridHeight() -> CGFloat {
@@ -2369,20 +2378,20 @@ final class KeyboardViewController: UIInputViewController {
     if isCompactLandscape {
       switch config.keyHeight {
       case "compact":
-        base = 166
+        base = 164
       case "tall":
         base = 186
       default:
-        base = 176
+        base = 174
       }
     } else {
       switch config.keyHeight {
       case "compact":
-        base = 216
+        base = 220
       case "tall":
-        base = 244
+        base = 252
       default:
-        base = 228
+        base = 236
       }
     }
     let numberRowExtra: CGFloat = (config.showNumberRow && layerMode == .letters) ? (isCompactLandscape ? 32 : 42) : 0
