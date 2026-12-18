@@ -6,12 +6,60 @@ import { IconButton } from '../ui/controls/icon-button'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 
-/** Match iOS 26 floating NativeTabs bar metrics (62pt pill + 8pt gap + 62pt circular action). */
-export const TAB_BAR_PILL_HEIGHT = 62
-export const TAB_BAR_HORIZONTAL_INSET = 21
-export const TAB_BAR_GAP = 8
+/** Sleek iOS 26 Safari-style floating glass capsule metrics. */
+export const TAB_BAR_PILL_HEIGHT = 48
+export const TAB_BAR_HORIZONTAL_INSET = 10
+export const TAB_BAR_GAP = 6
 
-/** A single navigation row leaves the page and native app tabs their own space. */
+/** Safari-style overlapping rounded-squares tab switcher glyph with live tab count. */
+export function BrowserTabsGlyph({ count, color }: { count: number; color: string }) {
+  return (
+    <View pointerEvents="none" style={{ width: 22, height: 22, position: 'relative' }}>
+      <View
+        style={{
+          position: 'absolute',
+          top: 0,
+          right: 0,
+          width: 15,
+          height: 15,
+          borderRadius: 4.5,
+          borderWidth: 1.6,
+          borderColor: color,
+          opacity: 0.55,
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          bottom: 0,
+          left: 0,
+          minWidth: 16,
+          height: 16,
+          paddingHorizontal: 2,
+          borderRadius: 4.5,
+          borderWidth: 1.6,
+          borderColor: color,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Text
+          style={{
+            color,
+            fontSize: 9.5,
+            fontWeight: '700',
+            lineHeight: 11,
+            fontVariant: ['tabular-nums'],
+          }}
+        >
+          {count}
+        </Text>
+      </View>
+    </View>
+  )
+}
+
+/** Floating iOS 26 Safari-style glass capsules: [Threads | <] [options · URL · reload] (Tabs) (+). */
 export function BrowserNavigation({
   address,
   addressRef,
@@ -43,7 +91,7 @@ export function BrowserNavigation({
   onBack: () => void
   onForward: () => void
   compact?: boolean
-  /** Match the floating native iOS tab bar height, margins, and detached right + button. */
+  /** Floating iOS 26 Safari-style multi-capsule glass bar with Return to Threads. */
   tabBarStyle?: boolean
   disabled: boolean
   tabs: number
@@ -63,6 +111,7 @@ export function BrowserNavigation({
     // Search text and incomplete addresses stay visible before navigation.
   }
   const pillHeight = tabBarStyle ? TAB_BAR_PILL_HEIGHT : 44
+  const showForwardInline = !compact && !onThreads
   return (
     <View
       accessibilityLabel={uiText('Browser navigation')}
@@ -75,22 +124,41 @@ export function BrowserNavigation({
         gap: TAB_BAR_GAP,
       }}
     >
-      {onThreads && !focused && !tabBarStyle && (
+      {!focused && (
         <BrowserBarSurface
           style={{
             borderRadius: 999,
-            width: 44,
-            height: 44,
+            height: pillHeight,
+            paddingHorizontal: 2,
+            flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: 'center',
+            flexShrink: 0,
           }}
         >
+          {onThreads && (
+            <IconButton
+              label={uiText('Threads')}
+              icon="tasks"
+              color={colors.text}
+              onPress={onThreads}
+            />
+          )}
           <IconButton
-            label={uiText('Threads')}
-            icon="tasks"
-            color={colors.text}
-            onPress={onThreads}
+            label={uiText('Back')}
+            icon="back"
+            color={back ? colors.text : colors.muted}
+            disabled={disabled || !back}
+            onPress={onBack}
           />
+          {showForwardInline && (
+            <IconButton
+              label={uiText('Forward')}
+              icon="next"
+              color={forward ? colors.text : colors.muted}
+              disabled={disabled || !forward}
+              onPress={onForward}
+            />
+          )}
         </BrowserBarSurface>
       )}
       <BrowserBarSurface
@@ -99,46 +167,24 @@ export function BrowserNavigation({
           flex: 1,
           minWidth: 0,
           borderRadius: 999,
-          paddingHorizontal: tabBarStyle ? 8 : 4,
+          paddingHorizontal: 6,
           flexDirection: 'row',
           alignItems: 'center',
           minHeight: pillHeight,
-          height: tabBarStyle ? pillHeight : undefined,
+          height: pillHeight,
         }}
       >
-        {!focused && (
-          <>
-            {onThreads && tabBarStyle && (
-              <IconButton
-                label={uiText('Threads')}
-                icon="tasks"
-                color={colors.text}
-                onPress={onThreads}
-              />
-            )}
-            <IconButton
-              label={uiText('Back')}
-              icon="back"
-              color={back ? colors.text : colors.muted}
-              disabled={disabled || !back}
-              onPress={onBack}
-            />
-            {!compact && !onThreads && (
-              <IconButton
-                label={uiText('Forward')}
-                icon="next"
-                color={forward ? colors.text : colors.muted}
-                disabled={disabled || !forward}
-                onPress={onForward}
-              />
-            )}
-          </>
-        )}
+        <IconButton
+          label={uiText('Browser options')}
+          icon="filters"
+          color={colors.text}
+          onPress={onOptions}
+        />
         <View
           style={{
             flex: 1,
             minWidth: 0,
-            height: tabBarStyle ? 48 : 42,
+            height: pillHeight - 4,
             justifyContent: 'center',
           }}
         >
@@ -167,13 +213,13 @@ export function BrowserNavigation({
               onEditing(false)
             }}
             style={{
-              height: tabBarStyle ? 48 : 42,
+              height: pillHeight - 4,
               minWidth: 0,
-              fontSize: tabBarStyle ? 15.5 : 15,
-              textAlign: 'center',
+              fontSize: 15,
+              textAlign: focused ? 'left' : 'center',
               color: focused ? colors.text : 'transparent',
               paddingHorizontal: 4,
-              paddingVertical: 8,
+              paddingVertical: 6,
             }}
             caretHidden={!focused}
           />
@@ -194,9 +240,9 @@ export function BrowserNavigation({
                 numberOfLines={1}
                 style={{
                   color: colors.text,
-                  fontSize: tabBarStyle ? 15.5 : 14.5,
-                  fontWeight: '600',
-                  letterSpacing: -0.25,
+                  fontSize: 15,
+                  fontWeight: '500',
+                  letterSpacing: -0.2,
                   textAlign: 'center',
                   flexShrink: 1,
                 }}
@@ -206,57 +252,38 @@ export function BrowserNavigation({
             </View>
           )}
         </View>
-        {(changed || focused || !onThreads) && (
-          <IconButton
-            label={changed ? uiText('Go') : uiText('Reload')}
-            icon={changed ? 'next' : 'refresh'}
-            color={changed ? colors.accent : colors.muted}
-            disabled={disabled || !address.trim()}
-            onPress={onNavigate}
-          />
-        )}
+        <IconButton
+          label={changed ? uiText('Go') : uiText('Reload')}
+          icon={changed ? 'next' : 'refresh'}
+          color={changed ? colors.accent : colors.muted}
+          disabled={disabled || !address.trim()}
+          onPress={onNavigate}
+        />
+      </BrowserBarSurface>
+      <BrowserBarSurface
+        style={{
+          borderRadius: 999,
+          width: pillHeight,
+          height: pillHeight,
+          flexShrink: 0,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={uiText('Tabs ({value0})', { value0: tabs })}
           onPress={onTabs}
           style={({ pressed }) => ({
-            width: 38,
-            height: 44,
+            width: pillHeight,
+            height: pillHeight,
             alignItems: 'center',
             justifyContent: 'center',
             opacity: pressed ? 0.6 : 1,
           })}
         >
-          <View
-            style={{
-              borderWidth: 1.5,
-              borderColor: colors.text,
-              borderRadius: 6,
-              minWidth: 20,
-              height: 20,
-              paddingHorizontal: 4,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Text
-              style={{
-                color: colors.text,
-                fontSize: 11,
-                fontWeight: '700',
-                fontVariant: ['tabular-nums'],
-              }}
-            >
-              {tabs}
-            </Text>
-          </View>
+          <BrowserTabsGlyph count={tabs} color={colors.text} />
         </Pressable>
-        <IconButton
-          label={uiText('Browser options')}
-          icon="more"
-          color={colors.muted}
-          onPress={onOptions}
-        />
       </BrowserBarSurface>
       {onNewTab && (
         <BrowserBarSurface

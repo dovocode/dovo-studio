@@ -12,6 +12,7 @@ import { browserCopy } from './browser-copy'
 import { BrowserFindBar } from './browser-find-bar'
 import {
   BrowserNavigation,
+  BrowserTabsGlyph,
   TAB_BAR_GAP,
   TAB_BAR_HORIZONTAL_INSET,
   TAB_BAR_PILL_HEIGHT,
@@ -1788,10 +1789,30 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         paddingTop: fullBleed ? 0 : 6,
         paddingBottom: fullBleed ? Math.max(0, tabBarBottomMargin) : 6,
         marginBottom: fullBleed && tabBarBottomMargin < 0 ? tabBarBottomMargin : 0,
+        gap: 6,
       }}
     >
       {findBar}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: TAB_BAR_GAP }}>
+        {fullBleed && (
+          <BrowserBarSurface
+            style={{
+              borderRadius: 999,
+              width: TAB_BAR_PILL_HEIGHT,
+              height: TAB_BAR_PILL_HEIGHT,
+              flexShrink: 0,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <IconButton
+              label={uiText('Threads')}
+              icon="tasks"
+              color={colors.text}
+              onPress={() => navigate('tasks')}
+            />
+          </BrowserBarSurface>
+        )}
         <BrowserBarSurface
           style={{
             flex: 1,
@@ -1800,22 +1821,15 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             paddingHorizontal: fullBleed ? 8 : 6,
             flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: 'space-between',
+            justifyContent: 'space-around',
             minHeight: fullBleed ? TAB_BAR_PILL_HEIGHT : 44,
             height: fullBleed ? TAB_BAR_PILL_HEIGHT : undefined,
           }}
         >
-          {fullBleed && (
-            <IconButton
-              label={uiText('Threads')}
-              icon="tasks"
-              color={colors.text}
-              onPress={() => navigate('tasks')}
-            />
-          )}
           <IconButton
             label={uiText('Browser options')}
-            icon="more"
+            icon="filters"
+            color={colors.text}
             onPress={() => setOptionsOpen(true)}
           />
           <IconButton
@@ -1832,6 +1846,17 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               setLibrary('bookmarks')
             }}
           />
+        </BrowserBarSurface>
+        <BrowserBarSurface
+          style={{
+            borderRadius: 999,
+            width: fullBleed ? TAB_BAR_PILL_HEIGHT : 44,
+            height: fullBleed ? TAB_BAR_PILL_HEIGHT : 44,
+            flexShrink: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uiText('Tabs ({value0})', {
@@ -1842,36 +1867,14 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               setLibrary('tabs')
             }}
             style={({ pressed }) => ({
-              width: 44,
-              height: 44,
+              width: fullBleed ? TAB_BAR_PILL_HEIGHT : 44,
+              height: fullBleed ? TAB_BAR_PILL_HEIGHT : 44,
               alignItems: 'center',
               justifyContent: 'center',
               opacity: pressed ? 0.6 : 1,
             })}
           >
-            <View
-              style={{
-                borderWidth: 1.5,
-                borderColor: colors.text,
-                borderRadius: 6,
-                minWidth: 21,
-                height: 21,
-                paddingHorizontal: 4,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Text
-                style={{
-                  color: colors.text,
-                  fontSize: 11,
-                  fontWeight: '700',
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {recentTabs(state.tabs).length}
-              </Text>
-            </View>
+            <BrowserTabsGlyph count={recentTabs(state.tabs).length} color={colors.text} />
           </Pressable>
         </BrowserBarSurface>
         {fullBleed && !library && (

@@ -7,7 +7,30 @@ import {
 } from 'expo/config-plugins'
 import { copyFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { separateExtensionPlists } from './with-share-extension'
+
+// node-xcode reuses relative file paths across groups. Each extension needs its own plist.
+function separateExtensionPlists(project: XcodeProject) {
+  const references = project.pbxFileReferenceSection()
+  const seen = new Set<string>()
+  for (const key of Object.keys(project.hash.project.objects.PBXGroup)) {
+    if (key.endsWith('_comment')) continue
+    const group = project.getPBXGroupByKey(key)
+    if (!group) continue
+    for (const child of group.children) {
+      const reference = references[child.value]
+      if (typeof reference !== 'object' || !reference) continue
+      if (reference.path !== 'Info.plist' && reference.path !== '"Info.plist"') continue
+      if (reference.sourceTree !== '"<group>"') continue
+      if (seen.has(child.value)) {
+        const uuid = project.generateUuid()
+        references[uuid] = { ...reference }
+        references[`${uuid}_comment`] = references[`${child.value}_comment`] ?? 'Info.plist'
+        child.value = uuid
+      }
+      seen.add(child.value)
+    }
+  }
+}
 
 export const KEYBOARD_TARGET_NAME = 'DovoKeyboard'
 export const KEYBOARD_APP_GROUP = 'group.com.dovo.studio'
