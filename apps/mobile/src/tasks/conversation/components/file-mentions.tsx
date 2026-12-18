@@ -21,6 +21,7 @@ import {
   type Agent,
   type HarnessBrandTarget,
   type HarnessIconProvider,
+  type RuntimeIcon,
   commandSuggestions,
   composerMention,
   insertMention,
@@ -60,6 +61,7 @@ type Suggestion = {
   avatar?: string
   provider?: Agent['provider']
   iconProvider?: HarnessIconProvider
+  runtimeIcon?: RuntimeIcon
   value: string
   name?: string
   detail: string
@@ -244,6 +246,7 @@ export function FileMentions({
                 owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
               name: runtimeComputerName(owner),
               host: owner.snapshot?.runtimeHost,
+              runtimeIcon: owner.snapshot?.runtimeIcon,
               active,
               connected: active ? connected : owner.connected,
               error: owner.error,
@@ -255,6 +258,7 @@ export function FileMentions({
           value: runtime.reference,
           name: runtime.name,
           detail: runtime.detail,
+          runtimeIcon: runtime.runtimeIcon,
           muted: runtime.muted,
         }))
       : []
@@ -463,7 +467,11 @@ export function FileMentions({
             )}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               {item.kind === 'runtime' ? (
-                <Icon name="server" size={14} color={colors.muted} />
+                <Icon
+                  name={item.runtimeIcon === 'desktop' ? 'device' : (item.runtimeIcon ?? 'server')}
+                  size={14}
+                  color={colors.muted}
+                />
               ) : (
                 (item.iconProvider || item.provider) && (
                   <HarnessIcon provider={item.iconProvider ?? item.provider!} size={14} />

@@ -321,6 +321,7 @@ const selectMarkdownConnection = (
                     snapshot: value.snapshot ?? activeOwner?.snapshot,
                   })
                 : undefined,
+            runtimeIcon: (value.snapshot ?? activeOwner?.snapshot)?.runtimeIcon,
             tasks: value.snapshot.workspace.tasks,
           },
         ]
@@ -329,6 +330,7 @@ const selectMarkdownConnection = (
       runtimeId:
         owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
       name: runtimeComputerName(owner),
+      runtimeIcon: owner.snapshot?.runtimeIcon,
       tasks: owner.snapshot?.workspace.tasks,
     })),
   ]

@@ -10,7 +10,12 @@ import {
   type HarnessBrandTarget,
 } from '../../tasks/acp-harness.js'
 import type { HarnessIconProvider } from '../../tasks/harness-icon-data.js'
+import { runtimeIconSchema, type RuntimeIcon } from '../../runtime/connection/runtime-icon.js'
 import { fileIconKind } from '../../scm/repositories/file-tree.js'
+
+const runtimeIconNames = new Set<string>(runtimeIconSchema.literals)
+const validRuntimeIcon = (value: unknown): RuntimeIcon | undefined =>
+  typeof value === 'string' && runtimeIconNames.has(value) ? (value as RuntimeIcon) : undefined
 
 export type ComposerReferenceBot = {
   reference: string
@@ -21,6 +26,7 @@ export type ComposerReferenceStudioItem = {
   reference: string
   label: string
   avatar?: string
+  runtimeIcon?: RuntimeIcon
 }
 
 export type ComposerReferenceResources = {
@@ -48,6 +54,7 @@ export type ComposerReference = {
   label: string
   provider?: HarnessIconProvider
   avatar?: string
+  runtimeIcon?: RuntimeIcon
   reference?: string
 }
 
@@ -59,15 +66,20 @@ export type ComposerReferenceIcon =
   | 'thread'
   | 'browser'
   | 'runtime'
+  | `runtime-${RuntimeIcon}`
   | 'studio'
 export const composerReferenceIcon = (
-  reference: Pick<ComposerReference, 'kind' | 'label'>,
+  reference: Pick<ComposerReference, 'kind' | 'label' | 'runtimeIcon'>,
 ): ComposerReferenceIcon =>
   reference.kind === 'file'
     ? `file-${fileIconKind(reference.label)}`
     : reference.kind === 'bot' || reference.kind === 'agent'
       ? 'model'
-      : reference.kind
+      : reference.kind === 'runtime'
+        ? reference.runtimeIcon && runtimeIconNames.has(reference.runtimeIcon)
+          ? `runtime-${reference.runtimeIcon}`
+          : 'runtime'
+        : reference.kind
 
 const scopedAgentReference = /^agent:[^/]+\/[^/]*\/([^/]+)$/
 const safeAvatarDataUrl = /^data:image\/(?:png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/
@@ -140,6 +152,7 @@ export function composerReferenceStudioItems(
   sources: readonly {
     runtimeId: string
     name?: string
+    runtimeIcon?: RuntimeIcon
     tasks?: readonly {
       id: string
       title?: string
@@ -168,9 +181,11 @@ export function composerReferenceStudioItems(
     if (!source.runtimeId) continue
     const runtimeName = source.name?.trim()
     if (runtimeName) {
+      const runtimeIcon = validRuntimeIcon(source.runtimeIcon)
       push({
         reference: `runtime:${encodeURIComponent(source.runtimeId)}`,
         label: runtimeName,
+        ...(runtimeIcon ? { runtimeIcon } : {}),
       })
     }
     if (!source.tasks?.length) continue
@@ -214,7 +229,11 @@ export function composerStudioItemsSignature(
   if (!items.length) return ''
   return JSON.stringify(
     items.map((item) =>
-      item.avatar ? [item.reference, item.label, item.avatar] : [item.reference, item.label],
+      item.avatar
+        ? [item.reference, item.label, item.avatar]
+        : item.runtimeIcon
+          ? [item.reference, item.label, item.runtimeIcon]
+          : [item.reference, item.label],
     ),
   )
 }
@@ -224,19 +243,21 @@ export function parseStudioItemsSignature(signature: string): ComposerReferenceS
   try {
     const parsed: unknown = JSON.parse(signature)
     if (!Array.isArray(parsed)) return []
-    return parsed.flatMap((entry) =>
-      Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string'
-        ? [
-            {
-              reference: entry[0],
-              label: entry[1],
-              ...(typeof entry[2] === 'string' && composerAvatarBase64(entry[2])
-                ? { avatar: entry[2] }
-                : {}),
-            },
-          ]
-        : [],
-    )
+    return parsed.flatMap((entry) => {
+      if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string')
+        return []
+      const third = typeof entry[2] === 'string' ? entry[2] : undefined
+      const avatar = third && composerAvatarBase64(third) ? third : undefined
+      const runtimeIcon = !avatar ? validRuntimeIcon(third) : undefined
+      return [
+        {
+          reference: entry[0],
+          label: entry[1],
+          ...(avatar ? { avatar } : {}),
+          ...(runtimeIcon ? { runtimeIcon } : {}),
+        },
+      ]
+    })
   } catch {
     return []
   }
@@ -333,6 +354,7 @@ export function resolveRuntimeReferenceDisplay(
       kind: 'runtime'
       label: string
       reference: string
+      runtimeIcon?: RuntimeIcon
     }
   | undefined {
   const match = runtimeReferenceToken.exec(rawReference)
@@ -348,24 +370,30 @@ export function resolveRuntimeReferenceDisplay(
   const found = studioItems?.find(
     (entry) => entry.reference === canonical || entry.reference === `runtime:${decodedId}`,
   )
+  const runtimeIcon = validRuntimeIcon(found?.runtimeIcon)
   return {
     kind: 'runtime',
     label: found?.label || `Runtime · ${shortStudioId(decodedId)}`,
     reference: canonical,
+    ...(runtimeIcon ? { runtimeIcon } : {}),
   }
 }
+
+const unescapeMarkdownPunctuation = (value: string) => value.replace(/\\([!-/:-@[-`{-~])/g, '$1')
 
 /** Recognize saved mentions even when their agent, Bot, runtime or browser tab is no longer available. */
 function savedMentionReferences(
   text: string,
   agents: ComposerReferenceResources['agents'],
   bots: ComposerReferenceResources['bots'],
+  studioItems?: ComposerReferenceResources['studioItems'],
 ): ComposerReference[] {
   const found: ComposerReference[] = []
   for (const match of maskFileMentions(text).matchAll(
-    /(^|\s)@([^@\n\r`]+?) \(`((?:studio|agent|runtime):[^`\s]+)`\)/g,
+    /(^|\s)\\?@([^@\n\r`]+?)\s+\\?\(\s*`((?:studio|agent|runtime):[^`\s]+)`\s*\\?\)/g,
   )) {
-    const labelText = match[2].trim()
+    const rawLabel = unescapeMarkdownPunctuation(match[2])
+    const labelText = rawLabel.trim()
     if (!labelText) continue
     const target = match[3]
     const start = match.index! + match[1].length
@@ -376,18 +404,20 @@ function savedMentionReferences(
         start,
         end,
         kind: 'agent',
-        label: `@${match[2]}`,
+        label: `@${rawLabel}`,
         ...(provider ? { provider } : {}),
       })
       continue
     }
     if (runtimeReferenceToken.test(target)) {
+      const resolved = resolveRuntimeReferenceDisplay(target, studioItems)
       found.push({
         start,
         end,
         kind: 'runtime',
         label: labelText,
         reference: target,
+        ...(resolved?.runtimeIcon ? { runtimeIcon: resolved.runtimeIcon } : {}),
       })
       continue
     }
@@ -398,7 +428,7 @@ function savedMentionReferences(
         start,
         end,
         kind: 'bot',
-        label: `@${match[2]}`,
+        label: `@${rawLabel}`,
         ...(avatar ? { avatar } : {}),
       })
       continue
@@ -489,6 +519,7 @@ export function composerTextReferences(
         kind: 'runtime',
         label: resolved.label,
         reference: resolved.reference,
+        ...(resolved.runtimeIcon ? { runtimeIcon: resolved.runtimeIcon } : {}),
       })
     }
   }
@@ -569,7 +600,12 @@ export function composerReferences(
     if ('children' in node) for (const child of node.children) visit(child)
   }
   for (const node of fromMarkdown(text).children) visit(node)
-  for (const reference of savedMentionReferences(text, resources.agents, resources.bots))
+  for (const reference of savedMentionReferences(
+    text,
+    resources.agents,
+    resources.bots,
+    resources.studioItems,
+  ))
     if (
       !excluded.some(
         (range) =>

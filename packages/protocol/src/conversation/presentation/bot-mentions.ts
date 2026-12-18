@@ -10,6 +10,7 @@ import { studioReference } from '../../runtime/studio-reference.js'
 import { insertPrompt } from './resource-mentions.js'
 import { messageReferences } from './composer-references.js'
 import { parseStudioReference } from '../../runtime/studio-reference.js'
+import type { RuntimeIcon } from '../../runtime/connection/runtime-icon.js'
 
 export type BotMention = {
   kind?: 'thread'
@@ -23,6 +24,7 @@ export type RuntimeMentionSource = {
   runtimeId: string
   name: string
   host?: string
+  runtimeIcon?: RuntimeIcon
   active?: boolean
   connected?: boolean
   error?: string | null
@@ -34,6 +36,7 @@ export type RuntimeMention = {
   runtimeId: string
   name: string
   detail: string
+  runtimeIcon?: RuntimeIcon
   muted?: boolean
 }
 
@@ -108,7 +111,9 @@ export const insertAgentMention = insertBotMention
 export function botMentionTargets(text: string) {
   return messageReferences(text, { skills: [], mcpServers: [] }).flatMap((reference) => {
     if (reference.kind !== 'bot') return []
-    const match = /\(`(studio:[^`\s]+)`\)$/.exec(text.slice(reference.start, reference.end))
+    const match = /\\?\(\s*`(studio:[^`\s]+)`\s*\\?\)$/.exec(
+      text.slice(reference.start, reference.end),
+    )
     const target = match && parseStudioReference(match[1])
     return target?.kind === 'thread' ? [target] : []
   })
@@ -216,6 +221,7 @@ export function runtimeMentionSuggestions(
         runtimeId: source.runtimeId,
         name: source.name,
         detail: detailParts.join(' · '),
+        ...(source.runtimeIcon ? { runtimeIcon: source.runtimeIcon } : {}),
         ...(muted ? { muted: true } : {}),
       }
     })

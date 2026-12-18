@@ -8,7 +8,21 @@ import {
   type RefObject,
 } from 'react'
 import { Schema } from 'effect'
-import { Bot, FileText, Hash, Plug, Server, Settings2, Sparkles, SquareSlash } from 'lucide-react'
+import {
+  Bot,
+  Cloud,
+  Cpu,
+  FileText,
+  Hash,
+  Laptop,
+  Monitor,
+  Plug,
+  Server,
+  Settings2,
+  Sparkles,
+  SquareSlash,
+  SquareTerminal,
+} from 'lucide-react'
 import {
   agentMentionSuggestions,
   insertAgentMention,
@@ -22,6 +36,7 @@ import {
   insertModelMention,
   type Agent,
   type HarnessIconProvider,
+  type RuntimeIcon,
   commandSuggestions,
   composerMention,
   expandSkillPromptBody,
@@ -59,6 +74,7 @@ type IdentityMention = {
   avatar?: string
   provider?: Agent['provider']
   iconProvider?: HarnessIconProvider
+  runtimeIcon?: RuntimeIcon
   muted?: boolean
 }
 const sameIdentityMentions = (a: IdentityMention[], b: IdentityMention[]) =>
@@ -71,6 +87,7 @@ const sameIdentityMentions = (a: IdentityMention[], b: IdentityMention[]) =>
       item.avatar === b[i]?.avatar &&
       item.provider === b[i]?.provider &&
       item.iconProvider === b[i]?.iconProvider &&
+      item.runtimeIcon === b[i]?.runtimeIcon &&
       item.muted === b[i]?.muted,
   )
 
@@ -106,6 +123,7 @@ type Suggestion = {
   avatar?: string
   provider?: Agent['provider']
   iconProvider?: HarnessIconProvider
+  runtimeIcon?: RuntimeIcon
   /** Prompt suggestions: shown name, while `detail` previews the text. */
   name?: string
   value: string
@@ -125,6 +143,14 @@ const icons = {
   thread: FileText,
   runtime: Server,
 }
+const runtimeIcons = {
+  desktop: Monitor,
+  laptop: Laptop,
+  server: Server,
+  cloud: Cloud,
+  cpu: Cpu,
+  terminal: SquareTerminal,
+} satisfies Record<RuntimeIcon, typeof Monitor>
 type MentionKey = {
   key: string
   keyCode: number
@@ -322,6 +348,7 @@ export function useFileMentions({
                 owner.profile.id,
               name: runtimeComputerName({ profile: owner.profile, snapshot }),
               host: snapshot?.runtimeHost,
+              runtimeIcon: snapshot?.runtimeIcon,
               active,
               connected: active ? state.connected : owner.connected,
               error: active ? state.syncError : owner.error,
@@ -337,6 +364,7 @@ export function useFileMentions({
                   'local',
                 name: runtimeComputerName({ snapshot: state.snapshot }),
                 host: state.snapshot?.runtimeHost,
+                runtimeIcon: state.snapshot?.runtimeIcon,
                 active: true,
                 connected: state.connected,
                 error: state.syncError,
@@ -449,6 +477,7 @@ export function useFileMentions({
       value: runtime.reference,
       name: runtime.name,
       detail: runtime.detail,
+      runtimeIcon: runtime.runtimeIcon,
       muted: runtime.muted,
     })),
     ...modelMentions.models.map((model) =>
@@ -708,6 +737,11 @@ export function useFileMentions({
                 provider={item.iconProvider ?? item.provider!}
                 className="size-3.5 shrink-0"
               />
+            ) : item.kind === 'runtime' ? (
+              (() => {
+                const RuntimeGlyph = item.runtimeIcon ? runtimeIcons[item.runtimeIcon] : Server
+                return <RuntimeGlyph className="size-3.5 shrink-0 text-muted-foreground" />
+              })()
             ) : (
               <Icon className="size-3.5 shrink-0 text-muted-foreground" />
             )}

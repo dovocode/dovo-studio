@@ -154,3 +154,31 @@ test('caret mapping uses UTF-16 after emoji and non-Latin text', () => {
     )
   }
 })
+
+test('hyphenated runtime mentions with trailing spaces or nearby escapes stay unescaped', () => {
+  const value = parse('placeholder')
+  const trailingMention = richSchema.node('paragraph', null, [
+    richSchema.text(
+      'DEC 14 23:59:59 UTC ? and give me the zip also do a retry and merge the files and when done push the zip to @mac-studio-van-dominic (',
+    ),
+    richSchema.text('runtime:fb0156f2-5369-4f49-ba26-d23fd7277896', [richSchema.mark('code')]),
+    richSchema.text(') '),
+  ])
+  expect(serializeRichMarkdown(replaceBlock(value.doc, 0, trailingMention), value).text).toBe(
+    'DEC 14 23:59:59 UTC ? and give me the zip also do a retry and merge the files and when done push the zip to @mac-studio-van-dominic (`runtime:fb0156f2-5369-4f49-ba26-d23fd7277896`) ',
+  )
+
+  const withLiteralEmphasis = richSchema.node('paragraph', null, [
+    richSchema.text('*keep* and push to @mac-studio-van-dominic ('),
+    richSchema.text('runtime:fb0156f2-5369-4f49-ba26-d23fd7277896', [richSchema.mark('code')]),
+    richSchema.text(') '),
+  ])
+  const serialized = serializeRichMarkdown(
+    replaceBlock(value.doc, 0, withLiteralEmphasis),
+    value,
+  ).text
+  expect(serialized).toContain(
+    '@mac-studio-van-dominic (`runtime:fb0156f2-5369-4f49-ba26-d23fd7277896`)',
+  )
+  expect(serialized).not.toContain('\\@mac-studio-van-dominic')
+})

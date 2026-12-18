@@ -167,6 +167,7 @@ const selectComposerRuntime = (runtime: ReturnType<typeof useRuntime>) => ({
                     })
                   : undefined
               })(),
+              runtimeIcon: runtime.snapshot.runtimeIcon,
               tasks: runtime.snapshot.workspace.tasks,
             },
           ]
@@ -175,6 +176,7 @@ const selectComposerRuntime = (runtime: ReturnType<typeof useRuntime>) => ({
         runtimeId:
           owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
         name: runtimeComputerName(owner),
+        runtimeIcon: owner.snapshot?.runtimeIcon,
         tasks: owner.snapshot?.workspace.tasks,
       })),
     ]),

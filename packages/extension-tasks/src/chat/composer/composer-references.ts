@@ -11,6 +11,8 @@ import {
   type HarnessIconProvider,
   composerReferenceIcon,
   composerIconMasks,
+  runtimeIconSchema,
+  type RuntimeIcon,
   type ComposerReference,
   type ComposerReferenceResources,
 } from '@dovo/protocol'
@@ -28,6 +30,7 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
     provider: ComposerReference['provider']
     label?: string
     avatar?: string
+    runtimeIcon?: RuntimeIcon
   }[] = []
   state.doc.descendants((block, position) => {
     if (!block.isTextblock) return true
@@ -42,9 +45,9 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
             reference.kind === 'bot' ||
             reference.kind === 'agent' ||
             (reference.kind === 'runtime' &&
-              identityRun.slice(reference.start, reference.end).includes('(`runtime:')) ||
+              /\\?\(\s*`runtime:/.test(identityRun.slice(reference.start, reference.end))) ||
             (reference.kind === 'browser' &&
-              identityRun.slice(reference.start, reference.end).includes('(`studio:')),
+              /\\?\(\s*`studio:/.test(identityRun.slice(reference.start, reference.end))),
         ))
           matches.push({
             ...reference,
@@ -125,14 +128,27 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
               updates.push({ position: start, node, provider: undefined, avatar })
           } else if (kind === 'runtime') {
             const raw = node.textContent.trim()
-            if (raw.startsWith('@runtime:')) {
-              const resolved = resolveRuntimeReferenceDisplay(raw.slice(1), resources.studioItems)
-              if (resolved && node.attrs.label !== resolved.label)
+            const target = raw.startsWith('@runtime:')
+              ? raw.slice(1)
+              : (node.children.find((part) =>
+                  part.marks.some((mark) => mark.type === richSchema.marks.code),
+                )?.text ?? '')
+            const resolved = target
+              ? resolveRuntimeReferenceDisplay(target, resources.studioItems)
+              : undefined
+            if (resolved) {
+              const nextLabel = raw.startsWith('@runtime:') ? resolved.label : undefined
+              const nextIcon = resolved.runtimeIcon ?? null
+              if (
+                (nextLabel && node.attrs.label !== nextLabel) ||
+                node.attrs.runtimeIcon !== nextIcon
+              )
                 updates.push({
                   position: start,
                   node,
                   provider: undefined,
-                  label: resolved.label,
+                  label: nextLabel,
+                  runtimeIcon: resolved.runtimeIcon,
                 })
             }
           } else if (kind === 'thread' || kind === 'browser' || kind === 'studio') {
@@ -174,7 +190,7 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
   })
   if (!matches.length && !updates.length) return null
   const tr = state.tr
-  for (const { position, node, provider, avatar, label } of updates)
+  for (const { position, node, provider, avatar, runtimeIcon, label } of updates)
     tr.setNodeMarkup(position, undefined, {
       ...node.attrs,
       ...(label ? { label } : {}),
@@ -183,7 +199,9 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
       node.attrs.kind === 'browser' ||
       node.attrs.kind === 'studio'
         ? { avatar: avatar ?? null }
-        : { provider: provider ?? null }),
+        : node.attrs.kind === 'runtime'
+          ? { runtimeIcon: runtimeIcon ?? null }
+          : { provider: provider ?? null }),
     })
   const distinct: ComposerReference[] = []
   for (const match of [...matches].sort(
@@ -202,6 +220,7 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
           label: match.label,
           provider: match.provider ?? null,
           avatar: match.avatar ?? null,
+          runtimeIcon: match.runtimeIcon ?? null,
         },
         state.doc.slice(match.start, match.end).content,
       ),
@@ -294,9 +313,16 @@ export function referenceNodeView(node: Node) {
       kind === 'agent' ||
       kind === 'thread' ||
       kind === 'browser' ||
+      kind === 'runtime' ||
       kind === 'studio'
     ) {
-      const key = composerReferenceIcon({ kind, label: String(node.attrs.label) })
+      const runtimeIcon =
+        kind === 'runtime' &&
+        typeof node.attrs.runtimeIcon === 'string' &&
+        (runtimeIconSchema.literals as readonly string[]).includes(node.attrs.runtimeIcon)
+          ? (node.attrs.runtimeIcon as RuntimeIcon)
+          : undefined
+      const key = composerReferenceIcon({ kind, label: String(node.attrs.label), runtimeIcon })
       const icon = document.createElement('span')
       icon.className = 'dovo-composer-reference-icon'
       icon.dataset.referenceIcon = key

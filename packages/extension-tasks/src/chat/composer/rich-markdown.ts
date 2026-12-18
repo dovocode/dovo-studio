@@ -21,7 +21,13 @@ export const richSchema = new Schema({
       group: 'inline',
       content: 'text*',
       atom: true,
-      attrs: { kind: {}, label: {}, provider: { default: null }, avatar: { default: null } },
+      attrs: {
+        kind: {},
+        label: {},
+        provider: { default: null },
+        avatar: { default: null },
+        runtimeIcon: { default: null },
+      },
       // The clipboard HTML contains the full reference. Only the live node view shortens it.
       toDOM: () => ['span', 0],
     })
@@ -249,11 +255,20 @@ export function serializeBlock(block: Node) {
   const safest = serialize(doc, all, 'backslash')
   const target = reads(safest, doc) ? doc : parser.parse(safest)
   const breaks: BreakStyle = reads(serialize(doc, all, 'newline'), target) ? 'newline' : 'backslash'
-  if (count > minimalEscapeLimit) return serialize(doc, all, breaks)
+  const plain = serialize(doc, 'none', breaks)
+  if (reads(plain, target)) return plain
+  if (count > minimalEscapeLimit) {
+    const standard = serialize(doc, 'default', breaks)
+    return reads(standard, target) ? standard : serialize(doc, all, breaks)
+  }
   const escaped = new Set(all)
-  for (const index of all) {
-    escaped.delete(index)
-    if (!reads(serialize(doc, escaped, breaks), target)) escaped.add(index)
+  for (let changed = true; changed;) {
+    changed = false
+    for (const index of [...escaped]) {
+      escaped.delete(index)
+      if (reads(serialize(doc, escaped, breaks), target)) changed = true
+      else escaped.add(index)
+    }
   }
   return serialize(doc, escaped, breaks)
 }

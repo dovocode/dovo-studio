@@ -203,6 +203,7 @@ const selectComposerStudioItemsSig = (
                   snapshot: state.snapshot ?? activeOwner?.snapshot,
                 })
               : undefined,
+          runtimeIcon: (state.snapshot ?? activeOwner?.snapshot)?.runtimeIcon,
           tasks: state.workspace.tasks,
         },
         ...(state.runtimes ?? []).flatMap((owner) =>
@@ -214,6 +215,7 @@ const selectComposerStudioItemsSig = (
                     owner.profile.connection.runtimeId ??
                     owner.profile.id,
                   name: runtimeComputerName(owner),
+                  runtimeIcon: owner.snapshot?.runtimeIcon,
                   tasks: owner.snapshot?.workspace.tasks,
                 },
               ]

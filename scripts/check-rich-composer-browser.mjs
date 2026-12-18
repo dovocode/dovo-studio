@@ -17,7 +17,7 @@ import { selectComposerInput, composerSelection } from './src/chat/composer/comp
 const controller = createComposerDraft('', () => {}, console.error);
 window.editorRenders = 0; window.controller = controller; window.submits = []; window.alternatives = 0; window.commands = [];
 const messages = [{ role: 'user', text: 'First message' }, { role: 'user', text: 'Second **message**' }];
-const resources = { skills: [{ name: 'review', enabled: true }], mcpServers: [{ name: 'docs', enabled: true }], agents: [{ id: 'work', provider: 'claude' }, { id: 'custom-reviewer', provider: 'codex' }] };
+const resources = { skills: [{ name: 'review', enabled: true }], mcpServers: [{ name: 'docs', enabled: true }], agents: [{ id: 'work', provider: 'claude' }, { id: 'custom-reviewer', provider: 'codex' }], studioItems: [{ reference: 'runtime:fb0156f2-5369-4f49-ba26-d23fd7277896', label: 'mac-studio-van-dominic', runtimeIcon: 'desktop' }] };
 const history = () => messages;
 const command = id => window.commands.push(id);
 const alternative = () => window.alternatives++;
@@ -490,6 +490,24 @@ try {
   assert.equal(await text(), chipDraft)
   const botDraft =
     'Ask @Dory van 🌷 (`studio:host-a:thread:dory`) and @Dory (`studio:host-b:thread:dory`) please'
+  await setDraft(botDraft)
+  await editor.locator('[data-reference-kind="bot"]').nth(1).waitFor()
+  const runtimeDraft =
+    'Push the zip to @mac-studio-van-dominic (`runtime:fb0156f2-5369-4f49-ba26-d23fd7277896`) '
+  await setDraft(runtimeDraft)
+  await editor.locator('[data-reference-kind="runtime"]').waitFor()
+  assert.equal(
+    await editor.locator('[data-reference-kind="runtime"]').innerText(),
+    'mac-studio-van-dominic',
+  )
+  assert.equal(
+    await editor
+      .locator('[data-reference-kind="runtime"] .dovo-composer-reference-icon')
+      .getAttribute('data-reference-icon'),
+    'runtime-desktop',
+  )
+  assert.equal(await text(), runtimeDraft)
+  await editor.screenshot({ path: '/tmp/dovo-runtime-composer-chip.png' })
   await setDraft(botDraft)
   await editor.locator('[data-reference-kind="bot"]').nth(1).waitFor()
   assert.deepEqual(await editor.locator('[data-reference-kind="bot"]').allTextContents(), [

@@ -409,3 +409,55 @@ it('parses saved and @runtime: handoff mentions as runtime pills while ignoring 
     ['runtime', 'Runtime · deadbeef'],
   ])
 })
+
+it('parses escaped or whitespace-padded runtime mentions and resolves their machine icon', () => {
+  const studioItems = parseStudioItemsSignature(
+    composerStudioItemsSignature(
+      composerReferenceStudioItems([
+        {
+          runtimeId: 'fb0156f2-5369-4f49-ba26-d23fd7277896',
+          name: 'mac-studio-van-dominic',
+          runtimeIcon: 'desktop',
+          tasks: [],
+        },
+        {
+          runtimeId: 'laptop-1',
+          name: 'MacBook',
+          runtimeIcon: 'laptop',
+          tasks: [],
+        },
+      ]),
+    ),
+  )
+  const ctx = { ...resources, studioItems }
+  const text =
+    'Push the zip to \\@mac-studio-van-dominic (`runtime:fb0156f2-5369-4f49-ba26-d23fd7277896`) or @MacBook ( `runtime:laptop-1` )'
+  const refs = messageReferences(text, ctx)
+  expect(
+    refs.map((r) => [
+      r.kind,
+      r.label,
+      r.reference,
+      r.runtimeIcon,
+      composerReferenceIcon(r),
+      text.slice(r.start, r.end),
+    ]),
+  ).toEqual([
+    [
+      'runtime',
+      'mac-studio-van-dominic',
+      'runtime:fb0156f2-5369-4f49-ba26-d23fd7277896',
+      'desktop',
+      'runtime-desktop',
+      '\\@mac-studio-van-dominic (`runtime:fb0156f2-5369-4f49-ba26-d23fd7277896`)',
+    ],
+    [
+      'runtime',
+      'MacBook',
+      'runtime:laptop-1',
+      'laptop',
+      'runtime-laptop',
+      '@MacBook ( `runtime:laptop-1` )',
+    ],
+  ])
+})

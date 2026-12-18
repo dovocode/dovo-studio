@@ -57,6 +57,12 @@ const referenceGlyphs = {
   thread: 'MessageSquare',
   browser: 'Globe',
   runtime: 'Server',
+  'runtime-desktop': 'Monitor',
+  'runtime-laptop': 'Laptop',
+  'runtime-server': 'Server',
+  'runtime-cloud': 'Cloud',
+  'runtime-cpu': 'Cpu',
+  'runtime-terminal': 'SquareTerminal',
   studio: 'Link2',
 }
 const referenceImages = {}

@@ -22,7 +22,7 @@ const doryAvatar='data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//7
 const doryTask=decode(taskSchema,{id:'dory',repositoryId:'',agentId:'',status:'draft',title:'Dory',createdAt:'2026-11-12T00:00:00Z',messages:[],files:[],draft:'',example:false,bot:{role:'Deploy helper',responsibilities:'Help with deploys',state:'active',revision:'00000000-0000-4000-8000-000000000001',createdAt:'2026-11-12T00:00:00Z',updatedAt:'2026-11-12T00:00:00Z',avatar:doryAvatar}});
 const workspace={tasks:[window.task,doryTask],repositories:[{id:'project',name:'Project',path:'/repo',branch:'main'}],agents:[]};
 const defaults=decode(runtimeDefaultsSchema,{scopedSettings:{environment:{resources,agents:[{...defaultTaskHarness('claude'),id:'custom',name:'Custom'}]},shared:[]}});
-window.runtime={workspace,snapshot:{runtimeId:'host-a',workspace,defaults},connected:false,connection:null};
+window.runtime={workspace,snapshot:{runtimeId:'host-a',runtimeIcon:'desktop',workspace,defaults},connected:false,connection:null,runtimes:[{profile:{id:'mac-profile',name:'mac-studio-van-dominic',connection:{address:'http://mac-studio.local:5235',runtimeId:'fb0156f2-5369-4f49-ba26-d23fd7277896'}},connected:true,snapshot:{runtimeId:'fb0156f2-5369-4f49-ba26-d23fd7277896',runtimeHost:'mac-studio-van-dominic',runtimeIcon:'desktop',workspace:{tasks:[]}}}]};
 window.opened=[];window.source='';
 function App(){const [text,setText]=useState('');window.show=value=>{window.source=value;setText(value)};return <><section id="desktop"><TaskMessageResponse taskId="thread" userMessage preserveLineBreaks>{text}</TaskMessageResponse></section><section id="assistant"><TaskMessageResponse taskId="thread">{text}</TaskMessageResponse></section><section id="mobile"><UserMessageText text={text} onLink={url=>window.opened.push(url)}/></section></>};
 createRoot(document.getElementById('app')).render(<App/>);`,
@@ -252,6 +252,12 @@ try {
   )
   assert.equal(await desktop.locator('[data-reference-kind="browser"]').innerText(), 'Tab · tab-1')
   assert.equal(await desktop.locator('[data-reference-kind="runtime"]').innerText(), 'Mac Studio')
+  assert.equal(
+    await desktop
+      .locator('[data-reference-kind="runtime"] .dovo-composer-reference-icon')
+      .getAttribute('data-reference-icon'),
+    'runtime',
+  )
   assert.deepEqual(await page.locator('#assistant .dovo-composer-reference').allTextContents(), [
     'Thread',
     'Tab · tab-1',
@@ -273,6 +279,21 @@ try {
       ['file', 'app.ts'],
     ],
   )
+  const escapedRuntimeSource =
+    'Push the zip to \\@mac-studio-van-dominic (`runtime:fb0156f2-5369-4f49-ba26-d23fd7277896`)'
+  await show(escapedRuntimeSource)
+  await desktop.locator('[data-reference-kind="runtime"]').waitFor()
+  assert.equal(
+    await desktop.locator('[data-reference-kind="runtime"]').innerText(),
+    'mac-studio-van-dominic',
+  )
+  assert.equal(
+    await desktop
+      .locator('[data-reference-kind="runtime"] .dovo-composer-reference-icon')
+      .getAttribute('data-reference-icon'),
+    'runtime-desktop',
+  )
+  await desktop.screenshot({ path: '/tmp/dovo-runtime-message-chip.png' })
   assert.deepEqual(referenceRequests, [])
   assert.deepEqual(errors, [])
   console.log(
