@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test'
-import { RuntimeDictation, decodeDictationAudio } from './runtime-dictation'
+import { RuntimeDictation, decodeDictationAudio, runtimeDictationBinary } from './runtime-dictation'
 import { DictationEngine } from './dictation-engine'
 import { startRuntime } from '../index'
 import { decode, taskSchema } from '@dovo/protocol'
@@ -162,5 +162,103 @@ it('requires device authentication over HTTP, binds audio to an existing task, a
   } finally {
     await runtime.close()
     transcribe.mockRestore()
+  }
+})
+
+it('resolves the bundled dictation engine across Desktop apps, server archives, and self-updates without manual env setup', () => {
+  const macBinary =
+    '/Applications/Dovo Studio (Nightly).app/Contents/Resources/dictation/dovo-dictation'
+  expect(
+    runtimeDictationBinary({
+      envBinary: '',
+      execPath: '/Applications/Dovo Studio (Nightly).app/Contents/Resources/runtime/bin/node',
+      entrypoint:
+        '/Applications/Dovo Studio (Nightly).app/Contents/Resources/runtime/dist/index.js',
+      platform: 'darwin',
+      arch: 'arm64',
+      exists: (path) => path === macBinary,
+    }),
+  ).toBe(macBinary)
+
+  // Stale DOVO_DICTATION_BINARY (e.g. moved .app bundle) falls back to the active packaged binary.
+  expect(
+    runtimeDictationBinary({
+      envBinary: '/Old/Location/dovo-dictation',
+      execPath: '/Applications/Dovo Studio (Nightly).app/Contents/Resources/runtime/bin/node',
+      entrypoint:
+        '/Applications/Dovo Studio (Nightly).app/Contents/Resources/runtime/dist/index.js',
+      platform: 'darwin',
+      arch: 'arm64',
+      exists: (path) => path === macBinary,
+    }),
+  ).toBe(macBinary)
+
+  // Server archive launched via an older node binary still finds the updated release's dictation engine.
+  const updatedServerBinary = '/opt/dovo/releases/new/libexec/dictation/dovo-dictation'
+  expect(
+    runtimeDictationBinary({
+      envBinary: '',
+      execPath: '/opt/dovo/releases/old/libexec/node',
+      entrypoint: '/opt/dovo/releases/new/libexec/server/dist/index.js',
+      platform: 'linux',
+      arch: 'x64',
+      exists: (path) => path === updatedServerBinary,
+    }),
+  ).toBe(updatedServerBinary)
+
+  // Packaged Windows Desktop app resolves dovo-dictation.exe from resources/dictation.
+  const winBinary = '/opt/dovo/resources/dictation/dovo-dictation.exe'
+  expect(
+    runtimeDictationBinary({
+      envBinary: '',
+      execPath: '/opt/dovo/resources/runtime/bin/node.exe',
+      entrypoint: '/opt/dovo/resources/runtime/dist/index.js',
+      platform: 'win32',
+      arch: 'x64',
+      exists: (path) => path === winBinary,
+    }),
+  ).toBe(winBinary)
+
+  // Explicit override is preserved when no packaged binary exists.
+  expect(
+    runtimeDictationBinary({
+      envBinary: '/custom/dovo-dictation',
+      execPath: '/usr/bin/node',
+      entrypoint: '/repo/apps/api/dist/index.js',
+      platform: 'darwin',
+      arch: 'arm64',
+      exists: () => false,
+    }),
+  ).toBe('/custom/dovo-dictation')
+})
+
+it('decodes 16 kHz mono PCM WAV recordings (with filler chunks) directly without requiring FFmpeg', async () => {
+  const samples = 800
+  const filler = Buffer.from('FLLR\x04\x00\x00\x00\x00\x00\x00\x00', 'binary')
+  const header = Buffer.alloc(36)
+  header.write('RIFF', 0)
+  header.writeUInt32LE(36 + filler.length + 8 + samples * 2 - 8, 4)
+  header.write('WAVEfmt ', 8)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(16000, 24)
+  header.writeUInt32LE(32000, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  const dataHeader = Buffer.alloc(8)
+  dataHeader.write('data', 0)
+  dataHeader.writeUInt32LE(samples * 2, 4)
+  const pcm = Buffer.alloc(samples * 2, 0x2a)
+  const wav = Buffer.concat([header, filler, dataHeader, pcm])
+  const previousFfmpeg = process.env.DOVO_FFMPEG
+  process.env.DOVO_FFMPEG = '/nonexistent/ffmpeg-for-test'
+  try {
+    const decoded = await decodeDictationAudio(wav, AbortSignal.timeout(5000))
+    expect(decoded.byteLength).toBe(samples * 2)
+    expect(Buffer.from(decoded).equals(pcm)).toBe(true)
+  } finally {
+    if (previousFfmpeg === undefined) delete process.env.DOVO_FFMPEG
+    else process.env.DOVO_FFMPEG = previousFfmpeg
   }
 })

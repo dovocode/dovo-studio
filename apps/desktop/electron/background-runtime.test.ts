@@ -152,6 +152,8 @@ it('keeps desktop release metadata in launchd without putting it in the credenti
         environment: {
           DOVO_RELEASE_DISTRIBUTION: 'desktop',
           DOVO_RELEASE_VERSION: '0.0.7-nightly.76',
+          DOVO_DICTATION_BINARY:
+            '/Applications/Dovo Studio.app/Contents/Resources/dictation/dovo-dictation',
         },
       },
       command,
@@ -161,6 +163,9 @@ it('keeps desktop release metadata in launchd without putting it in the credenti
   const plist = await readFile(join(home, 'Library', 'LaunchAgents', `${label}.plist`), 'utf8')
   expect(plist).toContain('<key>DOVO_RELEASE_DISTRIBUTION</key><string>desktop</string>')
   expect(plist).toContain('<key>DOVO_RELEASE_VERSION</key><string>0.0.7-nightly.76</string>')
+  expect(plist).toContain(
+    '<key>DOVO_DICTATION_BINARY</key><string>/Applications/Dovo Studio.app/Contents/Resources/dictation/dovo-dictation</string>',
+  )
   expect(
     JSON.parse(await readFile(join(options.directory, 'runtime-environment.json'), 'utf8')),
   ).toEqual({})

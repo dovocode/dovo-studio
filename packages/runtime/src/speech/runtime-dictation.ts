@@ -6,30 +6,90 @@ import { DictationEngine, maxDictationSamples } from './dictation-engine.js'
 import { HttpError } from '../errors.js'
 import type { DictationLanguage, DictationModelId } from '@dovo/protocol'
 
-export function runtimeDictationBinary() {
-  const name = process.platform === 'win32' ? 'dovo-dictation.exe' : 'dovo-dictation'
-  const packaged = join(dirname(process.execPath), 'dictation', name)
-  return (
-    process.env.DOVO_DICTATION_BINARY ||
-    (existsSync(packaged)
-      ? packaged
-      : resolve(
-          dirname(fileURLToPath(import.meta.url)),
-          '../../../..',
-          'work/dictation',
-          `${process.platform}-${process.arch}`,
-          'bundle',
-          name,
-        ))
+export function runtimeDictationBinary(
+  options: {
+    envBinary?: string
+    execPath?: string
+    entrypoint?: string
+    platform?: NodeJS.Platform
+    arch?: string
+    moduleUrl?: string
+    exists?: (path: string) => boolean
+  } = {},
+) {
+  const platform = options.platform ?? process.platform
+  const arch = options.arch ?? process.arch
+  const name = platform === 'win32' ? 'dovo-dictation.exe' : 'dovo-dictation'
+  const exists = options.exists ?? existsSync
+  const envBinary =
+    options.envBinary !== undefined ? options.envBinary : process.env.DOVO_DICTATION_BINARY
+  if (envBinary && exists(envBinary)) return envBinary
+  const execPath = options.execPath ?? process.execPath
+  const entrypoint = options.entrypoint !== undefined ? options.entrypoint : process.argv[1]
+  const moduleUrl = options.moduleUrl ?? import.meta.url
+  const candidates = [
+    // Packaged dovo-server archive: <root>/libexec/node -> <root>/libexec/dictation/<name>
+    join(dirname(execPath), 'dictation', name),
+    // Packaged Desktop runtime: <resources>/runtime/bin/node -> <resources>/dictation/<name>
+    resolve(dirname(execPath), '..', '..', 'dictation', name),
+    // Packaged Desktop or self-updated dovo-server entrypoint:
+    // <resources>/runtime/dist/index.js -> <resources>/dictation/<name>
+    // <archive>/libexec/server/dist/index.js -> <archive>/libexec/dictation/<name>
+    ...(entrypoint ? [resolve(dirname(entrypoint), '..', '..', 'dictation', name)] : []),
+  ]
+  for (const candidate of candidates) if (exists(candidate)) return candidate
+  if (envBinary) return envBinary
+  return resolve(
+    dirname(fileURLToPath(moduleUrl)),
+    '../../../..',
+    'work/dictation',
+    `${platform}-${arch}`,
+    'bundle',
+    name,
   )
 }
 
-/** Decode native recordings with the existing host FFmpeg integration. Audio never enters logs. */
+/** Extract raw 16 kHz mono 16-bit PCM directly from a matching WAV container without FFmpeg. */
+export function extractPcm16kMonoWav(data: Buffer): ArrayBuffer | null {
+  if (data.length < 44) return null
+  if (data.toString('ascii', 0, 4) !== 'RIFF' || data.toString('ascii', 8, 12) !== 'WAVE')
+    return null
+  let offset = 12
+  let formatOk = false
+  while (offset + 8 <= data.length) {
+    const chunkId = data.toString('ascii', offset, offset + 4)
+    const chunkSize = data.readUInt32LE(offset + 4)
+    const bodyStart = offset + 8
+    const bodyEnd = bodyStart + chunkSize
+    if (bodyEnd > data.length) return null
+    if (chunkId === 'fmt ') {
+      if (chunkSize < 16) return null
+      const audioFormat = data.readUInt16LE(bodyStart)
+      const channels = data.readUInt16LE(bodyStart + 2)
+      const sampleRate = data.readUInt32LE(bodyStart + 4)
+      const bitsPerSample = data.readUInt16LE(bodyStart + 14)
+      if (audioFormat !== 1 || channels !== 1 || sampleRate !== 16000 || bitsPerSample !== 16)
+        return null
+      formatOk = true
+    } else if (chunkId === 'data') {
+      if (!formatOk) return null
+      if (!chunkSize || chunkSize % 2 !== 0) return null
+      if (chunkSize > maxDictationSamples * 2) throw new Error('Recording exceeds five minutes.')
+      return Uint8Array.from(data.subarray(bodyStart, bodyEnd)).buffer
+    }
+    offset = bodyEnd + (chunkSize % 2)
+  }
+  return null
+}
+
+/** Decode native recordings directly for 16 kHz mono PCM WAV, or via host FFmpeg for other codecs. */
 export async function decodeDictationAudio(
   data: Buffer,
   signal: AbortSignal,
 ): Promise<ArrayBuffer> {
   signal.throwIfAborted()
+  const directPcm = extractPcm16kMonoWav(data)
+  if (directPcm) return directPcm
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.env.DOVO_FFMPEG || 'ffmpeg',
