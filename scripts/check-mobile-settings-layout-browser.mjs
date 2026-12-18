@@ -52,6 +52,8 @@ const native = `
     ...(style.marginVertical!=null?{marginTop:style.marginTop??style.marginVertical,marginBottom:style.marginBottom??style.marginVertical}:{})}).filter(([,value])=>value!=null));};
   export const StyleSheet={create:style=>style,flatten:flat,hairlineWidth:1};
   export const Platform={OS:window.platform};export const Keyboard={dismiss(){}};
+  export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};
+  export const Share={share:async()=>({action:'sharedAction'})};
   export const Linking={openURL:async url=>{window.openedURL=url},openSettings:async()=>{window.openedSystemSettings=true}};
   const base={display:'flex',flexDirection:'column',alignItems:'stretch',flexShrink:0,minHeight:0,position:'relative',boxSizing:'border-box'};
   export const View=({children,style,testID,accessibilityLabel,onLayout,ref:forwarded})=>{
@@ -118,7 +120,7 @@ const mocks = {
   '@expo/ui/swift-ui/modifiers': modifiers,
   './native-icon': `export const NativeIcon=({name,size,color})=><span data-icon={name} aria-hidden style={{width:size,height:size,flexShrink:0,color}}>⌄</span>;export const NativeIconLabel=({title,icon})=><><span aria-hidden data-icon={icon}/>{title}</>;`,
   './icon': `import {iconAssets} from './src/ui/controls/icon-assets';export const Icon=({name,size=20,color})=>{const asset=iconAssets[name];const url=typeof asset==='string'?asset:asset?.default;return <span data-icon={name} aria-hidden style={{display:'block',width:size,height:size,flexShrink:0,color,backgroundColor:color||'currentColor',maskImage:'url('+url+')',maskSize:'contain',maskRepeat:'no-repeat'}}/>};`,
-  '../../runtime/preferences/app-preferences': `export const useCarMode=()=>false;export const carZoom=1.4;export const useWorkspaceRowLayout=()=>undefined;export const formatTime=date=>date.toLocaleTimeString();`,
+  '../../runtime/preferences/app-preferences': `export const useCarMode=()=>false;export const carZoom=1.4;export const useWorkspaceRowLayout=()=>undefined;export const formatTime=date=>date.toLocaleTimeString();export const readMobilePreferences=()=>({dictationLanguage:undefined});`,
   'expo-router': `export const usePreventRemove=()=>{};export const router={push:path=>window.navigate(path),dismissTo:path=>window.navigate(path),replace:path=>window.navigate(path),canGoBack:()=>window.routeHistory.length>1,back:()=>window.goBack()};export const useLocalSearchParams=()=>({section:window.section,runtimeId:window.requestedRuntimeId,setting:window.requestedSetting});`,
   expo: `export const requireOptionalNativeModule=()=>({getSupportedLocales:async()=>({locales:['en-US','de-DE','el-GR']})});`,
   'expo-crypto': `export const randomUUID=()=>crypto.randomUUID();`,

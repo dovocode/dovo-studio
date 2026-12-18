@@ -8,6 +8,9 @@ const root = realpathSync(fileURLToPath(new URL('../', import.meta.url)))
 if (process.platform !== 'darwin') throw new Error('Local iPhone builds require macOS and Xcode.')
 const env = {
   ...process.env,
+  // CocoaPods requires a UTF-8 locale when invoked from non-login subshells.
+  LANG: process.env.LANG || 'en_US.UTF-8',
+  LC_ALL: process.env.LC_ALL || 'en_US.UTF-8',
   // Pin Node for Xcode script phases when invoked from a GUI Terminal without shell version-manager init.
   NODE_BINARY: process.env.NODE_BINARY || process.execPath,
   DOVO_SOURCE_COMMIT: execFileSync('git', ['rev-parse', 'HEAD'], {

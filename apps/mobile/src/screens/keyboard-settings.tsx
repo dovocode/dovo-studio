@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { randomUUID } from 'expo-crypto'
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { Platform, View } from 'react-native'
 import {
   clearUnpinnedClipboard,
@@ -183,6 +183,17 @@ export default function KeyboardSettingsScreen() {
       },
     })
   }, [dictation, uiText])
+
+  const autoDictateStarted = useRef(false)
+  useEffect(() => {
+    if (settingsAnchor !== 'dictate') {
+      autoDictateStarted.current = false
+      return
+    }
+    if (autoDictateStarted.current || !dictation.available) return
+    autoDictateStarted.current = true
+    void handleStartDictation()
+  }, [settingsAnchor, dictation.available, handleStartDictation])
 
   const isDictating = dictation.isStarting || dictation.isRecording || dictation.isStopping
   const statusLabel = status.enabled

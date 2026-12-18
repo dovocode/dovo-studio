@@ -45,35 +45,35 @@ private struct KeyboardPalette {
   static func resolve(dark: Bool) -> KeyboardPalette {
     if dark {
       return KeyboardPalette(
-        background: UIColor(red: 0.071, green: 0.071, blue: 0.078, alpha: 1.0), // #121214
-        keyBg: UIColor(red: 0.200, green: 0.200, blue: 0.216, alpha: 1.0), // #333337
-        keyPressedBg: UIColor(red: 0.310, green: 0.310, blue: 0.335, alpha: 1.0),
-        modifierBg: UIColor(red: 0.145, green: 0.145, blue: 0.161, alpha: 1.0), // #252529
-        modifierPressedBg: UIColor(red: 0.240, green: 0.240, blue: 0.265, alpha: 1.0),
+        background: .clear,
+        keyBg: UIColor(white: 1.0, alpha: 0.22),
+        keyPressedBg: UIColor(white: 1.0, alpha: 0.36),
+        modifierBg: UIColor(white: 1.0, alpha: 0.11),
+        modifierPressedBg: UIColor(white: 1.0, alpha: 0.24),
         accentBg: UIColor(red: 0.435, green: 0.659, blue: 0.875, alpha: 1.0), // Dovo sky accent
-        textPrimary: UIColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1.0),
-        textSecondary: UIColor(red: 0.78, green: 0.78, blue: 0.82, alpha: 1.0),
-        textMuted: UIColor(red: 0.50, green: 0.50, blue: 0.54, alpha: 1.0),
-        surface: UIColor(red: 0.105, green: 0.105, blue: 0.118, alpha: 1.0),
-        surfaceElevated: UIColor(red: 0.165, green: 0.165, blue: 0.180, alpha: 1.0),
-        border: UIColor(white: 1.0, alpha: 0.10),
-        keyShadow: UIColor(white: 0.0, alpha: 0.45)
+        textPrimary: UIColor(red: 0.98, green: 0.98, blue: 0.99, alpha: 1.0),
+        textSecondary: UIColor(red: 0.80, green: 0.80, blue: 0.84, alpha: 1.0),
+        textMuted: UIColor(red: 0.56, green: 0.56, blue: 0.60, alpha: 1.0),
+        surface: UIColor(red: 0.105, green: 0.105, blue: 0.120, alpha: 0.92),
+        surfaceElevated: UIColor(white: 1.0, alpha: 0.08),
+        border: UIColor(white: 1.0, alpha: 0.12),
+        keyShadow: UIColor(white: 0.0, alpha: 0.35)
       )
     } else {
       return KeyboardPalette(
-        background: UIColor(red: 0.820, green: 0.831, blue: 0.859, alpha: 1.0),
-        keyBg: UIColor.white,
-        keyPressedBg: UIColor(red: 0.88, green: 0.89, blue: 0.91, alpha: 1.0),
-        modifierBg: UIColor(red: 0.678, green: 0.698, blue: 0.745, alpha: 1.0),
-        modifierPressedBg: UIColor(red: 0.58, green: 0.60, blue: 0.65, alpha: 1.0),
+        background: .clear,
+        keyBg: UIColor(white: 1.0, alpha: 0.96),
+        keyPressedBg: UIColor(red: 0.86, green: 0.87, blue: 0.90, alpha: 1.0),
+        modifierBg: UIColor(red: 0.678, green: 0.698, blue: 0.745, alpha: 0.72),
+        modifierPressedBg: UIColor(red: 0.58, green: 0.60, blue: 0.65, alpha: 0.85),
         accentBg: UIColor(red: 0.16, green: 0.46, blue: 0.86, alpha: 1.0),
         textPrimary: UIColor(red: 0.08, green: 0.08, blue: 0.10, alpha: 1.0),
         textSecondary: UIColor(red: 0.28, green: 0.28, blue: 0.32, alpha: 1.0),
         textMuted: UIColor(red: 0.46, green: 0.46, blue: 0.50, alpha: 1.0),
-        surface: UIColor(red: 0.94, green: 0.95, blue: 0.97, alpha: 1.0),
+        surface: UIColor(red: 0.95, green: 0.96, blue: 0.98, alpha: 0.94),
         surfaceElevated: UIColor.white,
         border: UIColor(white: 0.0, alpha: 0.10),
-        keyShadow: UIColor(white: 0.0, alpha: 0.18)
+        keyShadow: UIColor(white: 0.0, alpha: 0.16)
       )
     }
   }
@@ -153,6 +153,7 @@ final class KeyboardViewController: UIInputViewController {
 
   // Layout containers.
   private var rootHeightConstraint: NSLayoutConstraint?
+  private var bottomStripHeightConstraint: NSLayoutConstraint?
   private let rootStack = UIStackView()
   private let topBar = UIView()
   private let suggestionsStack = UIStackView()
@@ -164,6 +165,9 @@ final class KeyboardViewController: UIInputViewController {
   private let globeButton = UIButton(type: .system)
   private let micButton = UIButton(type: .system)
   private var accentPopupView: UIView?
+  private weak var threadPromptLabel: UILabel?
+  private weak var threadStartButton: UIButton?
+  private weak var quickAiPromptLabel: UILabel?
 
   // Key button references for dynamic label/shift updates.
   private var letterButtons: [KeyCapButton] = []
@@ -255,7 +259,10 @@ final class KeyboardViewController: UIInputViewController {
     }
     guard let machine = selectedMachine() else { return }
     if selectedProjectId == nil || !machine.projects.contains(where: { $0.id == selectedProjectId }) {
-      selectedProjectId = config.defaultProjectId ?? machine.projects.first?.id
+      selectedProjectId =
+        config.defaultProjectId
+        ?? machine.projects.first(where: { $0.kind == "scratch" })?.id
+        ?? machine.projects.first?.id
     }
     if selectedModelId == nil || !machine.models.contains(where: { $0.id == selectedModelId }) {
       selectedModelId = config.defaultModelId ?? machine.defaultModelId ?? machine.models.first?.id
@@ -292,21 +299,30 @@ final class KeyboardViewController: UIInputViewController {
   // MARK: - View Hierarchy
 
   private func setupHierarchy() {
-    view.translatesAutoresizingMaskIntoConstraints = false
-    rootHeightConstraint = view.heightAnchor.constraint(equalToConstant: desiredHeight())
-    rootHeightConstraint?.priority = .defaultHigh
-    rootHeightConstraint?.isActive = true
+    // Keep view.translatesAutoresizingMaskIntoConstraints = true so UIKit stretches
+    // UIInputViewController.view to the full screen width across every iPhone/iPad size.
+    inputView?.allowsSelfSizing = true
+    view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.backgroundColor = .clear
 
     rootStack.axis = .vertical
-    rootStack.spacing = 4
+    rootStack.alignment = .fill
+    rootStack.distribution = .fill
+    rootStack.spacing = 6
     rootStack.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(rootStack)
 
+    let bottomConstraint = rootStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -4)
+    bottomConstraint.priority = .defaultHigh
+    rootHeightConstraint = rootStack.heightAnchor.constraint(equalToConstant: desiredHeight())
+    rootHeightConstraint?.priority = .defaultHigh
+
     NSLayoutConstraint.activate([
       rootStack.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
-      rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 3),
-      rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -3),
-      rootStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -4),
+      rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
+      rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
+      bottomConstraint,
+      rootHeightConstraint!,
     ])
 
     setupTopBar()
@@ -314,7 +330,7 @@ final class KeyboardViewController: UIInputViewController {
 
     overlayContainer.translatesAutoresizingMaskIntoConstraints = false
     overlayContainer.isHidden = true
-    overlayContainer.layer.cornerRadius = 12
+    overlayContainer.layer.cornerRadius = 14
     overlayContainer.layer.cornerCurve = .continuous
     overlayContainer.clipsToBounds = true
     overlayHeightConstraint = overlayContainer.heightAnchor.constraint(equalToConstant: 0)
@@ -322,10 +338,11 @@ final class KeyboardViewController: UIInputViewController {
     rootStack.addArrangedSubview(overlayContainer)
 
     keyGridStack.axis = .vertical
-    keyGridStack.spacing = 10
+    keyGridStack.alignment = .fill
+    keyGridStack.spacing = 11
     keyGridStack.distribution = .fillEqually
     keyGridStack.translatesAutoresizingMaskIntoConstraints = false
-    let gridHeight = keyGridStack.heightAnchor.constraint(equalToConstant: 204)
+    let gridHeight = keyGridStack.heightAnchor.constraint(equalToConstant: 212)
     gridHeight.priority = .defaultHigh
     gridHeight.isActive = true
     rootStack.addArrangedSubview(keyGridStack)
@@ -335,33 +352,32 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func desiredHeight() -> CGFloat {
-    let base: CGFloat = 40 + 204 + 42 + 20
+    let stripH: CGFloat = needsInputModeSwitchKey ? 38 : 0
+    let stripGap: CGFloat = needsInputModeSwitchKey ? 6 : 0
+    let overlayGap: CGFloat = activeOverlay == .none ? 0 : 6
+    let base: CGFloat = 38 + 6 + 212 + stripGap + stripH
+    return base + overlayGap + overlayHeight()
+  }
+
+  private func overlayHeight() -> CGFloat {
     switch activeOverlay {
     case .none:
-      return base
+      return 0
     case .quickThread:
-      return base + (threadPickerMode == .none ? 116 : 196)
+      return threadPickerMode == .none ? 148 : 228
     case .quickAI:
-      return base + (quickAiCustomMode ? 112 : 168)
+      return quickAiCustomMode ? 124 : 190
     case .clipboard, .snippets:
-      return base + 172
+      return 172
     }
   }
 
   private func updateHeights() {
-    let overlayH: CGFloat
-    switch activeOverlay {
-    case .none:
-      overlayH = 0
-    case .quickThread:
-      overlayH = threadPickerMode == .none ? 112 : 192
-    case .quickAI:
-      overlayH = quickAiCustomMode ? 108 : 164
-    case .clipboard, .snippets:
-      overlayH = 168
-    }
+    let overlayH = overlayHeight()
     overlayContainer.isHidden = activeOverlay == .none
     overlayHeightConstraint?.constant = overlayH
+    bottomStrip.isHidden = !needsInputModeSwitchKey
+    bottomStripHeightConstraint?.constant = needsInputModeSwitchKey ? 38 : 0
     rootHeightConstraint?.constant = desiredHeight()
     view.setNeedsLayout()
   }
@@ -419,13 +435,13 @@ final class KeyboardViewController: UIInputViewController {
         for: .normal
       )
       btn.accessibilityLabel = label
-      btn.layer.cornerRadius = 8
+      btn.layer.cornerRadius = 9
       btn.layer.cornerCurve = .continuous
       btn.translatesAutoresizingMaskIntoConstraints = false
       btn.widthAnchor.constraint(equalToConstant: 34).isActive = true
       btn.heightAnchor.constraint(equalToConstant: 30).isActive = true
       let isActive = activeOverlay == panel
-      btn.backgroundColor = isActive ? palette.accentBg.withAlphaComponent(0.24) : palette.modifierBg
+      btn.backgroundColor = isActive ? palette.accentBg.withAlphaComponent(0.26) : palette.modifierBg
       btn.tintColor = isActive ? palette.accentBg : palette.textPrimary
       btn.addAction(
         UIAction { [weak self] _ in
@@ -435,52 +451,61 @@ final class KeyboardViewController: UIInputViewController {
       )
       toolbarButtonsStack.addArrangedSubview(btn)
     }
-  }
-
-  private func setupBottomStrip() {
-    bottomStrip.translatesAutoresizingMaskIntoConstraints = false
-    bottomStrip.heightAnchor.constraint(equalToConstant: 42).isActive = true
-
-    globeButton.translatesAutoresizingMaskIntoConstraints = false
-    globeButton.setImage(
-      UIImage(systemName: "globe", withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)),
+    // Compact Dovo Dictation trigger in toolbar (avoids duplicating iOS's bottom-right mic icon).
+    let dictateBtn = UIButton(type: .system)
+    dictateBtn.setImage(
+      UIImage(systemName: "mic.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)),
       for: .normal
     )
-    globeButton.accessibilityLabel = "Next Keyboard"
-    globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
-
-    micButton.translatesAutoresizingMaskIntoConstraints = false
-    micButton.setImage(
-      UIImage(systemName: "mic", withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)),
-      for: .normal
-    )
-    micButton.accessibilityLabel = "Dovo Dictation"
-    micButton.addAction(
+    dictateBtn.accessibilityLabel = "Dovo Dictation"
+    dictateBtn.layer.cornerRadius = 9
+    dictateBtn.layer.cornerCurve = .continuous
+    dictateBtn.translatesAutoresizingMaskIntoConstraints = false
+    dictateBtn.widthAnchor.constraint(equalToConstant: 34).isActive = true
+    dictateBtn.heightAnchor.constraint(equalToConstant: 30).isActive = true
+    dictateBtn.backgroundColor = palette.modifierBg
+    dictateBtn.tintColor = palette.textPrimary
+    dictateBtn.addAction(
       UIAction { [weak self] _ in
         self?.handleMicTapped()
       },
       for: .touchUpInside
     )
+    toolbarButtonsStack.addArrangedSubview(dictateBtn)
+  }
+
+  private func setupBottomStrip() {
+    bottomStrip.translatesAutoresizingMaskIntoConstraints = false
+    bottomStripHeightConstraint = bottomStrip.heightAnchor.constraint(
+      equalToConstant: needsInputModeSwitchKey ? 38 : 0
+    )
+    bottomStripHeightConstraint?.isActive = true
+
+    globeButton.translatesAutoresizingMaskIntoConstraints = false
+    globeButton.setImage(
+      UIImage(systemName: "globe", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)),
+      for: .normal
+    )
+    globeButton.accessibilityLabel = "Next Keyboard"
+    globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
 
     bottomStrip.addSubview(globeButton)
-    bottomStrip.addSubview(micButton)
 
     NSLayoutConstraint.activate([
-      globeButton.leadingAnchor.constraint(equalTo: bottomStrip.leadingAnchor, constant: 12),
+      globeButton.leadingAnchor.constraint(equalTo: bottomStrip.leadingAnchor, constant: 10),
       globeButton.centerYAnchor.constraint(equalTo: bottomStrip.centerYAnchor),
       globeButton.widthAnchor.constraint(equalToConstant: 40),
-      globeButton.heightAnchor.constraint(equalToConstant: 38),
-
-      micButton.trailingAnchor.constraint(equalTo: bottomStrip.trailingAnchor, constant: -12),
-      micButton.centerYAnchor.constraint(equalTo: bottomStrip.centerYAnchor),
-      micButton.widthAnchor.constraint(equalToConstant: 40),
-      micButton.heightAnchor.constraint(equalToConstant: 38),
+      globeButton.heightAnchor.constraint(equalToConstant: 36),
     ])
     updateGlobeVisibility()
   }
 
   private func updateGlobeVisibility() {
-    globeButton.isHidden = !needsInputModeSwitchKey
+    let show = needsInputModeSwitchKey
+    globeButton.isHidden = !show
+    bottomStrip.isHidden = !show
+    bottomStripHeightConstraint?.constant = show ? 38 : 0
+    rootHeightConstraint?.constant = desiredHeight()
   }
 
   // MARK: - Key Grid (Exact Screenshot Layout)
@@ -496,7 +521,7 @@ final class KeyboardViewController: UIInputViewController {
     switch layerMode {
     case .letters:
       addCharacterRow(["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"], inset: 0)
-      addCharacterRow(["a", "s", "d", "f", "g", "h", "j", "k", "l"], inset: 16)
+      addCharacterRow(["a", "s", "d", "f", "g", "h", "j", "k", "l"], inset: 18)
       addThirdLetterRow()
       addBottomKeyRow(modeSwitchTitle: "123")
     case .numbers:
@@ -655,7 +680,7 @@ final class KeyboardViewController: UIInputViewController {
     let btn = KeyCapButton(type: .custom)
     btn.keyId = baseChar
     btn.setTitle(displayTitle(for: baseChar), for: .normal)
-    btn.titleLabel?.font = .systemFont(ofSize: 22, weight: .regular)
+    btn.titleLabel?.font = .systemFont(ofSize: 24, weight: .regular)
     btn.addAction(
       UIAction { [weak self] _ in
         self?.handleCharacterTap(baseChar)
@@ -798,6 +823,7 @@ final class KeyboardViewController: UIInputViewController {
   private func applyTheme() {
     let p = palette
     view.backgroundColor = p.background
+    inputView?.backgroundColor = .clear
     overlayContainer.backgroundColor = p.surface
     overlayContainer.layer.borderWidth = 1
     overlayContainer.layer.borderColor = p.border.cgColor
@@ -848,8 +874,14 @@ final class KeyboardViewController: UIInputViewController {
 
   private func insertTypedText(_ text: String) {
     if activeOverlay == .quickThread {
+      let hadStatus = threadStatusMessage != nil
       threadPromptText.append(text)
-      rebuildOverlay()
+      threadStatusMessage = nil
+      if hadStatus || threadPromptLabel == nil {
+        rebuildOverlay()
+      } else {
+        refreshQuickThreadPromptUI()
+      }
       return
     }
     if activeOverlay == .quickAI && quickAiCustomMode {
@@ -864,8 +896,14 @@ final class KeyboardViewController: UIInputViewController {
   private func deleteBackwardChar() {
     if activeOverlay == .quickThread {
       if !threadPromptText.isEmpty {
+        let hadStatus = threadStatusMessage != nil
         threadPromptText.removeLast()
-        rebuildOverlay()
+        threadStatusMessage = nil
+        if hadStatus || threadPromptLabel == nil {
+          rebuildOverlay()
+        } else {
+          refreshQuickThreadPromptUI()
+        }
       }
       return
     }
@@ -1224,10 +1262,9 @@ final class KeyboardViewController: UIInputViewController {
   private func openHostURL(_ urlString: String) {
     guard let url = URL(string: urlString) else { return }
     var responder: UIResponder? = self
-    let selector = NSSelectorFromString("openURL:")
     while let current = responder {
-      if current.responds(to: selector) {
-        current.perform(selector, with: url)
+      if let application = current as? UIApplication {
+        application.open(url, options: [:], completionHandler: nil)
         return
       }
       responder = current.next
@@ -1795,19 +1832,73 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  // MARK: - Quick-Start Thread Overlay (Machine, Project, Model, Attachment)
+  // MARK: - Quick-Start Thread Overlay (Machine, All Projects, Model, Attachment)
+
+  private func refreshQuickThreadPromptUI() {
+    let p = palette
+    if let label = threadPromptLabel {
+      if threadPromptText.isEmpty {
+        label.text = "Type a prompt below or tap Paste…"
+        label.textColor = p.textMuted
+      } else {
+        label.text = threadPromptText + "▎"
+        label.textColor = p.textPrimary
+      }
+    }
+    if let btn = threadStartButton {
+      let hasText = !threadPromptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      let hasAttachment = includeThreadAttachment && threadAttachment != nil
+      let online = selectedMachine()?.online == true
+      let ready = !threadBusy && online && (hasText || hasAttachment)
+      btn.isEnabled = ready
+      btn.backgroundColor = ready ? p.accentBg : p.modifierBg
+      btn.tintColor = ready ? .black : p.textMuted
+    }
+  }
 
   private func buildQuickThreadOverlay() {
     let p = palette
-    let openBtn: UIView?
+    threadPromptLabel = nil
+    threadStartButton = nil
+
+    let trailingStack = makeRowStack(spacing: 6)
     if let createdId = threadCreatedId, let createdMachine = threadCreatedMachineId {
-      openBtn = makePillButton(title: "Open in Dovo", highlighted: true) { [weak self] in
-        self?.openHostURL("dovo://keyboard-thread?taskId=\(createdId)&runtimeId=\(createdMachine)")
-      }
+      trailingStack.addArrangedSubview(
+        makePillButton(title: "Open ↗", highlighted: true) { [weak self] in
+          self?.openHostURL("dovo://keyboard-thread?taskId=\(createdId)&runtimeId=\(createdMachine)")
+        }
+      )
     } else {
-      openBtn = nil
+      if hasFullAccess {
+        trailingStack.addArrangedSubview(
+          makePillButton(title: "Paste", highlighted: false) { [weak self] in
+            guard let self = self else { return }
+            self.triggerHaptic()
+            if let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !clip.isEmpty
+            {
+              if !self.threadPromptText.isEmpty && !self.threadPromptText.hasSuffix(" ") {
+                self.threadPromptText.append(" ")
+              }
+              self.threadPromptText.append(clip)
+              self.threadStatusMessage = nil
+              self.rebuildOverlay()
+            }
+          }
+        )
+      }
+      if !threadPromptText.isEmpty {
+        trailingStack.addArrangedSubview(
+          makePillButton(title: "Clear", highlighted: false) { [weak self] in
+            self?.triggerHaptic()
+            self?.threadPromptText = ""
+            self?.threadStatusMessage = nil
+            self?.rebuildOverlay()
+          }
+        )
+      }
     }
-    let header = makeOverlayHeader(title: "Start Dovo thread", trailing: openBtn)
+    let header = makeOverlayHeader(title: "New thread", trailing: trailingStack)
     let stack = UIStackView()
 
     if !hasFullAccess {
@@ -1839,11 +1930,49 @@ final class KeyboardViewController: UIInputViewController {
     let project = selectedProject()
     let model = selectedModel()
 
-    // Selector chips row: Machine · Project · Model · Attachment
+    // Composer card: multi-line prompt input preview (never overwritten by status banners).
+    let promptCard = UIView()
+    promptCard.backgroundColor = p.surfaceElevated
+    promptCard.layer.cornerRadius = 11
+    promptCard.layer.cornerCurve = .continuous
+    promptCard.layer.borderWidth = 1
+    promptCard.layer.borderColor = p.border.cgColor
+    promptCard.translatesAutoresizingMaskIntoConstraints = false
+
+    let promptLabel = UILabel()
+    promptLabel.font = .systemFont(ofSize: 14, weight: .regular)
+    promptLabel.numberOfLines = 3
+    promptLabel.lineBreakMode = .byTruncatingHead
+    promptLabel.translatesAutoresizingMaskIntoConstraints = false
+    promptCard.addSubview(promptLabel)
+    NSLayoutConstraint.activate([
+      promptLabel.topAnchor.constraint(equalTo: promptCard.topAnchor, constant: 8),
+      promptLabel.bottomAnchor.constraint(equalTo: promptCard.bottomAnchor, constant: -8),
+      promptLabel.leadingAnchor.constraint(equalTo: promptCard.leadingAnchor, constant: 10),
+      promptLabel.trailingAnchor.constraint(equalTo: promptCard.trailingAnchor, constant: -10),
+      promptCard.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+    ])
+    threadPromptLabel = promptLabel
+    stack.addArrangedSubview(promptCard)
+
+    // Optional inline status / error / success banner.
+    if let status = threadStatusMessage {
+      let statusLabel = UILabel()
+      statusLabel.font = .systemFont(ofSize: 12, weight: .medium)
+      statusLabel.numberOfLines = 2
+      statusLabel.text = status
+      statusLabel.textColor = threadCreatedId != nil ? p.accentBg : p.textSecondary
+      stack.addArrangedSubview(statusLabel)
+    }
+
+    // Composer footer: scrollable Machine · Project · Model · Attachment chips + Send button.
+    let footerRow = makeRowStack(spacing: 6)
+    footerRow.alignment = .center
+
     let chipScroll = UIScrollView()
     chipScroll.showsHorizontalScrollIndicator = false
     chipScroll.translatesAutoresizingMaskIntoConstraints = false
-    chipScroll.heightAnchor.constraint(equalToConstant: 30).isActive = true
+    chipScroll.heightAnchor.constraint(equalToConstant: 32).isActive = true
 
     let chipStack = makeRowStack(spacing: 6)
     chipScroll.addSubview(chipStack)
@@ -1855,6 +1984,19 @@ final class KeyboardViewController: UIInputViewController {
       chipStack.heightAnchor.constraint(equalTo: chipScroll.frameLayoutGuide.heightAnchor),
     ])
 
+    let projectLabel: String
+    if let proj = project {
+      projectLabel = proj.kind == "scratch" ? "No Project" : proj.name
+    } else {
+      projectLabel = "No Project"
+    }
+    chipStack.addArrangedSubview(
+      makePillButton(title: projectLabel, highlighted: threadPickerMode == .project) { [weak self] in
+        self?.threadPickerMode = (self?.threadPickerMode == .project) ? .none : .project
+        self?.rebuildOverlay()
+      }
+    )
+
     let dot = machine.online ? "● " : "○ "
     chipStack.addArrangedSubview(
       makePillButton(title: "\(dot)\(machine.name)", highlighted: threadPickerMode == .machine) { [weak self] in
@@ -1862,15 +2004,7 @@ final class KeyboardViewController: UIInputViewController {
         self?.rebuildOverlay()
       }
     )
-    chipStack.addArrangedSubview(
-      makePillButton(
-        title: project?.name ?? "No Project",
-        highlighted: threadPickerMode == .project
-      ) { [weak self] in
-        self?.threadPickerMode = (self?.threadPickerMode == .project) ? .none : .project
-        self?.rebuildOverlay()
-      }
-    )
+
     chipStack.addArrangedSubview(
       makePillButton(
         title: model?.label ?? "Default model",
@@ -1887,7 +2021,7 @@ final class KeyboardViewController: UIInputViewController {
     } else if threadAttachment != nil {
       attachTitle = "📎 Attach clip"
     } else {
-      attachTitle = "📎 Refresh clip"
+      attachTitle = "📎 Clip"
     }
     chipStack.addArrangedSubview(
       makePillButton(title: attachTitle, highlighted: includeThreadAttachment && threadAttachment != nil) { [weak self] in
@@ -1902,29 +2036,87 @@ final class KeyboardViewController: UIInputViewController {
         self.rebuildOverlay()
       }
     )
-    stack.addArrangedSubview(chipScroll)
 
-    // Picker list when choosing Machine / Project / Model.
-    if threadPickerMode == .machine {
+    let startBtn = UIButton(type: .system)
+    startBtn.translatesAutoresizingMaskIntoConstraints = false
+    startBtn.widthAnchor.constraint(equalToConstant: 32).isActive = true
+    startBtn.heightAnchor.constraint(equalToConstant: 32).isActive = true
+    startBtn.layer.cornerRadius = 16
+    startBtn.accessibilityLabel = threadBusy ? "Starting thread" : "Start thread"
+    startBtn.setImage(
+      UIImage(
+        systemName: threadBusy ? "hourglass" : "arrow.up",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .bold)
+      ),
+      for: .normal
+    )
+    startBtn.addAction(UIAction { [weak self] _ in self?.submitQuickThread() }, for: .touchUpInside)
+    threadStartButton = startBtn
+
+    footerRow.addArrangedSubview(chipScroll)
+    footerRow.addArrangedSubview(startBtn)
+    stack.addArrangedSubview(footerRow)
+
+    refreshQuickThreadPromptUI()
+
+    // Picker list when choosing Project (all machines!), Machine, or Model.
+    if threadPickerMode == .project {
+      // Quick mode row: No Project + Auto Scope (if available on current machine).
+      let modesRow = makeRowStack(spacing: 6)
+      if let scratch = machine.projects.first(where: { $0.kind == "scratch" }) {
+        modesRow.addArrangedSubview(
+          makePillButton(title: "No Project", highlighted: project?.id == scratch.id) { [weak self] in
+            self?.selectedProjectId = scratch.id
+            self?.threadPickerMode = .none
+            self?.rebuildOverlay()
+          }
+        )
+      }
+      if let autoProj = machine.projects.first(where: { $0.kind == "auto" }) {
+        modesRow.addArrangedSubview(
+          makePillButton(title: "Auto Scope", highlighted: project?.id == autoProj.id) { [weak self] in
+            self?.selectedProjectId = autoProj.id
+            self?.threadPickerMode = .none
+            self?.rebuildOverlay()
+          }
+        )
+      }
+      if !modesRow.arrangedSubviews.isEmpty {
+        stack.addArrangedSubview(modesRow)
+      }
+
+      // All real projects across all machines; selecting another machine's project switches automatically.
+      for m in machines {
+        let realProjects = m.projects.filter { $0.kind == "project" }
+        for proj in realProjects {
+          let mDot = m.online ? "● " : "○ "
+          let branchPart = proj.branch.map { " · \($0)" } ?? ""
+          let title = "\(proj.name)  \(mDot)\(m.name)\(branchPart)"
+          let isSelected = m.id == machine.id && proj.id == project?.id
+          let item = makePillButton(title: title, highlighted: isSelected) { [weak self] in
+            guard let self = self else { return }
+            let machineChanged = self.selectedMachineId != m.id
+            self.selectedMachineId = m.id
+            self.selectedProjectId = proj.id
+            if machineChanged {
+              self.selectedModelId = m.defaultModelId ?? m.models.first?.id
+            }
+            self.threadPickerMode = .none
+            self.rebuildOverlay()
+          }
+          item.contentHorizontalAlignment = .left
+          stack.addArrangedSubview(item)
+        }
+      }
+    } else if threadPickerMode == .machine {
       for m in machines {
         let prefix = m.online ? "● " : "○ "
         let item = makePillButton(title: "\(prefix)\(m.name)", highlighted: m.id == machine.id) { [weak self] in
           guard let self = self else { return }
           self.selectedMachineId = m.id
-          self.selectedProjectId = m.projects.first?.id
+          self.selectedProjectId =
+            m.projects.first(where: { $0.kind == "scratch" })?.id ?? m.projects.first?.id
           self.selectedModelId = m.defaultModelId ?? m.models.first?.id
-          self.threadPickerMode = .none
-          self.rebuildOverlay()
-        }
-        item.contentHorizontalAlignment = .left
-        stack.addArrangedSubview(item)
-      }
-    } else if threadPickerMode == .project {
-      for proj in machine.projects {
-        let label = proj.branch != nil ? "\(proj.name) · \(proj.branch!)" : proj.name
-        let item = makePillButton(title: label, highlighted: proj.id == project?.id) { [weak self] in
-          guard let self = self else { return }
-          self.selectedProjectId = proj.id
           self.threadPickerMode = .none
           self.rebuildOverlay()
         }
@@ -1944,36 +2136,6 @@ final class KeyboardViewController: UIInputViewController {
       }
     }
 
-    // Prompt preview + Start action bar (type directly with the QWERTY keyboard below!).
-    let promptRow = makeRowStack(spacing: 6)
-    let promptBox = UILabel()
-    promptBox.font = .systemFont(ofSize: 13)
-    promptBox.numberOfLines = 2
-    promptBox.lineBreakMode = .byTruncatingHead
-    if let status = threadStatusMessage {
-      promptBox.text = status
-      promptBox.textColor = threadCreatedId != nil ? p.accentBg : p.textSecondary
-    } else if threadPromptText.isEmpty {
-      promptBox.text = "Type your thread prompt below…"
-      promptBox.textColor = p.textMuted
-    } else {
-      promptBox.text = threadPromptText + "▎"
-      promptBox.textColor = p.textPrimary
-    }
-
-    let startBtn = makePillButton(
-      title: threadBusy ? "Starting…" : "Start",
-      highlighted: true
-    ) { [weak self] in
-      self?.submitQuickThread()
-    }
-    startBtn.isEnabled = !threadBusy
-    startBtn.setContentHuggingPriority(.required, for: .horizontal)
-
-    promptRow.addArrangedSubview(promptBox)
-    promptRow.addArrangedSubview(startBtn)
-    stack.addArrangedSubview(promptRow)
-
     embedScrollList(header: header, contentStack: stack)
   }
 
@@ -1989,6 +2151,11 @@ final class KeyboardViewController: UIInputViewController {
     }
     guard machine.online else {
       threadStatusMessage = "\(machine.name) is offline."
+      rebuildOverlay()
+      return
+    }
+    if machine.address.hasPrefix("dovo-peer://") {
+      threadStatusMessage = "\(machine.name) uses Dovo Connect — pair over LAN/VPN or open Dovo Studio."
       rebuildOverlay()
       return
     }
@@ -2021,7 +2188,7 @@ final class KeyboardViewController: UIInputViewController {
           self.threadCreatedMachineId = machine.id
           self.threadPromptText = ""
           self.includeThreadAttachment = false
-          self.threadStatusMessage = "Started thread on \(machine.name)."
+          self.threadStatusMessage = "Started on \(machine.name). Tap Open ↗ to view."
         case .failure(let error):
           self.threadStatusMessage = error.localizedDescription
         }

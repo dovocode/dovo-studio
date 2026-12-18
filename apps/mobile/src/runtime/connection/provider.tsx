@@ -2168,8 +2168,19 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   ])
   const refreshSharedProfile = useRef(refreshProfile)
   refreshSharedProfile.current = refreshProfile
-  const sharedStateInput = useRef({ targets: overviews, ready, appForeground })
-  sharedStateInput.current = { targets: overviews, ready, appForeground }
+  const sharedStateTargets = useMemo(
+    () =>
+      overviews.map((entry) =>
+        entry.connected &&
+        isPeerAddress(entry.profile.connection.address) &&
+        !peerConnectionReady(entry.profile.connection.address)
+          ? { ...entry, connected: false }
+          : entry,
+      ),
+    [overviews, peerVersion],
+  )
+  const sharedStateInput = useRef({ targets: sharedStateTargets, ready, appForeground })
+  sharedStateInput.current = { targets: sharedStateTargets, ready, appForeground }
   useEffect(() => {
     const request = (profile: RuntimeProfile, path: string, input: unknown, signal: AbortSignal) =>
       runClientEffect(
@@ -2215,9 +2226,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     }
   }, [computerRefresh, setSettingsSyncError])
   useEffect(() => {
-    sharedStateSync.current?.update(overviews, ready && appForeground)
+    sharedStateSync.current?.update(sharedStateTargets, ready && appForeground)
   }, [
-    overviews,
+    sharedStateTargets,
     sharedScopedSettings,
     sharedOrganizations,
     sharedPinnedTabs,

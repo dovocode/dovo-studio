@@ -320,10 +320,22 @@ export function WorkbenchDetailRoute({
     </NavigationContext.Provider>
   )
 }
+const isTransientPeerSyncError = (message: string) =>
+  /Internet connection failed|Could not reach Dovo Connect|Computer is offline|Setup timed out while/i.test(
+    message,
+  )
+
 const selectWorkbenchRuntime = (runtime: Runtime) => {
   const activeOverviewError = runtime.overviews.find(
     (entry) => entry.profile.id === runtime.activeId,
   )?.error
+  const filteredError =
+    runtime.error && runtime.error !== activeOverviewError
+      ? runtime.error
+          .split('\n')
+          .filter((line) => line.trim() && !isTransientPeerSyncError(line))
+          .join('\n')
+      : ''
   return {
     ready: runtime.ready,
     activeId: runtime.activeId,
@@ -332,7 +344,7 @@ const selectWorkbenchRuntime = (runtime: Runtime) => {
     hasOnlineComputer: runtime.overviews.some((entry) => entry.connected),
     artifactsEnabled: runtime.overviews.some((entry) => entry.snapshot?.artifactsEnabled),
     dashboardsEnabled: runtime.overviews.some((entry) => entry.snapshot?.dashboardsSupported),
-    workbenchError: runtime.error !== activeOverviewError ? runtime.error : '',
+    workbenchError: filteredError,
   }
 }
 export function Workbench() {

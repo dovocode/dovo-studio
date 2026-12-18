@@ -59,7 +59,7 @@ export async function openPeerTunnel(
   let expiry: ReturnType<typeof setTimeout> | undefined
   let disconnected: ReturnType<typeof setTimeout> | undefined
   let route: PeerRoute | undefined
-  let stage = 'contacting Dovo Connect'
+  let stage = 'connecting to Dovo Connect'
   const setRoute = (value: PeerRoute | undefined) => {
     if (stopped) return
     if (route === value) return
@@ -98,6 +98,7 @@ export async function openPeerTunnel(
     stopped = true
     abort?.removeEventListener('abort', close)
     clearTimeout(timeout)
+    clearTimeout(signalingTimeout)
     if (expiry) clearTimeout(expiry)
     if (disconnected) clearTimeout(disconnected)
     routeMonitor.stop()
@@ -124,6 +125,15 @@ export async function openPeerTunnel(
     rejectBinding?.(error)
     rejectBinding = undefined
   }
+  const signalingTimeout = setTimeout(() => {
+    if (stopped || brokerJoined) return
+    const candidates = peerCandidateCounts(pc.localDescription?.sdp ?? '')
+    close(
+      new Error(
+        `${PEER_CONNECTION_ERROR} Setup timed out while ${stage}. Gathered candidates: ${candidates.host} local, ${candidates.srflx} STUN, ${candidates.relay} TURN.`,
+      ),
+    )
+  }, 10000)
   const timeout = setTimeout(() => {
     if (relayUnavailable) {
       close()
@@ -177,6 +187,7 @@ export async function openPeerTunnel(
   const brokerReady = new Promise<void>((resolve, reject) => {
     signal.onopen = () => {
       if (stopped) return
+      stage = 'waiting for Dovo Connect readiness'
       signal.send(
         JSON.stringify({
           type: 'client',
@@ -211,6 +222,7 @@ export async function openPeerTunnel(
         if (value && typeof value === 'object' && 'type' in value && value.type === 'ready') {
           if (brokerJoined) throw new Error('Duplicate signaling readiness')
           brokerJoined = true
+          clearTimeout(signalingTimeout)
           const joined = decode(peerReadySchema, value)
           trickle = joined.trickle === true
           relay = joined.customRelay
@@ -463,6 +475,7 @@ export async function openPeerTunnel(
     const address = listener.address()
     if (stopped || !address || !('port' in address)) throw new Error(PEER_CONNECTION_ERROR)
     clearTimeout(timeout)
+    clearTimeout(signalingTimeout)
     if (relay)
       expiry = setTimeout(
         () => {

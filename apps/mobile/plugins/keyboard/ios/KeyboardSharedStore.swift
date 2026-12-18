@@ -361,6 +361,7 @@ final class KeyboardSharedStore {
       var payload: [String: Any] = [
         "model": modelId,
         "question": question,
+        "history": [],
       ]
       if let ctx = context?.trimmingCharacters(in: .whitespacesAndNewlines), !ctx.isEmpty {
         payload["context"] = String(ctx.prefix(16000))

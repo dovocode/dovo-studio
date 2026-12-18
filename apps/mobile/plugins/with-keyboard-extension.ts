@@ -153,12 +153,21 @@ export function configureKeyboardXcodeTarget(
       settings.PRODUCT_BUNDLE_IDENTIFIER === keyboardBundleId
     if (!isTargetConfig) continue
 
+    const manualProfile = process.env.DOVO_KEYBOARD_PROVISIONING_PROFILE?.trim()
     Object.assign(settings, {
       PRODUCT_NAME: `"${KEYBOARD_TARGET_NAME}"`,
+      // Distinct Swift module name so DovoKeyboard.appex never shadows the DovoKeyboard CocoaPod module.
+      PRODUCT_MODULE_NAME: '"DovoKeyboardExtension"',
       PRODUCT_BUNDLE_IDENTIFIER: `"${keyboardBundleId}"`,
       INFOPLIST_FILE: `"${KEYBOARD_TARGET_NAME}/Info.plist"`,
       CODE_SIGN_ENTITLEMENTS: `"${KEYBOARD_TARGET_NAME}/DovoKeyboard.entitlements"`,
-      CODE_SIGN_STYLE: '"Automatic"',
+      CODE_SIGN_STYLE: manualProfile ? '"Manual"' : '"Automatic"',
+      ...(manualProfile
+        ? {
+            PROVISIONING_PROFILE_SPECIFIER: `"${manualProfile}"`,
+            CODE_SIGN_IDENTITY: '"Apple Development"',
+          }
+        : {}),
       GENERATE_INFOPLIST_FILE: 'NO',
       SKIP_INSTALL: 'YES',
       APPLICATION_EXTENSION_API_ONLY: 'YES',

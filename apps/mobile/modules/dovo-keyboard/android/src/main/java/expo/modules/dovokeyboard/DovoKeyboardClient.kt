@@ -85,6 +85,7 @@ internal object DovoKeyboardClient {
         val payload = JSONObject()
           .put("model", modelId)
           .put("question", question)
+          .put("history", org.json.JSONArray())
         val trimmedContext = contextText?.trim()
         if (!trimmedContext.isNullOrEmpty()) {
           payload.put("context", trimmedContext.take(16000))
