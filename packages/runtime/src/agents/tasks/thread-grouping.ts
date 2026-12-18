@@ -293,6 +293,7 @@ export function runThreadGroupingTool(
   s: Services,
   callerTaskId: string,
   rawPayload: unknown,
+  readOnly = false,
 ): unknown {
   const bodyObj =
     rawPayload && typeof rawPayload === 'object' && 'command' in rawPayload
@@ -304,6 +305,10 @@ export function runThreadGroupingTool(
     return listThreadGroupingTree(s, {
       ...(cmd.rootTaskId ? { rootTaskId: cmd.rootTaskId } : {}),
     })
+  }
+
+  if (readOnly) {
+    throw new HttpError(403, `[READ_ONLY] thread_grouping.${cmd.action} requires write access.`)
   }
 
   if (cmd.action === 'link_subthreads') {

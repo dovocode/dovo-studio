@@ -15,6 +15,7 @@ import {
   forgeWorkToolInputSchema,
   gitContextToolInputSchema,
   guardrailsBenchToolInputSchema,
+  STUDIO_TERMINAL_SCOPE,
   terminalQueryToolInputSchema,
   usageTelemetryToolInputSchema,
   workspaceIntelToolInputSchema,
@@ -45,6 +46,7 @@ import {
 import { refreshTaskChanges } from '../scm/git/task-changes.js'
 import { runDiffHunksTool } from './workflow-tools.js'
 import { agentPrimitiveStore } from './operation-store.js'
+import { parseGitPorcelainZ } from './git-porcelain.js'
 
 const runExec = promisify(execFile)
 
@@ -68,6 +70,36 @@ async function runGitCmd(cwd: string, args: string[], timeoutMs = 15_000): Promi
   return stdout
 }
 
+async function runGhCmd(
+  s: Services,
+  cwd: string,
+  args: string[],
+  timeoutMs = 30_000,
+): Promise<string> {
+  const ghEnv = await s.pulls.githubEnvironment(cwd).catch(() => ({}))
+  const { stdout } = await runExec('gh', args, {
+    cwd,
+    timeout: timeoutMs,
+    maxBuffer: 2 * 1024 * 1024,
+    env: { ...process.env, ...ghEnv },
+  })
+  return stdout
+}
+
+function readLiveTerminalBuffer(s: Services, taskId: string, terminalId: string): string {
+  try {
+    const session = s.terminals?.get?.(terminalId)
+    if (!session) return ''
+    if (session.info.taskId !== taskId && session.info.taskId !== STUDIO_TERMINAL_SCOPE) {
+      throw new HttpError(403, '[OUTSIDE_SCOPE] Terminal belongs to another thread.')
+    }
+    return session.buffer ?? ''
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 403) throw error
+    return ''
+  }
+}
+
 /**
  * `git_context` — Compact git status, diff stats, bounded file hunks, hunk stage/unstage,
  * compact log, line-range blame, worktree compare, and cherry-pick files.
@@ -84,22 +116,19 @@ export async function runGitContextTool(
   if (command.action === 'summary') {
     const [branchRaw, porcelain, aheadBehind] = await Promise.all([
       runGitCmd(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => 'HEAD'),
-      runGitCmd(cwd, ['status', '--porcelain=v1']).catch(() => ''),
+      runGitCmd(cwd, ['status', '--porcelain=v1', '-z', '-uall']).catch(() => ''),
       runGitCmd(cwd, ['rev-list', '--left-right', '--count', '@{u}...HEAD']).catch(() => ''),
     ])
-    const lines = porcelain.split('\n').filter(Boolean)
     const staged: string[] = []
     const unstaged: string[] = []
     const untracked: string[] = []
     const conflicted: string[] = []
-    for (const line of lines) {
-      const xy = line.slice(0, 2)
-      const file = line.slice(3).trim()
-      if (xy.includes('U') || xy === 'AA' || xy === 'DD') conflicted.push(file)
-      else if (xy === '??') untracked.push(file)
+    for (const entry of parseGitPorcelainZ(porcelain)) {
+      if (entry.conflicted) conflicted.push(entry.path)
+      else if (entry.untracked) untracked.push(entry.path)
       else {
-        if (xy[0] !== ' ') staged.push(file)
-        if (xy[1] !== ' ') unstaged.push(file)
+        if (entry.indexStatus !== ' ') staged.push(entry.path)
+        if (entry.worktreeStatus !== ' ') unstaged.push(entry.path)
       }
     }
     const [behindStr, aheadStr] = aheadBehind.trim().split(/\s+/)
@@ -122,7 +151,16 @@ export async function runGitContextTool(
       ? ['diff', '--numstat', `${command.base}...HEAD`]
       : ['diff', '--numstat', 'HEAD']
     if (command.paths?.length) args.push('--', ...command.paths)
-    const numstat = await runGitCmd(cwd, args).catch(() => '')
+    const numstat = await runGitCmd(cwd, args).catch(() =>
+      !command.base
+        ? runGitCmd(cwd, [
+            'diff',
+            '--numstat',
+            '--cached',
+            ...(command.paths?.length ? ['--', ...command.paths] : []),
+          ]).catch(() => '')
+        : '',
+    )
     const files = numstat
       .split('\n')
       .filter(Boolean)
@@ -146,21 +184,31 @@ export async function runGitContextTool(
 
   if (command.action === 'diff_file') {
     if (!command.path) throw new HttpError(400, 'Provide path for action="diff_file".')
+    const filePath = command.path
+    resolveContainedPath(cwd, filePath)
     const task = s.store.task(taskId)
-    const tracked = task.files.find((f) => f.path === command.path)
+    const tracked = task.files.find((f) => f.path === filePath)
     if (tracked) {
       const hunks = buildUnifiedHunksFromTexts(tracked.before, tracked.after)
-      return { path: command.path, hunkCount: hunks.length, hunks }
+      return { path: filePath, hunkCount: hunks.length, hunks }
     }
-    const patch = await runGitCmd(cwd, ['diff', '--', command.path]).catch(() => '')
-    return { path: command.path, patch: patch.slice(0, 16_000), truncated: patch.length > 16_000 }
+    const patch = await runGitCmd(cwd, ['diff', 'HEAD', '--', filePath]).catch(() =>
+      runGitCmd(cwd, ['diff', '--cached', '--', filePath]).catch(() =>
+        runGitCmd(cwd, ['diff', '--', filePath]).catch(() => ''),
+      ),
+    )
+    return { path: filePath, patch: patch.slice(0, 16_000), truncated: patch.length > 16_000 }
   }
 
   if (command.action === 'stage_hunk' || command.action === 'unstage_hunk') {
     if (readOnly) throw new HttpError(403, 'Hunk staging requires write access.')
     if (!command.path) throw new HttpError(400, 'Provide path to stage/unstage a hunk.')
-    const task = s.store.task(taskId)
-    const tracked = task.files.find((f) => f.path === command.path)
+    resolveContainedPath(cwd, command.path)
+    let tracked = s.store.task(taskId).files.find((f) => f.path === command.path)
+    if (!tracked) {
+      await refreshTaskChanges(s.store, s.git, taskId, cwd).catch(() => undefined)
+      tracked = s.store.task(taskId).files.find((f) => f.path === command.path)
+    }
     if (!tracked) throw new HttpError(404, `No tracked diff found for ${command.path}`)
     const hunks = buildUnifiedHunksFromTexts(tracked.before, tracked.after)
     const idx = command.hunkIndex ?? 0
@@ -185,11 +233,16 @@ export async function runGitContextTool(
     if (command.action === 'discard_hunk' && readOnly) {
       throw new HttpError(403, '[READ_ONLY] Discarding hunks requires write access.')
     }
-    return runDiffHunksTool(s, taskId, {
-      action: command.action === 'list_hunks' ? 'list' : 'discard',
-      path: command.path,
-      hunkIndex: command.hunkIndex,
-    })
+    return runDiffHunksTool(
+      s,
+      taskId,
+      {
+        action: command.action === 'list_hunks' ? 'list' : 'discard',
+        path: command.path,
+        hunkIndex: command.hunkIndex,
+      },
+      readOnly,
+    )
   }
 
   if (command.action === 'stage_paths' || command.action === 'unstage_paths') {
@@ -201,7 +254,14 @@ export async function runGitContextTool(
     if (command.action === 'stage_paths') {
       await runGitCmd(cwd, ['add', '--', ...targets])
     } else {
-      await runGitCmd(cwd, ['reset', 'HEAD', '--', ...targets])
+      const hasHead = await runGitCmd(cwd, ['rev-parse', '--verify', 'HEAD'])
+        .then(() => true)
+        .catch(() => false)
+      if (hasHead) {
+        await runGitCmd(cwd, ['reset', 'HEAD', '--', ...targets])
+      } else {
+        await runGitCmd(cwd, ['rm', '--cached', '--quiet', '--ignore-unmatch', '--', ...targets])
+      }
     }
     const staged = (await runGitCmd(cwd, ['diff', '--cached', '--name-only']).catch(() => ''))
       .split('\n')
@@ -365,7 +425,7 @@ export async function runGitContextTool(
       )
     }
     const pushArgs = ['push', ...(command.setUpstream ? ['-u'] : []), remote, branch]
-    await runGitCmd(cwd, pushArgs)
+    await s.git.command(cwd, pushArgs)
     const op = store.createOperation({
       taskId,
       kind: 'git_push',
@@ -399,8 +459,12 @@ export async function runGitContextTool(
 
   if (command.action === 'blame_range') {
     if (!command.path) throw new HttpError(400, 'Provide path for action="blame_range".')
+    resolveContainedPath(cwd, command.path)
     const start = command.startLine ?? 1
     const end = command.endLine ?? start + 40
+    if (end < start) {
+      throw new HttpError(400, 'endLine must be greater than or equal to startLine.')
+    }
     const rawBlame = await runGitCmd(cwd, [
       'blame',
       '-L',
@@ -470,6 +534,7 @@ export async function runGitContextTool(
   const sourceDir = await resolveToolCheckoutDir(s, command.sourceTaskId)
   const appliedPaths: string[] = []
   const failedPaths: string[] = []
+  const errors: Record<string, string> = {}
   for (const rel of command.paths) {
     try {
       const src = resolveContainedPath(sourceDir, rel)
@@ -477,12 +542,18 @@ export async function runGitContextTool(
       await mkdir(dirname(dst), { recursive: true })
       await copyFile(src, dst)
       appliedPaths.push(rel)
-    } catch {
+    } catch (err) {
       failedPaths.push(rel)
+      errors[rel] = err instanceof Error ? err.message : String(err)
     }
   }
   await refreshTaskChanges(s.store, s.git, taskId, cwd).catch(() => undefined)
-  return { ok: failedPaths.length === 0, appliedPaths, failedPaths }
+  return {
+    ok: failedPaths.length === 0,
+    appliedPaths,
+    failedPaths,
+    ...(Object.keys(errors).length ? { errors } : {}),
+  }
 }
 
 /**
@@ -506,8 +577,17 @@ export function runTerminalQueryTool(s: Services, taskId: string, raw: unknown) 
 
   if (command.action === 'search') {
     if (!command.pattern) throw new HttpError(400, 'Provide pattern for action="search".')
+    try {
+      new RegExp(command.pattern)
+    } catch (err) {
+      throw new HttpError(
+        400,
+        `Invalid search pattern: ${err instanceof Error ? err.message : String(err)}`,
+      )
+    }
     const blocks = s.dailyErgonomics.listTerminalCommandBlocks(terminalId)
-    const fallbackText = blocks.map((b) => `$ ${b.command}\n${b.outputPreview ?? ''}`).join('\n')
+    const blockText = blocks.map((b) => `$ ${b.command}\n${b.outputPreview ?? ''}`).join('\n')
+    const fallbackText = blockText || readLiveTerminalBuffer(s, taskId, terminalId)
     const matches = s.dailyErgonomics
       .searchTerminalOutput(terminalId, command.pattern, fallbackText)
       .slice(0, command.maxMatches ?? 30)
@@ -516,7 +596,8 @@ export function runTerminalQueryTool(s: Services, taskId: string, raw: unknown) 
 
   // action === 'delta'
   const blocks = s.dailyErgonomics.listTerminalCommandBlocks(terminalId)
-  const fullText = blocks.map((b) => `$ ${b.command}\n${b.outputPreview ?? ''}`).join('\n---\n')
+  const blockText = blocks.map((b) => `$ ${b.command}\n${b.outputPreview ?? ''}`).join('\n---\n')
+  const fullText = blockText || readLiveTerminalBuffer(s, taskId, terminalId)
   const cursorKey = `${taskId}:${terminalId}`
   const offset = command.sinceOffset ?? terminalReadCursors.get(cursorKey) ?? 0
   const safeOffset = Math.min(offset, fullText.length)
@@ -554,12 +635,20 @@ export function runContextControlTool(s: Services, taskId: string, raw: unknown,
   }
 
   if (command.action === 'distill_thread' || command.action === 'resume_recap') {
+    if (readOnly && command.action === 'distill_thread' && command.target === 'eval') {
+      throw new HttpError(
+        403,
+        '[READ_ONLY] Distilling a thread to a local eval requires write access.',
+      )
+    }
     return s.leapfrog.runMcpTool(
       s,
       taskId,
       {
         action: command.action,
-        ...(command.target ? { target: command.target } : {}),
+        ...(command.action === 'distill_thread' && command.target
+          ? { distillTarget: command.target }
+          : {}),
       },
       readOnly,
     )
@@ -615,8 +704,11 @@ export function runContextControlTool(s: Services, taskId: string, raw: unknown,
     if (!command.compactionId) {
       throw new HttpError(400, 'Provide compactionId to restore a compaction snapshot.')
     }
-    const restored = s.dailyErgonomics.restoreSelectiveCompactionSnapshot(command.compactionId)
-    if (!restored || restored.taskId !== taskId) {
+    const restored = s.dailyErgonomics.restoreSelectiveCompactionSnapshot(
+      command.compactionId,
+      taskId,
+    )
+    if (!restored) {
       throw new HttpError(404, 'Compaction snapshot not found for this thread.')
     }
     s.store.updateTaskHistory(taskId, (current) => ({
@@ -654,12 +746,24 @@ export async function runForgeWorkTool(
   if (command.action === 'merge_train' || command.action === 'rollback_train') {
     if (readOnly)
       throw new HttpError(403, `[READ_ONLY] forge_work.${command.action} requires write access.`)
+    if (command.action === 'rollback_train') {
+      if (!command.trainId) {
+        throw new HttpError(400, 'Provide trainId for action="rollback_train".')
+      }
+      return s.leapfrog.runMcpTool(
+        s,
+        taskId,
+        { action: 'rollback_train', trainId: command.trainId },
+        readOnly,
+      )
+    }
     return s.leapfrog.runMcpTool(
       s,
       taskId,
       {
-        action: command.action,
-        ...(command.prNumbers ? { prNumbers: command.prNumbers } : {}),
+        action: 'merge_train',
+        ...(command.subthreadIds ? { subthreadIds: command.subthreadIds } : {}),
+        ...(command.verifyCommand ? { verifyCommand: command.verifyCommand } : {}),
       },
       readOnly,
     )
@@ -821,7 +925,7 @@ export async function runForgeWorkTool(
       if (command.title) args.push('--title', command.title)
       if (command.body !== undefined) args.push('--body', command.body)
       if (command.base) args.push('--base', command.base)
-      await s.git.command(cwd, ['gh', ...args])
+      await runGhCmd(s, cwd, args)
       const op = store.createOperation({
         taskId,
         kind: 'pr_update',
@@ -857,19 +961,32 @@ export async function runForgeWorkTool(
     if (!command.number || !command.artifactPath) {
       throw new HttpError(400, 'Provide number and artifactPath for action="publish_artifact".')
     }
-    resolveContainedPath(cwd, command.artifactPath)
+    const absArtifact = resolveContainedPath(cwd, command.artifactPath)
+    const artifactInfo = await stat(absArtifact)
+    if (!artifactInfo.isFile()) {
+      throw new HttpError(400, `Artifact "${command.artifactPath}" must be a regular file.`)
+    }
+    const attachSpec = command.artifactLabel
+      ? `${absArtifact}#${command.artifactLabel}`
+      : absArtifact
+    await runGhCmd(s, cwd, ['pr', 'edit', String(command.number), '--attach', attachSpec])
     const op = store.createOperation({
       taskId,
       kind: 'pr_artifact',
       title: `Published artifact ${command.artifactLabel ?? command.artifactPath} to PR #${command.number}`,
       status: 'succeeded',
       expectedRevision: head,
-      result: { number: command.number, artifactPath: command.artifactPath },
+      result: {
+        number: command.number,
+        artifactPath: command.artifactPath,
+        bytes: artifactInfo.size,
+      },
     })
     return {
       ok: true as const,
       number: command.number,
       artifactPath: command.artifactPath,
+      bytes: artifactInfo.size,
       operationId: op.id,
     }
   }
@@ -1198,19 +1315,60 @@ export async function runCodeReviewTool(
         `[APPROVAL_REQUIRED] Publishing review externally requires human approval or an external-send session grant. Staged proposal ${proposal.id}.`,
       )
     }
+    const task = s.store.taskSummary(taskId)
+    const pullNumber = command.pullNumber ?? task.linkedPullRequests?.[0]?.number
+    if (!pullNumber) {
+      throw new HttpError(
+        400,
+        'Provide pullNumber (or link a PR to this thread) for action="publish".',
+      )
+    }
+    const cwd = await resolveToolCheckoutDir(s, taskId)
+    const event = command.event ?? 'COMMENT'
+    const eventFlag =
+      event === 'APPROVE'
+        ? '--approve'
+        : event === 'REQUEST_CHANGES'
+          ? '--request-changes'
+          : '--comment'
+    const openFindings = (review?.findings ?? []).filter((f) => f.status === 'open')
+    const findingsText = openFindings
+      .slice(0, 20)
+      .map(
+        (f) =>
+          `- **${f.severity.toUpperCase()}** \`${f.path}${f.line ? `:${f.line}` : ''}\`: ${f.title}\n  ${f.impact}`,
+      )
+      .join('\n')
+    const reviewBody = [command.note?.trim(), findingsText].filter(Boolean).join('\n\n')
+    if (!reviewBody && event !== 'APPROVE') {
+      throw new HttpError(
+        400,
+        'Provide note or ensure the review has open findings before publishing a review comment.',
+      )
+    }
+    const ghArgs = ['pr', 'review', String(pullNumber), eventFlag]
+    if (reviewBody) ghArgs.push('--body', reviewBody)
+    await runGhCmd(s, cwd, ghArgs)
     const op = store.createOperation({
       taskId,
       kind: 'review_publish',
-      title: `Published review ${review?.id ?? ''}`,
+      title: `Published review ${review?.id ?? ''} on PR #${pullNumber}`,
       status: 'succeeded',
       expectedRevision: command.expectedHead,
       result: {
         reviewId: review?.id,
-        pullNumber: command.pullNumber,
-        event: command.event ?? 'COMMENT',
+        pullNumber,
+        event,
+        findingCount: openFindings.length,
       },
     })
-    return { ok: true as const, operationId: op.id, reviewId: review?.id ?? null }
+    return {
+      ok: true as const,
+      operationId: op.id,
+      reviewId: review?.id ?? null,
+      pullNumber,
+      event,
+    }
   }
 
   // attribution
@@ -1396,12 +1554,9 @@ export async function runDevServersTool(
     if (!terminalId) throw new HttpError(400, 'Provide terminalId for action="logs_tail".')
     const blocks = s.dailyErgonomics.listTerminalCommandBlocks(terminalId)
     const maxLines = command.lines ?? 50
-    const text = blocks
-      .map((b) => b.outputPreview ?? '')
-      .join('\n')
-      .split('\n')
-      .slice(-maxLines)
-      .join('\n')
+    const blockText = blocks.map((b) => b.outputPreview ?? '').join('\n')
+    const sourceText = blockText.trim() ? blockText : readLiveTerminalBuffer(s, taskId, terminalId)
+    const text = sourceText.split('\n').slice(-maxLines).join('\n')
     return { terminalId, lines: maxLines, tail: text.slice(-8000) }
   }
 

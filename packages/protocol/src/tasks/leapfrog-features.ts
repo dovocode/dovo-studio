@@ -38,6 +38,10 @@ export interface HarnessSwitchRecord {
   fromAgentId: string
   toAgentId: string
   previousSessionId?: string
+  previousModelOverride?: string
+  hadModelOverride?: boolean
+  previousProviderLock?: string
+  targetModel?: string
   reason: string
   handoffPrompt: string
   reverted: boolean

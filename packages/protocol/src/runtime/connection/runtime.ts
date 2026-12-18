@@ -949,6 +949,8 @@ export const snapshotSchema = mutableStruct({
   agentThreadControlSupported: Schema.optional(Schema.Literal(true)),
   /** Content-addressed workspace bundles and cross-machine verification. */
   agentWorkspaceBundlesSupported: Schema.optional(Schema.Literal(true)),
+  /** Peer-to-peer workspace bundle ingest endpoint for cross-machine transfer. */
+  workspaceBundlePeerTransferSupported: Schema.optional(Schema.Literal(true)),
   /** Reproducible verification experiments, bisect, and claim checks on verify_run. */
   agentExperimentsSupported: Schema.optional(Schema.Literal(true)),
   /** Repeatable browser/device/Studio UI verification flows and PR visual evidence. */

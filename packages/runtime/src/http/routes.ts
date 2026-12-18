@@ -28,6 +28,7 @@ import { conversationRead, conversationReadSchema } from '../agent-tools/convers
 import { productHelp, productHelpSchema } from '../agent-tools/product-help.js'
 import { proposeBotSkill } from '../agent-tools/bot-skills.js'
 import { agentToolsRoute, isAgentToolsRoute } from './endpoints/agent-tools-routes.js'
+import { receiveWorkspaceBundle } from '../agent-tools/agent-primitives.js'
 import { isLabsRoute, labsRoute } from './endpoints/labs-routes.js'
 import { workflowTool } from '../agent-tools/workflows.js'
 import { dictationRoute } from './endpoints/dictation-routes.js'
@@ -1215,6 +1216,10 @@ export function route(
             s.devices.authenticate(token)
           })
         return s.retrievalPeers.registerStudio(device.id, registration, scope)
+      }
+      if (method === 'POST' && path === '/api/studio/workspace-bundle/receive') {
+        authenticateRuntimeOperation(s, token)
+        return receiveWorkspaceBundle(s, yield* serviceResult(body(request, 16 * 1024 * 1024)))
       }
       if (
         method === 'POST' &&

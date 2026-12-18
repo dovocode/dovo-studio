@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
 import { readFile, realpath, statfs } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import {
   analyzeBlastRadius,
@@ -22,6 +21,7 @@ import {
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
+import { resolveContainedPath } from './code-intel-tools.js'
 
 const runExec = promisify(execFile)
 
@@ -134,7 +134,7 @@ export async function runProposeProjectRuleTool(s: Services, taskId: string, raw
   const command = decode(proposeProjectRuleToolInputSchema, unwrapCommand(raw))
   const cwd = await s.checkouts.reviewDirectory(taskId)
   if (!cwd) throw new HttpError(409, 'Checkout directory is not available for this thread.')
-  const targetPath = resolve(cwd, command.file)
+  const targetPath = resolveContainedPath(cwd, command.file)
   let existing = ''
   try {
     existing = await readFile(targetPath, 'utf8')
@@ -218,12 +218,8 @@ export async function runVisualDiffTool(s: Services, taskId: string, raw: unknow
   const command = decode(visualDiffToolInputSchema, unwrapCommand(raw))
   const cwd = await s.checkouts.reviewDirectory(taskId)
   if (!cwd) throw new HttpError(409, 'Checkout directory is not available for this thread.')
-  const root = resolve(cwd)
-  const beforeFull = resolve(root, command.beforePath)
-  const afterFull = resolve(root, command.afterPath)
-  if (!beforeFull.startsWith(`${root}/`) || !afterFull.startsWith(`${root}/`)) {
-    throw new HttpError(400, 'Screenshot paths must stay inside the thread checkout directory.')
-  }
+  const beforeFull = resolveContainedPath(cwd, command.beforePath)
+  const afterFull = resolveContainedPath(cwd, command.afterPath)
   const [beforeBuf, afterBuf] = await Promise.all([readFile(beforeFull), readFile(afterFull)])
   const maxLen = Math.max(beforeBuf.length, afterBuf.length, 1)
   const minLen = Math.min(beforeBuf.length, afterBuf.length)

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
@@ -311,5 +311,121 @@ describe('LeapfrogStore — all 6 competitive differentiators', () => {
       taskId: autoStarted.taskId,
       text: 'Add keyboard shortcut for parking lot',
     })
+  })
+
+  it('8. prevents orphan switch rows, deletes new files & restores binaries on merge train rollback, and blocks read-only eval writes', async () => {
+    const { s, leapfrog, parentDir, childDir } = createLeapfrogHarness()
+
+    // Nonexistent targetAgentId must throw 404 without leaving an orphan DB record
+    expect(() =>
+      leapfrog.switchThreadHarness(s, {
+        taskId: 'parent-1',
+        targetAgentId: 'does-not-exist',
+      }),
+    ).toThrow(/not found/)
+    expect(leapfrog.listHarnessSwitches('parent-1')).toHaveLength(0)
+
+    // Read-only distill_thread blocks eval persistence while allowing skill distillation
+    await expect(
+      leapfrog.runMcpTool(s, 'parent-1', { action: 'distill_thread', distillTarget: 'eval' }, true),
+    ).rejects.toThrow(/READ_ONLY/)
+    const roSkill = (await leapfrog.runMcpTool(
+      s,
+      'parent-1',
+      { action: 'distill_thread', distillTarget: 'skill' },
+      true,
+    )) as { target: string }
+    expect(roSkill.target).toBe('skill')
+
+    // Merge train rollback removes newly created files and restores binary files intact
+    const origBin = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02])
+    const nextBin = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe])
+    writeFileSync(join(parentDir, 'icon.bin'), origBin)
+    writeFileSync(join(childDir, 'icon.bin'), nextBin)
+    writeFileSync(join(childDir, 'brand-new.ts'), 'export const fresh = true\n', 'utf8')
+    s.store.updateTask('sub-1', (current) => ({
+      ...current,
+      files: [
+        ...current.files,
+        { path: 'icon.bin', before: '', after: '', viewed: false },
+        { path: 'brand-new.ts', before: '', after: 'export const fresh = true\n', viewed: false },
+      ],
+    }))
+
+    const train = await leapfrog.runMergeTrain(s, { parentTaskId: 'parent-1' })
+    expect(existsSync(join(parentDir, 'brand-new.ts'))).toBe(true)
+    expect(readFileSync(join(parentDir, 'icon.bin')).equals(nextBin)).toBe(true)
+
+    const rolled = await leapfrog.rollbackMergeTrain(s, train.id)
+    expect(rolled.removedFiles).toContain('brand-new.ts')
+    expect(existsSync(join(parentDir, 'brand-new.ts'))).toBe(false)
+    expect(readFileSync(join(parentDir, 'icon.bin')).equals(origBin)).toBe(true)
+
+    // Double rollback is rejected with 409; cross-thread rollback is rejected with 403
+    await expect(leapfrog.rollbackMergeTrain(s, train.id)).rejects.toThrow(/already rolled back/)
+    await expect(leapfrog.rollbackMergeTrain(s, train.id, false, 'other-task')).rejects.toThrow(
+      /OUTSIDE_SCOPE/,
+    )
+  })
+
+  it('9. enforces targetProvider matching, restores model overrides on revert, and handles deleted files & auto-rollback in merge trains', async () => {
+    const { s, leapfrog, parentDir, childDir } = createLeapfrogHarness()
+
+    // Explicit unknown provider must fail 404 rather than silently switching to another provider
+    expect(() =>
+      leapfrog.switchThreadHarness(s, {
+        taskId: 'parent-1',
+        targetProvider: 'gemini',
+      }),
+    ).toThrow(/No configured agent matches provider/)
+
+    // Matching provider + custom targetModel sets model override and reverts cleanly
+    const switched = leapfrog.switchThreadHarness(s, {
+      taskId: 'parent-1',
+      targetProvider: 'codex',
+      targetModel: 'gpt-6-astra',
+    })
+    expect(switched.record.toAgentId).toBe('agent-codex')
+    expect(s.store.task('parent-1').agentOverrides?.model).toBe('gpt-6-astra')
+
+    // Cross-thread revert is blocked
+    expect(() => leapfrog.revertThreadHarnessSwitch(s, switched.record.id, 'sub-1')).toThrow(
+      /OUTSIDE_SCOPE/,
+    )
+
+    // Revert restores agentId and clears model override; double revert throws 409
+    leapfrog.revertThreadHarnessSwitch(s, switched.record.id, 'parent-1')
+    expect(s.store.task('parent-1').agentId).toBe('agent-claude')
+    expect(s.store.task('parent-1').agentOverrides?.model).toBeUndefined()
+    expect(() => leapfrog.revertThreadHarnessSwitch(s, switched.record.id, 'parent-1')).toThrow(
+      /already reverted/,
+    )
+
+    // Merge train handles deleted files cleanly and restores them on rollback
+    writeFileSync(join(parentDir, 'obsolete.ts'), 'export const old = 1\n', 'utf8')
+    s.store.updateTask('sub-1', (current) => ({
+      ...current,
+      files: [
+        ...current.files,
+        { path: 'obsolete.ts', before: 'export const old = 1\n', after: '', viewed: false },
+      ],
+    }))
+    const trainDel = await leapfrog.runMergeTrain(s, { parentTaskId: 'parent-1' })
+    expect(trainDel.status).toBe('completed')
+    expect(existsSync(join(parentDir, 'obsolete.ts'))).toBe(false)
+    await leapfrog.rollbackMergeTrain(s, trainDel.id, false, 'parent-1')
+    expect(readFileSync(join(parentDir, 'obsolete.ts'), 'utf8')).toBe('export const old = 1\n')
+
+    // Auto-rollback restores parent checkout when verifyCommand fails
+    const failedTrain = await leapfrog.runMergeTrain(s, {
+      parentTaskId: 'parent-1',
+      verifyCommand: 'exit 1',
+    })
+    expect(failedTrain.status).toBe('failed')
+    expect(readFileSync(join(parentDir, 'CheckoutButton.tsx'), 'utf8')).toBe(
+      'export const CheckoutButton = () => "Old"\n',
+    )
+    expect(existsSync(join(parentDir, 'obsolete.ts'))).toBe(true)
+    expect(childDir).toBeTruthy()
   })
 })

@@ -1,6 +1,8 @@
 import type { IncomingMessage } from 'node:http'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
+import { promisify } from 'node:util'
 import { Effect, Schema } from 'effect'
 import {
   agentWidgetsToolInputSchema,
@@ -67,6 +69,8 @@ import {
   runWatchTool,
   runWorkspaceBundleTool,
 } from '../../agent-tools/agent-primitives.js'
+
+const runExecFile = promisify(execFile)
 
 const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/bot-mcp',
@@ -147,7 +151,12 @@ export function agentToolsRoute(
       const s = yield* RuntimeServices
       if (path === '/api/agent/bot-mcp') {
         if (!run) throw new HttpError(403, 'Bot MCP updates require an active agent run.')
-        return runBotMcpTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024)))
+        return runBotMcpTool(
+          s,
+          run.taskId,
+          yield* serviceResult(body(request, 64 * 1024)),
+          Boolean(run.readOnly),
+        )
       }
       if (path === '/api/agent/bot-item') {
         if (!run) throw new HttpError(403, 'Bot item actions require an active agent run.')
@@ -165,18 +174,33 @@ export function agentToolsRoute(
       if (path === '/api/agent/model-race') {
         if (!run) throw new HttpError(403, 'Model races require an active agent run.')
         return yield* serviceResult(
-          runModelRaceTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+          runModelRaceTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 64 * 1024)),
+            Boolean(run.readOnly),
+          ),
         )
       }
       if (path === '/api/agent/thread-wait-barrier') {
         if (!run) throw new HttpError(403, 'Thread wait barriers require an active agent run.')
         return yield* serviceResult(
-          runThreadWaitBarrierTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+          runThreadWaitBarrierTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 64 * 1024)),
+            Boolean(run.readOnly),
+          ),
         )
       }
       if (path === '/api/agent/thread-grouping') {
         if (!run) throw new HttpError(403, 'Thread grouping requires an active agent run.')
-        return runThreadGroupingTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024)))
+        return runThreadGroupingTool(
+          s,
+          run.taskId,
+          yield* serviceResult(body(request, 64 * 1024)),
+          Boolean(run.readOnly),
+        )
       }
       if (path === '/api/agent/widgets') {
         if (!run) throw new HttpError(403, 'Agent widgets require an active agent run.')
@@ -298,16 +322,12 @@ export function agentToolsRoute(
                 })
               },
               retargetPullBase: async (number, newBaseBranch) => {
-                await s.git
-                  .command(requestedCwd, [
-                    'gh',
-                    'pr',
-                    'edit',
-                    String(number),
-                    '--base',
-                    newBaseBranch,
-                  ])
-                  .catch(() => undefined)
+                const ghEnv = await s.pulls.githubEnvironment(requestedCwd).catch(() => ({}))
+                await runExecFile('gh', ['pr', 'edit', String(number), '--base', newBaseBranch], {
+                  cwd: requestedCwd,
+                  timeout: 30_000,
+                  env: { ...process.env, ...ghEnv },
+                }).catch(() => undefined)
               },
             },
           }),
@@ -316,13 +336,23 @@ export function agentToolsRoute(
       if (path === '/api/agent/diff-hunks') {
         if (!run) throw new HttpError(403, 'Diff hunk tools require an active agent run.')
         return yield* serviceResult(
-          runDiffHunksTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+          runDiffHunksTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 64 * 1024)),
+            Boolean(run.readOnly),
+          ),
         )
       }
       if (path === '/api/agent/second-model-review') {
         if (!run) throw new HttpError(403, 'Second-model reviews require an active agent run.')
         return yield* serviceResult(
-          runSecondModelReviewTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+          runSecondModelReviewTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 64 * 1024)),
+            Boolean(run.readOnly),
+          ),
         )
       }
       if (path === '/api/agent/recall-context') {
@@ -332,7 +362,12 @@ export function agentToolsRoute(
       if (path === '/api/agent/checkpoint-rewind') {
         if (!run) throw new HttpError(403, 'Checkpoint rewind requires an active agent run.')
         return yield* serviceResult(
-          runCheckpointRewindTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+          runCheckpointRewindTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 64 * 1024)),
+            Boolean(run.readOnly),
+          ),
         )
       }
       if (path === '/api/agent/live-preview') {

@@ -1,31 +1,46 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
+import { Schema } from 'effect'
 import {
   botAskToolInputSchema,
+  createRuntimeClient,
   decode,
   desktopCuaToolInputSchema,
   operationToolInputSchema,
   prepareProposalToolInputSchema,
   roomToolInputSchema,
+  RuntimeRequestError,
   uiFlowToolInputSchema,
   watchToolInputSchema,
+  workspaceBundleReceiveSchema,
   workspaceBundleToolInputSchema,
+  type RemoteDesktopInput,
+  type RuntimeSnapshot,
 } from '@dovo/protocol'
+import { runClientEffect } from '@dovo/client-runtime'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { resolveContainedPath, resolveToolCheckoutDir } from './code-intel-tools.js'
+import { parseGitPorcelainZ } from './git-porcelain.js'
 import {
   agentPrimitiveStore,
   type WatchCondition,
   type WatchSubscription,
+  type WorkspaceBundleRecord,
 } from './operation-store.js'
 import { desktopReadiness } from '../computer-use/desktop-lock.js'
+import { studioComputer } from '../studio/peers.js'
 
 const runExecFile = promisify(execFile)
+
+const MAX_BUNDLE_FILE_BYTES = 2 * 1024 * 1024
+const MAX_BUNDLE_UNTRACKED_TOTAL_BYTES = 12 * 1024 * 1024
+const MAX_BUNDLE_WALK_FILES = 250
+const WALK_SKIP_DIRS = new Set(['.git', 'node_modules', '.next', '.turbo', 'dist', 'build'])
 
 function unwrapCommand(raw: unknown): unknown {
   if (raw && typeof raw === 'object' && 'command' in raw) {
@@ -43,6 +58,160 @@ const SENSITIVE_BUNDLE_PATTERNS = [
 
 export function isSensitiveBundlePath(relPath: string): boolean {
   return SENSITIVE_BUNDLE_PATTERNS.some((pattern) => pattern.test(relPath))
+}
+
+export function supportsWorkspaceBundlePeerTransfer(
+  snapshot?: Pick<RuntimeSnapshot, 'workspaceBundlePeerTransferSupported'>,
+): boolean {
+  return snapshot?.workspaceBundlePeerTransferSupported === true
+}
+
+function normalizeRelPath(relPath: string): string {
+  return relPath.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '')
+}
+
+function matchesRequestedPath(rel: string, requestedPaths: readonly string[]): boolean {
+  const normRel = normalizeRelPath(rel)
+  return requestedPaths.some((req) => {
+    const normReq = normalizeRelPath(req)
+    return normRel === normReq || normRel.startsWith(`${normReq}/`)
+  })
+}
+
+function isBinaryBuffer(buf: Buffer): boolean {
+  const sample = buf.subarray(0, Math.min(buf.byteLength, 8000))
+  return sample.includes(0)
+}
+
+function parentTaskOf(task?: {
+  delegation?: { parentTaskId?: string }
+  sideThread?: { parentTaskId?: string }
+  botJob?: { botId?: string }
+  groupedParent?: { threadId?: string }
+}): string | undefined {
+  return (
+    task?.delegation?.parentTaskId ??
+    task?.sideThread?.parentTaskId ??
+    task?.botJob?.botId ??
+    task?.groupedParent?.threadId
+  )
+}
+
+function isTaskAncestor(s: Services, ancestorTaskId: string, descendantTaskId: string): boolean {
+  if (ancestorTaskId === descendantTaskId) return true
+  const tasks = s.store.get().tasks
+  let currentId: string | undefined = descendantTaskId
+  for (let depth = 0; depth < 12 && currentId; depth++) {
+    const task = tasks.find((entry) => entry.id === currentId)
+    const parentId = parentTaskOf(task)
+    if (!parentId) return false
+    if (parentId === ancestorTaskId) return true
+    currentId = parentId
+  }
+  return false
+}
+
+function canAccessBundle(s: Services, taskId: string, bundle: WorkspaceBundleRecord): boolean {
+  if (bundle.taskId === taskId) return true
+  if (bundle.receivedFromRuntimeId) return true
+  return isTaskAncestor(s, bundle.taskId, taskId)
+}
+
+async function walkDirectoryFiles(root: string, absDir: string, out: string[]): Promise<void> {
+  if (out.length >= MAX_BUNDLE_WALK_FILES) return
+  let entries
+  try {
+    entries = await readdir(absDir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (out.length >= MAX_BUNDLE_WALK_FILES) return
+    const child = join(absDir, entry.name)
+    if (entry.isDirectory()) {
+      if (WALK_SKIP_DIRS.has(entry.name)) continue
+      await walkDirectoryFiles(root, child, out)
+    } else if (entry.isFile()) {
+      const rel = relative(root, child).split(sep).join('/')
+      if (rel) out.push(rel)
+    }
+  }
+}
+
+async function cleanupBundleMaterialization(bundle: WorkspaceBundleRecord): Promise<void> {
+  const matPath = bundle.materializedPath
+  if (!matPath) return
+  if (bundle.materializedWorktreeRepoRoot) {
+    await runExecFile('git', ['worktree', 'remove', '--force', matPath], {
+      cwd: bundle.materializedWorktreeRepoRoot,
+    }).catch(() => undefined)
+    const parent = dirname(matPath)
+    if (basename(parent).startsWith(`dovo-bundle-${bundle.id}-`)) {
+      await rm(parent, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+  await rm(matPath, { recursive: true, force: true }).catch(() => undefined)
+  bundle.materializedPath = undefined
+  bundle.materializedWorktreeRepoRoot = undefined
+  bundle.materializedMode = undefined
+  bundle.patchApplied = undefined
+  bundle.patchError = undefined
+  bundle.baseCommitMatched = undefined
+}
+
+async function applyGitPatch(
+  workDir: string,
+  patchText: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const runApply = (args: string[]) =>
+    new Promise<void>((resolvePromise, rejectPromise) => {
+      const child = execFile(
+        'git',
+        args,
+        { cwd: workDir, maxBuffer: 8 * 1024 * 1024 },
+        (err, _stdout, stderr) => {
+          if (err) rejectPromise(new Error((stderr || err.message).trim()))
+          else resolvePromise()
+        },
+      )
+      child.stdin?.end(patchText)
+    })
+  try {
+    await runApply(['apply', '--3way', '--whitespace=nowarn', '-'])
+    return { ok: true }
+  } catch (threeWayError) {
+    try {
+      await runApply(['apply', '--whitespace=nowarn', '-'])
+      return { ok: true }
+    } catch (plainError) {
+      const detail =
+        plainError instanceof Error
+          ? plainError.message
+          : threeWayError instanceof Error
+            ? threeWayError.message
+            : String(plainError)
+      return { ok: false, error: detail.slice(0, 1200) }
+    }
+  }
+}
+
+function redactSecretsRecursive(value: unknown, depth = 0): unknown {
+  if (depth > 8 || value === null || value === undefined) return value
+  if (Array.isArray(value)) {
+    return value.map((item) => redactSecretsRecursive(item, depth + 1))
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (/secret|token|password|api[-_]?key|authorization|private[-_]?key|cookie/i.test(k)) {
+        out[k] = '[REDACTED: deliver secrets only via secure_input]'
+      } else {
+        out[k] = redactSecretsRecursive(v, depth + 1)
+      }
+    }
+    return out
+  }
+  return value
 }
 
 /** `operation`: Inspect, wait on, cancel, retry, or fetch evidence for durable agent operations. */
@@ -118,6 +287,58 @@ export async function runOperationTool(
   return { operation: retried ?? op, retried: true }
 }
 
+/** Receive a sanitized workspace bundle transferred from a paired Dovo runtime. */
+export function receiveWorkspaceBundle(s: Services, raw: unknown) {
+  const input = decode(workspaceBundleReceiveSchema, raw)
+  const store = agentPrimitiveStore(s)
+  const excludedSensitivePaths = new Set(input.excludedSensitivePaths)
+  const files = input.files.filter((entry) => {
+    if (isSensitiveBundlePath(entry.path)) {
+      excludedSensitivePaths.add(entry.path)
+      return false
+    }
+    return true
+  })
+  const untrackedContents: Record<string, string> = {}
+  for (const [rel, b64] of Object.entries(input.untrackedContents)) {
+    if (isSensitiveBundlePath(rel)) {
+      excludedSensitivePaths.add(rel)
+      continue
+    }
+    untrackedContents[rel] = b64
+  }
+  const now = new Date().toISOString()
+  const record: WorkspaceBundleRecord = {
+    id: input.id,
+    taskId: input.sourceTaskId,
+    sourceRuntimeId: input.sourceRuntimeId,
+    repositoryId: input.repositoryId,
+    baseCommit: input.baseCommit,
+    ...(input.gitRepo !== undefined ? { gitRepo: input.gitRepo } : {}),
+    ...(input.label ? { label: input.label } : {}),
+    files,
+    patchText: input.patchText,
+    untrackedContents,
+    excludedSensitivePaths: [...excludedSensitivePaths],
+    ...(input.skippedFiles?.length ? { skippedFiles: [...input.skippedFiles] } : {}),
+    createdAt: input.createdAt,
+    status: 'transferred',
+    targetRuntimeId: s.runtimeId,
+    ...(input.targetRepositoryId ? { targetRepositoryId: input.targetRepositoryId } : {}),
+    receivedFromRuntimeId: input.sourceRuntimeId,
+    transferredAt: now,
+  }
+  store.bundles.set(record.id, record)
+  return {
+    ok: true as const,
+    bundleId: record.id,
+    runtimeId: s.runtimeId,
+    receivedAt: now,
+    fileCount: files.length,
+    excludedSensitivePaths: record.excludedSensitivePaths,
+  }
+}
+
 /** `workspace_bundle`: Package content-addressed diffs/files (excluding secrets) for cross-machine verification. */
 export async function runWorkspaceBundleTool(
   s: Services,
@@ -131,21 +352,27 @@ export async function runWorkspaceBundleTool(
   if (command.action === 'inspect' || command.action === 'status') {
     if (!command.bundleId) {
       const bundles = [...store.bundles.values()]
-        .filter((b) => b.taskId === taskId)
+        .filter((b) => canAccessBundle(s, taskId, b))
         .map((b) => ({
           id: b.id,
           label: b.label,
           status: b.status,
           baseCommit: b.baseCommit,
+          gitRepo: b.gitRepo ?? true,
           fileCount: b.files.length,
+          skippedCount: b.skippedFiles?.length ?? 0,
           excludedSensitivePaths: b.excludedSensitivePaths,
+          sourceRuntimeId: b.sourceRuntimeId,
           targetRuntimeId: b.targetRuntimeId,
+          receivedFromRuntimeId: b.receivedFromRuntimeId,
+          materializedPath: b.materializedPath,
+          materializedMode: b.materializedMode,
           createdAt: b.createdAt,
         }))
       return { taskId, count: bundles.length, bundles }
     }
     const bundle = store.bundles.get(command.bundleId)
-    if (!bundle || bundle.taskId !== taskId) {
+    if (!bundle || !canAccessBundle(s, taskId, bundle)) {
       throw new HttpError(404, `Workspace bundle "${command.bundleId}" not found for this thread.`)
     }
     return {
@@ -154,13 +381,25 @@ export async function runWorkspaceBundleTool(
         label: bundle.label,
         status: bundle.status,
         sourceRuntimeId: bundle.sourceRuntimeId,
+        receivedFromRuntimeId: bundle.receivedFromRuntimeId,
         repositoryId: bundle.repositoryId,
+        targetRepositoryId: bundle.targetRepositoryId,
         baseCommit: bundle.baseCommit,
+        gitRepo: bundle.gitRepo ?? true,
         files: bundle.files,
+        skippedFiles: bundle.skippedFiles ?? [],
         excludedSensitivePaths: bundle.excludedSensitivePaths,
         patchBytes: Buffer.byteLength(bundle.patchText),
+        ...(command.action === 'inspect' && bundle.patchText
+          ? { patchPreview: bundle.patchText.slice(0, 4000) }
+          : {}),
         targetRuntimeId: bundle.targetRuntimeId,
+        transferredAt: bundle.transferredAt,
         materializedPath: bundle.materializedPath,
+        materializedMode: bundle.materializedMode,
+        baseCommitMatched: bundle.baseCommitMatched,
+        patchApplied: bundle.patchApplied,
+        ...(bundle.patchError ? { patchError: bundle.patchError } : {}),
         createdAt: bundle.createdAt,
       },
     }
@@ -176,76 +415,193 @@ export async function runWorkspaceBundleTool(
   if (command.action === 'create') {
     const task = s.store.task(taskId)
     const root = await resolveToolCheckoutDir(s, taskId, command.checkoutId)
-    const baseCommit = await runExecFile('git', ['rev-parse', 'HEAD'], { cwd: root })
-      .then((r) => r.stdout.trim())
-      .catch(() => 'unknown')
-    const statusOut = await runExecFile('git', ['status', '--porcelain=v1'], { cwd: root })
-      .then((r) => r.stdout)
-      .catch(() => '')
-    const candidates = new Map<string, boolean>()
-    for (const line of statusOut.split('\n')) {
-      if (!line.trim()) continue
-      const untracked = line.startsWith('??')
-      const rel = line
-        .slice(3)
-        .trim()
-        .replace(/^"(.*)"$/, '$1')
-      if (!rel) continue
-      if (command.paths?.length && !command.paths.includes(rel)) continue
-      if (untracked && command.includeUntracked === false) continue
-      candidates.set(rel, untracked)
+    const isGitRepo = await runExecFile('git', ['rev-parse', '--is-inside-work-tree'], {
+      cwd: root,
+    })
+      .then((r) => r.stdout.trim() === 'true')
+      .catch(() => false)
+    const headCommit = isGitRepo
+      ? await runExecFile('git', ['rev-parse', 'HEAD'], { cwd: root })
+          .then((r) => r.stdout.trim())
+          .catch(() => '')
+      : ''
+    const baseCommit = isGitRepo ? headCommit || 'unborn' : 'non-git'
+    const requestedPaths = command.paths?.map(normalizeRelPath).filter(Boolean)
+
+    const candidates = new Map<
+      string,
+      { untracked: boolean; deleted: boolean; originalPath?: string; explicit?: boolean }
+    >()
+
+    if (isGitRepo) {
+      let statusOut: string
+      try {
+        const res = await runExecFile('git', ['status', '--porcelain=v1', '-z', '-uall'], {
+          cwd: root,
+          maxBuffer: 8 * 1024 * 1024,
+        })
+        statusOut = res.stdout
+      } catch (err) {
+        throw new HttpError(
+          500,
+          `Failed to inspect git status for workspace bundle: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      }
+      for (const entry of parseGitPorcelainZ(statusOut)) {
+        const rel = normalizeRelPath(entry.path)
+        if (!rel) continue
+        if (requestedPaths?.length && !matchesRequestedPath(rel, requestedPaths)) continue
+        if (entry.untracked && command.includeUntracked === false) continue
+        // In an unborn repository (no HEAD commit yet), package staged files as full contents
+        // so materialization can recreate them cleanly without a base commit.
+        const packageAsContent = entry.untracked || !headCommit
+        candidates.set(rel, {
+          untracked: packageAsContent,
+          deleted: entry.deleted,
+          ...(entry.originalPath ? { originalPath: normalizeRelPath(entry.originalPath) } : {}),
+        })
+      }
     }
-    for (const rel of command.paths ?? []) {
-      if (!candidates.has(rel)) candidates.set(rel, true)
+
+    const excludedSensitiveSet = new Set<string>()
+    const skippedFiles: Array<{ path: string; reason: string; bytes?: number }> = []
+
+    if (requestedPaths?.length) {
+      for (const req of requestedPaths) {
+        if (isSensitiveBundlePath(req)) {
+          excludedSensitiveSet.add(req)
+          continue
+        }
+        const abs = resolveContainedPath(root, req)
+        try {
+          const info = await stat(abs)
+          if (info.isDirectory()) {
+            const walked: string[] = []
+            await walkDirectoryFiles(root, abs, walked)
+            for (const rel of walked) {
+              if (!candidates.has(rel)) {
+                candidates.set(rel, { untracked: true, deleted: false, explicit: true })
+              }
+            }
+          } else if (info.isFile()) {
+            if (!candidates.has(req)) {
+              candidates.set(req, { untracked: true, deleted: false, explicit: true })
+            }
+          } else {
+            skippedFiles.push({ path: req, reason: 'not_a_regular_file' })
+          }
+        } catch {
+          if (!candidates.has(req)) {
+            skippedFiles.push({ path: req, reason: 'not_found' })
+          }
+        }
+      }
     }
-    const excludedSensitivePaths: string[] = []
-    const files: Array<{ path: string; sha256: string; bytes: number; untracked: boolean }> = []
+
+    const files: WorkspaceBundleRecord['files'] = []
     const untrackedContents: Record<string, string> = {}
-    const trackedPaths: string[] = []
-    for (const [rel, untracked] of candidates.entries()) {
-      if (isSensitiveBundlePath(rel)) {
-        excludedSensitivePaths.push(rel)
+    const trackedPaths = new Set<string>()
+    let untrackedTotalBytes = 0
+
+    for (const [rel, meta] of candidates.entries()) {
+      if (
+        isSensitiveBundlePath(rel) ||
+        (meta.originalPath && isSensitiveBundlePath(meta.originalPath))
+      ) {
+        excludedSensitiveSet.add(rel)
+        continue
+      }
+      if (meta.deleted) {
+        if (headCommit) {
+          trackedPaths.add(rel)
+          if (meta.originalPath) trackedPaths.add(meta.originalPath)
+        }
+        files.push({ path: rel, sha256: 'deleted', bytes: 0, untracked: false })
         continue
       }
       try {
         const abs = resolveContainedPath(root, rel)
         const info = await stat(abs)
-        if (!info.isFile() || info.size > 512 * 1024) continue
+        if (!info.isFile()) {
+          skippedFiles.push({ path: rel, reason: 'not_a_regular_file' })
+          continue
+        }
+        if (info.size > MAX_BUNDLE_FILE_BYTES) {
+          skippedFiles.push({
+            path: rel,
+            reason: `exceeds_${Math.round(MAX_BUNDLE_FILE_BYTES / (1024 * 1024))}mb_file_limit`,
+            bytes: info.size,
+          })
+          continue
+        }
         const buf = await readFile(abs)
+        const binary = isBinaryBuffer(buf)
         const sha256 = createHash('sha256').update(buf).digest('hex')
-        files.push({ path: rel, sha256, bytes: buf.byteLength, untracked })
-        if (untracked) untrackedContents[rel] = buf.toString('base64')
-        else trackedPaths.push(rel)
+        if (meta.untracked) {
+          if (untrackedTotalBytes + buf.byteLength > MAX_BUNDLE_UNTRACKED_TOTAL_BYTES) {
+            skippedFiles.push({
+              path: rel,
+              reason: 'exceeds_bundle_total_size_limit',
+              bytes: buf.byteLength,
+            })
+            continue
+          }
+          untrackedTotalBytes += buf.byteLength
+          untrackedContents[rel] = buf.toString('base64')
+        } else {
+          trackedPaths.add(rel)
+          if (meta.originalPath) trackedPaths.add(meta.originalPath)
+        }
+        files.push({
+          path: rel,
+          sha256,
+          bytes: buf.byteLength,
+          untracked: meta.untracked,
+          ...(binary ? { binary: true } : {}),
+        })
       } catch {
-        // Deleted tracked file still belongs in diff
-        if (!untracked) {
-          trackedPaths.push(rel)
+        if (!meta.untracked && headCommit) {
+          trackedPaths.add(rel)
+          if (meta.originalPath) trackedPaths.add(meta.originalPath)
           files.push({ path: rel, sha256: 'deleted', bytes: 0, untracked: false })
+        } else {
+          skippedFiles.push({ path: rel, reason: 'unreadable' })
         }
       }
     }
-    const patchText = trackedPaths.length
-      ? await runExecFile('git', ['diff', 'HEAD', '--', ...trackedPaths], {
-          cwd: root,
-          maxBuffer: 4 * 1024 * 1024,
-        })
-          .then((r) => r.stdout)
-          .catch(() => '')
-      : ''
+
+    const patchText =
+      isGitRepo && headCommit && trackedPaths.size > 0
+        ? await runExecFile('git', ['diff', '--binary', 'HEAD', '--', ...trackedPaths], {
+            cwd: root,
+            maxBuffer: 16 * 1024 * 1024,
+          })
+            .then((r) => r.stdout)
+            .catch((err) => {
+              throw new HttpError(
+                500,
+                `Failed to build git diff for workspace bundle: ${err instanceof Error ? err.message : String(err)}`,
+              )
+            })
+        : ''
+
+    const excludedSensitivePaths = [...excludedSensitiveSet]
     const id = `bundle_${randomUUID().slice(0, 12)}`
-    const record = {
+    const record: WorkspaceBundleRecord = {
       id,
       taskId,
       sourceRuntimeId: s.runtimeId,
       repositoryId: task.repositoryId,
       baseCommit,
-      label: command.label,
+      gitRepo: isGitRepo,
+      ...(command.label ? { label: command.label } : {}),
       files,
       patchText,
       untrackedContents,
       excludedSensitivePaths,
+      ...(skippedFiles.length ? { skippedFiles } : {}),
       createdAt: new Date().toISOString(),
-      status: 'created' as const,
+      status: 'created',
     }
     store.bundles.set(id, record)
     const op = store.createOperation({
@@ -254,14 +610,21 @@ export async function runWorkspaceBundleTool(
       title: `Created workspace bundle ${id}`,
       status: 'succeeded',
       expectedRevision: baseCommit,
-      result: { bundleId: id, fileCount: files.length, excludedSensitivePaths },
+      result: {
+        bundleId: id,
+        fileCount: files.length,
+        skippedCount: skippedFiles.length,
+        excludedSensitivePaths,
+      },
     })
     return {
       bundleId: id,
       operationId: op.id,
       baseCommit,
+      gitRepo: isGitRepo,
       fileCount: files.length,
       excludedSensitivePaths,
+      skippedFiles,
       patchBytes: Buffer.byteLength(patchText),
     }
   }
@@ -270,7 +633,7 @@ export async function runWorkspaceBundleTool(
     throw new HttpError(400, `Provide bundleId for action="${command.action}".`)
   }
   const bundle = store.bundles.get(command.bundleId)
-  if (!bundle || bundle.taskId !== taskId) {
+  if (!bundle || !canAccessBundle(s, taskId, bundle)) {
     throw new HttpError(404, `Workspace bundle "${command.bundleId}" not found for this thread.`)
   }
 
@@ -278,68 +641,315 @@ export async function runWorkspaceBundleTool(
     if (!command.targetRuntimeId) {
       throw new HttpError(400, 'Provide targetRuntimeId for action="transfer".')
     }
-    bundle.targetRuntimeId = command.targetRuntimeId
+    const computer = studioComputer(s, command.targetRuntimeId, taskId)
+    if (!computer) {
+      throw new HttpError(
+        404,
+        `Paired computer "${command.targetRuntimeId}" is unavailable. Open Studio and refresh paired connections, or inspect studio_discover.`,
+      )
+    }
+
+    if (computer.id === 'local') {
+      const now = new Date().toISOString()
+      bundle.targetRuntimeId = s.runtimeId
+      bundle.targetRepositoryId = command.targetRepositoryId
+      bundle.status = 'transferred'
+      bundle.transferredAt = now
+      const op = store.createOperation({
+        taskId,
+        kind: 'workspace_bundle_transfer',
+        title: `Prepared bundle ${bundle.id} on local runtime`,
+        status: 'succeeded',
+        expectedRevision: bundle.baseCommit,
+        result: {
+          bundleId: bundle.id,
+          targetRuntimeId: s.runtimeId,
+          fileCount: bundle.files.length,
+          local: true,
+        },
+      })
+      return {
+        ok: true as const,
+        bundleId: bundle.id,
+        operationId: op.id,
+        targetRuntimeId: s.runtimeId,
+        targetComputerName: 'This computer',
+        status: bundle.status,
+        transferredAt: now,
+        local: true as const,
+        note: 'Bundle is ready on this computer with sensitive files stripped.',
+      }
+    }
+
+    const peer = computer.peer
+    if (!peer) {
+      throw new HttpError(
+        404,
+        `Paired computer "${command.targetRuntimeId}" has no active peer connection.`,
+      )
+    }
+
+    // Defensively ensure no sensitive paths cross the wire.
+    const sanitizedFiles = bundle.files.filter((entry) => !isSensitiveBundlePath(entry.path))
+    const sanitizedUntracked: Record<string, string> = {}
+    for (const [rel, b64] of Object.entries(bundle.untrackedContents)) {
+      if (!isSensitiveBundlePath(rel)) sanitizedUntracked[rel] = b64
+    }
+    const payload = {
+      id: bundle.id,
+      sourceTaskId: bundle.taskId,
+      sourceRuntimeId: bundle.sourceRuntimeId,
+      repositoryId: bundle.repositoryId,
+      baseCommit: bundle.baseCommit,
+      ...(bundle.gitRepo !== undefined ? { gitRepo: bundle.gitRepo } : {}),
+      ...(bundle.label ? { label: bundle.label } : {}),
+      ...(command.targetRepositoryId ? { targetRepositoryId: command.targetRepositoryId } : {}),
+      files: sanitizedFiles,
+      patchText: bundle.patchText,
+      untrackedContents: sanitizedUntracked,
+      excludedSensitivePaths: bundle.excludedSensitivePaths,
+      ...(bundle.skippedFiles?.length ? { skippedFiles: bundle.skippedFiles } : {}),
+      createdAt: bundle.createdAt,
+    }
+
+    const client = createRuntimeClient(peer.connection)
+    const responseSchema = Schema.Struct({
+      ok: Schema.Boolean,
+      bundleId: Schema.String,
+      runtimeId: Schema.String,
+      receivedAt: Schema.String,
+      fileCount: Schema.Number,
+    })
+    let receipt: typeof responseSchema.Type
+    try {
+      receipt = await runClientEffect(
+        client.requestEffect('/api/studio/workspace-bundle/receive', payload, responseSchema, {
+          method: 'POST',
+          timeoutMs: 60_000,
+        }),
+      )
+    } catch (error) {
+      if (error instanceof RuntimeRequestError) {
+        if (error.status === 404 && error.message === 'Endpoint not found') {
+          throw new HttpError(
+            501,
+            `Paired computer ${peer.name} does not advertise workspaceBundlePeerTransferSupported yet. Update that computer's Dovo runtime to receive workspace bundles.`,
+          )
+        }
+        throw new HttpError(error.status ?? 502, `Paired computer ${peer.name}: ${error.message}`)
+      }
+      throw new HttpError(
+        502,
+        `Failed to transfer workspace bundle to ${peer.name}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+
+    bundle.targetRuntimeId = receipt.runtimeId
     bundle.targetRepositoryId = command.targetRepositoryId
     bundle.status = 'transferred'
+    bundle.transferredAt = receipt.receivedAt
     const op = store.createOperation({
       taskId,
       kind: 'workspace_bundle_transfer',
-      title: `Staged bundle ${bundle.id} for runtime ${command.targetRuntimeId}`,
+      title: `Transferred bundle ${bundle.id} to ${peer.name}`,
       status: 'succeeded',
       expectedRevision: bundle.baseCommit,
       result: {
         bundleId: bundle.id,
-        targetRuntimeId: command.targetRuntimeId,
-        fileCount: bundle.files.length,
+        targetRuntimeId: receipt.runtimeId,
+        targetComputerName: peer.name,
+        fileCount: receipt.fileCount,
+        receivedAt: receipt.receivedAt,
       },
     })
     return {
       ok: true as const,
       bundleId: bundle.id,
       operationId: op.id,
-      targetRuntimeId: command.targetRuntimeId,
+      targetRuntimeId: receipt.runtimeId,
+      targetComputerName: peer.name,
+      receivedAt: receipt.receivedAt,
       status: bundle.status,
-      note: 'Bundle staged with sensitive files stripped. Credentials and pairings are never transferred.',
+      note: `Bundle transferred to ${peer.name} with sensitive files stripped. Credentials and pairings are never transferred.`,
     }
   }
 
   if (command.action === 'materialize') {
-    const dest = await mkdtemp(join(tmpdir(), `dovo-bundle-${bundle.id}-`))
+    if (bundle.materializedPath && !command.force) {
+      const stillPresent = await stat(bundle.materializedPath)
+        .then((st) => st.isDirectory())
+        .catch(() => false)
+      if (stillPresent) {
+        return {
+          ok: true as const,
+          bundleId: bundle.id,
+          materializedPath: bundle.materializedPath,
+          mode: bundle.materializedMode ?? 'patch-only',
+          alreadyMaterialized: true as const,
+          baseCommitMatched: bundle.baseCommitMatched,
+          patchApplied: bundle.patchApplied,
+          ...(bundle.patchError ? { patchError: bundle.patchError } : {}),
+          fileCount: bundle.files.length,
+        }
+      }
+    }
+    if (bundle.materializedPath) {
+      await cleanupBundleMaterialization(bundle)
+    }
+
+    let candidateRepoDir: string | undefined
+    if (command.checkoutId) {
+      candidateRepoDir = await resolveToolCheckoutDir(s, taskId, command.checkoutId)
+    } else {
+      const targetRepoId = command.targetRepositoryId ?? bundle.targetRepositoryId
+      if (targetRepoId) {
+        const repo = s.store.get().repositories.find((r) => r.id === targetRepoId)
+        if (!repo?.path) {
+          throw new HttpError(404, `Target repository "${targetRepoId}" not found on this runtime.`)
+        }
+        candidateRepoDir = resolve(repo.path)
+      } else {
+        candidateRepoDir =
+          (await s.checkouts.reviewDirectory(taskId).catch(() => undefined)) ??
+          s.store.get().repositories.find((r) => r.id === bundle.repositoryId)?.path
+      }
+    }
+
+    const repoTopLevel = candidateRepoDir
+      ? await runExecFile('git', ['rev-parse', '--show-toplevel'], { cwd: candidateRepoDir })
+          .then((r) => r.stdout.trim())
+          .catch(() => undefined)
+      : undefined
+
+    const parentTemp = await mkdtemp(join(tmpdir(), `dovo-bundle-${bundle.id}-`))
+
+    if (repoTopLevel && bundle.gitRepo !== false) {
+      const workDir = join(parentTemp, 'workspace')
+      let checkoutRef: string | undefined
+      let baseCommitMatched = false
+      if (bundle.baseCommit && bundle.baseCommit !== 'unborn' && bundle.baseCommit !== 'non-git') {
+        const hasBase = await runExecFile(
+          'git',
+          ['cat-file', '-e', `${bundle.baseCommit}^{commit}`],
+          {
+            cwd: repoTopLevel,
+          },
+        )
+          .then(() => true)
+          .catch(() => false)
+        if (hasBase) {
+          checkoutRef = bundle.baseCommit
+          baseCommitMatched = true
+        }
+      }
+      if (!checkoutRef) {
+        const hasHead = await runExecFile('git', ['rev-parse', '--verify', 'HEAD'], {
+          cwd: repoTopLevel,
+        })
+          .then(() => true)
+          .catch(() => false)
+        if (hasHead) checkoutRef = 'HEAD'
+      }
+
+      if (checkoutRef) {
+        try {
+          await runExecFile('git', ['worktree', 'add', '--detach', workDir, checkoutRef], {
+            cwd: repoTopLevel,
+          })
+          let patchApplied = true
+          let patchError: string | undefined
+          if (bundle.patchText.trim()) {
+            const applied = await applyGitPatch(workDir, bundle.patchText)
+            patchApplied = applied.ok
+            if (!applied.ok) {
+              patchError = applied.error
+              await writeFile(join(workDir, '.dovo-bundle.patch'), bundle.patchText, 'utf8')
+            }
+          }
+          for (const [rel, b64] of Object.entries(bundle.untrackedContents)) {
+            if (isSensitiveBundlePath(rel)) continue
+            const targetPath = resolveContainedPath(workDir, rel)
+            await mkdir(dirname(targetPath), { recursive: true })
+            await writeFile(targetPath, Buffer.from(b64, 'base64'))
+          }
+          bundle.materializedPath = workDir
+          bundle.materializedMode = 'worktree'
+          bundle.materializedWorktreeRepoRoot = repoTopLevel
+          bundle.baseCommitMatched = baseCommitMatched
+          bundle.patchApplied = patchApplied
+          bundle.patchError = patchError
+          bundle.status = 'materialized'
+          return {
+            ok: true as const,
+            bundleId: bundle.id,
+            materializedPath: workDir,
+            mode: 'worktree' as const,
+            baseCommitMatched,
+            patchApplied,
+            ...(patchError ? { patchError } : {}),
+            fileCount: bundle.files.length,
+          }
+        } catch (err) {
+          await runExecFile('git', ['worktree', 'remove', '--force', workDir], {
+            cwd: repoTopLevel,
+          }).catch(() => undefined)
+          await rm(parentTemp, { recursive: true, force: true }).catch(() => undefined)
+          throw new HttpError(
+            500,
+            `Failed to materialize workspace bundle worktree: ${err instanceof Error ? err.message : String(err)}`,
+          )
+        }
+      }
+    }
+
+    // Fallback when no git repository or HEAD commit is available: write untracked files + patch file.
     for (const [rel, b64] of Object.entries(bundle.untrackedContents)) {
-      const targetPath = resolveContainedPath(dest, rel)
+      if (isSensitiveBundlePath(rel)) continue
+      const targetPath = resolveContainedPath(parentTemp, rel)
       await mkdir(dirname(targetPath), { recursive: true })
       await writeFile(targetPath, Buffer.from(b64, 'base64'))
     }
     if (bundle.patchText) {
-      await writeFile(join(dest, 'bundle.patch'), bundle.patchText, 'utf8')
+      await writeFile(join(parentTemp, 'bundle.patch'), bundle.patchText, 'utf8')
     }
-    bundle.materializedPath = dest
+    bundle.materializedPath = parentTemp
+    bundle.materializedMode = 'patch-only'
+    bundle.baseCommitMatched = false
+    bundle.patchApplied = !bundle.patchText
     bundle.status = 'materialized'
     return {
       ok: true as const,
       bundleId: bundle.id,
-      materializedPath: dest,
+      materializedPath: parentTemp,
+      mode: 'patch-only' as const,
+      baseCommitMatched: false,
+      patchApplied: !bundle.patchText,
       fileCount: bundle.files.length,
     }
   }
 
   // release
-  if (bundle.materializedPath) {
-    await rm(bundle.materializedPath, { recursive: true, force: true }).catch(() => undefined)
-    bundle.materializedPath = undefined
-  }
+  await cleanupBundleMaterialization(bundle)
   bundle.status = 'released'
   store.bundles.delete(bundle.id)
   return { ok: true as const, bundleId: bundle.id, released: true }
 }
 
-function evaluateWatchCondition(
+async function evaluateWatchCondition(
   s: Services,
   taskId: string,
   cond: WatchCondition,
-): { matched: boolean; currentState: string } {
+): Promise<{ matched: boolean; currentState: string }> {
   const store = agentPrimitiveStore(s)
   if (cond.source === 'thread') {
+    if (cond.runtimeId && cond.runtimeId !== 'local' && cond.runtimeId !== s.runtimeId) {
+      const watched = s.threadWatch
+        .list(taskId)
+        .find((entry) => entry.threadId === cond.targetId && entry.runtimeId === cond.runtimeId)
+      const currentState = watched?.snapshot?.status ?? watched?.status ?? 'missing'
+      const wanted = cond.state ?? 'done'
+      return { matched: currentState === wanted, currentState }
+    }
     const target = s.store.get().tasks.find((t) => t.id === cond.targetId)
     const currentState = target?.status ?? 'missing'
     const wanted = cond.state ?? 'done'
@@ -364,29 +974,107 @@ function evaluateWatchCondition(
     return { matched: currentState === wanted, currentState }
   }
   if (cond.source === 'pipeline') {
-    const counts = s.pipelineWatch.counts(taskId)
-    const currentState = counts.failures > 0 ? 'failed' : counts.active > 0 ? 'running' : 'idle'
-    return {
-      matched: Boolean(cond.state ? currentState === cond.state : currentState !== 'running'),
-      currentState,
+    if (cond.targetId === '*' || cond.targetId === 'any') {
+      const counts = s.pipelineWatch.counts(taskId)
+      const currentState = counts.failures > 0 ? 'failed' : counts.active > 0 ? 'running' : 'idle'
+      return {
+        matched: Boolean(cond.state ? currentState === cond.state : currentState !== 'running'),
+        currentState,
+      }
+    }
+    try {
+      const { watches } = await s.pipelineWatch.manage({ taskId, action: 'status' })
+      const match = watches.find(
+        (w) =>
+          w.runId === cond.targetId ||
+          w.url === cond.targetId ||
+          Boolean(w.url && w.url.endsWith(`/${cond.targetId}`)),
+      )
+      if (!match) {
+        return { matched: cond.state === 'missing', currentState: 'missing' }
+      }
+      const currentState = match.status
+      return {
+        matched: Boolean(cond.state ? currentState === cond.state : currentState !== 'watching'),
+        currentState,
+      }
+    } catch {
+      const counts = s.pipelineWatch.counts(taskId)
+      const currentState = counts.failures > 0 ? 'failed' : counts.active > 0 ? 'running' : 'idle'
+      return {
+        matched: Boolean(cond.state ? currentState === cond.state : currentState !== 'running'),
+        currentState,
+      }
     }
   }
   if (cond.source === 'pull_request') {
-    const counts = s.pullRequestWatch.counts(taskId)
-    const currentState = counts.failures > 0 ? 'attention' : counts.active > 0 ? 'watching' : 'idle'
-    return {
-      matched: Boolean(cond.state ? currentState === cond.state : counts.failures > 0),
-      currentState,
+    if (cond.targetId === '*' || cond.targetId === 'any') {
+      const counts = s.pullRequestWatch.counts(taskId)
+      const currentState =
+        counts.failures > 0 ? 'attention' : counts.active > 0 ? 'watching' : 'idle'
+      return {
+        matched: Boolean(cond.state ? currentState === cond.state : counts.failures > 0),
+        currentState,
+      }
+    }
+    try {
+      const { watches } = await s.pullRequestWatch.manage({ taskId, action: 'status' })
+      const normalizedTarget = cond.targetId.replace(/^#/, '')
+      const match = watches.find(
+        (w) => String(w.number) === normalizedTarget || w.url === cond.targetId,
+      )
+      if (!match) {
+        return { matched: cond.state === 'missing', currentState: 'missing' }
+      }
+      const currentState = match.status
+      return {
+        matched: Boolean(cond.state ? currentState === cond.state : currentState !== 'watching'),
+        currentState,
+      }
+    } catch {
+      const counts = s.pullRequestWatch.counts(taskId)
+      const currentState =
+        counts.failures > 0 ? 'attention' : counts.active > 0 ? 'watching' : 'idle'
+      return {
+        matched: Boolean(cond.state ? currentState === cond.state : counts.failures > 0),
+        currentState,
+      }
     }
   }
-  return { matched: false, currentState: 'pending' }
+  // mcp_event
+  try {
+    const row = s.db
+      .prepare('SELECT value FROM mcp_event_subscriptions WHERE task_id = ? AND id = ?')
+      .get(taskId, cond.targetId) as { value: string } | undefined
+    if (!row) {
+      return { matched: cond.state === 'missing', currentState: 'missing' }
+    }
+    const sub = JSON.parse(row.value) as { terminated?: boolean; inbox?: unknown[] }
+    const currentState = sub.terminated
+      ? 'terminated'
+      : (sub.inbox?.length ?? 0) > 0
+        ? 'event_available'
+        : 'pending'
+    return {
+      matched: Boolean(
+        cond.state
+          ? currentState === cond.state
+          : currentState === 'event_available' || currentState === 'terminated',
+      ),
+      currentState,
+    }
+  } catch {
+    return { matched: false, currentState: 'missing' }
+  }
 }
 
-function evaluateWatchSubscription(s: Services, sub: WatchSubscription) {
-  const snapshot = sub.conditions.map((condition) => ({
-    condition,
-    ...evaluateWatchCondition(s, sub.taskId, condition),
-  }))
+async function evaluateWatchSubscription(s: Services, sub: WatchSubscription) {
+  const snapshot = await Promise.all(
+    sub.conditions.map(async (condition) => ({
+      condition,
+      ...(await evaluateWatchCondition(s, sub.taskId, condition)),
+    })),
+  )
   const matched =
     sub.conditions.length > 0 &&
     (sub.mode === 'all'
@@ -428,7 +1116,7 @@ export async function runWatchTool(s: Services, taskId: string, raw: unknown, re
       createdAt: now,
       updatedAt: now,
     }
-    const evalResult = evaluateWatchSubscription(s, sub)
+    const evalResult = await evaluateWatchSubscription(s, sub)
     store.watches.set(sub.id, sub)
     return { watch: sub, ...evalResult }
   }
@@ -442,16 +1130,17 @@ export async function runWatchTool(s: Services, taskId: string, raw: unknown, re
   }
 
   if (command.action === 'read') {
-    const evalResult = evaluateWatchSubscription(s, sub)
+    const evalResult = await evaluateWatchSubscription(s, sub)
     return { watch: sub, ...evalResult }
   }
 
   if (command.action === 'wait') {
     const deadline = Date.now() + Math.min(command.timeoutMs ?? 5000, 60_000)
-    let evalResult = evaluateWatchSubscription(s, sub)
+    let evalResult = await evaluateWatchSubscription(s, sub)
     while (!evalResult.matched && !sub.paused && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, Math.min(250, deadline - Date.now())))
-      evalResult = evaluateWatchSubscription(s, sub)
+      const waitMs = Math.max(10, Math.min(250, deadline - Date.now()))
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, waitMs))
+      evalResult = await evaluateWatchSubscription(s, sub)
     }
     return { watch: sub, ...evalResult, timedOut: !evalResult.matched }
   }
@@ -473,11 +1162,47 @@ export async function runWatchTool(s: Services, taskId: string, raw: unknown, re
   if (command.action === 'resume') {
     sub.paused = false
     sub.updatedAt = new Date().toISOString()
-    return { watch: sub, ...evaluateWatchSubscription(s, sub) }
+    return { watch: sub, ...(await evaluateWatchSubscription(s, sub)) }
   }
   // unsubscribe
   store.watches.delete(sub.id)
   return { ok: true as const, watchId: sub.id, unsubscribed: true }
+}
+
+type BrowserStepCommand = Parameters<Services['browsers']['agentCommand']>[1]
+
+function toBrowserStepCommand(step: Record<string, unknown>): BrowserStepCommand | null {
+  const action = typeof step.action === 'string' ? step.action : ''
+  if (action === 'navigate' && typeof step.url === 'string') {
+    return { action: 'navigate', url: step.url }
+  }
+  if (action === 'click' && typeof step.selector === 'string') {
+    return { action: 'click', selector: step.selector }
+  }
+  if (action === 'fill' && typeof step.selector === 'string' && typeof step.text === 'string') {
+    return { action: 'fill', selector: step.selector, text: step.text }
+  }
+  if (action === 'hover' && typeof step.selector === 'string') {
+    return { action: 'hover', selector: step.selector }
+  }
+  if (action === 'key' && typeof step.key === 'string') {
+    return {
+      action: 'key',
+      key: step.key,
+      ...(typeof step.selector === 'string' ? { selector: step.selector } : {}),
+    }
+  }
+  if (action === 'scroll' && typeof step.deltaY === 'number') {
+    return {
+      action: 'scroll',
+      deltaY: step.deltaY,
+      ...(typeof step.selector === 'string' ? { selector: step.selector } : {}),
+    }
+  }
+  if (action === 'reload' || action === 'back' || action === 'forward' || action === 'snapshot') {
+    return { action }
+  }
+  return null
 }
 
 /** `ui_flow`: Record, run, assert, capture, compare, and export repeatable UI verification flows. */
@@ -558,44 +1283,217 @@ export async function runUiFlowTool(s: Services, taskId: string, raw: unknown, r
     throw new HttpError(403, `[READ_ONLY] ui_flow.${command.action} requires write access.`)
   }
 
-  // run / replay / assert / capture
+  // run / replay / assert / capture — execute honestly; never fabricate passed:true.
   const assertions = command.assertions ?? flow.assertions
-  const results = assertions.map((a) => ({
-    kind: a.kind,
-    passed: true,
-    detail: `${a.kind}${a.selector ? ` (${a.selector})` : ''} evaluated on ${flow.target}`,
-  }))
+  const results: Array<{ kind: string; passed: boolean; detail: string }> = []
+  let stepsExecuted = 0
+  let executionError: string | undefined
+  let capturedScreenshotBytes: number | undefined
+
+  if (flow.target === 'browser' || flow.target === 'studio_browser') {
+    const resourceId = flow.target === 'studio_browser' ? flow.targetId : undefined
+    const authorize = () => {}
+    try {
+      if (command.action === 'run' || command.action === 'replay') {
+        for (const step of flow.steps) {
+          const browserCmd = toBrowserStepCommand(step)
+          if (!browserCmd) {
+            const actionLabel = typeof step.action === 'string' ? step.action : 'unknown'
+            throw new Error(`Unsupported browser step action: ${actionLabel}`)
+          }
+          await s.browsers.agentCommand(taskId, browserCmd, authorize, resourceId)
+          stepsExecuted += 1
+        }
+      }
+
+      if (command.action === 'capture') {
+        const shot = (await s.browsers.agentCommand(
+          taskId,
+          { action: 'screenshot' },
+          authorize,
+          resourceId,
+        )) as { image?: string; url?: string }
+        capturedScreenshotBytes = shot.image ? Buffer.from(shot.image, 'base64').byteLength : 0
+      }
+
+      for (const a of assertions) {
+        if (a.kind === 'screenshot_matches') {
+          const shot = (await s.browsers.agentCommand(
+            taskId,
+            { action: 'screenshot' },
+            authorize,
+            resourceId,
+          )) as { image?: string }
+          const actualHash = shot.image
+            ? createHash('sha256').update(Buffer.from(shot.image, 'base64')).digest('hex')
+            : ''
+          const passed = a.expected ? actualHash === a.expected : Boolean(actualHash)
+          results.push({
+            kind: a.kind,
+            passed,
+            detail: a.expected
+              ? passed
+                ? `Screenshot sha256 matched ${a.expected.slice(0, 12)}`
+                : `Screenshot sha256 ${actualHash.slice(0, 12)} did not match expected ${a.expected.slice(0, 12)}`
+              : `Captured screenshot sha256 ${actualHash.slice(0, 12)}`,
+          })
+          continue
+        }
+        if (a.kind === 'no_console_errors') {
+          const snap = (await s.browsers.agentCommand(
+            taskId,
+            { action: 'snapshot' },
+            authorize,
+            resourceId,
+          )) as { events?: Array<{ kind?: string; detail?: string }> }
+          const consoleErrors = (snap.events ?? []).filter(
+            (e) => e.kind === 'console_error' || e.kind === 'pageerror',
+          )
+          results.push({
+            kind: a.kind,
+            passed: consoleErrors.length === 0,
+            detail:
+              consoleErrors.length === 0
+                ? 'No console or page errors observed'
+                : `${consoleErrors.length} console/page error(s): ${consoleErrors
+                    .map((e) => e.detail ?? e.kind)
+                    .join('; ')
+                    .slice(0, 240)}`,
+          })
+          continue
+        }
+        const evalRes = (await s.browsers.agentCommand(
+          taskId,
+          {
+            action: 'evaluate',
+            script: `(() => {
+              const kind = ${JSON.stringify(a.kind)};
+              const selector = ${JSON.stringify(a.selector ?? '')};
+              const expected = ${JSON.stringify(a.expected ?? '')};
+              if (kind === 'url_matches') {
+                const href = location.href;
+                let matched = false;
+                try { matched = new RegExp(expected).test(href); } catch { matched = href.includes(expected); }
+                return { passed: matched, detail: matched ? 'URL matched ' + href : 'URL ' + href + ' did not match ' + expected };
+              }
+              const el = selector ? document.querySelector(selector) : null;
+              if (kind === 'element_absent') {
+                return { passed: !el, detail: !el ? 'Element absent: ' + selector : 'Element still present: ' + selector };
+              }
+              if (!el) {
+                return { passed: false, detail: 'Element not found: ' + selector };
+              }
+              if (kind === 'element_visible') {
+                const rect = el.getBoundingClientRect();
+                const style = getComputedStyle(el);
+                const visible = rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+                return { passed: visible, detail: visible ? 'Element visible: ' + selector : 'Element hidden: ' + selector };
+              }
+              if (kind === 'text_equals') {
+                const actual = (el.textContent || '').trim();
+                const passed = actual === expected.trim();
+                return { passed, detail: passed ? 'Text matched' : 'Expected "' + expected.trim() + '", got "' + actual.slice(0, 120) + '"' };
+              }
+              if (kind === 'value_equals') {
+                const actual = 'value' in el ? String(el.value ?? '') : '';
+                const passed = actual === expected;
+                return { passed, detail: passed ? 'Value matched' : 'Expected "' + expected + '", got "' + actual.slice(0, 120) + '"' };
+              }
+              return { passed: false, detail: 'Unsupported assertion kind: ' + kind };
+            })()`,
+          },
+          authorize,
+          resourceId,
+        )) as { result?: { passed?: boolean; detail?: string } }
+        results.push({
+          kind: a.kind,
+          passed: Boolean(evalRes.result?.passed),
+          detail: evalRes.result?.detail ?? 'Browser assertion returned no result',
+        })
+      }
+    } catch (error) {
+      executionError = error instanceof Error ? error.message : String(error)
+      for (const a of assertions.slice(results.length)) {
+        results.push({
+          kind: a.kind,
+          passed: false,
+          detail: `Browser execution failed: ${executionError.slice(0, 240)}`,
+        })
+      }
+    }
+  } else {
+    executionError = `Target "${flow.target}" cannot execute automated DOM steps/assertions via ui_flow; use the dedicated ${flow.target === 'device' ? 'device' : 'studio_ui'} tool and ui_flow.compare for visual diffs.`
+    for (const a of assertions) {
+      results.push({
+        kind: a.kind,
+        passed: false,
+        detail: executionError,
+      })
+    }
+  }
+
+  const passedCount = results.filter((r) => r.passed).length
+  const failedCount = results.filter((r) => !r.passed).length
   const evidence = store.recordEvidence({
     taskId,
     kind: flow.target === 'device' ? 'device_log' : 'browser_trace',
     producer: `ui_flow.${command.action}`,
     runtimeId: s.runtimeId,
-    summary: `UI flow "${flow.name}": ${results.length} assertion(s) checked on ${flow.target}`,
-    data: { flowId: flow.id, target: flow.target, stepCount: flow.steps.length, results },
+    summary: executionError
+      ? `UI flow "${flow.name}" failed on ${flow.target}: ${executionError.slice(0, 140)}`
+      : `UI flow "${flow.name}": ${passedCount} passed, ${failedCount} failed on ${flow.target}`,
+    data: {
+      flowId: flow.id,
+      target: flow.target,
+      stepsExecuted,
+      stepCount: flow.steps.length,
+      results,
+      ...(executionError ? { executionError } : {}),
+      ...(capturedScreenshotBytes !== undefined ? { capturedScreenshotBytes } : {}),
+    },
   })
   flow.lastRun = {
     at: new Date().toISOString(),
-    passed: results.filter((r) => r.passed).length,
-    failed: results.filter((r) => !r.passed).length,
+    passed: passedCount,
+    failed: failedCount,
     results,
     evidenceIds: [evidence.id],
   }
   flow.updatedAt = flow.lastRun.at
   return {
+    ok: !executionError && failedCount === 0,
     flowId: flow.id,
     name: flow.name,
     target: flow.target,
-    stepsExecuted: flow.steps.length,
-    passed: flow.lastRun.passed,
-    failed: flow.lastRun.failed,
+    stepsExecuted,
+    passed: passedCount,
+    failed: failedCount,
     results,
     evidenceId: evidence.id,
+    ...(executionError ? { error: executionError } : {}),
+    ...(capturedScreenshotBytes !== undefined ? { capturedScreenshotBytes } : {}),
     ...(command.pullNumber
       ? {
           prArtifactHint: `Use forge_work action="prepare_artifact" with number=${command.pullNumber} to prepare attaching captured evidence.`,
         }
       : {}),
   }
+}
+
+function resolveRoomMember(
+  s: Services,
+  taskId: string,
+  members: ReadonlyArray<{ botId: string; runtimeId: string; displayName: string }>,
+) {
+  const direct = members.find((m) => m.botId === taskId)
+  if (direct) return direct
+  const task = s.store.get().tasks.find((t) => t.id === taskId)
+  const parentId = parentTaskOf(task)
+  if (parentId) {
+    const parentMember = members.find((m) => m.botId === parentId && m.runtimeId === s.runtimeId)
+    if (parentMember) return parentMember
+  }
+  return undefined
 }
 
 /** `room`: Scoped Bot Room participation, versioned CAS shared state, and expiring claim leases.
@@ -607,7 +1505,7 @@ export async function runRoomTool(s: Services, taskId: string, raw: unknown, rea
   if (command.action === 'list') {
     const rooms = s.botRooms
       .list(false)
-      .filter((room) => room.members.some((m) => m.botId === taskId))
+      .filter((room) => Boolean(resolveRoomMember(s, taskId, room.members)))
     return {
       taskId,
       count: rooms.length,
@@ -627,7 +1525,7 @@ export async function runRoomTool(s: Services, taskId: string, raw: unknown, rea
   if (!room || room.archivedAt) {
     throw new HttpError(404, `Bot Room "${command.roomId}" not found.`)
   }
-  const member = room.members.find((m) => m.botId === taskId)
+  const member = resolveRoomMember(s, taskId, room.members)
   if (!member) {
     throw new HttpError(
       403,
@@ -673,7 +1571,8 @@ export async function runRoomTool(s: Services, taskId: string, raw: unknown, rea
           newMessages: current.slice(beforeCount),
         }
       }
-      await new Promise((resolve) => setTimeout(resolve, Math.min(250, deadline - Date.now())))
+      const waitMs = Math.max(10, Math.min(250, deadline - Date.now()))
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, waitMs))
     }
     return { roomId: room.id, updated: false, newMessages: [] }
   }
@@ -688,7 +1587,7 @@ export async function runRoomTool(s: Services, taskId: string, raw: unknown, rea
       roomId: room.id,
       authorLabel: member.displayName,
       authorRuntimeId: s.runtimeId,
-      authorBotId: taskId,
+      authorBotId: member.botId,
       text: command.text.trim(),
     })
     return { roomId: room.id, message: posted.message }
@@ -816,6 +1715,9 @@ export function runBotAskTool(s: Services, taskId: string, raw: unknown, readOnl
     if (ask.targetBotId !== taskId) {
       throw new HttpError(403, '[OUTSIDE_SCOPE] Only the target Bot can answer this ask.')
     }
+    if (ask.status !== 'open') {
+      throw new HttpError(409, `Bot ask "${ask.id}" is already ${ask.status}.`)
+    }
     if (!command.response?.trim()) throw new HttpError(400, 'Provide response for bot_ask.respond.')
     ask.response = command.response.trim()
     ask.status = 'answered'
@@ -826,6 +1728,9 @@ export function runBotAskTool(s: Services, taskId: string, raw: unknown, readOnl
   // cancel
   if (ask.fromTaskId !== taskId) {
     throw new HttpError(403, '[OUTSIDE_SCOPE] Only the requesting Bot can cancel this ask.')
+  }
+  if (ask.status !== 'open') {
+    throw new HttpError(409, `Bot ask "${ask.id}" is already ${ask.status}.`)
   }
   ask.status = 'cancelled'
   ask.updatedAt = new Date().toISOString()
@@ -881,20 +1786,178 @@ export async function runDesktopCuaTool(
     )
   }
 
+  // Validate action-specific parameters before touching the desktop driver.
+  let desktopInput: RemoteDesktopInput | undefined
+  if (command.action === 'click' || command.action === 'double_click') {
+    if (command.x === undefined || command.y === undefined) {
+      throw new HttpError(400, `Provide x and y for desktop_cua.${command.action}.`)
+    }
+    desktopInput = {
+      type: 'click',
+      x: command.x,
+      y: command.y,
+      button: 'left',
+      count: command.action === 'double_click' ? 2 : 1,
+    }
+  } else if (command.action === 'type') {
+    if (!command.text) throw new HttpError(400, 'Provide text for desktop_cua.type.')
+    desktopInput = { type: 'text', text: command.text }
+  } else if (command.action === 'key') {
+    if (!command.key) throw new HttpError(400, 'Provide key for desktop_cua.key.')
+    desktopInput = { type: 'key', key: command.key }
+  } else if (command.action === 'scroll') {
+    const deltaY = command.deltaY ?? 300
+    desktopInput = {
+      type: 'scroll',
+      direction: deltaY >= 0 ? 'down' : 'up',
+      amount: Math.max(1, Math.min(20, Math.round(Math.abs(deltaY) / 100) || 1)),
+      ...(command.x !== undefined ? { x: command.x } : {}),
+      ...(command.y !== undefined ? { y: command.y } : {}),
+    }
+  } else if (command.action === 'drag') {
+    if (
+      command.x === undefined ||
+      command.y === undefined ||
+      command.endX === undefined ||
+      command.endY === undefined
+    ) {
+      throw new HttpError(400, 'Provide x, y, endX, and endY for desktop_cua.drag.')
+    }
+    desktopInput = {
+      type: 'drag',
+      x: command.x,
+      y: command.y,
+      toX: command.endX,
+      toY: command.endY,
+    }
+  }
+
+  const sessionId = `cua-${taskId}`
+  const deviceId = `agent:${taskId}`
+  const viewer = `Agent (${taskId.slice(0, 8)})`
+  const authorize = () => {}
   const store = agentPrimitiveStore(s)
-  const op = store.createOperation({
-    taskId,
-    kind: `desktop_cua_${command.action}`,
-    title: `Desktop CUA ${command.action}`,
-    status: 'succeeded',
-    result: { action: command.action, x: command.x, y: command.y, key: command.key },
-  })
-  return {
-    ok: true as const,
-    operationId: op.id,
-    action: command.action,
-    readiness,
-    grantId: command.grantId ?? activeGrants[0]?.id,
+
+  try {
+    const existing = s.remoteDesktop.status()
+    let frameResult: { frame?: { id: string; image: string; width: number; height: number } }
+    if (!existing) {
+      frameResult = (await s.remoteDesktop.request(
+        { action: 'start', id: sessionId },
+        deviceId,
+        viewer,
+        authorize,
+      )) as typeof frameResult
+    } else if (existing.id === sessionId) {
+      frameResult = (await s.remoteDesktop.request(
+        { action: 'frame', id: sessionId },
+        deviceId,
+        viewer,
+        authorize,
+      )) as typeof frameResult
+    } else {
+      throw new HttpError(
+        409,
+        '[RESOURCE_BUSY] Another remote desktop session is currently active on this computer.',
+      )
+    }
+
+    if (command.action === 'screenshot') {
+      if (!frameResult.frame) {
+        throw new HttpError(
+          409,
+          'Desktop screenshot could not be captured (display locked or driver unavailable).',
+        )
+      }
+      const evidence = store.recordEvidence({
+        taskId,
+        kind: 'screenshot',
+        producer: 'desktop_cua.screenshot',
+        runtimeId: s.runtimeId,
+        summary: `Captured ${frameResult.frame.width}x${frameResult.frame.height} desktop screenshot`,
+        data: {
+          frameId: frameResult.frame.id,
+          width: frameResult.frame.width,
+          height: frameResult.frame.height,
+        },
+      })
+      const op = store.createOperation({
+        taskId,
+        kind: 'desktop_cua_screenshot',
+        title: 'Desktop CUA screenshot',
+        status: 'succeeded',
+        evidenceIds: [evidence.id],
+        result: {
+          frameId: frameResult.frame.id,
+          width: frameResult.frame.width,
+          height: frameResult.frame.height,
+        },
+      })
+      return {
+        ok: true as const,
+        operationId: op.id,
+        evidenceId: evidence.id,
+        action: command.action,
+        frame: frameResult.frame,
+        readiness,
+        grantId: command.grantId ?? activeGrants[0]?.id,
+      }
+    }
+
+    if (!frameResult.frame) {
+      throw new HttpError(409, 'Cannot send desktop input without a fresh unlocked desktop frame.')
+    }
+    await s.remoteDesktop.request(
+      { action: 'control', id: sessionId, enabled: true },
+      deviceId,
+      viewer,
+      authorize,
+    )
+    const afterInput = (await s.remoteDesktop.request(
+      {
+        action: 'input',
+        id: sessionId,
+        requestId: randomUUID(),
+        frameId: frameResult.frame.id,
+        input: desktopInput!,
+      },
+      deviceId,
+      viewer,
+      authorize,
+    )) as typeof frameResult
+
+    const op = store.createOperation({
+      taskId,
+      kind: `desktop_cua_${command.action}`,
+      title: `Desktop CUA ${command.action}`,
+      status: 'succeeded',
+      result: {
+        action: command.action,
+        x: command.x,
+        y: command.y,
+        key: command.key,
+        frameId: afterInput.frame?.id,
+      },
+    })
+    return {
+      ok: true as const,
+      operationId: op.id,
+      action: command.action,
+      ...(afterInput.frame ? { frame: afterInput.frame } : {}),
+      readiness,
+      grantId: command.grantId ?? activeGrants[0]?.id,
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    store.createOperation({
+      taskId,
+      kind: `desktop_cua_${command.action}`,
+      title: `Desktop CUA ${command.action} failed`,
+      status: 'failed',
+      error: message,
+    })
+    if (error instanceof HttpError) throw error
+    throw new HttpError(502, `Desktop CUA driver failed: ${message}`)
   }
 }
 
@@ -902,14 +1965,10 @@ export async function runDesktopCuaTool(
 export function runPrepareProposalTool(s: Services, taskId: string, raw: unknown) {
   const command = decode(prepareProposalToolInputSchema, unwrapCommand(raw))
   const store = agentPrimitiveStore(s)
-  const sanitizedConfig: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(command.config ?? {})) {
-    if (/secret|token|password|api[-_]?key|authorization/i.test(k)) {
-      sanitizedConfig[k] = '[REDACTED: deliver secrets only via secure_input]'
-    } else {
-      sanitizedConfig[k] = v
-    }
-  }
+  const sanitizedConfig = (redactSecretsRecursive(command.config ?? {}) ?? {}) as Record<
+    string,
+    unknown
+  >
   const proposal = store.createProposal({
     taskId,
     kind: command.action,

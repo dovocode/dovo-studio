@@ -217,7 +217,12 @@ export const studioThreadsCommandSchema = Schema.Union([
     runAt: Schema.optional(id),
     afterQuotaReset: Schema.optional(Schema.Boolean),
   }),
-  mutableStruct({ action: Schema.Literal('start_after'), id, afterTaskId: id }),
+  mutableStruct({
+    action: Schema.Literal('start_after'),
+    id,
+    afterTaskId: id,
+    text: Schema.optional(text),
+  }),
   mutableStruct({
     action: Schema.Literal('steer'),
     id,
@@ -255,7 +260,11 @@ export const studioThreadsCommandSchema = Schema.Union([
     agentId: Schema.optional(id),
     harness: Schema.optional(taskHarnessSchema),
   }),
-  mutableStruct({ action: Schema.Literal('revert_harness'), id }),
+  mutableStruct({
+    action: Schema.Literal('revert_harness'),
+    id,
+    switchId: Schema.optional(id),
+  }),
   mutableStruct({ action: Schema.Literal('triage_deck') }),
 ])
 // Reuse the full definition in JSON Schema instead of advertising three copies.

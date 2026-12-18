@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { forkFromMessage } from '../agents/tasks/message-fork.js'
 import { promoteSubthreadsToNormal } from '../agents/tasks/thread-grouping.js'
 import { runtimeAutomationIssues } from '../jobs/validation.js'
 import { restorableAutomation } from '@dovo/protocol'
@@ -769,6 +770,7 @@ export async function studioTool(
     if (command.action === 'queue_read') {
       const fullTarget = s.store.task(command.id)
       const queue = fullTarget.queue ?? []
+      const scheduled = s.threadBarriers?.scheduledQueueReleases?.(fullTarget.id)
       return {
         id: fullTarget.id,
         paused: Boolean(fullTarget.queuePaused),
@@ -777,6 +779,8 @@ export async function studioTool(
           id: m.id,
           text: m.text.slice(0, 2000),
           createdAt: m.createdAt,
+          ...(m.paused ? { paused: true } : {}),
+          ...(scheduled?.get(m.id) ? { scheduledAt: scheduled.get(m.id) } : {}),
         })),
       }
     }
@@ -928,27 +932,86 @@ export async function studioTool(
         s.store.updateTask(command.id, (task) => ({ ...task, queuePaused: paused }))
         return { ok: true as const, id: command.id, paused }
       }
-      if (
-        command.action === 'queue_add' ||
-        command.action === 'schedule' ||
-        command.action === 'start_after'
-      ) {
-        const prefix =
-          command.action === 'schedule'
-            ? command.afterQuotaReset
-              ? '[Scheduled after quota reset] '
-              : command.runAt
-                ? `[Scheduled ${command.runAt}] `
-                : ''
-            : command.action === 'start_after'
-              ? `[Start after thread ${command.afterTaskId}] `
-              : ''
-        const textValue =
-          command.action === 'start_after'
-            ? `${prefix}Continue once dependency completes.`
-            : `${prefix}${command.text ?? ''}`.trim()
+      if (command.action === 'start_after') {
+        if (command.afterTaskId === command.id) {
+          throw new HttpError(400, 'A thread cannot wait on itself.')
+        }
+        // Validate the dependency thread exists before creating a durable barrier.
+        s.store.taskSummary(command.afterTaskId)
+        const promptText =
+          command.text?.trim() || 'Continue now that the dependency thread settled.'
+        const barrier = s.threadBarriers.create({
+          mode: 'all',
+          targets: [
+            {
+              taskId: command.afterTaskId,
+              desiredStates: ['done', 'review'],
+            },
+          ],
+          action: {
+            kind: 'send',
+            taskId: command.id,
+            prompt: promptText,
+          },
+          createdByTaskId: taskId,
+        })
+        return {
+          ok: true as const,
+          id: command.id,
+          barrierId: barrier.id,
+          afterTaskId: command.afterTaskId,
+          status: barrier.status,
+          note: `Registered wait barrier ${barrier.id}; thread will receive the follow-up once ${command.afterTaskId} settles.`,
+        }
+      }
+      if (command.action === 'queue_add' || command.action === 'schedule') {
+        const textValue = (command.text ?? '').trim()
         if (!textValue) throw new HttpError(400, 'Provide text to queue.')
         const messageId = ('messageId' in command && command.messageId) || randomUUID()
+        if (command.action === 'schedule') {
+          let parsedAt: number | undefined
+          if (command.runAt) {
+            parsedAt = Date.parse(command.runAt)
+            if (!Number.isFinite(parsedAt)) {
+              throw new HttpError(400, `Invalid ISO timestamp for runAt: "${command.runAt}".`)
+            }
+          }
+          const dueNow = parsedAt !== undefined && parsedAt <= Date.now()
+          const nextEntry = {
+            id: messageId,
+            role: 'user' as const,
+            text: textValue,
+            createdAt: new Date().toISOString(),
+            paused: !dueNow,
+          }
+          s.store.updateTask(command.id, (task) => ({
+            ...task,
+            queue: [...(task.queue ?? []), nextEntry],
+          }))
+          if (dueNow) {
+            if (fullTarget.status !== 'running' && !fullTarget.queuePaused) {
+              void s.tasks.start(command.id).catch(() => undefined)
+            }
+          } else if (parsedAt !== undefined) {
+            s.threadBarriers.scheduleQueueRelease(command.id, messageId, parsedAt)
+          }
+          return {
+            ok: true as const,
+            id: command.id,
+            messageId,
+            scheduled: true as const,
+            durable: parsedAt !== undefined && !dueNow,
+            ...(command.runAt ? { runAt: command.runAt } : {}),
+            ...(command.afterQuotaReset ? { afterQuotaReset: true } : {}),
+            paused: !dueNow,
+            queueLength: currentQueue.length + 1,
+            note: dueNow
+              ? `Scheduled time ${command.runAt} already elapsed; queued immediately.`
+              : command.runAt
+                ? `Durably scheduled in queue until ${command.runAt}.`
+                : 'Held in queue (paused) until resumed after quota reset.',
+          }
+        }
         const nextEntry = {
           id: messageId,
           role: 'user' as const,
@@ -986,6 +1049,9 @@ export async function studioTool(
                 m.id === command.messageId ? { ...m, text: command.text } : m,
               )
         s.store.updateTask(command.id, (task) => ({ ...task, queue: updatedQueue }))
+        if (command.action === 'queue_remove') {
+          s.threadBarriers?.cancelScheduledQueueRelease?.(command.id, command.messageId)
+        }
         return { ok: true as const, id: command.id, queueLength: updatedQueue.length }
       }
       if (command.action === 'steer') {
@@ -1013,6 +1079,50 @@ export async function studioTool(
       const fullTarget = s.store.task(command.id)
       const caller = forwardedCaller ?? studioThreadCaller(s, taskId)
       const isSide = command.action === 'side_thread_create'
+      if (!isSide && command.messageId) {
+        const forkId = randomUUID()
+        const { id: createdId } = forkFromMessage(s, {
+          id: fullTarget.id,
+          messageId: command.messageId,
+          forkId,
+        })
+        if (command.title) {
+          s.store.updateTask(createdId, (t) => ({
+            ...t,
+            title: command.title!.slice(0, 200),
+          }))
+        }
+        if (command.prompt?.trim()) {
+          if (command.start) {
+            await runClientEffect(
+              s.tasks.sendFromAgentEffect(
+                createdId,
+                randomUUID(),
+                command.prompt.trim(),
+                agentMessageSource(s, caller),
+              ),
+            )
+            return {
+              id: createdId,
+              status: s.store.taskSummary(createdId).status,
+              note: 'Forked from message and started follow-up prompt.',
+              sourceTaskId: fullTarget.id,
+              messageId: command.messageId,
+              kind: 'fork' as const,
+              reference: safeReference(s, 'thread', createdId),
+            }
+          }
+          s.store.updateTask(createdId, (t) => ({ ...t, draft: command.prompt!.trim() }))
+        }
+        const started = await startStudioThread(s, createdId, Boolean(command.start))
+        return {
+          ...started,
+          sourceTaskId: fullTarget.id,
+          messageId: command.messageId,
+          kind: 'fork' as const,
+          reference: safeReference(s, 'thread', createdId),
+        }
+      }
       const forked = s.tasks.create({
         title: command.title ?? `${isSide ? 'Side' : 'Fork'}: ${fullTarget.title}`.slice(0, 200),
         repositoryId: fullTarget.repositoryId,
@@ -1020,6 +1130,9 @@ export async function studioTool(
         harness: fullTarget.harness,
         agentOverrides: fullTarget.agentOverrides,
         execution: fullTarget.execution,
+        ...(fullTarget.linkedCheckouts?.length
+          ? { linkedCheckouts: fullTarget.linkedCheckouts }
+          : {}),
         objective: command.prompt ?? '',
         messageSource: external?.source ?? agentMessageSource(s, caller),
         spawnParent: {
@@ -1028,6 +1141,17 @@ export async function studioTool(
           title: fullTarget.title.slice(0, 400),
         },
       })
+      if (!isSide && fullTarget.messages.length > 0) {
+        const history = fullTarget.messages.filter(
+          (message) => message.role === 'assistant' || !message.file,
+        )
+        const copied = s.attachments.copyHistory(forked.id, history)
+        s.store.updateTaskHistory(forked.id, (current) => ({
+          ...current,
+          forkedFrom: { taskId: fullTarget.id, title: fullTarget.title },
+          messages: [...copied, ...current.messages],
+        }))
+      }
       const started = await startStudioThread(s, forked.id, isSide ? true : Boolean(command.start))
       return {
         ...started,
@@ -1055,13 +1179,31 @@ export async function studioTool(
       )
     }
     if (command.action === 'switch_harness' || command.action === 'revert_harness') {
+      if (command.action === 'revert_harness') {
+        const switchId =
+          command.switchId ??
+          s.leapfrog.listHarnessSwitches(command.id).find((rec) => !rec.reverted)?.id
+        if (!switchId) {
+          throw new HttpError(404, 'No active harness switch found to revert for this thread.')
+        }
+        return s.leapfrog.runMcpTool(
+          s,
+          command.id,
+          { action: 'revert_harness', switchId },
+          Boolean(policy?.readOnly),
+        )
+      }
       return s.leapfrog.runMcpTool(
         s,
         command.id,
         {
-          action: command.action,
-          ...(command.action === 'switch_harness' && command.agentId
-            ? { targetAgentId: command.agentId }
+          action: 'switch_harness',
+          ...(command.agentId ? { targetAgentId: command.agentId } : {}),
+          ...(!command.agentId && command.harness
+            ? {
+                targetProvider: command.harness.provider,
+                ...(command.harness.model ? { targetModel: command.harness.model } : {}),
+              }
             : {}),
         },
         Boolean(policy?.readOnly),
@@ -1287,19 +1429,6 @@ export async function studioTool(
     )
     const referenceFor = (id: string) =>
       id.startsWith('[') ? undefined : safeReference(s, 'browser', id)
-    if (command.action === 'triage_deck') {
-      const items = workspace.tasks
-        .filter((task) => !task.archivedAt && !task.archived)
-        .filter(
-          (task) =>
-            task.status === 'failed' ||
-            task.status === 'review' ||
-            (task.status === 'running' && task.queuePaused),
-        )
-        .slice(0, 25)
-        .map((task) => threadBrief(s, task))
-      return { count: items.length, items }
-    }
     if (command.action === 'list') {
       const [runtimeSessions, desktopSessions] = await Promise.all([
         s.browsers.studioList(),

@@ -1001,6 +1001,7 @@ export function runtimeSnapshot(
       agentOperationsSupported: true,
       agentThreadControlSupported: true,
       agentWorkspaceBundlesSupported: true,
+      workspaceBundlePeerTransferSupported: true,
       agentExperimentsSupported: true,
       agentUiFlowsSupported: true,
       agentEventConditionsSupported: true,

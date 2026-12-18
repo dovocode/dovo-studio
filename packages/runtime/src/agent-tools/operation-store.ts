@@ -83,16 +83,32 @@ export type WorkspaceBundleRecord = {
   sourceRuntimeId: string
   repositoryId: string
   baseCommit: string
+  gitRepo?: boolean
   label?: string
-  files: Array<{ path: string; sha256: string; bytes: number; untracked: boolean }>
+  files: Array<{
+    path: string
+    sha256: string
+    bytes: number
+    untracked: boolean
+    binary?: boolean
+  }>
   patchText: string
   untrackedContents: Record<string, string>
+  untrackedBinaryContents?: Record<string, string>
   excludedSensitivePaths: string[]
+  skippedFiles?: Array<{ path: string; reason: string; bytes?: number }>
   createdAt: string
   status: 'created' | 'transferred' | 'materialized' | 'released'
   targetRuntimeId?: string
   targetRepositoryId?: string
+  receivedFromRuntimeId?: string
+  transferredAt?: string
   materializedPath?: string
+  materializedMode?: 'worktree' | 'patch-only'
+  materializedWorktreeRepoRoot?: string
+  baseCommitMatched?: boolean
+  patchApplied?: boolean
+  patchError?: string
 }
 
 export type WatchCondition = {

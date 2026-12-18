@@ -164,4 +164,35 @@ describe('ThreadWaitBarrierStore & MCP tool', () => {
     expect([...store.waitingDestinationTaskIds()]).toEqual([])
     expect(changes).toBe(4)
   })
+
+  it('persists scheduled queue releases across restart and cancels cleanly', () => {
+    const db = new Database(':memory:')
+    const store1 = new ThreadWaitBarrierStore(db)
+    const futureMs = Date.now() + 60_000
+    const cancelMs = Date.now() + 120_000
+    store1.scheduleQueueRelease('task-a', 'msg-1', futureMs)
+    store1.scheduleQueueRelease('task-a', 'msg-2', cancelMs)
+    expect(store1.scheduledQueueReleases('task-a').size).toBe(2)
+    expect(store1.cancelScheduledQueueRelease('task-a', 'msg-2')).toBe(true)
+    expect(store1.scheduledQueueReleases('task-a').has('msg-2')).toBe(false)
+    store1.dispose()
+
+    // Simulate runtime restart against the same SQLite database
+    const released: Array<{ taskId: string; messageId: string }> = []
+    const store2 = new ThreadWaitBarrierStore(db)
+    store2.attachHooks({
+      lookupTask: () => undefined,
+      resolveTaskTitle: () => undefined,
+      sendPromptToTask: async (taskId, messageId) => ({ taskId, messageId }),
+      createThreadAndSend: async ({ messageId }) => ({ taskId: 'created', messageId }),
+      releaseScheduledQueueEntry: (taskId, messageId) => {
+        released.push({ taskId, messageId })
+      },
+    })
+    expect(released).toEqual([])
+    expect(store2.sweepScheduledQueueReleases(futureMs + 1)).toBe(1)
+    expect(released).toEqual([{ taskId: 'task-a', messageId: 'msg-1' }])
+    expect(store2.scheduledQueueReleases('task-a').size).toBe(0)
+    store2.dispose()
+  })
 })

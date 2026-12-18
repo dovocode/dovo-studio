@@ -508,7 +508,7 @@ export class BotIntelligenceStore {
       .prepare(
         `SELECT payload FROM bot_typed_handoffs
          WHERE from_bot_id = ? OR to_bot_id = ?
-         ORDER BY created_at DESC LIMIT 30`,
+         ORDER BY created_at DESC, rowid DESC LIMIT 30`,
       )
       .all(botId, botId) as Array<{ payload: string }>
     return rows.map((r) => JSON.parse(r.payload) as BotTypedHandoff)
@@ -522,9 +522,11 @@ export class BotIntelligenceStore {
   }
 
   setRoomBlackboard(roomId: string, key: string, value: string | null): Record<string, string> {
+    const cleanKey = key.trim()
+    if (!cleanKey) throw new HttpError(400, 'Provide a non-empty blackboard key.')
     const current = this.getRoomBlackboard(roomId)
-    if (value === null) delete current[key]
-    else current[key] = value.slice(0, 2000)
+    if (value === null) delete current[cleanKey]
+    else current[cleanKey] = value.slice(0, 2000)
     this.db
       .prepare(
         `INSERT INTO bot_room_blackboards (room_id, payload, updated_at)
@@ -742,7 +744,25 @@ export class BotIntelligenceStore {
   runMcpTool(s: Services, callerTaskId: string, raw: unknown, readOnly = false) {
     const command = decode(botIntelligenceToolInputSchema, unwrapCommand(raw))
     const caller = s.store.taskSummary(callerTaskId)
-    const botId = command.botId ?? caller.botJob?.botId ?? callerTaskId
+    const ownBotId = caller.botJob?.botId ?? callerTaskId
+    const botId = command.botId ?? ownBotId
+    const assertOwnBot = () => {
+      if (command.botId && command.botId !== ownBotId) {
+        throw new HttpError(403, "[OUTSIDE_SCOPE] Cannot mutate another Bot's state.")
+      }
+    }
+    const assertRoomMember = (roomId: string) => {
+      const room = s.botRooms?.get?.(roomId)
+      if (!room || room.archivedAt) {
+        throw new HttpError(404, `Bot Room "${roomId}" not found.`)
+      }
+      const isMember = room.members.some(
+        (member) => member.botId === callerTaskId || member.botId === ownBotId,
+      )
+      if (!isMember) {
+        throw new HttpError(403, '[OUTSIDE_SCOPE] This thread is not a member of that Bot Room.')
+      }
+    }
 
     switch (command.action) {
       case 'signal_gate':
@@ -751,8 +771,9 @@ export class BotIntelligenceStore {
         return this.getScorecard(botId)
       case 'record_feedback':
         if (readOnly) throw new HttpError(403, 'Recording feedback requires write access.')
+        assertOwnBot()
         if (!command.outcome) throw new HttpError(400, 'Provide outcome.')
-        return this.recordFeedback(botId, {
+        return this.recordFeedback(ownBotId, {
           outcome: command.outcome,
           reason: command.reason,
           context: command.summary,
@@ -761,57 +782,116 @@ export class BotIntelligenceStore {
         return this.listAutonomyPolicies(botId)
       case 'autonomy_set':
         if (readOnly) throw new HttpError(403, 'Updating autonomy requires write access.')
+        assertOwnBot()
         if (!command.actionKind || !command.level) {
           throw new HttpError(400, 'Provide actionKind and level.')
         }
-        return this.setAutonomyPolicy(botId, command.actionKind, command.level)
+        return this.setAutonomyPolicy(ownBotId, command.actionKind, command.level)
       case 'world_state_list':
         return { entries: this.listWorldState(botId), header: this.worldStateHeader(botId) }
-      case 'world_state_set':
+      case 'world_state_set': {
         if (readOnly) throw new HttpError(403, 'Writing world state requires write access.')
-        if (!command.key || !command.value) throw new HttpError(400, 'Provide key and value.')
-        return this.upsertWorldState(botId, {
-          key: command.key,
-          value: command.value,
+        assertOwnBot()
+        const cleanKey = command.key?.trim() ?? ''
+        const entryValue = (command.value ?? command.summary ?? '').trim()
+        if (!cleanKey || !entryValue) {
+          throw new HttpError(400, 'Provide key and value (or summary).')
+        }
+        if (command.expiresAt && !Number.isFinite(Date.parse(command.expiresAt))) {
+          throw new HttpError(400, `Invalid ISO timestamp for expiresAt: "${command.expiresAt}".`)
+        }
+        return this.upsertWorldState(ownBotId, {
+          key: cleanKey,
+          value: entryValue,
           category: command.category,
           expiresAt: command.expiresAt,
         })
+      }
       case 'world_state_sweep':
         if (readOnly) throw new HttpError(403, 'Sweeping world state requires write access.')
-        return this.sweepExpiredWorldState(botId)
-      case 'typed_handoff':
+        assertOwnBot()
+        return this.sweepExpiredWorldState(ownBotId)
+      case 'typed_handoff': {
         if (readOnly) throw new HttpError(403, 'Creating a typed handoff requires write access.')
-        if (!command.toBotId || !command.summary) {
+        assertOwnBot()
+        if (!command.toBotId || !command.summary?.trim()) {
           throw new HttpError(400, 'Provide toBotId and summary.')
         }
-        return this.createTypedHandoff({
-          fromBotId: botId,
-          toBotId: command.toBotId,
-          worktreeTaskId: command.taskId ?? callerTaskId,
+        const targetBot = s.store
+          .get()
+          .tasks.find((t) => t.id === command.toBotId && t.bot && !t.archived && !t.archivedAt)
+        if (!targetBot) {
+          throw new HttpError(404, `Target Bot "${command.toBotId}" not found.`)
+        }
+        if (targetBot.bot?.state === 'paused') {
+          throw new HttpError(409, `Target Bot "${targetBot.title || targetBot.id}" is paused.`)
+        }
+        const worktreeTaskId = command.taskId ?? callerTaskId
+        const priorHopCount = this.listHandoffs(ownBotId)
+          .filter((item) => item.toBotId === ownBotId && item.worktreeTaskId === worktreeTaskId)
+          .reduce((max, item) => Math.max(max, item.hopCount), 0)
+        const handoff = this.createTypedHandoff({
+          fromBotId: ownBotId,
+          toBotId: targetBot.id,
+          worktreeTaskId,
           failingVerifyCommand: command.failingVerifyCommand,
           blastRadius: command.blastRadius,
           summary: command.summary,
+          hopCount: priorHopCount,
         })
+        s.activity?.add?.(
+          'task',
+          targetBot.id,
+          `Typed handoff from ${ownBotId}: ${handoff.summary.slice(0, 140)}`,
+          { handoffId: handoff.id, fromBotId: ownBotId },
+        )
+        return handoff
+      }
       case 'room_blackboard_get':
         if (!command.roomId) throw new HttpError(400, 'Provide roomId.')
+        assertRoomMember(command.roomId)
         return { roomId: command.roomId, entries: this.getRoomBlackboard(command.roomId) }
-      case 'room_blackboard_set':
+      case 'room_blackboard_set': {
         if (readOnly) throw new HttpError(403, 'Updating room blackboard requires write access.')
-        if (!command.roomId || !command.key) throw new HttpError(400, 'Provide roomId and key.')
+        if (!command.roomId || !command.key?.trim()) {
+          throw new HttpError(400, 'Provide roomId and key.')
+        }
+        assertRoomMember(command.roomId)
+        const nextValue = command.value !== undefined ? command.value : (command.summary ?? null)
         return {
           roomId: command.roomId,
-          entries: this.setRoomBlackboard(command.roomId, command.key, command.value ?? null),
+          entries: this.setRoomBlackboard(command.roomId, command.key.trim(), nextValue),
         }
+      }
       case 'simulate_24h':
         return this.simulateBotLast24h(s, botId)
-      case 'adopt_thread':
+      case 'adopt_thread': {
         if (readOnly) throw new HttpError(403, 'Adopting a Bot thread requires write access.')
-        return this.adoptBotThread(s, command.taskId ?? callerTaskId, {
+        assertOwnBot()
+        const targetTaskId = command.taskId ?? callerTaskId
+        if (targetTaskId !== callerTaskId) {
+          const targetTask = s.store.taskSummary(targetTaskId)
+          if (targetTask.botJob?.botId !== ownBotId) {
+            throw new HttpError(403, '[OUTSIDE_SCOPE] A Bot can only adopt its own worker threads.')
+          }
+        }
+        if (
+          command.repositoryId &&
+          !s.store.get().repositories.some((repo) => repo.id === command.repositoryId)
+        ) {
+          throw new HttpError(404, `Repository "${command.repositoryId}" not found.`)
+        }
+        if (command.parentTaskId) {
+          s.store.taskSummary(command.parentTaskId)
+        }
+        return this.adoptBotThread(s, targetTaskId, {
           repositoryId: command.repositoryId,
           parentTaskId: command.parentTaskId,
         })
+      }
       case 'rollup_quiet_runs':
-        return this.rollupQuietBotRuns(s, botId, !readOnly)
+        if (!readOnly) assertOwnBot()
+        return this.rollupQuietBotRuns(s, readOnly ? botId : ownBotId, !readOnly)
     }
   }
 }

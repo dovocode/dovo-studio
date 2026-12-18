@@ -98,6 +98,7 @@ export { prStackMergeToolInputSchema } from './scm/pr-stack-merge.js'
 export {
   operationToolInputSchema,
   workspaceBundleToolInputSchema,
+  workspaceBundleReceiveSchema,
   watchToolInputSchema,
   uiFlowToolInputSchema,
   roomToolInputSchema,

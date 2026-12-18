@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -18,6 +19,7 @@ import {
   runCodeReviewTool,
   runContextControlTool,
   runDocExtractTool,
+  runGitContextTool,
   runGuardrailsBenchTool,
   runTerminalQueryTool,
   runUsageTelemetryTool,
@@ -374,5 +376,94 @@ describe('MCP efficiency tools end-to-end runtime handlers', () => {
     expect(reopenedGateway.getToolPruningPolicy('srv-1')).toEqual({ enabled: false })
     reopenedGateway.setToolPruningPolicy('srv-1', null)
     expect(reopenedGateway.getToolPruningPolicy('srv-1')).toBeUndefined()
+  })
+
+  it('parses git_context renames and untracked subdirs, unstages on unborn repos, validates terminal_query regex, and isolates context_control restores', async () => {
+    const { s, dir } = createHarness()
+    execFileSync('git', ['init'], { cwd: dir })
+    execFileSync('git', ['config', 'user.email', 'test@dovo.local'], { cwd: dir })
+    execFileSync('git', ['config', 'user.name', 'Dovo Test'], { cwd: dir })
+    execFileSync('git', ['add', 'sample.ts', 'note.rtf', 'mini.pdf'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: dir })
+
+    // Untracked subdirectory + staged file visible in diff_file and summary
+    mkdirSync(join(dir, 'sub/dir'), { recursive: true })
+    writeFileSync(join(dir, 'sub/dir/new.ts'), 'export const x = 1\n', 'utf8')
+    writeFileSync(join(dir, 'staged-only.ts'), 'export const stagedValue = 42\n', 'utf8')
+    execFileSync('git', ['add', 'staged-only.ts'], { cwd: dir })
+
+    const summary = (await runGitContextTool(s, 'task-1', { action: 'summary' })) as {
+      staged: string[]
+      untracked: string[]
+    }
+    expect(summary.staged).toContain('staged-only.ts')
+    expect(summary.untracked).toContain('sub/dir/new.ts')
+
+    // diff_file finds staged changes even when task.files doesn't track the path
+    const diffFile = (await runGitContextTool(s, 'task-1', {
+      action: 'diff_file',
+      path: 'staged-only.ts',
+    })) as { patch?: string }
+    expect(diffFile.patch).toContain('export const stagedValue = 42')
+
+    // Unborn git repository unstage_paths falls back to git rm --cached without failing on missing HEAD
+    const unbornDir = mkdtempSync(join(tmpdir(), 'dovo-unborn-'))
+    tempDirs.push(unbornDir)
+    execFileSync('git', ['init'], { cwd: unbornDir })
+    writeFileSync(join(unbornDir, 'first.txt'), 'hello\n', 'utf8')
+    execFileSync('git', ['add', 'first.txt'], { cwd: unbornDir })
+    const unbornService = {
+      ...s,
+      checkouts: { reviewDirectory: async () => unbornDir },
+    } as unknown as Services
+    const unstaged = (await runGitContextTool(unbornService, 'task-1', {
+      action: 'unstage_paths',
+      paths: ['first.txt'],
+    })) as { ok: boolean; stagedFiles: string[] }
+    expect(unstaged.ok).toBe(true)
+    expect(unstaged.stagedFiles).toEqual([])
+
+    // terminal_query rejects invalid regex with 400 and reads live terminal buffer when OSC 133 blocks are absent
+    expect(() =>
+      runTerminalQueryTool(s, 'task-1', {
+        action: 'search',
+        terminalId: 'term-live',
+        pattern: '[unclosed',
+      }),
+    ).toThrow(/Invalid search pattern/)
+    const liveService = {
+      ...s,
+      terminals: {
+        get: (id: string) =>
+          id === 'term-live'
+            ? { info: { taskId: 'task-1' }, buffer: 'server listening on :3000\n' }
+            : undefined,
+      },
+    } as unknown as Services
+    const liveDelta = runTerminalQueryTool(liveService, 'task-1', {
+      action: 'delta',
+      terminalId: 'term-live',
+    }) as { delta: string }
+    expect(liveDelta.delta).toContain('server listening on :3000')
+
+    // Cross-thread context_control restore must fail 404 WITHOUT invalidating the owner's snapshot
+    const compacted = runContextControlTool(s, 'task-1', {
+      action: 'selective_compact',
+      direction: 'up_to_here',
+      anchorMessageId: 'm2',
+      summaryText: 'Saved summary.',
+    }) as { compactionId: string }
+    expect(() =>
+      runContextControlTool(s, 'other-task', {
+        action: 'restore',
+        compactionId: compacted.compactionId,
+      }),
+    ).toThrow(/Compaction snapshot not found/)
+    const ownerRestore = runContextControlTool(s, 'task-1', {
+      action: 'restore',
+      compactionId: compacted.compactionId,
+    }) as { ok: boolean; restoredMessages: number }
+    expect(ownerRestore.ok).toBe(true)
+    expect(ownerRestore.restoredMessages).toBe(4)
   })
 })

@@ -82,7 +82,7 @@ function commitResources(
 
 /** Let a Bot coordinator inspect and update its own MCP server layer without touching shared
  * definitions or exposing stored credential values. Changes apply on the Bot's next turn. */
-export function runBotMcpTool(s: Services, taskId: string, raw: unknown) {
+export function runBotMcpTool(s: Services, taskId: string, raw: unknown, readOnly = false) {
   const input =
     raw && typeof raw === 'object' && 'command' in raw
       ? decode(botMcpToolInputSchema, (raw as { command: unknown }).command)
@@ -91,6 +91,9 @@ export function runBotMcpTool(s: Services, taskId: string, raw: unknown) {
 
   if (input.action === 'list') {
     return { mcpServers: summarizeMcpServers(s, task) }
+  }
+  if (readOnly) {
+    throw new HttpError(403, `[READ_ONLY] bot_mcp.${input.action} requires write access.`)
   }
 
   const inherited = inheritedResources(s, task)

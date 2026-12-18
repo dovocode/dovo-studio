@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { decode, taskSchema } from '@dovo/protocol'
 import { startRuntime } from '../index.js'
 import type { RunPolicy } from '../auth/run-credentials.js'
+import { studioPeers } from '../studio/peers.js'
+import { supportsWorkspaceBundlePeerTransfer } from './agent-primitives.js'
 import { agentPrimitiveStore } from './operation-store.js'
 
 const cleanups: Array<() => Promise<void> | void> = []
@@ -26,10 +28,14 @@ function makeGitRepo() {
   return dir
 }
 
-async function setup(overrides: Partial<RunPolicy> = {}, withGit = false) {
+async function setup(
+  overrides: Partial<RunPolicy> = {},
+  withGit = false,
+  ownerToken = 'owner-test-token-1234567890',
+) {
   const runtime = await startRuntime({
     databasePath: ':memory:',
-    ownerToken: 'owner-test-token',
+    ownerToken,
     port: 0,
   })
   const s = runtime.services
@@ -149,6 +155,7 @@ async function setup(overrides: Partial<RunPolicy> = {}, withGit = false) {
     otherRunId,
     token,
     otherToken,
+    issueFor,
     post,
   }
 }
@@ -563,5 +570,464 @@ describe('agent-primitives end-to-end', () => {
     expect(((await listResv.json()) as { reservations: unknown[] }).reservations).toHaveLength(1)
     const rel = await post('/api/devices/release', { taskId, deviceId: 'ios:sim-1' })
     expect(rel.status).toBe(200)
+  })
+
+  it('materializes real git worktrees with patches, untracked subdirs, binary files, skippedFiles, subagent access, and cleans up on release', async () => {
+    const { s, repoDir, repoId, taskId, runId, post, issueFor } = await setup({}, true)
+    // Tracked edit + untracked subdirectory + binary file + rename + sensitive file
+    writeFileSync(join(repoDir!, 'index.ts'), 'export const v = 99\n', 'utf8')
+    mkdirSync(join(repoDir!, 'nested/sub'), { recursive: true })
+    writeFileSync(join(repoDir!, 'nested/sub/new.txt'), 'nested file\n', 'utf8')
+    const binData = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02, 0xff])
+    writeFileSync(join(repoDir!, 'nested/logo.bin'), binData)
+    writeFileSync(join(repoDir!, 'private.key'), 'API_KEY=secret\n', 'utf8')
+
+    // Create bundle without paths filter so git status -z -uall discovers everything, plus verify explicit missing path reporting
+    const createRes = await post('/api/agent/workspace-bundle', {
+      taskId,
+      parentRunId: runId,
+      command: {
+        action: 'create',
+        label: 'Full worktree check',
+      },
+    })
+    expect(createRes.status).toBe(200)
+    const created = (await createRes.json()) as {
+      bundleId: string
+      gitRepo: boolean
+      fileCount: number
+      excludedSensitivePaths: string[]
+      patchBytes: number
+    }
+    expect(created.gitRepo).toBe(true)
+    expect(created.excludedSensitivePaths).toContain('private.key')
+    expect(created.fileCount).toBe(3)
+    expect(created.patchBytes).toBeGreaterThan(0)
+
+    // Materialize into an isolated git worktree with patch applied
+    const matRes = await post('/api/agent/workspace-bundle', {
+      taskId,
+      parentRunId: runId,
+      command: { action: 'materialize', bundleId: created.bundleId },
+    })
+    expect(matRes.status).toBe(200)
+    const mat = (await matRes.json()) as {
+      ok: boolean
+      materializedPath: string
+      mode: string
+      baseCommitMatched: boolean
+      patchApplied: boolean
+    }
+    expect(mat.ok).toBe(true)
+    expect(mat.mode).toBe('worktree')
+    expect(mat.baseCommitMatched).toBe(true)
+    expect(mat.patchApplied).toBe(true)
+    expect(readFileSync(join(mat.materializedPath, 'index.ts'), 'utf8')).toBe(
+      'export const v = 99\n',
+    )
+    expect(readFileSync(join(mat.materializedPath, 'nested/sub/new.txt'), 'utf8')).toBe(
+      'nested file\n',
+    )
+    expect(readFileSync(join(mat.materializedPath, 'nested/logo.bin')).equals(binData)).toBe(true)
+    expect(existsSync(join(mat.materializedPath, 'private.key'))).toBe(false)
+
+    // Re-materialize without force is idempotent and does not leak a second worktree
+    const mat2Res = await post('/api/agent/workspace-bundle', {
+      taskId,
+      parentRunId: runId,
+      command: { action: 'materialize', bundleId: created.bundleId },
+    })
+    expect(mat2Res.status).toBe(200)
+    const mat2 = (await mat2Res.json()) as {
+      materializedPath: string
+      alreadyMaterialized?: boolean
+    }
+    expect(mat2.alreadyMaterialized).toBe(true)
+    expect(mat2.materializedPath).toBe(mat.materializedPath)
+
+    // Child subagent spawned by parent task can inspect the parent's bundle
+    const childTaskId = randomUUID()
+    const childRunId = randomUUID()
+    const nowIso = new Date().toISOString()
+    s.store.update((w) => ({
+      ...w,
+      tasks: [
+        ...w.tasks,
+        decode(taskSchema, {
+          id: childTaskId,
+          title: 'Child verifier',
+          repositoryId: repoId,
+          agentId: w.agents[0]!.id,
+          status: 'running',
+          activeRunId: childRunId,
+          createdAt: nowIso,
+          messages: [],
+          files: [],
+          draft: '',
+          example: false,
+          delegation: { parentTaskId: taskId, parentRunId: runId, key: 'verify' },
+        }),
+      ],
+    }))
+    const childToken = issueFor(childTaskId, childRunId)
+    const childInspect = await post(
+      '/api/agent/workspace-bundle',
+      {
+        taskId: childTaskId,
+        parentRunId: childRunId,
+        command: { action: 'inspect', bundleId: created.bundleId },
+      },
+      childToken,
+    )
+    expect(childInspect.status).toBe(200)
+    const inspected = (await childInspect.json()) as {
+      bundle: { id: string; patchPreview?: string }
+    }
+    expect(inspected.bundle.id).toBe(created.bundleId)
+    expect(inspected.bundle.patchPreview).toContain('export const v = 99')
+
+    // Release removes both directory and git worktree registration
+    const relRes = await post('/api/agent/workspace-bundle', {
+      taskId,
+      parentRunId: runId,
+      command: { action: 'release', bundleId: created.bundleId },
+    })
+    expect(relRes.status).toBe(200)
+    expect(existsSync(mat.materializedPath)).toBe(false)
+    const wtList = execFileSync('git', ['worktree', 'list', '--porcelain'], {
+      cwd: repoDir!,
+      encoding: 'utf8',
+    })
+    expect(wtList).not.toContain(mat.materializedPath)
+
+    // Explicit missing path is reported in skippedFiles instead of silently dropped
+    const missingRes = await post('/api/agent/workspace-bundle', {
+      taskId,
+      parentRunId: runId,
+      command: { action: 'create', paths: ['does-not-exist.ts'] },
+    })
+    expect(missingRes.status).toBe(200)
+    const missingBody = (await missingRes.json()) as {
+      skippedFiles: Array<{ path: string; reason: string }>
+    }
+    expect(missingBody.skippedFiles).toContainEqual({
+      path: 'does-not-exist.ts',
+      reason: 'not_found',
+    })
+  })
+
+  it('transfers workspace bundles over HTTP to a paired peer runtime and rejects unknown peers', async () => {
+    const source = await setup({}, true)
+    const target = await setup({}, true)
+    writeFileSync(join(source.repoDir!, 'index.ts'), 'export const v = 777\n', 'utf8')
+    writeFileSync(join(source.repoDir!, 'new-feature.ts'), 'export const ok = true\n', 'utf8')
+
+    const createRes = await source.post('/api/agent/workspace-bundle', {
+      taskId: source.taskId,
+      parentRunId: source.runId,
+      command: { action: 'create', label: 'Cross-machine transfer' },
+    })
+    expect(createRes.status).toBe(200)
+    const { bundleId } = (await createRes.json()) as { bundleId: string }
+
+    // Unknown peer must return 404 instead of faking transferred status
+    const missingPeerRes = await source.post('/api/agent/workspace-bundle', {
+      taskId: source.taskId,
+      parentRunId: source.runId,
+      command: { action: 'transfer', bundleId, targetRuntimeId: 'nonexistent-mac' },
+    })
+    expect(missingPeerRes.status).toBe(404)
+
+    // Register target runtime as a paired peer on source runtime
+    studioPeers(source.s).register(
+      'owner',
+      {
+        sessionId: randomUUID(),
+        peers: [
+          {
+            id: target.s.runtimeId,
+            name: 'Mac Studio Peer',
+            connection: {
+              address: `http://127.0.0.1:${target.runtime.port}`,
+              token: 'owner-test-token-1234567890',
+              runtimeId: target.s.runtimeId,
+            },
+          },
+        ],
+      },
+      () => {},
+    )
+
+    const transferRes = await source.post('/api/agent/workspace-bundle', {
+      taskId: source.taskId,
+      parentRunId: source.runId,
+      command: {
+        action: 'transfer',
+        bundleId,
+        targetRuntimeId: target.s.runtimeId,
+        targetRepositoryId: target.repoId,
+      },
+    })
+    expect(transferRes.status).toBe(200)
+    const transferBody = (await transferRes.json()) as {
+      ok: boolean
+      targetRuntimeId: string
+      receivedAt: string
+    }
+    expect(transferBody.ok).toBe(true)
+    expect(transferBody.targetRuntimeId).toBe(target.s.runtimeId)
+    expect(transferBody.receivedAt).toBeTruthy()
+
+    // Target runtime received the bundle and can inspect and materialize it
+    const targetInspect = await target.post('/api/agent/workspace-bundle', {
+      taskId: target.taskId,
+      parentRunId: target.runId,
+      command: { action: 'inspect', bundleId },
+    })
+    expect(targetInspect.status).toBe(200)
+    const targetMat = await target.post('/api/agent/workspace-bundle', {
+      taskId: target.taskId,
+      parentRunId: target.runId,
+      command: { action: 'materialize', bundleId },
+    })
+    expect(targetMat.status).toBe(200)
+    const targetMatBody = (await targetMat.json()) as { materializedPath: string; ok: boolean }
+    expect(targetMatBody.ok).toBe(true)
+    expect(readFileSync(join(targetMatBody.materializedPath, 'new-feature.ts'), 'utf8')).toBe(
+      'export const ok = true\n',
+    )
+    await target.post('/api/agent/workspace-bundle', {
+      taskId: target.taskId,
+      parentRunId: target.runId,
+      command: { action: 'release', bundleId },
+    })
+
+    // Capability fallback for older runtimes omitting workspaceBundlePeerTransferSupported
+    expect(supportsWorkspaceBundlePeerTransfer({})).toBe(false)
+    expect(
+      supportsWorkspaceBundlePeerTransfer({ workspaceBundlePeerTransferSupported: true }),
+    ).toBe(true)
+  })
+
+  it('honestly evaluates ui_flow assertions, watch mcp_event/pipeline targets, and recursively redacts proposal secrets', async () => {
+    const { s, taskId, runId, post } = await setup({}, true)
+
+    // 1. ui_flow with unsupported target never fabricates passed: true
+    const uiRec = await post('/api/agent/ui-flow', {
+      taskId,
+      parentRunId: runId,
+      command: {
+        action: 'record',
+        name: 'Studio UI check',
+        target: 'studio_ui',
+        assertions: [{ kind: 'element_visible', selector: '#header' }],
+      },
+    })
+    expect(uiRec.status).toBe(200)
+    const flowId = ((await uiRec.json()) as { flow: { id: string } }).flow.id
+    const uiRun = await post('/api/agent/ui-flow', {
+      taskId,
+      parentRunId: runId,
+      command: { action: 'run', flowId },
+    })
+    expect(uiRun.status).toBe(200)
+    const uiRunBody = (await uiRun.json()) as { ok: boolean; passed: number; failed: number }
+    expect(uiRunBody.ok).toBe(false)
+    expect(uiRunBody.passed).toBe(0)
+    expect(uiRunBody.failed).toBe(1)
+
+    // 2. watch evaluates real mcp_event_subscriptions table instead of permanent 'pending'
+    const subId = 'a'.repeat(64)
+    s.db
+      .prepare('INSERT INTO mcp_event_subscriptions (task_id, id, value) VALUES (?, ?, ?)')
+      .run(taskId, subId, JSON.stringify({ id: subId, inbox: [{ offset: 1, event: {} }] }))
+    const watchRes = await post('/api/agent/watch', {
+      taskId,
+      parentRunId: runId,
+      command: {
+        action: 'subscribe',
+        mode: 'all',
+        conditions: [{ source: 'mcp_event', targetId: subId }],
+      },
+    })
+    expect(watchRes.status).toBe(200)
+    const watchBody = (await watchRes.json()) as {
+      matched: boolean
+      snapshot: Array<{ currentState: string }>
+    }
+    expect(watchBody.matched).toBe(true)
+    expect(watchBody.snapshot[0]!.currentState).toBe('event_available')
+
+    // 3. prepare_proposal recursively redacts nested secret keys
+    const propRes = await post('/api/agent/prepare-proposal', {
+      taskId,
+      parentRunId: runId,
+      command: {
+        action: 'mcp_server',
+        title: 'Nested secret check',
+        config: {
+          url: 'http://127.0.0.1:9000',
+          headers: { Authorization: 'Bearer super-secret', 'X-Safe': 'ok' },
+          nested: { apiKey: 'sk-nested-123' },
+        },
+      },
+    })
+    expect(propRes.status).toBe(200)
+    const prop = (await propRes.json()) as {
+      sanitizedConfig: { headers: Record<string, string>; nested: Record<string, string> }
+    }
+    expect(prop.sanitizedConfig.headers.Authorization).toContain('REDACTED')
+    expect(prop.sanitizedConfig.headers['X-Safe']).toBe('ok')
+    expect(prop.sanitizedConfig.nested.apiKey).toContain('REDACTED')
+  })
+
+  it('fixes studio_threads switch/revert_harness, start_after barrier, scheduled queue pause, history-preserving fork, context_control distill_thread, and read-only route guards', async () => {
+    const { s, taskId, otherTaskId, runId, post, issueFor } = await setup({}, true)
+    const secondAgentId = randomUUID()
+    s.store.update((w) => ({
+      ...w,
+      agents: [
+        ...w.agents,
+        {
+          id: secondAgentId,
+          name: 'Test Claude',
+          provider: 'claude',
+          model: 'sonnet',
+          reasoning: 'medium',
+          permission: 'ask',
+          instructions: '',
+          endpoint: '',
+        } as (typeof w.agents)[number],
+      ],
+    }))
+    const msg1Id = randomUUID()
+    const msg2Id = randomUUID()
+    s.store.updateTaskHistory(otherTaskId, (t) => ({
+      ...t,
+      messages: [
+        { id: msg1Id, role: 'user', text: 'First question', createdAt: '2026-12-18T09:00:00Z' },
+        { id: msg2Id, role: 'assistant', text: 'First answer', createdAt: '2026-12-18T09:00:05Z' },
+      ],
+    }))
+
+    // 1. studio_threads switch_harness -> revert_harness without explicit switchId
+    const swRes = await post('/api/studio/tools', {
+      taskId,
+      parentRunId: runId,
+      part: 'threads',
+      command: { action: 'switch_harness', id: otherTaskId, agentId: secondAgentId },
+    })
+    expect(swRes.status).toBe(200)
+    expect(s.store.taskSummary(otherTaskId).agentId).toBe(secondAgentId)
+
+    const revRes = await post('/api/studio/tools', {
+      taskId,
+      parentRunId: runId,
+      part: 'threads',
+      command: { action: 'revert_harness', id: otherTaskId },
+    })
+    expect(revRes.status).toBe(200)
+    expect(s.store.taskSummary(otherTaskId).agentId).not.toBe(secondAgentId)
+
+    // 2. studio_threads start_after creates a real ThreadWaitBarrier instead of pushing a prefix to queue
+    const waitRes = await post('/api/studio/tools', {
+      taskId,
+      parentRunId: runId,
+      part: 'threads',
+      command: {
+        action: 'start_after',
+        id: otherTaskId,
+        afterTaskId: taskId,
+        text: 'Run after parent',
+      },
+    })
+    expect(waitRes.status).toBe(200)
+    const waitBody = (await waitRes.json()) as { barrierId: string }
+    expect(waitBody.barrierId).toBeTruthy()
+    expect(s.threadBarriers.get(waitBody.barrierId)).toBeDefined()
+
+    // 3. studio_threads schedule holds queued entry paused (not immediate) and rejects invalid runAt
+    const badSched = await post('/api/studio/tools', {
+      taskId,
+      parentRunId: runId,
+      part: 'threads',
+      command: { action: 'schedule', id: otherTaskId, text: 'Later', runAt: 'not-a-date' },
+    })
+    expect(badSched.status).toBe(400)
+
+    const schedRes = await post('/api/studio/tools', {
+      taskId,
+      parentRunId: runId,
+      part: 'threads',
+      command: { action: 'schedule', id: otherTaskId, text: 'After reset', afterQuotaReset: true },
+    })
+    expect(schedRes.status).toBe(200)
+    const schedBody = (await schedRes.json()) as { messageId: string; paused: boolean }
+    expect(schedBody.paused).toBe(true)
+    const queuedItem = s.store.task(otherTaskId).queue?.find((q) => q.id === schedBody.messageId)
+    expect(queuedItem?.paused).toBe(true)
+    expect(queuedItem?.text).toBe('After reset')
+
+    // 4. studio_threads fork copies conversation history (both full-thread and messageId fork)
+    const forkRes = await post('/api/studio/tools', {
+      taskId,
+      parentRunId: runId,
+      part: 'threads',
+      command: { action: 'fork', id: otherTaskId, messageId: msg2Id },
+    })
+    expect(forkRes.status).toBe(200)
+    const forked = (await forkRes.json()) as { id: string }
+    expect(s.store.task(forked.id).messages.map((m) => m.text)).toEqual([
+      'First question',
+      'First answer',
+    ])
+
+    // 5. context_control distill_thread forwards distillTarget cleanly (no strictStruct 400)
+    const distillRes = await post('/api/agent/context-control', {
+      taskId,
+      parentRunId: runId,
+      command: { action: 'distill_thread', target: 'skill' },
+    })
+    expect(distillRes.status).toBe(200)
+    expect(((await distillRes.json()) as { target: string }).target).toBe('skill')
+
+    // 6. Server-side readOnly enforcement on thread-wait-barrier, thread-grouping, and context-control eval
+    const roToken = issueFor(taskId, runId, { readOnly: true })
+    const roBarrier = await post(
+      '/api/agent/thread-wait-barrier',
+      {
+        taskId,
+        parentRunId: runId,
+        command: {
+          action: 'create',
+          targets: [{ taskId: otherTaskId, desiredStates: ['done'] }],
+          prompt: 'Go',
+        },
+      },
+      roToken,
+    )
+    expect(roBarrier.status).toBe(403)
+
+    const roGroup = await post(
+      '/api/agent/thread-grouping',
+      {
+        taskId,
+        parentRunId: runId,
+        command: { action: 'create_group', name: 'Blocked group' },
+      },
+      roToken,
+    )
+    expect(roGroup.status).toBe(403)
+
+    const roEval = await post(
+      '/api/agent/context-control',
+      {
+        taskId,
+        parentRunId: runId,
+        command: { action: 'distill_thread', target: 'eval' },
+      },
+      roToken,
+    )
+    expect(roEval.status).toBe(403)
   })
 })

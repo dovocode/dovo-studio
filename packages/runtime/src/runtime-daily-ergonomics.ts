@@ -514,7 +514,10 @@ export class DailyErgonomicsStore {
     }
   }
 
-  restoreSelectiveCompactionSnapshot(compactionId: string): {
+  restoreSelectiveCompactionSnapshot(
+    compactionId: string,
+    expectedTaskId?: string,
+  ): {
     compactionId: string
     taskId: string
     originalMessages: unknown[]
@@ -528,6 +531,7 @@ export class DailyErgonomicsStore {
       | { id: string; task_id: string; original_messages_json: string; restored: number }
       | undefined
     if (!row || row.restored) return null
+    if (expectedTaskId !== undefined && row.task_id !== expectedTaskId) return null
     this.db
       .prepare('UPDATE selective_compaction_snapshots SET restored = 1 WHERE id = ?')
       .run(compactionId)

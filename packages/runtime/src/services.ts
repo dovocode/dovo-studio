@@ -1386,6 +1386,19 @@ export function createServices(
       await tasks.send(taskId, messageId, prompt)
       return { taskId, messageId }
     },
+    releaseScheduledQueueEntry: (taskId, messageId) => {
+      const current = store.get().tasks.find((item) => item.id === taskId)
+      if (!current?.queue?.some((item) => item.id === messageId && item.paused)) return
+      store.updateTask(taskId, (task) => ({
+        ...task,
+        queue: (task.queue ?? []).map((item) =>
+          item.id === messageId ? { ...item, paused: false } : item,
+        ),
+      }))
+      if (current.status !== 'running' && !current.queuePaused) {
+        void tasks.start(taskId).catch(() => undefined)
+      }
+    },
     onChanged: () => {
       store.update((workspace) => workspace)
     },

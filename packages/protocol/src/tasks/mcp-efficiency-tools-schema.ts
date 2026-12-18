@@ -230,6 +230,9 @@ export const forgeWorkToolInputSchema = strictStruct({
   artifactPath: Schema.optional(relPath),
   artifactLabel: Schema.optional(shortText),
   prNumbers: Schema.optional(mutableArray(posInt).pipe(Schema.check(Schema.isMaxLength(20)))),
+  trainId: Schema.optional(id),
+  subthreadIds: Schema.optional(mutableArray(id).pipe(Schema.check(Schema.isMaxLength(20)))),
+  verifyCommand: Schema.optional(shortText),
 })
 export type ForgeWorkToolInput = Schema.Schema.Type<typeof forgeWorkToolInputSchema>
 

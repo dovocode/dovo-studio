@@ -51,8 +51,44 @@ export const workspaceBundleToolInputSchema = strictStruct({
   targetRepositoryId: Schema.optional(id),
   checkoutId: Schema.optional(id),
   label: Schema.optional(shortText),
+  force: Schema.optional(Schema.Boolean),
 })
 export type WorkspaceBundleToolInput = Schema.Schema.Type<typeof workspaceBundleToolInputSchema>
+
+export const workspaceBundleFileEntrySchema = strictStruct({
+  path: relPath,
+  sha256: maxValue(minValue(Schema.String, 1), 128),
+  bytes: nonNegInt,
+  untracked: Schema.Boolean,
+  binary: Schema.optional(Schema.Boolean),
+})
+
+export const workspaceBundleSkippedEntrySchema = strictStruct({
+  path: relPath,
+  reason: shortText,
+  bytes: Schema.optional(nonNegInt),
+})
+
+export const workspaceBundleReceiveSchema = strictStruct({
+  id: id,
+  sourceTaskId: id,
+  sourceRuntimeId: id,
+  repositoryId: id,
+  baseCommit: maxValue(Schema.String, 128),
+  gitRepo: Schema.optional(Schema.Boolean),
+  label: Schema.optional(shortText),
+  targetRepositoryId: Schema.optional(id),
+  files: mutableArray(workspaceBundleFileEntrySchema).pipe(Schema.check(Schema.isMaxLength(500))),
+  patchText: Schema.String,
+  untrackedContents: Schema.Record(Schema.String, Schema.String),
+  untrackedBinaryContents: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  excludedSensitivePaths: mutableArray(relPath).pipe(Schema.check(Schema.isMaxLength(500))),
+  skippedFiles: Schema.optional(
+    mutableArray(workspaceBundleSkippedEntrySchema).pipe(Schema.check(Schema.isMaxLength(500))),
+  ),
+  createdAt: shortText,
+})
+export type WorkspaceBundleReceiveInput = Schema.Schema.Type<typeof workspaceBundleReceiveSchema>
 
 const watchConditionSchema = strictStruct({
   source: Schema.Literals([

@@ -28,7 +28,17 @@ export interface ThreadBarrierRuntimeHooks {
     prompt: string
     messageId: string
   }) => Promise<{ taskId: string; messageId: string }>
+  releaseScheduledQueueEntry?: (taskId: string, messageId: string) => void
   onChanged?: () => void
+}
+
+const MAX_SCHEDULE_TIMEOUT_MS = 2_147_483_647
+
+interface ScheduledQueueRow {
+  task_id: string
+  message_id: string
+  release_at: number
+  created_at: string
 }
 
 interface BarrierRow {
@@ -56,6 +66,7 @@ export class ThreadWaitBarrierStore {
   private evaluating = false
   private rerunRequested = false
   private hasWaitingBarriers?: boolean
+  private scheduleTimer?: ReturnType<typeof setTimeout>
 
   constructor(private readonly db: Database.Database) {
     this.db.exec(`
@@ -73,11 +84,100 @@ export class ThreadWaitBarrierStore {
         result_message_id TEXT,
         error TEXT
       );
+      CREATE TABLE IF NOT EXISTS scheduled_queue_releases (
+        task_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        release_at INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (task_id, message_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_scheduled_queue_releases_at
+        ON scheduled_queue_releases (release_at);
     `)
   }
 
   attachHooks(hooks: ThreadBarrierRuntimeHooks) {
     this.hooks = hooks
+    this.sweepScheduledQueueReleases()
+  }
+
+  dispose() {
+    if (this.scheduleTimer) {
+      clearTimeout(this.scheduleTimer)
+      this.scheduleTimer = undefined
+    }
+  }
+
+  /** Durably persist a scheduled queue release (survives runtime restarts and delays > 24.8 days). */
+  scheduleQueueRelease(taskId: string, messageId: string, releaseAtMs: number): void {
+    const now = new Date().toISOString()
+    this.db
+      .prepare(
+        `INSERT INTO scheduled_queue_releases (task_id, message_id, release_at, created_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(task_id, message_id) DO UPDATE SET release_at = excluded.release_at`,
+      )
+      .run(taskId, messageId, Math.floor(releaseAtMs), now)
+    this.sweepScheduledQueueReleases()
+  }
+
+  cancelScheduledQueueRelease(taskId: string, messageId: string): boolean {
+    const res = this.db
+      .prepare('DELETE FROM scheduled_queue_releases WHERE task_id = ? AND message_id = ?')
+      .run(taskId, messageId)
+    if (res.changes > 0) this.armScheduleTimer()
+    return res.changes > 0
+  }
+
+  scheduledQueueReleases(taskId: string): Map<string, string> {
+    const rows = this.db
+      .prepare('SELECT message_id, release_at FROM scheduled_queue_releases WHERE task_id = ?')
+      .all(taskId) as Array<{ message_id: string; release_at: number }>
+    return new Map(rows.map((row) => [row.message_id, new Date(row.release_at).toISOString()]))
+  }
+
+  sweepScheduledQueueReleases(nowMs = Date.now()): number {
+    if (!this.hooks?.releaseScheduledQueueEntry) {
+      this.armScheduleTimer(nowMs)
+      return 0
+    }
+    const due = this.db
+      .prepare(
+        'SELECT task_id, message_id, release_at, created_at FROM scheduled_queue_releases WHERE release_at <= ? ORDER BY release_at ASC',
+      )
+      .all(nowMs) as ScheduledQueueRow[]
+    let released = 0
+    for (const row of due) {
+      const claimed = this.db
+        .prepare('DELETE FROM scheduled_queue_releases WHERE task_id = ? AND message_id = ?')
+        .run(row.task_id, row.message_id)
+      if (claimed.changes === 0) continue
+      released++
+      try {
+        this.hooks.releaseScheduledQueueEntry(row.task_id, row.message_id)
+      } catch {
+        // Task may have been deleted or archived before release time.
+      }
+    }
+    this.armScheduleTimer(nowMs)
+    return released
+  }
+
+  private armScheduleTimer(nowMs = Date.now()) {
+    if (this.scheduleTimer) {
+      clearTimeout(this.scheduleTimer)
+      this.scheduleTimer = undefined
+    }
+    const next = this.db
+      .prepare('SELECT release_at FROM scheduled_queue_releases ORDER BY release_at ASC LIMIT 1')
+      .get() as { release_at: number } | undefined
+    if (!next) return
+    const delayMs = Math.max(0, Math.min(next.release_at - nowMs, MAX_SCHEDULE_TIMEOUT_MS))
+    this.scheduleTimer = setTimeout(() => {
+      this.scheduleTimer = undefined
+      this.sweepScheduledQueueReleases()
+    }, delayMs)
+    this.scheduleTimer.unref()
   }
 
   private rowToBarrier(row: BarrierRow): ThreadWaitBarrier {
@@ -333,6 +433,7 @@ export async function runThreadWaitBarrierTool(
   s: Services,
   callerTaskId: string,
   rawPayload: unknown,
+  readOnly = false,
 ): Promise<unknown> {
   const bodyObj =
     rawPayload && typeof rawPayload === 'object' && 'command' in rawPayload
@@ -353,6 +454,10 @@ export async function runThreadWaitBarrierTool(
     const barrier = s.threadBarriers.get(cmd.barrierId)
     if (!barrier) throw new HttpError(404, 'Wait barrier not found.')
     return { barrier }
+  }
+
+  if (readOnly) {
+    throw new HttpError(403, `[READ_ONLY] thread_wait_barrier.${cmd.action} requires write access.`)
   }
 
   if (cmd.action === 'cancel') {

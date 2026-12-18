@@ -283,4 +283,206 @@ describe('BotIntelligenceStore — Smart Bots & Smart Bot-Started Threads', () =
     expect(sim.wouldWake).toBeGreaterThanOrEqual(1)
     expect(sim.quietPollsSkipped + sim.wouldWake).toBe(24)
   })
+
+  it('9. enforces Bot Room membership, cross-Bot write isolation, world_state summary fallback, and target Bot validation in runMcpTool', () => {
+    const { s, botIntelligence } = createBotHarness()
+    const rooms = new Map([
+      [
+        'room-alpha',
+        {
+          id: 'room-alpha',
+          title: 'Alpha Room',
+          members: [{ botId: 'bot-ci', runtimeId: 'local', displayName: 'CI Bot' }],
+          archivedAt: undefined,
+        },
+      ],
+    ])
+    const scopedService = {
+      ...s,
+      botRooms: { get: (id: string) => rooms.get(id) },
+      activity: { add: () => {} },
+    } as unknown as Services
+
+    // world_state_set accepts summary as documented in MCP tool description
+    const ws = botIntelligence.runMcpTool(scopedService, 'bot-ci', {
+      action: 'world_state_set',
+      key: 'deploy-window',
+      summary: 'Frozen until Monday',
+    }) as { key: string; value: string }
+    expect(ws).toMatchObject({ key: 'deploy-window', value: 'Frozen until Monday' })
+
+    // Cross-Bot mutation is blocked with 403
+    expect(() =>
+      botIntelligence.runMcpTool(scopedService, 'bot-ci', {
+        action: 'autonomy_set',
+        botId: 'bot-other',
+        actionKind: 'fix_ci',
+        level: 'auto-act',
+      }),
+    ).toThrow(/OUTSIDE_SCOPE/)
+
+    // Room blackboard requires membership
+    const board = botIntelligence.runMcpTool(scopedService, 'bot-ci', {
+      action: 'room_blackboard_set',
+      roomId: 'room-alpha',
+      key: 'status',
+      value: 'green',
+    }) as { entries: Record<string, string> }
+    expect(board.entries.status).toBe('green')
+
+    // Non-member task cannot read or write the room blackboard
+    const strangerTaskId = 'stranger-task'
+    s.store.update((w) => ({
+      ...w,
+      tasks: [
+        ...w.tasks,
+        {
+          id: strangerTaskId,
+          title: 'Stranger',
+          repositoryId: 'repo-1',
+          agentId: 'agent-1',
+          execution: 'main',
+          status: 'done',
+          draft: '',
+          example: false,
+          messages: [],
+          files: [],
+          createdAt: '2026-12-11T20:00:00Z',
+          updatedAt: '2026-12-11T20:00:00Z',
+        },
+      ],
+    }))
+    expect(() =>
+      botIntelligence.runMcpTool(scopedService, strangerTaskId, {
+        action: 'room_blackboard_get',
+        roomId: 'room-alpha',
+      }),
+    ).toThrow(/OUTSIDE_SCOPE/)
+
+    // typed_handoff validates target Bot exists
+    expect(() =>
+      botIntelligence.runMcpTool(scopedService, 'bot-ci', {
+        action: 'typed_handoff',
+        toBotId: 'nonexistent-bot',
+        summary: 'Please check',
+      }),
+    ).toThrow(/not found/)
+
+    // world_state_set validates expiresAt ISO timestamp
+    expect(() =>
+      botIntelligence.runMcpTool(scopedService, 'bot-ci', {
+        action: 'world_state_set',
+        key: 'k1',
+        value: 'v1',
+        expiresAt: 'not-a-timestamp',
+      }),
+    ).toThrow(/Invalid ISO timestamp/)
+
+    // room_blackboard_set accepts summary fallback
+    const boardSummary = botIntelligence.runMcpTool(scopedService, 'bot-ci', {
+      action: 'room_blackboard_set',
+      roomId: 'room-alpha',
+      key: 'note',
+      summary: 'All builds green',
+    }) as { entries: Record<string, string> }
+    expect(boardSummary.entries.note).toBe('All builds green')
+
+    // typed_handoff rejects paused Bots and tracks chained hop count across MCP calls
+    const now = new Date().toISOString()
+    s.store.update((w) => ({
+      ...w,
+      tasks: [
+        ...w.tasks,
+        {
+          id: 'bot-paused',
+          title: 'Paused Bot',
+          repositoryId: SCRATCH_PROJECT_ID,
+          agentId: 'agent-scout',
+          execution: 'main',
+          status: 'draft',
+          draft: '',
+          example: false,
+          messages: [],
+          files: [],
+          createdAt: now,
+          updatedAt: now,
+          bot: {
+            role: 'Paused',
+            responsibilities: 'Paused',
+            state: 'paused',
+            revision: '00000000-0000-0000-0000-000000000000',
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+        {
+          id: 'bot-b',
+          title: 'Bot B',
+          repositoryId: SCRATCH_PROJECT_ID,
+          agentId: 'agent-scout',
+          execution: 'main',
+          status: 'draft',
+          draft: '',
+          example: false,
+          messages: [],
+          files: [],
+          createdAt: now,
+          updatedAt: now,
+          bot: {
+            role: 'Helper B',
+            responsibilities: 'Help',
+            state: 'active',
+            revision: '00000000-0000-0000-0000-000000000000',
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      ],
+    }))
+    expect(() =>
+      botIntelligence.runMcpTool(scopedService, 'bot-ci', {
+        action: 'typed_handoff',
+        toBotId: 'bot-paused',
+        summary: 'Please check',
+      }),
+    ).toThrow(/paused/)
+
+    const hop1 = botIntelligence.runMcpTool(scopedService, 'bot-ci', {
+      action: 'typed_handoff',
+      toBotId: 'bot-b',
+      taskId: 'recent-fail',
+      summary: 'Hop 1',
+    }) as { hopCount: number }
+    expect(hop1.hopCount).toBe(1)
+    const hop2 = botIntelligence.runMcpTool(scopedService, 'bot-b', {
+      action: 'typed_handoff',
+      toBotId: 'bot-ci',
+      taskId: 'recent-fail',
+      summary: 'Hop 2',
+    }) as { hopCount: number }
+    expect(hop2.hopCount).toBe(2)
+    const hop3 = botIntelligence.runMcpTool(scopedService, 'bot-ci', {
+      action: 'typed_handoff',
+      toBotId: 'bot-b',
+      taskId: 'recent-fail',
+      summary: 'Hop 3',
+    }) as { hopCount: number }
+    expect(hop3.hopCount).toBe(3)
+    expect(() =>
+      botIntelligence.runMcpTool(scopedService, 'bot-b', {
+        action: 'typed_handoff',
+        toBotId: 'bot-ci',
+        taskId: 'recent-fail',
+        summary: 'Hop 4 should trip circuit breaker',
+      }),
+    ).toThrow(/hop limit/i)
+
+    // adopt_thread validates unknown repositoryId
+    expect(() =>
+      botIntelligence.runMcpTool(scopedService, 'bot-ci', {
+        action: 'adopt_thread',
+        repositoryId: 'missing-repo',
+      }),
+    ).toThrow(/not found/)
+  })
 })

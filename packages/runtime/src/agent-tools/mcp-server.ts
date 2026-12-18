@@ -2469,7 +2469,8 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         case 'context_control': {
           const command = decode(contextControlToolInputSchema, input)
           if (
-            !['inspect', 'check_fit', 'distill_thread', 'resume_recap'].includes(command.action)
+            !['inspect', 'check_fit', 'distill_thread', 'resume_recap'].includes(command.action) ||
+            (command.action === 'distill_thread' && command.target === 'eval')
           ) {
             writable()
           }
@@ -2569,7 +2570,10 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               'run_eval',
               'merge_train',
               'rollback_train',
-            ].includes(command.action)
+              'triage_act',
+              'park_thought',
+            ].includes(command.action) ||
+            (command.action === 'distill_thread' && command.distillTarget === 'eval')
           ) {
             writable()
           }

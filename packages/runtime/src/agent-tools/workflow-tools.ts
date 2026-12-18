@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import {
   buildMobilePreviewUrl,
@@ -20,6 +19,8 @@ import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { pickModelRaceWinner, startModelRace } from '../http/endpoints/model-race.js'
 import { searchRuntimeHistory } from '../http/support/history-search.js'
+import { refreshTaskChanges } from '../scm/git/task-changes.js'
+import { resolveContainedPath } from './code-intel-tools.js'
 
 const runGit = promisify(execFile)
 
@@ -29,7 +30,12 @@ function unwrapCommand(raw: unknown): unknown {
     : raw
 }
 
-export async function runModelRaceTool(s: Services, taskId: string, raw: unknown) {
+export async function runModelRaceTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  readOnly = false,
+) {
   const command = decode(modelRaceToolInputSchema, unwrapCommand(raw))
   const currentTask = s.store.taskSummary(taskId)
 
@@ -39,6 +45,10 @@ export async function runModelRaceTool(s: Services, taskId: string, raw: unknown
       .map((id) => s.store.get().tasks.find((item) => item.id === id))
       .filter((item): item is NonNullable<typeof item> => Boolean(item))
     return { competitors: summarizeModelRace(tasks) }
+  }
+
+  if (readOnly) {
+    throw new HttpError(403, `[READ_ONLY] model_race.${command.action} requires write access.`)
   }
 
   if (command.action === 'pick') {
@@ -61,7 +71,12 @@ export async function runModelRaceTool(s: Services, taskId: string, raw: unknown
   })
 }
 
-export async function runDiffHunksTool(s: Services, taskId: string, raw: unknown) {
+export async function runDiffHunksTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  readOnly = false,
+) {
   const command = decode(diffHunksToolInputSchema, unwrapCommand(raw))
   const task = s.store.task(taskId)
   const file = task.files.find((entry) => entry.path === command.path)
@@ -72,6 +87,9 @@ export async function runDiffHunksTool(s: Services, taskId: string, raw: unknown
     return { path: file.path, hunks }
   }
 
+  if (readOnly) {
+    throw new HttpError(403, '[READ_ONLY] Discarding diff hunks requires write access.')
+  }
   if (command.hunkIndex === undefined) {
     throw new HttpError(400, 'Provide hunkIndex to discard a hunk.')
   }
@@ -86,10 +104,7 @@ export async function runDiffHunksTool(s: Services, taskId: string, raw: unknown
 
   const cwd = await s.checkouts.reviewDirectory(taskId)
   if (!cwd) throw new HttpError(409, 'Checkout directory is not available for this thread.')
-  const fullPath = resolve(cwd, file.path)
-  if (!fullPath.startsWith(`${resolve(cwd)}/`)) {
-    throw new HttpError(400, 'Refusing to write outside the thread checkout directory.')
-  }
+  const fullPath = resolveContainedPath(cwd, file.path)
   await writeFile(fullPath, nextContents, 'utf8')
   s.store.updateTask(taskId, (current) => ({
     ...current,
@@ -107,10 +122,18 @@ export async function runDiffHunksTool(s: Services, taskId: string, raw: unknown
   }
 }
 
-export async function runSecondModelReviewTool(s: Services, taskId: string, raw: unknown) {
+export async function runSecondModelReviewTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  readOnly = false,
+) {
   const command = decode(secondModelReviewToolInputSchema, unwrapCommand(raw))
   if (command.action === 'read') {
     return s.taskReviews.read(taskId)
+  }
+  if (readOnly) {
+    throw new HttpError(403, '[READ_ONLY] Starting a second-model review requires write access.')
   }
   const task = s.store.taskSummary(taskId)
   const agentId =
@@ -181,7 +204,12 @@ export function runRecallContextTool(s: Services, taskId: string, raw: unknown) 
   }
 }
 
-export async function runCheckpointRewindTool(s: Services, taskId: string, raw: unknown) {
+export async function runCheckpointRewindTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  readOnly = false,
+) {
   const command = decode(checkpointRewindToolInputSchema, unwrapCommand(raw))
   const task = s.store.task(taskId)
   const checkpoints = (task.turns ?? [])
@@ -200,6 +228,9 @@ export async function runCheckpointRewindTool(s: Services, taskId: string, raw: 
     return { taskId, checkpoints }
   }
 
+  if (readOnly) {
+    throw new HttpError(403, '[READ_ONLY] Rewinding a checkpoint requires write access.')
+  }
   if (!command.turnId) throw new HttpError(400, 'Provide turnId to rewind to a checkpoint.')
   const target = checkpoints.find((entry) => entry.turnId === command.turnId)
   if (!target?.afterTree) {
@@ -208,6 +239,7 @@ export async function runCheckpointRewindTool(s: Services, taskId: string, raw: 
   const cwd = await s.checkouts.reviewDirectory(taskId)
   if (!cwd) throw new HttpError(409, 'Checkout directory is not available for this thread.')
   await runGit('git', ['read-tree', '--reset', '-u', target.afterTree], { cwd })
+  await refreshTaskChanges(s.store, s.git, taskId, cwd).catch(() => undefined)
   s.activity.add('task', taskId, `Rewound checkout files to turn #${target.index + 1}`, {
     turnId: target.turnId,
   })
