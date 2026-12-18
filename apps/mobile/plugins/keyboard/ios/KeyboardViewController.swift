@@ -208,7 +208,9 @@ private struct KeyboardPalette {
       let onAccent = modeColors.flatMap { UIColor(dovoHex: $0.onAccent) }
         ?? UIColor(red: 0.035, green: 0.063, blue: 0.098, alpha: 1.0)
       return KeyboardPalette(
-        background: .clear,
+        // Non-zero alpha (>= 0.01) ensures WindowServer/CAContext remote hit-testing
+        // never drops taps that land in the gaps between keys on iOS 26.
+        background: UIColor(white: 0.0, alpha: 0.015),
         appBackground: appBg,
         keyBg: UIColor(white: 1.0, alpha: 0.24),
         keyPressedBg: UIColor(white: 1.0, alpha: 0.42),
@@ -248,7 +250,7 @@ private struct KeyboardPalette {
       let onAccent = modeColors.flatMap { UIColor(dovoHex: $0.onAccent) }
         ?? UIColor.white
       return KeyboardPalette(
-        background: .clear,
+        background: UIColor(white: 1.0, alpha: 0.015),
         appBackground: appBg,
         keyBg: UIColor(white: 1.0, alpha: 0.96),
         keyPressedBg: UIColor(red: 0.85, green: 0.87, blue: 0.91, alpha: 1.0),
@@ -549,6 +551,9 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
   var canScrubSpace: (() -> Bool)?
   var isKeyPreviewEnabled: (() -> Bool)?
   var bottomHitSlop: CGFloat = 4
+  /// Dynamic next-letter probability weights (0...1) from EN/NL bigrams & live completions,
+  /// used to expand likely letter hit targets into gaps and key edges (Apple QuickType style).
+  var expectedNextCharWeights: [Character: Double] = [:]
 
   private var rows: [[KeyCapView]] = []
   private var allKeys: [KeyCapView] = []
@@ -586,7 +591,8 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
     isMultipleTouchEnabled = true
     isExclusiveTouch = false
     clipsToBounds = false
-    backgroundColor = .clear
+    // Non-zero alpha backdrop so iOS remote view hit-testing never drops touches in key gaps.
+    backgroundColor = UIColor(white: 0.0, alpha: 0.015)
 
     spaceLangLabel.isUserInteractionEnabled = false
     spaceLangLabel.textAlignment = .right
@@ -774,6 +780,7 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
 
   func applyPalette(_ p: KeyboardPalette) {
     currentPalette = p
+    backgroundColor = p.background
     for key in allKeys {
       switch key.kind {
       case .character, .space:
@@ -940,9 +947,15 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
     }
   }
 
-  // MARK: - Continuous Midpoint Hit Testing (Zero Dead Zones, 100% Cap Fidelity)
+  // MARK: - Smart Midpoint & Dynamic Target Hit Testing (Zero Dead Zones, 100% Core Cap Fidelity)
 
-  private func nearestKey(at point: CGPoint) -> KeyCapView? {
+  private static func distanceToRect(_ point: CGPoint, _ rect: CGRect) -> CGFloat {
+    let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+    let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+    return hypot(dx, dy)
+  }
+
+  private func geometricNearestKey(at point: CGPoint) -> KeyCapView? {
     if rowFrames.isEmpty { layoutIfNeeded() }
     guard !rows.isEmpty, rowFrames.count == rows.count else { return nil }
 
@@ -966,6 +979,46 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
     return row.last
   }
 
+  private func nearestKey(at point: CGPoint) -> KeyCapView? {
+    guard let baseline = geometricNearestKey(at: point) else { return nil }
+
+    // Never steal taps from modifiers, Space, Return, or non-letter layers,
+    // and never override a confident tap inside a keycap's core.
+    guard currentLayer == .letters,
+      !expectedNextCharWeights.isEmpty,
+      case .character(let baseStr) = baseline.kind,
+      !baseline.isNumberRowKey,
+      !baseline.frame.insetBy(dx: 3.5, dy: 3.5).contains(point)
+    else {
+      return baseline
+    }
+
+    // Touch landed in a gap or on the outer 3.5pt rim between letters:
+    // bias selection toward likely next letters (up to 4.5pt virtual target expansion).
+    let maxBoost: CGFloat = 4.5
+    let maxRadius = max(baseline.frame.width, baseline.frame.height) * 1.15
+    var bestKey = baseline
+    var bestScore = Self.distanceToRect(point, baseline.frame)
+      - CGFloat(min(1.0, expectedNextCharWeights[baseStr.lowercased().first ?? " "] ?? 0)) * maxBoost
+
+    for key in characterKeys {
+      if key === baseline || key.isNumberRowKey { continue }
+      guard case .character(let chStr) = key.kind, let ch = chStr.lowercased().first else { continue }
+      let centerDist = hypot(point.x - key.frame.midX, point.y - key.frame.midY)
+      guard centerDist <= maxRadius else { continue }
+      let rectDist = Self.distanceToRect(point, key.frame)
+      // Only consider keys whose visible edge is genuinely close to the touch (<= 11pt).
+      guard rectDist <= 11.0 else { continue }
+      let boost = CGFloat(min(1.0, expectedNextCharWeights[ch] ?? 0)) * maxBoost
+      let score = rectDist - boost
+      if score < bestScore - 0.05 {
+        bestScore = score
+        bestKey = key
+      }
+    }
+    return bestKey
+  }
+
   override func didMoveToWindow() {
     super.didMoveToWindow()
     if let recognizers = window?.gestureRecognizers {
@@ -976,13 +1029,18 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
     }
   }
 
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 else { return nil }
+    return self.point(inside: point, with: event) ? self : nil
+  }
+
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-    // Extend cleanly into the 6pt top stack spacing above Q..P and the bottom margin
-    // below Space so there are zero dead bands above or below the keys.
+    // Extend cleanly into the 6pt top stack spacing above Q..P, screen side margins,
+    // and the bottom margin below Space so there are zero dead bands anywhere on the grid.
     let expanded = CGRect(
-      x: bounds.minX,
+      x: bounds.minX - 8,
       y: bounds.minY - 6,
-      width: bounds.width,
+      width: bounds.width + 16,
       height: bounds.height + 6 + bottomHitSlop
     )
     return expanded.contains(point)
@@ -1228,7 +1286,7 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
         let loc = touch.location(in: self)
         let drift = hypot(loc.x - state.anchorPoint.x, loc.y - state.anchorPoint.y)
         let elapsed = touch.timestamp - state.beganAt
-        if drift < 10, elapsed >= 0, elapsed < 0.22 {
+        if drift < 20, elapsed >= 0, elapsed < 0.35 {
           shouldRescueTap = true
         }
       }
@@ -1756,6 +1814,9 @@ final class KeyboardViewController: UIInputViewController {
     }
     if previous.bottomVariant != next.bottomVariant || (applyPreferredLayer && renderedLayerMode != layerMode) {
       rebuildKeyLayer(force: false)
+    }
+    if next.isSensitive || !next.allowAutoCorrect {
+      keyGrid.expectedNextCharWeights = [:]
     }
     if next.isSensitive {
       clearSuggestions()
@@ -2318,7 +2379,8 @@ final class KeyboardViewController: UIInputViewController {
   private func setupHierarchy() {
     inputView?.allowsSelfSizing = true
     view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    view.backgroundColor = .clear
+    view.backgroundColor = palette.background
+    inputView?.backgroundColor = palette.background
 
     rootStack.axis = .vertical
     rootStack.alignment = .fill
@@ -3002,7 +3064,7 @@ final class KeyboardViewController: UIInputViewController {
     let p = KeyboardPalette.resolve(dark: isDarkAppearance, theme: catalog?.theme)
     palette = p
     view.backgroundColor = p.background
-    inputView?.backgroundColor = .clear
+    inputView?.backgroundColor = p.background
     overlayContainer.backgroundColor = p.surface
     overlayContainer.layer.borderWidth = 1
     overlayContainer.layer.borderColor = p.border.cgColor
@@ -3163,13 +3225,63 @@ final class KeyboardViewController: UIInputViewController {
     }
     ownEditTimestamp = CACurrentMediaTime()
     for _ in 0..<count { proxy.deleteBackward() }
+    keyGrid.expectedNextCharWeights = [:]
     cancelSuggestionWork()
+  }
+
+  private static let commonNextCharBigrams: [Character: [Character]] = [
+    "a": ["n", "r", "t", "l", "s", "i", "a", "k", "m"],
+    "b": ["e", "o", "a", "r", "i", "l", "u", "y"],
+    "c": ["h", "o", "e", "a", "k", "t", "i", "l", "r"],
+    "d": ["e", "a", "i", "o", "r", "u", "s"],
+    "e": ["n", "r", "s", "t", "e", "d", "l", "i", "a"],
+    "f": ["o", "e", "i", "a", "r", "t", "u"],
+    "g": ["e", "o", "a", "r", "h", "i", "u", "n"],
+    "h": ["e", "a", "i", "o", "u", "t"],
+    "i": ["n", "s", "t", "k", "j", "e", "d", "c", "l"],
+    "j": ["e", "a", "u", "o", "i"],
+    "k": ["e", "i", "a", "o", "n", "s", "l"],
+    "l": ["e", "i", "a", "o", "l", "y", "d", "k"],
+    "m": ["e", "a", "o", "i", "u", "p"],
+    "n": ["e", "d", "t", "g", "i", "a", "o", "s", "k"],
+    "o": ["n", "r", "o", "m", "p", "u", "t", "e", "v", "w"],
+    "p": ["e", "r", "a", "o", "l", "i", "u"],
+    "q": ["u"],
+    "r": ["e", "a", "i", "o", "t", "s", "d", "k", "n"],
+    "s": ["t", "e", "h", "a", "c", "o", "i", "p", "u"],
+    "t": ["h", "e", "o", "i", "a", "r", "u", "s"],
+    "u": ["r", "s", "n", "t", "i", "l", "p", "g"],
+    "v": ["a", "e", "o", "i", "r"],
+    "w": ["e", "a", "i", "o", "h", "r"],
+    "x": ["t", "p", "c", "i", "e"],
+    "y": ["o", "e", "s", "a", "i"],
+    "z": ["e", "i", "o", "a", "u"],
+  ]
+
+  private func updateImmediateBigramWeights(after typed: String) {
+    guard fieldPolicy.allowAutoCorrect,
+      config.autoCorrection,
+      layerMode == .letters,
+      !isTypingInInlinePrompt,
+      let ch = typed.lowercased().last,
+      let nexts = Self.commonNextCharBigrams[ch]
+    else {
+      keyGrid.expectedNextCharWeights = [:]
+      return
+    }
+    var weights: [Character: Double] = [:]
+    let count = Double(max(1, nexts.count))
+    for (idx, nextChar) in nexts.enumerated() {
+      weights[nextChar] = max(0.25, 0.72 - (Double(idx) / count) * 0.45)
+    }
+    keyGrid.expectedNextCharWeights = weights
   }
 
   private func handleCharacterCommit(_ output: String) {
     lastSpaceTapTime = 0
     lastAutoCorrection = nil
     insertTypedText(output)
+    updateImmediateBigramWeights(after: output)
     if shiftMode == .once {
       shiftMode = .lower
       updateShiftAppearance()
@@ -3249,6 +3361,7 @@ final class KeyboardViewController: UIInputViewController {
       proxy.insertText(insertion)
       lastAutoCorrection = appliedAutoCorrection
       lastSpaceTapTime = insertion == ". " ? 0 : now
+      keyGrid.expectedNextCharWeights = [:]
       cancelSuggestionWork()
       let updatedBefore = String(before.dropLast(deleteCount)) + insertion
       if config.autoCapitalization {
@@ -3296,6 +3409,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     ownEditTimestamp = CACurrentMediaTime()
     textDocumentProxy.insertText("\n")
+    keyGrid.expectedNextCharWeights = [:]
     if config.autoCapitalization && shiftMode == .lower && layerMode == .letters {
       shiftMode = .once
       updateShiftAppearance()
@@ -3412,6 +3526,7 @@ final class KeyboardViewController: UIInputViewController {
     currentSuggestionWord = ""
     currentKeepEscapeIndex = nil
     cachedAutoCorrect = nil
+    keyGrid.expectedNextCharWeights = [:]
     guard !currentSuggestions.isEmpty else { return }
     currentSuggestions = []
     updateTopBarLeftContent()
@@ -3764,17 +3879,37 @@ final class KeyboardViewController: UIInputViewController {
       ordered.append(lex)
       if ordered.isFull { break }
     }
-    if !ordered.isFull,
-      let completions = textChecker.completions(forPartialWordRange: range, in: word, language: primaryLang)
-    {
-      for completion in completions.prefix(6) {
+    let primaryCompletions =
+      textChecker.completions(forPartialWordRange: range, in: word, language: primaryLang) ?? []
+    let secondaryCompletions =
+      textChecker.completions(forPartialWordRange: range, in: word, language: secondaryLang) ?? []
+
+    if fieldPolicy.allowAutoCorrect && config.autoCorrection && layerMode == .letters {
+      var weights = keyGrid.expectedNextCharWeights
+      let prefixLen = word.count
+      let mergeCompletions: ([String], Double) -> Void = { list, baseWeight in
+        for (idx, comp) in list.prefix(10).enumerated() {
+          guard comp.count > prefixLen else { continue }
+          let nextIdx = comp.index(comp.startIndex, offsetBy: prefixLen)
+          guard let ch = comp[nextIdx].lowercased().first, ch.isLetter else { continue }
+          let score = max(0.35, baseWeight - Double(idx) * 0.06)
+          weights[ch] = max(weights[ch] ?? 0, score)
+        }
+      }
+      mergeCompletions(primaryCompletions, 1.0)
+      mergeCompletions(secondaryCompletions, 0.85)
+      keyGrid.expectedNextCharWeights = weights
+    } else {
+      keyGrid.expectedNextCharWeights = [:]
+    }
+
+    if !ordered.isFull {
+      for completion in primaryCompletions.prefix(6) {
         ordered.append(Self.matchCase(of: word, to: completion))
         if ordered.isFull { break }
       }
     }
-    if !ordered.isFull,
-      let secondaryCompletions = textChecker.completions(forPartialWordRange: range, in: word, language: secondaryLang)
-    {
+    if !ordered.isFull {
       for completion in secondaryCompletions.prefix(4) {
         ordered.append(Self.matchCase(of: word, to: completion))
         if ordered.isFull { break }
