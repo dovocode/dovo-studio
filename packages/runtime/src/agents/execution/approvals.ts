@@ -63,6 +63,17 @@ const decisionLabels: Record<ApprovalDecision, string> = {
 }
 /** Enough to confirm a lost response after reconnecting. Older outcomes return 404. */
 const outcomeLimit = 256
+function webUrlForApproval(detail: string): string | undefined {
+  try {
+    const value: unknown = JSON.parse(detail)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+    const url = (value as Record<string, unknown>).url
+    return typeof url === 'string' && url.trim() ? url.trim() : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export class Approvals {
   constructor(
     private activity?: Pick<Activity, 'add'>,
@@ -70,6 +81,14 @@ export class Approvals {
     private preferences?: Pick<RuntimePreferences, 'get'>,
     private onRequested?: (taskId: string, requestId: string) => void,
   ) {}
+  private webFetchSkipChecker?: (url: string) => boolean
+  private timeoutPolicyReader?: () => { defaultTimeoutMs: number }
+  setWebFetchSkipChecker(check: (url: string) => boolean) {
+    this.webFetchSkipChecker = check
+  }
+  setTimeoutPolicy(read: () => { defaultTimeoutMs: number }) {
+    this.timeoutPolicyReader = read
+  }
   private requests = new Map<
     string,
     {
@@ -96,29 +115,51 @@ export class Approvals {
     kind?: 'web' | 'command',
     scopes?: ApprovalScopes,
   ): Promise<ApprovalDecision> {
-    if (signal.aborted) return Promise.resolve('deny' as const)
+    return this.requestWithEdits(taskId, title, detail, signal, kind, scopes).then(
+      (outcome) => outcome.decision,
+    )
+  }
+  requestWithEdits(
+    taskId: string,
+    title: string,
+    detail: string,
+    signal: AbortSignal,
+    kind?: 'web' | 'command',
+    scopes?: ApprovalScopes,
+  ): Promise<{
+    decision: ApprovalDecision
+    editedArgs?: Record<string, string | boolean | number>
+  }> {
+    if (signal.aborted) return Promise.resolve({ decision: 'deny' as const })
     // Provider adapters classify rule eligibility; tool names and display text are not authority.
     const web = kind === 'web'
     const globalWeb = web && this.preferences?.get().allowWebRequests
+    const webUrl = web ? webUrlForApproval(detail) : undefined
+    const policySkipWeb = Boolean(web && webUrl && this.webFetchSkipChecker?.(webUrl))
     const task = this.store?.get().tasks.find((item) => item.id === taskId)
     const project = this.store?.get().repositories.find((item) => item.id === task?.repositoryId)
     const command = kind === 'command' ? commandForApproval(detail, project?.path) : undefined
     if (
       (command && project?.approvedCommands?.includes(command)) ||
       (web && project?.approvedWebRequests) ||
-      globalWeb
+      globalWeb ||
+      policySkipWeb
     ) {
       this.activity?.add('approval', taskId, title, {
         command,
         web,
-        status: globalWeb ? 'allowed-by-runtime-rule' : 'allowed-by-project-rule',
+        status: policySkipWeb
+          ? 'allowed-by-webfetch-policy'
+          : globalWeb
+            ? 'allowed-by-runtime-rule'
+            : 'allowed-by-project-rule',
       })
-      return Promise.resolve('approve' as const)
+      return Promise.resolve({ decision: 'approve' as const })
     }
     const id = randomUUID()
     this.activity?.add('approval', taskId, title, { id, detail, status: 'requested' })
     this.onRequested?.(taskId, id)
-    return new Promise<ApprovalDecision>((resolve) => {
+    return new Promise((resolve) => {
       const finish = (
         decision: ApprovalDecision,
         end: ApprovalEnd = 'decided',
@@ -129,6 +170,10 @@ export class Approvals {
         signal.removeEventListener('abort', abort)
         this.requests.delete(id)
         this._revision++
+        const editedArgs = decision !== 'deny' ? this.consumeEditedArgs(id) : undefined
+        if (decision === 'deny') this.consumeEditedArgs(id)
+        if (end === 'expired') this.recordTimeout(taskId)
+        else if (end === 'decided') this.resetTimeouts(taskId)
         this.outcomes.set(id, { end, decision: recorded })
         if (this.outcomes.size > outcomeLimit)
           this.outcomes.delete(this.outcomes.keys().next().value!)
@@ -141,16 +186,21 @@ export class Approvals {
             allow: decision !== 'deny',
             decision: recorded,
             status: 'resolved',
+            ...(editedArgs ? { editedArgs } : {}),
             ...(end === 'decided' ? {} : { reason: end }),
           })
         } catch (error) {
           console.error('Could not record approval', error)
         }
-        resolve(decision)
+        resolve({ decision, ...(editedArgs ? { editedArgs } : {}) })
       }
       // The signal aborts when the turn ends or the provider withdraws this request.
       const abort = () => finish('deny', 'withdrawn')
-      const timer = setTimeout(() => finish('deny', 'expired'), 10 * 60 * 1000)
+      const timeoutMs = Math.max(
+        30_000,
+        this.timeoutPolicyReader?.().defaultTimeoutMs ?? 10 * 60 * 1000,
+      )
+      const timer = setTimeout(() => finish('deny', 'expired'), timeoutMs)
       this.requests.set(id, {
         web,
         command,

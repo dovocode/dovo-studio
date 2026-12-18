@@ -1,6 +1,9 @@
 import { isolateRegression, regressionIsolationEnabled } from './isolate-regression.js'
 import { readRoutineSource, routineSourceContent } from './source-monitor.js'
 import { runAutomationPrecheck } from './precheck-runner.js'
+import { runAutomationGateScript, type WorkflowEnhancementStore } from './gate-and-workflows.js'
+import { dirname, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
 import { replayAutomation, replayEvidence } from './replay.js'
 import { runAudit } from './run-audit.js'
 import { createRoutineChangeTable, forgetRoutineChanges } from './routine-provenance.js'
@@ -132,6 +135,10 @@ export class Jobs {
   private readingPipelineWaits = false
   private githubTriggers?: GithubTriggers
   private mcpEventTriggers?: McpEventTriggers
+  private workflowEnhancements?: WorkflowEnhancementStore
+  setWorkflowEnhancements(enhancements: WorkflowEnhancementStore) {
+    this.workflowEnhancements = enhancements
+  }
   private unsubscribeBotPolicy: () => void
   private scheduleErrors = new Map<string, string>()
   private next = new Map<
@@ -1810,12 +1817,90 @@ export class Jobs {
   private advanceEffect(id: string) {
     return Effect.gen({ self: this }, function* () {
       const initial = this.runs.get(id)
-      if (initial?.flow.monitor && !initial.sourceChecked) {
-        const monitor = initial.flow.monitor
+      if (initial && !initial.sourceChecked && this.workflowEnhancements) {
+        const gateCfg = this.workflowEnhancements.getGateConfig(initial.automationId)
+        if (gateCfg.expiresAt) {
+          const expiresMs = Date.parse(gateCfg.expiresAt)
+          if (Number.isFinite(expiresMs) && expiresMs <= Date.now()) {
+            this.save({
+              ...initial,
+              sourceChecked: true,
+              sourceText: `Automation skipped: expired at ${gateCfg.expiresAt}.`,
+              outcome: 'unchanged' as const,
+            })
+            this.finish(id, 'completed')
+            return
+          }
+        }
+        if (gateCfg.gateScript) {
+          const automatic =
+            initial.deliveryKey &&
+            !initial.deliveryKey.startsWith('manual:') &&
+            !initial.deliveryKey.startsWith('manual-mcp-event:')
+          const stateDir = join(
+            !this.db.name || this.db.name === ':memory:'
+              ? tmpdir()
+              : dirname(resolve(this.db.name)),
+            'gate-state',
+          )
+          const gateExit = yield* Effect.exit(
+            Effect.tryPromise(async () => {
+              let cwd = ''
+              const firstTask = initial.flow.nodes.find((node) => node.data.kind === 'task')
+              if (firstTask?.data.botId && this.botServices) {
+                cwd = await this.botServices.checkouts.fileDirectory(firstTask.data.botId)
+              } else if (firstTask?.data.repositoryId) {
+                cwd =
+                  this.store
+                    .get()
+                    .repositories.find((repo) => repo.id === firstTask.data.repositoryId)?.path ??
+                  ''
+              }
+              return runAutomationGateScript({
+                automationId: initial.automationId,
+                gateScript: gateCfg.gateScript!,
+                timeoutSeconds: gateCfg.gateTimeoutSeconds,
+                stateDir,
+                cwd: cwd || process.cwd(),
+              })
+            }),
+          )
+          if (this.stopping || this.runs.get(id) !== initial) return
+          if (Exit.isFailure(gateExit)) return yield* Effect.failCause(gateExit.cause)
+          const gate = gateExit.value
+          if (gate.decision === 'error') {
+            return yield* Effect.fail(
+              new Error(gate.stderr || `Automation gate script exited with code ${gate.exitCode}.`),
+            )
+          }
+          if (gate.decision === 'skip' && automatic) {
+            this.save({
+              ...initial,
+              sourceChecked: true,
+              sourceUrl: `gate:${gateCfg.gateScript.slice(0, 120)}`,
+              sourceText: gate.stdout,
+              outcome: 'unchanged' as const,
+            })
+            this.finish(id, 'completed')
+            return
+          }
+          if (!initial.flow.monitor) {
+            this.save({
+              ...initial,
+              sourceChecked: true,
+              sourceUrl: `gate:${gateCfg.gateScript.slice(0, 120)}`,
+              sourceText: gate.stdout,
+            })
+          }
+        }
+      }
+      const afterGate = this.runs.get(id)
+      if (afterGate?.flow.monitor && !afterGate.sourceChecked) {
+        const monitor = afterGate.flow.monitor
         const automatic =
-          initial.deliveryKey &&
-          !initial.deliveryKey.startsWith('manual:') &&
-          !initial.deliveryKey.startsWith('manual-mcp-event:')
+          afterGate.deliveryKey &&
+          !afterGate.deliveryKey.startsWith('manual:') &&
+          !afterGate.deliveryKey.startsWith('manual-mcp-event:')
         let precheckStdout: string | undefined
         if (monitor.precheck) {
           const precheckConfig = monitor.precheck
@@ -1823,7 +1908,7 @@ export class Jobs {
             Effect.tryPromise(async () => {
               let cwd = precheckConfig.cwd?.trim() || ''
               if (!cwd) {
-                const firstTask = initial.flow.nodes.find((node) => node.data.kind === 'task')
+                const firstTask = afterGate.flow.nodes.find((node) => node.data.kind === 'task')
                 if (firstTask?.data.botId && this.botServices) {
                   cwd = await this.botServices.checkouts.fileDirectory(firstTask.data.botId)
                 } else if (firstTask?.data.repositoryId) {
@@ -1842,7 +1927,7 @@ export class Jobs {
               })
             }),
           )
-          if (this.stopping || this.runs.get(id) !== initial) return
+          if (this.stopping || this.runs.get(id) !== afterGate) return
           if (Exit.isFailure(precheckExit)) return yield* Effect.failCause(precheckExit.cause)
           const outcome = precheckExit.value
           if (outcome.timedOut) {
@@ -1851,7 +1936,7 @@ export class Jobs {
           precheckStdout = outcome.stdout
           if (!outcome.shouldRunModel && automatic) {
             this.save({
-              ...initial,
+              ...afterGate,
               sourceChecked: true,
               sourceUrl: `precheck:${precheckConfig.command.slice(0, 120)}`,
               sourceText: outcome.stdout,
@@ -1862,7 +1947,7 @@ export class Jobs {
           }
           if (!monitor.mcp && !monitor.url.trim()) {
             this.save({
-              ...initial,
+              ...afterGate,
               sourceChecked: true,
               sourceUrl: `precheck:${precheckConfig.command.slice(0, 120)}`,
               sourceText: outcome.stdout,
@@ -1884,7 +1969,7 @@ export class Jobs {
                   monitor.jsonPointer,
                 )
               const ids = new Set(
-                initial.flow.nodes
+                afterGate.flow.nodes
                   .filter((node) => node.data.kind === 'task')
                   .map((node) => node.data.botId),
               )
@@ -1911,11 +1996,11 @@ export class Jobs {
           if (this.stopping || this.runs.get(id) !== currentAfterPrecheck) return
           if (Exit.isFailure(result)) return yield* Effect.failCause(result.cause)
           const source = result.value
-          const baseline = this.sourceBaseline(initial.automationId)
+          const baseline = this.sourceBaseline(afterGate.automationId)
           // An older baseline has no outcome. Use run history while it remains. After it
           // expires, the baseline is the last known outcome, and only a completed run writes it.
           const previous = [...this.runs.values()]
-            .filter((r) => r.id !== id && r.automationId === initial.automationId)
+            .filter((r) => r.id !== id && r.automationId === afterGate.automationId)
             .sort((a, b) =>
               (a.finishedAt ?? a.createdAt).localeCompare(b.finishedAt ?? b.createdAt),
             )
@@ -1925,7 +2010,7 @@ export class Jobs {
             automatic &&
             lastStatus === 'completed' &&
             baseline?.url === source.url &&
-            baseline?.jsonPointer === initial.flow.monitor.jsonPointer &&
+            baseline?.jsonPointer === monitor.jsonPointer &&
             baseline?.hash === source.hash
           const combinedText = precheckStdout
             ? `[Shell precheck output]\n${precheckStdout}\n\n[Monitored source]\n${source.text}`
@@ -1934,10 +2019,9 @@ export class Jobs {
             ...currentAfterPrecheck,
             sourceChecked: true,
             sourceHash: source.hash,
-            sourceJsonPointer: initial.flow.monitor.jsonPointer,
+            sourceJsonPointer: monitor.jsonPointer,
             previousSourceText:
-              baseline?.url === source.url &&
-              baseline.jsonPointer === initial.flow.monitor.jsonPointer
+              baseline?.url === source.url && baseline.jsonPointer === monitor.jsonPointer
                 ? baseline.text
                 : undefined,
             sourceUrl: source.url,

@@ -128,7 +128,8 @@ export function createCompetitiveRoute(s: Services) {
         if (input.editedArgs) {
           s.approvals.recordEditedArgs(input.approvalId, input.editedArgs)
         }
-        s.approvals.resetTimeouts(input.approvalId)
+        const pending = s.approvals.list().find((item) => item.id === input.approvalId)
+        s.approvals.resetTimeouts(pending?.taskId ?? input.approvalId)
         return { ok: true, approvalId: input.approvalId, editedArgs: input.editedArgs ?? {} }
       }
 
@@ -282,12 +283,13 @@ export function createCompetitiveRoute(s: Services) {
         const snap = s.round34.ptyReplay.getReplayBuffer(input.terminalId)
         const text = snap.replayBase64
           ? Buffer.from(snap.replayBase64, 'base64').toString('utf8')
-          : ''
+          : (s.terminals.readTranscript(input.terminalId) ?? '')
         const lines = text ? text.split(/\r\n|\r|\n/).length : 0
+        const info = s.terminals.list().find((item) => item.id === input.terminalId)
         return {
           export: {
             terminalId: input.terminalId,
-            title: `Terminal ${input.terminalId}`,
+            title: info?.customTitle || info?.title || `Terminal ${input.terminalId}`,
             lines,
             text,
             truncated: snap.truncated,
@@ -540,7 +542,19 @@ export function createCompetitiveRoute(s: Services) {
         const input = (yield* serviceResult(body(request, 128 * 1024))) as {
           rows?: AuditTrailRow[]
         }
-        return { csv: s.competitive.exportAuditCsv(input.rows ?? []) }
+        const rows =
+          Array.isArray(input.rows) && input.rows.length > 0
+            ? input.rows
+            : s.activity.list('', '', 0, '', false, 100).events.map((ev): AuditTrailRow => ({
+                timestamp: ev.time,
+                category: ev.kind,
+                taskId: ev.scope,
+                actor: 'runtime',
+                action: ev.summary,
+                outcome: 'recorded',
+                detail: ev.payload.slice(0, 500),
+              }))
+        return { csv: s.competitive.exportAuditCsv(rows) }
       }
 
       // #58 Opt-in Local OTLP Exporter
@@ -549,7 +563,7 @@ export function createCompetitiveRoute(s: Services) {
         if (input.config) {
           if (agentDeviceAccess) throw new HttpError(403, 'Human device required.')
           const valid = decode(otlpExportConfigSchema, input.config)
-          return { config: s.competitive.otlp.setConfig(valid) }
+          return { config: s.competitive.setOtlpConfig(valid) }
         }
         return { config: s.competitive.otlp.getConfig() }
       }

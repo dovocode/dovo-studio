@@ -1552,6 +1552,7 @@ export function route(
           path === '/api/bots/proactive-rules/set' ||
           path.startsWith('/api/previews/browser/takeover/') ||
           path === '/api/previews/browser/history-import' ||
+          path === '/api/previews/browser/history-import/list' ||
           path === '/api/connectors/messaging/local-ingest')
       )
         return yield* tierFeaturesRoute(request, path, agentDeviceAccess, device.id)

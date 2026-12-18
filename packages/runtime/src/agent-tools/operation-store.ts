@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type Database from 'better-sqlite3'
 import type { Services } from '../services.js'
 
 export type OperationStatus =
@@ -195,18 +196,129 @@ export type ExperimentRecord = {
 
 const MAX_ITEMS = 400
 
+class PersistedMap<V> extends Map<string, V> {
+  private readonly upsertStmt?: Database.Statement
+  private readonly deleteStmt?: Database.Statement
+  private readonly clearStmt?: Database.Statement
+
+  constructor(
+    private readonly collection: string,
+    db?: Database.Database,
+  ) {
+    super()
+    if (db) {
+      this.upsertStmt = db.prepare(
+        `INSERT INTO agent_primitives_kv (collection, id, payload, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(collection, id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
+      )
+      this.deleteStmt = db.prepare(
+        `DELETE FROM agent_primitives_kv WHERE collection = ? AND id = ?`,
+      )
+      this.clearStmt = db.prepare(`DELETE FROM agent_primitives_kv WHERE collection = ?`)
+      const rows = db
+        .prepare(
+          `SELECT id, payload FROM agent_primitives_kv WHERE collection = ? ORDER BY updated_at ASC`,
+        )
+        .all(collection) as Array<{ id: string; payload: string }>
+      for (const row of rows) {
+        try {
+          super.set(row.id, JSON.parse(row.payload) as V)
+        } catch {
+          // Ignore malformed persisted row.
+        }
+      }
+    }
+  }
+
+  override set(key: string, value: V): this {
+    super.set(key, value)
+    if (this.upsertStmt) {
+      try {
+        this.upsertStmt.run(this.collection, key, JSON.stringify(value), new Date().toISOString())
+      } catch {
+        // Ignore if database has been closed during teardown.
+      }
+    }
+    return this
+  }
+
+  override delete(key: string): boolean {
+    const existed = super.delete(key)
+    if (existed && this.deleteStmt) {
+      try {
+        this.deleteStmt.run(this.collection, key)
+      } catch {
+        // Ignore if database has been closed during teardown.
+      }
+    }
+    return existed
+  }
+
+  override clear(): void {
+    super.clear()
+    if (this.clearStmt) {
+      try {
+        this.clearStmt.run(this.collection)
+      } catch {
+        // Ignore if database has been closed during teardown.
+      }
+    }
+  }
+}
+
+export interface OperationHandlers {
+  cancel?: () => Promise<void> | void
+  retry?: () => Promise<unknown> | unknown
+}
+
 export class AgentPrimitiveRuntimeStore {
-  readonly operations = new Map<string, OperationReceipt>()
-  readonly evidence = new Map<string, EvidenceRecord>()
-  readonly proposals = new Map<string, PreparedProposal>()
-  readonly bundles = new Map<string, WorkspaceBundleRecord>()
-  readonly watches = new Map<string, WatchSubscription>()
-  readonly uiFlows = new Map<string, UiFlowRecord>()
+  readonly operations: Map<string, OperationReceipt>
+  readonly evidence: Map<string, EvidenceRecord>
+  readonly proposals: Map<string, PreparedProposal>
+  readonly bundles: Map<string, WorkspaceBundleRecord>
+  readonly watches: Map<string, WatchSubscription>
+  readonly uiFlows: Map<string, UiFlowRecord>
   readonly roomStates = new Map<string, Map<string, RoomStateEntry>>()
   readonly roomClaims = new Map<string, Map<string, RoomClaim>>()
-  readonly botAsks = new Map<string, BotAskRecord>()
-  readonly experiments = new Map<string, ExperimentRecord>()
+  readonly botAsks: Map<string, BotAskRecord>
+  readonly experiments: Map<string, ExperimentRecord>
   private readonly waiters = new Map<string, Set<() => void>>()
+  private readonly handlers = new Map<string, OperationHandlers>()
+
+  constructor(db?: Database.Database) {
+    if (db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS agent_primitives_kv (
+          collection TEXT NOT NULL,
+          id TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (collection, id)
+        );
+      `)
+    }
+    this.operations = new PersistedMap<OperationReceipt>('operations', db)
+    this.evidence = new PersistedMap<EvidenceRecord>('evidence', db)
+    this.proposals = new PersistedMap<PreparedProposal>('proposals', db)
+    this.bundles = new PersistedMap<WorkspaceBundleRecord>('bundles', db)
+    this.watches = new PersistedMap<WatchSubscription>('watches', db)
+    this.uiFlows = new PersistedMap<UiFlowRecord>('uiFlows', db)
+    this.botAsks = new PersistedMap<BotAskRecord>('botAsks', db)
+    this.experiments = new PersistedMap<ExperimentRecord>('experiments', db)
+  }
+
+  registerOperationHandlers(id: string, handlers: OperationHandlers) {
+    this.handlers.set(id, { ...this.handlers.get(id), ...handlers })
+  }
+
+  getOperationHandlers(id: string): OperationHandlers | undefined {
+    return this.handlers.get(id)
+  }
+
+  clearOperationHandlers(id: string) {
+    this.handlers.delete(id)
+  }
 
   createOperation(input: {
     taskId: string
@@ -369,7 +481,7 @@ const stores = new WeakMap<Services['store'], AgentPrimitiveRuntimeStore>()
 export function agentPrimitiveStore(s: Services): AgentPrimitiveRuntimeStore {
   let store = stores.get(s.store)
   if (!store) {
-    store = new AgentPrimitiveRuntimeStore()
+    store = new AgentPrimitiveRuntimeStore(s.db)
     stores.set(s.store, store)
   }
   return store

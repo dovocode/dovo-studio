@@ -162,6 +162,7 @@ type WorkbenchProps = {
   browserFrames?: StudioHostApi['browserFrames']
   browserExtensions?: StudioHostApi['browserExtensions']
   onBrowserContextAction?: StudioHostApi['onBrowserContextAction']
+  onBrowserWebMcpTools?: StudioHostApi['onBrowserWebMcpTools']
   onOpenLink?: (listener: (url: string) => void) => () => void
   openBrowserLink?: StudioHostApi['openBrowserLink']
   accountStorage?: StudioHostApi['accountStorage']
@@ -308,6 +309,7 @@ function WorkbenchContent({
   defaultBrowser,
   browserExtensions,
   onBrowserContextAction,
+  onBrowserWebMcpTools,
   browserFrames,
   browserWindowId,
   browserPageOnly,
@@ -1263,6 +1265,7 @@ function WorkbenchContent({
       defaultBrowser,
       browserExtensions,
       onBrowserContextAction,
+      onBrowserWebMcpTools,
       onBrowserWorkspaceFocus,
       onBrowserPreviewInput,
       onBrowserMediaChange,
@@ -1298,6 +1301,7 @@ function WorkbenchContent({
       defaultBrowser,
       browserExtensions,
       onBrowserContextAction,
+      onBrowserWebMcpTools,
       onBrowserWorkspaceFocus,
       onBrowserPreviewInput,
       onBrowserMediaChange,

@@ -269,6 +269,28 @@ contextBridge.exposeInMainWorld('dovo', {
     ipcRenderer.on('browser:context-action', handler)
     return () => ipcRenderer.removeListener('browser:context-action', handler)
   },
+  onBrowserWebMcpTools: (
+    listener: (event: {
+      key: string
+      origin: string
+      tools: Array<
+        import('@dovo/protocol').WebMcpTool & { requiresApproval: boolean; risk: string }
+      >
+    }) => void,
+  ) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: {
+        key: string
+        origin: string
+        tools: Array<
+          import('@dovo/protocol').WebMcpTool & { requiresApproval: boolean; risk: string }
+        >
+      },
+    ) => listener(payload)
+    ipcRenderer.on('browser:webmcp-tools', handler)
+    return () => ipcRenderer.removeListener('browser:webmcp-tools', handler)
+  },
   browserFrames: ((key, listener) => {
     const handler = (
       _event: Electron.IpcRendererEvent,

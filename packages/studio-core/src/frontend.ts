@@ -145,6 +145,15 @@ export interface StudioHostApi {
   onBrowserContextAction?: (
     listener: (action: import('@dovo/protocol').BrowserContextAction) => void,
   ) => () => void
+  onBrowserWebMcpTools?: (
+    listener: (event: {
+      key: string
+      origin: string
+      tools: Array<
+        import('@dovo/protocol').WebMcpTool & { requiresApproval: boolean; risk: string }
+      >
+    }) => void,
+  ) => () => void
   browserExtensions?: import('@dovo/protocol').BrowserExtensionBridge
   /** Opens a recognized forge PR in native details; false leaves normal link handling. */
   openPullLink?: (url: string, origin?: { runtimeId?: string; repositoryId?: string }) => boolean

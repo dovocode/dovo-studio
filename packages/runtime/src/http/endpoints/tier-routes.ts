@@ -234,6 +234,33 @@ export function tierFeaturesRoute(
         return { active: false }
       }
 
+      if (path === '/api/previews/browser/history-import/list') {
+        const profileId =
+          raw &&
+          typeof raw === 'object' &&
+          'dovoProfileId' in raw &&
+          typeof (raw as { dovoProfileId?: unknown }).dovoProfileId === 'string'
+            ? (raw as { dovoProfileId: string }).dovoProfileId
+            : undefined
+        const rows = profileId
+          ? (s.db
+              .prepare('SELECT id, value FROM documents WHERE id = ?')
+              .all(`browser-history-import:${profileId}`) as Array<{ id: string; value: string }>)
+          : (s.db
+              .prepare("SELECT id, value FROM documents WHERE id LIKE 'browser-history-import:%'")
+              .all() as Array<{ id: string; value: string }>)
+        const imports = rows
+          .map((row) => {
+            try {
+              return JSON.parse(row.value) as Record<string, unknown>
+            } catch {
+              return null
+            }
+          })
+          .filter((entry): entry is Record<string, unknown> => entry !== null)
+        return { imports }
+      }
+
       if (path === '/api/previews/browser/history-import') {
         if (agentAccess) throw new HttpError(403, 'Import browser data from a paired human client.')
         const input = decode(browserHistoryImportReq, raw)

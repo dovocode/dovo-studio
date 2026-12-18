@@ -22,6 +22,7 @@ import {
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { resolveContainedPath } from './code-intel-tools.js'
+import { compareImages } from './png-diff.js'
 
 const runExec = promisify(execFile)
 
@@ -211,8 +212,9 @@ export async function runEnvDoctorTool(s: Services, taskId: string, raw: unknown
 }
 
 /**
- * Compare two screenshot files inside the thread checkout and report byte/size difference metrics
- * so agents can verify whether a UI change altered rendered output.
+ * Compare two screenshot files inside the thread checkout and report real pixel-level difference
+ * metrics for PNG images (with byte-level fallback for other formats) so agents can verify
+ * whether a UI change altered rendered output.
  */
 export async function runVisualDiffTool(s: Services, taskId: string, raw: unknown) {
   const command = decode(visualDiffToolInputSchema, unwrapCommand(raw))
@@ -221,19 +223,10 @@ export async function runVisualDiffTool(s: Services, taskId: string, raw: unknow
   const beforeFull = resolveContainedPath(cwd, command.beforePath)
   const afterFull = resolveContainedPath(cwd, command.afterPath)
   const [beforeBuf, afterBuf] = await Promise.all([readFile(beforeFull), readFile(afterFull)])
-  const maxLen = Math.max(beforeBuf.length, afterBuf.length, 1)
-  const minLen = Math.min(beforeBuf.length, afterBuf.length)
-  let differingBytes = Math.abs(beforeBuf.length - afterBuf.length)
-  for (let i = 0; i < minLen; i++) {
-    if (beforeBuf[i] !== afterBuf[i]) differingBytes++
-  }
-  const diffRatio = Math.round((differingBytes / maxLen) * 10_000) / 10_000
+  const diff = compareImages(beforeBuf, afterBuf)
   return {
     beforePath: command.beforePath,
     afterPath: command.afterPath,
-    beforeBytes: beforeBuf.length,
-    afterBytes: afterBuf.length,
-    identical: differingBytes === 0,
-    diffRatio,
+    ...diff,
   }
 }

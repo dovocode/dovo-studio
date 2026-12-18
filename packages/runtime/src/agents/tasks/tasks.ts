@@ -1,5 +1,6 @@
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
 import type { BriefService } from '../../briefs/brief-service.js'
+import type { CompetitiveRuntimeStore } from '../../runtime-competitive.js'
 import type { BackgroundCompactionCoordinator } from './background-compaction.js'
 import { WorkerCapacity } from './worker-capacity.js'
 import { totalmem } from 'node:os'
@@ -435,6 +436,9 @@ export class Tasks {
   }
   setBriefs(briefs: BriefService) {
     this.runner.setBriefs(briefs)
+  }
+  setCompetitive(competitive: CompetitiveRuntimeStore) {
+    this.runner.setCompetitive(competitive)
   }
   taskToolsAddress() {
     return this.taskTools

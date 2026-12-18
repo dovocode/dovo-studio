@@ -26,6 +26,7 @@ import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { resolveContainedPath, resolveToolCheckoutDir } from './code-intel-tools.js'
 import { parseGitPorcelainZ } from './git-porcelain.js'
+import { compareImages } from './png-diff.js'
 import {
   agentPrimitiveStore,
   type WatchCondition,
@@ -271,20 +272,68 @@ export async function runOperationTool(
     if (['succeeded', 'failed', 'cancelled'].includes(op.status)) {
       return { operation: op, alreadySettled: true }
     }
-    const updated = store.updateOperation(op.id, { status: 'cancelled', retryable: false })
-    return { operation: updated ?? op, cancelled: true }
+    const handlers = store.getOperationHandlers(op.id)
+    let cancelError: string | undefined
+    if (handlers?.cancel) {
+      try {
+        await handlers.cancel()
+      } catch (error) {
+        cancelError = error instanceof Error ? error.message : String(error)
+      }
+    }
+    store.clearOperationHandlers(op.id)
+    // Invalidate any pending proposal linked to this operation so it cannot execute after cancellation.
+    const nowIso = new Date().toISOString()
+    for (const [propId, proposal] of store.proposals) {
+      if (proposal.operationId === op.id && !proposal.consumedAt) {
+        store.proposals.set(propId, { ...proposal, consumedAt: nowIso })
+      }
+    }
+    const updated = store.updateOperation(op.id, {
+      status: 'cancelled',
+      retryable: false,
+      ...(cancelError ? { error: cancelError } : {}),
+    })
+    return {
+      operation: updated ?? op,
+      cancelled: true,
+      invokedLiveCancel: Boolean(handlers?.cancel),
+    }
   }
 
   // retry
   if (!op.retryable && op.status !== 'failed' && op.status !== 'unknown') {
     throw new HttpError(409, `Operation "${op.id}" in state "${op.status}" is not retryable.`)
   }
-  const retried = store.updateOperation(op.id, {
-    status: 'queued',
+  const handlers = store.getOperationHandlers(op.id)
+  if (!handlers?.retry) {
+    throw new HttpError(
+      409,
+      `Operation "${op.id}" has no automated retry handler registered; re-run the originating tool directly.`,
+    )
+  }
+  store.updateOperation(op.id, {
+    status: 'running',
     error: undefined,
     reconciliationRequired: undefined,
   })
-  return { operation: retried ?? op, retried: true }
+  try {
+    const result = await handlers.retry()
+    const succeeded = store.updateOperation(op.id, {
+      status: 'succeeded',
+      result,
+      error: undefined,
+      reconciliationRequired: undefined,
+    })
+    return { operation: succeeded ?? op, retried: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const failed = store.updateOperation(op.id, {
+      status: 'failed',
+      error: message,
+    })
+    return { operation: failed ?? op, retried: true, error: message }
+  }
 }
 
 /** Receive a sanitized workspace bundle transferred from a paired Dovo runtime. */
@@ -1222,28 +1271,27 @@ export async function runUiFlowTool(s: Services, taskId: string, raw: unknown, r
     const root = await resolveToolCheckoutDir(s, taskId)
     const beforeBuf = await readFile(resolveContainedPath(root, command.beforePath))
     const afterBuf = await readFile(resolveContainedPath(root, command.afterPath))
-    const beforeHash = createHash('sha256').update(beforeBuf).digest('hex')
-    const afterHash = createHash('sha256').update(afterBuf).digest('hex')
-    const identical = beforeHash === afterHash
+    const diff = compareImages(beforeBuf, afterBuf)
     const evidence = store.recordEvidence({
       taskId,
       kind: 'screenshot',
       producer: 'ui_flow.compare',
       runtimeId: s.runtimeId,
-      summary: identical ? 'Screenshots are byte-identical' : 'Visual difference detected',
+      summary: diff.identical
+        ? diff.mode === 'pixel'
+          ? `Screenshots are pixel-identical (${diff.beforeWidth}x${diff.beforeHeight})`
+          : 'Screenshots are byte-identical'
+        : diff.mode === 'pixel'
+          ? `Visual difference detected: ${diff.differentPixels}/${diff.totalPixels} pixels changed (${Math.round(diff.diffRatio * 10000) / 100}%)`
+          : `Visual difference detected (${Math.round(diff.diffRatio * 10000) / 100}% bytes changed)`,
       data: {
         beforePath: command.beforePath,
         afterPath: command.afterPath,
-        beforeBytes: beforeBuf.byteLength,
-        afterBytes: afterBuf.byteLength,
-        identical,
+        ...diff,
       },
     })
     return {
-      identical,
-      beforeBytes: beforeBuf.byteLength,
-      afterBytes: afterBuf.byteLength,
-      byteDelta: afterBuf.byteLength - beforeBuf.byteLength,
+      ...diff,
       evidenceId: evidence.id,
     }
   }
@@ -1421,8 +1469,181 @@ export async function runUiFlowTool(s: Services, taskId: string, raw: unknown, r
         })
       }
     }
+  } else if (flow.target === 'device') {
+    const deviceId = flow.targetId?.trim()
+    if (!deviceId) {
+      executionError = 'Device UI flow requires targetId set to the target device ID.'
+      for (const a of assertions) {
+        results.push({ kind: a.kind, passed: false, detail: executionError })
+      }
+    } else {
+      const DEVICE_ACTIONS = new Set([
+        'boot',
+        'shutdown',
+        'open',
+        'screenshot',
+        'accessibility',
+        'launch',
+        'relaunch',
+        'portrait',
+        'landscape',
+        'light',
+        'dark',
+        'readiness',
+        'ui_snapshot',
+        'ui_tap',
+        'ui_wait',
+        'deep-link',
+        'stop',
+      ])
+      const authorize = () => {}
+      const runDeviceAction = async (
+        action: string,
+        extra: {
+          label?: string
+          byId?: boolean
+          timeoutMs?: number
+          url?: string
+          bundleId?: string
+        } = {},
+      ) =>
+        await s.deviceHosts.action(
+          {
+            taskId,
+            id: deviceId,
+            action: action as Parameters<typeof s.deviceHosts.action>[0]['action'],
+            ...extra,
+          },
+          true,
+          undefined,
+          authorize,
+        )
+      try {
+        if (command.action === 'run' || command.action === 'replay') {
+          for (const step of flow.steps) {
+            const rawAction = typeof step.action === 'string' ? step.action : ''
+            const mappedAction =
+              rawAction === 'tap' || rawAction === 'click'
+                ? 'ui_tap'
+                : rawAction === 'wait'
+                  ? 'ui_wait'
+                  : rawAction === 'navigate' || rawAction === 'goto'
+                    ? 'deep-link'
+                    : rawAction
+            if (!DEVICE_ACTIONS.has(mappedAction)) {
+              throw new Error(`Unsupported device step action: ${rawAction || 'unknown'}`)
+            }
+            const label =
+              typeof step.label === 'string'
+                ? step.label
+                : typeof step.selector === 'string'
+                  ? step.selector
+                  : undefined
+            const byId = typeof step.byId === 'boolean' ? step.byId : undefined
+            const timeoutMs =
+              typeof step.timeoutMs === 'number' && Number.isFinite(step.timeoutMs)
+                ? Math.max(1, Math.min(20_000, Math.round(step.timeoutMs)))
+                : undefined
+            const url = typeof step.url === 'string' ? step.url : undefined
+            const bundleId = typeof step.bundleId === 'string' ? step.bundleId : undefined
+            await runDeviceAction(mappedAction, {
+              ...(label ? { label } : {}),
+              ...(byId !== undefined ? { byId } : {}),
+              ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+              ...(url ? { url } : {}),
+              ...(bundleId ? { bundleId } : {}),
+            })
+            stepsExecuted += 1
+          }
+        }
+
+        if (command.action === 'capture') {
+          const shot = await runDeviceAction('screenshot')
+          capturedScreenshotBytes = shot.image ? Buffer.from(shot.image, 'base64').byteLength : 0
+        }
+
+        let cachedNodes:
+          | Array<{ label?: string; identifier?: string; enabled: boolean }>
+          | undefined
+        const readNodes = async () => {
+          if (cachedNodes) return cachedNodes
+          const snap = await runDeviceAction('ui_snapshot')
+          cachedNodes = snap.nodes ?? []
+          return cachedNodes
+        }
+
+        for (const a of assertions) {
+          if (a.kind === 'screenshot_matches') {
+            const shot = await runDeviceAction('screenshot')
+            const actualHash = shot.image
+              ? createHash('sha256').update(Buffer.from(shot.image, 'base64')).digest('hex')
+              : ''
+            const passed = a.expected ? actualHash === a.expected : Boolean(actualHash)
+            results.push({
+              kind: a.kind,
+              passed,
+              detail: a.expected
+                ? passed
+                  ? `Device screenshot sha256 matched ${a.expected.slice(0, 12)}`
+                  : `Device screenshot sha256 ${actualHash.slice(0, 12)} did not match expected ${a.expected.slice(0, 12)}`
+                : `Captured device screenshot sha256 ${actualHash.slice(0, 12)}`,
+            })
+            continue
+          }
+          if (
+            a.kind === 'element_visible' ||
+            a.kind === 'element_absent' ||
+            a.kind === 'text_equals'
+          ) {
+            const nodes = await readNodes()
+            const target = (a.selector || a.expected || '').trim()
+            const needle = target.toLowerCase()
+            const matched = nodes.find((node) => {
+              const label = (node.label ?? '').trim()
+              const ident = (node.identifier ?? '').trim()
+              if (a.kind === 'text_equals') {
+                return label === (a.expected ?? target).trim()
+              }
+              return label.toLowerCase().includes(needle) || ident.toLowerCase().includes(needle)
+            })
+            if (a.kind === 'element_absent') {
+              results.push({
+                kind: a.kind,
+                passed: !matched,
+                detail: !matched
+                  ? `Device UI element absent: ${target}`
+                  : `Device UI element still present: ${matched.label ?? matched.identifier ?? target}`,
+              })
+            } else {
+              results.push({
+                kind: a.kind,
+                passed: Boolean(matched),
+                detail: matched
+                  ? `Device UI matched "${matched.label ?? matched.identifier ?? target}"`
+                  : `Device UI element not found: ${target}`,
+              })
+            }
+            continue
+          }
+          results.push({
+            kind: a.kind,
+            passed: false,
+            detail: `Unsupported device assertion kind: ${a.kind}`,
+          })
+        }
+      } catch (error) {
+        executionError = error instanceof Error ? error.message : String(error)
+        for (const a of assertions.slice(results.length)) {
+          results.push({
+            kind: a.kind,
+            passed: false,
+            detail: `Device execution failed: ${executionError.slice(0, 240)}`,
+          })
+        }
+      }
+    }
   } else {
-    executionError = `Target "${flow.target}" cannot execute automated DOM steps/assertions via ui_flow; use the dedicated ${flow.target === 'device' ? 'device' : 'studio_ui'} tool and ui_flow.compare for visual diffs.`
+    executionError = `Target "${flow.target}" cannot execute automated DOM steps/assertions via ui_flow; use the dedicated studio_ui tool and ui_flow.compare for visual diffs.`
     for (const a of assertions) {
       results.push({
         kind: a.kind,

@@ -96,6 +96,11 @@ const marketplaceId = (repository: string) =>
 export class HarnessPlugins {
   private queue: Promise<unknown> = Promise.resolve()
   private readonly catalogs = new Map<string, Promise<Omit<HarnessPluginCatalog, 'marketplace'>>>()
+  private sourcePolicyChecker?: (spec: string) => {
+    allowed: boolean
+    resolvedSpec: string
+    reason?: string
+  }
   constructor(
     private readonly db: Database.Database,
     private readonly root: string,
@@ -105,6 +110,29 @@ export class HarnessPlugins {
   ) {
     db.exec(`CREATE TABLE IF NOT EXISTS harness_plugin_marketplaces (id TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS harness_plugins (id TEXT PRIMARY KEY, value TEXT NOT NULL);`)
+  }
+
+  setSourcePolicyChecker(
+    checker: (spec: string) => { allowed: boolean; resolvedSpec: string; reason?: string },
+  ) {
+    this.sourcePolicyChecker = checker
+  }
+
+  private assertSourceAllowed(repository: string, pluginName?: string) {
+    if (!this.sourcePolicyChecker) return
+    const candidates = [
+      `github:${repository}`,
+      ...(pluginName ? [`${pluginName}@github:${repository}`] : []),
+    ]
+    for (const spec of candidates) {
+      const verdict = this.sourcePolicyChecker(spec)
+      if (!verdict.allowed) {
+        throw new HttpError(
+          403,
+          verdict.reason ?? `Plugin source "${spec}" is blocked by plugin source policy.`,
+        )
+      }
+    }
   }
 
   state(): HarnessPluginState {
@@ -204,6 +232,7 @@ export class HarnessPlugins {
   private async addMarketplace(input: string, ref?: string) {
     const repository = parseGithubRepository(input)
     if (!repository) throw new HttpError(400, 'Enter a GitHub repository as owner/repo')
+    this.assertSourceAllowed(repository)
     const id = marketplaceId(repository)
     const existing = this.marketplaces().find((entry) => entry.id === id)
     if (existing && existing.ref === ref) return this.state()
@@ -289,6 +318,7 @@ export class HarnessPlugins {
   ) {
     authorize?.()
     const marketplace = this.marketplace(command.marketplaceId)
+    this.assertSourceAllowed(marketplace.repository, command.plugin)
     if (marketplace.revision !== command.revision)
       throw new HttpError(
         409,

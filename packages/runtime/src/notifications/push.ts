@@ -236,6 +236,16 @@ export class PushNotifications {
     }
     return { expiresAt: new Date(expiresAtMs).toISOString() }
   }
+  /** True when any client currently holds an unexpired active-viewer lease for `taskId`. */
+  hasActiveViewer(taskId: string, nowMs = Date.now()): boolean {
+    for (const [clientId, lease] of this.viewerLeases) {
+      if (lease.expiresAtMs <= nowMs) this.viewerLeases.delete(clientId)
+    }
+    for (const lease of this.viewerLeases.values()) {
+      if (lease.taskId === taskId && lease.expiresAtMs > nowMs) return true
+    }
+    return false
+  }
   /** True when a non-mobile client currently has `taskId` focused and suppression is enabled. */
   isSuppressedByActiveViewer(taskId: string, nowMs = Date.now()): boolean {
     for (const [clientId, lease] of this.viewerLeases) {

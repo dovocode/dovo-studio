@@ -510,12 +510,35 @@ export function createServices(
   const guestShares = new GuestShareStore(db)
   const agentFeedback = new AgentFeedbackStore(db)
   const workflowEnhancements = new WorkflowEnhancementStore(db)
+  jobs.setWorkflowEnhancements(workflowEnhancements)
   const tabSnapshotDiffs = new TabSnapshotDiffStore()
   const round34 = new Round34RuntimeStore(db)
   const competitive = new CompetitiveRuntimeStore(db)
+  tasks.setCompetitive(competitive)
+  approvals.setWebFetchSkipChecker((url) => round34.checkWebFetchSkip(url))
+  approvals.setTimeoutPolicy(() => {
+    const cfg = competitive.getSmartApprovalTimeout()
+    return {
+      defaultTimeoutMs: cfg.enabled ? cfg.timeoutSeconds * 1000 : 10 * 60 * 1000,
+    }
+  })
   const encryptedBrowserLinks = new BrowserTransfers(db)
   const encryptedClipboard = new EncryptedClipboard(db)
   const dailyErgonomics = new DailyErgonomicsStore(db)
+  terminals.setOutputObserver({
+    onData: (id, chunk) => {
+      round34.ptyReplay.append(id, chunk)
+      dailyErgonomics.recordTerminalOutput(
+        id,
+        chunk,
+        preferences.get().terminalShellIntegrationBlocks !== false,
+      )
+    },
+    onClose: (id) => {
+      round34.ptyReplay.remove(id)
+      dailyErgonomics.clearTerminalOutput(id)
+    },
+  })
   const leapfrog = new LeapfrogStore(db)
   const botIntelligence = new BotIntelligenceStore(db)
   const threadBarriers = new ThreadWaitBarrierStore(db)
@@ -548,6 +571,32 @@ export function createServices(
         wokeParent: true,
       })
     }
+    const stopTask = store.get().tasks.find((t) => t.id === event.taskId)
+    const stopCwd = stopTask?.repositoryId
+      ? store.get().repositories.find((r) => r.id === stopTask.repositoryId)?.path
+      : undefined
+    void competitive
+      .runManagedHooks('Stop', {
+        taskId: event.taskId,
+        cwd: stopCwd,
+        status: event.status,
+      })
+      .then((results) => {
+        for (const r of results) {
+          if (r.notifyUser && r.message) {
+            activity.add(
+              'agent',
+              event.taskId,
+              `Managed Stop hook "${r.hookId}" exited ${r.exitCode}`,
+              {
+                message: r.message,
+                sendToAgent: r.sendToAgent,
+              },
+            )
+          }
+        }
+      })
+      .catch(() => {})
   })
   if (preferences.get().oomProtectRuntime) {
     applyRuntimeOomProtection()
@@ -1061,6 +1110,25 @@ export function createServices(
     if (sessionLifecycle.resumeHibernated(id)) {
       activity.add('task', id, 'Resumed hibernated session')
     }
+    const startTask = store.get().tasks.find((t) => t.id === id)
+    const startCwd = startTask?.repositoryId
+      ? store.get().repositories.find((r) => r.id === startTask.repositoryId)?.path
+      : undefined
+    void competitive
+      .runManagedHooks('SessionStart', { taskId: id, cwd: startCwd })
+      .then((results) => {
+        for (const r of results) {
+          if (r.notifyUser && r.message) {
+            activity.add(
+              'agent',
+              id,
+              `Managed SessionStart hook "${r.hookId}" exited ${r.exitCode}`,
+              { message: r.message, sendToAgent: r.sendToAgent },
+            )
+          }
+        }
+      })
+      .catch(() => {})
     const existing = pendingChanges.get(id)
     if (existing) return existing
     const work = applyPendingHarness(services, id).finally(() => pendingChanges.delete(id))
@@ -1075,6 +1143,7 @@ export function createServices(
       ? join(tmpdir(), `dovo-harness-plugins-${randomUUID()}`)
       : join(dirname(resolve(db.name)), 'harness-plugins'),
   )
+  harnessPlugins.setSourcePolicyChecker((spec) => competitive.verifyPluginSource(spec))
   tasks.setClaudePlugins((resources) => services.harnessPlugins.claudePluginPaths(resources))
   const services: Services = {
     dictation: new RuntimeDictation(db.name === ':memory:' ? tmpdir() : dirname(resolve(db.name))),
@@ -1275,6 +1344,13 @@ export function createServices(
       encryptedClipboard.expire(Date.now())
       void tickScheduledBotLookArounds(services).catch(() => {})
       localConnectors.tickEnabledConnectors(services)
+      const otlpCfg = competitive.otlp.getConfig()
+      if (otlpCfg.enabled && otlpCfg.endpointUrl && competitive.otlp.peekSpans().length > 0) {
+        void competitive.otlp.flush().catch(() => {})
+      }
+      if (round34.hasLarkOutboxPending()) {
+        void round34.deliverLarkOutbox().catch(() => {})
+      }
       const hibSettings = sessionLifecycle.getHibernationSettings()
       if (hibSettings.enabled) {
         const now = Date.now()
@@ -1307,7 +1383,7 @@ export function createServices(
             turnDone: t.status === 'done' && !t.activeRunId && !t.queue?.length,
             hasPendingHumanInput: hasPending,
             hasActiveChildrenOrTerminals: hasChildren,
-            hasActiveViewer: false,
+            hasActiveViewer: pushNotifications.hasActiveViewer(t.id, now),
             providerSupportsResume: supportsResume,
             idleMs,
           })
@@ -1324,6 +1400,13 @@ export function createServices(
       clearInterval(lifecycleTimer)
       unsubscribeInputActivity()
       localConnectors.stopAll()
+      const otlpCfg = competitive.otlp.getConfig()
+      if (otlpCfg.enabled && otlpCfg.endpointUrl && competitive.otlp.peekSpans().length > 0) {
+        void competitive.otlp.flush().catch(() => {})
+      }
+      if (round34.hasLarkOutboxPending()) {
+        void round34.deliverLarkOutbox().catch(() => {})
+      }
     },
     { once: true },
   )

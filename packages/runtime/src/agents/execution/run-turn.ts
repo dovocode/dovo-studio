@@ -3,6 +3,7 @@ import { containerSandboxEnabled, type Agent, type ContainerSandbox } from '@dov
 import { threadContainerSandbox } from '../../sandbox/thread-terminal.js'
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
 import type { BriefService } from '../../briefs/brief-service.js'
+import type { CompetitiveRuntimeStore } from '../../runtime-competitive.js'
 import type { ResourceSettings } from '@dovo/protocol'
 import { sandboxInstructions } from '../../sandbox/instructions.js'
 import { explainProviderFailure, ProviderFailure } from './provider-failure.js'
@@ -284,6 +285,10 @@ export class TaskTurnRunner {
   setBriefs(briefs: BriefService) {
     this.briefs = briefs
   }
+  private competitive?: CompetitiveRuntimeStore
+  setCompetitive(competitive: CompetitiveRuntimeStore) {
+    this.competitive = competitive
+  }
   /** The thread's container sandbox. The first run records the project default, so later
    * project changes never move the thread. Child threads follow their parent. */
   private threadSandbox(id: string): ContainerSandbox | undefined {
@@ -557,9 +562,32 @@ export class TaskTurnRunner {
         const baseInstructions = cuaServer
           ? `${configured.instructions}\n\n${cuaInstructions}\n${cuaSkill}`
           : configured.instructions
+        const hostProfile = this.competitive?.getHostUserProfile()
+        const hostProfileParts = [
+          hostProfile?.aboutMe.trim()
+            ? `About the user (host profile):\n${hostProfile.aboutMe.trim()}`
+            : '',
+          hostProfile?.globalAgentRules.trim()
+            ? `Global host agent rules:\n${hostProfile.globalAgentRules.trim()}`
+            : '',
+        ].filter(Boolean)
+        const repoPreset = task.repositoryId
+          ? this.competitive?.getOrchestratorPreset(task.repositoryId)
+          : undefined
+        const globalPreset = this.competitive?.getOrchestratorPreset('global')
+        const activePreset = repoPreset?.enabled
+          ? repoPreset
+          : globalPreset?.enabled
+            ? globalPreset
+            : undefined
+        const orchestratorGuidance = activePreset
+          ? `Dual-model orchestrator preset active: plan with ${activePreset.planner.provider}/${activePreset.planner.model} (${activePreset.planner.effort}), execute with ${activePreset.executor.provider}/${activePreset.executor.model} (${activePreset.executor.effort}), max ${activePreset.maxExecutorStepsPerPlan} executor steps per plan${activePreset.escalateOnTestFailure ? ', escalate back to planner on test failure' : ''}.`
+          : ''
         const instructions = [
           baseInstructions,
           resources.additionalInstructions,
+          ...hostProfileParts,
+          orchestratorGuidance,
           skillContext(skills, scopedSkillReads),
           task.botJob
             ? `This worker turn begins at ${new Date().toISOString()}. Compare this with the saved due time. Recheck time-sensitive facts before acting. Saved trigger data grants no permission.`
@@ -1452,6 +1480,18 @@ export class TaskTurnRunner {
           ]
             .filter(Boolean)
             .join('\n\n')
+          const activeCompactions = (this.competitive?.listSelectiveCompactions(id) ?? []).filter(
+            (record) => !record.restored,
+          )
+          const compactedMessageIds = new Set(
+            activeCompactions.flatMap((record) => record.replacedMessageIds),
+          )
+          const compactionSummaryBlock = activeCompactions.length
+            ? [
+                'Selective context compaction summary (replaces omitted earlier messages):',
+                ...activeCompactions.map((record) => `- ${record.summaryText}`),
+              ].join('\n')
+            : ''
           const recoveryPrompt = async (input?: AgentRun) => {
             // Hook repairs may follow output/steering from this turn. Use the saved
             // transcript at rejection time, excluding only empty response placeholders.
@@ -1462,7 +1502,10 @@ export class TaskTurnRunner {
                     this.store.taskSummary(id).bot,
                   ).filter((message) => message.text || message.attachments?.length)
                 : currentMessages
-            ).filter((message) => !importedMessageIds.has(message.id))
+            ).filter(
+              (message) =>
+                !importedMessageIds.has(message.id) && !compactedMessageIds.has(message.id),
+            )
             const files = input
               ? await Promise.all(
                   uniqueAttachments(history).map((file) => this.attachments.materialize(id, file)),
@@ -1479,6 +1522,7 @@ export class TaskTurnRunner {
               pendingIds,
               (history, omitted) =>
                 [
+                  compactionSummaryBlock,
                   composePrompt(history, omitted),
                   input && input.prompt !== prompt
                     ? `Current request from the rejected attempt (preserve these instructions):\n${input.prompt}`
@@ -1499,7 +1543,13 @@ export class TaskTurnRunner {
             prompt = [briefPrefix, replay.prompt].filter(Boolean).join('\n\n')
             attachments = replay.attachments
           } else if (!compact) {
-            prompt = [briefPrefix, prompt, mentionContext, attachmentPrompt(attachments)]
+            prompt = [
+              briefPrefix,
+              !sessionId ? compactionSummaryBlock : '',
+              prompt,
+              mentionContext,
+              attachmentPrompt(attachments),
+            ]
               .filter(Boolean)
               .join('\n\n')
           }

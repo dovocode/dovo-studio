@@ -233,6 +233,19 @@ export class Terminals {
   setBrowserOpen(service: TerminalBrowserOpenService) {
     this.browserOpen = service
   }
+  private outputObserver?: {
+    onData: (id: string, chunk: string) => void
+    onClose?: (id: string) => void
+  }
+  setOutputObserver(observer: NonNullable<Terminals['outputObserver']>) {
+    this.outputObserver = observer
+  }
+  readTranscript(id: string): string | undefined {
+    const session = this.sessions.get(id)
+    if (!session) return undefined
+    const text = session.output.read()
+    return text || undefined
+  }
   private recoveryTimer?: ReturnType<typeof setInterval>
   constructor(
     private settings: () => CommandSettings = () => decode(commandsSchema, {}),
@@ -1402,6 +1415,7 @@ export class Terminals {
           if (rawGap) output.discardPrefix()
           const raw = rawPrefix + replay
           output.append(raw)
+          if (raw) this.outputObserver?.onData(id, raw)
           session.screenFromCheckpoint = screen.kind === 'checkpoint'
           let fallback: string | undefined
           if (screen.kind === 'checkpoint') {
@@ -1451,6 +1465,7 @@ export class Terminals {
     terminal.onData((data) => {
       if (session.process !== terminal) return
       output.append(data)
+      this.outputObserver?.onData(id, data)
       session.screen.write(data)
       metadata.write(data)
       notify(session.listeners, data)
@@ -1882,6 +1897,7 @@ export class Terminals {
   }
   private remove(session: Session, explicit = !this.disposing) {
     const id = session.info.id
+    this.outputObserver?.onClose?.(id)
     let shutdown = this.sleeping.get(id) ?? Promise.resolve()
     // A runtime shutdown leaves a held program running and its status hooks reporting.
     const keep = !explicit && Boolean(session.recovery?.held && this.holder)

@@ -500,6 +500,7 @@ function BrowserContent({
       browserPageOnly,
       openBrowserWindow,
       onBrowserContextAction,
+      onBrowserWebMcpTools,
       onBrowserWorkspaceFocus,
       navigate: navigateStudio,
       registerCommand,
@@ -891,6 +892,23 @@ function BrowserContent({
         : undefined,
     [onBrowserContextAction, browserKey, paneVisible],
   )
+  useEffect(() => {
+    if (!onBrowserWebMcpTools || !connected || !snapshot?.browserWebMcpSupported) return
+    return onBrowserWebMcpTools((event) => {
+      const matchedTab = currentTabs.current.find((tab) => nativeKey(tab.id) === event.key)
+      const tabId = matchedTab?.id
+      if (!tabId) return
+      void request('/api/previews/webmcp/register', { tabId, tools: event.tools }, Schema.Unknown)
+        .then((res) => {
+          if (selectedTab?.id !== tabId) return
+          const list = (
+            res as { tools?: Array<WebMcpTool & { requiresApproval: boolean; risk: string }> }
+          )?.tools
+          setWebMcpTools(Array.isArray(list) ? list : event.tools)
+        })
+        .catch(() => {})
+    })
+  }, [onBrowserWebMcpTools, connected, snapshot?.browserWebMcpSupported, selectedTab?.id, request])
   useEffect(() => {
     if (!browser || !shared) return
     const sources = tabs.flatMap((tab) => {

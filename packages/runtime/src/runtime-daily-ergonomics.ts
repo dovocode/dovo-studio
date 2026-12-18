@@ -298,6 +298,11 @@ export class DailyErgonomicsStore {
     return this.terminalBlocks.get(terminalId) ?? []
   }
 
+  clearTerminalOutput(terminalId: string): void {
+    this.terminalRawStreams.delete(terminalId)
+    this.terminalBlocks.delete(terminalId)
+  }
+
   searchTerminalOutput(
     terminalId: string,
     query: string,

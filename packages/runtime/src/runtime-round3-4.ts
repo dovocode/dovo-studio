@@ -547,6 +547,90 @@ export class Round34RuntimeStore {
     return this.larkOutbox.splice(0, this.larkOutbox.length)
   }
 
+  hasLarkOutboxPending(): boolean {
+    return this.larkOutbox.length > 0
+  }
+
+  /** Deliver queued Lark/Feishu replies via the configured OpenAPI app credentials. */
+  async deliverLarkOutbox(
+    fetchImpl: typeof fetch = fetch,
+  ): Promise<{ sent: number; failed: number; pending: number; skippedReason?: string }> {
+    if (this.larkOutbox.length === 0) {
+      return { sent: 0, failed: 0, pending: 0, skippedReason: 'empty' }
+    }
+    const config = this.getLarkConnector()
+    if (!config.enabled || !config.appId.trim()) {
+      return {
+        sent: 0,
+        failed: 0,
+        pending: this.larkOutbox.length,
+        skippedReason: 'disabled_or_unconfigured',
+      }
+    }
+    const appSecret = process.env[config.appSecretEnv]?.trim()
+    if (!appSecret) {
+      return {
+        sent: 0,
+        failed: 0,
+        pending: this.larkOutbox.length,
+        skippedReason: 'missing_app_secret_env',
+      }
+    }
+    const base =
+      config.domain === 'feishu' ? 'https://open.feishu.cn' : 'https://open.larksuite.com'
+    const tokenRes = await fetchImpl(`${base}/open-apis/auth/v3/tenant_access_token/internal`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ app_id: config.appId, app_secret: appSecret }),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!tokenRes.ok) {
+      return {
+        sent: 0,
+        failed: this.larkOutbox.length,
+        pending: this.larkOutbox.length,
+        skippedReason: `auth_http_${tokenRes.status}`,
+      }
+    }
+    const tokenJson = (await tokenRes.json()) as { tenant_access_token?: string }
+    const accessToken = tokenJson.tenant_access_token
+    if (!accessToken) {
+      return {
+        sent: 0,
+        failed: this.larkOutbox.length,
+        pending: this.larkOutbox.length,
+        skippedReason: 'missing_tenant_access_token',
+      }
+    }
+    const batch = this.larkOutbox.splice(0, this.larkOutbox.length)
+    let sent = 0
+    const remaining: typeof batch = []
+    for (const item of batch) {
+      try {
+        const res = await fetchImpl(`${base}/open-apis/im/v1/messages?receive_id_type=chat_id`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            receive_id: item.chatId,
+            msg_type: 'text',
+            content: JSON.stringify({ text: item.text }),
+          }),
+          signal: AbortSignal.timeout(10_000),
+        })
+        void res.body?.cancel().catch(() => {})
+        if (res.ok) sent += 1
+        else remaining.push(item)
+      } catch {
+        remaining.push(item)
+      }
+    }
+    if (remaining.length) this.larkOutbox.unshift(...remaining)
+    return { sent, failed: remaining.length, pending: this.larkOutbox.length }
+  }
+
   // #28 Skill catalog layout & WebFetch allow-list skip-ask policy
   getWebFetchPolicy(): WebFetchPolicy {
     const row = this.db

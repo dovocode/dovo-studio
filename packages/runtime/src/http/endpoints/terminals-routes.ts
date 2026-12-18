@@ -466,7 +466,7 @@ export function terminalsRoute(request: IncomingMessage, path: string, token: st
         // foreground program in the user's terminal never receives a shell command as input.
         const {
           taskId,
-          command,
+          command: requestedCommand,
           newTerminal,
           checkoutId,
           title,
@@ -486,6 +486,7 @@ export function terminalsRoute(request: IncomingMessage, path: string, token: st
           }),
           yield* serviceResult(body(request)),
         )
+        let command = requestedCommand
         const check =
           requestedCheck ?? (newTerminal === true && waitMs !== undefined ? true : undefined)
         if ((check && !newTerminal) || (waitMs !== undefined && !check))
@@ -520,14 +521,14 @@ export function terminalsRoute(request: IncomingMessage, path: string, token: st
         if (grant) {
           authorize()
           if (effectivePermissionPolicy(grant.permissions).approvalPolicy !== 'never') {
-            const decision = yield* runtimeOperation(async () => {
+            const approvalOutcome = yield* runtimeOperation(async () => {
               const controller = new AbortController()
               const abort = () => controller.abort()
               request.socket.once('close', abort)
               try {
                 const signal = AbortSignal.any([grant.signal, controller.signal])
                 signal.throwIfAborted()
-                const result = await s.approvals.request(
+                const result = await s.approvals.requestWithEdits(
                   taskId,
                   'Code mode terminal command',
                   JSON.stringify({ command, checkoutId }),
@@ -539,7 +540,15 @@ export function terminalsRoute(request: IncomingMessage, path: string, token: st
                 request.socket.off('close', abort)
               }
             })
-            if (decision === 'deny') throw new HttpError(403, 'Terminal command declined')
+            if (approvalOutcome.decision === 'deny')
+              throw new HttpError(403, 'Terminal command declined')
+            if (
+              typeof approvalOutcome.editedArgs?.command === 'string' &&
+              approvalOutcome.editedArgs.command.trim()
+            ) {
+              command = approvalOutcome.editedArgs.command.trim()
+              enforceLookAroundCommandBoundary(s, taskId, command)
+            }
           }
           authorize()
         }

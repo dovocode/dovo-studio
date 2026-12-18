@@ -556,12 +556,15 @@ export function createRound34Route(s: Services) {
       }
       if (path === '/api/connectors/lark/outbox') {
         const input = (yield* serviceResult(body(request, 16 * 1024))) as {
-          action: 'enqueue' | 'drain'
+          action: 'enqueue' | 'drain' | 'deliver'
           chatId?: string
           text?: string
         }
         if (input.action === 'enqueue' && input.chatId && input.text) {
           return { entry: s.round34.enqueueLarkReply(input.chatId, input.text) }
+        }
+        if (input.action === 'deliver') {
+          return yield* serviceResult(s.round34.deliverLarkOutbox())
         }
         return { drained: s.round34.drainLarkOutbox() }
       }

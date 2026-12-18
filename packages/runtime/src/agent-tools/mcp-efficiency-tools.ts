@@ -1695,7 +1695,25 @@ export function runUsageTelemetryTool(s: Services, taskId: string, raw: unknown)
   const command = decode(usageTelemetryToolInputSchema, unwrapCommand(raw))
 
   if (command.action === 'quota_pools') {
-    return { pools: s.dailyErgonomics.listAcpQuotaPools() }
+    const pools = { ...s.dailyErgonomics.listAcpQuotaPools() }
+    const liveLimits = s.store.get().planLimits ?? []
+    for (const limit of liveLimits) {
+      const groupKey = limit.agentId ?? limit.account?.label ?? limit.provider
+      const entry = {
+        id: limit.windowId ?? `${limit.provider}:${limit.window}`,
+        label: `${limit.provider} · ${limit.window}`,
+        remainingRatio: Math.max(
+          0,
+          Math.min(1, Math.round((100 - limit.usedPercent) * 100) / 10_000),
+        ),
+        ...(limit.resetsAt ? { resetsAt: new Date(limit.resetsAt).toISOString() } : {}),
+      }
+      const existing = pools[groupKey] ?? []
+      if (!existing.some((item) => item.id === entry.id)) {
+        pools[groupKey] = [...existing, entry]
+      }
+    }
+    return { pools }
   }
 
   if (command.action === 'model_scorecard') {

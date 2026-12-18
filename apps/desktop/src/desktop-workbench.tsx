@@ -84,6 +84,7 @@ export function DesktopWorkbench() {
         browserFrames={window.dovo?.browserFrames}
         browserExtensions={window.dovo?.browserExtensions}
         onBrowserContextAction={window.dovo?.onBrowserContextAction}
+        onBrowserWebMcpTools={window.dovo?.onBrowserWebMcpTools}
         onOpenLink={window.dovo?.onOpenLink}
         openBrowserLink={window.dovo?.openBrowserLink}
         accountStorage={window.dovo?.accountStorage}

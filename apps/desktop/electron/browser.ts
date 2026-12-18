@@ -32,6 +32,7 @@ import {
   restoreTranslatedPage,
 } from './browser-translate.js'
 import { ExternalAppHandoffController } from './browser-external-handoff.js'
+import { normalizeDiscoveredWebMcpTools } from './browser-webmcp.js'
 import { openBrowserPageInChrome } from './browser-chrome.js'
 import { studioContents, raiseStudioOverlay } from './studio-window.js'
 import { configureBrowserIdentity, dovoBrowserUserAgent } from './browser-user-agent.js'
@@ -1609,6 +1610,20 @@ export function registerBrowser(
         username,
         password,
       })
+    })
+    view.webContents.ipc.on('browser:webmcp-tools', (event, payload: unknown) => {
+      if (!created.workspace || event.senderFrame !== view.webContents.mainFrame) return
+      if (!payload || typeof payload !== 'object') return
+      const { origin, tools } = payload as Record<string, unknown>
+      if (typeof origin !== 'string' || !origin) return
+      const normalized = normalizeDiscoveredWebMcpTools(origin, tools)
+      if (!created.window.isDestroyed()) {
+        studioContents(created.window).send('browser:webmcp-tools', {
+          key: created.key,
+          origin,
+          tools: normalized,
+        })
+      }
     })
     view.webContents.on('dom-ready', () => {
       // A new document's preload has no memory of its predecessor's selection state.

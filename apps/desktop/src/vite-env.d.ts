@@ -33,6 +33,9 @@ interface Window {
     onBrowserContextAction: NonNullable<
       import('@dovo/studio-core').StudioHostApi['onBrowserContextAction']
     >
+    onBrowserWebMcpTools?: NonNullable<
+      import('@dovo/studio-core').StudioHostApi['onBrowserWebMcpTools']
+    >
     browserExtensions: import('@dovo/protocol').BrowserExtensionBridge
     updates: import('@dovo/protocol').DesktopUpdateBridge
     fileDrag: import('@dovo/protocol').FileDragBridge

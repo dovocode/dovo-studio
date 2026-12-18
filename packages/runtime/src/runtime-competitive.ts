@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import {
@@ -5,6 +6,7 @@ import {
   canDispatchWithStagedAttachments,
   canHotSwapSwarmModel,
   classifyWebMcpRisk,
+  evaluateAsyncHookExit,
   evaluatePluginSourcePolicy,
   extractSwarmMentions,
   formatAuditTrailCsv,
@@ -30,6 +32,7 @@ import {
   type MtlsClientCertConfig,
   type OrchestratorPreset,
   type OsSandboxFilesystemPolicy,
+  type OtlpExportConfig,
   type PluginSourcePolicy,
   type PreservedSubagent,
   type SelectiveCompactionDirection,
@@ -117,6 +120,20 @@ export class CompetitiveRuntimeStore {
         updated_at TEXT NOT NULL
       );
     `)
+    const savedOtlp = this.readKv<OtlpExportConfig | undefined>('otlp_export_config', undefined)
+    if (savedOtlp) {
+      try {
+        this.otlp.setConfig(savedOtlp)
+      } catch {
+        // Ignore invalid persisted URL; keep default config.
+      }
+    }
+  }
+
+  setOtlpConfig(config: OtlpExportConfig): OtlpExportConfig {
+    const saved = this.otlp.setConfig(config)
+    this.writeKv('otlp_export_config', saved)
+    return saved
   }
 
   private readKv<T>(key: string, fallback: T): T {
@@ -685,6 +702,79 @@ export class CompetitiveRuntimeStore {
     const next = this.listManagedHooks().filter((h) => h.id !== id)
     this.writeKv('managed_hooks', next)
     return next
+  }
+
+  async runManagedHooks(
+    event: ManagedHookEntry['event'],
+    context: { taskId: string; cwd?: string; status?: string },
+  ): Promise<
+    Array<{
+      hookId: string
+      exitCode: number
+      notifyUser: boolean
+      sendToAgent: boolean
+      message?: string
+    }>
+  > {
+    const matching = this.listManagedHooks().filter((h) => h.enabled && h.event === event)
+    if (!matching.length) return []
+    const shell = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
+    const runOne = (hook: ManagedHookEntry) =>
+      new Promise<{
+        hookId: string
+        exitCode: number
+        notifyUser: boolean
+        sendToAgent: boolean
+        message?: string
+      }>((resolve) => {
+        const args =
+          process.platform === 'win32' ? ['/d', '/c', hook.command] : ['-c', hook.command]
+        execFile(
+          shell,
+          args,
+          {
+            cwd: context.cwd || undefined,
+            timeout: 10_000,
+            maxBuffer: 256 * 1024,
+            env: {
+              ...process.env,
+              DOVO_HOOK_EVENT: event,
+              DOVO_TASK_ID: context.taskId,
+              ...(context.status ? { DOVO_TURN_STATUS: context.status } : {}),
+            },
+          },
+          (error, stdout, stderr) => {
+            const exitCode =
+              error &&
+              typeof (error as NodeJS.ErrnoException & { code?: unknown }).code === 'number'
+                ? Number((error as NodeJS.ErrnoException & { code?: unknown }).code)
+                : error
+                  ? 1
+                  : 0
+            const verdict = evaluateAsyncHookExit({
+              exitCode,
+              stdout: String(stdout ?? ''),
+              stderr: String(stderr ?? error?.message ?? ''),
+            })
+            resolve({ hookId: hook.id, exitCode, ...verdict })
+          },
+        )
+      })
+    const results: Array<{
+      hookId: string
+      exitCode: number
+      notifyUser: boolean
+      sendToAgent: boolean
+      message?: string
+    }> = []
+    for (const hook of matching) {
+      if (hook.async) {
+        void runOne(hook)
+      } else {
+        results.push(await runOne(hook))
+      }
+    }
+    return results
   }
 
   getPluginSourcePolicy(): PluginSourcePolicy {
