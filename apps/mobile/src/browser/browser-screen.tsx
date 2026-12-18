@@ -10,7 +10,12 @@ import { BrowserCertificateSheet } from './browser-certificate-sheet'
 import { BrowserBarSurface } from './browser-bar-surface'
 import { browserCopy } from './browser-copy'
 import { BrowserFindBar } from './browser-find-bar'
-import { BrowserNavigation } from './browser-navigation'
+import {
+  BrowserNavigation,
+  TAB_BAR_GAP,
+  TAB_BAR_HORIZONTAL_INSET,
+  TAB_BAR_PILL_HEIGHT,
+} from './browser-navigation'
 import {
   BROWSER_FIND_CHANNEL,
   browserPageCapabilities,
@@ -1716,8 +1721,21 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       ? nativeReady === `${active.id}:${active.profileId}`
       : active.profileId === 'device' && !!active.url)
   const floatingLocalBar = fullBleed && active.kind === 'local'
+  const tabBarBottomMargin = keyboard
+    ? 6
+    : insets.bottom > 21
+      ? -(insets.bottom - 21)
+      : insets.bottom > 0
+        ? 0
+        : 12
   const floatingBarInset =
-    floatingBarHeight?.keyboard === keyboard ? floatingBarHeight.height : keyboard ? 58 : 72
+    floatingBarHeight?.keyboard === keyboard ? floatingBarHeight.height : TAB_BAR_PILL_HEIGHT + 8
+  const openNewTabFromBar = () => {
+    newTab()
+    if (source === 'device') {
+      requestAnimationFrame(() => addressField.current?.focus())
+    }
+  }
   const localNavigationBar = (
     <BrowserNavigation
       addressRef={addressField}
@@ -1730,6 +1748,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       forward={navigation.forward}
       disabled={busy || nativeOpening}
       compact={compactLocalNavigation}
+      tabBarStyle={fullBleed}
       onBack={() => moveHistory('back')}
       onForward={() => moveHistory('forward')}
       tabs={recentTabs(state.tabs).length}
@@ -1739,6 +1758,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       }}
       onOptions={() => setOptionsOpen(true)}
       onThreads={fullBleed ? () => navigate('tasks') : undefined}
+      onNewTab={fullBleed && !library ? openNewTabFromBar : undefined}
     />
   )
   const findBar = findOpen && capabilities.findInPage.supported && (
@@ -1764,43 +1784,35 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const remoteNavigationBar = (
     <View
       style={{
-        paddingHorizontal: width >= 380 ? 14 : 10,
-        paddingTop: 6,
-        paddingBottom: fullBleed ? (keyboard ? 4 : 10) : 6,
+        paddingHorizontal: fullBleed ? TAB_BAR_HORIZONTAL_INSET : width >= 380 ? 14 : 10,
+        paddingTop: fullBleed ? 0 : 6,
+        paddingBottom: fullBleed ? Math.max(0, tabBarBottomMargin) : 6,
+        marginBottom: fullBleed && tabBarBottomMargin < 0 ? tabBarBottomMargin : 0,
       }}
     >
       {findBar}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        {fullBleed && (
-          <BrowserBarSurface
-            style={{
-              borderRadius: 999,
-              width: 44,
-              height: 44,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: TAB_BAR_GAP }}>
+        <BrowserBarSurface
+          style={{
+            flex: 1,
+            minWidth: 0,
+            borderRadius: 999,
+            paddingHorizontal: fullBleed ? 8 : 6,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            minHeight: fullBleed ? TAB_BAR_PILL_HEIGHT : 44,
+            height: fullBleed ? TAB_BAR_PILL_HEIGHT : undefined,
+          }}
+        >
+          {fullBleed && (
             <IconButton
               label={uiText('Threads')}
               icon="tasks"
               color={colors.text}
               onPress={() => navigate('tasks')}
             />
-          </BrowserBarSurface>
-        )}
-        <BrowserBarSurface
-          style={{
-            flex: 1,
-            minWidth: 0,
-            borderRadius: 999,
-            paddingHorizontal: 6,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            minHeight: 44,
-          }}
-        >
+          )}
           <IconButton
             label={uiText('Browser options')}
             icon="more"
@@ -1862,6 +1874,27 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             </View>
           </Pressable>
         </BrowserBarSurface>
+        {fullBleed && !library && (
+          <BrowserBarSurface
+            style={{
+              borderRadius: 999,
+              width: TAB_BAR_PILL_HEIGHT,
+              height: TAB_BAR_PILL_HEIGHT,
+              flexShrink: 0,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <IconButton
+              label={uiText('New tab')}
+              icon="add"
+              size={48}
+              color={colors.text}
+              disabled={busy || nativeOpening}
+              onPress={openNewTabFromBar}
+            />
+          </BrowserBarSurface>
+        )}
       </View>
     </View>
   )
@@ -1994,10 +2027,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         style={{
           flex: 1,
           paddingTop: fullBleed && !hasStatusBanner && !localWebSurface ? insets.top : 0,
-          paddingBottom:
-            floatingLocalBar && !localWebSurface
-              ? floatingBarInset + (keyboard ? 0 : insets.bottom)
-              : 0,
+          paddingBottom: floatingLocalBar && !localWebSurface ? floatingBarInset : 0,
         }}
       >
         {waitingForPreviewClose.has(active.id) ? (
@@ -2261,8 +2291,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                 )
             }}
             style={{
-              paddingHorizontal: width >= 380 ? 6 : 0,
-              paddingBottom: keyboard ? 4 : 10,
+              paddingBottom: Math.max(0, tabBarBottomMargin),
+              marginBottom: tabBarBottomMargin < 0 ? tabBarBottomMargin : 0,
             }}
           >
             {localChrome}

@@ -6,6 +6,11 @@ import { IconButton } from '../ui/controls/icon-button'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 
+/** Match iOS 26 floating NativeTabs bar metrics (62pt pill + 8pt gap + 62pt circular action). */
+export const TAB_BAR_PILL_HEIGHT = 62
+export const TAB_BAR_HORIZONTAL_INSET = 21
+export const TAB_BAR_GAP = 8
+
 /** A single navigation row leaves the page and native app tabs their own space. */
 export function BrowserNavigation({
   address,
@@ -19,11 +24,13 @@ export function BrowserNavigation({
   onBack,
   onForward,
   compact = false,
+  tabBarStyle = false,
   disabled,
   tabs,
   onTabs,
   onOptions,
   onThreads,
+  onNewTab,
 }: {
   address: string
   addressRef?: Ref<ComponentRef<typeof TextInput>>
@@ -36,11 +43,14 @@ export function BrowserNavigation({
   onBack: () => void
   onForward: () => void
   compact?: boolean
+  /** Match the floating native iOS tab bar height, margins, and detached right + button. */
+  tabBarStyle?: boolean
   disabled: boolean
   tabs: number
   onTabs: () => void
   onOptions: () => void
   onThreads?: () => void
+  onNewTab?: () => void
 }) {
   const uiText = useInterfaceText()
 
@@ -52,19 +62,20 @@ export function BrowserNavigation({
   } catch {
     // Search text and incomplete addresses stay visible before navigation.
   }
+  const pillHeight = tabBarStyle ? TAB_BAR_PILL_HEIGHT : 44
   return (
     <View
       accessibilityLabel={uiText('Browser navigation')}
       style={{
-        paddingHorizontal: 10,
-        paddingTop: 2,
-        paddingBottom: 6,
+        paddingHorizontal: tabBarStyle ? TAB_BAR_HORIZONTAL_INSET : 10,
+        paddingTop: tabBarStyle ? 0 : 2,
+        paddingBottom: tabBarStyle ? 0 : 6,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+        gap: TAB_BAR_GAP,
       }}
     >
-      {onThreads && !focused && (
+      {onThreads && !focused && !tabBarStyle && (
         <BrowserBarSurface
           style={{
             borderRadius: 999,
@@ -88,14 +99,23 @@ export function BrowserNavigation({
           flex: 1,
           minWidth: 0,
           borderRadius: 999,
-          paddingHorizontal: 4,
+          paddingHorizontal: tabBarStyle ? 8 : 4,
           flexDirection: 'row',
           alignItems: 'center',
-          minHeight: 44,
+          minHeight: pillHeight,
+          height: tabBarStyle ? pillHeight : undefined,
         }}
       >
         {!focused && (
           <>
+            {onThreads && tabBarStyle && (
+              <IconButton
+                label={uiText('Threads')}
+                icon="tasks"
+                color={colors.text}
+                onPress={onThreads}
+              />
+            )}
             <IconButton
               label={uiText('Back')}
               icon="back"
@@ -114,7 +134,14 @@ export function BrowserNavigation({
             )}
           </>
         )}
-        <View style={{ flex: 1, minWidth: 0, height: 42, justifyContent: 'center' }}>
+        <View
+          style={{
+            flex: 1,
+            minWidth: 0,
+            height: tabBarStyle ? 48 : 42,
+            justifyContent: 'center',
+          }}
+        >
           <TextInput
             ref={addressRef}
             accessibilityLabel={uiText('Search or enter address')}
@@ -140,9 +167,9 @@ export function BrowserNavigation({
               onEditing(false)
             }}
             style={{
-              height: 42,
+              height: tabBarStyle ? 48 : 42,
               minWidth: 0,
-              fontSize: 15,
+              fontSize: tabBarStyle ? 15.5 : 15,
               textAlign: 'center',
               color: focused ? colors.text : 'transparent',
               paddingHorizontal: 4,
@@ -167,7 +194,7 @@ export function BrowserNavigation({
                 numberOfLines={1}
                 style={{
                   color: colors.text,
-                  fontSize: 14.5,
+                  fontSize: tabBarStyle ? 15.5 : 14.5,
                   fontWeight: '600',
                   letterSpacing: -0.25,
                   textAlign: 'center',
@@ -194,7 +221,7 @@ export function BrowserNavigation({
           onPress={onTabs}
           style={({ pressed }) => ({
             width: 38,
-            height: 42,
+            height: 44,
             alignItems: 'center',
             justifyContent: 'center',
             opacity: pressed ? 0.6 : 1,
@@ -231,6 +258,27 @@ export function BrowserNavigation({
           onPress={onOptions}
         />
       </BrowserBarSurface>
+      {onNewTab && (
+        <BrowserBarSurface
+          style={{
+            borderRadius: 999,
+            width: pillHeight,
+            height: pillHeight,
+            flexShrink: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <IconButton
+            label={uiText('New tab')}
+            icon="add"
+            size={tabBarStyle ? 48 : 44}
+            color={colors.text}
+            disabled={disabled}
+            onPress={onNewTab}
+          />
+        </BrowserBarSurface>
+      )}
     </View>
   )
 }
