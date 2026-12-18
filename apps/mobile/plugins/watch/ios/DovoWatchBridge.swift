@@ -110,7 +110,9 @@ private enum DovoWatchStore {
     prompt: String,
     machineId: String?,
     projectId: String?,
-    modelId: String?
+    modelId: String?,
+    taskId providedTaskId: String? = nil,
+    messageId providedMessageId: String? = nil
   ) async throws -> DovoWatchStartResult {
     let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { throw DovoWatchError.emptyPrompt }
@@ -130,7 +132,8 @@ private enum DovoWatchStore {
       return catalog.machines.first(where: { $0.online }) ?? catalog.machines.first
     }()
 
-    guard let machine = resolvedMachine, machine.online else {
+    // Treat cached `online` as a hint only: still attempt direct HTTP if an address is configured.
+    guard let machine = resolvedMachine, !machine.address.isEmpty else {
       throw DovoWatchError.noOnlineMachine
     }
     if machine.address.hasPrefix("dovo-peer://") {
@@ -168,8 +171,14 @@ private enum DovoWatchStore {
         sandboxMode: nil
       )
 
-    let taskId = UUID().uuidString.lowercased()
-    let messageId = UUID().uuidString.lowercased()
+    let taskId =
+      providedTaskId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+      ? providedTaskId!.trimmingCharacters(in: .whitespacesAndNewlines)
+      : UUID().uuidString.lowercased()
+    let messageId =
+      providedMessageId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+      ? providedMessageId!.trimmingCharacters(in: .whitespacesAndNewlines)
+      : UUID().uuidString.lowercased()
     let title = String(trimmed.prefix(80))
     let iso = ISO8601DateFormatter()
     iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -248,6 +257,28 @@ private enum DovoWatchStore {
       machineName: machine.name,
       projectName: projectDisplay
     )
+  }
+
+  static func respondToApproval(
+    machineId: String,
+    requestId: String,
+    allow: Bool
+  ) async throws {
+    guard let catalog = loadCatalog(),
+      let machine = catalog.machines.first(where: { $0.id == machineId }),
+      !machine.address.isEmpty
+    else {
+      throw DovoWatchError.noOnlineMachine
+    }
+    if machine.address.hasPrefix("dovo-peer://") {
+      throw DovoWatchError.peerOnlyMachine(machine.name)
+    }
+    let body: [String: Any] = [
+      "id": requestId,
+      "allow": allow,
+      "decision": allow ? "once" : "deny",
+    ]
+    try await sendJSON(machine: machine, path: "/api/approvals", method: "POST", body: body)
   }
 
   private static func sendJSON(
@@ -543,6 +574,24 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
       }
       return
     }
+    if action == "respondApproval" {
+      let machineId = message["machineId"] as? String ?? ""
+      let requestId = message["requestId"] as? String ?? ""
+      let allow = (message["allow"] as? Bool) ?? false
+      Task {
+        do {
+          try await DovoWatchStore.respondToApproval(
+            machineId: machineId,
+            requestId: requestId,
+            allow: allow
+          )
+          replyHandler(["ok": true])
+        } catch {
+          replyHandler(["ok": false, "error": error.localizedDescription])
+        }
+      }
+      return
+    }
     guard action == "startThread" else {
       replyHandler(["ok": false, "error": "Unsupported Watch action."])
       return
@@ -551,13 +600,17 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
     let machineId = message["machineId"] as? String
     let projectId = message["projectId"] as? String
     let modelId = message["modelId"] as? String
+    let taskId = message["taskId"] as? String
+    let messageId = message["messageId"] as? String
     Task {
       do {
         let result = try await DovoWatchStore.startThread(
           prompt: prompt,
           machineId: machineId,
           projectId: projectId,
-          modelId: modelId
+          modelId: modelId,
+          taskId: taskId,
+          messageId: messageId
         )
         replyHandler([
           "ok": true,
@@ -575,18 +628,52 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
   }
 
   public func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-    guard (userInfo["action"] as? String) == "startThread" else { return }
+    let action = userInfo["action"] as? String ?? ""
+    if action == "respondApproval" {
+      let machineId = userInfo["machineId"] as? String ?? ""
+      let requestId = userInfo["requestId"] as? String ?? ""
+      let allow = (userInfo["allow"] as? Bool) ?? false
+      Task {
+        _ = try? await DovoWatchStore.respondToApproval(
+          machineId: machineId,
+          requestId: requestId,
+          allow: allow
+        )
+      }
+      return
+    }
+    guard action == "startThread" else { return }
     let prompt = userInfo["prompt"] as? String ?? ""
     let machineId = userInfo["machineId"] as? String
     let projectId = userInfo["projectId"] as? String
     let modelId = userInfo["modelId"] as? String
+    let taskId = userInfo["taskId"] as? String
+    let messageId = userInfo["messageId"] as? String
     Task {
-      _ = try? await DovoWatchStore.startThread(
-        prompt: prompt,
-        machineId: machineId,
-        projectId: projectId,
-        modelId: modelId
-      )
+      do {
+        let result = try await DovoWatchStore.startThread(
+          prompt: prompt,
+          machineId: machineId,
+          projectId: projectId,
+          modelId: modelId,
+          taskId: taskId,
+          messageId: messageId
+        )
+        session.transferUserInfo([
+          "action": "queuedStartStatus",
+          "taskId": result.taskId,
+          "ok": true,
+          "machineName": result.machineName,
+          "projectName": result.projectName,
+        ])
+      } catch {
+        session.transferUserInfo([
+          "action": "queuedStartStatus",
+          "taskId": taskId ?? "",
+          "ok": false,
+          "error": error.localizedDescription,
+        ])
+      }
     }
   }
 }

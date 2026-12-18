@@ -1653,6 +1653,9 @@ export function Composer({
                   onBlur={blur}
                   onSelectionChange={select}
                   onPasteCopiedImages={attachmentPicker.pasteCopiedImages}
+                  onRichContentImage={(image) => {
+                    void attachmentPicker.upload([image])
+                  }}
                   placeholder={
                     editing
                       ? uiText('Edit queued message…')

@@ -3,7 +3,11 @@ package expo.modules.dovocomposerinput
 import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.os.PersistableBundle
+import android.webkit.MimeTypeMap
 import android.graphics.Canvas
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -27,6 +31,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import expo.modules.kotlin.AppContext
@@ -36,7 +41,9 @@ import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.kotlin.views.ExpoView
 import expo.modules.kotlin.viewevent.EventDispatcher
+import java.io.File
 import java.lang.ref.WeakReference
+import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -79,7 +86,7 @@ class DovoComposerInputModule : Module() {
     }
     View(DovoComposerInputView::class) {
       AsyncFunction("readText") { view: DovoComposerInputView -> view.readText() }
-      Events("onTextChange", "onSourceSelection", "onFocus", "onBlur", "onSize", "onLink", "onPasteCopiedImages")
+      Events("onTextChange", "onSourceSelection", "onFocus", "onBlur", "onSize", "onLink", "onPasteCopiedImages", "onRichContentImage")
       Prop("content") { view: DovoComposerInputView, content: ComposerContentRecord -> view.receive(content) }
       Prop("editable") { view: DovoComposerInputView, value: Boolean -> view.setEditable(value) }
       Prop("displayOnly") { view: DovoComposerInputView, value: Boolean -> view.setDisplayOnly(value) }
@@ -138,6 +145,7 @@ class ReferenceSpan(private val title: String, private val background: Int, priv
 class ComposerEditText(context: Context) : EditText(context) {
   var selectionChanged: (() -> Unit)? = null
   var copiedImagesPasted: ((String) -> Unit)? = null
+  var richContentImageReceived: ((uri: String, name: String, mimeType: String) -> Unit)? = null
   override fun onTextContextMenuItem(id: Int): Boolean {
     val marker = if (keyListener != null && (id == android.R.id.paste || id == android.R.id.pasteAsPlainText)) {
       context.getSystemService(ClipboardManager::class.java)?.primaryClipDescription
@@ -204,6 +212,9 @@ class ComposerEditText(context: Context) : EditText(context) {
     if (keyListener == null) return null
     val connection = super.onCreateInputConnection(info) ?: return null
     info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_FULLSCREEN
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+      info.contentMimeTypes = arrayOf("image/png", "image/jpeg", "image/webp", "image/gif")
+    }
     return object : InputConnectionWrapper(connection, true) {
       override fun deleteSurroundingText(before: Int, after: Int): Boolean {
         if (before == 1 && after == 0 && deleteReference(true)) return true
@@ -220,6 +231,50 @@ class ComposerEditText(context: Context) : EditText(context) {
         post { selectionChanged?.invoke() }
         return result
       }
+      override fun commitContent(inputContentInfo: InputContentInfo, flags: Int, opts: Bundle?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+          return super.commitContent(inputContentInfo, flags, opts)
+        }
+        val handler = richContentImageReceived ?: return super.commitContent(inputContentInfo, flags, opts)
+        val hasPermissionFlag = (flags and InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION) != 0
+        if (hasPermissionFlag) {
+          runCatching { inputContentInfo.requestPermission() }.onFailure { return false }
+        }
+        val copied = runCatching {
+          val uri = inputContentInfo.contentUri
+          val mime = context.contentResolver.getType(uri)
+            ?: (0 until inputContentInfo.description.mimeTypeCount)
+              .map { inputContentInfo.description.getMimeType(it) }
+              .firstOrNull { it.startsWith("image/") }
+            ?: "image/png"
+          val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.takeIf { it.isNotBlank() } ?: "png"
+          val name = "pasted-image-${UUID.randomUUID().toString().take(8)}.$ext"
+          val dest = File(context.cacheDir, "composer-rich-$name")
+          context.contentResolver.openInputStream(uri)?.use { inputStream ->
+            dest.outputStream().use { out ->
+              val buffer = ByteArray(8192)
+              var total = 0L
+              while (true) {
+                val read = inputStream.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > 20L * 1024 * 1024) {
+                  dest.delete()
+                  return@runCatching null
+                }
+                out.write(buffer, 0, read)
+              }
+            }
+          } ?: return@runCatching null
+          Triple(Uri.fromFile(dest).toString(), name, mime)
+        }.getOrNull()
+        if (hasPermissionFlag) {
+          runCatching { inputContentInfo.releasePermission() }
+        }
+        if (copied == null) return false
+        post { handler(copied.first, copied.second, copied.third) }
+        return true
+      }
     }
   }
 }
@@ -235,6 +290,7 @@ class DovoComposerInputView(context: Context, appContext: AppContext) : ExpoView
   private val onSize by EventDispatcher()
   private val onLink by EventDispatcher()
   private val onPasteCopiedImages by EventDispatcher()
+  private val onRichContentImage by EventDispatcher()
   private var displayOnly = false
   var messageFontSize = 17f
   var messageLineHeight = 25f
@@ -258,6 +314,9 @@ class DovoComposerInputView(context: Context, appContext: AppContext) : ExpoView
   private val density = resources.displayMetrics.density
   init {
     input.copiedImagesPasted = { marker -> onPasteCopiedImages(mapOf("marker" to marker)) }
+    input.richContentImageReceived = { uri, name, mimeType ->
+      onRichContentImage(mapOf("uri" to uri, "name" to name, "mimeType" to mimeType))
+    }
     input.background = null
     input.textSize = 17f
     input.gravity = Gravity.TOP or Gravity.START

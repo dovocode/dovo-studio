@@ -30,6 +30,8 @@ import {
   useCarMode,
 } from '../runtime/preferences/app-preferences'
 import { NewTask } from '../tasks/creation/new-task'
+import { ShareInboxSheet } from '../tasks/creation/share-inbox-sheet'
+import { parseOpenThreadRoute, type OpenThreadRef } from '../tasks/creation/share-to-thread'
 import { CreationTarget } from '../runtime/connection/creation-target'
 import { TaskListViewProvider } from '../tasks/list/task-list-view'
 import { responses, prepareRuntimeTask, runtimeSyncOnline } from '@dovo/protocol'
@@ -462,6 +464,11 @@ export function Workbench() {
   useKeyboardBridge()
   const shortcuts = useShortcuts()
   const routedShortcut = useRef('')
+  const [lastOpenThread, setLastOpenThread] = useApplicationState<OpenThreadRef | null>(null)
+  useEffect(() => {
+    const parsed = parseOpenThreadRoute(pathname)
+    if (parsed) setLastOpenThread(parsed)
+  }, [pathname])
   const newThread = useCallback(() => {
     if (hasOnlineComputer) router.push('/new', { withAnchor: true })
   }, [hasOnlineComputer])
@@ -734,35 +741,50 @@ export function Workbench() {
     hasOnlineComputer && shortcuts.input
       ? {
           ...scenes,
-          tasks: (
-            <CreationTarget
-              alwaysChoose
-              key={shortcuts.input.id}
-              title={
-                shortcuts.input.source === 'share'
-                  ? uiText('New thread from share')
-                  : uiText('New thread from Shortcut')
-              }
-              onClose={() => {
-                void finishShortcut()
-              }}
-            >
-              {(runtimeId) => (
-                <NewTask
+          tasks:
+            shortcuts.input.source === 'share' ? (
+              <>
+                {scenes.tasks}
+                <ShareInboxSheet
+                  key={shortcuts.input.id}
                   initial={shortcuts.input}
+                  preferredThread={lastOpenThread}
                   onRetryShare={() => {
                     if (shortcuts.input) shortcuts.retryShare(shortcuts.input.id)
                   }}
-                  onCreated={(id) => {
+                  onDone={(runtimeId, id) => {
                     void finishShortcut(runtimeId, id)
                   }}
                   onCancel={() => {
                     void finishShortcut()
                   }}
                 />
-              )}
-            </CreationTarget>
-          ),
+              </>
+            ) : (
+              <CreationTarget
+                alwaysChoose
+                key={shortcuts.input.id}
+                title={uiText('New thread from Shortcut')}
+                onClose={() => {
+                  void finishShortcut()
+                }}
+              >
+                {(runtimeId) => (
+                  <NewTask
+                    initial={shortcuts.input}
+                    onRetryShare={() => {
+                      if (shortcuts.input) shortcuts.retryShare(shortcuts.input.id)
+                    }}
+                    onCreated={(id) => {
+                      void finishShortcut(runtimeId, id)
+                    }}
+                    onCancel={() => {
+                      void finishShortcut()
+                    }}
+                  />
+                )}
+              </CreationTarget>
+            ),
         }
       : scenes
   const shortcutSaved = !!shortcuts.input && !hasOnlineComputer

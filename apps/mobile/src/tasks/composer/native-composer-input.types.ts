@@ -16,6 +16,7 @@ export type NativeComposerInputProps = Pick<
   expanded: boolean
   onSelectionChange: (selection: DraftSelection) => void
   onPasteCopiedImages?: (marker: string) => void
+  onRichContentImage?: (image: { uri: string; name: string; mimeType: string }) => void
   inputRef?: Ref<ComposerInputHandle>
 }
 

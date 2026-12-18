@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONArray
@@ -16,6 +17,20 @@ object DovoShareInbox {
   private const val ID = "com.dovo.studio.shareId"
   private const val BUDGET = 50L * 1024 * 1024
   private fun root(context: Context) = File(context.filesDir, "dovo-share-inbox").apply { mkdirs() }
+
+  @JvmStatic @Synchronized fun captureText(context: Context, rawText: String): String? {
+    val trimmed = rawText.trim().take(12000)
+    if (trimmed.isEmpty()) return null
+    val id = UUID.randomUUID().toString()
+    val directory = File(root(context), id)
+    check(directory.mkdirs()) { "Could not create shared draft storage." }
+    val payloads = JSONArray().put(JSONObject().put("shareType", "text").put("value", trimmed))
+    val manifest = JSONObject().put("id", id).put("payloads", payloads)
+    val temporary = File(directory, "handoff.tmp")
+    temporary.outputStream().use { it.write(manifest.toString().toByteArray()); it.fd.sync() }
+    check(temporary.renameTo(File(directory, "handoff.json"))) { "Could not save shared draft." }
+    return id
+  }
 
   @JvmStatic @Synchronized fun capture(context: Context, intent: Intent?, restoredId: String? = null) {
     if (intent == null || intent.action !in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return
@@ -65,8 +80,13 @@ object DovoShareInbox {
             output.fd.sync()
           }
         } ?: error("Could not read shared file.")
+        val mimeType = resolver.getType(uri) ?: intent.type ?: "application/octet-stream"
+        if (!name.contains('.')) {
+          val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
+          if (!ext.isNullOrBlank()) name = "$name.$ext"
+        }
         payloads.put(JSONObject().put("shareType", "file").put("value", Uri.fromFile(target).toString())
-          .put("name", name).put("mimeType", resolver.getType(uri) ?: intent.type ?: "application/octet-stream"))
+          .put("name", name).put("mimeType", mimeType))
       }
     } catch (cause: Exception) {
       var cleanupFailed = false

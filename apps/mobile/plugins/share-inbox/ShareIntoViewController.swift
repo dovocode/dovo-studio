@@ -103,18 +103,54 @@ class ShareIntoViewController: SLComposeServiceViewController {
           guard values.isRegularFile == true else { throw self.failure("Share files rather than folders.") }
           let size = Int64(values.fileSize ?? 0)
           guard size <= self.remaining else { throw self.failure("Shared drafts can use up to 50 MB. Open or discard a saved share first.") }
+          let fallbackExt = UTType(identifier)?.preferredFilenameExtension ?? ""
+          let ext = url.pathExtension.isEmpty ? fallbackExt : url.pathExtension
           let suggested = provider.suggestedName.flatMap { $0.isEmpty ? nil : $0 } ?? url.lastPathComponent
-          let name = (suggested as NSString).pathExtension.isEmpty && !url.pathExtension.isEmpty ? "\(suggested).\(url.pathExtension)" : suggested
-          let destination = self.directory.appendingPathComponent("file-\(index)").appendingPathExtension(url.pathExtension)
+          let name = (suggested as NSString).pathExtension.isEmpty && !ext.isEmpty ? "\(suggested).\(ext)" : suggested
+          let baseDest = self.directory.appendingPathComponent("file-\(index)")
+          let destination = ext.isEmpty ? baseDest : baseDest.appendingPathExtension(ext)
           try FileManager.default.copyItem(at: url, to: destination)
           self.remaining -= size
-          continuation.resume(returning: ["shareType": "file", "value": destination.absoluteString, "name": name,
-            "mimeType": UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? UTType(identifier)?.preferredMIMEType ?? "application/octet-stream"])
+          let mimeType =
+            (!ext.isEmpty ? UTType(filenameExtension: ext)?.preferredMIMEType : nil)
+            ?? UTType(identifier)?.preferredMIMEType
+            ?? "application/octet-stream"
+          continuation.resume(returning: ["shareType": "file", "value": destination.absoluteString, "name": name, "mimeType": mimeType])
         } catch { continuation.resume(throwing: error) }
       }
       if identifier == UTType.fileURL.identifier {
         provider.loadItem(forTypeIdentifier: identifier, options: nil) { item, error in copy(item as? URL, error) }
-      } else { provider.loadFileRepresentation(forTypeIdentifier: identifier, completionHandler: copy) }
+      } else {
+        provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, error in
+          if url != nil || !provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            copy(url, error)
+            return
+          }
+          // Fallback for apps sharing an in-memory UIImage without a file representation.
+          provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { item, imgError in
+            do {
+              if let imgError { throw imgError }
+              if let imageUrl = item as? URL {
+                copy(imageUrl, nil)
+                return
+              }
+              guard let image = item as? UIImage, let data = image.pngData() else {
+                throw error ?? self.failure("Could not read shared image.")
+              }
+              let size = Int64(data.count)
+              guard size <= self.remaining else {
+                throw self.failure("Shared drafts can use up to 50 MB. Open or discard a saved share first.")
+              }
+              let suggested = provider.suggestedName.flatMap { $0.isEmpty ? nil : $0 } ?? "image-\(index)"
+              let name = (suggested as NSString).pathExtension.isEmpty ? "\(suggested).png" : suggested
+              let destination = self.directory.appendingPathComponent("file-\(index).png")
+              try data.write(to: destination, options: .atomic)
+              self.remaining -= size
+              continuation.resume(returning: ["shareType": "file", "value": destination.absoluteString, "name": name, "mimeType": "image/png"])
+            } catch { continuation.resume(throwing: error) }
+          }
+        }
+      }
     }
   }
   @MainActor private func openParentApp() {

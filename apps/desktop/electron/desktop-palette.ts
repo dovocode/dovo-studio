@@ -709,6 +709,27 @@ export class DesktopPalette {
         .join(' '),
     }
   }
+  recentClipTexts(limit = 8): Array<{ text: string; label: string }> {
+    const now = Date.now()
+    const combined = [
+      ...this.shared.map((clip) => ({
+        text: clip.text,
+        created: clip.created,
+        expires: clip.expires,
+        label: clip.source ? `Synced (${clip.source})` : 'Synced clip',
+      })),
+      ...this.local.map((clip) => ({
+        text: clip.text,
+        created: clip.created,
+        expires: clip.expires,
+        label: clip.source ? clip.source : 'Clipboard history',
+      })),
+    ]
+      .filter((item) => item.expires > now && item.text.trim().length > 0)
+      .sort((a, b) => b.created - a.created)
+      .slice(0, limit)
+    return combined.map(({ text, label }) => ({ text, label }))
+  }
   dispose() {
     this.flushChoiceSave()
     this.disposed = true

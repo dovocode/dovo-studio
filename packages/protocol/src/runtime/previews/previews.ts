@@ -1594,6 +1594,8 @@ export const browserContextActionSchema = mutableStruct({
   action: Schema.Literals([
     'selection',
     'page',
+    'link',
+    'image',
     'find',
     'close-find',
     'save-page',
@@ -1604,6 +1606,7 @@ export const browserContextActionSchema = mutableStruct({
   text: maxValue(Schema.String, 32000),
   url: maxValue(Schema.String, 4096),
   title: maxValue(Schema.String, 500),
+  image: Schema.optional(maxValue(Schema.String, 8_000_000)),
 })
 export type BrowserContextAction = Schema.Schema.Type<typeof browserContextActionSchema>
 

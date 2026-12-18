@@ -14,10 +14,16 @@ private enum ShiftMode: Equatable {
 
 private enum OverlayPanel: Equatable {
   case none
+  case emoji
   case clipboard
   case snippets
   case quickAI
   case quickThread
+}
+
+private enum EmojiPanelTab: Equatable {
+  case emoji
+  case gif
 }
 
 private enum ThreadPickerMode: Equatable {
@@ -33,6 +39,100 @@ private enum DictationPhase: Equatable {
   case recording
   case transcribing
   case error(String)
+}
+
+private enum BottomRowVariant: Equatable {
+  case standard
+  case url
+  case email
+}
+
+private enum FieldCapMode: Equatable {
+  case none
+  case words
+  case sentences
+  case allCharacters
+}
+
+private struct FieldTypingPolicy: Equatable {
+  let isSensitive: Bool
+  let allowAutoCorrect: Bool
+  let allowTextReplacements: Bool
+  let allowDoubleSpacePeriod: Bool
+  let allowSuggestions: Bool
+  let allowQuickAiContext: Bool
+  let capitalizationMode: FieldCapMode
+  let preferredInitialLayer: KeyboardLayer
+  let bottomVariant: BottomRowVariant
+
+  static let standard = FieldTypingPolicy(
+    isSensitive: false,
+    allowAutoCorrect: true,
+    allowTextReplacements: true,
+    allowDoubleSpacePeriod: true,
+    allowSuggestions: true,
+    allowQuickAiContext: true,
+    capitalizationMode: .sentences,
+    preferredInitialLayer: .letters,
+    bottomVariant: .standard
+  )
+
+  static func resolve(from proxy: UITextDocumentProxy) -> FieldTypingPolicy {
+    let contentType = proxy.textContentType
+    let isPasswordType = contentType == .password || contentType == .newPassword
+    let isSensitive = (proxy.isSecureTextEntry ?? false) || isPasswordType
+    let kbType = proxy.keyboardType ?? .default
+    let isUrl = kbType == .URL || kbType == .webSearch
+    let isEmail = kbType == .emailAddress
+    let isNumeric =
+      kbType == .numberPad || kbType == .decimalPad || kbType == .phonePad
+      || kbType == .numbersAndPunctuation || kbType == .asciiCapableNumberPad
+    let noCorrection = proxy.autocorrectionType == .no
+    let noSpellCheck = proxy.spellCheckingType == .no
+
+    let allowAutoCorrect = !isSensitive && !noCorrection && !isUrl && !isEmail && !isNumeric
+    let allowSuggestions = !isSensitive && !noCorrection && !noSpellCheck && !isUrl && !isEmail && !isNumeric
+    let allowDoubleSpacePeriod = !isSensitive && !noCorrection && !isUrl && !isEmail && !isNumeric
+
+    let capMode: FieldCapMode
+    if isSensitive || isUrl || isEmail || isNumeric {
+      capMode = .none
+    } else {
+      switch proxy.autocapitalizationType ?? .sentences {
+      case .none:
+        capMode = .none
+      case .words:
+        capMode = .words
+      case .allCharacters:
+        capMode = .allCharacters
+      case .sentences:
+        capMode = .sentences
+      @unknown default:
+        capMode = .sentences
+      }
+    }
+
+    let bottomVariant: BottomRowVariant
+    if isUrl {
+      bottomVariant = .url
+    } else if isEmail {
+      bottomVariant = .email
+    } else {
+      bottomVariant = .standard
+    }
+
+    return FieldTypingPolicy(
+      isSensitive: isSensitive,
+      allowAutoCorrect: allowAutoCorrect,
+      allowTextReplacements: allowAutoCorrect,
+      allowDoubleSpacePeriod: allowDoubleSpacePeriod,
+      allowSuggestions: allowSuggestions,
+      allowQuickAiContext: !isSensitive,
+      capitalizationMode: capMode,
+      preferredInitialLayer: isNumeric ? .numbers : .letters,
+      bottomVariant: bottomVariant
+    )
+  }
 }
 
 private enum KeyKind: Equatable {
@@ -251,6 +351,8 @@ private final class KeyCapView: UIView {
     self.kind = kind
     super.init(frame: .zero)
     isUserInteractionEnabled = false
+    isAccessibilityElement = true
+    accessibilityTraits = .keyboardKey
     layer.cornerRadius = 8.5
     layer.cornerCurve = .continuous
     layer.shadowOffset = CGSize(width: 0, height: 1)
@@ -336,7 +438,7 @@ private final class KeyCalloutView: UIView {
   }
 }
 
-// MARK: - Bilingual EN/NL Spatial Gravity & QWERTY Distance Scoring
+// MARK: - QWERTY Spatial Distance Scoring
 
 private enum TypingGeometry {
   // Normalized QWERTY key positions (column, row) for fast spatial proximity scoring.
@@ -348,32 +450,6 @@ private enum TypingGeometry {
     "z": (1.5, 2), "x": (2.5, 2), "c": (3.5, 2), "v": (4.5, 2), "b": (5.5, 2),
     "n": (6.5, 2), "m": (7.5, 2),
   ]
-
-  // High-frequency English + Dutch bigrams used ONLY to break ambiguous edge-border ties.
-  private static let highFreqBigrams: Set<String> = [
-    // Core English + shared EN/NL bigrams
-    "th", "he", "in", "er", "an", "re", "on", "at", "en", "nd", "ti", "es", "or", "te", "of",
-    "ed", "is", "it", "al", "ar", "st", "to", "nt", "ng", "se", "ha", "as", "ou", "io", "le",
-    "ve", "co", "me", "de", "hi", "ri", "ro", "ic", "ne", "ea", "ra", "ce", "li", "ch", "ll",
-    "be", "ma", "si", "om", "ur", "ca", "el", "ta", "la", "ns", "di", "fo", "ho", "pe", "ec",
-    "pr", "no", "ct", "us", "ac", "ot", "il", "tr", "ly", "nc", "et", "ut", "ss", "so", "rs",
-    "un", "lo", "wa", "ge", "ie", "wh", "ee", "wi", "em", "ad", "ol", "rt", "po", "we", "na",
-    "ul", "ni", "ts", "mo", "ow", "pa", "im", "mi", "ai", "sh", "ir", "su", "id", "os", "iv",
-    "ia", "am", "fi", "ci", "vi", "pl", "ig", "tu", "ev", "ld", "ry", "mp", "fe", "bl", "ab",
-    "gh", "ty", "op", "wo", "sa", "ay", "ex", "ke", "fr", "oo", "av", "ag", "if", "ap", "gr",
-    "qu", "ck", "kn", "ph", "sp", "sw", "br", "cr", "dr", "fl", "gl", "sl", "st", "wr",
-    // High-frequency Dutch bigrams
-    "ij", "aa", "oe", "ui", "eu", "ei", "je", "ik", "va", "da", "ze", "op", "me", "ni", "et",
-    "oo", "ee", "uu", "dt", "ng", "nk", "sc", "ch", "kt", "rd", "rg", "rk", "rm", "rn", "rp",
-    "rt", "st", "vr", "wr", "zw", "kn", "vl", "sl", "sn", "sm", "tw", "dw", "kw", "ge", "be",
-    "ve", "te", "de", "he", "we", "ze", "ne", "me", "ke", "le", "re", "se", "pe", "je",
-  ]
-
-  static func bigramBonus(prev: Character?, next: String) -> CGFloat {
-    guard let prev, let nextChar = next.lowercased().first else { return 0 }
-    let key = "\(prev.lowercased())\(nextChar)"
-    return highFreqBigrams.contains(key) ? 3.5 : 0
-  }
 
   static func keyDistance(_ a: Character, _ b: Character) -> Double {
     if a == b { return 0 }
@@ -427,20 +503,29 @@ private enum TypingGeometry {
 
 // MARK: - Zero-Dead-Zone Multi-Touch Key Grid with Two-Thumb Rollover
 
-private final class KeyboardTouchGridView: UIView {
+private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
+  var enableInputClicksWhenVisible: Bool { true }
   struct AccentPopupState {
     let container: UIView
     let labels: [UILabel]
     let variants: [String]
+    let defaultIndex: Int
+    let anchorX: CGFloat
     var selectedIndex: Int
   }
 
   private struct ActiveTouch {
+    let id: ObjectIdentifier
     let touch: UITouch
-    let startPoint: CGPoint
+    let beganAt: TimeInterval
+    var anchorPoint: CGPoint
     var key: KeyCapView
-    var hasSlidToDifferentKey = false
-    var isScrubbingSpace = false
+    var resolvedKind: KeyKind
+    var previousKind: KeyKind?
+    var switchedAt: TimeInterval?
+    var committed = false
+    var isTrackpadArmed = false
+    var didEmitScrub = false
     var scrubAccumulator: CGFloat = 0
     var longPressWorkItem: DispatchWorkItem?
   }
@@ -452,6 +537,7 @@ private final class KeyboardTouchGridView: UIView {
   var onBackspaceWordDelete: (() -> Void)?
   var onModeSwitch: ((String) -> Void)?
   var onSubSwitch: ((String) -> Void)?
+  var onSpaceTouchDown: (() -> Void)?
   var onSpaceCommit: (() -> Void)?
   var onTrackpadActivated: (() -> Void)?
   var onSpaceScrub: ((Int) -> Void)?
@@ -462,7 +548,7 @@ private final class KeyboardTouchGridView: UIView {
   var isUppercaseActive: (() -> Bool)?
   var canScrubSpace: (() -> Bool)?
   var isKeyPreviewEnabled: (() -> Bool)?
-  var previousTypedCharacter: (() -> Character?)?
+  var bottomHitSlop: CGFloat = 4
 
   private var rows: [[KeyCapView]] = []
   private var allKeys: [KeyCapView] = []
@@ -476,9 +562,19 @@ private final class KeyboardTouchGridView: UIView {
 
   private var currentLayer: KeyboardLayer = .letters
   private var showNumberRow: Bool = false
+  private var currentBottomVariant: BottomRowVariant = .standard
   private var currentPalette: KeyboardPalette = KeyboardPalette.resolve(dark: true)
-  private var activeTouch: ActiveTouch?
-  var isTrackingTouch: Bool { activeTouch != nil }
+  private var touchesByID: [ObjectIdentifier: ActiveTouch] = [:]
+  private var pendingOrder: [ObjectIdentifier] = []
+  private var accentOwnerID: ObjectIdentifier?
+  private var trackpadOwnerID: ObjectIdentifier?
+  private var backspaceOwnerID: ObjectIdentifier?
+  private var calloutOwnerID: ObjectIdentifier?
+  private var pressReleaseWorkItems: [ObjectIdentifier: DispatchWorkItem] = [:]
+  var isTrackingTouch: Bool { !touchesByID.isEmpty }
+  var isContinuousGestureActive: Bool {
+    backspaceOwnerID != nil || trackpadOwnerID != nil || accentOwnerID != nil
+  }
   private var accentPopup: AccentPopupState?
   private let calloutView = KeyCalloutView()
 
@@ -502,10 +598,24 @@ private final class KeyboardTouchGridView: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
-  func configure(layer: KeyboardLayer, showNumberRow: Bool = false, palette: KeyboardPalette) {
-    cancelAllTouches()
+  func configure(
+    layer: KeyboardLayer,
+    showNumberRow: Bool = false,
+    bottomVariant: BottomRowVariant = .standard,
+    palette: KeyboardPalette
+  ) {
+    // Clean up old view visuals/timers without dropping in-flight touches whose
+    // `resolvedKind` was already captured before the layer switched.
+    for work in pressReleaseWorkItems.values { work.cancel() }
+    pressReleaseWorkItems.removeAll()
+    stopBackspaceRepeat()
+    backspaceOwnerID = nil
+    calloutOwnerID = nil
+    calloutView.hide()
+    dismissAccentPopup()
     currentLayer = layer
     self.showNumberRow = showNumberRow
+    self.currentBottomVariant = bottomVariant
     currentPalette = palette
 
     for key in allKeys {
@@ -638,7 +748,28 @@ private final class KeyboardTouchGridView: UIView {
     ret.accessibilityLabel = "Return"
     returnKey = ret
 
+    if currentLayer == .letters && currentBottomVariant == .url {
+      let slash = makeBottomCharKey("/", rowIndex: rowIndex, accessibilityLabel: "Slash")
+      let dot = makeBottomCharKey(".", rowIndex: rowIndex, accessibilityLabel: "Period")
+      return [mode, space, slash, dot, ret]
+    }
+    if currentLayer == .letters && currentBottomVariant == .email {
+      let at = makeBottomCharKey("@", rowIndex: rowIndex, accessibilityLabel: "At")
+      let dot = makeBottomCharKey(".", rowIndex: rowIndex, accessibilityLabel: "Period")
+      return [mode, space, at, dot, ret]
+    }
     return [mode, space, ret]
+  }
+
+  private func makeBottomCharKey(_ ch: String, rowIndex: Int, accessibilityLabel: String) -> KeyCapView {
+    let key = KeyCapView(kind: .character(ch))
+    key.rowIndex = rowIndex
+    key.isNumberRowKey = true
+    key.accessibilityLabel = accessibilityLabel
+    key.titleLabel.text = ch
+    key.titleLabel.font = .systemFont(ofSize: 18, weight: .regular)
+    characterKeys.append(key)
+    return key
   }
 
   func applyPalette(_ p: KeyboardPalette) {
@@ -691,12 +822,16 @@ private final class KeyboardTouchGridView: UIView {
 
     let hasNumberRow = rows.count == 5
     let offset = hasNumberRow ? 1 : 0
+    // Cap effective width on wide iPads so keys remain ergonomic instead of stretching 100pt wide.
+    let maxGridW: CGFloat = 680
+    let effectiveW = min(bounds.width, maxGridW)
+    let xOrigin = floor((bounds.width - effectiveW) * 0.5)
     let sideInset: CGFloat = 4
     let topGrace: CGFloat = 6
     let bottomGrace: CGFloat = 4
     let hGap: CGFloat = 6
     let vGap: CGFloat = 12
-    let contentW = bounds.width - sideInset * 2
+    let contentW = effectiveW - sideInset * 2
     let usableH = max(120, bounds.height - topGrace - bottomGrace)
     let unitW = (contentW - 9 * hGap) / 10.0
 
@@ -732,39 +867,56 @@ private final class KeyboardTouchGridView: UIView {
     if currentLayer == .letters, row2.count == 9 {
       let lettersW = 7 * unitW + 6 * hGap
       let lettersStartX = (bounds.width - lettersW) * 0.5
-      let sideSpace = lettersStartX - sideInset
-      let modW = max(40, min(46, sideSpace - 10))
-      row2[0].frame = CGRect(x: sideInset, y: y2, width: modW, height: rowH)
+      let sideSpace = lettersStartX - (xOrigin + sideInset)
+      let modW = max(40, min(52, sideSpace - 10))
+      row2[0].frame = CGRect(x: xOrigin + sideInset, y: y2, width: modW, height: rowH)
       for i in 0..<7 {
         let x = lettersStartX + CGFloat(i) * (unitW + hGap)
         row2[i + 1].frame = CGRect(x: x, y: y2, width: unitW, height: rowH)
       }
-      row2[8].frame = CGRect(x: bounds.width - sideInset - modW, y: y2, width: modW, height: rowH)
+      row2[8].frame = CGRect(x: xOrigin + effectiveW - sideInset - modW, y: y2, width: modW, height: rowH)
     } else if row2.count == 7 {
       let modW = floor(contentW * 0.145)
       let modGap: CGFloat = 10
       let punctTotalW = contentW - modW * 2 - modGap * 2
       let punctW = (punctTotalW - 4 * hGap) / 5.0
-      row2[0].frame = CGRect(x: sideInset, y: y2, width: modW, height: rowH)
-      let startX = sideInset + modW + modGap
+      row2[0].frame = CGRect(x: xOrigin + sideInset, y: y2, width: modW, height: rowH)
+      let startX = xOrigin + sideInset + modW + modGap
       for i in 0..<5 {
         row2[i + 1].frame = CGRect(x: startX + CGFloat(i) * (punctW + hGap), y: y2, width: punctW, height: rowH)
       }
-      row2[6].frame = CGRect(x: bounds.width - sideInset - modW, y: y2, width: modW, height: rowH)
+      row2[6].frame = CGRect(x: xOrigin + effectiveW - sideInset - modW, y: y2, width: modW, height: rowH)
     }
 
-    // Main Row 3: Apple-calibrated 123/ABC (24%) + Space (52%) + Return (24%)
+    // Main Row 3: standard 3-key or URL/Email 5-key bottom row
     let row3 = rows[offset + 3]
     let y3 = rowFrames[offset + 3].minY
     if row3.count == 3 {
       let leftW = floor(contentW * 0.24)
       let rightW = floor(contentW * 0.24)
       let spaceW = contentW - leftW - rightW - 2 * hGap
-      row3[0].frame = CGRect(x: sideInset, y: y3, width: leftW, height: rowH)
-      row3[1].frame = CGRect(x: sideInset + leftW + hGap, y: y3, width: spaceW, height: rowH)
-      row3[2].frame = CGRect(x: bounds.width - sideInset - rightW, y: y3, width: rightW, height: rowH)
+      row3[0].frame = CGRect(x: xOrigin + sideInset, y: y3, width: leftW, height: rowH)
+      row3[1].frame = CGRect(x: xOrigin + sideInset + leftW + hGap, y: y3, width: spaceW, height: rowH)
+      row3[2].frame = CGRect(x: xOrigin + effectiveW - sideInset - rightW, y: y3, width: rightW, height: rowH)
 
       spaceLangLabel.frame = CGRect(x: spaceW - 52, y: rowH - 20, width: 44, height: 16)
+    } else if row3.count == 5 {
+      let leftW = floor(contentW * 0.20)
+      let rightW = floor(contentW * 0.22)
+      let extraW = max(34, floor(unitW * 1.05))
+      let spaceW = max(84, contentW - leftW - rightW - extraW * 2 - 4 * hGap)
+      var cursorX = xOrigin + sideInset
+      row3[0].frame = CGRect(x: cursorX, y: y3, width: leftW, height: rowH)
+      cursorX += leftW + hGap
+      row3[1].frame = CGRect(x: cursorX, y: y3, width: spaceW, height: rowH)
+      cursorX += spaceW + hGap
+      row3[2].frame = CGRect(x: cursorX, y: y3, width: extraW, height: rowH)
+      cursorX += extraW + hGap
+      row3[3].frame = CGRect(x: cursorX, y: y3, width: extraW, height: rowH)
+      cursorX += extraW + hGap
+      row3[4].frame = CGRect(x: cursorX, y: y3, width: max(44, xOrigin + effectiveW - sideInset - cursorX), height: rowH)
+
+      spaceLangLabel.frame = CGRect(x: max(4, spaceW - 48), y: rowH - 20, width: 42, height: 16)
     }
   }
 
@@ -788,239 +940,88 @@ private final class KeyboardTouchGridView: UIView {
     }
   }
 
-  // MARK: - Zero-Dead-Zone Nearest-Key Hit Testing with Grace Space, Parallax & Bigram Gravity
+  // MARK: - Continuous Midpoint Hit Testing (Zero Dead Zones, 100% Cap Fidelity)
 
-  private func nearestKey(at point: CGPoint, applyGravity: Bool = true) -> KeyCapView? {
-    // A rolling Space can switch from symbols to letters before UIKit's next layout pass.
+  private func nearestKey(at point: CGPoint) -> KeyCapView? {
     if rowFrames.isEmpty { layoutIfNeeded() }
     guard !rows.isEmpty, rowFrames.count == rows.count else { return nil }
 
-    let bottomRowFrame = rowFrames[rowFrames.count - 1]
-    // Apply subtle -2.5pt thumb-parallax compensation ONLY above the bottom row so taps near
-    // Spacebar's top edge are never pushed upward into v/b/n. Give Spacebar +2pt top grace too.
-    let bestRow: Int
-    if point.y >= bottomRowFrame.minY - 2.0 {
-      bestRow = rows.count - 1
-    } else {
-      let adjustedY = point.y - 2.5
-      var chosen = 0
-      var bestRowDist = CGFloat.greatestFiniteMagnitude
-      for idx in 0..<(rowFrames.count - 1) {
-        let rf = rowFrames[idx]
-        let dist: CGFloat
-        if adjustedY < rf.minY {
-          dist = rf.minY - adjustedY
-        } else if adjustedY > rf.maxY {
-          dist = adjustedY - rf.maxY
-        } else {
-          dist = 0
-        }
-        if dist < bestRowDist {
-          bestRowDist = dist
-          chosen = idx
-        }
+    var rowIndex = rows.count - 1
+    for i in 0..<(rowFrames.count - 1) {
+      let boundary = (rowFrames[i].maxY + rowFrames[i + 1].minY) * 0.5
+      if point.y < boundary {
+        rowIndex = i
+        break
       }
-      bestRow = chosen
     }
-    let row = rows[bestRow]
 
-    // Bottom row (123/ABC, Space, Return): use true edge boundaries (NEVER midX on unequal widths!)
-    // and give Space generous +5pt grace on both sides so Space taps never misfire into 123 or Return.
-    if bestRow == rows.count - 1, row.count == 3 {
-      let spaceFrame = row[1].frame
-      if point.x >= spaceFrame.minX - 5.0 && point.x <= spaceFrame.maxX + 5.0 {
-        return row[1]
+    let row = rows[rowIndex]
+    guard !row.isEmpty else { return nil }
+    for i in 0..<(row.count - 1) {
+      let boundary = (row[i].frame.maxX + row[i + 1].frame.minX) * 0.5
+      if point.x < boundary {
+        return row[i]
       }
-      return point.x < spaceFrame.minX ? row[0] : row[2]
     }
-
-    // Shift/Backspace row: split visual gutters cleanly at midpoint with +2pt grace protecting
-    // `z` and `m` so aiming for `m` never accidentally triggers Backspace.
-    if bestRow == rows.count - 2, row.count >= 3 {
-      let leftBoundary = (row[0].frame.maxX + row[1].frame.minX) * 0.5 - 1.5
-      let rightBoundary = (row[row.count - 2].frame.maxX + row[row.count - 1].frame.minX) * 0.5 + 2.0
-      if point.x < leftBoundary { return row.first }
-      if point.x >= rightBoundary { return row.last }
-      // Inside the letter/punctuation span on row 2, only compare the inner character keys.
-      let innerKeys = Array(row[1..<(row.count - 1)])
-      return nearestCharacterKey(in: innerKeys, atX: point.x, applyGravity: applyGravity)
-    }
-
-    return nearestCharacterKey(in: row, atX: point.x, applyGravity: applyGravity)
+    return row.last
   }
 
-  private func nearestCharacterKey(
-    in keys: [KeyCapView],
-    atX x: CGFloat,
-    applyGravity: Bool
-  ) -> KeyCapView? {
-    var bestKey: KeyCapView?
-    var bestCenterDist = CGFloat.greatestFiniteMagnitude
-    var secondKey: KeyCapView?
-    var secondCenterDist = CGFloat.greatestFiniteMagnitude
-
-    for key in keys {
-      let d = abs(x - key.frame.midX)
-      if d < bestCenterDist {
-        secondKey = bestKey
-        secondCenterDist = bestCenterDist
-        bestKey = key
-        bestCenterDist = d
-      } else if d < secondCenterDist {
-        secondKey = key
-        secondCenterDist = d
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if let recognizers = window?.gestureRecognizers {
+      for recognizer in recognizers {
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
       }
     }
-
-    // Apply lightweight EN/NL bigram gravity ONLY in the ambiguous edge zone between two
-    // horizontally adjacent letter keys — never overrides a clear tap inside a key's core.
-    if applyGravity,
-      currentLayer == .letters,
-      let primary = bestKey,
-      let neighbor = secondKey,
-      case .character(let ch1) = primary.kind,
-      case .character(let ch2) = neighbor.kind,
-      !primary.isNumberRowKey,
-      !neighbor.isNumberRowKey,
-      bestCenterDist > primary.frame.width * 0.36
-    {
-      let prevChar = previousTypedCharacter?()
-      let score1 = bestCenterDist - TypingGeometry.bigramBonus(prev: prevChar, next: ch1)
-      let score2 = secondCenterDist - TypingGeometry.bigramBonus(prev: prevChar, next: ch2)
-      if score2 < score1 {
-        return neighbor
-      }
-    }
-    return bestKey
   }
 
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-    // Capture touches right up to the left/right screen bezels and bottom edge without
-    // encroaching on the top bar above the key grid.
+    // Extend cleanly into the 6pt top stack spacing above Q..P and the bottom margin
+    // below Space so there are zero dead bands above or below the keys.
     let expanded = CGRect(
-      x: bounds.minX - 10,
-      y: bounds.minY,
-      width: bounds.width + 20,
-      height: bounds.height + 10
+      x: bounds.minX,
+      y: bounds.minY - 6,
+      width: bounds.width,
+      height: bounds.height + 6 + bottomHitSlop
     )
     return expanded.contains(point)
   }
 
-  // MARK: - Multi-Touch Handling with Two-Thumb Rollover & Tap-Landing Hysteresis
+  // MARK: - Independent Multi-Touch Tracking with Ordered Rollover & Lift-Roll Rejection
 
-  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-    for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
-      // Retire the older touch entirely. Its later movement or lift must have no effect.
-      if let previous = activeTouch?.touch {
-        finishTouch(previous, commit: true)
-      }
-      let loc = touch.location(in: self)
-      guard let key = nearestKey(at: loc, applyGravity: true) else { continue }
-      onTouchDownHaptic?()
-      key.isPressed = true
-      var state = ActiveTouch(touch: touch, startPoint: loc, key: key)
-      switch key.kind {
-      case .backspace:
-        onBackspaceStep?()
-        startBackspaceRepeat()
-      case .shift:
-        onShiftDown?()
-      case .modeSwitch(let title):
-        onModeSwitch?(title)
-      case .subSwitch(let title):
-        onSubSwitch?(title)
-      case .character(let ch):
-        showCallout(for: key)
-        state.longPressWorkItem = scheduleAccentWorkItem(for: touch, key: key, baseChar: ch)
-      case .space:
-        if canScrubSpace?() == true {
-          let work = DispatchWorkItem { [weak self, weak touch] in
-            guard let self, let touch, self.activeTouch?.touch === touch,
-              self.canScrubSpace?() == true else { return }
-            self.activeTouch?.isScrubbingSpace = true
-            self.onTrackpadActivated?()
-          }
-          state.longPressWorkItem = work
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: work)
-        }
-      case .returnKey:
-        break
-      }
-      activeTouch = state
-    }
+  private func pressVisual(for key: KeyCapView) {
+    let keyId = ObjectIdentifier(key)
+    pressReleaseWorkItems.removeValue(forKey: keyId)?.cancel()
+    key.isPressed = true
   }
 
-  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-    for touch in touches {
-      guard var state = activeTouch, state.touch === touch else { continue }
-      let loc = touch.location(in: self)
-
-      if accentPopup != nil {
-        updateAccentSelection(at: loc)
-        continue
-      }
-
-      if state.isScrubbingSpace {
-        state.scrubAccumulator += loc.x - touch.previousLocation(in: self).x
-        let steps = Int(state.scrubAccumulator / 9)
-        state.scrubAccumulator -= CGFloat(steps) * 9
-        activeTouch = state
-        if steps != 0 { onSpaceScrub?(steps) }
-        continue
-      }
-
-      guard case .character = state.key.kind else { continue }
-      // Prevent slight thumb rolls while lifting from switching to a neighboring key:
-      // require a deliberate >= 18pt slide before allowing slide-to-another-key selection.
-      if !state.hasSlidToDifferentKey {
-        let dragDist = hypot(loc.x - state.startPoint.x, loc.y - state.startPoint.y)
-        if dragDist < 18 { continue }
-      }
-      guard let nextKey = nearestKey(at: loc, applyGravity: false), nextKey !== state.key else { continue }
-      if case .character(let nextChar) = nextKey.kind,
-        nextKey.frame.insetBy(dx: 3, dy: 3).contains(loc)
-      {
-        state.longPressWorkItem?.cancel()
-        state.key.isPressed = false
-        nextKey.isPressed = true
-        state.key = nextKey
-        state.hasSlidToDifferentKey = true
-        showCallout(for: nextKey)
-        state.longPressWorkItem = scheduleAccentWorkItem(for: touch, key: nextKey, baseChar: nextChar)
-        activeTouch = state
-      }
-    }
-  }
-
-  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-    for touch in touches { finishTouch(touch, commit: true) }
-  }
-
-  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-    for touch in touches { finishTouch(touch, commit: false) }
-  }
-
-  func cancelAllTouches() {
-    if let touch = activeTouch?.touch { finishTouch(touch, commit: false) }
-  }
-
-  private func finishTouch(_ touch: UITouch, commit: Bool) {
-    guard let state = activeTouch, state.touch === touch else { return }
-    activeTouch = nil
-    state.longPressWorkItem?.cancel()
-    state.key.isPressed = false
-    if state.key.kind == .backspace {
-      stopBackspaceRepeat()
-      onBackspaceEnd?()
-    }
-    calloutView.hide()
-    if let popup = accentPopup {
-      dismissAccentPopup()
-      if commit { onCharacterCommit?(popup.variants[popup.selectedIndex]) }
+  private func releaseVisual(for key: KeyCapView, beganAt: TimeInterval, now: TimeInterval, immediate: Bool) {
+    let keyId = ObjectIdentifier(key)
+    pressReleaseWorkItems.removeValue(forKey: keyId)?.cancel()
+    // Keep another active touch's highlight on the same key if still down.
+    if touchesByID.values.contains(where: { !$0.committed && $0.key === key }) {
       return
     }
-    guard commit, !state.isScrubbingSpace else { return }
-    switch state.key.kind {
+    let elapsed = now - beganAt
+    if immediate || elapsed >= 0.065 {
+      key.isPressed = false
+      return
+    }
+    let remaining = max(0.015, 0.065 - elapsed)
+    let work = DispatchWorkItem { [weak self, weak key] in
+      guard let self, let key else { return }
+      self.pressReleaseWorkItems.removeValue(forKey: keyId)
+      if !self.touchesByID.values.contains(where: { !$0.committed && $0.key === key }) {
+        key.isPressed = false
+      }
+    }
+    pressReleaseWorkItems[keyId] = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: work)
+  }
+
+  private func commitImmediateKind(_ kind: KeyKind) {
+    switch kind {
     case .character(let ch):
       onCharacterCommit?(displayTitleForChar?(ch) ?? ch)
     case .space:
@@ -1032,27 +1033,303 @@ private final class KeyboardTouchGridView: UIView {
     }
   }
 
+  private func resolveFinalKind(for state: ActiveTouch, at timestamp: TimeInterval) -> KeyKind {
+    if let prevKind = state.previousKind,
+      let switchedAt = state.switchedAt,
+      timestamp - switchedAt < 0.050
+    {
+      return prevKind
+    }
+    return state.resolvedKind
+  }
+
+  private func flushPendingTouches(_ ids: [ObjectIdentifier], now: TimeInterval) {
+    for earlierId in ids {
+      guard var earlier = touchesByID[earlierId], !earlier.committed else {
+        pendingOrder.removeAll { $0 == earlierId }
+        continue
+      }
+      // Never force-commit an active cursor scrub from another finger.
+      if trackpadOwnerID == earlierId && earlier.didEmitScrub {
+        break
+      }
+      pendingOrder.removeAll { $0 == earlierId }
+      earlier.longPressWorkItem?.cancel()
+      earlier.longPressWorkItem = nil
+      if trackpadOwnerID == earlierId { trackpadOwnerID = nil }
+      if calloutOwnerID == earlierId {
+        calloutView.hide()
+        calloutOwnerID = nil
+      }
+      earlier.committed = true
+      touchesByID[earlierId] = earlier
+      releaseVisual(for: earlier.key, beganAt: earlier.beganAt, now: now, immediate: false)
+      // If an accent popup was active for this earlier touch, resolve and commit it in order.
+      if accentOwnerID == earlierId {
+        let chosen = accentPopup.map { $0.variants[$0.selectedIndex] }
+        dismissAccentPopup()
+        if let chosen {
+          onCharacterCommit?(chosen)
+          continue
+        }
+      }
+      commitImmediateKind(resolveFinalKind(for: earlier, at: now))
+    }
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+      let id = ObjectIdentifier(touch)
+      let loc = touch.location(in: self)
+      // Resolve key against the currently visible layout BEFORE flushing earlier touches
+      // so a rolling Space switching layers never remaps the incoming finger's intended key.
+      guard var key = nearestKey(at: loc) else { continue }
+      let resolvedKind = key.kind
+
+      // Immediate modifiers (Shift, Backspace, 123/ABC) flush earlier pending characters
+      // first so delete/shift/layer-change apply strictly in touch-down order.
+      switch resolvedKind {
+      case .backspace, .shift, .modeSwitch, .subSwitch:
+        flushPendingTouches(Array(pendingOrder), now: touch.timestamp)
+        if key.superview !== self, let replacement = allKeys.first(where: { $0.kind == resolvedKind }) {
+          key = replacement
+        }
+      default:
+        break
+      }
+
+      onTouchDownHaptic?()
+      pressVisual(for: key)
+
+      var state = ActiveTouch(
+        id: id,
+        touch: touch,
+        beganAt: touch.timestamp,
+        anchorPoint: loc,
+        key: key,
+        resolvedKind: resolvedKind
+      )
+
+      switch resolvedKind {
+      case .backspace:
+        state.committed = true
+        backspaceOwnerID = id
+        onBackspaceStep?()
+        startBackspaceRepeat(owner: id)
+      case .shift:
+        state.committed = true
+        onShiftDown?()
+      case .modeSwitch(let title):
+        state.committed = true
+        onModeSwitch?(title)
+      case .subSwitch(let title):
+        state.committed = true
+        onSubSwitch?(title)
+      case .character(let ch):
+        calloutOwnerID = id
+        showCallout(for: key)
+        state.longPressWorkItem = scheduleAccentWorkItem(for: id, touch: touch, key: key, baseChar: ch)
+        pendingOrder.append(id)
+      case .space:
+        onSpaceTouchDown?()
+        if canScrubSpace?() == true {
+          let work = DispatchWorkItem { [weak self] in
+            guard let self, var st = self.touchesByID[id], !st.committed,
+              self.accentOwnerID == nil, self.canScrubSpace?() == true
+            else { return }
+            st.isTrackpadArmed = true
+            self.touchesByID[id] = st
+            self.trackpadOwnerID = id
+            self.onTrackpadActivated?()
+          }
+          state.longPressWorkItem = work
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+        }
+        pendingOrder.append(id)
+      case .returnKey:
+        pendingOrder.append(id)
+      }
+      touchesByID[id] = state
+    }
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for touch in touches {
+      let id = ObjectIdentifier(touch)
+      guard var state = touchesByID[id], !state.committed else { continue }
+      let loc = touch.location(in: self)
+
+      if accentOwnerID == id, accentPopup != nil {
+        updateAccentSelection(at: loc)
+        continue
+      }
+
+      if trackpadOwnerID == id, state.isTrackpadArmed {
+        state.scrubAccumulator += loc.x - touch.previousLocation(in: self).x
+        let steps = Int(state.scrubAccumulator / 9)
+        if steps != 0 {
+          state.didEmitScrub = true
+          state.scrubAccumulator -= CGFloat(steps) * 9
+          touchesByID[id] = state
+          onSpaceScrub?(steps)
+        } else {
+          touchesByID[id] = state
+        }
+        continue
+      }
+
+      guard case .character = state.resolvedKind, state.key.superview === self else { continue }
+      // Balanced slide-to-correct gate: ignores tiny jitter while letting intentional
+      // 9-15pt correction nudges switch cleanly into a neighboring character key.
+      let slideThreshold = min(10.0, state.key.frame.width * 0.28)
+      if hypot(loc.x - state.anchorPoint.x, loc.y - state.anchorPoint.y) < slideThreshold {
+        continue
+      }
+      guard let nextKey = nearestKey(at: loc), nextKey !== state.key else { continue }
+      if case .character(let nextChar) = nextKey.kind,
+        nextKey.frame.insetBy(dx: 3, dy: 3).contains(loc)
+      {
+        state.longPressWorkItem?.cancel()
+        let oldKey = state.key
+        state.previousKind = state.resolvedKind
+        state.switchedAt = touch.timestamp
+        state.key = nextKey
+        state.resolvedKind = nextKey.kind
+        state.anchorPoint = loc
+        touchesByID[id] = state
+
+        releaseVisual(for: oldKey, beganAt: state.beganAt, now: touch.timestamp, immediate: true)
+        pressVisual(for: nextKey)
+        calloutOwnerID = id
+        showCallout(for: nextKey)
+        state.longPressWorkItem = scheduleAccentWorkItem(for: id, touch: touch, key: nextKey, baseChar: nextChar)
+        touchesByID[id] = state
+      }
+    }
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+      finishTouch(touch, commit: true)
+    }
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
+      let id = ObjectIdentifier(touch)
+      var shouldRescueTap = false
+      if let state = touchesByID[id],
+        window != nil,
+        !isHidden,
+        !state.committed,
+        !state.isTrackpadArmed,
+        accentOwnerID != id
+      {
+        let loc = touch.location(in: self)
+        let drift = hypot(loc.x - state.anchorPoint.x, loc.y - state.anchorPoint.y)
+        let elapsed = touch.timestamp - state.beganAt
+        if drift < 10, elapsed >= 0, elapsed < 0.22 {
+          shouldRescueTap = true
+        }
+      }
+      finishTouch(touch, commit: shouldRescueTap)
+    }
+  }
+
+  func cancelAllTouches() {
+    let activeTouches = touchesByID.values.map(\.touch)
+    for touch in activeTouches {
+      finishTouch(touch, commit: false)
+    }
+    touchesByID.removeAll()
+    pendingOrder.removeAll()
+    for work in pressReleaseWorkItems.values { work.cancel() }
+    pressReleaseWorkItems.removeAll()
+    for key in allKeys { key.isPressed = false }
+    stopBackspaceRepeat()
+    backspaceOwnerID = nil
+    trackpadOwnerID = nil
+    calloutOwnerID = nil
+    calloutView.hide()
+    dismissAccentPopup()
+  }
+
+  private func finishTouch(_ touch: UITouch, commit: Bool) {
+    let id = ObjectIdentifier(touch)
+    guard let state = touchesByID.removeValue(forKey: id) else { return }
+    let earlierIDs: [ObjectIdentifier]
+    if let idx = pendingOrder.firstIndex(of: id) {
+      earlierIDs = Array(pendingOrder[..<idx])
+      pendingOrder.remove(at: idx)
+    } else {
+      earlierIDs = []
+    }
+    state.longPressWorkItem?.cancel()
+
+    if backspaceOwnerID == id {
+      backspaceOwnerID = nil
+      stopBackspaceRepeat()
+      onBackspaceEnd?()
+    }
+    if trackpadOwnerID == id {
+      trackpadOwnerID = nil
+    }
+    if calloutOwnerID == id {
+      calloutView.hide()
+      calloutOwnerID = nil
+    }
+
+    releaseVisual(for: state.key, beganAt: state.beganAt, now: touch.timestamp, immediate: !commit)
+
+    if accentOwnerID == id {
+      let chosen: String? = (commit && accentPopup != nil)
+        ? accentPopup?.variants[accentPopup!.selectedIndex]
+        : nil
+      dismissAccentPopup()
+      if let chosen {
+        flushPendingTouches(earlierIDs, now: touch.timestamp)
+        onCharacterCommit?(chosen)
+      }
+      return
+    }
+
+    guard commit, !state.committed else { return }
+    // If trackpad was armed by a stationary hold but emitted ZERO cursor steps, still insert Space!
+    if state.resolvedKind == .space && state.didEmitScrub {
+      return
+    }
+
+    // Drain any earlier pending touches first so overlapping two-thumb typing never reorders letters.
+    flushPendingTouches(earlierIDs, now: touch.timestamp)
+    commitImmediateKind(resolveFinalKind(for: state, at: touch.timestamp))
+  }
+
   private func showCallout(for key: KeyCapView) {
     guard isKeyPreviewEnabled?() ?? true else { return }
     guard case .character(let ch) = key.kind else { return }
     let text = displayTitleForChar?(ch) ?? ch
     calloutView.show(text: text, above: key.frame, in: bounds, palette: currentPalette)
+    bringSubviewToFront(calloutView)
   }
 
   // MARK: - Accelerating Backspace Repeat
 
-  private func startBackspaceRepeat() {
+  private func startBackspaceRepeat(owner: ObjectIdentifier) {
+    stopBackspaceRepeat()
     backspaceRepeatCount = 0
-    let timer = Timer(fire: Date(timeIntervalSinceNow: 0.30), interval: 0.060, repeats: true) {
+    let timer = Timer(fire: Date(timeIntervalSinceNow: 0.42), interval: 0.075, repeats: true) {
       [weak self] timer in
       MainActor.assumeIsolated {
-        guard let self, self.backspaceRepeatTimer === timer else {
+        guard let self, self.backspaceRepeatTimer === timer, self.backspaceOwnerID == owner else {
           timer.invalidate()
           return
         }
         self.backspaceRepeatCount += 1
-        if self.backspaceRepeatCount > 14 {
-          self.onBackspaceWordDelete?()
+        if self.backspaceRepeatCount > 12 {
+          // Pace word deletion at ~150ms (every other 75ms tick) so holding Backspace stays controllable.
+          if self.backspaceRepeatCount % 2 == 0 {
+            self.onBackspaceWordDelete?()
+          }
         } else {
           self.onBackspaceStep?()
         }
@@ -1070,26 +1347,31 @@ private final class KeyboardTouchGridView: UIView {
   // MARK: - Slide-to-Pick Long-Press Accents
 
   private func scheduleAccentWorkItem(
-    for touch: UITouch,
+    for id: ObjectIdentifier,
+    touch: UITouch,
     key: KeyCapView,
     baseChar: String
   ) -> DispatchWorkItem? {
     guard let rawVariants = isAccentEnabled?(baseChar), !rawVariants.isEmpty else { return nil }
     let work = DispatchWorkItem { [weak self, weak touch] in
-      guard let self, let touch, self.activeTouch?.touch === touch, self.activeTouch?.key === key else { return }
+      guard let self, let touch,
+        let st = self.touchesByID[id], !st.committed, st.key === key
+      else { return }
       let upper = self.isUppercaseActive?() ?? false
       let baseDisplay = upper ? baseChar.uppercased() : baseChar.lowercased()
       let variants = [baseDisplay] + rawVariants.map { upper ? $0.uppercased() : $0 }
       self.calloutView.hide()
+      self.calloutOwnerID = nil
+      self.accentOwnerID = id
       self.onTouchDownHaptic?()
-      self.showAccentPopup(for: key, variants: variants)
+      self.showAccentPopup(for: key, variants: variants, anchorX: touch.location(in: self).x)
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.34, execute: work)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.48, execute: work)
     return work
   }
 
-  private func showAccentPopup(for key: KeyCapView, variants: [String]) {
-    dismissAccentPopup()
+  private func showAccentPopup(for key: KeyCapView, variants: [String], anchorX: CGFloat) {
+    dismissAccentPopup(clearOwner: false)
     let p = currentPalette
     let itemW: CGFloat = 34
     let itemH: CGFloat = 42
@@ -1135,6 +1417,8 @@ private final class KeyboardTouchGridView: UIView {
       container: container,
       labels: labels,
       variants: variants,
+      defaultIndex: defaultIdx,
+      anchorX: anchorX,
       selectedIndex: defaultIdx
     )
     styleAccentLabels()
@@ -1142,9 +1426,9 @@ private final class KeyboardTouchGridView: UIView {
 
   private func updateAccentSelection(at point: CGPoint) {
     guard var popup = accentPopup else { return }
-    let localX = point.x - popup.container.frame.minX - 6
     let itemW: CGFloat = 34
-    let idx = max(0, min(popup.variants.count - 1, Int(floor(localX / itemW))))
+    let deltaSteps = Int(((point.x - popup.anchorX) / itemW).rounded())
+    let idx = max(0, min(popup.variants.count - 1, popup.defaultIndex + deltaSteps))
     if idx != popup.selectedIndex {
       popup.selectedIndex = idx
       accentPopup = popup
@@ -1166,9 +1450,12 @@ private final class KeyboardTouchGridView: UIView {
     }
   }
 
-  func dismissAccentPopup() {
+  func dismissAccentPopup(clearOwner: Bool = true) {
     accentPopup?.container.removeFromSuperview()
     accentPopup = nil
+    if clearOwner {
+      accentOwnerID = nil
+    }
   }
 }
 
@@ -1211,15 +1498,34 @@ final class KeyboardViewController: UIInputViewController {
   private var renderedShiftMode: ShiftMode?
   private var renderedLayerMode: KeyboardLayer?
   private var renderedShowNumberRow: Bool?
+  private var renderedBottomVariant: BottomRowVariant?
   private var renderedKeyHeight: String?
+  private var renderedLandscape: Bool?
   private var renderedReturnType: UIReturnKeyType?
+  private var renderedReturnDimmed: Bool?
+  private var fieldPolicy: FieldTypingPolicy = .standard
+  private var deferredTextChangeWorkItem: DispatchWorkItem?
   private var suggestionGeneration: Int = 0
   private var suggestionDebounceWorkItem: DispatchWorkItem?
+  private enum AutoCorrectDecision: Equatable {
+    case unchanged
+    case replace(String)
+  }
+
   private var currentSuggestions: [String] = []
   private var currentSuggestionWord: String = ""
-  private var currentAutoCorrectCandidate: String?
+  private var currentKeepEscapeIndex: Int?
+  private var cachedAutoCorrect: (word: String, language: String, sentenceStart: Bool, decision: AutoCorrectDecision)?
+  private var rejectedAutoCorrections: Set<String> = []
+  private var currentAutoCorrectCandidate: String? {
+    guard let cached = cachedAutoCorrect,
+      cached.word == currentSuggestionWord,
+      cached.language == activeLanguage,
+      case .replace(let fixed) = cached.decision
+    else { return nil }
+    return fixed
+  }
   private var lastAutoCorrection: (original: String, corrected: String)?
-  private var lastTypedChar: Character?
   private var lexiconEntries: [(input: String, output: String)] = []
   private var replacements: [String: String] = [:]
   private var isOtpField = false
@@ -1259,6 +1565,33 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
   private var quickAiCustomPrompt: String = ""
+
+  // Inline Emoji & GIF overlay state.
+  private var emojiPanelTab: EmojiPanelTab = .emoji
+  private var emojiCategoryIndex: Int = 1
+  private var emojiSearchQuery: String = ""
+  private var emojiSearchActive: Bool = false {
+    didSet {
+      guard emojiSearchActive != oldValue else { return }
+      if dictationSessionId != nil { cancelDictation() }
+      updateReturnKeyAppearance(force: true)
+      updateTopBarLeftContent()
+    }
+  }
+  private var recentEmojis: [String] = []
+  private var gifResults: [KeyboardSharedStore.KeyboardGifItem] = []
+  private var gifBusy: Bool = false
+  private var gifError: String?
+  private var gifStatusBanner: String?
+  private var gifLastLoadedQuery: String?
+  private var gifSearchDebounceWorkItem: DispatchWorkItem?
+  private var gifSearchGeneration: Int = 0
+  private let gifThumbCache: NSCache<NSString, UIImage> = {
+    let cache = NSCache<NSString, UIImage>()
+    cache.countLimit = 24
+    return cache
+  }()
+  private weak var emojiSearchLabel: UILabel?
 
   // Layout containers.
   private var rootHeightConstraint: NSLayoutConstraint?
@@ -1319,23 +1652,26 @@ final class KeyboardViewController: UIInputViewController {
     super.viewDidLoad()
     config = store.loadConfig()
     loadSupplementaryLexicon()
-    setupMicrophone()
+    ensureMicrophoneIfEnabled()
     setupHierarchy()
     wireKeyGridCallbacks()
+    syncFieldPolicy(applyPreferredLayer: true)
     rebuildKeyLayer(force: true)
   }
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     reloadSharedState()
+    ensureMicrophoneIfEnabled()
     if config.hapticFeedback && config.hapticStrength != "off" {
       if config.hapticStrength == "medium" { hapticMedium.prepare() }
       else { hapticLight.prepare() }
     }
     store.writeHeartbeat(hasFullAccess: hasFullAccess)
-    if renderedShowNumberRow != config.showNumberRow {
+    syncFieldPolicy(applyPreferredLayer: true)
+    if renderedShowNumberRow != config.showNumberRow || renderedBottomVariant != fieldPolicy.bottomVariant {
       rebuildKeyLayer(force: true)
-    } else if renderedKeyHeight != config.keyHeight {
+    } else if renderedKeyHeight != config.keyHeight || renderedLandscape != isCompactLandscape {
       updateHeights()
     }
     updateGlobeVisibility()
@@ -1347,6 +1683,17 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
+  override func didReceiveMemoryWarning() {
+    super.didReceiveMemoryWarning()
+    currentSuggestions = []
+    currentKeepEscapeIndex = nil
+    cachedAutoCorrect = nil
+    gifThumbCache.removeAllObjects()
+    if dictationPhase == .idle {
+      dictationSamples.removeAll(keepingCapacity: false)
+    }
+  }
+
   override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
     [.left, .right, .bottom]
   }
@@ -1355,6 +1702,7 @@ final class KeyboardViewController: UIInputViewController {
     guard let recognizers = view.window?.gestureRecognizers else { return }
     for recognizer in recognizers {
       recognizer.delaysTouchesBegan = false
+      recognizer.delaysTouchesEnded = false
     }
   }
 
@@ -1367,10 +1715,15 @@ final class KeyboardViewController: UIInputViewController {
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     disableSystemEdgeGestureDelay()
+    if renderedLandscape != isCompactLandscape {
+      updateHeights()
+    }
   }
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    deferredTextChangeWorkItem?.cancel()
+    deferredTextChangeWorkItem = nil
     keyGrid.cancelAllTouches()
     cancelSuggestionWork()
     if dictationPhase != .idle {
@@ -1388,17 +1741,58 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  override func textDidChange(_ textInput: UITextInput?) {
-    super.textDidChange(textInput)
-    guard !keyGrid.isTrackingTouch, CACurrentMediaTime() - ownEditTimestamp >= 0.08 else { return }
+  private func syncFieldPolicy(applyPreferredLayer: Bool) {
+    let previous = fieldPolicy
+    let next = FieldTypingPolicy.resolve(from: textDocumentProxy)
+    fieldPolicy = next
+    if applyPreferredLayer && next.preferredInitialLayer != layerMode && !isTypingInInlinePrompt {
+      layerMode = next.preferredInitialLayer
+    }
+    if previous.bottomVariant != next.bottomVariant || (applyPreferredLayer && renderedLayerMode != layerMode) {
+      rebuildKeyLayer(force: false)
+    }
+    if next.isSensitive {
+      clearSuggestions()
+    }
+  }
+
+  private func applyDeferredTextChange() {
+    deferredTextChangeWorkItem = nil
+    if keyGrid.isTrackingTouch {
+      scheduleDeferredTextChange()
+      return
+    }
+    let previousPolicy = fieldPolicy
+    syncFieldPolicy(applyPreferredLayer: previousPolicy.preferredInitialLayer != FieldTypingPolicy.resolve(from: textDocumentProxy).preferredInitialLayer)
     updateReturnKeyAppearance()
     let wasOtpField = isOtpField
-    isOtpField = config.quickPasteBar && textDocumentProxy.textContentType == .oneTimeCode
+    isOtpField = config.quickPasteBar && !fieldPolicy.isSensitive && textDocumentProxy.textContentType == .oneTimeCode
     if isOtpField && !wasOtpField {
       refreshPasteboardQuickSuggestion()
       updateTopBarLeftContent()
     }
     scheduleSuggestionsRefresh(immediate: false, updateCapitalization: true)
+  }
+
+  private func scheduleDeferredTextChange() {
+    deferredTextChangeWorkItem?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      self?.applyDeferredTextChange()
+    }
+    deferredTextChangeWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.09, execute: work)
+  }
+
+  override func textDidChange(_ textInput: UITextInput?) {
+    super.textDidChange(textInput)
+    if keyGrid.isTrackingTouch || CACurrentMediaTime() - ownEditTimestamp < 0.08 {
+      // Defer instead of dropping so Return/focus transitions never leave traits or Return icon stale.
+      scheduleDeferredTextChange()
+      return
+    }
+    deferredTextChangeWorkItem?.cancel()
+    deferredTextChangeWorkItem = nil
+    applyDeferredTextChange()
   }
 
   private func reloadSharedState() {
@@ -1442,7 +1836,8 @@ final class KeyboardViewController: UIInputViewController {
     let currentChangeCount = UIPasteboard.general.changeCount
     if currentChangeCount != lastSeenPasteboardChangeCount {
       lastSeenPasteboardChangeCount = currentChangeCount
-      if UIPasteboard.general.hasStrings,
+      if !KeyboardSharedStore.isPasteboardConcealed(),
+        UIPasteboard.general.hasStrings,
         let raw = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
         !raw.isEmpty
       {
@@ -1460,33 +1855,70 @@ final class KeyboardViewController: UIInputViewController {
       clipboardEntries = store.loadClipboardHistory()
     }
     // If no OTP on local iOS pasteboard and the focused field asks for oneTimeCode,
-    // check the newest synced computer clip (e.g. 2FA code copied on Mac) too.
-    if quickPasteOtpCode == nil,
-      isOtpField,
-      let recentClip = clipboardEntries.first,
-      let otp = Self.extractOtpCode(from: recentClip.text)
-    {
-      quickPasteOtpCode = otp
+    // scan the newest 5 synced clips (e.g. 2FA code forwarded from Mac Messages or copied elsewhere).
+    if quickPasteOtpCode == nil, isOtpField {
+      for entry in clipboardEntries.prefix(5) {
+        if let otp = Self.extractOtpCode(from: entry.text) {
+          quickPasteOtpCode = otp
+          break
+        }
+      }
     }
   }
 
   private static func extractOtpCode(from text: String) -> String? {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, trimmed.count <= 280 else { return nil }
-    // Case 1: Pure 4-8 digit code (optionally formatted like "123-456" or "123 456").
-    let compact = trimmed.replacingOccurrences(of: "-", with: "").replacingOccurrences(of: " ", with: "")
-    if (4...8).contains(compact.count), compact.allSatisfy(\.isNumber) {
-      return compact
+    guard !trimmed.isEmpty, trimmed.count <= 320 else { return nil }
+    let nsRange = NSRange(trimmed.startIndex..., in: trimmed)
+
+    // Case 1: Pure 4-8 digit code with optional provider prefix ("G-482910", "FB-482910", "#482910")
+    // or grouped formatting ("482910", "123 456", "12-34-56", "1234 5678").
+    let purePattern = #"^(?:[A-Za-z]{1,3}-|#)?(\d{2,8}(?:[\s\-]\d{2,4})*)$"#
+    if let regex = try? NSRegularExpression(pattern: purePattern),
+      let match = regex.firstMatch(in: trimmed, range: nsRange),
+      let range = Range(match.range(at: 1), in: trimmed)
+    {
+      let digits = trimmed[range].filter(\.isNumber)
+      if (4...8).contains(digits.count) {
+        return digits
+      }
     }
-    // Case 2: Verification SMS / email text containing a 4-8 digit OTP near keywords.
-    let pattern =
-      #"(?i)(?:code|otp|pin|passcode|verification|verificatie|bevestigingscode|login|auth)[^0-9]{0,20}(\d{4,8})\b"#
-    if let regex = try? NSRegularExpression(pattern: pattern),
-      let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
+
+    // Case 2: Explicit provider-prefixed OTP anywhere in the message (e.g. "G-482910 is your Google code").
+    let prefixedPattern = #"(?i)\b(?:G|FB|WA|IG|TW|MS)-(\d{4,8})\b"#
+    if let regex = try? NSRegularExpression(pattern: prefixedPattern),
+      let match = regex.firstMatch(in: trimmed, range: nsRange),
       let range = Range(match.range(at: 1), in: trimmed)
     {
       return String(trimmed[range])
     }
+
+    // Case 3: EN + NL verification keywords BEFORE the code (supports spaced/hyphenated codes).
+    let keywordBeforePattern =
+      #"(?i)(?:verification\s+code|security\s+code|login\s+code|auth(?:entication)?\s+code|one[- ]time\s+(?:code|passcode|password)|verificatiecode|bevestigingscode|toegangscode|inlogcode|beveiligingscode|eenmalige\s+code|2fa|mfa|otp|passcode|pin|code)[^0-9\n]{0,24}(\d{2,4}(?:[\s\-]\d{2,4})+|\d{4,8})\b"#
+    if let regex = try? NSRegularExpression(pattern: keywordBeforePattern),
+      let match = regex.firstMatch(in: trimmed, range: nsRange),
+      let range = Range(match.range(at: 1), in: trimmed)
+    {
+      let digits = trimmed[range].filter(\.isNumber)
+      if (4...8).contains(digits.count) {
+        return digits
+      }
+    }
+
+    // Case 4: EN + NL verification keywords AFTER the code ("482 910 is your verification code" / "482910 is uw verificatiecode").
+    let keywordAfterPattern =
+      #"(?i)\b(\d{2,4}(?:[\s\-]\d{2,4})+|\d{4,8})\b[^0-9\n]{0,28}(?:is\s+(?:your|je|uw)|verification|verificatie|bevestiging|toegangscode|inlogcode|beveiligingscode|security\s+code|passcode|otp|2fa|mfa|code)"#
+    if let regex = try? NSRegularExpression(pattern: keywordAfterPattern),
+      let match = regex.firstMatch(in: trimmed, range: nsRange),
+      let range = Range(match.range(at: 1), in: trimmed)
+    {
+      let digits = trimmed[range].filter(\.isNumber)
+      if (4...8).contains(digits.count) {
+        return digits
+      }
+    }
+
     return nil
   }
 
@@ -1551,12 +1983,27 @@ final class KeyboardViewController: UIInputViewController {
 
   // MARK: - Typeless-Style In-Keyboard WebKit Microphone + Dovo Studio Dictation
 
-  private func setupMicrophone() {
-    let mic = KeyboardMicrophone()
-    mic.onEvent = { [weak self] event in
-      self?.handleMicrophoneEvent(event)
+  private func ensureMicrophoneIfEnabled() {
+    guard config.dictationEnabled else { return }
+    if microphone == nil {
+      let mic = KeyboardMicrophone()
+      mic.onEvent = { [weak self] event in
+        self?.handleMicrophoneEvent(event)
+      }
+      microphone = mic
     }
-    microphone = mic
+    if let webView = microphone?.webView, webView.superview !== micButtonContainer, micButtonContainer.superview != nil {
+      webView.isOpaque = false
+      webView.backgroundColor = .clear
+      webView.scrollView.backgroundColor = .clear
+      micButtonContainer.addSubview(webView)
+      NSLayoutConstraint.activate([
+        webView.topAnchor.constraint(equalTo: micButtonContainer.topAnchor),
+        webView.bottomAnchor.constraint(equalTo: micButtonContainer.bottomAnchor),
+        webView.leadingAnchor.constraint(equalTo: micButtonContainer.leadingAnchor),
+        webView.trailingAnchor.constraint(equalTo: micButtonContainer.trailingAnchor),
+      ])
+    }
   }
 
   private func syncMicrophoneAvailability() {
@@ -1839,6 +2286,14 @@ final class KeyboardViewController: UIInputViewController {
       rebuildOverlay()
       return
     }
+    if activeOverlay == .emoji && emojiSearchActive {
+      if !emojiSearchQuery.isEmpty && !emojiSearchQuery.hasSuffix(" ") {
+        emojiSearchQuery.append(" ")
+      }
+      emojiSearchQuery.append(trimmed)
+      handleEmojiSearchChanged()
+      return
+    }
     ownEditTimestamp = CACurrentMediaTime()
     let before = textDocumentProxy.documentContextBeforeInput ?? ""
     let needsLeadingSpace: Bool
@@ -1863,6 +2318,9 @@ final class KeyboardViewController: UIInputViewController {
     rootStack.alignment = .fill
     rootStack.distribution = .fill
     rootStack.spacing = 6
+    rootStack.isLayoutMarginsRelativeArrangement = true
+    rootStack.insetsLayoutMarginsFromSafeArea = false
+    rootStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
     rootStack.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(rootStack)
 
@@ -1871,10 +2329,10 @@ final class KeyboardViewController: UIInputViewController {
     rootHeightConstraint = height
 
     NSLayoutConstraint.activate([
-      rootStack.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
+      rootStack.topAnchor.constraint(equalTo: view.topAnchor),
       rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      rootStack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -4),
+      rootStack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       height,
     ])
 
@@ -1902,17 +2360,32 @@ final class KeyboardViewController: UIInputViewController {
     rootStack.addArrangedSubview(bottomStrip)
   }
 
+  private var isCompactLandscape: Bool {
+    traitCollection.userInterfaceIdiom == .phone && view.bounds.width > view.bounds.height && view.bounds.width > 0
+  }
+
   private func keyGridHeight() -> CGFloat {
     let base: CGFloat
-    switch config.keyHeight {
-    case "compact":
-      base = 216
-    case "tall":
-      base = 244
-    default:
-      base = 228
+    if isCompactLandscape {
+      switch config.keyHeight {
+      case "compact":
+        base = 166
+      case "tall":
+        base = 186
+      default:
+        base = 176
+      }
+    } else {
+      switch config.keyHeight {
+      case "compact":
+        base = 216
+      case "tall":
+        base = 244
+      default:
+        base = 228
+      }
     }
-    let numberRowExtra: CGFloat = (config.showNumberRow && layerMode == .letters) ? 42 : 0
+    let numberRowExtra: CGFloat = (config.showNumberRow && layerMode == .letters) ? (isCompactLandscape ? 32 : 42) : 0
     return base + numberRowExtra
   }
 
@@ -1932,6 +2405,8 @@ final class KeyboardViewController: UIInputViewController {
     switch activeOverlay {
     case .none:
       return 0
+    case .emoji:
+      return isCompactLandscape ? 168 : 196
     case .quickThread:
       return isPickingThreadOption ? 168 + 6 + keyGridHeight() : 168
     case .quickAI:
@@ -1949,6 +2424,7 @@ final class KeyboardViewController: UIInputViewController {
     keyGrid.isHidden = isPickingThreadOption
     keyGridHeightConstraint?.constant = keyGridHeight()
     renderedKeyHeight = config.keyHeight
+    renderedLandscape = isCompactLandscape
     bottomStrip.isHidden = !needsInputModeSwitchKey
     bottomStripHeightConstraint?.constant = needsInputModeSwitchKey ? 38 : 0
     rootHeightConstraint?.constant = desiredHeight()
@@ -1961,7 +2437,7 @@ final class KeyboardViewController: UIInputViewController {
 
     leftStatusArea.translatesAutoresizingMaskIntoConstraints = false
     toolbarButtonsStack.axis = .horizontal
-    toolbarButtonsStack.spacing = 4
+    toolbarButtonsStack.spacing = 3
     toolbarButtonsStack.alignment = .center
     toolbarButtonsStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -2121,6 +2597,7 @@ final class KeyboardViewController: UIInputViewController {
 
     // Persistent toolbar buttons + persistent WKWebView mic button (never torn down!)
     let specs: [(String, OverlayPanel, String)] = [
+      ("face.smiling", .emoji, "Emoji & GIF"),
       ("doc.on.clipboard", .clipboard, "Clipboard"),
       ("bolt.fill", .snippets, "Snippets"),
       ("sparkles", .quickAI, "Quick AI"),
@@ -2129,14 +2606,14 @@ final class KeyboardViewController: UIInputViewController {
     toolbarPanelButtons = specs.map { (symbol, panel, label) in
       let btn = UIButton(type: .system)
       btn.setImage(
-        UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)),
+        UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)),
         for: .normal
       )
       btn.accessibilityLabel = label
       btn.layer.cornerRadius = 9
       btn.layer.cornerCurve = .continuous
       btn.translatesAutoresizingMaskIntoConstraints = false
-      let width = btn.widthAnchor.constraint(equalToConstant: 34)
+      let width = btn.widthAnchor.constraint(equalToConstant: 30)
       width.priority = UILayoutPriority(999)
       width.isActive = true
       btn.heightAnchor.constraint(equalToConstant: 30).isActive = true
@@ -2154,7 +2631,7 @@ final class KeyboardViewController: UIInputViewController {
     micButtonContainer.layer.cornerRadius = 9
     micButtonContainer.layer.cornerCurve = .continuous
     micButtonContainer.clipsToBounds = true
-    let micWidth = micButtonContainer.widthAnchor.constraint(equalToConstant: 34)
+    let micWidth = micButtonContainer.widthAnchor.constraint(equalToConstant: 30)
     micWidth.priority = UILayoutPriority(999)
     micWidth.isActive = true
     micButtonContainer.heightAnchor.constraint(equalToConstant: 30).isActive = true
@@ -2262,6 +2739,7 @@ final class KeyboardViewController: UIInputViewController {
     let show = needsInputModeSwitchKey
     globeButton.isHidden = !show
     bottomStrip.isHidden = !show
+    keyGrid.bottomHitSlop = show ? 6 : 4
     bottomStripHeightConstraint?.constant = show ? 38 : 0
     rootHeightConstraint?.constant = desiredHeight()
   }
@@ -2291,9 +2769,6 @@ final class KeyboardViewController: UIInputViewController {
     keyGrid.isKeyPreviewEnabled = { [weak self] in
       self?.config.keyPreviewPopup ?? true
     }
-    keyGrid.previousTypedCharacter = { [weak self] in
-      self?.lastTypedChar
-    }
     keyGrid.onCharacterCommit = { [weak self] output in
       self?.handleCharacterCommit(output)
     }
@@ -2310,15 +2785,24 @@ final class KeyboardViewController: UIInputViewController {
     keyGrid.onBackspaceWordDelete = { [weak self] in
       self?.deleteBackwardChar(byWord: true)
     }
-    keyGrid.onModeSwitch = { [weak self] _ in
+    keyGrid.onModeSwitch = { [weak self] title in
       guard let self = self else { return }
-      self.layerMode = (self.layerMode == .letters) ? .numbers : .letters
+      if title == "ABC" {
+        self.layerMode = .letters
+      } else if title == "123" {
+        self.layerMode = .numbers
+      } else {
+        self.layerMode = (self.layerMode == .letters) ? .numbers : .letters
+      }
       self.rebuildKeyLayer(force: false)
     }
     keyGrid.onSubSwitch = { [weak self] _ in
       guard let self = self else { return }
       self.layerMode = (self.layerMode == .numbers) ? .symbols : .numbers
       self.rebuildKeyLayer(force: false)
+    }
+    keyGrid.onSpaceTouchDown = { [weak self] in
+      self?.precomputeAutoCorrectForPendingSpace()
     }
     keyGrid.onSpaceCommit = { [weak self] in
       self?.handleSpaceTap()
@@ -2340,11 +2824,13 @@ final class KeyboardViewController: UIInputViewController {
 
   private func rebuildKeyLayer(force: Bool) {
     let showNum = config.showNumberRow
-    if !force && renderedLayerMode == layerMode && renderedShowNumberRow == showNum { return }
+    let bottomVariant = isTypingInInlinePrompt ? .standard : fieldPolicy.bottomVariant
+    if !force && renderedLayerMode == layerMode && renderedShowNumberRow == showNum && renderedBottomVariant == bottomVariant { return }
     renderedLayerMode = layerMode
     renderedShowNumberRow = showNum
+    renderedBottomVariant = bottomVariant
     renderedShiftMode = nil
-    keyGrid.configure(layer: layerMode, showNumberRow: showNum, palette: palette)
+    keyGrid.configure(layer: layerMode, showNumberRow: showNum, bottomVariant: bottomVariant, palette: palette)
     updateHeights()
     updateLanguageBadge()
     updateShiftAppearance(force: true)
@@ -2404,9 +2890,14 @@ final class KeyboardViewController: UIInputViewController {
 
   private func updateReturnKeyAppearance(force: Bool = false) {
     guard let ret = keyGrid.returnKey else { return }
-    let proxyType = textDocumentProxy.returnKeyType
-    if !force && proxyType == renderedReturnType { return }
+    let proxyType = textDocumentProxy.returnKeyType ?? .default
+    let returnDimmed =
+      !isTypingInInlinePrompt
+      && (textDocumentProxy.enablesReturnKeyAutomatically ?? false)
+      && !textDocumentProxy.hasText
+    if !force && proxyType == renderedReturnType && returnDimmed == renderedReturnDimmed { return }
     renderedReturnType = proxyType
+    renderedReturnDimmed = returnDimmed
 
     let p = palette
     if activeOverlay == .quickThread {
@@ -2414,8 +2905,10 @@ final class KeyboardViewController: UIInputViewController {
         systemName: "arrow.up",
         withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
       )
+      ret.accessibilityLabel = "Start Thread"
       ret.normalBg = p.accentBg
       ret.iconView.tintColor = p.onAccent
+      ret.alpha = 1.0
       return
     }
     if activeOverlay == .quickAI && quickAiCustomMode {
@@ -2423,26 +2916,76 @@ final class KeyboardViewController: UIInputViewController {
         systemName: "sparkles",
         withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
       )
+      ret.accessibilityLabel = "Run Quick AI"
       ret.normalBg = p.accentBg
       ret.iconView.tintColor = p.onAccent
+      ret.alpha = 1.0
       return
     }
-    ret.normalBg = p.modifierBg
-    ret.iconView.tintColor = p.textPrimary
+    if activeOverlay == .emoji && emojiSearchActive {
+      ret.iconView.image = UIImage(
+        systemName: emojiPanelTab == .gif ? "magnifyingglass" : "checkmark",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+      )
+      ret.accessibilityLabel = emojiPanelTab == .gif ? "Search GIFs" : "Done"
+      ret.normalBg = p.accentBg
+      ret.iconView.tintColor = p.onAccent
+      ret.alpha = 1.0
+      return
+    }
     let symbol: String
+    let label: String
+    let prominent: Bool
     switch proxyType {
     case .search, .google, .yahoo:
       symbol = "magnifyingglass"
+      label = "Search"
+      prominent = true
     case .send:
       symbol = "paperplane.fill"
+      label = "Send"
+      prominent = true
     case .done:
       symbol = "checkmark"
+      label = "Done"
+      prominent = true
+    case .go:
+      symbol = "arrow.right"
+      label = "Go"
+      prominent = true
+    case .next:
+      symbol = "arrow.right.to.line"
+      label = "Next"
+      prominent = false
+    case .join:
+      symbol = "person.badge.plus"
+      label = "Join"
+      prominent = true
+    case .continue:
+      symbol = "arrow.forward"
+      label = "Continue"
+      prominent = true
+    case .route:
+      symbol = "arrow.triangle.turn.up.right.diamond"
+      label = "Route"
+      prominent = true
     default:
       symbol = "return"
+      label = "Return"
+      prominent = false
     }
+    ret.accessibilityLabel = label
+    if prominent && !returnDimmed {
+      ret.normalBg = p.accentBg
+      ret.iconView.tintColor = p.onAccent
+    } else {
+      ret.normalBg = p.modifierBg
+      ret.iconView.tintColor = returnDimmed ? p.textMuted : p.textPrimary
+    }
+    ret.alpha = returnDimmed ? 0.55 : 1.0
     ret.iconView.image = UIImage(
       systemName: symbol,
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: prominent ? .semibold : .regular)
     )
   }
 
@@ -2480,10 +3023,13 @@ final class KeyboardViewController: UIInputViewController {
   // MARK: - Key Input Routing
 
   private var isTypingInInlinePrompt: Bool {
-    activeOverlay == .quickThread || (activeOverlay == .quickAI && quickAiCustomMode)
+    activeOverlay == .quickThread
+      || (activeOverlay == .quickAI && quickAiCustomMode)
+      || (activeOverlay == .emoji && emojiSearchActive)
   }
 
   private func triggerHaptic() {
+    UIDevice.current.playInputClick()
     guard config.hapticFeedback, config.hapticStrength != "off" else { return }
     if config.hapticStrength == "medium" {
       hapticMedium.impactOccurred(intensity: 0.85)
@@ -2518,6 +3064,11 @@ final class KeyboardViewController: UIInputViewController {
       }
       return
     }
+    if activeOverlay == .emoji && emojiSearchActive {
+      emojiSearchQuery.append(text)
+      handleEmojiSearchChanged()
+      return
+    }
     ownEditTimestamp = CACurrentMediaTime()
     textDocumentProxy.insertText(text)
     scheduleSuggestionsRefresh(immediate: false)
@@ -2539,7 +3090,6 @@ final class KeyboardViewController: UIInputViewController {
 
   private func deleteBackwardChar(byWord: Bool = false) {
     lastSpaceTapTime = 0
-    lastTypedChar = nil
     if activeOverlay == .quickThread {
       lastAutoCorrection = nil
       if !threadPromptText.isEmpty {
@@ -2570,6 +3120,14 @@ final class KeyboardViewController: UIInputViewController {
       }
       return
     }
+    if activeOverlay == .emoji && emojiSearchActive {
+      lastAutoCorrection = nil
+      if !emojiSearchQuery.isEmpty {
+        emojiSearchQuery.removeLast(byWord ? Self.backwardWordLength(in: emojiSearchQuery) : 1)
+        handleEmojiSearchChanged()
+      }
+      return
+    }
     let proxy = textDocumentProxy
     // Instant 1-tap Backspace undo for an auto-correction that just happened on Space.
     if !byWord, let undo = lastAutoCorrection {
@@ -2578,6 +3136,9 @@ final class KeyboardViewController: UIInputViewController {
         let before = proxy.documentContextBeforeInput,
         before.hasSuffix(undo.corrected + " ")
       {
+        rejectedAutoCorrections.insert(undo.original.lowercased())
+        let sentenceStart = Self.isSentenceStartContext(String(before.dropLast(undo.corrected.count + 1)))
+        cachedAutoCorrect = (word: undo.original, language: activeLanguage, sentenceStart: sentenceStart, decision: .unchanged)
         ownEditTimestamp = CACurrentMediaTime()
         for _ in 0..<(undo.corrected.count + 1) { proxy.deleteBackward() }
         proxy.insertText(undo.original)
@@ -2599,7 +3160,6 @@ final class KeyboardViewController: UIInputViewController {
   private func handleCharacterCommit(_ output: String) {
     lastSpaceTapTime = 0
     lastAutoCorrection = nil
-    lastTypedChar = output.last
     insertTypedText(output)
     if shiftMode == .once {
       shiftMode = .lower
@@ -2625,7 +3185,6 @@ final class KeyboardViewController: UIInputViewController {
 
   private func handleSpaceTap() {
     let now = CACurrentMediaTime()
-    lastTypedChar = nil
     let switchToLetters = layerMode != .letters
     if switchToLetters { layerMode = .letters }
     if isTypingInInlinePrompt {
@@ -2633,30 +3192,37 @@ final class KeyboardViewController: UIInputViewController {
       insertTypedText(" ")
     } else {
       let proxy = textDocumentProxy
-      let checkShortcut = config.textReplacements && !replacements.isEmpty
-      let checkAutoCorrect = config.autoCorrection && proxy.autocorrectionType != .no
-      let doubleTap = config.doubleSpacePeriod && now - lastSpaceTapTime < 0.30
+      let checkShortcut = config.textReplacements && fieldPolicy.allowTextReplacements && !replacements.isEmpty
+      let checkAutoCorrect = config.autoCorrection && fieldPolicy.allowAutoCorrect && proxy.autocorrectionType != .no
+      let doubleTap = config.doubleSpacePeriod && fieldPolicy.allowDoubleSpacePeriod && now - lastSpaceTapTime < 0.30
       let needsContext = checkShortcut || checkAutoCorrect || doubleTap || config.autoCapitalization
       let before = needsContext ? (proxy.documentContextBeforeInput ?? "") : ""
       let word = (checkShortcut || checkAutoCorrect) ? Self.extractTrailingWord(from: before) : ""
+      let isMidWord =
+        (checkShortcut || checkAutoCorrect)
+        && !word.isEmpty
+        && (proxy.documentContextAfterInput?.first?.isLetter == true)
       var insertion = " "
       var deleteCount = 0
       var appliedAutoCorrection: (original: String, corrected: String)?
-      if checkShortcut, let replacement = replacements[word.lowercased()] {
+      let sentenceStart =
+        !word.isEmpty ? Self.isSentenceStartContext(String(before.dropLast(word.count))) : false
+      if !isMidWord, checkShortcut, let replacement = replacements[word.lowercased()] {
         insertion = replacement + " "
         deleteCount = word.count
-      } else if checkAutoCorrect, !word.isEmpty {
-        let candidate: String?
-        if word == currentSuggestionWord, let precomputed = currentAutoCorrectCandidate {
-          candidate = precomputed
-        } else {
-          candidate = bestAutoCorrection(for: word)
-        }
-        if let fixed = candidate, fixed != word {
-          insertion = fixed + " "
-          deleteCount = word.count
-          appliedAutoCorrection = (original: word, corrected: fixed)
-        }
+      } else if !isMidWord, checkAutoCorrect, !word.isEmpty,
+        !rejectedAutoCorrections.contains(word.lowercased()),
+        let cached = cachedAutoCorrect,
+        cached.word == word,
+        cached.language == activeLanguage,
+        cached.sentenceStart == sentenceStart,
+        case .replace(let fixed) = cached.decision,
+        fixed != word
+      {
+        // Zero synchronous UITextChecker calls on Space: only apply precomputed corrections.
+        insertion = fixed + " "
+        deleteCount = word.count
+        appliedAutoCorrection = (original: word, corrected: fixed)
       }
       if deleteCount == 0, doubleTap, before.hasSuffix(" "), let previous = before.dropLast().last,
         previous.isLetter || previous.isNumber
@@ -2675,16 +3241,27 @@ final class KeyboardViewController: UIInputViewController {
       lastAutoCorrection = appliedAutoCorrection
       lastSpaceTapTime = insertion == ". " ? 0 : now
       cancelSuggestionWork()
-      clearSuggestions()
+      let updatedBefore = String(before.dropLast(deleteCount)) + insertion
       if config.autoCapitalization {
-        applyAutoCapitalizationIfNeeded(before: String(before.dropLast(deleteCount)) + insertion)
+        applyAutoCapitalizationIfNeeded(before: updatedBefore)
+      }
+      if config.showSuggestions && fieldPolicy.allowSuggestions && dictationPhase == .idle && pendingDictation == nil {
+        let nextWords = Self.nextWordPredictions(for: updatedBefore, language: activeLanguage)
+        currentSuggestionWord = ""
+        currentKeepEscapeIndex = nil
+        cachedAutoCorrect = nil
+        if nextWords != currentSuggestions {
+          currentSuggestions = nextWords
+          updateTopBarLeftContent()
+        }
+      } else {
+        clearSuggestions()
       }
     }
     if switchToLetters { rebuildKeyLayer(force: false) }
   }
 
   private func handleReturnTap() {
-    lastTypedChar = nil
     lastAutoCorrection = nil
     if activeOverlay == .quickThread {
       submitQuickThread()
@@ -2695,6 +3272,16 @@ final class KeyboardViewController: UIInputViewController {
       if !prompt.isEmpty {
         quickAiCustomMode = false
         runQuickAiPrompt(prompt)
+      }
+      return
+    }
+    if activeOverlay == .emoji && emojiSearchActive {
+      if emojiPanelTab == .gif {
+        gifSearchDebounceWorkItem?.cancel()
+        runGifSearch(query: emojiSearchQuery, force: true)
+      } else {
+        emojiSearchActive = false
+        rebuildOverlay()
       }
       return
     }
@@ -2722,19 +3309,75 @@ final class KeyboardViewController: UIInputViewController {
   // MARK: - Auto-Capitalization & Asynchronous Debounced EN/NL Suggestions
 
   private func applyAutoCapitalizationIfNeeded(before: String) {
-    guard config.autoCapitalization, shiftMode != .capsLock, layerMode == .letters, !isTypingInInlinePrompt else {
+    guard config.autoCapitalization, layerMode == .letters, !isTypingInInlinePrompt else {
       return
     }
-    let shouldCap =
-      before.allSatisfy { $0.isWhitespace && !$0.isNewline }
-      || before.hasSuffix("\n")
-      || before.hasSuffix(". ")
-      || before.hasSuffix("! ")
-      || before.hasSuffix("? ")
-    let nextMode: ShiftMode = shouldCap ? .once : .lower
-    if nextMode != shiftMode {
-      shiftMode = nextMode
-      if renderedLayerMode == layerMode { updateShiftAppearance() }
+    switch fieldPolicy.capitalizationMode {
+    case .none:
+      if shiftMode == .once {
+        shiftMode = .lower
+        if renderedLayerMode == layerMode { updateShiftAppearance() }
+      }
+      return
+    case .allCharacters:
+      if shiftMode != .capsLock {
+        shiftMode = .capsLock
+        if renderedLayerMode == layerMode { updateShiftAppearance() }
+      }
+      return
+    case .words:
+      guard shiftMode != .capsLock else { return }
+      let shouldCap = before.isEmpty || before.last?.isWhitespace == true || before.last?.isNewline == true
+      let nextMode: ShiftMode = shouldCap ? .once : .lower
+      if nextMode != shiftMode {
+        shiftMode = nextMode
+        if renderedLayerMode == layerMode { updateShiftAppearance() }
+      }
+      return
+    case .sentences:
+      guard shiftMode != .capsLock else { return }
+      let shouldCap = Self.isSentenceStartContext(before)
+      let nextMode: ShiftMode = shouldCap ? .once : .lower
+      if nextMode != shiftMode {
+        shiftMode = nextMode
+        if renderedLayerMode == layerMode { updateShiftAppearance() }
+      }
+    }
+  }
+
+  private func precomputeAutoCorrectForPendingSpace() {
+    guard config.autoCorrection,
+      fieldPolicy.allowAutoCorrect,
+      !isTypingInInlinePrompt,
+      textDocumentProxy.autocorrectionType != .no
+    else { return }
+    let gen = suggestionGeneration
+    // Run on the next runloop turn so Space's press highlight paints immediately at 0ms.
+    DispatchQueue.main.async { [weak self] in
+      guard let self,
+        self.suggestionGeneration == gen,
+        !self.keyGrid.isContinuousGestureActive,
+        self.config.autoCorrection,
+        !self.isTypingInInlinePrompt
+      else { return }
+      let before = self.textDocumentProxy.documentContextBeforeInput ?? ""
+      let word = Self.extractTrailingWord(from: before)
+      guard !word.isEmpty else { return }
+      let sentenceStart = Self.isSentenceStartContext(String(before.dropLast(word.count)))
+      if let cached = self.cachedAutoCorrect,
+        cached.word == word,
+        cached.language == self.activeLanguage,
+        cached.sentenceStart == sentenceStart
+      {
+        return
+      }
+      let computed = self.bestAutoCorrection(for: word, before: before)
+      self.cachedAutoCorrect = (
+        word: word,
+        language: self.activeLanguage,
+        sentenceStart: sentenceStart,
+        decision: computed.map(AutoCorrectDecision.replace) ?? .unchanged
+      )
     }
   }
 
@@ -2758,49 +3401,207 @@ final class KeyboardViewController: UIInputViewController {
 
   private func clearSuggestions() {
     currentSuggestionWord = ""
-    currentAutoCorrectCandidate = nil
+    currentKeepEscapeIndex = nil
+    cachedAutoCorrect = nil
     guard !currentSuggestions.isEmpty else { return }
     currentSuggestions = []
     updateTopBarLeftContent()
   }
 
+  private static let nextWordPredictionsEn: [String: [String]] = [
+    "i": ["am", "have", "think"],
+    "i'm": ["going", "not", "working"],
+    "im": ["going", "not", "working"],
+    "we": ["can", "should", "need"],
+    "you": ["can", "want", "know"],
+    "it": ["is", "works", "looks"],
+    "it's": ["a", "not", "working"],
+    "this": ["is", "looks", "works"],
+    "that": ["is", "works", "sounds"],
+    "the": ["new", "same", "next"],
+    "can": ["you", "we", "also"],
+    "could": ["you", "we", "be"],
+    "would": ["be", "you", "like"],
+    "should": ["be", "we", "work"],
+    "please": ["check", "send", "let"],
+    "thanks": ["for", "a", "so"],
+    "thank": ["you", "you!"],
+    "let": ["me", "us", "know"],
+    "let's": ["do", "check", "try"],
+    "lets": ["do", "check", "try"],
+    "hey": ["there", "can", "how"],
+    "hi": ["there", "everyone", "can"],
+    "hello": ["there", "everyone"],
+    "good": ["morning", "idea", "point"],
+    "how": ["are", "does", "about"],
+    "what": ["do", "is", "about"],
+    "where": ["is", "are", "can"],
+    "when": ["you", "we", "is"],
+    "just": ["pushed", "checked", "a"],
+    "going": ["to", "well", "on"],
+    "want": ["to", "me", "the"],
+    "need": ["to", "a", "more"],
+    "have": ["a", "to", "you"],
+    "do": ["you", "we", "not"],
+    "don't": ["think", "know", "worry"],
+    "dont": ["think", "know", "worry"],
+    "are": ["you", "we", "there"],
+    "is": ["it", "this", "working"],
+    "will": ["be", "do", "check"],
+    "sounds": ["good", "great", "like"],
+    "looks": ["good", "great", "like"],
+    "push": ["to", "it", "the"],
+    "add": ["a", "the", "this"],
+    "fix": ["the", "this", "it"],
+    "make": ["sure", "it", "the"],
+    "check": ["the", "if", "this"],
+    "for": ["the", "now", "sure"],
+    "on": ["the", "my", "it"],
+    "in": ["the", "a", "this"],
+    "to": ["the", "be", "do"],
+    "with": ["the", "a", "this"],
+  ]
+
+  private static let nextWordPredictionsNl: [String: [String]] = [
+    "ik": ["heb", "ben", "wil"],
+    "je": ["kan", "hebt", "bent"],
+    "jij": ["kan", "hebt", "bent"],
+    "we": ["kunnen", "hebben", "gaan"],
+    "wij": ["kunnen", "hebben", "gaan"],
+    "het": ["is", "werkt", "ziet"],
+    "dit": ["is", "werkt", "ziet"],
+    "dat": ["is", "klopt", "klinkt"],
+    "de": ["nieuwe", "eerste", "volgende"],
+    "een": ["nieuwe", "paar", "kleine"],
+    "kan": ["je", "het", "ik"],
+    "kun": ["je", "jij"],
+    "kunnen": ["we", "je", "ook"],
+    "wil": ["je", "ik", "graag"],
+    "zou": ["je", "het", "ik"],
+    "dank": ["je", "jewel", "wel"],
+    "bedankt": ["voor", "alvast"],
+    "hoi": ["hoe", "kan", "alles"],
+    "hey": ["hoe", "kan", "alles"],
+    "hallo": ["hoe", "allemaal"],
+    "goed": ["idee", "bezig", "om"],
+    "hoe": ["gaat", "werkt", "is"],
+    "wat": ["denk", "is", "een"],
+    "waar": ["is", "kun", "staat"],
+    "wanneer": ["kan", "is", "we"],
+    "even": ["kijken", "testen", "checken"],
+    "gaan": ["we", "naar", "doen"],
+    "heb": ["je", "ik", "het"],
+    "hebt": ["je", "het", "een"],
+    "hebben": ["we", "een", "het"],
+    "ben": ["je", "er", "bezig"],
+    "is": ["het", "dat", "er"],
+    "zijn": ["we", "er", "nog"],
+    "met": ["de", "het", "een"],
+    "voor": ["de", "het", "nu"],
+    "naar": ["de", "het", "mijn"],
+    "van": ["de", "het", "een"],
+    "op": ["de", "het", "mijn"],
+    "in": ["de", "het", "een"],
+    "aan": ["de", "het", "te"],
+    "als": ["je", "het", "we"],
+    "maar": ["het", "ik", "dat"],
+    "nog": ["even", "een", "niet"],
+    "niet": ["meer", "goed", "echt"],
+    "wel": ["goed", "even", "een"],
+    "graag": ["even", "gedaan", "zien"],
+  ]
+
+  private static func nextWordPredictions(for before: String, language: String) -> [String] {
+    guard !before.isEmpty else { return [] }
+    guard before.last?.isWhitespace == true else { return [] }
+    let trimmed = before.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return [] }
+    let sentenceStart = Self.isSentenceStartContext(before)
+    if sentenceStart {
+      return language == "nl" ? ["Ik", "Het", "Kun"] : ["I", "The", "Can"]
+    }
+    let prevWord = Self.extractTrailingWord(from: trimmed).lowercased()
+    guard !prevWord.isEmpty else { return [] }
+    let primary = language == "nl" ? nextWordPredictionsNl : nextWordPredictionsEn
+    let secondary = language == "nl" ? nextWordPredictionsEn : nextWordPredictionsNl
+    return primary[prevWord] ?? secondary[prevWord] ?? []
+  }
+
+  private static func matchCase(of typed: String, to candidate: String) -> String {
+    guard !typed.isEmpty, !candidate.isEmpty else { return candidate }
+    if typed.count >= 2 && typed.allSatisfy({ !$0.isLetter || $0.isUppercase }) {
+      return candidate.uppercased()
+    }
+    if typed.first?.isUppercase == true, let first = candidate.first, first.isLowercase {
+      return first.uppercased() + candidate.dropFirst()
+    }
+    return candidate
+  }
+
   private func scheduleSuggestionsRefresh(immediate: Bool, updateCapitalization: Bool = false) {
     cancelSuggestionWork()
     let gen = suggestionGeneration
-    let suggest = dictationPhase == .idle && pendingDictation == nil && config.showSuggestions && !isTypingInInlinePrompt
+    let showSuggestions =
+      dictationPhase == .idle && pendingDictation == nil && config.showSuggestions && fieldPolicy.allowSuggestions && !isTypingInInlinePrompt
+    let precomputeAutoCorrect =
+      dictationPhase == .idle && pendingDictation == nil && config.autoCorrection && fieldPolicy.allowAutoCorrect && !isTypingInInlinePrompt
+    let runTextPipeline = showSuggestions || precomputeAutoCorrect
     let capitalize = updateCapitalization && config.autoCapitalization && !isTypingInInlinePrompt
-    if !suggest { clearSuggestions() }
-    guard suggest || capitalize else { return }
+    if !showSuggestions {
+      currentSuggestionWord = ""
+      currentKeepEscapeIndex = nil
+      if !currentSuggestions.isEmpty {
+        currentSuggestions = []
+        updateTopBarLeftContent()
+      }
+      if !precomputeAutoCorrect {
+        cachedAutoCorrect = nil
+      }
+    }
+    guard runTextPipeline || capitalize else { return }
 
     let work = DispatchWorkItem { [weak self] in
-      guard let self, self.suggestionGeneration == gen, !self.keyGrid.isTrackingTouch else { return }
+      guard let self, self.suggestionGeneration == gen, !self.keyGrid.isContinuousGestureActive else { return }
       let before = self.textDocumentProxy.documentContextBeforeInput ?? ""
       if capitalize { self.applyAutoCapitalizationIfNeeded(before: before) }
-      guard suggest else { return }
+      guard runTextPipeline else { return }
       let word = Self.extractTrailingWord(from: before)
       guard !word.isEmpty else {
-        self.clearSuggestions()
+        if showSuggestions {
+          let nextWords = Self.nextWordPredictions(for: before, language: self.activeLanguage)
+          self.currentSuggestionWord = ""
+          self.currentKeepEscapeIndex = nil
+          self.cachedAutoCorrect = nil
+          if nextWords != self.currentSuggestions {
+            self.currentSuggestions = nextWords
+            self.updateTopBarLeftContent()
+          }
+        } else {
+          self.clearSuggestions()
+        }
         return
       }
       let entries = self.config.textReplacements ? self.lexiconEntries : []
       self.lexiconQueue.async { [weak self] in
         let lower = word.lowercased()
         var candidates = SuggestionCandidates()
-        for entry in entries where entry.input.caseInsensitiveCompare(word) == .orderedSame {
-          candidates.append(entry.output)
-          if candidates.isFull { break }
-        }
-        if !candidates.isFull && lower.count >= 2 {
-          for entry in entries {
-            if entry.input.lowercased().hasPrefix(lower) || entry.output.lowercased().hasPrefix(lower) {
-              candidates.append(entry.output)
-              if candidates.isFull { break }
+        if showSuggestions {
+          for entry in entries where entry.input.caseInsensitiveCompare(word) == .orderedSame {
+            candidates.append(entry.output)
+            if candidates.isFull { break }
+          }
+          if !candidates.isFull && lower.count >= 2 {
+            for entry in entries {
+              if entry.input.lowercased().hasPrefix(lower) || entry.output.lowercased().hasPrefix(lower) {
+                candidates.append(entry.output)
+                if candidates.isFull { break }
+              }
             }
           }
         }
         DispatchQueue.main.async { [weak self, candidates] in
-          guard let self, self.suggestionGeneration == gen, !self.keyGrid.isTrackingTouch else { return }
-          self.finishSuggestions(for: word, lexicon: candidates)
+          guard let self, self.suggestionGeneration == gen, !self.keyGrid.isContinuousGestureActive else { return }
+          self.finishSuggestions(for: word, before: before, lexicon: candidates, showSuggestions: showSuggestions)
         }
       }
     }
@@ -2808,15 +3609,16 @@ final class KeyboardViewController: UIInputViewController {
     if immediate {
       work.perform()
     } else {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.095, execute: work)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.055, execute: work)
     }
   }
 
   private struct SuggestionCandidates {
     var values: [String] = []
-    var isFull: Bool { values.count == 3 }
+    var isFull: Bool { values.count >= 3 }
 
     mutating func append(_ candidate: String) {
+      guard !isFull else { return }
       let clean = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !clean.isEmpty, !values.contains(where: { $0.caseInsensitiveCompare(clean) == .orderedSame }) else {
         return
@@ -2825,14 +3627,36 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
+  private static func isSentenceStartContext(_ prefix: String) -> Bool {
+    prefix.allSatisfy { $0.isWhitespace && !$0.isNewline }
+      || prefix.hasSuffix("\n")
+      || prefix.hasSuffix(". ")
+      || prefix.hasSuffix("! ")
+      || prefix.hasSuffix("? ")
+  }
+
   /// Bilingual EN/NL spatial QWERTY auto-correction.
-  /// Never alters words valid in either English or Dutch, all-caps acronyms, or camelCase identifiers.
-  private func bestAutoCorrection(for word: String) -> String? {
+  /// Never alters words valid in either English or Dutch, user lexicon entries,
+  /// previously undone words, mid-sentence proper nouns, acronyms, or camelCase identifiers.
+  private func bestAutoCorrection(for word: String, before: String) -> String? {
     guard config.autoCorrection, word.count >= 2, word.count <= 24 else { return nil }
     guard word.allSatisfy({ $0.isLetter || $0 == "'" }) else { return nil }
+    if rejectedAutoCorrections.contains(word.lowercased()) { return nil }
     // Skip all-caps acronyms (API, PR, SSH) and camelCase identifiers (viewDidLoad).
     let tail = word.dropFirst()
     if tail.contains(where: { $0.isUppercase }) { return nil }
+    // Skip mid-sentence capitalized proper nouns (e.g. Dominic, Tailscale, GitHub).
+    let prefixBeforeWord = String(before.dropLast(word.count))
+    if word.first?.isUppercase == true && !Self.isSentenceStartContext(prefixBeforeWord) {
+      return nil
+    }
+    // Never alter contacts or custom words from iOS supplementary lexicon.
+    if lexiconEntries.contains(where: {
+      $0.input.caseInsensitiveCompare(word) == .orderedSame
+        || $0.output.caseInsensitiveCompare(word) == .orderedSame
+    }) {
+      return nil
+    }
 
     let primaryLang = activeLanguage == "nl" ? "nl_NL" : "en_US"
     let secondaryLang = activeLanguage == "nl" ? "en_US" : "nl_NL"
@@ -2862,8 +3686,11 @@ final class KeyboardViewController: UIInputViewController {
     var bestGuess: String?
     var bestScore = Double.greatestFiniteMagnitude
     for (idx, candidate) in guessPool.enumerated() {
-      guard !candidate.contains(" "), !candidate.contains("-") else { continue }
+      let spaceCount = candidate.filter { $0 == " " }.count
+      guard !candidate.contains("-"), spaceCount <= 1 else { continue }
       let spatial = TypingGeometry.spatialEditCost(typed: word, candidate: candidate)
+      // Allow single-space word-split repairs (e.g. "thequick" -> "the quick") only for exact splits.
+      if spaceCount == 1 && spatial > 0.90 { continue }
       // Slight rank bias favors Apple's language-model ordering when spatial distance ties.
       let score = spatial + Double(idx) * 0.04
       if score < bestScore {
@@ -2880,41 +3707,103 @@ final class KeyboardViewController: UIInputViewController {
     return chosen
   }
 
-  private func finishSuggestions(for word: String, lexicon: SuggestionCandidates) {
+  private func finishSuggestions(
+    for word: String,
+    before: String,
+    lexicon: SuggestionCandidates,
+    showSuggestions: Bool
+  ) {
     var candidates = lexicon
-    let autoFix = (config.autoCorrection && textDocumentProxy.autocorrectionType != .no)
-      ? bestAutoCorrection(for: word)
-      : nil
-    currentAutoCorrectCandidate = autoFix
-    if let autoFix {
-      candidates.append(autoFix)
+    let autoFix: String?
+    if config.autoCorrection && textDocumentProxy.autocorrectionType != .no {
+      let sentenceStart = Self.isSentenceStartContext(String(before.dropLast(word.count)))
+      if let cached = cachedAutoCorrect,
+        cached.word == word,
+        cached.language == activeLanguage,
+        cached.sentenceStart == sentenceStart
+      {
+        if case .replace(let fixed) = cached.decision { autoFix = fixed } else { autoFix = nil }
+      } else {
+        let computed = bestAutoCorrection(for: word, before: before)
+        cachedAutoCorrect = (
+          word: word,
+          language: activeLanguage,
+          sentenceStart: sentenceStart,
+          decision: computed.map(AutoCorrectDecision.replace) ?? .unchanged
+        )
+        autoFix = computed
+      }
+    } else {
+      cachedAutoCorrect = nil
+      autoFix = nil
     }
 
+    guard showSuggestions else { return }
     let range = NSRange(word.startIndex..., in: word)
-    let language = activeLanguage == "nl" ? "nl_NL" : "en_US"
-    if !candidates.isFull,
-      let completions = textChecker.completions(forPartialWordRange: range, in: word, language: language)
+    let primaryLang = activeLanguage == "nl" ? "nl_NL" : "en_US"
+    let secondaryLang = activeLanguage == "nl" ? "en_US" : "nl_NL"
+
+    var ordered = SuggestionCandidates()
+    var keepIndex: Int?
+    if let autoFix, autoFix != word {
+      // Apple QuickType 3-slot bar: [ “typed” keep-escape | highlighted auto-fix | top completion/alt ]
+      ordered.values.append("“\(word)”")
+      keepIndex = 0
+      ordered.append(Self.matchCase(of: word, to: autoFix))
+    }
+    for lex in candidates.values {
+      ordered.append(lex)
+      if ordered.isFull { break }
+    }
+    if !ordered.isFull,
+      let completions = textChecker.completions(forPartialWordRange: range, in: word, language: primaryLang)
     {
-      for completion in completions {
-        candidates.append(completion)
-        if candidates.isFull { break }
+      for completion in completions.prefix(6) {
+        ordered.append(Self.matchCase(of: word, to: completion))
+        if ordered.isFull { break }
       }
     }
-    if !candidates.isFull {
-      let misspelled = textChecker.rangeOfMisspelledWord(
-        in: word, range: range, startingAt: 0, wrap: false, language: language
+    if !ordered.isFull,
+      let secondaryCompletions = textChecker.completions(forPartialWordRange: range, in: word, language: secondaryLang)
+    {
+      for completion in secondaryCompletions.prefix(4) {
+        ordered.append(Self.matchCase(of: word, to: completion))
+        if ordered.isFull { break }
+      }
+    }
+    if !ordered.isFull {
+      var guessPool: [String] = []
+      let missPrimary = textChecker.rangeOfMisspelledWord(
+        in: word, range: range, startingAt: 0, wrap: false, language: primaryLang
       )
-      if misspelled.location != NSNotFound,
-        let guesses = textChecker.guesses(forWordRange: misspelled, in: word, language: language)
+      if missPrimary.location != NSNotFound,
+        let guesses = textChecker.guesses(forWordRange: missPrimary, in: word, language: primaryLang)
       {
-        for guess in guesses {
-          candidates.append(guess)
-          if candidates.isFull { break }
+        guessPool.append(contentsOf: guesses.prefix(6))
+      }
+      let missSecondary = textChecker.rangeOfMisspelledWord(
+        in: word, range: range, startingAt: 0, wrap: false, language: secondaryLang
+      )
+      if missSecondary.location != NSNotFound,
+        let guesses = textChecker.guesses(forWordRange: missSecondary, in: word, language: secondaryLang)
+      {
+        for g in guesses.prefix(4) where !guessPool.contains(g) {
+          guessPool.append(g)
         }
+      }
+      let rankedGuesses = guessPool.enumerated().sorted { lhs, rhs in
+        let lCost = TypingGeometry.spatialEditCost(typed: word, candidate: lhs.element) + Double(lhs.offset) * 0.04
+        let rCost = TypingGeometry.spatialEditCost(typed: word, candidate: rhs.element) + Double(rhs.offset) * 0.04
+        return lCost < rCost
+      }
+      for (_, guess) in rankedGuesses {
+        ordered.append(Self.matchCase(of: word, to: guess))
+        if ordered.isFull { break }
       }
     }
     currentSuggestionWord = word
-    currentSuggestions = candidates.values
+    currentKeepEscapeIndex = keepIndex
+    currentSuggestions = ordered.values
     updateTopBarLeftContent()
   }
 
@@ -2980,6 +3869,22 @@ final class KeyboardViewController: UIInputViewController {
     }
     pendingDictationButton.isHidden = true
 
+    let hasFreshPaste = lastSeenPasteboardChangeCount != dismissedPasteboardChangeCount
+    // Prioritize OTP chip over word/next-word suggestions when focused on a one-time-code field.
+    if config.quickPasteBar, !fieldPolicy.isSensitive, !isTypingInInlinePrompt, isOtpField, let otp = quickPasteOtpCode {
+      suggestionsStack.isHidden = true
+      languageButton.isHidden = true
+      quickPasteButton.isHidden = false
+      quickPasteButton.setTitle("OTP · \(otp)", for: .normal)
+      quickPasteButton.setTitleColor(p.accentBg, for: .normal)
+      quickPasteButton.backgroundColor = p.selectionBg
+      quickPasteButton.layer.borderWidth = 1
+      quickPasteButton.layer.borderColor = p.accentBg.cgColor
+      return
+    }
+    quickPasteButton.layer.borderWidth = 0
+    quickPasteButton.layer.borderColor = UIColor.clear.cgColor
+
     if config.showSuggestions && !isTypingInInlinePrompt && !currentSuggestions.isEmpty {
       languageButton.isHidden = true
       quickPasteButton.isHidden = true
@@ -2988,10 +3893,11 @@ final class KeyboardViewController: UIInputViewController {
         for (idx, btn) in suggestionButtons.enumerated() {
           if idx < currentSuggestions.count {
             let title = currentSuggestions[idx]
-            let isAutoFix = (idx == 0 && title == currentAutoCorrectCandidate)
+            let isKeepEscape = (currentKeepEscapeIndex == idx)
+            let isAutoFix = (!isKeepEscape && currentAutoCorrectCandidate != nil && title.caseInsensitiveCompare(currentAutoCorrectCandidate!) == .orderedSame)
             btn.setTitle(title, for: .normal)
             btn.backgroundColor = isAutoFix ? p.selectionBg : p.modifierBg
-            btn.setTitleColor(isAutoFix ? p.accentBg : p.textPrimary, for: .normal)
+            btn.setTitleColor(isAutoFix ? p.accentBg : (isKeepEscape ? p.textSecondary : p.textPrimary), for: .normal)
             btn.layer.borderWidth = isAutoFix ? 1 : 0
             btn.layer.borderColor = (isAutoFix ? p.accentBg : UIColor.clear).cgColor
             btn.isHidden = false
@@ -3005,17 +3911,18 @@ final class KeyboardViewController: UIInputViewController {
 
     suggestionsStack.isHidden = true
 
-    // Surface one-tap OTP code or iOS clipboard quick-paste pill when not mid-word.
-    let hasFreshPaste = lastSeenPasteboardChangeCount != dismissedPasteboardChangeCount
-    if config.quickPasteBar, !isTypingInInlinePrompt, let otp = quickPasteOtpCode, (hasFreshPaste || isOtpField) {
+    // Surface one-tap OTP code or iOS clipboard quick-paste pill when not mid-word (never in password fields).
+    if config.quickPasteBar, !fieldPolicy.isSensitive, !isTypingInInlinePrompt, let otp = quickPasteOtpCode, (hasFreshPaste || isOtpField) {
       languageButton.isHidden = true
       quickPasteButton.isHidden = false
-      quickPasteButton.setTitle("Code · \(otp)", for: .normal)
+      quickPasteButton.setTitle("OTP · \(otp)", for: .normal)
       quickPasteButton.setTitleColor(p.accentBg, for: .normal)
       quickPasteButton.backgroundColor = p.selectionBg
+      quickPasteButton.layer.borderWidth = 1
+      quickPasteButton.layer.borderColor = p.accentBg.cgColor
       return
     }
-    if config.quickPasteBar, !isTypingInInlinePrompt, hasFreshPaste, let clip = quickPasteText, !clip.isEmpty {
+    if config.quickPasteBar, !fieldPolicy.isSensitive, !isTypingInInlinePrompt, hasFreshPaste, let clip = quickPasteText, !clip.isEmpty {
       languageButton.isHidden = true
       quickPasteButton.isHidden = false
       let preview = String(clip.replacingOccurrences(of: "\n", with: " ").prefix(22))
@@ -3036,19 +3943,47 @@ final class KeyboardViewController: UIInputViewController {
     guard currentSuggestions.indices.contains(index) else { return }
     let suggestion = currentSuggestions[index]
     let word = currentSuggestionWord
+    let isKeepEscape = (currentKeepEscapeIndex == index)
     let proxy = textDocumentProxy
-    guard !isTypingInInlinePrompt, proxy.selectedText?.isEmpty != false,
-      let before = proxy.documentContextBeforeInput, Self.extractTrailingWord(from: before) == word
-    else {
+    guard !isTypingInInlinePrompt, proxy.selectedText?.isEmpty != false else {
+      clearSuggestions()
+      return
+    }
+    let before = proxy.documentContextBeforeInput ?? ""
+    if !word.isEmpty && Self.extractTrailingWord(from: before) != word {
       clearSuggestions()
       return
     }
     cancelSuggestionWork()
+    lastAutoCorrection = nil
     ownEditTimestamp = CACurrentMediaTime()
-    for _ in 0..<word.count { proxy.deleteBackward() }
-    proxy.insertText(suggestion + " ")
+    let updatedBefore: String
+    if isKeepEscape && !word.isEmpty {
+      rejectedAutoCorrections.insert(word.lowercased())
+      let sentenceStart = Self.isSentenceStartContext(String(before.dropLast(word.count)))
+      cachedAutoCorrect = (word: word, language: activeLanguage, sentenceStart: sentenceStart, decision: .unchanged)
+      proxy.insertText(" ")
+      updatedBefore = before + " "
+    } else if word.isEmpty {
+      let needsLeading = !before.isEmpty && before.last?.isWhitespace == false && before.last?.isNewline == false
+      let payload = (needsLeading ? " " : "") + suggestion + " "
+      proxy.insertText(payload)
+      updatedBefore = before + payload
+    } else {
+      for _ in 0..<word.count { proxy.deleteBackward() }
+      proxy.insertText(suggestion + " ")
+      updatedBefore = String(before.dropLast(word.count)) + suggestion + " "
+    }
     triggerHaptic()
-    clearSuggestions()
+    if config.autoCapitalization {
+      applyAutoCapitalizationIfNeeded(before: updatedBefore)
+    }
+    let nextWords = Self.nextWordPredictions(for: updatedBefore, language: activeLanguage)
+    currentSuggestionWord = ""
+    currentKeepEscapeIndex = nil
+    cachedAutoCorrect = nil
+    currentSuggestions = nextWords
+    updateTopBarLeftContent()
   }
 
   private func openHostURL(_ urlString: String) {
@@ -3073,12 +4008,23 @@ final class KeyboardViewController: UIInputViewController {
     if activeOverlay == panel {
       activeOverlay = .none
       quickAiCustomMode = false
+      emojiSearchActive = false
       threadPickerMode = .none
     } else {
       activeOverlay = panel
       quickAiCustomMode = false
+      emojiSearchActive = false
       threadPickerMode = .none
-      if panel == .clipboard {
+      if panel == .emoji {
+        recentEmojis = store.loadRecentEmojis()
+        if emojiCategoryIndex == 0 && recentEmojis.isEmpty {
+          emojiCategoryIndex = 1
+        }
+        gifStatusBanner = nil
+        if emojiPanelTab == .gif && gifResults.isEmpty && !gifBusy {
+          runGifSearch(query: emojiSearchQuery, force: false)
+        }
+      } else if panel == .clipboard {
         clipboardEntries = store.captureSystemClipboardIfNeeded(
           hasFullAccess: hasFullAccess,
           enabled: config.clipboardCaptureEnabled
@@ -3110,6 +4056,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func currentFieldText() -> String {
+    guard fieldPolicy.allowQuickAiContext else { return "" }
     let before = textDocumentProxy.documentContextBeforeInput ?? ""
     let after = textDocumentProxy.documentContextAfterInput ?? ""
     return (before + after).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3123,6 +4070,8 @@ final class KeyboardViewController: UIInputViewController {
     switch activeOverlay {
     case .none:
       break
+    case .emoji:
+      buildEmojiOverlay()
     case .clipboard:
       buildClipboardOverlay()
     case .snippets:
@@ -4755,5 +5704,701 @@ final class KeyboardViewController: UIInputViewController {
         self.rebuildOverlay()
       }
     }
+  }
+
+  // MARK: - Emoji Keyboard & GIF Search Overlay
+
+  private struct EmojiItem {
+    let emoji: String
+    let keywords: String
+  }
+
+  private struct EmojiCategory {
+    let title: String
+    let icon: String
+    let items: [EmojiItem]
+  }
+
+  private static let emojiCategories: [EmojiCategory] = [
+    EmojiCategory(title: "Recent", icon: "clock", items: []),
+    EmojiCategory(
+      title: "Smileys",
+      icon: "face.smiling",
+      items: [
+        EmojiItem(emoji: "😀", keywords: "grin smile happy blij lach"),
+        EmojiItem(emoji: "😂", keywords: "joy laugh lol haha huilen lachen"),
+        EmojiItem(emoji: "🤣", keywords: "rofl laugh lol haha lachen"),
+        EmojiItem(emoji: "😊", keywords: "blush smile warm lief blij"),
+        EmojiItem(emoji: "😍", keywords: "heart eyes love verliefd liefde"),
+        EmojiItem(emoji: "🥰", keywords: "love hearts adore lief"),
+        EmojiItem(emoji: "😘", keywords: "kiss kus zoen"),
+        EmojiItem(emoji: "😎", keywords: "cool sunglasses baas"),
+        EmojiItem(emoji: "🤩", keywords: "star struck wow geweldig"),
+        EmojiItem(emoji: "🥳", keywords: "party celebrate feest hoera"),
+        EmojiItem(emoji: "😏", keywords: "smirk cheeky"),
+        EmojiItem(emoji: "🤔", keywords: "think hmm nadenken vraag"),
+        EmojiItem(emoji: "🤨", keywords: "eyebrow sus twijfel"),
+        EmojiItem(emoji: "😐", keywords: "neutral meh"),
+        EmojiItem(emoji: "🙄", keywords: "eyeroll zucht"),
+        EmojiItem(emoji: "😬", keywords: "grimace awkward oeps"),
+        EmojiItem(emoji: "😅", keywords: "sweat smile phew oeps"),
+        EmojiItem(emoji: "🫠", keywords: "melt smelten"),
+        EmojiItem(emoji: "🤯", keywords: "mind blown boom wow"),
+        EmojiItem(emoji: "😱", keywords: "scream shock schrik"),
+        EmojiItem(emoji: "😢", keywords: "cry sad verdrietig"),
+        EmojiItem(emoji: "😭", keywords: "sob cry huilen"),
+        EmojiItem(emoji: "😡", keywords: "angry mad boos"),
+        EmojiItem(emoji: "😴", keywords: "sleep tired moe slapen"),
+        EmojiItem(emoji: "🤝", keywords: "handshake deal akkoord"),
+        EmojiItem(emoji: "🙏", keywords: "please thanks dank bedankt"),
+        EmojiItem(emoji: "🫡", keywords: "salute yes sir akkoord"),
+        EmojiItem(emoji: "🤗", keywords: "hug knuffel"),
+        EmojiItem(emoji: "🤭", keywords: "oops giggle oeps"),
+        EmojiItem(emoji: "😈", keywords: "devil cheeky"),
+        EmojiItem(emoji: "👻", keywords: "ghost spook"),
+        EmojiItem(emoji: "💀", keywords: "skull dead lol dood"),
+      ]
+    ),
+    EmojiCategory(
+      title: "Hands",
+      icon: "hand.thumbsup",
+      items: [
+        EmojiItem(emoji: "👍", keywords: "thumbs up ok yes top goed duim"),
+        EmojiItem(emoji: "👎", keywords: "thumbs down no slecht"),
+        EmojiItem(emoji: "👌", keywords: "ok nice prima"),
+        EmojiItem(emoji: "✌️", keywords: "peace victory"),
+        EmojiItem(emoji: "🤞", keywords: "crossed fingers luck duimen"),
+        EmojiItem(emoji: "👏", keywords: "clap bravo applaus"),
+        EmojiItem(emoji: "🙌", keywords: "hooray hands up hoera"),
+        EmojiItem(emoji: "🫶", keywords: "heart hands love hart"),
+        EmojiItem(emoji: "👋", keywords: "wave hi hello bye hoi doei"),
+        EmojiItem(emoji: "💪", keywords: "strong muscle sterk"),
+        EmojiItem(emoji: "☝️", keywords: "point up een"),
+        EmojiItem(emoji: "👉", keywords: "point right rechts"),
+        EmojiItem(emoji: "👈", keywords: "point left links"),
+        EmojiItem(emoji: "👇", keywords: "point down beneden"),
+        EmojiItem(emoji: "👀", keywords: "eyes look kijken zie"),
+        EmojiItem(emoji: "🧠", keywords: "brain smart slim brein"),
+        EmojiItem(emoji: "❤️", keywords: "red heart love liefde hart"),
+        EmojiItem(emoji: "🧡", keywords: "orange heart oranje hart"),
+        EmojiItem(emoji: "💛", keywords: "yellow heart geel hart"),
+        EmojiItem(emoji: "💚", keywords: "green heart groen hart"),
+        EmojiItem(emoji: "💙", keywords: "blue heart blauw hart"),
+        EmojiItem(emoji: "💜", keywords: "purple heart paars hart"),
+        EmojiItem(emoji: "🖤", keywords: "black heart zwart hart"),
+        EmojiItem(emoji: "💯", keywords: "100 perfect honderd"),
+      ]
+    ),
+    EmojiCategory(
+      title: "Dev",
+      icon: "chevron.left.forwardslash.chevron.right",
+      items: [
+        EmojiItem(emoji: "🚀", keywords: "rocket launch ship deploy raket"),
+        EmojiItem(emoji: "🔥", keywords: "fire hot lit vuur"),
+        EmojiItem(emoji: "✨", keywords: "sparkles magic ai nieuw"),
+        EmojiItem(emoji: "⚡", keywords: "zap fast lightning snel"),
+        EmojiItem(emoji: "💻", keywords: "laptop computer code mac"),
+        EmojiItem(emoji: "📱", keywords: "phone iphone mobile telefoon"),
+        EmojiItem(emoji: "⌚", keywords: "watch apple watch horloge"),
+        EmojiItem(emoji: "⌨️", keywords: "keyboard toetsenbord"),
+        EmojiItem(emoji: "🐛", keywords: "bug issue fout"),
+        EmojiItem(emoji: "🛠️", keywords: "tools fix repair bouwen"),
+        EmojiItem(emoji: "🔧", keywords: "wrench fix sleutel"),
+        EmojiItem(emoji: "⚙️", keywords: "gear settings instellingen"),
+        EmojiItem(emoji: "🧪", keywords: "test lab experiment"),
+        EmojiItem(emoji: "📦", keywords: "package build release pakket"),
+        EmojiItem(emoji: "🔒", keywords: "lock secure slot veilig"),
+        EmojiItem(emoji: "🔑", keywords: "key auth token sleutel"),
+        EmojiItem(emoji: "🤖", keywords: "robot bot agent ai"),
+        EmojiItem(emoji: "🎯", keywords: "target goal doel"),
+        EmojiItem(emoji: "📈", keywords: "chart up growth grafiek"),
+        EmojiItem(emoji: "📝", keywords: "memo note draft notitie"),
+        EmojiItem(emoji: "📎", keywords: "paperclip attach bijlage"),
+        EmojiItem(emoji: "🔗", keywords: "link url"),
+        EmojiItem(emoji: "⏱️", keywords: "timer clock tijd"),
+        EmojiItem(emoji: "🎉", keywords: "tada party celebrate feest"),
+      ]
+    ),
+    EmojiCategory(
+      title: "Food",
+      icon: "cup.and.saucer",
+      items: [
+        EmojiItem(emoji: "☕", keywords: "coffee espresso koffie"),
+        EmojiItem(emoji: "🍵", keywords: "tea matcha thee"),
+        EmojiItem(emoji: "🍺", keywords: "beer bier proost"),
+        EmojiItem(emoji: "🍻", keywords: "cheers beers proost"),
+        EmojiItem(emoji: "🍷", keywords: "wine wijn"),
+        EmojiItem(emoji: "🥂", keywords: "champagne cheers proost"),
+        EmojiItem(emoji: "🍕", keywords: "pizza"),
+        EmojiItem(emoji: "🍔", keywords: "burger"),
+        EmojiItem(emoji: "🍟", keywords: "fries patat friet"),
+        EmojiItem(emoji: "🌮", keywords: "taco"),
+        EmojiItem(emoji: "🍣", keywords: "sushi"),
+        EmojiItem(emoji: "🍜", keywords: "ramen noodles"),
+        EmojiItem(emoji: "🥗", keywords: "salad salade"),
+        EmojiItem(emoji: "🥐", keywords: "croissant"),
+        EmojiItem(emoji: "🍰", keywords: "cake taart"),
+        EmojiItem(emoji: "🍫", keywords: "chocolate chocolade"),
+      ]
+    ),
+    EmojiCategory(
+      title: "Symbols",
+      icon: "star",
+      items: [
+        EmojiItem(emoji: "✅", keywords: "check done yes klaar vinkje"),
+        EmojiItem(emoji: "❌", keywords: "cross no fail fout kruis"),
+        EmojiItem(emoji: "⚠️", keywords: "warning alert waarschuwing"),
+        EmojiItem(emoji: "ℹ️", keywords: "info"),
+        EmojiItem(emoji: "❓", keywords: "question vraag"),
+        EmojiItem(emoji: "❗", keywords: "exclamation uitroepteken"),
+        EmojiItem(emoji: "⭐", keywords: "star favorite ster"),
+        EmojiItem(emoji: "🌟", keywords: "glowing star ster"),
+        EmojiItem(emoji: "💡", keywords: "bulb idea idee"),
+        EmojiItem(emoji: "🔔", keywords: "bell notify melding"),
+        EmojiItem(emoji: "📌", keywords: "pin vastzetten"),
+        EmojiItem(emoji: "🏷️", keywords: "tag label"),
+        EmojiItem(emoji: "➡️", keywords: "arrow right pijl"),
+        EmojiItem(emoji: "⬅️", keywords: "arrow left pijl"),
+        EmojiItem(emoji: "⬆️", keywords: "arrow up pijl"),
+        EmojiItem(emoji: "⬇️", keywords: "arrow down pijl"),
+        EmojiItem(emoji: "🔄", keywords: "refresh sync verversen"),
+        EmojiItem(emoji: "🌍", keywords: "globe world wereld"),
+        EmojiItem(emoji: "☀️", keywords: "sun sunny zon"),
+        EmojiItem(emoji: "🌙", keywords: "moon night maan"),
+        EmojiItem(emoji: "🌧️", keywords: "rain regen"),
+        EmojiItem(emoji: "❄️", keywords: "snow cold sneeuw"),
+        EmojiItem(emoji: "🇳🇱", keywords: "netherlands dutch nl nederland"),
+        EmojiItem(emoji: "🇬🇧", keywords: "uk english gb engels"),
+      ]
+    ),
+  ]
+
+  private static let allSearchableEmojis: [EmojiItem] = emojiCategories.flatMap(\.items)
+
+  private func handleEmojiSearchChanged() {
+    if let lbl = emojiSearchLabel {
+      let placeholder = emojiPanelTab == .gif ? "Search GIFs…" : "Search emoji…"
+      if emojiSearchQuery.isEmpty {
+        lbl.text = emojiSearchActive ? "▎" : placeholder
+        lbl.textColor = emojiSearchActive ? palette.accentBg : palette.textMuted
+      } else {
+        lbl.text = emojiSearchActive ? "\(emojiSearchQuery)▎" : emojiSearchQuery
+        lbl.textColor = palette.textPrimary
+      }
+    }
+    if emojiPanelTab == .emoji {
+      rebuildOverlay()
+    } else {
+      gifSearchDebounceWorkItem?.cancel()
+      let q = emojiSearchQuery
+      let work = DispatchWorkItem { [weak self] in
+        self?.runGifSearch(query: q, force: false)
+      }
+      gifSearchDebounceWorkItem = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: work)
+    }
+  }
+
+  private func runGifSearch(query: String, force: Bool) {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let apiKey = (config.gifApiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard hasFullAccess, !apiKey.isEmpty else {
+      gifBusy = false
+      gifResults = []
+      gifError = nil
+      if activeOverlay == .emoji && emojiPanelTab == .gif {
+        rebuildOverlay()
+      }
+      return
+    }
+    if !force && gifLastLoadedQuery == trimmed && !gifResults.isEmpty {
+      return
+    }
+    gifSearchGeneration &+= 1
+    let gen = gifSearchGeneration
+    gifBusy = true
+    gifError = nil
+    gifLastLoadedQuery = trimmed
+    if activeOverlay == .emoji && emojiPanelTab == .gif {
+      rebuildOverlay()
+    }
+    store.searchGifs(provider: config.gifProvider, apiKey: apiKey, query: trimmed) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self, self.gifSearchGeneration == gen else { return }
+        self.gifBusy = false
+        switch result {
+        case .success(let items):
+          self.gifResults = items
+          self.gifError = items.isEmpty ? "No GIFs found for “\(trimmed)”." : nil
+        case .failure(let error):
+          self.gifResults = []
+          self.gifError = error.localizedDescription
+        }
+        if self.activeOverlay == .emoji && self.emojiPanelTab == .gif {
+          self.rebuildOverlay()
+        }
+      }
+    }
+  }
+
+  private func insertEmojiFromPicker(_ emoji: String) {
+    triggerHaptic()
+    ownEditTimestamp = CACurrentMediaTime()
+    textDocumentProxy.insertText(emoji)
+    recentEmojis = store.recordRecentEmoji(emoji)
+  }
+
+  private func handleGifCopyTapped(_ item: KeyboardSharedStore.KeyboardGifItem) {
+    triggerHaptic()
+    gifStatusBanner = "Copying GIF…"
+    rebuildOverlay()
+    store.fetchGifData(urlString: item.gifUrl) { [weak self] data in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        if let data, !data.isEmpty {
+          UIPasteboard.general.setData(data, forPasteboardType: "com.compuserve.gif")
+          self.lastSeenPasteboardChangeCount = UIPasteboard.general.changeCount
+          self.dismissedPasteboardChangeCount = self.lastSeenPasteboardChangeCount
+          self.gifStatusBanner = "Copied GIF — tap Paste in the message field"
+        } else {
+          self.gifStatusBanner = "Could not load GIF data. Tap URL to paste link."
+        }
+        if self.activeOverlay == .emoji && self.emojiPanelTab == .gif {
+          self.rebuildOverlay()
+        }
+      }
+    }
+  }
+
+  private func handleGifInsertUrlTapped(_ item: KeyboardSharedStore.KeyboardGifItem) {
+    triggerHaptic()
+    ownEditTimestamp = CACurrentMediaTime()
+    textDocumentProxy.insertText(item.gifUrl)
+    gifStatusBanner = "Inserted GIF link"
+    rebuildOverlay()
+  }
+
+  private func buildEmojiOverlay() {
+    let p = palette
+    let header = UIView()
+    header.translatesAutoresizingMaskIntoConstraints = false
+    header.heightAnchor.constraint(equalToConstant: 36).isActive = true
+
+    let headerRow = makeRowStack(spacing: 6)
+    headerRow.alignment = .center
+    header.addSubview(headerRow)
+    NSLayoutConstraint.activate([
+      headerRow.topAnchor.constraint(equalTo: header.topAnchor, constant: 2),
+      headerRow.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -2),
+      headerRow.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 8),
+      headerRow.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -8),
+    ])
+
+    let makeTabBtn: (String, EmojiPanelTab) -> UIButton = { [weak self] title, tab in
+      let active = self?.emojiPanelTab == tab
+      let btn = UIButton(type: .system)
+      btn.setTitle(title, for: .normal)
+      btn.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
+      btn.setTitleColor(active ? p.onAccent : p.textSecondary, for: .normal)
+      btn.backgroundColor = active ? p.accentBg : p.surfaceElevated
+      btn.layer.cornerRadius = 8
+      btn.layer.cornerCurve = .continuous
+      btn.layer.borderWidth = active ? 0 : 1
+      btn.layer.borderColor = p.border.cgColor
+      btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 9, bottom: 4, right: 9)
+      btn.setContentHuggingPriority(.required, for: .horizontal)
+      btn.setContentCompressionResistancePriority(.required, for: .horizontal)
+      btn.addAction(
+        UIAction { [weak self] _ in
+          guard let self else { return }
+          self.triggerHaptic()
+          self.emojiPanelTab = tab
+          self.gifStatusBanner = nil
+          if tab == .gif {
+            self.runGifSearch(query: self.emojiSearchQuery, force: false)
+          }
+          self.updateReturnKeyAppearance(force: true)
+          self.rebuildOverlay()
+        },
+        for: .touchUpInside
+      )
+      return btn
+    }
+    headerRow.addArrangedSubview(makeTabBtn("Emoji", .emoji))
+    headerRow.addArrangedSubview(makeTabBtn("GIF", .gif))
+
+    // Tappable search box routed to the keyboard grid.
+    let searchBox = UIControl()
+    searchBox.backgroundColor = p.surfaceElevated
+    searchBox.layer.cornerRadius = 8
+    searchBox.layer.cornerCurve = .continuous
+    searchBox.layer.borderWidth = emojiSearchActive ? 1.5 : 1
+    searchBox.layer.borderColor = (emojiSearchActive ? p.accentBg : p.border).cgColor
+    searchBox.translatesAutoresizingMaskIntoConstraints = false
+    searchBox.heightAnchor.constraint(equalToConstant: 28).isActive = true
+    searchBox.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    searchBox.addAction(
+      UIAction { [weak self] _ in
+        guard let self else { return }
+        self.triggerHaptic()
+        self.emojiSearchActive.toggle()
+        self.rebuildOverlay()
+      },
+      for: .touchUpInside
+    )
+
+    let searchIcon = UIImageView(
+      image: UIImage(
+        systemName: "magnifyingglass",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+      )
+    )
+    searchIcon.tintColor = emojiSearchActive ? p.accentBg : p.textMuted
+    searchIcon.translatesAutoresizingMaskIntoConstraints = false
+    searchIcon.isUserInteractionEnabled = false
+
+    let searchLbl = UILabel()
+    searchLbl.font = .systemFont(ofSize: 12, weight: .regular)
+    searchLbl.lineBreakMode = .byTruncatingHead
+    searchLbl.translatesAutoresizingMaskIntoConstraints = false
+    searchLbl.isUserInteractionEnabled = false
+    let placeholder = emojiPanelTab == .gif ? "Search GIFs…" : "Search emoji…"
+    if emojiSearchQuery.isEmpty {
+      searchLbl.text = emojiSearchActive ? "▎" : placeholder
+      searchLbl.textColor = emojiSearchActive ? p.accentBg : p.textMuted
+    } else {
+      searchLbl.text = emojiSearchActive ? "\(emojiSearchQuery)▎" : emojiSearchQuery
+      searchLbl.textColor = p.textPrimary
+    }
+    emojiSearchLabel = searchLbl
+
+    searchBox.addSubview(searchIcon)
+    searchBox.addSubview(searchLbl)
+
+    NSLayoutConstraint.activate([
+      searchIcon.leadingAnchor.constraint(equalTo: searchBox.leadingAnchor, constant: 7),
+      searchIcon.centerYAnchor.constraint(equalTo: searchBox.centerYAnchor),
+      searchIcon.widthAnchor.constraint(equalToConstant: 13),
+      searchLbl.leadingAnchor.constraint(equalTo: searchIcon.trailingAnchor, constant: 4),
+      searchLbl.centerYAnchor.constraint(equalTo: searchBox.centerYAnchor),
+    ])
+
+    if !emojiSearchQuery.isEmpty {
+      let clearBtn = UIButton(type: .system)
+      clearBtn.setImage(
+        UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .medium)),
+        for: .normal
+      )
+      clearBtn.tintColor = p.textMuted
+      clearBtn.translatesAutoresizingMaskIntoConstraints = false
+      clearBtn.addAction(
+        UIAction { [weak self] _ in
+          guard let self else { return }
+          self.triggerHaptic()
+          self.emojiSearchQuery = ""
+          self.handleEmojiSearchChanged()
+        },
+        for: .touchUpInside
+      )
+      searchBox.addSubview(clearBtn)
+      NSLayoutConstraint.activate([
+        clearBtn.trailingAnchor.constraint(equalTo: searchBox.trailingAnchor, constant: -4),
+        clearBtn.centerYAnchor.constraint(equalTo: searchBox.centerYAnchor),
+        clearBtn.widthAnchor.constraint(equalToConstant: 20),
+        clearBtn.heightAnchor.constraint(equalToConstant: 20),
+        searchLbl.trailingAnchor.constraint(equalTo: clearBtn.leadingAnchor, constant: -2),
+      ])
+    } else {
+      searchLbl.trailingAnchor.constraint(equalTo: searchBox.trailingAnchor, constant: -6).isActive = true
+    }
+
+    headerRow.addArrangedSubview(searchBox)
+
+    let closeBtn = UIButton(type: .system)
+    closeBtn.setImage(
+      UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)),
+      for: .normal
+    )
+    closeBtn.tintColor = p.textMuted
+    closeBtn.accessibilityLabel = "Close"
+    closeBtn.translatesAutoresizingMaskIntoConstraints = false
+    closeBtn.widthAnchor.constraint(equalToConstant: 26).isActive = true
+    closeBtn.heightAnchor.constraint(equalToConstant: 26).isActive = true
+    closeBtn.addAction(
+      UIAction { [weak self] _ in
+        self?.toggleOverlay(.emoji)
+      },
+      for: .touchUpInside
+    )
+    headerRow.addArrangedSubview(closeBtn)
+
+    let contentStack = UIStackView()
+    if emojiPanelTab == .emoji {
+      buildEmojiTabContent(into: contentStack)
+    } else {
+      buildGifTabContent(into: contentStack)
+    }
+    embedScrollList(header: header, contentStack: contentStack)
+  }
+
+  private func buildEmojiTabContent(into stack: UIStackView) {
+    let p = palette
+    let trimmed = emojiSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+    let displayedEmojis: [String]
+    if !trimmed.isEmpty {
+      let terms = trimmed.split(separator: " ").map(String.init)
+      displayedEmojis = Self.allSearchableEmojis.compactMap { item in
+        let hay = "\(item.emoji) \(item.keywords)"
+        return terms.allSatisfy({ hay.contains($0) }) ? item.emoji : nil
+      }
+    } else {
+      // Category strip
+      let catRow = makeRowStack(spacing: 4)
+      catRow.distribution = .fillEqually
+      for (idx, cat) in Self.emojiCategories.enumerated() {
+        let active = emojiCategoryIndex == idx
+        let btn = UIButton(type: .system)
+        btn.setImage(
+          UIImage(systemName: cat.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .medium)),
+          for: .normal
+        )
+        btn.accessibilityLabel = cat.title
+        btn.tintColor = active ? p.accentBg : p.textMuted
+        btn.backgroundColor = active ? p.selectionBg : p.surfaceElevated
+        btn.layer.cornerRadius = 7
+        btn.layer.cornerCurve = .continuous
+        btn.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        btn.addAction(
+          UIAction { [weak self] _ in
+            guard let self else { return }
+            self.triggerHaptic()
+            self.emojiCategoryIndex = idx
+            self.rebuildOverlay()
+          },
+          for: .touchUpInside
+        )
+        catRow.addArrangedSubview(btn)
+      }
+      stack.addArrangedSubview(catRow)
+
+      if emojiCategoryIndex == 0 {
+        displayedEmojis = recentEmojis
+      } else if Self.emojiCategories.indices.contains(emojiCategoryIndex) {
+        displayedEmojis = Self.emojiCategories[emojiCategoryIndex].items.map(\.emoji)
+      } else {
+        displayedEmojis = Self.emojiCategories[1].items.map(\.emoji)
+      }
+    }
+
+    if displayedEmojis.isEmpty {
+      let emptyText =
+        !trimmed.isEmpty
+        ? "No emoji matching “\(trimmed)”."
+        : "Your recently used emojis will appear here."
+      stack.addArrangedSubview(makeEmptyNotice(emptyText))
+      return
+    }
+
+    let columns = 8
+    var idx = 0
+    while idx < displayedEmojis.count {
+      let row = makeRowStack(spacing: 2)
+      row.distribution = .fillEqually
+      for col in 0..<columns {
+        if idx + col < displayedEmojis.count {
+          let ch = displayedEmojis[idx + col]
+          let btn = UIButton(type: .system)
+          btn.setTitle(ch, for: .normal)
+          btn.titleLabel?.font = .systemFont(ofSize: 25)
+          btn.layer.cornerRadius = 8
+          btn.layer.cornerCurve = .continuous
+          btn.heightAnchor.constraint(equalToConstant: 36).isActive = true
+          btn.addAction(
+            UIAction { [weak self] _ in
+              self?.insertEmojiFromPicker(ch)
+            },
+            for: .touchUpInside
+          )
+          row.addArrangedSubview(btn)
+        } else {
+          let spacer = UIView()
+          spacer.isUserInteractionEnabled = false
+          row.addArrangedSubview(spacer)
+        }
+      }
+      stack.addArrangedSubview(row)
+      idx += columns
+    }
+  }
+
+  private func buildGifTabContent(into stack: UIStackView) {
+    let p = palette
+    let apiKey = (config.gifApiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+    if !hasFullAccess {
+      stack.addArrangedSubview(
+        makeEmptyNotice(
+          "Enable Allow Full Access in iOS Settings → Keyboards → Dovo to search GIFs.",
+          buttonTitle: "Open Keyboard Settings"
+        ) { [weak self] in
+          self?.openHostURL("dovo://settings/keyboard")
+        }
+      )
+      return
+    }
+
+    if apiKey.isEmpty {
+      stack.addArrangedSubview(
+        makeEmptyNotice(
+          "Add a free Klipy, GIPHY, or Tenor API key in Dovo Studio → Settings → Keyboard to search and copy GIFs.",
+          buttonTitle: "Open Keyboard Settings"
+        ) { [weak self] in
+          self?.openHostURL("dovo://settings/keyboard")
+        }
+      )
+      return
+    }
+
+    if let banner = gifStatusBanner, !banner.isEmpty {
+      let lbl = UILabel()
+      lbl.text = banner
+      lbl.font = .systemFont(ofSize: 11, weight: .semibold)
+      lbl.textColor = p.accentBg
+      lbl.textAlignment = .center
+      lbl.numberOfLines = 1
+      stack.addArrangedSubview(lbl)
+    }
+
+    if gifBusy && gifResults.isEmpty {
+      let box = UIStackView()
+      box.axis = .horizontal
+      box.spacing = 8
+      box.alignment = .center
+      let spinner = UIActivityIndicatorView(style: .medium)
+      spinner.color = p.accentBg
+      spinner.startAnimating()
+      let lbl = UILabel()
+      lbl.text = "Searching \(config.gifProvider.uppercased())…"
+      lbl.font = .systemFont(ofSize: 12, weight: .medium)
+      lbl.textColor = p.textSecondary
+      box.addArrangedSubview(spinner)
+      box.addArrangedSubview(lbl)
+      let wrapper = UIStackView(arrangedSubviews: [box])
+      wrapper.axis = .vertical
+      wrapper.alignment = .center
+      wrapper.layoutMargins = UIEdgeInsets(top: 18, left: 8, bottom: 18, right: 8)
+      wrapper.isLayoutMarginsRelativeArrangement = true
+      stack.addArrangedSubview(wrapper)
+      return
+    }
+
+    if let err = gifError, gifResults.isEmpty {
+      stack.addArrangedSubview(
+        makeEmptyNotice(err, buttonTitle: "Retry") { [weak self] in
+          guard let self else { return }
+          self.runGifSearch(query: self.emojiSearchQuery, force: true)
+        }
+      )
+      return
+    }
+
+    if gifResults.isEmpty {
+      stack.addArrangedSubview(makeEmptyNotice("Tap the search box above to search GIFs."))
+      return
+    }
+
+    let columns = 2
+    var idx = 0
+    while idx < gifResults.count {
+      let row = makeRowStack(spacing: 6)
+      row.distribution = .fillEqually
+      for col in 0..<columns {
+        if idx + col < gifResults.count {
+          let item = gifResults[idx + col]
+          row.addArrangedSubview(makeGifCard(item))
+        } else {
+          let spacer = UIView()
+          spacer.isUserInteractionEnabled = false
+          row.addArrangedSubview(spacer)
+        }
+      }
+      stack.addArrangedSubview(row)
+      idx += columns
+    }
+  }
+
+  private func makeGifCard(_ item: KeyboardSharedStore.KeyboardGifItem) -> UIView {
+    let p = palette
+    let card = UIView()
+    card.backgroundColor = p.surfaceElevated
+    card.layer.cornerRadius = 10
+    card.layer.cornerCurve = .continuous
+    card.layer.borderWidth = 1
+    card.layer.borderColor = p.border.cgColor
+    card.clipsToBounds = true
+    card.translatesAutoresizingMaskIntoConstraints = false
+    card.heightAnchor.constraint(equalToConstant: 78).isActive = true
+
+    let imageView = UIImageView()
+    imageView.contentMode = .scaleAspectFill
+    imageView.clipsToBounds = true
+    imageView.translatesAutoresizingMaskIntoConstraints = false
+    card.addSubview(imageView)
+
+    let tapOverlay = UIButton(type: .custom)
+    tapOverlay.translatesAutoresizingMaskIntoConstraints = false
+    tapOverlay.accessibilityLabel = item.title.isEmpty ? "Copy GIF" : "Copy GIF \(item.title)"
+    tapOverlay.addAction(
+      UIAction { [weak self] _ in
+        self?.handleGifCopyTapped(item)
+      },
+      for: .touchUpInside
+    )
+    card.addSubview(tapOverlay)
+
+    let urlBtn = UIButton(type: .system)
+    urlBtn.setTitle("URL", for: .normal)
+    urlBtn.titleLabel?.font = .systemFont(ofSize: 10, weight: .bold)
+    urlBtn.setTitleColor(.white, for: .normal)
+    urlBtn.backgroundColor = UIColor.black.withAlphaComponent(0.62)
+    urlBtn.layer.cornerRadius = 6
+    urlBtn.layer.cornerCurve = .continuous
+    urlBtn.contentEdgeInsets = UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6)
+    urlBtn.translatesAutoresizingMaskIntoConstraints = false
+    urlBtn.addAction(
+      UIAction { [weak self] _ in
+        self?.handleGifInsertUrlTapped(item)
+      },
+      for: .touchUpInside
+    )
+    card.addSubview(urlBtn)
+
+    NSLayoutConstraint.activate([
+      imageView.topAnchor.constraint(equalTo: card.topAnchor),
+      imageView.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+      imageView.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      imageView.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      tapOverlay.topAnchor.constraint(equalTo: card.topAnchor),
+      tapOverlay.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+      tapOverlay.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+      tapOverlay.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+      urlBtn.topAnchor.constraint(equalTo: card.topAnchor, constant: 4),
+      urlBtn.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -4),
+    ])
+
+    let cacheKey = item.previewUrl as NSString
+    if let cached = gifThumbCache.object(forKey: cacheKey) {
+      imageView.image = cached
+    } else {
+      store.fetchGifThumbnail(urlString: item.previewUrl) { [weak self, weak imageView] image in
+        DispatchQueue.main.async {
+          guard let image else { return }
+          self?.gifThumbCache.setObject(image, forKey: cacheKey)
+          imageView?.image = image
+        }
+      }
+    }
+    return card
   }
 }

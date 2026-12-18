@@ -27,6 +27,15 @@ import {
 import { createBrowserProtocolHandlerStore } from './browser-protocol-handlers.js'
 import { createBrowserPasswordStore, fillBrowserCredential } from './browser-passwords.js'
 import {
+  extractOtpCandidatesFromPage,
+  extractOtpCode,
+  fillBrowserOtp,
+  findRecentOtpCodes,
+  locateImageRectAtPoint,
+  readPageTextForOtp,
+  shouldAutoScanTabForOtp,
+} from './browser-otp.js'
+import {
   applyTranslatedSegments,
   extractTranslatableSegments,
   restoreTranslatedPage,
@@ -368,10 +377,37 @@ export function registerBrowser(
     isMain?: (window: BrowserWindow) => boolean
     list: () => BrowserWindow[]
     main?: () => Promise<BrowserWindow>
+    recentClipboardTexts?: () => Array<{ text: string; label?: string }>
   },
 ) {
   let cdp: Awaited<ReturnType<typeof createBrowserCdp>> | undefined
   let cdpPending: Promise<Awaited<ReturnType<typeof createBrowserCdp>>> | undefined
+  const recentTabOtps = new Map<string, { code: string; label: string; capturedAt: number }>()
+  const OTP_TAB_TTL_MS = 5 * 60 * 1000
+  const recordTabOtp = (code: string, label: string) => {
+    const now = Date.now()
+    for (const [k, v] of recentTabOtps) {
+      if (now - v.capturedAt > OTP_TAB_TTL_MS) recentTabOtps.delete(k)
+    }
+    recentTabOtps.delete(code)
+    recentTabOtps.set(code, { code, label, capturedAt: now })
+    while (recentTabOtps.size > 5) {
+      const oldest = recentTabOtps.keys().next().value
+      if (oldest) recentTabOtps.delete(oldest)
+      else break
+    }
+  }
+  const activeTabOtpSources = (): Array<{ text: string; label: string }> => {
+    const now = Date.now()
+    const items: Array<{ code: string; label: string; capturedAt: number }> = []
+    for (const [k, v] of recentTabOtps) {
+      if (now - v.capturedAt > OTP_TAB_TTL_MS) recentTabOtps.delete(k)
+      else items.push(v)
+    }
+    return items
+      .sort((a, b) => b.capturedAt - a.capturedAt)
+      .map((item) => ({ text: item.code, label: item.label }))
+  }
   // Identity distinguishes overlapping shows of the same tab after resize or a menu closes.
   const activeViews = new Map<number, { key: string }>()
   const registered = new WeakSet<BrowserWindow>()
@@ -1672,7 +1708,48 @@ export function registerBrowser(
         events.favicons.push({ key: created.key, url: view.webContents.getURL(), favicon })
       },
     )
-    view.webContents.once('destroyed', () => faviconLoader.reset())
+    let otpScanTimer: ReturnType<typeof setTimeout> | undefined
+    const scheduleWebmailOtpScan = () => {
+      if (isPrivateBrowserProfile(profileId)) return
+      if (otpScanTimer) clearTimeout(otpScanTimer)
+      otpScanTimer = setTimeout(() => {
+        otpScanTimer = undefined
+        if (created.contents.isDestroyed()) return
+        const currentUrl = created.contents.getURL()
+        const currentTitle = created.contents.getTitle()
+        if (!shouldAutoScanTabForOtp(currentUrl, currentTitle)) return
+        void created.contents
+          .executeJavaScriptInIsolatedWorld(1005, [
+            { code: `(${readPageTextForOtp.toString()})(12000)` },
+          ])
+          .then((result: unknown) => {
+            if (!result || typeof result !== 'object') return
+            const { title, text } = result as { title?: unknown; text?: unknown }
+            const codes = extractOtpCandidatesFromPage(
+              typeof title === 'string' ? title : currentTitle,
+              typeof text === 'string' ? text : '',
+            )
+            if (!codes.length) return
+            let hostLabel = 'Browser tab'
+            try {
+              const host = new URL(currentUrl).hostname.replace(/^www\./, '')
+              if (host) hostLabel = `From ${host}`
+            } catch {
+              // keep default
+            }
+            for (const code of codes.slice(0, 2).reverse()) {
+              recordTabOtp(code, hostLabel)
+            }
+          })
+          .catch(() => {})
+      }, 800)
+      otpScanTimer.unref?.()
+    }
+    view.webContents.once('destroyed', () => {
+      if (otpScanTimer) clearTimeout(otpScanTimer)
+      otpScanTimer = undefined
+      faviconLoader.reset()
+    })
     view.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
       if (!isMainFrame || inPlace) return
       navigationRevision++
@@ -1698,6 +1775,7 @@ export function registerBrowser(
     created.contents.on('did-finish-load', () => {
       void faviconLoader.load(created.contents.getURL(), declaredFavicons ?? faviconCandidates)
       samplePageThemeColor(created, navigationRevision, () => navigationRevision)
+      scheduleWebmailOtpScan()
       void renderBrowserJson(created.contents)
         .catch((error: unknown) => {
           if (!created.contents.isDestroyed()) console.error('Could not format browser JSON', error)
@@ -1705,6 +1783,9 @@ export function registerBrowser(
         .finally(() => {
           created.documentRevision = (created.documentRevision ?? 0) + 1
         })
+    })
+    created.contents.on('page-title-updated', () => {
+      scheduleWebmailOtpScan()
     })
     view.webContents.on('will-navigate', (_event, url) => {
       if (created.workspace) created.routeNavigation = openableUrl(url)
@@ -1813,6 +1894,22 @@ export function registerBrowser(
             },
           },
           { label: 'Copy link address', click: () => clipboard.writeText(params.linkURL) },
+          {
+            label: 'Send link to thread…',
+            click: () => {
+              if (!live()) return
+              const linkTitle = (params.linkText || view.webContents.getTitle() || params.linkURL)
+                .trim()
+                .slice(0, 500)
+              studioContents(created.window).send('browser:context-action', {
+                key,
+                action: 'link',
+                text: (params.linkText || '').slice(0, 1000),
+                url: params.linkURL.slice(0, 4096),
+                title: linkTitle,
+              })
+            },
+          },
           { type: 'separator' },
         )
       if (params.mediaType === 'image' || params.mediaType === 'canvas') {
@@ -1846,13 +1943,73 @@ export function registerBrowser(
         })
         if (srcURL)
           items.push({ label: 'Copy image address', click: () => clipboard.writeText(srcURL) })
+        items.push({
+          label: 'Send image to thread…',
+          click: () => {
+            if (!live()) return
+            const targetUrl = (srcURL || view.webContents.getURL()).slice(0, 4096)
+            const targetTitle = view.webContents.getTitle().slice(0, 500)
+            const dispatch = (image?: string) => {
+              if (created.window.isDestroyed()) return
+              studioContents(created.window).send('browser:context-action', {
+                key,
+                action: 'image',
+                text: '',
+                url: targetUrl,
+                title: targetTitle,
+                ...(image ? { image } : {}),
+              })
+            }
+            void (async () => {
+              try {
+                const rect = (await view.webContents.executeJavaScriptInIsolatedWorld(1005, [
+                  { code: `(${locateImageRectAtPoint.toString()})(${Number(x)}, ${Number(y)})` },
+                ])) as { x: number; y: number; width: number; height: number } | undefined
+                if (!live()) return
+                if (rect && typeof view.webContents.capturePage === 'function') {
+                  const captured = await view.webContents.capturePage(rect)
+                  const size = captured.getSize()
+                  if (size.width > 0 && size.height > 0) {
+                    const maxDim = Math.max(size.width, size.height)
+                    const resized =
+                      maxDim > 1400
+                        ? captured.resize(
+                            size.width >= size.height ? { width: 1400 } : { height: 1400 },
+                          )
+                        : captured
+                    const png = resized.toPNG()
+                    if (png.length > 0 && png.length <= 4 * 1024 * 1024) {
+                      dispatch(`data:image/png;base64,${png.toString('base64')}`)
+                      return
+                    }
+                  }
+                }
+              } catch {
+                // Fall back to sending the image URL without inline image data.
+              }
+              dispatch()
+            })()
+          },
+        })
         items.push({ type: 'separator' })
       }
       const text =
         params.formControlType === 'input-password' ? '' : params.selectionText.slice(0, 32000)
+      const selectedOtp = text ? extractOtpCode(text) : undefined
       if (text)
         items.push(
           { label: 'Copy', click: () => clipboard.writeText(params.selectionText) },
+          ...(selectedOtp
+            ? [
+                {
+                  label: `Copy OTP · ${selectedOtp} (sync to phone)`,
+                  click: () => {
+                    void Promise.resolve(clipboard.writeText(selectedOtp)).catch(() => {})
+                    recordTabOtp(selectedOtp, 'Selected OTP')
+                  },
+                },
+              ]
+            : []),
           {
             label: 'Search selection in new tab',
             click: () => {
@@ -1910,6 +2067,52 @@ export function registerBrowser(
             })
           }
         }
+        if (pageUrl && params.formControlType !== 'input-password') {
+          let pageOrigin = ''
+          try {
+            pageOrigin = new URL(pageUrl).origin
+          } catch {
+            pageOrigin = ''
+          }
+          if (pageOrigin) {
+            const rawClip: unknown =
+              typeof clipboard.readText === 'function' ? clipboard.readText() : ''
+            if (rawClip && typeof (rawClip as PromiseLike<unknown>).then === 'function') {
+              void Promise.resolve(rawClip).catch(() => {})
+            }
+            const clipText = typeof rawClip === 'string' ? rawClip : ''
+            const otpCandidates = findRecentOtpCodes([
+              ...(clipText ? [{ text: clipText, label: 'Clipboard' }] : []),
+              ...(browserWindows?.recentClipboardTexts?.() ?? []),
+              ...activeTabOtpSources(),
+            ])
+            const fillOtp = (code: string) => {
+              if (!live()) return
+              void view.webContents
+                .executeJavaScriptInIsolatedWorld(1005, [
+                  {
+                    code: `(${fillBrowserOtp.toString()})(${JSON.stringify(pageOrigin)}, ${JSON.stringify(code)})`,
+                  },
+                ])
+                .catch(() => {})
+            }
+            if (otpCandidates.length === 1) {
+              const single = otpCandidates[0]!
+              items.push({
+                label: `Fill OTP · ${single.code}${single.label !== 'Clipboard' ? ` (${single.label})` : ''}`,
+                click: () => fillOtp(single.code),
+              })
+            } else if (otpCandidates.length > 1) {
+              items.push({
+                label: 'Fill OTP',
+                submenu: otpCandidates.map((candidate) => ({
+                  label: `${candidate.code} · ${candidate.label}`,
+                  click: () => fillOtp(candidate.code),
+                })),
+              })
+            }
+          }
+        }
       }
       items.push(
         { type: 'separator' },
@@ -1925,6 +2128,42 @@ export function registerBrowser(
               title: view.webContents.getTitle().slice(0, 500),
             }),
         },
+        ...(!isPrivateBrowserProfile(profileId) && openableUrl(view.webContents.getURL())
+          ? [
+              {
+                label: 'Copy OTP from page (sync to phone)',
+                click: () => {
+                  if (!live()) return
+                  const currentUrl = view.webContents.getURL()
+                  const currentTitle = view.webContents.getTitle()
+                  void view.webContents
+                    .executeJavaScriptInIsolatedWorld(1005, [
+                      { code: `(${readPageTextForOtp.toString()})(12000)` },
+                    ])
+                    .then((result: unknown) => {
+                      if (!live() || !result || typeof result !== 'object') return
+                      const { title, text } = result as { title?: unknown; text?: unknown }
+                      const codes = extractOtpCandidatesFromPage(
+                        typeof title === 'string' ? title : currentTitle,
+                        typeof text === 'string' ? text : '',
+                      )
+                      const code = codes[0]
+                      if (!code) return
+                      void Promise.resolve(clipboard.writeText(code)).catch(() => {})
+                      let hostLabel = 'Browser tab'
+                      try {
+                        const host = new URL(currentUrl).hostname.replace(/^www\./, '')
+                        if (host) hostLabel = `From ${host}`
+                      } catch {
+                        // keep default
+                      }
+                      recordTabOtp(code, hostLabel)
+                    })
+                    .catch(() => {})
+                },
+              },
+            ]
+          : []),
       )
       const page = openableUrl(view.webContents.getURL())
       if (page) {

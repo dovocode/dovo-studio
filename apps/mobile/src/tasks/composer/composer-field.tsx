@@ -31,6 +31,7 @@ export const ComposerField = memo(function ComposerField({
   trailingControlCount,
   onSelectionChange,
   onPasteCopiedImages,
+  onRichContentImage,
   value = '',
   revision,
   onChangeText,
@@ -47,6 +48,7 @@ export const ComposerField = memo(function ComposerField({
   revision: string
   onSelectionChange: (selection: DraftSelection) => void
   onPasteCopiedImages?: (marker: string) => void
+  onRichContentImage?: (image: { uri: string; name: string; mimeType: string }) => void
   resources?: ComposerReferenceResources
   inputRef?: Ref<ComposerInputHandle>
 }) {
@@ -125,6 +127,7 @@ export const ComposerField = memo(function ComposerField({
           onChangeText={type}
           onSelectionChange={onSelectionChange}
           onPasteCopiedImages={onPasteCopiedImages}
+          onRichContentImage={onRichContentImage}
         />
       ) : (
         <Field

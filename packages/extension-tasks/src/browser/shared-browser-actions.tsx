@@ -5,16 +5,23 @@ import { BrowserComparison, type PageSnapshot } from './browser-comparison'
 import { BrowserReader } from './browser-reader'
 import { browserQuote } from './shared-browser-tabs'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Copy, MessageSquarePlus } from 'lucide-react'
+import { Copy, MessageSquarePlus, Send, ListPlus, FileText } from 'lucide-react'
 import {
   browserContextActionSchema,
   attachmentUploadResultSchema,
+  classifyThreadSendRaceError,
+  encodeThreadActionRequest,
   mutableStruct,
+  resolveThreadComposerActions,
+  resolveThreadSendRaceFallback,
   screenshotData,
   randomUUID,
   decodeResult,
+  threadStartResultSchema,
   watchRuntimeSettled,
   workspacePatchResultSchema,
+  type ThreadActionCapabilities,
+  type ThreadComposerAction,
 } from '@dovo/protocol'
 import {
   updateTask,
@@ -45,8 +52,16 @@ export type BrowserSelection = {
   draft?: string
   image?: string
   investigation?: boolean
+  kind?: 'selection' | 'page' | 'link' | 'image'
 }
+export type BrowserDeliveryMode = 'send' | 'queue' | 'draft'
 type Selection = BrowserSelection
+
+export function composeBrowserMessage(selection: BrowserSelection, note: string): string {
+  const trimmedNote = note.trim()
+  const base = selection.draft ?? browserQuote(selection)
+  return [trimmedNote, base].filter(Boolean).join('\n\n')
+}
 export function SharedBrowserActions({
   enabled,
   investigate,
@@ -77,6 +92,8 @@ export function SharedBrowserActions({
   useEffect(() => setBaseline(undefined), [comparisonProfile])
   const [article, setArticle] = useState<Selection | null>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
+  const [deliveryMode, setDeliveryMode] = useState<BrowserDeliveryMode>('draft')
+  const [note, setNote] = useState('')
   const [query, setQuery] = useState('')
   const [projectId, setProjectId] = useState('')
   const pending = useRef(false)
@@ -86,12 +103,15 @@ export function SharedBrowserActions({
   useEffect(() => {
     if (prepared) {
       setSelection(prepared)
+      setDeliveryMode(prepared.kind === 'link' || prepared.kind === 'image' ? 'send' : 'draft')
+      setNote('')
       setQuery('')
       setError('')
     }
   }, [prepared])
   const closeSelection = () => {
     setSelection(null)
+    setNote('')
     onPreparedClose?.()
   }
   useEffect(() => {
@@ -106,14 +126,24 @@ export function SharedBrowserActions({
         const parsed = decodeResult(browserContextActionSchema, input)
         if (!parsed.success) return
         const action = parsed.data
-        if (action.key !== tabKey || busy || !['selection', 'page'].includes(action.action)) return
+        if (
+          action.key !== tabKey ||
+          busy ||
+          !['selection', 'page', 'link', 'image'].includes(action.action)
+        )
+          return
         setError('')
         setNotice('')
+        setNote('')
         setQuery('')
+        const kind = action.action as 'selection' | 'page' | 'link' | 'image'
+        setDeliveryMode(kind === 'link' || kind === 'image' ? 'send' : 'draft')
         setSelection({
-          text: action.action === 'selection' ? action.text : '',
+          text: kind === 'selection' || kind === 'link' ? action.text : '',
           url: action.url,
           title: action.title,
+          image: action.image,
+          kind,
         })
       }),
     [host.onBrowserContextAction, tabKey, busy],
@@ -240,14 +270,169 @@ export function SharedBrowserActions({
       attachmentUploadResultSchema,
     )
   }
-  const insert = async (entry: TaskEntry) => {
+  const readForRuntime = <T extends Schema.Codec<unknown, unknown>>(
+    runtimeId: string | null,
+    path: string,
+    input: unknown,
+    schema: T,
+  ) => {
+    if (!runtimeId) return Promise.reject(new Error('The destination computer is unavailable.'))
+    if (runtimeId === store.activeRuntimeId) return store.request(path, input, schema)
+    const profile = store.runtimeRegistry.profiles.find((item) => item.id === runtimeId)
+    if (!profile) return Promise.reject(new Error('The destination computer is no longer paired.'))
+    return store.readRuntime(profile, path, input, schema)
+  }
+
+  const uploadDetachedImage = async (
+    taskId: string,
+    runtimeId: string | null,
+    image: string,
+    fileName = 'browser-image.png',
+  ): Promise<string> => {
+    const uploaded = await readForRuntime(
+      runtimeId,
+      '/api/attachments/upload',
+      {
+        taskId,
+        id: randomUUID(),
+        name: fileName,
+        data: screenshotData(image),
+        detached: true,
+      },
+      attachmentUploadResultSchema,
+    )
+    return uploaded.attachment.id
+  }
+
+  const deliver = async (entry: TaskEntry, mode: BrowserDeliveryMode = deliveryMode) => {
     if (!selection || pending.current) return
     pending.current = true
     setBusy(true)
     setError('')
     try {
       if (!entry.source.online) throw new Error('This thread’s computer is offline.')
-      const quote = selection.draft ?? browserQuote(selection)
+      const messageText = composeBrowserMessage(selection, note)
+
+      if (mode !== 'draft') {
+        const snapshot = entry.source.snapshot
+        const capabilities: ThreadActionCapabilities = {
+          directMessageSupported: snapshot?.directMessageSupported === true,
+          promptQueueStagingSupported: snapshot?.promptQueueStagingSupported === true,
+          queuePausePreservationSupported: snapshot?.queuePausePreservationSupported === true,
+        }
+        const running = entry.task.status === 'running'
+        const queueCount = entry.task.queue?.length ?? 0
+        const policy = resolveThreadComposerActions({
+          threadKind: entry.task.bot ? 'bot' : 'normal',
+          botPaused: entry.task.bot?.state === 'paused',
+          running,
+          queueCount,
+          queuePaused: entry.task.queuePaused === true,
+          headPaused: entry.task.queue?.[0]?.paused === true,
+          hasMessages: entry.task.messages.length > 0,
+          isDraftStatus: entry.task.status === 'draft' || (entry.task.status as string) === 'idle',
+          pendingSteer: Boolean(entry.task.queue?.some((item) => item.steering)),
+          capabilities,
+        })
+
+        const canSteer =
+          policy.bucket === 'running' && policy.canSteer && Boolean(entry.task.activeRunId)
+        let chosenAction: ThreadComposerAction
+        let explicitStage = false
+        if (mode === 'queue') {
+          if (
+            policy.allowedActions.includes('queue') ||
+            capabilities.promptQueueStagingSupported === true
+          ) {
+            chosenAction = 'queue'
+            explicitStage =
+              policy.bucket === 'idle_empty' ||
+              policy.bucket === 'idle_paused_queue' ||
+              policy.bucket === 'bot_paused'
+          } else {
+            throw new Error(
+              'Update the destination computer to queue messages onto an idle thread, or choose Send / Draft.',
+            )
+          }
+        } else {
+          chosenAction = canSteer
+            ? 'steer'
+            : policy.allowedActions.includes('sendNow')
+              ? 'sendNow'
+              : 'send'
+        }
+
+        const attachmentIds: string[] = []
+        if (selection.image) {
+          const id = await uploadDetachedImage(
+            entry.task.id,
+            entry.source.runtimeId,
+            selection.image,
+            selection.kind === 'image' ? 'browser-image.png' : 'element.png',
+          )
+          attachmentIds.push(id)
+        }
+
+        const encoded = encodeThreadActionRequest(chosenAction, policy.bucket, capabilities, {
+          explicitStage,
+        })
+        const basePayload = {
+          id: entry.task.id,
+          messageId: randomUUID(),
+          text: messageText,
+          attachmentIds,
+        }
+
+        const sendEncoded = (req: ReturnType<typeof encodeThreadActionRequest>) => {
+          if (req.endpoint === '/api/tasks/steer') {
+            return readForRuntime(
+              entry.source.runtimeId,
+              '/api/tasks/steer',
+              { ...basePayload, runId: entry.task.activeRunId },
+              threadStartResultSchema,
+            )
+          }
+          return readForRuntime(
+            entry.source.runtimeId,
+            '/api/tasks/message',
+            {
+              ...basePayload,
+              ...(req.queueOnly ? { queueOnly: true } : {}),
+              ...(req.sendNow ? { sendNow: true } : {}),
+              ...(req.preserveQueuePause ? { preserveQueuePause: true } : {}),
+            },
+            threadStartResultSchema,
+          )
+        }
+
+        await sendEncoded(encoded).catch((cause: unknown) => {
+          const kind = classifyThreadSendRaceError(cause)
+          const fallback = resolveThreadSendRaceFallback(chosenAction, kind, capabilities)
+          if (!fallback) throw cause
+          return sendEncoded(fallback)
+        })
+
+        closeSelection()
+        if (entry.source.runtimeId !== store.activeRuntimeId) {
+          const profile = store.runtimeRegistry.profiles.find(
+            (item) => item.id === entry.source.runtimeId,
+          )
+          if (profile) {
+            await store.refreshRuntime(profile).catch(() => {})
+          }
+        }
+        const verb =
+          chosenAction === 'queue' ? 'Queued on' : chosenAction === 'steer' ? 'Steered' : 'Sent to'
+        setNotice(`${verb} ${entry.task.title || 'Untitled thread'}.`)
+        await host.openThread?.({
+          runtimeId: entry.source.runtimeId,
+          threadId: entry.task.id,
+          title: entry.task.title,
+        })
+        return
+      }
+
+      const quote = messageText
       let destinationDraft = [entry.task.draft, quote].filter(Boolean).join('\n\n')
       if (entry.source.runtimeId === store.activeRuntimeId) {
         store.setWorkspace((workspace) => {
@@ -338,17 +523,19 @@ export function SharedBrowserActions({
       setBusy(false)
     }
   }
-  const createDraft = async () => {
+  const createThread = async () => {
     if (!selection || pending.current || !store.connected) return
     const repository = store.workspace.repositories.find((repo) => repo.id === projectId)
     if (!repository) {
-      setError('Choose a project for the draft.')
+      setError('Choose a project for the thread.')
       return
     }
     pending.current = true
     setBusy(true)
     setError('')
     try {
+      const messageText = composeBrowserMessage(selection, note)
+      const isDraft = deliveryMode === 'draft'
       const task = {
         ...createTask({
           title: selection.title.slice(0, 100) || 'Browser selection',
@@ -357,34 +544,66 @@ export function SharedBrowserActions({
           ...resolveTaskDefaults(store.snapshot?.defaults, repository),
           repositoryId: repository.id,
         }),
-        draft: selection.draft ?? browserQuote(selection),
+        draft: isDraft ? messageText : '',
       }
       store.setWorkspace((workspace) => ({ ...workspace, tasks: [task, ...workspace.tasks] }))
-      closeSelection()
-      if (host.browserWindowId) await syncDraft()
-      else
-        void store
-          .flush()
-          .catch((cause: unknown) =>
-            setError(`The draft is kept locally, but has not synced: ${String(cause)}`),
-          )
-      let imageError = ''
-      if (selection.image) {
-        try {
-          await syncDraft()
-          await attachImage(task.id, store.activeRuntimeId, selection.image, task.draft)
-        } catch (cause) {
-          imageError = ` Image was not attached: ${String(cause)}`
+      if (isDraft) {
+        closeSelection()
+        if (host.browserWindowId) await syncDraft()
+        else
+          void store
+            .flush()
+            .catch((cause: unknown) =>
+              setError(`The draft is kept locally, but has not synced: ${String(cause)}`),
+            )
+        let imageError = ''
+        if (selection.image) {
+          try {
+            await syncDraft()
+            await attachImage(task.id, store.activeRuntimeId, selection.image, task.draft)
+          } catch (cause) {
+            imageError = ` Image was not attached: ${String(cause)}`
+          }
         }
+        setNotice('Created a draft thread. Review before sending.' + imageError)
+        await host.openThread?.({
+          runtimeId: store.activeRuntimeId,
+          threadId: task.id,
+          title: task.title,
+        })
+        return
       }
-      setNotice('Created a draft thread. Review before sending.' + imageError)
+
+      await syncDraft()
+      const attachmentIds: string[] = []
+      if (selection.image) {
+        const id = await uploadDetachedImage(
+          task.id,
+          store.activeRuntimeId,
+          selection.image,
+          selection.kind === 'image' ? 'browser-image.png' : 'element.png',
+        )
+        attachmentIds.push(id)
+      }
+      await store.request(
+        '/api/tasks/message',
+        {
+          id: task.id,
+          messageId: randomUUID(),
+          text: messageText,
+          attachmentIds,
+        },
+        threadStartResultSchema,
+      )
+      closeSelection()
+      setNotice(`Started thread “${task.title}”.`)
       await host.openThread?.({
         runtimeId: store.activeRuntimeId,
         threadId: task.id,
         title: task.title,
       })
     } catch (cause) {
-      setError(String(cause))
+      setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       pending.current = false
       setBusy(false)
@@ -537,16 +756,58 @@ export function SharedBrowserActions({
         }}
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto max-w-lg">
-          <DialogTitle>Add selection to a thread</DialogTitle>
+          <DialogTitle>
+            {selection?.kind === 'image'
+              ? 'Send image to a thread'
+              : selection?.kind === 'link'
+                ? 'Send link to a thread'
+                : 'Send to a thread'}
+          </DialogTitle>
           <DialogDescription>
-            Append the selected text and source link to a draft. Review it before sending.
+            {deliveryMode === 'send'
+              ? 'Send right away (or steer a running thread) with an optional note.'
+              : deliveryMode === 'queue'
+                ? 'Queue onto a thread without interrupting an active run.'
+                : 'Append to a thread draft so you can review it before sending.'}
           </DialogDescription>
+          <div className="flex gap-1.5" role="group" aria-label="Delivery mode">
+            <Button
+              type="button"
+              size="sm"
+              variant={deliveryMode === 'send' ? 'default' : 'outline'}
+              className="flex-1 text-xs"
+              disabled={busy}
+              onClick={() => setDeliveryMode('send')}
+            >
+              <Send size={13} /> Send / Steer
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={deliveryMode === 'queue' ? 'default' : 'outline'}
+              className="flex-1 text-xs"
+              disabled={busy}
+              onClick={() => setDeliveryMode('queue')}
+            >
+              <ListPlus size={13} /> Queue
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={deliveryMode === 'draft' ? 'default' : 'outline'}
+              className="flex-1 text-xs"
+              disabled={busy}
+              onClick={() => setDeliveryMode('draft')}
+            >
+              <FileText size={13} /> Draft
+            </Button>
+          </div>
           {selection?.image && (
             <div className="space-y-1">
               <img
                 className="max-h-36 max-w-full rounded-md"
                 src={selection.image}
-                alt="Screenshot to attach to the draft"
+                alt="Image to attach to the thread"
               />
               {selection.investigation && comparisonProfile && (
                 <BrowserComparison
@@ -565,10 +826,17 @@ export function SharedBrowserActions({
                 disabled={busy}
                 onClick={() => setSelection({ ...selection, image: undefined })}
               >
-                Remove screenshot
+                Remove image
               </Button>
             </div>
           )}
+          <Input
+            aria-label="Optional note for thread"
+            placeholder="Add a note or instruction (optional)…"
+            value={note}
+            disabled={busy}
+            onChange={(event) => setNote(event.target.value)}
+          />
           {selection?.text && (
             <p className="break-all text-xs text-muted-foreground">
               {selection.title}
@@ -593,7 +861,7 @@ export function SharedBrowserActions({
               onValueChange={setProjectId}
               disabled={busy || !store.connected}
             >
-              <SelectTrigger aria-label="Project for new draft thread" className="min-w-0 flex-1">
+              <SelectTrigger aria-label="Project for new thread" className="min-w-0 flex-1">
                 <SelectValue placeholder="Choose project on this computer…" />
               </SelectTrigger>
               <SelectContent>
@@ -606,14 +874,18 @@ export function SharedBrowserActions({
             </Select>
             <Button
               disabled={busy || !store.connected || !projectId}
-              onClick={() => void createDraft()}
+              onClick={() => void createThread()}
             >
-              Create draft thread
+              {deliveryMode === 'draft' ? 'Create draft thread' : 'Start thread'}
             </Button>
           </div>
           {busy && (
             <p role="status" className="text-xs text-muted-foreground">
-              Saving draft…
+              {deliveryMode === 'draft'
+                ? 'Saving draft…'
+                : deliveryMode === 'queue'
+                  ? 'Queueing message…'
+                  : 'Sending to thread…'}
             </p>
           )}
           <Input
@@ -628,23 +900,40 @@ export function SharedBrowserActions({
             </p>
           )}
           <div className="max-h-72 space-y-1 overflow-y-auto" aria-label="Destination threads">
-            {matches.map((entry) => (
-              <button
-                key={entry.key}
-                type="button"
-                disabled={busy || !entry.source.online}
-                className="block w-full rounded-md px-3 py-2 text-left hover:bg-accent focus-visible:bg-accent disabled:opacity-50"
-                onClick={() => void insert(entry)}
-              >
-                <span className="block truncate text-sm">
-                  {entry.task.title || 'Untitled thread'}
-                </span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {entry.projectName} · {entry.source.name}
-                  {!entry.source.online ? ' · Offline' : ''}
-                </span>
-              </button>
-            ))}
+            {matches.map((entry) => {
+              const running = entry.task.status === 'running' || Boolean(entry.task.activeRunId)
+              const badge =
+                deliveryMode === 'draft'
+                  ? 'Draft'
+                  : deliveryMode === 'queue'
+                    ? 'Queue'
+                    : running
+                      ? 'Steer'
+                      : 'Send'
+              return (
+                <button
+                  key={entry.key}
+                  type="button"
+                  disabled={busy || !entry.source.online}
+                  className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left hover:bg-accent focus-visible:bg-accent disabled:opacity-50"
+                  onClick={() => void deliver(entry)}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm">
+                      {entry.task.title || 'Untitled thread'}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {entry.projectName} · {entry.source.name}
+                      {running ? ' · Running' : ''}
+                      {!entry.source.online ? ' · Offline' : ''}
+                    </span>
+                  </span>
+                  <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                    {badge}
+                  </span>
+                </button>
+              )
+            })}
             {!matches.length && (
               <p className="p-3 text-sm text-muted-foreground">No matching threads.</p>
             )}

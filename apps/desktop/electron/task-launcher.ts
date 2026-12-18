@@ -587,6 +587,7 @@ export function registerTaskLauncher(
     }
   })
   return {
+    recentClipboardTexts: (limit = 8) => palette.recentClipTexts(limit),
     setQuitting: (ready: boolean) => {
       quitting = ready
     },

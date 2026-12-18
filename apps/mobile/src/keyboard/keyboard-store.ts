@@ -36,6 +36,7 @@ export const KEYBOARD_AUTO_PROJECT_ID = '__dovo_auto__'
 export type KeyboardLanguage = 'en' | 'nl'
 export type KeyboardKeyHeight = 'compact' | 'normal' | 'tall'
 export type KeyboardHapticStrength = 'off' | 'light' | 'medium'
+export type KeyboardGifProvider = 'klipy' | 'giphy' | 'tenor'
 
 export type KeyboardClipboardSource = 'local' | 'synced'
 
@@ -78,6 +79,8 @@ export type KeyboardConfig = {
   readonly dictationEnabled: boolean
   readonly quickAiEnabled: boolean
   readonly quickThreadEnabled: boolean
+  readonly gifProvider?: KeyboardGifProvider
+  readonly gifApiKey?: string
   readonly defaultMachineId?: string
   readonly defaultProjectId?: string
   readonly defaultModelId?: string
@@ -156,6 +159,27 @@ export type KeyboardMachineItem = {
   readonly defaultModelId?: string
 }
 
+export type KeyboardRecentThreadItem = {
+  readonly id: string
+  readonly runtimeId: string
+  readonly title: string
+  readonly projectName: string
+  readonly machineName: string
+  readonly status: string
+  readonly queueCount: number
+}
+
+export type KeyboardAttentionItem = {
+  readonly id: string
+  readonly kind: 'approval' | 'question'
+  readonly taskId: string
+  readonly runtimeId: string
+  readonly machineName: string
+  readonly threadTitle: string
+  readonly title: string
+  readonly detail: string
+}
+
 export type KeyboardRuntimeCatalog = {
   readonly updatedAt: string
   readonly selectedMachineId?: string
@@ -165,6 +189,8 @@ export type KeyboardRuntimeCatalog = {
   readonly dictationLanguage?: string
   readonly theme?: KeyboardThemePalette
   readonly machines: readonly KeyboardMachineItem[]
+  readonly recentThreads?: readonly KeyboardRecentThreadItem[]
+  readonly attentionItems?: readonly KeyboardAttentionItem[]
 }
 
 export type KeyboardPendingDictation = {
@@ -243,6 +269,14 @@ export function parseKeyboardConfig(raw: string | null | undefined): KeyboardCon
         : hapticFeedback
           ? 'light'
           : 'off'
+    const gifProvider: KeyboardGifProvider =
+      parsed.gifProvider === 'giphy' || parsed.gifProvider === 'tenor'
+        ? parsed.gifProvider
+        : 'klipy'
+    const gifApiKey =
+      typeof parsed.gifApiKey === 'string' && parsed.gifApiKey.trim()
+        ? parsed.gifApiKey.trim().slice(0, 256)
+        : undefined
     return {
       language,
       secondaryLanguage,
@@ -263,6 +297,8 @@ export function parseKeyboardConfig(raw: string | null | undefined): KeyboardCon
       dictationEnabled: parsed.dictationEnabled !== false,
       quickAiEnabled: parsed.quickAiEnabled !== false,
       quickThreadEnabled: parsed.quickThreadEnabled !== false,
+      gifProvider,
+      ...(gifApiKey ? { gifApiKey } : {}),
       ...(typeof parsed.defaultMachineId === 'string' && parsed.defaultMachineId
         ? { defaultMachineId: parsed.defaultMachineId }
         : {}),
@@ -1012,6 +1048,80 @@ export function buildKeyboardRuntimeCatalog(input: {
   const dictationModelId = input.dictationPreferences?.dictationModelId?.trim() || undefined
   const dictationLanguage = input.dictationPreferences?.dictationLanguage?.trim() || undefined
 
+  // Collect compact recent threads (for Siri/Shortcuts entities & Watch) and pending approvals/questions
+  // (for Watch "Needs You") — strictly metadata only, never exposing device tokens.
+  const recentThreadsWithTime: Array<{ item: KeyboardRecentThreadItem; sortTime: number }> = []
+  const attentionItems: KeyboardAttentionItem[] = []
+  for (const overview of input.overviews) {
+    const snapshot = overview.snapshot
+    if (!snapshot) continue
+    const machineName = runtimeComputerName(overview)
+    const repoNames = new Map(
+      snapshot.workspace.repositories.map((repo) => [
+        repo.id,
+        repo.kind === 'scratch' ? 'No Project' : repo.name || repo.id,
+      ]),
+    )
+    const taskTitleById = new Map<string, string>()
+    for (const task of snapshot.workspace.tasks) {
+      if (task.archived || task.archivedAt || task.example || task.sideThread) continue
+      const title = (task.title || 'Untitled thread').slice(0, 80)
+      taskTitleById.set(task.id, title)
+      const projectName = task.bot
+        ? 'Bot'
+        : task.repositoryId
+          ? (repoNames.get(task.repositoryId) ?? 'No Project')
+          : 'No Project'
+      const rawTime = task.updatedAt || task.messages.at(-1)?.createdAt || task.createdAt
+      const parsedTime = Date.parse(rawTime)
+      recentThreadsWithTime.push({
+        sortTime: Number.isFinite(parsedTime) ? parsedTime : 0,
+        item: {
+          id: task.id,
+          runtimeId: overview.profile.id,
+          title,
+          projectName,
+          machineName,
+          status: task.status,
+          queueCount: task.queue?.length ?? 0,
+        },
+      })
+    }
+    for (const approval of snapshot.approvals ?? []) {
+      attentionItems.push({
+        id: approval.id,
+        kind: 'approval',
+        taskId: approval.taskId,
+        runtimeId: overview.profile.id,
+        machineName,
+        threadTitle: taskTitleById.get(approval.taskId) ?? 'Thread',
+        title: (approval.title || 'Approval needed').slice(0, 80),
+        detail: (approval.detail || '').slice(0, 140),
+      })
+    }
+    for (const question of snapshot.questions ?? []) {
+      if (question.routing === 'parent') continue
+      const firstPrompt = question.prompt.questions[0]
+      attentionItems.push({
+        id: question.id,
+        kind: 'question',
+        taskId: question.taskId,
+        runtimeId: overview.profile.id,
+        machineName,
+        threadTitle: taskTitleById.get(question.taskId) ?? 'Thread',
+        title: (question.prompt.title || firstPrompt?.header || 'Question').slice(0, 80),
+        detail: (firstPrompt?.question || '').slice(0, 140),
+      })
+    }
+  }
+  recentThreadsWithTime.sort((a, b) => {
+    const aRunning = a.item.status === 'running' ? 1 : 0
+    const bRunning = b.item.status === 'running' ? 1 : 0
+    if (aRunning !== bRunning) return bRunning - aRunning
+    return b.sortTime - a.sortTime
+  })
+  const recentThreads = recentThreadsWithTime.slice(0, 15).map((entry) => entry.item)
+
   return {
     updatedAt: new Date(nowMs).toISOString(),
     ...(selectedMachineId ? { selectedMachineId } : {}),
@@ -1021,6 +1131,8 @@ export function buildKeyboardRuntimeCatalog(input: {
     ...(dictationLanguage ? { dictationLanguage } : {}),
     ...(input.theme ? { theme: input.theme } : {}),
     machines,
+    ...(recentThreads.length > 0 ? { recentThreads } : {}),
+    ...(attentionItems.length > 0 ? { attentionItems: attentionItems.slice(0, 12) } : {}),
   }
 }
 

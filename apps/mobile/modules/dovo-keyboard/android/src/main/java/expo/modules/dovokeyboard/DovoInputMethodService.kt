@@ -1,6 +1,7 @@
 package expo.modules.dovokeyboard
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -8,18 +9,24 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.util.Base64
+import android.util.LruCache
+import android.util.Size
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -27,6 +34,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodManager
 import android.view.textservice.SentenceSuggestionsInfo
 import android.view.textservice.SpellCheckerSession
@@ -35,19 +45,140 @@ import android.view.textservice.TextInfo
 import android.view.textservice.TextServicesManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.inline.InlinePresentationSpec
 import java.io.ByteArrayOutputStream
+import java.net.URL
+import java.text.BreakIterator
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.min
 
 class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCheckerSessionListener {
   private enum class Layer { LETTERS, NUMBERS, SYMBOLS }
   private enum class ShiftState { LOWER, ONCE, CAPS_LOCK }
-  private enum class Overlay { NONE, CLIPBOARD, SNIPPETS, QUICK_AI, QUICK_THREAD }
+  private enum class Overlay { NONE, EMOJI, CLIPBOARD, SNIPPETS, QUICK_AI, QUICK_THREAD }
+  private enum class EmojiTab { EMOJI, GIF }
   private enum class ThreadPicker { NONE, MACHINE, PROJECT, MODEL }
+  private enum class BottomVariant { STANDARD, URL, EMAIL }
+  private enum class CapMode { NONE, WORDS, SENTENCES, ALL_CHARACTERS }
+
+  private sealed class KeyAction {
+    data class CharKey(val base: String) : KeyAction()
+    object Shift : KeyAction()
+    object Backspace : KeyAction()
+    data class ModeSwitch(val label: String) : KeyAction()
+    data class SubSwitch(val label: String) : KeyAction()
+    object Space : KeyAction()
+    object ReturnKey : KeyAction()
+  }
+
+  private data class KeyEntry(
+    val view: View,
+    val rowIndex: Int,
+    val action: KeyAction,
+    val isModifier: Boolean,
+    val isNumberRow: Boolean = false,
+  )
+
+  private data class FieldTypingPolicy(
+    val isSensitive: Boolean,
+    val allowSuggestions: Boolean,
+    val allowAutoCap: Boolean,
+    val allowDoubleSpacePeriod: Boolean,
+    val allowQuickAiContext: Boolean,
+    val noEnterAction: Boolean,
+    val imeAction: Int,
+    val capMode: CapMode,
+    val preferredInitialLayer: Layer,
+    val bottomVariant: BottomVariant,
+  ) {
+    companion object {
+      val STANDARD = FieldTypingPolicy(
+        isSensitive = false,
+        allowSuggestions = true,
+        allowAutoCap = true,
+        allowDoubleSpacePeriod = true,
+        allowQuickAiContext = true,
+        noEnterAction = false,
+        imeAction = EditorInfo.IME_ACTION_NONE,
+        capMode = CapMode.SENTENCES,
+        preferredInitialLayer = Layer.LETTERS,
+        bottomVariant = BottomVariant.STANDARD,
+      )
+
+      fun resolve(info: EditorInfo?): FieldTypingPolicy {
+        if (info == null) return STANDARD
+        val inputType = info.inputType
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        val flags = inputType and InputType.TYPE_MASK_FLAGS
+        val imeOptions = info.imeOptions
+
+        val isPassword =
+          (inputClass == InputType.TYPE_CLASS_TEXT && (
+            variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+              variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+              variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            )) ||
+            (inputClass == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        val noPersonalized = (imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        val noSuggestionsFlag = (flags and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
+        val isUrl = inputClass == InputType.TYPE_CLASS_TEXT && variation == InputType.TYPE_TEXT_VARIATION_URI
+        val isEmail = inputClass == InputType.TYPE_CLASS_TEXT && (
+          variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+          )
+        val isNumeric =
+          inputClass == InputType.TYPE_CLASS_NUMBER ||
+            inputClass == InputType.TYPE_CLASS_PHONE ||
+            inputClass == InputType.TYPE_CLASS_DATETIME
+        val isMultiline = (flags and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        val noEnterAction = (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0 || isMultiline
+        val imeAction = imeOptions and EditorInfo.IME_MASK_ACTION
+
+        val isSensitive = isPassword
+        val allowSuggestions = !isSensitive && !noSuggestionsFlag && !noPersonalized && !isUrl && !isEmail && !isNumeric
+        val allowDoubleSpacePeriod = !isSensitive && !noSuggestionsFlag && !isUrl && !isEmail && !isNumeric
+
+        val capMode = when {
+          isSensitive || isUrl || isEmail || isNumeric -> CapMode.NONE
+          (flags and InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0 -> CapMode.ALL_CHARACTERS
+          (flags and InputType.TYPE_TEXT_FLAG_CAP_WORDS) != 0 -> CapMode.WORDS
+          (flags and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0 -> CapMode.SENTENCES
+          inputClass == InputType.TYPE_CLASS_TEXT && variation == InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE -> CapMode.SENTENCES
+          inputClass == InputType.TYPE_CLASS_TEXT && !noSuggestionsFlag -> CapMode.SENTENCES
+          else -> CapMode.NONE
+        }
+
+        val bottomVariant = when {
+          isUrl -> BottomVariant.URL
+          isEmail -> BottomVariant.EMAIL
+          else -> BottomVariant.STANDARD
+        }
+
+        return FieldTypingPolicy(
+          isSensitive = isSensitive,
+          allowSuggestions = allowSuggestions,
+          allowAutoCap = capMode != CapMode.NONE,
+          allowDoubleSpacePeriod = allowDoubleSpacePeriod,
+          allowQuickAiContext = !isSensitive && !noPersonalized,
+          noEnterAction = noEnterAction,
+          imeAction = imeAction,
+          capMode = capMode,
+          preferredInitialLayer = if (isNumeric) Layer.NUMBERS else Layer.LETTERS,
+          bottomVariant = bottomVariant,
+        )
+      }
+    }
+  }
 
   private data class Palette(
     val background: Int,
@@ -63,17 +194,42 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     val border: Int,
   )
 
+  private data class ActivePointer(
+    val pointerId: Int,
+    val beganAtMs: Long,
+    var anchorX: Float,
+    var anchorY: Float,
+    var lastX: Float,
+    var entry: KeyEntry,
+    var resolvedAction: KeyAction,
+    var previousAction: KeyAction? = null,
+    var switchedAtMs: Long? = null,
+    var committed: Boolean = false,
+    var trackpadArmed: Boolean = false,
+    var didEmitScrub: Boolean = false,
+    var scrubAccumulatorPx: Float = 0f,
+    var longPressRunnable: Runnable? = null,
+  )
+
   private val mainHandler = Handler(Looper.getMainLooper())
+  private val ioExecutor = Executors.newSingleThreadExecutor()
   private var layer = Layer.LETTERS
   private var shiftState = ShiftState.LOWER
   private var activeOverlay = Overlay.NONE
   private var activeLanguage = "en"
+  private var spellCheckerLanguage = ""
   private var settings = DovoKeyboardStore.KeyboardSettings()
+  private var fieldPolicy = FieldTypingPolicy.STANDARD
   private var catalog = DovoKeyboardStore.RuntimeCatalog(null, emptyList())
   private var clipboardItems = listOf<DovoKeyboardStore.ClipboardItem>()
   private var snippets = listOf<DovoKeyboardStore.SnippetItem>()
   private var pendingDictation: String? = null
   private var currentSuggestions = listOf<String>()
+  private var spellRequestGeneration = 0
+  private var spellRequestWord = ""
+
+  // Android 11+ Inline Autofill / OTP views.
+  private var inlineAutofillViews = listOf<View>()
 
   // Inline Quick-Start Thread state.
   private var selectedMachineId: String? = null
@@ -82,11 +238,15 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private var threadPromptText = ""
   private var threadAttachment: KeyboardAttachmentPayload? = null
   private var includeThreadAttachment = false
+  private var loadingClipboardAttachment = false
   private var threadPicker = ThreadPicker.NONE
   private var threadBusy = false
   private var threadStatus: String? = null
   private var threadCreatedId: String? = null
   private var threadCreatedMachineId: String? = null
+  private var pendingThreadAttemptKey: String? = null
+  private var pendingThreadTaskId: String? = null
+  private var pendingThreadMessageId: String? = null
 
   // Inline Quick AI state.
   private var quickAiBusy = false
@@ -95,10 +255,28 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private var quickAiCustomMode = false
   private var quickAiCustomPrompt = ""
 
+  // Inline Emoji & GIF overlay state.
+  private var emojiTab = EmojiTab.EMOJI
+  private var emojiCategoryIndex = 1
+  private var emojiSearchQuery = ""
+  private var emojiSearchActive = false
+  private var recentEmojis = listOf<String>()
+  private var gifResults = listOf<KeyboardGifItem>()
+  private var gifBusy = false
+  private var gifError: String? = null
+  private var gifStatusBanner: String? = null
+  private var gifLastLoadedQuery: String? = null
+  private var gifSearchGeneration = 0
+  private var gifSearchRunnable: Runnable? = null
+  private val gifThumbCache = LruCache<String, Bitmap>(24)
+  private var inlineEmojiSearchView: TextView? = null
+  private var dismissedOtpCode: String? = null
+
   // Gesture state.
   private var lastShiftTapMs = 0L
   private var lastSpaceTapMs = 0L
   private var backspaceRepeatRunnable: Runnable? = null
+  private var backspaceRepeatCount = 0
   private var accentPopup: PopupWindow? = null
 
   // Views.
@@ -106,17 +284,21 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private var suggestionsContainer: LinearLayout? = null
   private var toolbarContainer: LinearLayout? = null
   private var overlayContainer: LinearLayout? = null
-  private var gridContainer: LinearLayout? = null
+  private var gridContainer: DovoTouchGridLayout? = null
+  private var micButtonView: TextView? = null
   private var spaceLangView: TextView? = null
   private val letterButtons = mutableListOf<Pair<String, TextView>>()
+  private val keyRows = mutableListOf<List<KeyEntry>>()
   private var shiftKeyView: TextView? = null
   private var returnKeyView: TextView? = null
+  private var inlineThreadPromptView: TextView? = null
+  private var inlineQuickAiPromptView: TextView? = null
 
   private var clipboardManager: ClipboardManager? = null
   private var spellCheckerSession: SpellCheckerSession? = null
 
   private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
-    if (!settings.clipboardCaptureEnabled) return@OnPrimaryClipChangedListener
+    if (!settings.clipboardCaptureEnabled || fieldPolicy.isSensitive) return@OnPrimaryClipChangedListener
     val text = readClipboardPlainText()
     if (!text.isNullOrBlank()) {
       clipboardItems = DovoKeyboardStore.recordClipboard(this, text, "local", null)
@@ -142,13 +324,19 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
   private fun palette(): Palette {
     val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_NO
+    // Honor Android 12+ Material You dynamic accent with a high-contrast Dovo blue fallback.
+    val dynamicAccent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      runCatching {
+        getColor(if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
+      }.getOrNull()
+    } else null
     return if (dark) {
       Palette(
         background = Color.parseColor("#121214"),
         keyBg = Color.parseColor("#333337"),
         keyPressedBg = Color.parseColor("#4F4F56"),
         modifierBg = Color.parseColor("#252529"),
-        accentBg = Color.parseColor("#6FA8DF"),
+        accentBg = dynamicAccent ?: Color.parseColor("#6FA8DF"),
         textPrimary = Color.parseColor("#F5F5F7"),
         textSecondary = Color.parseColor("#C7C7D1"),
         textMuted = Color.parseColor("#80808A"),
@@ -162,7 +350,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         keyBg = Color.parseColor("#FFFFFF"),
         keyPressedBg = Color.parseColor("#E0E2E8"),
         modifierBg = Color.parseColor("#ADB2BE"),
-        accentBg = Color.parseColor("#2975DC"),
+        accentBg = dynamicAccent ?: Color.parseColor("#2975DC"),
         textPrimary = Color.parseColor("#141418"),
         textSecondary = Color.parseColor("#484852"),
         textMuted = Color.parseColor("#757580"),
@@ -198,7 +386,50 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     runCatching { spellCheckerSession?.close() }
     stopBackspaceRepeat()
     accentPopup?.dismiss()
+    ioExecutor.shutdownNow()
     super.onDestroy()
+  }
+
+  // MARK: - Android 11+ Inline Autofill & OTP Suggestions
+
+  override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+    val minSize = Size(dp(64f), dp(30f))
+    val maxSize = Size(dp(220f), dp(36f))
+    val spec = InlinePresentationSpec.Builder(minSize, maxSize).build()
+    return InlineSuggestionsRequest.Builder(listOf(spec))
+      .setMaxSuggestionCount(4)
+      .build()
+  }
+
+  override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+    val suggestions = response.inlineSuggestions
+    if (suggestions.isEmpty()) {
+      inlineAutofillViews = emptyList()
+      refreshSuggestions()
+      return true
+    }
+    val inflated = mutableListOf<View>()
+    val total = suggestions.size
+    var completed = 0
+    for (suggestion in suggestions) {
+      suggestion.inflate(
+        this,
+        Size(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34f)),
+        mainExecutor,
+      ) { view ->
+        if (view != null) {
+          inflated.add(view)
+        }
+        completed += 1
+        if (completed == total) {
+          inlineAutofillViews = inflated.toList()
+          refreshSuggestions()
+        }
+      }
+    }
+    return true
   }
 
   override fun onCreateInputView(): View {
@@ -215,7 +446,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
     rootContainer = root
 
-    // Top bar: suggestions left, Dovo tool buttons right.
+    // Top bar: suggestions / inline autofill / language toggle left, Dovo tools right.
     val topBar = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -254,17 +485,18 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
     root.addView(overlayContainer)
 
-    // 4-row floating keycap grid.
-    gridContainer = LinearLayout(this).apply {
+    // Grid-level multi-touch keycap container with zero dead gaps & ordered rollover.
+    val grid = DovoTouchGridLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       layoutParams = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT,
       )
     }
-    root.addView(gridContainer)
+    gridContainer = grid
+    root.addView(grid)
 
-    // Bottom utility strip (Globe left, Mic right — matches screenshot).
+    // Bottom utility strip (Globe left, Mic right).
     val bottomStrip = FrameLayout(this).apply {
       layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44f))
       setPadding(dp(12f), dp(4f), dp(12f), dp(2f))
@@ -303,6 +535,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         handleMicTap()
       }
     }
+    micButtonView = micBtn
     bottomStrip.addView(globeBtn)
     bottomStrip.addView(micBtn)
     root.addView(bottomStrip)
@@ -315,12 +548,33 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
   override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
     super.onStartInputView(info, restarting)
+    gridContainer?.cancelAllPointers()
+    inlineAutofillViews = emptyList()
+    currentSuggestions = emptyList()
+    spellRequestGeneration++
+    val prevLang = activeLanguage
+    val prevHeight = settings.keyHeight
+    val prevNumberRow = settings.showNumberRow
+    val prevBottomVariant = fieldPolicy.bottomVariant
     reloadSharedState()
-    if (settings.clipboardCaptureEnabled) {
+    fieldPolicy = FieldTypingPolicy.resolve(info)
+    if (activeLanguage != prevLang || spellCheckerLanguage != activeLanguage) {
+      initSpellChecker()
+    }
+    if (!isTypingInlinePrompt() && layer != fieldPolicy.preferredInitialLayer) {
+      layer = fieldPolicy.preferredInitialLayer
+    }
+    if (settings.clipboardCaptureEnabled && !fieldPolicy.isSensitive) {
       readClipboardPlainText()?.let {
         clipboardItems = DovoKeyboardStore.recordClipboard(this, it, "local", null)
       }
     }
+    if (prevHeight != settings.keyHeight || prevNumberRow != settings.showNumberRow || prevBottomVariant != fieldPolicy.bottomVariant) {
+      rebuildKeyGrid()
+    } else {
+      rebuildKeyGrid()
+    }
+    micButtonView?.visibility = if (settings.dictationEnabled) View.VISIBLE else View.GONE
     applyAutoCapIfNeeded()
     rebuildToolbar()
     updateReturnKeyLabel()
@@ -330,13 +584,20 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
   }
 
+  override fun onFinishInputView(finishingInput: Boolean) {
+    gridContainer?.cancelAllPointers()
+    inlineAutofillViews = emptyList()
+    super.onFinishInputView(finishingInput)
+  }
+
   private fun reloadSharedState() {
     settings = DovoKeyboardStore.loadConfig(this)
     activeLanguage = if (settings.language == "nl") "nl" else "en"
     clipboardItems = DovoKeyboardStore.loadClipboard(this)
     snippets = DovoKeyboardStore.loadSnippets(this)
     catalog = DovoKeyboardStore.loadCatalog(this)
-    pendingDictation = DovoKeyboardStore.consumePendingDictation(this) ?: pendingDictation
+    // Peek without deleting so transcripts survive IME process death until confirmed insertion.
+    pendingDictation = DovoKeyboardStore.peekPendingDictation(this)
     ensureValidThreadSelections()
   }
 
@@ -345,6 +606,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       spellCheckerSession?.close()
       val tsm = getSystemService(Context.TEXT_SERVICES_MANAGER_SERVICE) as? TextServicesManager
       val locale = if (activeLanguage == "nl") Locale("nl", "NL") else Locale.US
+      spellCheckerLanguage = activeLanguage
       spellCheckerSession = tsm?.newSpellCheckerSession(null, locale, this, false)
     }
   }
@@ -362,7 +624,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
     val machine = selectedMachine() ?: return
     if (selectedProjectId == null || machine.projects.none { it.id == selectedProjectId }) {
-      selectedProjectId = machine.projects.firstOrNull()?.id
+      selectedProjectId = machine.projects.firstOrNull { it.kind == "scratch" }?.id ?: machine.projects.firstOrNull()?.id
     }
     if (selectedModelId == null || machine.models.none { it.id == selectedModelId }) {
       selectedModelId = machine.defaultModelId ?: machine.models.firstOrNull()?.id
@@ -376,7 +638,9 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
   private fun selectedProject(): DovoKeyboardStore.ProjectItem? {
     val m = selectedMachine() ?: return null
-    return m.projects.firstOrNull { it.id == selectedProjectId } ?: m.projects.firstOrNull()
+    return m.projects.firstOrNull { it.id == selectedProjectId }
+      ?: m.projects.firstOrNull { it.kind == "scratch" }
+      ?: m.projects.firstOrNull()
   }
 
   private fun selectedModel(): DovoKeyboardStore.ModelItem? {
@@ -386,10 +650,10 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       ?: m.models.firstOrNull()
   }
 
-  private fun triggerHaptic(view: View?) {
-    if (settings.hapticFeedback) {
-      view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-    }
+  private fun triggerHaptic(view: View?, isLongPress: Boolean = false) {
+    if (!settings.hapticFeedback || settings.hapticStrength == "off") return
+    val constant = if (isLongPress) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.KEYBOARD_TAP
+    view?.performHapticFeedback(constant)
   }
 
   // MARK: - Top Toolbar & Suggestions
@@ -397,8 +661,14 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private fun rebuildToolbar() {
     val container = toolbarContainer ?: return
     container.removeAllViews()
+    if (!settings.showToolbar) {
+      container.visibility = View.GONE
+      return
+    }
+    container.visibility = View.VISIBLE
     val p = palette()
     val items = listOf(
+      Triple("😀", Overlay.EMOJI, "Emoji & GIF"),
       Triple("📋", Overlay.CLIPBOARD, "Clipboard"),
       Triple("⚡", Overlay.SNIPPETS, "Snippets"),
       Triple("✨", Overlay.QUICK_AI, "Quick AI"),
@@ -410,13 +680,13 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       val active = activeOverlay == panel
       val btn = TextView(this).apply {
         text = icon
-        textSize = 15f
+        textSize = 14f
         gravity = Gravity.CENTER
         contentDescription = desc
         setTextColor(if (active) Color.BLACK else p.textPrimary)
         background = roundedBg(if (active) p.accentBg else p.modifierBg, 8f)
-        layoutParams = LinearLayout.LayoutParams(dp(34f), dp(30f)).apply {
-          marginStart = dp(4f)
+        layoutParams = LinearLayout.LayoutParams(dp(30f), dp(30f)).apply {
+          marginStart = dp(3f)
         }
         setOnClickListener {
           triggerHaptic(it)
@@ -432,33 +702,88 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     container.removeAllViews()
     val p = palette()
 
+    // Android 11+ Inline Autofill / OTP takes top priority in the suggestion strip.
+    if (inlineAutofillViews.isNotEmpty() && !isTypingInlinePrompt()) {
+      val scroll = HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = false
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+      }
+      val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+      }
+      for (chip in inlineAutofillViews) {
+        (chip.parent as? ViewGroup)?.removeView(chip)
+        row.addView(chip)
+      }
+      scroll.addView(row)
+      container.addView(scroll)
+      return
+    }
+
     val dictation = pendingDictation
     if (!dictation.isNullOrEmpty()) {
       container.addView(
         makeChip("Insert dictation", highlighted = true) {
-          insertTypedText(dictation)
-          pendingDictation = null
+          if (insertTypedText(dictation)) {
+            DovoKeyboardStore.clearPendingDictation(this)
+            pendingDictation = null
+          }
           refreshSuggestions()
         },
       )
       return
     }
 
-    if (!settings.showSuggestions || isTypingInlinePrompt()) return
+    if (isTypingInlinePrompt()) return
 
-    val word = currentWordBeforeCursor()
+    val word = if (settings.showSuggestions && fieldPolicy.allowSuggestions) currentWordBeforeCursor() else ""
     if (word.isEmpty()) {
-      val label = TextView(this).apply {
+      // Surface one-tap OTP quick-paste from local or synced clipboard when not in a password field.
+      val detectedOtp = if (settings.quickPasteBar && !fieldPolicy.isSensitive) findRecentOtpCode() else null
+      if (detectedOtp != null && detectedOtp != dismissedOtpCode) {
+        container.addView(
+          makeChip("OTP · $detectedOtp", highlighted = true) {
+            dismissedOtpCode = detectedOtp
+            insertTypedText(detectedOtp)
+            refreshSuggestions()
+          },
+        )
+        return
+      }
+      // Next-word EN/NL predictions right after Space.
+      val before = currentInputConnection?.getTextBeforeCursor(40, 0)?.toString() ?: ""
+      val nextWords = if (settings.showSuggestions && fieldPolicy.allowSuggestions) {
+        nextWordPredictions(before, activeLanguage)
+      } else emptyList()
+      if (nextWords.isNotEmpty()) {
+        for (prediction in nextWords.take(3)) {
+          container.addView(
+            makeChip(prediction, highlighted = false) {
+              acceptNextWordPrediction(prediction)
+            },
+          )
+        }
+        return
+      }
+      val langBtn = TextView(this).apply {
         text = if (activeLanguage == "nl") "Dovo · NL" else "Dovo · EN"
         textSize = 12f
-        setTextColor(p.textMuted)
-        setPadding(dp(6f), 0, dp(6f), 0)
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(p.textPrimary)
+        background = roundedBg(p.modifierBg, 8f)
+        setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+        contentDescription = if (activeLanguage == "nl") "Switch to English" else "Switch to Dutch"
+        setOnClickListener {
+          triggerHaptic(it)
+          toggleLanguage()
+        }
       }
-      container.addView(label)
+      container.addView(langBtn)
       return
     }
 
-    if (currentSuggestions.isNotEmpty()) {
+    if (currentSuggestions.isNotEmpty() && spellRequestWord == word) {
       for (suggestion in currentSuggestions.take(3)) {
         container.addView(
           makeChip(suggestion, highlighted = false) {
@@ -467,12 +792,16 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         )
       }
     }
+    val gen = ++spellRequestGeneration
+    spellRequestWord = word
     runCatching {
-      spellCheckerSession?.getSentenceSuggestions(arrayOf(TextInfo(word)), 3)
+      spellCheckerSession?.getSentenceSuggestions(arrayOf(TextInfo(word, gen, 0)), 3)
     }
   }
 
   override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) {
+    val gen = spellRequestGeneration
+    val targetWord = spellRequestWord
     val words = mutableListOf<String>()
     results?.forEach { info ->
       for (i in 0 until info.suggestionsCount.coerceAtMost(3)) {
@@ -481,12 +810,16 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       }
     }
     mainHandler.post {
+      if (gen != spellRequestGeneration || !fieldPolicy.allowSuggestions) return@post
+      if (currentWordBeforeCursor() != targetWord) return@post
       currentSuggestions = words
-      renderSuggestionChips()
+      renderSuggestionChips(targetWord)
     }
   }
 
   override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {
+    val gen = spellRequestGeneration
+    val targetWord = spellRequestWord
     val words = mutableListOf<String>()
     results?.forEach { sentence ->
       for (i in 0 until sentence.suggestionsCount) {
@@ -498,31 +831,118 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       }
     }
     mainHandler.post {
+      if (gen != spellRequestGeneration || !fieldPolicy.allowSuggestions) return@post
+      if (currentWordBeforeCursor() != targetWord) return@post
       currentSuggestions = words
-      renderSuggestionChips()
+      renderSuggestionChips(targetWord)
     }
   }
 
-  private fun renderSuggestionChips() {
+  private fun renderSuggestionChips(expectedWord: String) {
     val container = suggestionsContainer ?: return
-    if (!pendingDictation.isNullOrEmpty() || isTypingInlinePrompt()) return
+    if (!pendingDictation.isNullOrEmpty() || isTypingInlinePrompt() || inlineAutofillViews.isNotEmpty()) return
     val word = currentWordBeforeCursor()
-    if (word.isEmpty()) return
+    if (word.isEmpty() || word != expectedWord) return
     container.removeAllViews()
     for (suggestion in currentSuggestions.take(3)) {
       container.addView(
         makeChip(suggestion, highlighted = false) {
-          acceptSuggestion(suggestion, word)
+          acceptSuggestion(suggestion, expectedWord)
         },
       )
     }
   }
 
-  private fun acceptSuggestion(suggestion: String, word: String) {
-    currentInputConnection?.deleteSurroundingText(word.length, 0)
-    currentInputConnection?.commitText("$suggestion ", 1)
+  private fun acceptSuggestion(suggestion: String, expectedWord: String) {
+    val liveWord = currentWordBeforeCursor()
+    if (liveWord != expectedWord || liveWord.isEmpty()) {
+      currentSuggestions = emptyList()
+      refreshSuggestions()
+      return
+    }
+    val matched = matchCase(liveWord, suggestion)
+    currentInputConnection?.deleteSurroundingText(liveWord.length, 0)
+    currentInputConnection?.commitText("$matched ", 1)
     currentSuggestions = emptyList()
+    applyAutoCapIfNeeded()
     refreshSuggestions()
+  }
+
+  private fun acceptNextWordPrediction(prediction: String) {
+    val before = currentInputConnection?.getTextBeforeCursor(4, 0)?.toString() ?: ""
+    val needsLeading = before.isNotEmpty() && !before.last().isWhitespace()
+    val payload = if (needsLeading) " $prediction " else "$prediction "
+    currentInputConnection?.commitText(payload, 1)
+    currentSuggestions = emptyList()
+    applyAutoCapIfNeeded()
+    refreshSuggestions()
+  }
+
+  private fun matchCase(typed: String, candidate: String): String {
+    if (typed.isEmpty() || candidate.isEmpty()) return candidate
+    if (typed.length >= 2 && typed.all { !it.isLetter() || it.isUpperCase() }) {
+      return candidate.uppercase(Locale.getDefault())
+    }
+    if (typed.first().isUpperCase() && candidate.first().isLowerCase()) {
+      return candidate.first().uppercaseChar() + candidate.drop(1)
+    }
+    return candidate
+  }
+
+  private fun findRecentOtpCode(): String? {
+    readClipboardPlainText()?.let { clip ->
+      extractOtpCode(clip)?.let { return it }
+    }
+    for (item in clipboardItems.take(5)) {
+      extractOtpCode(item.text)?.let { return it }
+    }
+    return null
+  }
+
+  private fun extractOtpCode(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty() || trimmed.length > 320) return null
+    val pureRegex = Regex("""^(?:[A-Za-z]{1,3}-|#)?(\d{2,8}(?:[\s\-]\d{2,4})*)$""")
+    pureRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { m ->
+      val digits = m.filter { it.isDigit() }
+      if (digits.length in 4..8) return digits
+    }
+    val prefixedRegex = Regex("""(?i)\b(?:G|FB|WA|IG|TW|MS)-(\d{4,8})\b""")
+    prefixedRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it }
+    val kwBeforeRegex = Regex(
+      """(?i)(?:verification\s+code|security\s+code|login\s+code|auth(?:entication)?\s+code|one[- ]time\s+(?:code|passcode|password)|verificatiecode|bevestigingscode|toegangscode|inlogcode|beveiligingscode|eenmalige\s+code|2fa|mfa|otp|passcode|pin|code)[^0-9\n]{0,24}(\d{2,4}(?:[\s\-]\d{2,4})+|\d{4,8})\b""",
+    )
+    kwBeforeRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { m ->
+      val digits = m.filter { it.isDigit() }
+      if (digits.length in 4..8) return digits
+    }
+    val kwAfterRegex = Regex(
+      """(?i)\b(\d{2,4}(?:[\s\-]\d{2,4})+|\d{4,8})\b[^0-9\n]{0,28}(?:is\s+(?:your|je|uw)|verification|verificatie|bevestiging|toegangscode|inlogcode|beveiligingscode|security\s+code|passcode|otp|2fa|mfa|code)""",
+    )
+    kwAfterRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { m ->
+      val digits = m.filter { it.isDigit() }
+      if (digits.length in 4..8) return digits
+    }
+    return null
+  }
+
+  private fun nextWordPredictions(before: String, language: String): List<String> {
+    if (before.isEmpty() || !before.last().isWhitespace()) return emptyList()
+    val trimmed = before.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    if (before.endsWith("\n") || before.endsWith(". ") || before.endsWith("! ") || before.endsWith("? ")) {
+      return if (language == "nl") listOf("Ik", "Het", "Kun") else listOf("I", "The", "Can")
+    }
+    val sb = StringBuilder()
+    for (i in trimmed.length - 1 downTo 0) {
+      val c = trimmed[i]
+      if (c.isLetter() || c == '\'' || c == '-') sb.append(c) else break
+    }
+    val prevWord = sb.reverse().toString().lowercase(Locale.ROOT)
+    if (prevWord.isEmpty()) return emptyList()
+    val primary = if (language == "nl") NEXT_WORDS_NL else NEXT_WORDS_EN
+    val secondary = if (language == "nl") NEXT_WORDS_EN else NEXT_WORDS_NL
+    return primary[prevWord] ?: secondary[prevWord] ?: emptyList()
   }
 
   private fun currentWordBeforeCursor(): String {
@@ -561,34 +981,364 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
   }
 
-  // MARK: - 4-Row Keycap Grid (Exact Screenshot Layout)
+  // MARK: - Grid-Level Multi-Touch Dispatcher (Zero Dead Gaps + Ordered Rollover + Lift-Roll Rejection)
+
+  private inner class DovoTouchGridLayout(context: Context) : LinearLayout(context) {
+    private val pointers = LinkedHashMap<Int, ActivePointer>()
+    private val pendingOrder = mutableListOf<Int>()
+    private var backspacePointerId: Int? = null
+    private var trackpadPointerId: Int? = null
+    private var accentPointerId: Int? = null
+
+    fun cancelAllPointers() {
+      for (state in pointers.values) {
+        state.longPressRunnable?.let { mainHandler.removeCallbacks(it) }
+        setKeyPressedVisual(state.entry, false)
+      }
+      pointers.clear()
+      pendingOrder.clear()
+      backspacePointerId = null
+      trackpadPointerId = null
+      accentPointerId = null
+      stopBackspaceRepeat()
+      accentPopup?.dismiss()
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = true
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+          val idx = event.actionIndex
+          val pid = event.getPointerId(idx)
+          handlePointerDown(pid, event.getX(idx), event.getY(idx), event.eventTime)
+        }
+        MotionEvent.ACTION_MOVE -> {
+          for (i in 0 until event.pointerCount) {
+            handlePointerMove(event.getPointerId(i), event.getX(i), event.getY(i), event.eventTime)
+          }
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+          val idx = event.actionIndex
+          val pid = event.getPointerId(idx)
+          handlePointerUp(pid, event.eventTime, commit = true)
+        }
+        MotionEvent.ACTION_CANCEL -> {
+          cancelAllPointers()
+        }
+      }
+      return true
+    }
+
+    private fun entryRectInGrid(entry: KeyEntry): RectF {
+      var x = entry.view.left.toFloat()
+      var y = entry.view.top.toFloat()
+      var parent = entry.view.parent
+      while (parent is View && parent !== this) {
+        x += parent.left
+        y += parent.top
+        parent = parent.parent
+      }
+      return RectF(x, y, x + entry.view.width, y + entry.view.height)
+    }
+
+    private fun nearestKey(x: Float, y: Float): KeyEntry? {
+      if (keyRows.isEmpty()) return null
+      // Continuous 50/50 vertical midpoint partitioning across rows.
+      var rowIndex = keyRows.lastIndex
+      for (i in 0 until keyRows.lastIndex) {
+        val rowA = keyRows[i].firstOrNull() ?: continue
+        val rowB = keyRows[i + 1].firstOrNull() ?: continue
+        val boundaryY = (entryRectInGrid(rowA).bottom + entryRectInGrid(rowB).top) * 0.5f
+        if (y < boundaryY) {
+          rowIndex = i
+          break
+        }
+      }
+      val row = keyRows[rowIndex]
+      if (row.isEmpty()) return null
+      for (i in 0 until row.lastIndex) {
+        val boundaryX = (entryRectInGrid(row[i]).right + entryRectInGrid(row[i + 1]).left) * 0.5f
+        if (x < boundaryX) return row[i]
+      }
+      return row.last()
+    }
+
+    private fun resolveFinalAction(state: ActivePointer, nowMs: Long): KeyAction {
+      val prev = state.previousAction
+      val switchedAt = state.switchedAtMs
+      if (prev != null && switchedAt != null && nowMs - switchedAt < 50L) {
+        return prev
+      }
+      return state.resolvedAction
+    }
+
+    private fun flushPending(ids: List<Int>, nowMs: Long) {
+      for (earlierPid in ids) {
+        val earlier = pointers[earlierPid]
+        if (earlier == null || earlier.committed) {
+          pendingOrder.remove(earlierPid)
+          continue
+        }
+        if (trackpadPointerId == earlierPid && earlier.didEmitScrub) break
+        pendingOrder.remove(earlierPid)
+        earlier.longPressRunnable?.let { mainHandler.removeCallbacks(it) }
+        earlier.longPressRunnable = null
+        if (trackpadPointerId == earlierPid) trackpadPointerId = null
+        earlier.committed = true
+        setKeyPressedVisual(earlier.entry, false)
+        commitKeyAction(resolveFinalAction(earlier, nowMs))
+      }
+    }
+
+    private fun handlePointerDown(pid: Int, x: Float, y: Float, nowMs: Long) {
+      val entry = nearestKey(x, y) ?: return
+      val action = entry.action
+
+      // Immediate modifiers flush earlier pending characters first in strict touch-down order.
+      if (action is KeyAction.Backspace || action is KeyAction.Shift || action is KeyAction.ModeSwitch || action is KeyAction.SubSwitch) {
+        flushPending(pendingOrder.toList(), nowMs)
+      }
+
+      triggerHaptic(entry.view)
+      setKeyPressedVisual(entry, true)
+
+      val state = ActivePointer(
+        pointerId = pid,
+        beganAtMs = nowMs,
+        anchorX = x,
+        anchorY = y,
+        lastX = x,
+        entry = entry,
+        resolvedAction = action,
+      )
+      pointers[pid] = state
+
+      when (action) {
+        is KeyAction.Backspace -> {
+          state.committed = true
+          backspacePointerId = pid
+          deleteBackwardChar()
+          startBackspaceRepeat()
+        }
+        is KeyAction.Shift -> {
+          state.committed = true
+          handleShiftTap()
+        }
+        is KeyAction.ModeSwitch -> {
+          state.committed = true
+          layer = when (action.label) {
+            "ABC" -> Layer.LETTERS
+            "123" -> Layer.NUMBERS
+            else -> if (layer == Layer.LETTERS) Layer.NUMBERS else Layer.LETTERS
+          }
+          rebuildKeyGrid()
+        }
+        is KeyAction.SubSwitch -> {
+          state.committed = true
+          layer = if (layer == Layer.NUMBERS) Layer.SYMBOLS else Layer.NUMBERS
+          rebuildKeyGrid()
+        }
+        is KeyAction.CharKey -> {
+          pendingOrder.add(pid)
+          val variants = accentMap[action.base.lowercase(Locale.US)]
+          if (!variants.isNullOrEmpty()) {
+            val lp = Runnable {
+              val st = pointers[pid] ?: return@Runnable
+              if (st.committed || st.entry != entry) return@Runnable
+              accentPointerId = pid
+              st.committed = true
+              pendingOrder.remove(pid)
+              setKeyPressedVisual(st.entry, false)
+              triggerHaptic(entry.view, isLongPress = true)
+              showAccentPopup(entry.view, variants)
+            }
+            state.longPressRunnable = lp
+            mainHandler.postDelayed(lp, 480L)
+          }
+        }
+        is KeyAction.Space -> {
+          pendingOrder.add(pid)
+          if (settings.spacebarTrackpad && !isTypingInlinePrompt()) {
+            val lp = Runnable {
+              val st = pointers[pid] ?: return@Runnable
+              if (st.committed) return@Runnable
+              st.trackpadArmed = true
+              trackpadPointerId = pid
+              triggerHaptic(entry.view, isLongPress = true)
+            }
+            state.longPressRunnable = lp
+            mainHandler.postDelayed(lp, 450L)
+          }
+        }
+        is KeyAction.ReturnKey -> {
+          pendingOrder.add(pid)
+        }
+      }
+    }
+
+    private fun handlePointerMove(pid: Int, x: Float, y: Float, nowMs: Long) {
+      val state = pointers[pid] ?: return
+      if (state.committed) return
+
+      if (trackpadPointerId == pid && state.trackpadArmed) {
+        state.scrubAccumulatorPx += x - state.lastX
+        state.lastX = x
+        val stepPx = dp(9f).toFloat().coerceAtLeast(1f)
+        val steps = (state.scrubAccumulatorPx / stepPx).toInt()
+        if (steps != 0) {
+          state.didEmitScrub = true
+          state.scrubAccumulatorPx -= steps * stepPx
+          moveCursorBy(steps)
+        }
+        return
+      }
+      state.lastX = x
+
+      if (state.resolvedAction !is KeyAction.CharKey) return
+      val rect = entryRectInGrid(state.entry)
+      val slideThreshold = min(dp(10f).toFloat(), rect.width() * 0.28f)
+      if (hypot((x - state.anchorX).toDouble(), (y - state.anchorY).toDouble()) < slideThreshold) {
+        return
+      }
+      val nextEntry = nearestKey(x, y) ?: return
+      if (nextEntry.view === state.entry.view || nextEntry.action !is KeyAction.CharKey) return
+      val inset = dp(3f).toFloat()
+      val nextRect = entryRectInGrid(nextEntry)
+      if (x >= nextRect.left + inset && x <= nextRect.right - inset && y >= nextRect.top + inset && y <= nextRect.bottom - inset) {
+        state.longPressRunnable?.let { mainHandler.removeCallbacks(it) }
+        state.longPressRunnable = null
+        setKeyPressedVisual(state.entry, false)
+        state.previousAction = state.resolvedAction
+        state.switchedAtMs = nowMs
+        state.entry = nextEntry
+        state.resolvedAction = nextEntry.action
+        state.anchorX = x
+        state.anchorY = y
+        setKeyPressedVisual(nextEntry, true)
+      }
+    }
+
+    private fun handlePointerUp(pid: Int, nowMs: Long, commit: Boolean) {
+      val state = pointers.remove(pid) ?: return
+      val idx = pendingOrder.indexOf(pid)
+      val earlierIds = if (idx >= 0) {
+        val list = pendingOrder.subList(0, idx).toList()
+        pendingOrder.removeAt(idx)
+        list
+      } else emptyList()
+
+      state.longPressRunnable?.let { mainHandler.removeCallbacks(it) }
+      state.longPressRunnable = null
+
+      if (backspacePointerId == pid) {
+        backspacePointerId = null
+        stopBackspaceRepeat()
+        applyAutoCapIfNeeded()
+        refreshSuggestions()
+      }
+      if (trackpadPointerId == pid) trackpadPointerId = null
+      if (accentPointerId == pid) accentPointerId = null
+
+      setKeyPressedVisual(state.entry, false)
+      if (!commit || state.committed) return
+      if (state.resolvedAction is KeyAction.Space && state.didEmitScrub) return
+
+      flushPending(earlierIds, nowMs)
+      commitKeyAction(resolveFinalAction(state, nowMs))
+    }
+  }
+
+  private fun setKeyPressedVisual(entry: KeyEntry, pressed: Boolean) {
+    val p = palette()
+    if (entry.action is KeyAction.ReturnKey && (activeOverlay == Overlay.QUICK_THREAD || (activeOverlay == Overlay.QUICK_AI && quickAiCustomMode))) {
+      return
+    }
+    if (entry.action is KeyAction.Shift && shiftState != ShiftState.LOWER) {
+      return
+    }
+    val fill = when {
+      pressed -> p.keyPressedBg
+      entry.isModifier -> p.modifierBg
+      else -> p.keyBg
+    }
+    entry.view.background = roundedBg(fill, 8.5f)
+  }
+
+  private fun commitKeyAction(action: KeyAction) {
+    when (action) {
+      is KeyAction.CharKey -> {
+        lastSpaceTapMs = 0L
+        insertTypedText(displayChar(action.base))
+        if (shiftState == ShiftState.ONCE) {
+          shiftState = ShiftState.LOWER
+          updateShiftAppearance()
+        }
+      }
+      is KeyAction.Space -> handleSpaceTap()
+      is KeyAction.ReturnKey -> handleReturnTap()
+      else -> {}
+    }
+  }
+
+  // MARK: - Keycap Grid Layout (Supports keyHeight, Number Row, URL/Email bottom keys)
+
+  private fun rowHeightDp(): Float = when (settings.keyHeight) {
+    "compact" -> 46f
+    "tall" -> 58f
+    else -> 52f
+  }
 
   private fun rebuildKeyGrid() {
     val grid = gridContainer ?: return
     grid.removeAllViews()
     letterButtons.clear()
+    keyRows.clear()
     shiftKeyView = null
     returnKeyView = null
     spaceLangView = null
 
+    var rowIdx = 0
     when (layer) {
       Layer.LETTERS -> {
-        grid.addView(buildCharRow(listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"), insetDp = 0f))
-        grid.addView(buildCharRow(listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"), insetDp = 16f))
-        grid.addView(buildThirdLetterRow())
-        grid.addView(buildBottomKeyRow("123"))
+        if (settings.showNumberRow) {
+          val (rowView, entries) = buildCharRow(
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
+            insetDp = 0f,
+            rowIndex = rowIdx++,
+            isNumberRow = true,
+          )
+          grid.addView(rowView)
+          keyRows.add(entries)
+        }
+        val (r0, e0) = buildCharRow(listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"), 0f, rowIdx++)
+        val (r1, e1) = buildCharRow(listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"), 16f, rowIdx++)
+        val (r2, e2) = buildThirdLetterRow(rowIdx++)
+        val (r3, e3) = buildBottomKeyRow("123", rowIdx)
+        grid.addView(r0); keyRows.add(e0)
+        grid.addView(r1); keyRows.add(e1)
+        grid.addView(r2); keyRows.add(e2)
+        grid.addView(r3); keyRows.add(e3)
       }
       Layer.NUMBERS -> {
-        grid.addView(buildCharRow(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), insetDp = 0f))
-        grid.addView(buildCharRow(listOf("-", "/", ":", ";", "(", ")", "€", "&", "@", "\""), insetDp = 0f))
-        grid.addView(buildThirdSymbolRow("#+="))
-        grid.addView(buildBottomKeyRow("ABC"))
+        val (r0, e0) = buildCharRow(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), 0f, rowIdx++)
+        val (r1, e1) = buildCharRow(listOf("-", "/", ":", ";", "(", ")", "€", "&", "@", "\""), 0f, rowIdx++)
+        val (r2, e2) = buildThirdSymbolRow("#+=", rowIdx++)
+        val (r3, e3) = buildBottomKeyRow("ABC", rowIdx)
+        grid.addView(r0); keyRows.add(e0)
+        grid.addView(r1); keyRows.add(e1)
+        grid.addView(r2); keyRows.add(e2)
+        grid.addView(r3); keyRows.add(e3)
       }
       Layer.SYMBOLS -> {
-        grid.addView(buildCharRow(listOf("[", "]", "{", "}", "#", "%", "^", "*", "+", "="), insetDp = 0f))
-        grid.addView(buildCharRow(listOf("_", "\\", "|", "~", "<", ">", "$", "£", "¥", "•"), insetDp = 0f))
-        grid.addView(buildThirdSymbolRow("123"))
-        grid.addView(buildBottomKeyRow("ABC"))
+        val (r0, e0) = buildCharRow(listOf("[", "]", "{", "}", "#", "%", "^", "*", "+", "="), 0f, rowIdx++)
+        val (r1, e1) = buildCharRow(listOf("_", "\\", "|", "~", "<", ">", "$", "£", "¥", "•"), 0f, rowIdx++)
+        val (r2, e2) = buildThirdSymbolRow("123", rowIdx++)
+        val (r3, e3) = buildBottomKeyRow("ABC", rowIdx)
+        grid.addView(r0); keyRows.add(e0)
+        grid.addView(r1); keyRows.add(e1)
+        grid.addView(r2); keyRows.add(e2)
+        grid.addView(r3); keyRows.add(e3)
       }
     }
     updateShiftAppearance()
@@ -596,68 +1346,85 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     updateReturnKeyLabel()
   }
 
-  private fun createRowLayout(insetDp: Float = 0f): LinearLayout =
+  private fun createRowLayout(insetDp: Float = 0f, heightDp: Float = rowHeightDp()): LinearLayout =
     LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       val insetPx = dp(insetDp)
       setPadding(insetPx, dp(4f), insetPx, dp(4f))
-      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52f))
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp))
     }
 
-  private fun buildCharRow(keys: List<String>, insetDp: Float): LinearLayout {
-    val row = createRowLayout(insetDp)
+  private fun buildCharRow(
+    keys: List<String>,
+    insetDp: Float,
+    rowIndex: Int,
+    isNumberRow: Boolean = false,
+  ): Pair<LinearLayout, List<KeyEntry>> {
+    val row = createRowLayout(insetDp, if (isNumberRow) 38f else rowHeightDp())
+    val entries = mutableListOf<KeyEntry>()
     for (ch in keys) {
-      row.addView(createCharKey(ch, weight = 1f))
+      val btn = createCharKey(ch, weight = 1f, isNumberRow = isNumberRow)
+      row.addView(btn)
+      entries.add(KeyEntry(btn, rowIndex, KeyAction.CharKey(ch), isModifier = false, isNumberRow = isNumberRow))
     }
-    return row
+    return row to entries
   }
 
-  private fun buildThirdLetterRow(): LinearLayout {
+  private fun buildThirdLetterRow(rowIndex: Int): Pair<LinearLayout, List<KeyEntry>> {
     val row = createRowLayout()
-    val shift = createModifierKey("⇧", weight = 1.35f) {
-      handleShiftTap()
-    }
+    val entries = mutableListOf<KeyEntry>()
+    val shift = createModifierKey("⇧", weight = 1.35f)
     shiftKeyView = shift
     row.addView(shift)
+    entries.add(KeyEntry(shift, rowIndex, KeyAction.Shift, isModifier = true))
     for (ch in listOf("z", "x", "c", "v", "b", "n", "m")) {
-      row.addView(createCharKey(ch, weight = 1f))
+      val btn = createCharKey(ch, weight = 1f)
+      row.addView(btn)
+      entries.add(KeyEntry(btn, rowIndex, KeyAction.CharKey(ch), isModifier = false))
     }
-    row.addView(createBackspaceKey(weight = 1.35f))
-    return row
+    val bs = createModifierKey("⌫", weight = 1.35f)
+    row.addView(bs)
+    entries.add(KeyEntry(bs, rowIndex, KeyAction.Backspace, isModifier = true))
+    return row to entries
   }
 
-  private fun buildThirdSymbolRow(switchLabel: String): LinearLayout {
+  private fun buildThirdSymbolRow(switchLabel: String, rowIndex: Int): Pair<LinearLayout, List<KeyEntry>> {
     val row = createRowLayout()
-    row.addView(
-      createModifierKey(switchLabel, weight = 1.45f) {
-        layer = if (layer == Layer.NUMBERS) Layer.SYMBOLS else Layer.NUMBERS
-        rebuildKeyGrid()
-      },
-    )
+    val entries = mutableListOf<KeyEntry>()
+    val sub = createModifierKey(switchLabel, weight = 1.45f)
+    row.addView(sub)
+    entries.add(KeyEntry(sub, rowIndex, KeyAction.SubSwitch(switchLabel), isModifier = true))
     for (ch in listOf(".", ",", "?", "!", "'")) {
-      row.addView(createCharKey(ch, weight = 1.1f))
+      val btn = createCharKey(ch, weight = 1.1f)
+      row.addView(btn)
+      entries.add(KeyEntry(btn, rowIndex, KeyAction.CharKey(ch), isModifier = false))
     }
-    row.addView(createBackspaceKey(weight = 1.45f))
-    return row
+    val bs = createModifierKey("⌫", weight = 1.45f)
+    row.addView(bs)
+    entries.add(KeyEntry(bs, rowIndex, KeyAction.Backspace, isModifier = true))
+    return row to entries
   }
 
-  private fun buildBottomKeyRow(modeLabel: String): LinearLayout {
+  private fun buildBottomKeyRow(modeLabel: String, rowIndex: Int): Pair<LinearLayout, List<KeyEntry>> {
     val p = palette()
     val row = createRowLayout()
-    row.addView(
-      createModifierKey(modeLabel, weight = 1.95f) {
-        layer = if (layer == Layer.LETTERS) Layer.NUMBERS else Layer.LETTERS
-        rebuildKeyGrid()
-      },
-    )
+    val entries = mutableListOf<KeyEntry>()
+    val showFieldExtras = layer == Layer.LETTERS && !isTypingInlinePrompt() && fieldPolicy.bottomVariant != BottomVariant.STANDARD
 
-    // Wide Spacebar with right-aligned "EN NL" badge & horizontal cursor trackpad scrubbing.
+    val modeBtn = createModifierKey(modeLabel, weight = if (showFieldExtras) 1.7f else 1.95f)
+    row.addView(modeBtn)
+    entries.add(KeyEntry(modeBtn, rowIndex, KeyAction.ModeSwitch(modeLabel), isModifier = true))
+
+    // Entire Spacebar inserts spaces; language switch lives in the idle top bar.
     val spaceContainer = FrameLayout(this).apply {
       background = roundedBg(p.keyBg, 8.5f)
-      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 5.4f).apply {
-        setMargins(dp(3f), 0, dp(3f), 0)
-      }
+      contentDescription = "Space"
+      layoutParams = LinearLayout.LayoutParams(
+        0,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        if (showFieldExtras) 3.7f else 5.4f,
+      ).apply { setMargins(dp(3f), 0, dp(3f), 0) }
     }
     val langBadge = TextView(this).apply {
       textSize = 11f
@@ -667,162 +1434,79 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         ViewGroup.LayoutParams.WRAP_CONTENT,
         Gravity.END or Gravity.BOTTOM,
       )
-      setOnClickListener {
-        triggerHaptic(it)
-        toggleLanguage()
-      }
     }
     spaceLangView = langBadge
     spaceContainer.addView(langBadge)
-
-    var downX = 0f
-    var scrubDelta = 0f
-    var scrubbed = false
-    spaceContainer.setOnTouchListener { v, event ->
-      when (event.action) {
-        MotionEvent.ACTION_DOWN -> {
-          v.background = roundedBg(p.keyPressedBg, 8.5f)
-          downX = event.x
-          scrubDelta = 0f
-          scrubbed = false
-          true
-        }
-        MotionEvent.ACTION_MOVE -> {
-          val dx = event.x - downX
-          downX = event.x
-          scrubDelta += dx
-          val stepPx = dp(10f).toFloat()
-          if (!isTypingInlinePrompt() && abs(scrubDelta) >= stepPx) {
-            scrubbed = true
-            while (abs(scrubDelta) >= stepPx) {
-              val dir = if (scrubDelta > 0) 1 else -1
-              moveCursorBy(dir)
-              scrubDelta -= dir * stepPx
-            }
-          }
-          true
-        }
-        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-          v.background = roundedBg(p.keyBg, 8.5f)
-          if (!scrubbed && event.action == MotionEvent.ACTION_UP) {
-            // Tapping right corner switches EN <-> NL; otherwise inserts space.
-            if (event.x >= v.width - dp(54f)) {
-              triggerHaptic(v)
-              toggleLanguage()
-            } else {
-              triggerHaptic(v)
-              handleSpaceTap()
-            }
-          }
-          true
-        }
-        else -> false
-      }
-    }
     row.addView(spaceContainer)
+    entries.add(KeyEntry(spaceContainer, rowIndex, KeyAction.Space, isModifier = false))
 
-    val ret = createModifierKey("↵", weight = 2.05f) {
-      handleReturnTap()
+    if (showFieldExtras) {
+      val firstExtra = if (fieldPolicy.bottomVariant == BottomVariant.URL) "/" else "@"
+      val extra1 = createCharKey(firstExtra, weight = 1.0f, isNumberRow = true)
+      val extra2 = createCharKey(".", weight = 1.0f, isNumberRow = true)
+      row.addView(extra1)
+      row.addView(extra2)
+      entries.add(KeyEntry(extra1, rowIndex, KeyAction.CharKey(firstExtra), isModifier = false, isNumberRow = true))
+      entries.add(KeyEntry(extra2, rowIndex, KeyAction.CharKey("."), isModifier = false, isNumberRow = true))
     }
+
+    val ret = createModifierKey("↵", weight = if (showFieldExtras) 1.9f else 2.05f)
     returnKeyView = ret
     row.addView(ret)
-    return row
+    entries.add(KeyEntry(ret, rowIndex, KeyAction.ReturnKey, isModifier = true))
+    return row to entries
   }
 
   private fun displayChar(base: String): String =
     if (layer == Layer.LETTERS && shiftState != ShiftState.LOWER) base.uppercase(Locale.getDefault()) else base
 
-  private fun createCharKey(base: String, weight: Float): TextView {
+  private fun createCharKey(base: String, weight: Float, isNumberRow: Boolean = false): TextView {
     val p = palette()
     val btn = TextView(this).apply {
-      text = displayChar(base)
-      textSize = 21f
+      text = if (isNumberRow) base else displayChar(base)
+      textSize = if (isNumberRow) 16f else 21f
       gravity = Gravity.CENTER
+      contentDescription = base
       setTextColor(p.textPrimary)
       background = roundedBg(p.keyBg, 8.5f)
       layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
         setMargins(dp(3f), 0, dp(3f), 0)
       }
-      setOnClickListener {
-        triggerHaptic(it)
-        insertTypedText(displayChar(base))
-        if (shiftState == ShiftState.ONCE) {
-          shiftState = ShiftState.LOWER
-          updateShiftAppearance()
-        }
-      }
-      if (accentMap.containsKey(base.lowercase(Locale.US))) {
-        setOnLongClickListener { view ->
-          triggerHaptic(view)
-          showAccentPopup(view, accentMap[base.lowercase(Locale.US)] ?: emptyList())
-          true
-        }
-      }
     }
-    letterButtons.add(base to btn)
+    if (!isNumberRow) {
+      letterButtons.add(base to btn)
+    }
     return btn
   }
 
-  private fun createModifierKey(label: String, weight: Float, onClick: () -> Unit): TextView {
+  private fun createModifierKey(label: String, weight: Float): TextView {
     val p = palette()
     return TextView(this).apply {
       text = label
       textSize = 16f
       typeface = Typeface.DEFAULT_BOLD
       gravity = Gravity.CENTER
+      contentDescription = label
       setTextColor(p.textPrimary)
       background = roundedBg(p.modifierBg, 8.5f)
       layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
         setMargins(dp(3f), 0, dp(3f), 0)
-      }
-      setOnClickListener {
-        triggerHaptic(it)
-        onClick()
-      }
-    }
-  }
-
-  private fun createBackspaceKey(weight: Float): TextView {
-    val p = palette()
-    return TextView(this).apply {
-      text = "⌫"
-      textSize = 18f
-      gravity = Gravity.CENTER
-      setTextColor(p.textPrimary)
-      background = roundedBg(p.modifierBg, 8.5f)
-      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
-        setMargins(dp(3f), 0, dp(3f), 0)
-      }
-      setOnTouchListener { v, event ->
-        when (event.action) {
-          MotionEvent.ACTION_DOWN -> {
-            v.background = roundedBg(p.keyPressedBg, 8.5f)
-            triggerHaptic(v)
-            deleteBackwardChar()
-            startBackspaceRepeat()
-            true
-          }
-          MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-            v.background = roundedBg(p.modifierBg, 8.5f)
-            stopBackspaceRepeat()
-            true
-          }
-          else -> false
-        }
       }
     }
   }
 
   private fun startBackspaceRepeat() {
     stopBackspaceRepeat()
+    backspaceRepeatCount = 0
     val runnable = object : Runnable {
       override fun run() {
-        deleteBackwardChar()
-        mainHandler.postDelayed(this, 85L)
+        backspaceRepeatCount++
+        deleteBackwardChar(byWord = backspaceRepeatCount > 12 && backspaceRepeatCount % 2 == 0)
+        mainHandler.postDelayed(this, 75L)
       }
     }
     backspaceRepeatRunnable = runnable
-    mainHandler.postDelayed(runnable, 320L)
+    mainHandler.postDelayed(runnable, 420L)
   }
 
   private fun stopBackspaceRepeat() {
@@ -924,55 +1608,137 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       btn.setTextColor(Color.BLACK)
       return
     }
+    if (activeOverlay == Overlay.EMOJI && emojiSearchActive) {
+      btn.text = if (emojiTab == EmojiTab.GIF) "🔍" else "✓"
+      btn.background = roundedBg(p.accentBg, 8.5f)
+      btn.setTextColor(Color.BLACK)
+      return
+    }
     btn.background = roundedBg(p.modifierBg, 8.5f)
     btn.setTextColor(p.textPrimary)
-    val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
-    btn.text = when (action) {
+    if (fieldPolicy.noEnterAction) {
+      btn.text = "↵"
+      return
+    }
+    btn.text = when (fieldPolicy.imeAction) {
       EditorInfo.IME_ACTION_SEARCH -> "🔍"
       EditorInfo.IME_ACTION_SEND -> "➤"
       EditorInfo.IME_ACTION_DONE -> "✓"
+      EditorInfo.IME_ACTION_GO -> "→"
+      EditorInfo.IME_ACTION_NEXT -> "⇥"
+      EditorInfo.IME_ACTION_PREVIOUS -> "⇤"
       else -> "↵"
     }
   }
 
-  // MARK: - Key Handlers
+  // MARK: - Key Handlers (Grapheme-Safe Delete, Field-Aware Space/Return/AutoCap)
 
   private fun isTypingInlinePrompt(): Boolean =
-    activeOverlay == Overlay.QUICK_THREAD || (activeOverlay == Overlay.QUICK_AI && quickAiCustomMode)
+    activeOverlay == Overlay.QUICK_THREAD ||
+      (activeOverlay == Overlay.QUICK_AI && quickAiCustomMode) ||
+      (activeOverlay == Overlay.EMOJI && emojiSearchActive)
 
-  private fun insertTypedText(text: String) {
+  private fun updateInlinePromptText() {
+    val p = palette()
+    if (activeOverlay == Overlay.QUICK_THREAD) {
+      val tv = inlineThreadPromptView
+      if (tv != null && threadStatus == null) {
+        tv.text = if (threadPromptText.isEmpty()) "Type your thread prompt below…" else "$threadPromptText▎"
+        tv.setTextColor(if (threadPromptText.isEmpty()) p.textMuted else p.textPrimary)
+        return
+      }
+      rebuildOverlay()
+    } else if (activeOverlay == Overlay.QUICK_AI && quickAiCustomMode) {
+      val tv = inlineQuickAiPromptView
+      if (tv != null) {
+        tv.text = if (quickAiCustomPrompt.isEmpty()) "Type a Quick AI prompt below, then tap ✨…" else "$quickAiCustomPrompt▎"
+        tv.setTextColor(if (quickAiCustomPrompt.isEmpty()) p.textMuted else p.textPrimary)
+        return
+      }
+      rebuildOverlay()
+    }
+  }
+
+  private fun insertTypedText(text: String): Boolean {
     if (activeOverlay == Overlay.QUICK_THREAD) {
       threadPromptText += text
-      rebuildOverlay()
-      return
+      threadStatus = null
+      updateInlinePromptText()
+      return true
     }
     if (activeOverlay == Overlay.QUICK_AI && quickAiCustomMode) {
       quickAiCustomPrompt += text
-      rebuildOverlay()
-      return
+      updateInlinePromptText()
+      return true
     }
-    currentInputConnection?.commitText(text, 1)
-    refreshSuggestions()
+    if (activeOverlay == Overlay.EMOJI && emojiSearchActive) {
+      emojiSearchQuery += text
+      handleEmojiSearchChanged()
+      return true
+    }
+    val ic = currentInputConnection ?: return false
+    val ok = ic.commitText(text, 1)
+    if (ok) refreshSuggestions()
+    return ok
   }
 
-  private fun deleteBackwardChar() {
+  private fun lastGraphemeLength(text: String): Int {
+    if (text.isEmpty()) return 0
+    val it = BreakIterator.getCharacterInstance()
+    it.setText(text)
+    val end = it.last()
+    val prev = it.previous()
+    return if (prev == BreakIterator.DONE) 1 else (end - prev).coerceAtLeast(1)
+  }
+
+  private fun backwardWordLength(text: String): Int {
+    if (text.isEmpty()) return 0
+    var i = text.length
+    while (i > 0 && text[i - 1].isWhitespace() && text[i - 1] != '\n') i--
+    while (i > 0 && !text[i - 1].isWhitespace()) i--
+    return (text.length - i).coerceAtLeast(1)
+  }
+
+  private fun deleteBackwardChar(byWord: Boolean = false) {
+    lastSpaceTapMs = 0L
     if (activeOverlay == Overlay.QUICK_THREAD) {
       if (threadPromptText.isNotEmpty()) {
-        threadPromptText = threadPromptText.dropLast(1)
-        rebuildOverlay()
+        val cut = if (byWord) backwardWordLength(threadPromptText) else lastGraphemeLength(threadPromptText)
+        threadPromptText = threadPromptText.dropLast(cut.coerceAtMost(threadPromptText.length))
+        threadStatus = null
+        updateInlinePromptText()
       }
       return
     }
     if (activeOverlay == Overlay.QUICK_AI && quickAiCustomMode) {
       if (quickAiCustomPrompt.isNotEmpty()) {
-        quickAiCustomPrompt = quickAiCustomPrompt.dropLast(1)
-        rebuildOverlay()
+        val cut = if (byWord) backwardWordLength(quickAiCustomPrompt) else lastGraphemeLength(quickAiCustomPrompt)
+        quickAiCustomPrompt = quickAiCustomPrompt.dropLast(cut.coerceAtMost(quickAiCustomPrompt.length))
+        updateInlinePromptText()
       }
       return
     }
-    currentInputConnection?.deleteSurroundingText(1, 0)
-    applyAutoCapIfNeeded()
-    refreshSuggestions()
+    if (activeOverlay == Overlay.EMOJI && emojiSearchActive) {
+      if (emojiSearchQuery.isNotEmpty()) {
+        val cut = if (byWord) backwardWordLength(emojiSearchQuery) else lastGraphemeLength(emojiSearchQuery)
+        emojiSearchQuery = emojiSearchQuery.dropLast(cut.coerceAtMost(emojiSearchQuery.length))
+        handleEmojiSearchChanged()
+      }
+      return
+    }
+    val ic = currentInputConnection ?: return
+    val selected = ic.getSelectedText(0)
+    if (!selected.isNullOrEmpty()) {
+      ic.commitText("", 1)
+    } else {
+      val before = ic.getTextBeforeCursor(32, 0)?.toString() ?: ""
+      val count = if (byWord) backwardWordLength(before).coerceAtMost(24) else lastGraphemeLength(before).coerceAtLeast(1)
+      ic.deleteSurroundingText(count, 0)
+    }
+    if (backspaceRepeatRunnable == null) {
+      applyAutoCapIfNeeded()
+      refreshSuggestions()
+    }
   }
 
   private fun handleShiftTap() {
@@ -988,7 +1754,12 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
   private fun handleSpaceTap() {
     val now = System.currentTimeMillis()
-    if (!isTypingInlinePrompt() && now - lastSpaceTapMs < 320L) {
+    if (
+      !isTypingInlinePrompt() &&
+      settings.doubleSpacePeriod &&
+      fieldPolicy.allowDoubleSpacePeriod &&
+      now - lastSpaceTapMs < 320L
+    ) {
       val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
       if (before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
         currentInputConnection?.deleteSurroundingText(1, 0)
@@ -1001,7 +1772,8 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
     lastSpaceTapMs = now
     insertTypedText(" ")
-    if (layer != Layer.LETTERS) {
+    applyAutoCapIfNeeded()
+    if (layer != Layer.LETTERS && fieldPolicy.preferredInitialLayer == Layer.LETTERS) {
       layer = Layer.LETTERS
       rebuildKeyGrid()
     }
@@ -1021,8 +1793,30 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       }
       return
     }
-    val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
-    if (action in listOf(EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_SEND, EditorInfo.IME_ACTION_DONE)) {
+    if (activeOverlay == Overlay.EMOJI && emojiSearchActive) {
+      if (emojiTab == EmojiTab.GIF) {
+        gifSearchRunnable?.let { mainHandler.removeCallbacks(it) }
+        runGifSearch(emojiSearchQuery, force = true)
+      } else {
+        emojiSearchActive = false
+        updateReturnKeyLabel()
+        rebuildOverlay()
+        refreshSuggestions()
+      }
+      return
+    }
+    val action = fieldPolicy.imeAction
+    if (
+      !fieldPolicy.noEnterAction &&
+      action in listOf(
+        EditorInfo.IME_ACTION_GO,
+        EditorInfo.IME_ACTION_SEARCH,
+        EditorInfo.IME_ACTION_SEND,
+        EditorInfo.IME_ACTION_DONE,
+        EditorInfo.IME_ACTION_NEXT,
+        EditorInfo.IME_ACTION_PREVIOUS,
+      )
+    ) {
       currentInputConnection?.performEditorAction(action)
     } else {
       currentInputConnection?.commitText("\n", 1)
@@ -1041,24 +1835,61 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
   private fun moveCursorBy(offset: Int) {
     val ic = currentInputConnection ?: return
-    val extracted = ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0) ?: return
-    val nextPos = (extracted.selectionStart + offset).coerceIn(0, extracted.text?.length ?: 0)
+    val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return
+    val base = extracted.startOffset.coerceAtLeast(0)
+    val len = extracted.text?.length ?: 0
+    val current = base + extracted.selectionStart
+    val nextPos = (current + offset).coerceIn(base, base + len)
     ic.setSelection(nextPos, nextPos)
   }
 
   private fun applyAutoCapIfNeeded() {
-    if (shiftState == ShiftState.CAPS_LOCK || layer != Layer.LETTERS || isTypingInlinePrompt()) return
-    val before = currentInputConnection?.getTextBeforeCursor(4, 0)?.toString() ?: ""
-    val shouldCap = before.isEmpty() || before.endsWith("\n") || before.endsWith(". ") || before.endsWith("! ") || before.endsWith("? ")
-    shiftState = if (shouldCap) ShiftState.ONCE else ShiftState.LOWER
-    updateShiftAppearance()
+    if (layer != Layer.LETTERS || isTypingInlinePrompt()) return
+    if (!settings.autoCapitalization || !fieldPolicy.allowAutoCap) {
+      if (shiftState == ShiftState.ONCE) {
+        shiftState = ShiftState.LOWER
+        updateShiftAppearance()
+      }
+      return
+    }
+    when (fieldPolicy.capMode) {
+      CapMode.NONE -> {
+        if (shiftState == ShiftState.ONCE) {
+          shiftState = ShiftState.LOWER
+          updateShiftAppearance()
+        }
+      }
+      CapMode.ALL_CHARACTERS -> {
+        if (shiftState != ShiftState.CAPS_LOCK) {
+          shiftState = ShiftState.CAPS_LOCK
+          updateShiftAppearance()
+        }
+      }
+      CapMode.WORDS -> {
+        if (shiftState == ShiftState.CAPS_LOCK) return
+        val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
+        val shouldCap = before.isEmpty() || before.last().isWhitespace()
+        shiftState = if (shouldCap) ShiftState.ONCE else ShiftState.LOWER
+        updateShiftAppearance()
+      }
+      CapMode.SENTENCES -> {
+        if (shiftState == ShiftState.CAPS_LOCK) return
+        val before = currentInputConnection?.getTextBeforeCursor(4, 0)?.toString() ?: ""
+        val shouldCap = before.isEmpty() || before.endsWith("\n") || before.endsWith(". ") || before.endsWith("! ") || before.endsWith("? ")
+        shiftState = if (shouldCap) ShiftState.ONCE else ShiftState.LOWER
+        updateShiftAppearance()
+      }
+    }
   }
 
   private fun handleMicTap() {
-    val dictation = pendingDictation ?: DovoKeyboardStore.consumePendingDictation(this)
+    if (!settings.dictationEnabled) return
+    val dictation = pendingDictation ?: DovoKeyboardStore.peekPendingDictation(this)
     if (!dictation.isNullOrEmpty()) {
-      insertTypedText(dictation)
-      pendingDictation = null
+      if (insertTypedText(dictation)) {
+        DovoKeyboardStore.clearPendingDictation(this)
+        pendingDictation = null
+      }
       refreshSuggestions()
       return
     }
@@ -1074,50 +1905,79 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
   }
 
+  private fun isClipSensitive(description: ClipDescription?): Boolean {
+    val extras = description?.extras ?: return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false)) {
+      return true
+    }
+    return extras.getBoolean("android.content.extra.IS_SENSITIVE", false)
+  }
+
   private fun readClipboardPlainText(): String? {
     val clip = clipboardManager?.primaryClip ?: return null
+    if (isClipSensitive(clip.description)) return null
     if (clip.itemCount == 0) return null
     return clip.getItemAt(0)?.coerceToText(this)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
   }
 
-  private fun readClipboardAttachment(): KeyboardAttachmentPayload? {
-    val clip = clipboardManager?.primaryClip ?: return null
-    if (clip.itemCount == 0) return null
+  private fun loadClipboardAttachmentAsync(onDone: (KeyboardAttachmentPayload?) -> Unit) {
+    if (fieldPolicy.isSensitive) {
+      onDone(null)
+      return
+    }
+    val clip = clipboardManager?.primaryClip
+    if (clip == null || isClipSensitive(clip.description) || clip.itemCount == 0) {
+      onDone(null)
+      return
+    }
     val item = clip.getItemAt(0)
     val uri = item.uri
-    if (uri != null) {
-      val mime = contentResolver.getType(uri) ?: ""
-      if (mime.startsWith("image/")) {
-        val bytes = runCatching {
-          contentResolver.openInputStream(uri)?.use { stream ->
-            val bmp = BitmapFactory.decodeStream(stream)
-            if (bmp != null) {
-              val out = ByteArrayOutputStream()
-              bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
-              out.toByteArray()
-            } else null
+    val textFallback = item.coerceToText(this)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    ioExecutor.execute {
+      val payload: KeyboardAttachmentPayload? = runCatching {
+        if (uri != null) {
+          val mime = contentResolver.getType(uri) ?: ""
+          if (mime.startsWith("image/")) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            var sample = 1
+            while (maxDim / sample > 1600) sample *= 2
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+              val bmp = BitmapFactory.decodeStream(stream, null, decodeOpts)
+              if (bmp != null) {
+                val out = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                bmp.recycle()
+                out.toByteArray()
+              } else null
+            }
+            if (bytes != null && bytes.size <= 4 * 1024 * 1024) {
+              val kb = (bytes.size / 1024).coerceAtLeast(1)
+              return@runCatching KeyboardAttachmentPayload(
+                name = "clipboard-image.jpg",
+                base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                summary = "Clipboard image ($kb KB)",
+              )
+            }
           }
-        }.getOrNull()
-        if (bytes != null && bytes.size <= 4 * 1024 * 1024) {
-          val kb = (bytes.size / 1024).coerceAtLeast(1)
-          return KeyboardAttachmentPayload(
-            name = "clipboard-image.jpg",
-            base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP),
-            summary = "Clipboard image ($kb KB)",
-          )
         }
-      }
+        if (textFallback != null) {
+          val preview = textFallback.take(28).replace('\n', ' ')
+          KeyboardAttachmentPayload(
+            name = "clipboard-clip.txt",
+            base64Data = Base64.encodeToString(textFallback.toByteArray(Charsets.UTF_8), Base64.NO_WRAP),
+            summary = "Clip: $preview",
+          )
+        } else null
+      }.getOrNull()
+      mainHandler.post { onDone(payload) }
     }
-    val text = item.coerceToText(this)?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val preview = text.take(28).replace('\n', ' ')
-    return KeyboardAttachmentPayload(
-      name = "clipboard-clip.txt",
-      base64Data = Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP),
-      summary = "Clip: $preview",
-    )
   }
 
   private fun currentFieldText(): String {
+    if (!fieldPolicy.allowQuickAiContext) return ""
     val ic = currentInputConnection ?: return ""
     val before = ic.getTextBeforeCursor(2000, 0)?.toString() ?: ""
     val after = ic.getTextAfterCursor(2000, 0)?.toString() ?: ""
@@ -1127,18 +1987,31 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   // MARK: - Inline Overlay Panels
 
   private fun toggleOverlay(panel: Overlay) {
+    gridContainer?.cancelAllPointers()
     if (activeOverlay == panel) {
       activeOverlay = Overlay.NONE
       quickAiCustomMode = false
+      emojiSearchActive = false
       threadPicker = ThreadPicker.NONE
     } else {
       activeOverlay = panel
       quickAiCustomMode = false
+      emojiSearchActive = false
       threadPicker = ThreadPicker.NONE
       when (panel) {
+        Overlay.EMOJI -> {
+          recentEmojis = DovoKeyboardStore.loadRecentEmojis(this)
+          if (emojiCategoryIndex == 0 && recentEmojis.isEmpty()) {
+            emojiCategoryIndex = 1
+          }
+          gifStatusBanner = null
+          if (emojiTab == EmojiTab.GIF && gifResults.isEmpty() && !gifBusy) {
+            runGifSearch(emojiSearchQuery, force = false)
+          }
+        }
         Overlay.CLIPBOARD -> {
-          readClipboardPlainText()?.let {
-            if (settings.clipboardCaptureEnabled) {
+          if (settings.clipboardCaptureEnabled && !fieldPolicy.isSensitive) {
+            readClipboardPlainText()?.let {
               clipboardItems = DovoKeyboardStore.recordClipboard(this, it, "local", null)
             }
           }
@@ -1155,7 +2028,6 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
           ensureValidThreadSelections()
           threadStatus = null
           threadCreatedId = null
-          threadAttachment = readClipboardAttachment()
           if (threadPromptText.isEmpty()) {
             val field = currentFieldText()
             if (field.isNotEmpty()) threadPromptText = field
@@ -1173,12 +2045,16 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private fun rebuildOverlay() {
     val container = overlayContainer ?: return
     container.removeAllViews()
+    inlineThreadPromptView = null
+    inlineQuickAiPromptView = null
+    inlineEmojiSearchView = null
     if (activeOverlay == Overlay.NONE) {
       container.visibility = View.GONE
       return
     }
     container.visibility = View.VISIBLE
     when (activeOverlay) {
+      Overlay.EMOJI -> renderEmojiOverlay(container)
       Overlay.CLIPBOARD -> renderClipboardOverlay(container)
       Overlay.SNIPPETS -> renderSnippetsOverlay(container)
       Overlay.QUICK_AI -> renderQuickAiOverlay(container)
@@ -1224,7 +2100,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
     val inner = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      layoutParams = ViewGroup.LayoutParams(
+      layoutParams = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT,
       )
@@ -1340,8 +2216,8 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     val p = palette()
     val machine = selectedMachine()
     container.addView(makeOverlayHeader(if (machine != null) "Quick AI · ${machine.name}" else "Quick AI"))
-    if (machine == null || !machine.online) {
-      container.addView(makeNotice("No paired computer is online right now. Open Dovo Studio to reconnect."))
+    if (machine == null || machine.address.isEmpty()) {
+      container.addView(makeNotice("No paired computer available. Open Dovo Studio to connect."))
       return
     }
     if (quickAiCustomMode) {
@@ -1351,6 +2227,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         setTextColor(if (quickAiCustomPrompt.isEmpty()) p.textMuted else p.textPrimary)
         setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
       }
+      inlineQuickAiPromptView = prompt
       container.addView(prompt)
       val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
       row.addView(makeChip("Back", false) {
@@ -1435,9 +2312,15 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   }
 
   private fun runQuickAiTransform(instruction: String) {
-    val ctx = currentFieldText().ifEmpty { readClipboardPlainText() ?: "" }
+    if (!fieldPolicy.allowQuickAiContext) {
+      quickAiError = "Field context is disabled for private or password fields. Tap Ask custom instead."
+      rebuildOverlay()
+      return
+    }
+    // Never silently send unrelated clipboard contents as AI context when the field is empty.
+    val ctx = currentFieldText()
     if (ctx.isEmpty()) {
-      quickAiError = "Type or copy text first, or tap Ask custom."
+      quickAiError = "Type text in the field first, or tap Ask custom."
       rebuildOverlay()
       return
     }
@@ -1446,8 +2329,8 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
   private fun runQuickAiPrompt(question: String, contextText: String?) {
     val machine = selectedMachine()
-    if (machine == null || !machine.online) {
-      quickAiError = "No paired computer is online."
+    if (machine == null || machine.address.isEmpty()) {
+      quickAiError = "No paired computer is available."
       rebuildOverlay()
       return
     }
@@ -1494,7 +2377,8 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       threadPicker = if (threadPicker == ThreadPicker.MACHINE) ThreadPicker.NONE else ThreadPicker.MACHINE
       rebuildOverlay()
     })
-    chipRow.addView(makeChip(project?.name ?: "No Project", threadPicker == ThreadPicker.PROJECT) {
+    val projectLabel = if (project?.kind == "scratch") "No Project" else (project?.name ?: "No Project")
+    chipRow.addView(makeChip(projectLabel, threadPicker == ThreadPicker.PROJECT) {
       threadPicker = if (threadPicker == ThreadPicker.PROJECT) ThreadPicker.NONE else ThreadPicker.PROJECT
       rebuildOverlay()
     })
@@ -1503,18 +2387,28 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       rebuildOverlay()
     })
     val attachLabel = when {
+      loadingClipboardAttachment -> "📎 Loading…"
       includeThreadAttachment && threadAttachment != null -> "📎 ${threadAttachment!!.summary}"
-      threadAttachment != null -> "📎 Attach clip"
-      else -> "📎 Refresh clip"
+      else -> "📎 Attach clip"
     }
     chipRow.addView(makeChip(attachLabel, includeThreadAttachment && threadAttachment != null) {
-      if (threadAttachment == null) {
-        threadAttachment = readClipboardAttachment()
-        includeThreadAttachment = threadAttachment != null
+      if (loadingClipboardAttachment) return@makeChip
+      if (includeThreadAttachment) {
+        includeThreadAttachment = false
+        rebuildOverlay()
       } else {
-        includeThreadAttachment = !includeThreadAttachment
+        loadingClipboardAttachment = true
+        rebuildOverlay()
+        loadClipboardAttachmentAsync { loaded ->
+          loadingClipboardAttachment = false
+          threadAttachment = loaded
+          includeThreadAttachment = loaded != null
+          if (loaded == null) {
+            threadStatus = "No attachable image or text on clipboard."
+          }
+          rebuildOverlay()
+        }
       }
-      rebuildOverlay()
     })
     chipScroll.addView(chipRow)
     container.addView(chipScroll)
@@ -1529,7 +2423,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
             list.addView(
               makeChip("$prefix${m.name}", m.id == machine.id) {
                 selectedMachineId = m.id
-                selectedProjectId = m.projects.firstOrNull()?.id
+                selectedProjectId = m.projects.firstOrNull { it.kind == "scratch" }?.id ?: m.projects.firstOrNull()?.id
                 selectedModelId = m.defaultModelId ?: m.models.firstOrNull()?.id
                 threadPicker = ThreadPicker.NONE
                 rebuildOverlay()
@@ -1544,7 +2438,8 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         }
         ThreadPicker.PROJECT -> {
           for (proj in machine.projects) {
-            val label = if (proj.branch != null) "${proj.name} · ${proj.branch}" else proj.name
+            val display = if (proj.kind == "scratch") "No Project" else proj.name
+            val label = if (proj.branch != null && proj.kind == "project") "$display · ${proj.branch}" else display
             list.addView(
               makeChip(label, proj.id == project?.id) {
                 selectedProjectId = proj.id
@@ -1605,6 +2500,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         setTextColor(p.textPrimary)
       }
     }
+    inlineThreadPromptView = promptTextView
     val startBtn = makeChip(if (threadBusy) "Starting…" else "Start", true) {
       submitQuickThread()
     }
@@ -1624,12 +2520,13 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       rebuildOverlay()
       return
     }
-    if (!machine.online) {
-      threadStatus = "${machine.name} is offline."
+    if (machine.address.isEmpty()) {
+      threadStatus = "${machine.name} has no reachable address."
       rebuildOverlay()
       return
     }
-    val prompt = threadPromptText.trim()
+    val submittedPrompt = threadPromptText
+    val prompt = submittedPrompt.trim()
     val attachment = if (includeThreadAttachment) threadAttachment else null
     if (prompt.isEmpty() && attachment == null) {
       threadStatus = "Type a prompt or attach a clip first."
@@ -1637,18 +2534,44 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       return
     }
 
+    // Reuse stable taskId/messageId for identical retries so timeouts never create duplicate threads.
+    val attemptKey = "${machine.id}|${project.id}|${model.id}|$prompt|${attachment?.name ?: ""}"
+    if (pendingThreadAttemptKey != attemptKey || pendingThreadTaskId == null || pendingThreadMessageId == null) {
+      pendingThreadAttemptKey = attemptKey
+      pendingThreadTaskId = UUID.randomUUID().toString().lowercase()
+      pendingThreadMessageId = UUID.randomUUID().toString().lowercase()
+    }
+    val stableTaskId = pendingThreadTaskId!!
+    val stableMessageId = pendingThreadMessageId!!
+
     threadBusy = true
     threadStatus = "Starting on ${machine.name}…"
     threadCreatedId = null
     rebuildOverlay()
 
-    DovoKeyboardClient.startQuickThread(machine, project, model, prompt, attachment) { result ->
+    DovoKeyboardClient.startQuickThread(
+      machine = machine,
+      project = project,
+      model = model,
+      promptText = prompt,
+      attachment = attachment,
+      stableTaskId = stableTaskId,
+      stableMessageId = stableMessageId,
+    ) { result ->
       threadBusy = false
       result.onSuccess { taskId ->
+        pendingThreadAttemptKey = null
+        pendingThreadTaskId = null
+        pendingThreadMessageId = null
         threadCreatedId = taskId
         threadCreatedMachineId = machine.id
-        threadPromptText = ""
-        includeThreadAttachment = false
+        // Only clear the draft if the user did not start typing a new prompt while the request was in flight.
+        if (threadPromptText == submittedPrompt) {
+          threadPromptText = ""
+        }
+        if (threadAttachment == attachment) {
+          includeThreadAttachment = false
+        }
         threadStatus = "Started thread on ${machine.name}."
       }
       result.onFailure { err ->
@@ -1666,5 +2589,535 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       setTextColor(p.textSecondary)
       setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
     }
+  }
+
+  // MARK: - Emoji Keyboard & GIF Search Overlay (Android)
+
+  private fun handleEmojiSearchChanged() {
+    val p = palette()
+    inlineEmojiSearchView?.let { tv ->
+      val placeholder = if (emojiTab == EmojiTab.GIF) "Search GIFs…" else "Search emoji…"
+      tv.text = if (emojiSearchQuery.isEmpty()) {
+        if (emojiSearchActive) "▎" else placeholder
+      } else {
+        if (emojiSearchActive) "$emojiSearchQuery▎" else emojiSearchQuery
+      }
+      tv.setTextColor(if (emojiSearchQuery.isEmpty()) p.textMuted else p.textPrimary)
+    }
+    if (emojiTab == EmojiTab.EMOJI) {
+      rebuildOverlay()
+    } else {
+      gifSearchRunnable?.let { mainHandler.removeCallbacks(it) }
+      val q = emojiSearchQuery
+      val r = Runnable { runGifSearch(q, force = false) }
+      gifSearchRunnable = r
+      mainHandler.postDelayed(r, 300L)
+    }
+  }
+
+  private fun runGifSearch(query: String, force: Boolean) {
+    val trimmed = query.trim()
+    val apiKey = settings.gifApiKey?.trim().orEmpty()
+    if (apiKey.isEmpty()) {
+      gifBusy = false
+      gifResults = emptyList()
+      gifError = null
+      if (activeOverlay == Overlay.EMOJI && emojiTab == EmojiTab.GIF) rebuildOverlay()
+      return
+    }
+    if (!force && gifLastLoadedQuery == trimmed && gifResults.isNotEmpty()) return
+    val gen = ++gifSearchGeneration
+    gifBusy = true
+    gifError = null
+    gifLastLoadedQuery = trimmed
+    if (activeOverlay == Overlay.EMOJI && emojiTab == EmojiTab.GIF) rebuildOverlay()
+    DovoKeyboardClient.searchGifs(settings.gifProvider, apiKey, trimmed) { result ->
+      if (gen != gifSearchGeneration) return@searchGifs
+      gifBusy = false
+      result.onSuccess { items ->
+        gifResults = items
+        gifError = if (items.isEmpty()) "No GIFs found for “$trimmed”." else null
+      }
+      result.onFailure { err ->
+        gifResults = emptyList()
+        gifError = err.message ?: "GIF search failed."
+      }
+      if (activeOverlay == Overlay.EMOJI && emojiTab == EmojiTab.GIF) rebuildOverlay()
+    }
+  }
+
+  private fun renderEmojiOverlay(container: LinearLayout) {
+    val p = palette()
+    val headerRow = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34f))
+    }
+
+    fun makeTabBtn(title: String, tab: EmojiTab): TextView {
+      val active = emojiTab == tab
+      return TextView(this).apply {
+        text = title
+        textSize = 12f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setTextColor(if (active) Color.BLACK else p.textSecondary)
+        background = roundedBg(if (active) p.accentBg else p.surfaceElevated, 8f, if (active) Color.TRANSPARENT else p.border)
+        setPadding(dp(9f), dp(4f), dp(9f), dp(4f))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28f)).apply {
+          marginEnd = dp(4f)
+        }
+        setOnClickListener {
+          triggerHaptic(it)
+          emojiTab = tab
+          gifStatusBanner = null
+          if (tab == EmojiTab.GIF) runGifSearch(emojiSearchQuery, force = false)
+          updateReturnKeyLabel()
+          rebuildOverlay()
+        }
+      }
+    }
+
+    headerRow.addView(makeTabBtn("Emoji", EmojiTab.EMOJI))
+    headerRow.addView(makeTabBtn("GIF", EmojiTab.GIF))
+
+    val placeholder = if (emojiTab == EmojiTab.GIF) "Search GIFs…" else "Search emoji…"
+    val searchBox = TextView(this).apply {
+      text = if (emojiSearchQuery.isEmpty()) {
+        if (emojiSearchActive) "▎" else placeholder
+      } else {
+        if (emojiSearchActive) "$emojiSearchQuery▎" else emojiSearchQuery
+      }
+      textSize = 12f
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.START
+      gravity = Gravity.CENTER_VERTICAL
+      setTextColor(if (emojiSearchQuery.isEmpty()) p.textMuted else p.textPrimary)
+      background = roundedBg(p.surfaceElevated, 8f, if (emojiSearchActive) p.accentBg else p.border)
+      setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+      layoutParams = LinearLayout.LayoutParams(0, dp(28f), 1f).apply { marginEnd = dp(4f) }
+      setOnClickListener {
+        triggerHaptic(it)
+        emojiSearchActive = !emojiSearchActive
+        updateReturnKeyLabel()
+        rebuildOverlay()
+        refreshSuggestions()
+      }
+    }
+    inlineEmojiSearchView = searchBox
+    headerRow.addView(searchBox)
+
+    if (emojiSearchQuery.isNotEmpty()) {
+      headerRow.addView(
+        TextView(this).apply {
+          text = "⌫"
+          textSize = 12f
+          gravity = Gravity.CENTER
+          setTextColor(p.textSecondary)
+          setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
+          setOnClickListener {
+            triggerHaptic(it)
+            emojiSearchQuery = ""
+            handleEmojiSearchChanged()
+          }
+        },
+      )
+    }
+
+    headerRow.addView(
+      TextView(this).apply {
+        text = "✕"
+        textSize = 13f
+        gravity = Gravity.CENTER
+        setTextColor(p.textSecondary)
+        setPadding(dp(6f), dp(2f), dp(4f), dp(2f))
+        setOnClickListener {
+          triggerHaptic(it)
+          toggleOverlay(Overlay.EMOJI)
+        }
+      },
+    )
+    container.addView(headerRow)
+
+    val scroll = ScrollView(this).apply {
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(164f)).apply {
+        topMargin = dp(4f)
+      }
+    }
+    val body = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+    scroll.addView(body)
+    container.addView(scroll)
+
+    if (emojiTab == EmojiTab.EMOJI) {
+      renderEmojiTabBody(body)
+    } else {
+      renderGifTabBody(body)
+    }
+  }
+
+  private fun renderEmojiTabBody(body: LinearLayout) {
+    val p = palette()
+    val query = emojiSearchQuery.trim().lowercase(Locale.ROOT)
+    val emojis: List<String> = if (query.isNotEmpty()) {
+      val terms = query.split(" ").filter { it.isNotEmpty() }
+      ALL_SEARCHABLE_EMOJIS.filter { (ch, kw) ->
+        val hay = "$ch $kw"
+        terms.all { hay.contains(it) }
+      }.map { it.first }
+    } else {
+      val catRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28f)).apply {
+          bottomMargin = dp(4f)
+        }
+      }
+      val catIcons = listOf("🕒", "😀", "👍", "💻", "☕", "⭐")
+      for ((idx, icon) in catIcons.withIndex()) {
+        val active = emojiCategoryIndex == idx
+        catRow.addView(
+          TextView(this).apply {
+            text = icon
+            textSize = 14f
+            gravity = Gravity.CENTER
+            background = roundedBg(if (active) p.accentBg else p.surfaceElevated, 7f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+              marginEnd = if (idx < catIcons.lastIndex) dp(3f) else 0
+            }
+            setOnClickListener {
+              triggerHaptic(it)
+              emojiCategoryIndex = idx
+              rebuildOverlay()
+            }
+          },
+        )
+      }
+      body.addView(catRow)
+      if (emojiCategoryIndex == 0) {
+        recentEmojis
+      } else {
+        EMOJI_CATEGORIES.getOrNull(emojiCategoryIndex)?.map { it.first } ?: EMOJI_CATEGORIES[1].map { it.first }
+      }
+    }
+
+    if (emojis.isEmpty()) {
+      val msg = if (query.isNotEmpty()) "No emoji matching “$query”." else "Recently used emojis will appear here."
+      body.addView(makeNotice(msg))
+      return
+    }
+
+    val cols = 8
+    var i = 0
+    while (i < emojis.size) {
+      val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36f))
+      }
+      for (c in 0 until cols) {
+        val ch = emojis.getOrNull(i + c)
+        if (ch != null) {
+          row.addView(
+            TextView(this).apply {
+              text = ch
+              textSize = 22f
+              gravity = Gravity.CENTER
+              layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+              setOnClickListener {
+                triggerHaptic(it)
+                currentInputConnection?.commitText(ch, 1)
+                recentEmojis = DovoKeyboardStore.recordRecentEmoji(this@DovoInputMethodService, ch)
+              }
+            },
+          )
+        } else {
+          row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        }
+      }
+      body.addView(row)
+      i += cols
+    }
+  }
+
+  private fun renderGifTabBody(body: LinearLayout) {
+    val p = palette()
+    val apiKey = settings.gifApiKey?.trim().orEmpty()
+    if (apiKey.isEmpty()) {
+      body.addView(makeNotice("Add a free Klipy, GIPHY, or Tenor API key in Dovo Studio → Settings → Keyboard to search GIFs."))
+      body.addView(
+        makeChip("Open Keyboard Settings", highlighted = true) {
+          val intent = Intent(Intent.ACTION_VIEW, Uri.parse("dovo://settings/keyboard")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+          runCatching { startActivity(intent) }
+        },
+      )
+      return
+    }
+
+    gifStatusBanner?.takeIf { it.isNotEmpty() }?.let { msg ->
+      body.addView(
+        TextView(this).apply {
+          text = msg
+          textSize = 11f
+          typeface = Typeface.DEFAULT_BOLD
+          setTextColor(p.accentBg)
+          gravity = Gravity.CENTER
+          setPadding(dp(4f), dp(2f), dp(4f), dp(4f))
+        },
+      )
+    }
+
+    if (gifBusy && gifResults.isEmpty()) {
+      body.addView(makeNotice("Searching ${settings.gifProvider.uppercase(Locale.ROOT)}…"))
+      return
+    }
+    if (!gifError.isNullOrEmpty() && gifResults.isEmpty()) {
+      body.addView(makeNotice(gifError!!))
+      body.addView(makeChip("Retry", highlighted = true) { runGifSearch(emojiSearchQuery, force = true) })
+      return
+    }
+    if (gifResults.isEmpty()) {
+      body.addView(makeNotice("Tap the search box above to search GIFs."))
+      return
+    }
+
+    var idx = 0
+    while (idx < gifResults.size) {
+      val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(78f)).apply {
+          bottomMargin = dp(6f)
+        }
+      }
+      for (col in 0 until 2) {
+        val item = gifResults.getOrNull(idx + col)
+        if (item != null) {
+          val card = FrameLayout(this).apply {
+            background = roundedBg(p.surfaceElevated, 10f, p.border)
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+              if (col == 0) marginEnd = dp(6f)
+            }
+            setOnClickListener {
+              triggerHaptic(it)
+              currentInputConnection?.commitText(item.gifUrl, 1)
+              gifStatusBanner = "Inserted GIF link"
+              rebuildOverlay()
+            }
+          }
+          val img = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT,
+              ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+          }
+          card.addView(img)
+          val copyBtn = TextView(this).apply {
+            text = "Copy"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = roundedBg(Color.argb(160, 0, 0, 0), 6f)
+            setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
+            layoutParams = FrameLayout.LayoutParams(
+              ViewGroup.LayoutParams.WRAP_CONTENT,
+              ViewGroup.LayoutParams.WRAP_CONTENT,
+              Gravity.TOP or Gravity.END,
+            ).apply {
+              topMargin = dp(4f)
+              marginEnd = dp(4f)
+            }
+            setOnClickListener {
+              triggerHaptic(it)
+              clipboardManager?.setPrimaryClip(ClipData.newPlainText("GIF", item.gifUrl))
+              gifStatusBanner = "Copied GIF link"
+              rebuildOverlay()
+            }
+          }
+          card.addView(copyBtn)
+          val cached = gifThumbCache.get(item.previewUrl)
+          if (cached != null) {
+            img.setImageBitmap(cached)
+          } else {
+            val previewUrl = item.previewUrl
+            ioExecutor.execute {
+              val bmp = runCatching {
+                URL(previewUrl).openStream().use { stream ->
+                  val bytes = stream.readBytes()
+                  val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                  var sample = 1
+                  while (maxOf(opts.outWidth, opts.outHeight) / sample > 240) sample *= 2
+                  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                }
+              }.getOrNull()
+              if (bmp != null) {
+                gifThumbCache.put(previewUrl, bmp)
+                mainHandler.post { img.setImageBitmap(bmp) }
+              }
+            }
+          }
+          row.addView(card)
+        } else {
+          row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        }
+      }
+      body.addView(row)
+      idx += 2
+    }
+  }
+
+  companion object {
+    private val NEXT_WORDS_EN = mapOf(
+      "i" to listOf("am", "have", "think"),
+      "i'm" to listOf("going", "not", "working"),
+      "we" to listOf("can", "should", "need"),
+      "you" to listOf("can", "want", "know"),
+      "it" to listOf("is", "works", "looks"),
+      "this" to listOf("is", "looks", "works"),
+      "that" to listOf("is", "works", "sounds"),
+      "the" to listOf("new", "same", "next"),
+      "can" to listOf("you", "we", "also"),
+      "could" to listOf("you", "we", "be"),
+      "would" to listOf("be", "you", "like"),
+      "please" to listOf("check", "send", "let"),
+      "thanks" to listOf("for", "a", "so"),
+      "thank" to listOf("you", "you!"),
+      "hey" to listOf("there", "can", "how"),
+      "good" to listOf("morning", "idea", "point"),
+      "how" to listOf("are", "does", "about"),
+      "what" to listOf("do", "is", "about"),
+      "push" to listOf("to", "it", "the"),
+      "fix" to listOf("the", "this", "it"),
+      "make" to listOf("sure", "it", "the"),
+    )
+
+    private val NEXT_WORDS_NL = mapOf(
+      "ik" to listOf("heb", "ben", "wil"),
+      "je" to listOf("kan", "hebt", "bent"),
+      "we" to listOf("kunnen", "hebben", "gaan"),
+      "het" to listOf("is", "werkt", "ziet"),
+      "dit" to listOf("is", "werkt", "ziet"),
+      "dat" to listOf("is", "klopt", "klinkt"),
+      "de" to listOf("nieuwe", "eerste", "volgende"),
+      "een" to listOf("nieuwe", "paar", "kleine"),
+      "kan" to listOf("je", "het", "ik"),
+      "kunnen" to listOf("we", "je", "ook"),
+      "wil" to listOf("je", "ik", "graag"),
+      "dank" to listOf("je", "jewel", "wel"),
+      "hoi" to listOf("hoe", "kan", "alles"),
+      "goed" to listOf("idee", "bezig", "om"),
+      "hoe" to listOf("gaat", "werkt", "is"),
+      "even" to listOf("kijken", "testen", "checken"),
+      "naar" to listOf("de", "het", "mijn"),
+      "met" to listOf("de", "het", "een"),
+    )
+
+    private val EMOJI_CATEGORIES: List<List<Pair<String, String>>> = listOf(
+      emptyList(),
+      listOf(
+        "😀" to "grin smile happy blij lach",
+        "😂" to "joy laugh lol haha lachen",
+        "🤣" to "rofl laugh lol haha",
+        "😊" to "blush smile blij lief",
+        "😍" to "heart eyes love liefde",
+        "🥰" to "love adore lief",
+        "😎" to "cool sunglasses baas",
+        "🤩" to "star wow geweldig",
+        "🥳" to "party celebrate feest",
+        "🤔" to "think hmm nadenken",
+        "😅" to "sweat smile phew oeps",
+        "😬" to "grimace awkward oeps",
+        "🤯" to "mind blown wow",
+        "😢" to "cry sad verdrietig",
+        "😭" to "sob cry huilen",
+        "😡" to "angry mad boos",
+        "🙏" to "please thanks dank bedankt",
+        "🤝" to "handshake deal akkoord",
+        "🫡" to "salute yes akkoord",
+        "💀" to "skull dead lol",
+        "🤗" to "hug knuffel",
+        "😴" to "sleep tired moe",
+        "🙄" to "eyeroll zucht",
+        "😈" to "devil cheeky",
+      ),
+      listOf(
+        "👍" to "thumbs up ok yes top goed duim",
+        "👎" to "thumbs down no slecht",
+        "👌" to "ok nice prima",
+        "✌️" to "peace victory",
+        "🤞" to "luck duimen",
+        "👏" to "clap bravo applaus",
+        "🙌" to "hooray hoera",
+        "🫶" to "heart hands love hart",
+        "👋" to "wave hi hello bye hoi doei",
+        "💪" to "strong muscle sterk",
+        "👀" to "eyes look kijken",
+        "🧠" to "brain smart slim",
+        "❤️" to "red heart love liefde hart",
+        "💙" to "blue heart blauw hart",
+        "💚" to "green heart groen hart",
+        "💯" to "100 perfect honderd",
+      ),
+      listOf(
+        "🚀" to "rocket launch ship deploy raket",
+        "🔥" to "fire hot lit vuur",
+        "✨" to "sparkles magic ai nieuw",
+        "⚡" to "zap fast lightning snel",
+        "💻" to "laptop computer code mac",
+        "📱" to "phone mobile telefoon",
+        "⌚" to "watch horloge",
+        "⌨️" to "keyboard toetsenbord",
+        "🐛" to "bug issue fout",
+        "🛠️" to "tools fix repair bouwen",
+        "⚙️" to "gear settings instellingen",
+        "🧪" to "test lab",
+        "📦" to "package build release pakket",
+        "🔒" to "lock secure veilig",
+        "🔑" to "key auth token sleutel",
+        "🤖" to "robot bot agent ai",
+      ),
+      listOf(
+        "☕" to "coffee espresso koffie",
+        "🍵" to "tea matcha thee",
+        "🍺" to "beer bier proost",
+        "🍻" to "cheers proost",
+        "🍷" to "wine wijn",
+        "🍕" to "pizza",
+        "🍔" to "burger",
+        "🍟" to "fries patat friet",
+        "🌮" to "taco",
+        "🍣" to "sushi",
+        "🍜" to "ramen noodles",
+        "🥐" to "croissant",
+        "🍰" to "cake taart",
+        "🍫" to "chocolate chocolade",
+        "🥗" to "salad salade",
+        "🥂" to "champagne cheers proost",
+      ),
+      listOf(
+        "✅" to "check done yes klaar vinkje",
+        "❌" to "cross no fail fout kruis",
+        "⚠️" to "warning alert waarschuwing",
+        "❓" to "question vraag",
+        "⭐" to "star favorite ster",
+        "💡" to "bulb idea idee",
+        "🔔" to "bell notify melding",
+        "📌" to "pin vastzetten",
+        "➡️" to "arrow right pijl",
+        "⬅️" to "arrow left pijl",
+        "🔄" to "refresh sync verversen",
+        "🌍" to "globe world wereld",
+        "☀️" to "sun sunny zon",
+        "🌙" to "moon night maan",
+        "🇳🇱" to "netherlands dutch nl nederland",
+        "🇬🇧" to "uk english gb engels",
+      ),
+    )
+
+    private val ALL_SEARCHABLE_EMOJIS: List<Pair<String, String>> = EMOJI_CATEGORIES.flatten()
   }
 }

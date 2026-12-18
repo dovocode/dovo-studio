@@ -85,6 +85,8 @@ describe('iOS App Shortcuts and SceneDelegate', () => {
     expect(swift).toContain('struct StartThreadIntent: AppIntent')
     expect(swift).toContain('struct RunAutomationIntent: AppIntent')
     expect(swift).toContain('struct OpenThreadIntent: AppIntent')
+    expect(swift).toContain('struct OpenRecentThreadIntent: AppIntent')
+    expect(swift).toContain('struct DovoThreadEntity: AppEntity')
     expect(swift).toContain('struct CheckAgentsIntent: AppIntent')
     expect(swift).toContain('struct DovoAppShortcuts: AppShortcutsProvider')
     expect(swift).toContain('static var openAppWhenRun: Bool = true')
@@ -99,7 +101,7 @@ describe('iOS App Shortcuts and SceneDelegate', () => {
 
     // Every Apple AppShortcut phrase must include \(.applicationName).
     const phraseBlocks = [...swift.matchAll(/phrases:\s*\[([\s\S]*?)\]/g)]
-    expect(phraseBlocks).toHaveLength(4)
+    expect(phraseBlocks).toHaveLength(6)
     for (const block of phraseBlocks) {
       const phrases = [...block[1]!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!)
       expect(phrases.length).toBeGreaterThanOrEqual(2)

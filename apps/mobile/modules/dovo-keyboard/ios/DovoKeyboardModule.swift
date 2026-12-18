@@ -11,6 +11,7 @@ public class DovoKeyboardModule: Module {
     "config.json",
     "catalog.json",
     "pending-dictation.json",
+    "recent-emojis.json",
   ]
 
   private func failure(_ message: String) -> NSError {
@@ -29,8 +30,11 @@ public class DovoKeyboardModule: Module {
     else {
       throw failure("Shared keyboard App Group container is unavailable.")
     }
-    let directory = container.appendingPathComponent("dovo-keyboard", isDirectory: true)
+    var directory = container.appendingPathComponent("dovo-keyboard", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var resourceValues = URLResourceValues()
+    resourceValues.isExcludedFromBackup = true
+    try? directory.setResourceValues(resourceValues)
     return directory
   }
 
@@ -97,7 +101,7 @@ public class DovoKeyboardModule: Module {
       guard let data = content.data(using: .utf8) else {
         throw self.failure("Could not encode keyboard file as UTF-8.")
       }
-      try data.write(to: url, options: .atomic)
+      try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
       if name == "catalog.json" {
         NotificationCenter.default.post(name: Notification.Name("DovoCatalogDidUpdate"), object: nil)
         self.notifyWatchBridge("syncCatalogNow")

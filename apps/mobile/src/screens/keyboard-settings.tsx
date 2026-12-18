@@ -12,6 +12,7 @@ import {
   upsertSnippet,
   type KeyboardClipboardEntry,
   type KeyboardConfig,
+  type KeyboardGifProvider,
   type KeyboardHapticStrength,
   type KeyboardKeyHeight,
   type KeyboardLanguage,
@@ -58,6 +59,8 @@ export default function KeyboardSettingsScreen() {
   const [snippetBody, setSnippetBody] = useState('')
   const [dictationDraft, setDictationDraft] = useState('')
   const [dictationNotice, setDictationNotice] = useState('')
+  const [gifKeyDraft, setGifKeyDraft] = useState('')
+  const [gifKeySavedNotice, setGifKeySavedNotice] = useState('')
 
   const dictation = useDictation()
 
@@ -70,6 +73,7 @@ export default function KeyboardSettingsScreen() {
     ])
     setStatus(nextStatus)
     setConfig(nextConfig)
+    setGifKeyDraft(nextConfig.gifApiKey ?? '')
     setClipboard(nextClipboard)
     setSnippets(nextSnippets)
   }, [])
@@ -397,6 +401,68 @@ export default function KeyboardSettingsScreen() {
               value={config.quickThreadEnabled}
               onValueChange={(value) => void updateConfig({ quickThreadEnabled: value })}
             />
+          </SettingsGroup>
+
+          <SettingsGroup
+            title={uiText('Emoji & GIF search')}
+            description={uiText(
+              'Emoji search works offline. For GIF search inside the keyboard, add an optional free Klipy, GIPHY, or Tenor API key (stored locally on this device only).',
+            )}
+          >
+            <SettingsChoice
+              label={uiText('GIF provider')}
+              value={config.gifProvider ?? 'klipy'}
+              onChange={(value) => {
+                const gifProvider: KeyboardGifProvider =
+                  value === 'giphy' || value === 'tenor' ? value : 'klipy'
+                void updateConfig({ gifProvider })
+              }}
+              items={[
+                { id: 'klipy', name: uiText('Klipy') },
+                { id: 'giphy', name: uiText('GIPHY') },
+                { id: 'tenor', name: uiText('Tenor (v2)') },
+              ]}
+            />
+            <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
+              <SettingsField
+                label={uiText('GIF API key')}
+                value={gifKeyDraft}
+                onChangeText={(value) => {
+                  setGifKeyDraft(value)
+                  setGifKeySavedNotice('')
+                }}
+                placeholder={uiText('Paste free API key (optional)')}
+              />
+              {gifKeySavedNotice ? (
+                <Text style={{ color: colors.accent, fontSize: 13 }}>{gifKeySavedNotice}</Text>
+              ) : null}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <SettingsAction
+                  label={uiText('Save GIF key')}
+                  onPress={() => {
+                    const trimmed = gifKeyDraft.trim()
+                    void updateConfig({ gifApiKey: trimmed || undefined }).then(() => {
+                      setGifKeySavedNotice(
+                        trimmed
+                          ? uiText('Saved GIF API key for Dovo Keyboard.')
+                          : uiText('Cleared GIF API key.'),
+                      )
+                    })
+                  }}
+                />
+                {config.gifApiKey ? (
+                  <SettingsAction
+                    label={uiText('Clear key')}
+                    onPress={() => {
+                      setGifKeyDraft('')
+                      void updateConfig({ gifApiKey: undefined }).then(() => {
+                        setGifKeySavedNotice(uiText('Cleared GIF API key.'))
+                      })
+                    }}
+                  />
+                ) : null}
+              </View>
+            </View>
           </SettingsGroup>
 
           <SettingsGroup

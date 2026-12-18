@@ -4985,3 +4985,115 @@ it('routes openRoutedLink, open-tab, and focus-detached-browser links to the det
   expect(mainStatus.movedTabs).toBeUndefined()
   expect(mainStatus.focusedTabKey).toBeUndefined()
 })
+
+it('offers OTP fill/copy and sends links and images to a thread from the context menu', async () => {
+  registrations.push(
+    registerBrowser('/app/index.html', undefined, undefined, {
+      create: async () => mocks.window as unknown as import('electron').BrowserWindow,
+      list: () => [],
+      recentClipboardTexts: () => [
+        { text: '482 910 is uw verificatiecode', label: 'Synced (iPhone)' },
+      ],
+    }),
+  )
+  const call = mocks.handle.mock.calls.at(-1)?.[1] as (
+    event: unknown,
+    command: unknown,
+  ) => Promise<unknown>
+  await call(event, workspaceShow)
+  const contextMenu = listener('context-menu')
+
+  contextMenu?.(
+    {},
+    {
+      linkURL: 'https://example.com/docs',
+      linkText: 'API Docs',
+      mediaType: 'image',
+      srcURL: 'https://example.com/hero.png',
+      hasImageContents: true,
+      selectionText: 'Your verification code is 991 204',
+      formControlType: 'input-text',
+      isEditable: true,
+      x: 40,
+      y: 80,
+    },
+  )
+
+  const items = mocks.menu.mock.calls.at(-1)?.[0] ?? []
+  const click = (label: string) => {
+    const item = items.find((entry) => entry.label === label)
+    if (!item?.click) throw new Error(`Missing context menu item: ${label}`)
+    item.click(
+      {} as import('electron').MenuItem,
+      mocks.window as unknown as import('electron').BrowserWindow,
+      {} as import('electron').KeyboardEvent,
+    )
+  }
+
+  // 1. Copy OTP from selection writes digits-only to clipboard for phone sync.
+  click('Copy OTP · 991204 (sync to phone)')
+  expect(mocks.clipboard).toHaveBeenLastCalledWith('991204')
+
+  // 2. Fill OTP appears for editable non-password input with synced clip source.
+  const fillOtpItem = items.find((entry) => entry.label === 'Fill OTP · 482910 (Synced (iPhone))')
+  expect(fillOtpItem).toBeDefined()
+  click('Fill OTP · 482910 (Synced (iPhone))')
+  expect(mocks.contents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledWith(
+    1005,
+    expect.arrayContaining([
+      expect.objectContaining({
+        code: expect.stringContaining('"482910"'),
+      }),
+    ]),
+  )
+
+  // 3. Send link to thread dispatches browser:context-action with action="link".
+  click('Send link to thread…')
+  expect(mocks.window.webContents.send).toHaveBeenLastCalledWith('browser:context-action', {
+    key: 'shared',
+    action: 'link',
+    text: 'API Docs',
+    url: 'https://example.com/docs',
+    title: 'API Docs',
+  })
+
+  // 4. Send image to thread captures element rect and dispatches action="image" with PNG data URL.
+  mocks.contents.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce({
+    x: 10,
+    y: 20,
+    width: 120,
+    height: 80,
+  })
+  const fakeImage = {
+    isEmpty: () => false,
+    toDataURL: () => `data:image/png;base64,${Buffer.from('fakepng').toString('base64')}`,
+    getSize: () => ({ width: 120, height: 80 }),
+    resize: () => fakeImage,
+    toPNG: () => Buffer.from('fakepng'),
+  }
+  mocks.contents.capturePage.mockResolvedValueOnce(fakeImage)
+  click('Send image to thread…')
+  await vi.waitFor(() => {
+    expect(mocks.window.webContents.send).toHaveBeenLastCalledWith('browser:context-action', {
+      key: 'shared',
+      action: 'image',
+      text: '',
+      url: 'https://example.com/hero.png',
+      title: 'Example',
+      image: `data:image/png;base64,${Buffer.from('fakepng').toString('base64')}`,
+    })
+  })
+
+  // 5. Fill OTP must NEVER appear on password inputs.
+  contextMenu?.(
+    {},
+    {
+      linkURL: '',
+      selectionText: '',
+      formControlType: 'input-password',
+      isEditable: true,
+    },
+  )
+  const passwordItems = mocks.menu.mock.calls.at(-1)?.[0] ?? []
+  expect(passwordItems.some((entry) => entry.label?.startsWith('Fill OTP'))).toBe(false)
+})

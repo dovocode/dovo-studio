@@ -255,6 +255,103 @@ struct OpenThreadIntent: AppIntent {
 }
 
 @available(iOS 16.4, *)
+private struct ShortcutCatalogFile: Decodable {
+  struct ThreadItem: Decodable {
+    let id: String
+    let runtimeId: String
+    let title: String
+    let projectName: String
+    let machineName: String
+  }
+  let recentThreads: [ThreadItem]?
+}
+
+@available(iOS 16.4, *)
+private enum DovoShortcutThreadCache {
+  static func loadRecentThreads() -> [DovoThreadEntity] {
+    let groupId =
+      (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
+      ?? "group.com.dovo.studio"
+    guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupId) else {
+      return []
+    }
+    let url = container.appendingPathComponent("dovo-keyboard/catalog.json")
+    guard let data = try? Data(contentsOf: url),
+      let parsed = try? JSONDecoder().decode(ShortcutCatalogFile.self, from: data)
+    else { return [] }
+    return (parsed.recentThreads ?? []).map {
+      DovoThreadEntity(
+        id: $0.id,
+        title: $0.title,
+        subtitle: "\($0.projectName) · \($0.machineName)"
+      )
+    }
+  }
+}
+
+@available(iOS 16.4, *)
+struct DovoThreadEntity: AppEntity, Identifiable {
+  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Thread"
+  static var defaultQuery = DovoThreadQuery()
+
+  let id: String
+  let title: String
+  let subtitle: String
+
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(title)", subtitle: "\(subtitle)")
+  }
+}
+
+@available(iOS 16.4, *)
+struct DovoThreadQuery: EntityQuery, EntityStringQuery {
+  func entities(for identifiers: [String]) async throws -> [DovoThreadEntity] {
+    let all = DovoShortcutThreadCache.loadRecentThreads()
+    return all.filter { identifiers.contains($0.id) }
+  }
+
+  func entities(matching string: String) async throws -> [DovoThreadEntity] {
+    let query = string.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let all = DovoShortcutThreadCache.loadRecentThreads()
+    guard !query.isEmpty else { return all }
+    return all.filter {
+      $0.title.lowercased().contains(query) || $0.subtitle.lowercased().contains(query)
+    }
+  }
+
+  func suggestedEntities() async throws -> [DovoThreadEntity] {
+    DovoShortcutThreadCache.loadRecentThreads()
+  }
+}
+
+@available(iOS 16.4, *)
+struct OpenRecentThreadIntent: AppIntent {
+  static var title: LocalizedStringResource = "Open Recent Thread"
+  static var description = IntentDescription("Pick a recent Dovo Studio thread by name and open it.")
+  static var openAppWhenRun: Bool = true
+
+  @Parameter(title: "Thread")
+  var thread: DovoThreadEntity
+
+  @Parameter(title: "Draft Message")
+  var message: String?
+
+  static var parameterSummary: some ParameterSummary {
+    Summary("Open \(\.$thread)") {
+      \.$message
+    }
+  }
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    if let url = DovoShortcutURLRouter.threadURL(threadId: thread.id, message: message) {
+      DovoShortcutURLRouter.open(url)
+    }
+    return .result()
+  }
+}
+
+@available(iOS 16.4, *)
 struct CheckAgentsIntent: AppIntent {
   static var title: LocalizedStringResource = "Check Agents"
   static var description = IntentDescription(
@@ -308,6 +405,16 @@ struct DovoAppShortcuts: AppShortcutsProvider {
       systemImageName: "cpu"
     )
     AppShortcut(
+      intent: StartThreadFromWatchIntent(),
+      phrases: [
+        "Voice start thread in \(.applicationName)",
+        "Dictate a thread in \(.applicationName)",
+        "Start thread hands free in \(.applicationName)",
+      ],
+      shortTitle: "Voice Thread",
+      systemImageName: "mic.fill"
+    )
+    AppShortcut(
       intent: StartThreadIntent(),
       phrases: [
         "Start a chat in \(.applicationName)",
@@ -315,6 +422,15 @@ struct DovoAppShortcuts: AppShortcutsProvider {
       ],
       shortTitle: "Start Chat",
       systemImageName: "plus.bubble"
+    )
+    AppShortcut(
+      intent: OpenRecentThreadIntent(),
+      phrases: [
+        "Open a thread in \(.applicationName)",
+        "Resume thread in \(.applicationName)",
+      ],
+      shortTitle: "Open Thread",
+      systemImageName: "bubble.left.and.bubble.right"
     )
   }
 }

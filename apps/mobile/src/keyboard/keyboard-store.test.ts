@@ -111,6 +111,8 @@ describe('keyboard-store', () => {
         dictationEnabled: false,
         hapticFeedback: false,
         defaultMachineId: 'rt-1',
+        gifProvider: 'giphy',
+        gifApiKey: '  test-giphy-key  ',
       }),
     )
     expect(custom.language).toBe('nl')
@@ -128,6 +130,8 @@ describe('keyboard-store', () => {
     expect(custom.hapticFeedback).toBe(false)
     expect(custom.hapticStrength).toBe('off')
     expect(custom.defaultMachineId).toBe('rt-1')
+    expect(custom.gifProvider).toBe('giphy')
+    expect(custom.gifApiKey).toBe('test-giphy-key')
   })
 
   it('builds machine catalog with popularity-sorted projects, No Project, Auto Scope, and valid thread payload', () => {

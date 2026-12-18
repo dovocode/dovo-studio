@@ -16,6 +16,7 @@ internal object DovoKeyboardStore {
   const val FILE_CONFIG = "config.json"
   const val FILE_CATALOG = "catalog.json"
   const val FILE_PENDING_DICTATION = "pending-dictation.json"
+  const val FILE_RECENT_EMOJIS = "recent-emojis.json"
 
   private const val MAX_CLIPBOARD_ITEMS = 50
   private const val MAX_CLIPBOARD_CHARS = 8000
@@ -26,10 +27,30 @@ internal object DovoKeyboardStore {
     FILE_CONFIG,
     FILE_CATALOG,
     FILE_PENDING_DICTATION,
+    FILE_RECENT_EMOJIS,
   )
 
-  private fun rootDir(context: Context): File =
-    File(context.filesDir, "dovo-keyboard").apply { mkdirs() }
+  // Store tokens and clipboard history in noBackupFilesDir so Android Auto Backup never uploads them.
+  private fun rootDir(context: Context): File {
+    val secureDir = File(context.noBackupFilesDir, "dovo-keyboard")
+    if (!secureDir.exists()) {
+      secureDir.mkdirs()
+      val legacyDir = File(context.filesDir, "dovo-keyboard")
+      if (legacyDir.exists() && legacyDir.isDirectory) {
+        legacyDir.listFiles()?.forEach { oldFile ->
+          if (oldFile.isFile && allowedFiles.contains(oldFile.name)) {
+            val dest = File(secureDir, oldFile.name)
+            if (!dest.exists()) {
+              runCatching { oldFile.copyTo(dest, overwrite = false) }
+            }
+            runCatching { oldFile.delete() }
+          }
+        }
+        runCatching { legacyDir.delete() }
+      }
+    }
+    return secureDir
+  }
 
   fun isAllowed(name: String): Boolean = allowedFiles.contains(name)
 
@@ -130,12 +151,25 @@ internal object DovoKeyboardStore {
   data class KeyboardSettings(
     val language: String = "en",
     val secondaryLanguage: String = "nl",
+    val keyHeight: String = "normal",
+    val showNumberRow: Boolean = false,
+    val keyPreviewPopup: Boolean = true,
+    val autoCorrection: Boolean = true,
+    val autoCapitalization: Boolean = true,
+    val doubleSpacePeriod: Boolean = true,
+    val textReplacements: Boolean = true,
+    val quickPasteBar: Boolean = true,
+    val spacebarTrackpad: Boolean = true,
     val showToolbar: Boolean = true,
     val showSuggestions: Boolean = true,
     val clipboardCaptureEnabled: Boolean = true,
     val hapticFeedback: Boolean = true,
+    val hapticStrength: String = "light",
+    val dictationEnabled: Boolean = true,
     val quickAiEnabled: Boolean = true,
     val quickThreadEnabled: Boolean = true,
+    val gifProvider: String = "klipy",
+    val gifApiKey: String = "",
   )
 
   fun loadConfig(context: Context): KeyboardSettings {
@@ -145,15 +179,34 @@ internal object DovoKeyboardStore {
       val language = if (obj.optString("language") == "nl") "nl" else "en"
       val secondary = obj.optString("secondaryLanguage").takeIf { it == "en" || it == "nl" }
         ?: if (language == "en") "nl" else "en"
+      val keyHeight = obj.optString("keyHeight", "normal").takeIf {
+        it == "compact" || it == "normal" || it == "tall"
+      } ?: "normal"
+      val hapticStrength = obj.optString("hapticStrength", "light").takeIf {
+        it == "off" || it == "light" || it == "medium"
+      } ?: "light"
       KeyboardSettings(
         language = language,
         secondaryLanguage = secondary,
+        keyHeight = keyHeight,
+        showNumberRow = obj.optBoolean("showNumberRow", false),
+        keyPreviewPopup = obj.optBoolean("keyPreviewPopup", true),
+        autoCorrection = obj.optBoolean("autoCorrection", true),
+        autoCapitalization = obj.optBoolean("autoCapitalization", true),
+        doubleSpacePeriod = obj.optBoolean("doubleSpacePeriod", true),
+        textReplacements = obj.optBoolean("textReplacements", true),
+        quickPasteBar = obj.optBoolean("quickPasteBar", true),
+        spacebarTrackpad = obj.optBoolean("spacebarTrackpad", true),
         showToolbar = obj.optBoolean("showToolbar", true),
         showSuggestions = obj.optBoolean("showSuggestions", true),
         clipboardCaptureEnabled = obj.optBoolean("clipboardCaptureEnabled", true),
         hapticFeedback = obj.optBoolean("hapticFeedback", true),
+        hapticStrength = hapticStrength,
+        dictationEnabled = obj.optBoolean("dictationEnabled", true),
         quickAiEnabled = obj.optBoolean("quickAiEnabled", true),
         quickThreadEnabled = obj.optBoolean("quickThreadEnabled", true),
+        gifProvider = obj.optString("gifProvider", "klipy").takeIf { it == "giphy" || it == "tenor" } ?: "klipy",
+        gifApiKey = obj.optString("gifApiKey", "").trim(),
       )
     }.getOrDefault(KeyboardSettings())
   }
@@ -368,13 +421,36 @@ internal object DovoKeyboardStore {
     }.getOrDefault(RuntimeCatalog(null, emptyList()))
   }
 
-  fun consumePendingDictation(context: Context): String? {
+  fun peekPendingDictation(context: Context): String? {
     val raw = readText(context, FILE_PENDING_DICTATION) ?: return null
     if (raw.isBlank()) return null
-    val text = runCatching {
+    return runCatching {
       JSONObject(raw).optString("text").trim().takeIf { it.isNotEmpty() }
     }.getOrNull()
+  }
+
+  fun clearPendingDictation(context: Context) {
     writeText(context, FILE_PENDING_DICTATION, "")
-    return text
+  }
+
+  fun loadRecentEmojis(context: Context): List<String> {
+    val raw = readText(context, FILE_RECENT_EMOJIS) ?: return emptyList()
+    val result = mutableListOf<String>()
+    runCatching {
+      val array = JSONArray(raw)
+      for (i in 0 until array.length()) {
+        val emoji = array.optString(i).trim()
+        if (emoji.isNotEmpty() && !result.contains(emoji)) result.add(emoji)
+      }
+    }
+    return result
+  }
+
+  fun recordRecentEmoji(context: Context, emoji: String): List<String> {
+    val next = (listOf(emoji) + loadRecentEmojis(context).filterNot { it == emoji }).take(32)
+    val array = JSONArray()
+    for (item in next) array.put(item)
+    writeText(context, FILE_RECENT_EMOJIS, array.toString())
+    return next
   }
 }

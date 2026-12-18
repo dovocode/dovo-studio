@@ -215,6 +215,7 @@ registerRepositoryOpeners(rendererPath)
 registerFileDrag(rendererPath)
 const browserWindows = registerBrowserWindows(rendererPath, join(__dirname, 'preload.mjs'))
 app.once('will-quit', () => browserWindows.dispose())
+let taskLauncherRef: ReturnType<typeof registerTaskLauncher> | undefined
 const browserBridge = registerBrowser(
   join(__dirname, '../dist/index.html'),
   dataDirectory,
@@ -222,6 +223,7 @@ const browserBridge = registerBrowser(
   {
     ...browserWindows,
     isMain: (window) => window === mainWindow,
+    recentClipboardTexts: () => taskLauncherRef?.recentClipboardTexts() ?? [],
     main: async () => {
       if (!mainWindow || mainWindow.isDestroyed()) createWindow()
       const window = mainWindow
@@ -247,6 +249,7 @@ const taskLauncher = registerTaskLauncher(
   threadWindows,
   settingsWindow,
 )
+taskLauncherRef = taskLauncher
 app.once('will-quit', () => taskLauncher.dispose())
 const terminalPorts = registerTerminalPorts(rendererPath)
 app.once('will-quit', () => terminalPorts.dispose())

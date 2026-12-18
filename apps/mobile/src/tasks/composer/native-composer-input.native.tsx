@@ -8,6 +8,7 @@ import {
 } from '@dovo/protocol'
 import {
   Keyboard,
+  Platform,
   Text,
   View,
   useWindowDimensions,
@@ -44,6 +45,9 @@ type InputProps = ViewProps & {
   linkColor?: string
   onLink?: (event: { nativeEvent: { url: string } }) => void
   onPasteCopiedImages?: (event: { nativeEvent: { marker: string } }) => void
+  onRichContentImage?: (event: {
+    nativeEvent: { uri: string; name: string; mimeType: string }
+  }) => void
   onTextChange: (event: { nativeEvent: { text: string; eventCount: number } }) => void
   onSourceSelection: (event: { nativeEvent: { start: number; end: number } }) => void
   onSize: (event: { nativeEvent: { height: number } }) => void
@@ -163,6 +167,7 @@ export function NativeComposerInput({
   onChangeText,
   onSelectionChange,
   onPasteCopiedImages,
+  onRichContentImage,
   inputRef,
   ...props
 }: NativeComposerInputProps) {
@@ -229,6 +234,9 @@ export function NativeComposerInput({
       onSourceSelection={({ nativeEvent }) => onSelectionChange(nativeEvent)}
       {...(nativeModule?.copyWithImages && onPasteCopiedImages
         ? { onPasteCopiedImages: ({ nativeEvent }) => onPasteCopiedImages(nativeEvent.marker) }
+        : {})}
+      {...(Platform.OS === 'android' && onRichContentImage
+        ? { onRichContentImage: ({ nativeEvent }) => onRichContentImage(nativeEvent) }
         : {})}
       onSize={({ nativeEvent }) => setHeight(nativeEvent.height)}
       style={{ height: Math.max(expanded ? 64 : 44, Math.min(144, height)) }}

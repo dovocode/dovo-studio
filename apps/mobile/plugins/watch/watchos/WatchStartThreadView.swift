@@ -57,6 +57,77 @@ struct WatchStartThreadView: View {
               .frame(maxWidth: .infinity)
           }
 
+          if let draft = manager.pendingDraft, !manager.isSending {
+            VStack(alignment: .leading, spacing: 6) {
+              Text("Saved draft")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.orange)
+              Text(draft.prompt)
+                .font(.caption2)
+                .lineLimit(3)
+              HStack(spacing: 6) {
+                Button("Retry") {
+                  Task { await manager.retryPendingDraft() }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(red: 0.435, green: 0.659, blue: 0.875))
+                Button("Clear") {
+                  manager.discardPendingDraft()
+                }
+                .buttonStyle(.bordered)
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+          }
+
+          if !manager.visibleAttentionItems.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+              Text("Needs You (\(manager.visibleAttentionItems.count))")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.orange)
+                .padding(.top, 2)
+              ForEach(manager.visibleAttentionItems.prefix(4)) { item in
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(item.title)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(2)
+                  Text("\(item.threadTitle) · \(item.machineName)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                  if !item.detail.isEmpty {
+                    Text(item.detail)
+                      .font(.system(size: 10))
+                      .foregroundStyle(.secondary)
+                      .lineLimit(2)
+                  }
+                  if item.kind == "approval" {
+                    HStack(spacing: 6) {
+                      Button("Allow") {
+                        Task { await manager.respondToApproval(item, allow: true) }
+                      }
+                      .buttonStyle(.borderedProminent)
+                      .tint(.green)
+                      .disabled(manager.busyAttentionId != nil)
+                      Button("Deny") {
+                        Task { await manager.respondToApproval(item, allow: false) }
+                      }
+                      .buttonStyle(.bordered)
+                      .tint(.red)
+                      .disabled(manager.busyAttentionId != nil)
+                    }
+                    .padding(.top, 2)
+                  }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+              }
+            }
+          }
+
           if manager.catalog?.machines.isEmpty != false {
             VStack(spacing: 6) {
               Text("Open Dovo Studio on your iPhone to sync computers & projects.")
@@ -94,9 +165,12 @@ struct WatchStartThreadView: View {
                   Text(item.prompt)
                     .font(.caption2)
                     .lineLimit(2)
-                  Text("\(item.projectName) · \(item.machineName)\(item.queued ? " · Queued" : "")")
+                  Text(
+                    "\(item.projectName) · \(item.machineName)"
+                      + (item.error != nil ? " · Failed" : (item.queued ? " · Queued" : ""))
+                  )
                     .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(item.error != nil ? .red : .secondary)
                     .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
