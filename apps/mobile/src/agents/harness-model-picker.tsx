@@ -279,7 +279,7 @@ function ComputerModelPicker({
             horizontal
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            accessibilityLabel={uiText('Quick reasoning level')}
+            accessibilityLabel={uiText('Reasoning level')}
             contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
           >
             {[
@@ -294,7 +294,7 @@ function ComputerModelPicker({
                 <Pressable
                   key={effort.id || '__default__'}
                   accessibilityRole="button"
-                  accessibilityLabel={uiText('Reasoning {value0}', { value0: effort.name })}
+                  accessibilityLabel={effort.name}
                   accessibilityState={{ selected: active, disabled }}
                   disabled={disabled}
                   onPress={() =>
