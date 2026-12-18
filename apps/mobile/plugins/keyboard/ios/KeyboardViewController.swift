@@ -1,18 +1,18 @@
 import UIKit
 
-private enum KeyboardLayer {
+private enum KeyboardLayer: Equatable {
   case letters
   case numbers
   case symbols
 }
 
-private enum ShiftMode {
+private enum ShiftMode: Equatable {
   case lower
   case once
   case capsLock
 }
 
-private enum OverlayPanel {
+private enum OverlayPanel: Equatable {
   case none
   case clipboard
   case snippets
@@ -20,11 +20,29 @@ private enum OverlayPanel {
   case quickThread
 }
 
-private enum ThreadPickerMode {
+private enum ThreadPickerMode: Equatable {
   case none
   case machine
   case project
   case model
+}
+
+private enum DictationPhase: Equatable {
+  case idle
+  case preparing
+  case recording
+  case transcribing
+  case error(String)
+}
+
+private enum KeyKind: Equatable {
+  case character(String)
+  case shift
+  case backspace
+  case modeSwitch(String)
+  case subSwitch(String)
+  case space
+  case returnKey
 }
 
 private struct KeyboardPalette {
@@ -34,6 +52,7 @@ private struct KeyboardPalette {
   let modifierBg: UIColor
   let modifierPressedBg: UIColor
   let accentBg: UIColor
+  let dangerBg: UIColor
   let textPrimary: UIColor
   let textSecondary: UIColor
   let textMuted: UIColor
@@ -41,77 +60,972 @@ private struct KeyboardPalette {
   let surfaceElevated: UIColor
   let border: UIColor
   let keyShadow: UIColor
+  let calloutBg: UIColor
 
   static func resolve(dark: Bool) -> KeyboardPalette {
     if dark {
       return KeyboardPalette(
         background: .clear,
-        keyBg: UIColor(white: 1.0, alpha: 0.22),
-        keyPressedBg: UIColor(white: 1.0, alpha: 0.36),
+        keyBg: UIColor(white: 1.0, alpha: 0.24),
+        keyPressedBg: UIColor(white: 1.0, alpha: 0.42),
         modifierBg: UIColor(white: 1.0, alpha: 0.11),
-        modifierPressedBg: UIColor(white: 1.0, alpha: 0.24),
-        accentBg: UIColor(red: 0.435, green: 0.659, blue: 0.875, alpha: 1.0), // Dovo sky accent
+        modifierPressedBg: UIColor(white: 1.0, alpha: 0.26),
+        accentBg: UIColor(red: 0.435, green: 0.659, blue: 0.875, alpha: 1.0),
+        dangerBg: UIColor(red: 0.937, green: 0.267, blue: 0.267, alpha: 1.0),
         textPrimary: UIColor(red: 0.98, green: 0.98, blue: 0.99, alpha: 1.0),
         textSecondary: UIColor(red: 0.80, green: 0.80, blue: 0.84, alpha: 1.0),
         textMuted: UIColor(red: 0.56, green: 0.56, blue: 0.60, alpha: 1.0),
-        surface: UIColor(red: 0.105, green: 0.105, blue: 0.120, alpha: 0.92),
+        surface: UIColor(red: 0.105, green: 0.105, blue: 0.120, alpha: 0.94),
         surfaceElevated: UIColor(white: 1.0, alpha: 0.08),
         border: UIColor(white: 1.0, alpha: 0.12),
-        keyShadow: UIColor(white: 0.0, alpha: 0.35)
+        keyShadow: UIColor(white: 0.0, alpha: 0.32),
+        calloutBg: UIColor(red: 0.24, green: 0.24, blue: 0.26, alpha: 0.98)
       )
     } else {
       return KeyboardPalette(
         background: .clear,
         keyBg: UIColor(white: 1.0, alpha: 0.96),
-        keyPressedBg: UIColor(red: 0.86, green: 0.87, blue: 0.90, alpha: 1.0),
+        keyPressedBg: UIColor(red: 0.85, green: 0.87, blue: 0.91, alpha: 1.0),
         modifierBg: UIColor(red: 0.678, green: 0.698, blue: 0.745, alpha: 0.72),
-        modifierPressedBg: UIColor(red: 0.58, green: 0.60, blue: 0.65, alpha: 0.85),
+        modifierPressedBg: UIColor(red: 0.58, green: 0.60, blue: 0.65, alpha: 0.88),
         accentBg: UIColor(red: 0.16, green: 0.46, blue: 0.86, alpha: 1.0),
+        dangerBg: UIColor(red: 0.86, green: 0.18, blue: 0.18, alpha: 1.0),
         textPrimary: UIColor(red: 0.08, green: 0.08, blue: 0.10, alpha: 1.0),
         textSecondary: UIColor(red: 0.28, green: 0.28, blue: 0.32, alpha: 1.0),
         textMuted: UIColor(red: 0.46, green: 0.46, blue: 0.50, alpha: 1.0),
-        surface: UIColor(red: 0.95, green: 0.96, blue: 0.98, alpha: 0.94),
+        surface: UIColor(red: 0.95, green: 0.96, blue: 0.98, alpha: 0.95),
         surfaceElevated: UIColor.white,
         border: UIColor(white: 0.0, alpha: 0.10),
-        keyShadow: UIColor(white: 0.0, alpha: 0.16)
+        keyShadow: UIColor(white: 0.0, alpha: 0.16),
+        calloutBg: UIColor.white
       )
     }
   }
 }
 
-private final class KeyCapButton: UIButton {
-  var keyId: String = ""
-  var normalBg: UIColor = .clear {
-    didSet { backgroundColor = isHighlighted ? pressedBg : normalBg }
-  }
-  var pressedBg: UIColor = .clear
+// MARK: - Lightweight Precomputed-Shadow Keycap View
 
-  override var isHighlighted: Bool {
+private final class KeyCapView: UIView {
+  let kind: KeyKind
+  let titleLabel = UILabel()
+  let iconView = UIImageView()
+  var rowIndex: Int = 0
+
+  var normalBg: UIColor = .clear {
+    didSet { if !isPressed { backgroundColor = normalBg } }
+  }
+  var pressedBg: UIColor = .clear {
+    didSet { if isPressed { backgroundColor = pressedBg } }
+  }
+  var isPressed: Bool = false {
     didSet {
-      backgroundColor = isHighlighted ? pressedBg : normalBg
+      guard oldValue != isPressed else { return }
+      backgroundColor = isPressed ? pressedBg : normalBg
+    }
+  }
+  var titleVerticalOffset: CGFloat = 0 {
+    didSet {
+      if oldValue != titleVerticalOffset {
+        setNeedsLayout()
+      }
     }
   }
 
-  override init(frame: CGRect) {
-    super.init(frame: frame)
+  private var lastShadowBounds: CGRect = .zero
+
+  init(kind: KeyKind) {
+    self.kind = kind
+    super.init(frame: .zero)
+    isUserInteractionEnabled = false
     layer.cornerRadius = 8.5
     layer.cornerCurve = .continuous
     layer.shadowOffset = CGSize(width: 0, height: 1)
-    layer.shadowRadius = 0.5
+    layer.shadowRadius = 0.4
     layer.shadowOpacity = 1.0
     clipsToBounds = false
-    translatesAutoresizingMaskIntoConstraints = false
+
+    titleLabel.textAlignment = .center
+    titleLabel.adjustsFontSizeToFitWidth = false
+    titleLabel.isUserInteractionEnabled = false
+    addSubview(titleLabel)
+
+    iconView.contentMode = .center
+    iconView.isUserInteractionEnabled = false
+    addSubview(iconView)
   }
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
   }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    if bounds != lastShadowBounds {
+      lastShadowBounds = bounds
+      layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
+    }
+    titleLabel.frame = bounds.offsetBy(dx: 0, dy: titleVerticalOffset)
+    iconView.frame = bounds
+  }
 }
+
+// MARK: - Reusable Floating Key Pop-up Callout (Zero Allocations During Typing)
+
+private final class KeyCalloutView: UIView {
+  private let label = UILabel()
+  private var lastBounds: CGRect = .zero
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isHidden = true
+    layer.cornerRadius = 11
+    layer.cornerCurve = .continuous
+    layer.shadowColor = UIColor.black.cgColor
+    layer.shadowOpacity = 0.28
+    layer.shadowRadius = 6
+    layer.shadowOffset = CGSize(width: 0, height: 3)
+
+    label.textAlignment = .center
+    label.font = .systemFont(ofSize: 32, weight: .regular)
+    addSubview(label)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    if bounds != lastBounds {
+      lastBounds = bounds
+      layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
+    }
+    label.frame = bounds
+  }
+
+  func show(text: String, above keyFrame: CGRect, in containerBounds: CGRect, palette: KeyboardPalette) {
+    label.text = text
+    label.textColor = palette.textPrimary
+    backgroundColor = palette.calloutBg
+    let width = max(keyFrame.width + 16, 48)
+    let height: CGFloat = 54
+    let rawX = keyFrame.midX - width * 0.5
+    let clampedX = max(2, min(containerBounds.width - width - 2, rawX))
+    let y = keyFrame.minY - height - 4
+    frame = CGRect(x: clampedX, y: y, width: width, height: height)
+    isHidden = false
+  }
+
+  func hide() {
+    isHidden = true
+  }
+}
+
+// MARK: - Zero-Dead-Zone Multi-Touch Key Grid with Two-Thumb Rollover
+
+private final class KeyboardTouchGridView: UIView {
+  struct AccentPopupState {
+    let container: UIView
+    let labels: [UILabel]
+    let variants: [String]
+    var selectedIndex: Int
+  }
+
+  private struct ActiveTouch {
+    var key: KeyCapView
+    var committedOnDown: Bool
+    var startPoint: CGPoint
+    var isScrubbingSpace: Bool
+    var scrubAccumulator: CGFloat
+    var longPressWorkItem: DispatchWorkItem?
+    var showingAccents: Bool
+  }
+
+  var onCharacterCommit: ((String) -> Void)?
+  var onShiftDown: (() -> Void)?
+  var onBackspaceStep: (() -> Void)?
+  var onBackspaceWordDelete: (() -> Void)?
+  var onModeSwitch: ((String) -> Void)?
+  var onSubSwitch: ((String) -> Void)?
+  var onSpaceCommit: (() -> Void)?
+  var onLanguageBadgeTap: (() -> Void)?
+  var onSpaceScrub: ((Int) -> Void)?
+  var onReturnCommit: (() -> Void)?
+  var onTouchDownHaptic: (() -> Void)?
+  var isAccentEnabled: ((String) -> [String]?)?
+  var displayTitleForChar: ((String) -> String)?
+  var isUppercaseActive: (() -> Bool)?
+  var canScrubSpace: (() -> Bool)?
+
+  private var rows: [[KeyCapView]] = []
+  private var allKeys: [KeyCapView] = []
+  private var rowFrames: [CGRect] = []
+  private(set) var characterKeys: [KeyCapView] = []
+  private(set) var shiftKey: KeyCapView?
+  private(set) var backspaceKey: KeyCapView?
+  private(set) var spaceKey: KeyCapView?
+  private(set) var returnKey: KeyCapView?
+  let spaceLangLabel = UILabel()
+
+  private var currentLayer: KeyboardLayer = .letters
+  private var currentPalette: KeyboardPalette = KeyboardPalette.resolve(dark: true)
+  private var activeTouches: [UITouch: ActiveTouch] = [:]
+  private weak var calloutOwner: UITouch?
+  private weak var accentOwner: UITouch?
+  private var accentPopup: AccentPopupState?
+  private let calloutView = KeyCalloutView()
+
+  private var backspaceDelayWorkItem: DispatchWorkItem?
+  private var backspaceRepeatTimer: Timer?
+  private var backspaceRepeatCount: Int = 0
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isMultipleTouchEnabled = true
+    isExclusiveTouch = false
+    clipsToBounds = false
+    backgroundColor = .clear
+
+    spaceLangLabel.isUserInteractionEnabled = false
+    spaceLangLabel.textAlignment = .right
+
+    addSubview(calloutView)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  func configure(layer: KeyboardLayer, palette: KeyboardPalette) {
+    cancelAllTouches()
+    currentLayer = layer
+    currentPalette = palette
+
+    for key in allKeys {
+      key.removeFromSuperview()
+    }
+    spaceLangLabel.removeFromSuperview()
+    rows.removeAll()
+    allKeys.removeAll()
+    characterKeys.removeAll()
+    shiftKey = nil
+    backspaceKey = nil
+    spaceKey = nil
+    returnKey = nil
+
+    switch layer {
+    case .letters:
+      rows = [
+        makeCharRow(["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"], rowIndex: 0),
+        makeCharRow(["a", "s", "d", "f", "g", "h", "j", "k", "l"], rowIndex: 1),
+        makeThirdLetterRow(rowIndex: 2),
+        makeBottomRow(modeTitle: "123", rowIndex: 3),
+      ]
+    case .numbers:
+      rows = [
+        makeCharRow(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], rowIndex: 0),
+        makeCharRow(["-", "/", ":", ";", "(", ")", "€", "&", "@", "\""], rowIndex: 1),
+        makeThirdSymbolRow(subTitle: "#+=", rowIndex: 2),
+        makeBottomRow(modeTitle: "ABC", rowIndex: 3),
+      ]
+    case .symbols:
+      rows = [
+        makeCharRow(["[", "]", "{", "}", "#", "%", "^", "*", "+", "="], rowIndex: 0),
+        makeCharRow(["_", "\\", "|", "~", "<", ">", "$", "£", "¥", "•"], rowIndex: 1),
+        makeThirdSymbolRow(subTitle: "123", rowIndex: 2),
+        makeBottomRow(modeTitle: "ABC", rowIndex: 3),
+      ]
+    }
+
+    for row in rows {
+      for key in row {
+        allKeys.append(key)
+        insertSubview(key, belowSubview: calloutView)
+      }
+    }
+    if let space = spaceKey {
+      space.addSubview(spaceLangLabel)
+    }
+    applyPalette(palette)
+    setNeedsLayout()
+  }
+
+  private func makeCharRow(_ chars: [String], rowIndex: Int) -> [KeyCapView] {
+    chars.map { ch in
+      let view = KeyCapView(kind: .character(ch))
+      view.rowIndex = rowIndex
+      view.accessibilityLabel = ch
+      characterKeys.append(view)
+      return view
+    }
+  }
+
+  private func makeThirdLetterRow(rowIndex: Int) -> [KeyCapView] {
+    let shift = KeyCapView(kind: .shift)
+    shift.rowIndex = rowIndex
+    shift.accessibilityLabel = "Shift"
+    shiftKey = shift
+
+    let letters = makeCharRow(["z", "x", "c", "v", "b", "n", "m"], rowIndex: rowIndex)
+
+    let backspace = KeyCapView(kind: .backspace)
+    backspace.rowIndex = rowIndex
+    backspace.accessibilityLabel = "Delete"
+    backspace.iconView.image = UIImage(
+      systemName: "delete.left",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+    )
+    backspaceKey = backspace
+
+    return [shift] + letters + [backspace]
+  }
+
+  private func makeThirdSymbolRow(subTitle: String, rowIndex: Int) -> [KeyCapView] {
+    let sub = KeyCapView(kind: .subSwitch(subTitle))
+    sub.rowIndex = rowIndex
+    sub.accessibilityLabel = subTitle
+    sub.titleLabel.text = subTitle
+    sub.titleLabel.font = .systemFont(ofSize: 15, weight: .medium)
+
+    let punct = makeCharRow([".", ",", "?", "!", "'"], rowIndex: rowIndex)
+
+    let backspace = KeyCapView(kind: .backspace)
+    backspace.rowIndex = rowIndex
+    backspace.accessibilityLabel = "Delete"
+    backspace.iconView.image = UIImage(
+      systemName: "delete.left",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+    )
+    backspaceKey = backspace
+
+    return [sub] + punct + [backspace]
+  }
+
+  private func makeBottomRow(modeTitle: String, rowIndex: Int) -> [KeyCapView] {
+    let mode = KeyCapView(kind: .modeSwitch(modeTitle))
+    mode.rowIndex = rowIndex
+    mode.accessibilityLabel = modeTitle
+    mode.titleLabel.text = modeTitle
+    mode.titleLabel.font = .systemFont(ofSize: 16, weight: .regular)
+
+    let space = KeyCapView(kind: .space)
+    space.rowIndex = rowIndex
+    space.accessibilityLabel = "Space"
+    spaceKey = space
+
+    let ret = KeyCapView(kind: .returnKey)
+    ret.rowIndex = rowIndex
+    ret.accessibilityLabel = "Return"
+    returnKey = ret
+
+    return [mode, space, ret]
+  }
+
+  func applyPalette(_ p: KeyboardPalette) {
+    currentPalette = p
+    for key in allKeys {
+      switch key.kind {
+      case .character, .space:
+        key.normalBg = p.keyBg
+        key.pressedBg = p.keyPressedBg
+        key.titleLabel.textColor = p.textPrimary
+        key.iconView.tintColor = p.textPrimary
+        key.layer.shadowColor = p.keyShadow.cgColor
+      case .shift, .backspace, .modeSwitch, .subSwitch:
+        key.normalBg = p.modifierBg
+        key.pressedBg = p.modifierPressedBg
+        key.titleLabel.textColor = p.textPrimary
+        key.iconView.tintColor = p.textPrimary
+        key.layer.shadowColor = p.keyShadow.cgColor
+      case .returnKey:
+        key.pressedBg = p.modifierPressedBg
+        key.layer.shadowColor = p.keyShadow.cgColor
+      }
+    }
+  }
+
+  func updateCharacterTitles(uppercase: Bool, layer: KeyboardLayer) {
+    let font =
+      (layer == .letters && !uppercase)
+      ? UIFont.systemFont(ofSize: 24, weight: .light)
+      : UIFont.systemFont(ofSize: 22, weight: .regular)
+    let yOffset: CGFloat = (layer == .letters && !uppercase) ? -1.5 : 0
+    for key in characterKeys {
+      guard case .character(let base) = key.kind else { continue }
+      key.titleLabel.text = layer == .letters ? (uppercase ? base.uppercased() : base.lowercased()) : base
+      key.titleLabel.font = font
+      key.titleVerticalOffset = yOffset
+    }
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard rows.count == 4, bounds.width > 0, bounds.height > 0 else { return }
+
+    let sideInset: CGFloat = 3
+    let hGap: CGFloat = 6
+    let vGap: CGFloat = 11
+    let rowCount = 4
+    let rowH = floor((bounds.height - CGFloat(rowCount - 1) * vGap) / CGFloat(rowCount))
+    let contentW = bounds.width - sideInset * 2
+    let unitW = (contentW - 9 * hGap) / 10.0
+
+    rowFrames = (0..<rowCount).map { idx in
+      CGRect(x: 0, y: CGFloat(idx) * (rowH + vGap), width: bounds.width, height: rowH)
+    }
+
+    // Row 0: 10 equal keys
+    layoutCenteredKeys(rows[0], y: rowFrames[0].minY, height: rowH, keyWidth: unitW, hGap: hGap)
+
+    // Row 1: 9 keys staggered by half pitch (letters) or 10 keys (numbers/symbols)
+    layoutCenteredKeys(rows[1], y: rowFrames[1].minY, height: rowH, keyWidth: unitW, hGap: hGap)
+
+    // Row 2: Shift + 7 letters + Backspace (authentic native iOS gap!) or sub + 5 punct + Backspace
+    let row2 = rows[2]
+    let y2 = rowFrames[2].minY
+    if currentLayer == .letters, row2.count == 9 {
+      let lettersW = 7 * unitW + 6 * hGap
+      let lettersStartX = (bounds.width - lettersW) * 0.5
+      let sideSpace = lettersStartX - sideInset
+      let modW = max(38, min(max(42, unitW * 1.32), sideSpace - 10))
+      row2[0].frame = CGRect(x: sideInset, y: y2, width: modW, height: rowH)
+      for i in 0..<7 {
+        let x = lettersStartX + CGFloat(i) * (unitW + hGap)
+        row2[i + 1].frame = CGRect(x: x, y: y2, width: unitW, height: rowH)
+      }
+      row2[8].frame = CGRect(x: bounds.width - sideInset - modW, y: y2, width: modW, height: rowH)
+    } else if row2.count == 7 {
+      let modW = floor(contentW * 0.145)
+      let modGap: CGFloat = 10
+      let punctTotalW = contentW - modW * 2 - modGap * 2
+      let punctW = (punctTotalW - 4 * hGap) / 5.0
+      row2[0].frame = CGRect(x: sideInset, y: y2, width: modW, height: rowH)
+      let startX = sideInset + modW + modGap
+      for i in 0..<5 {
+        row2[i + 1].frame = CGRect(x: startX + CGFloat(i) * (punctW + hGap), y: y2, width: punctW, height: rowH)
+      }
+      row2[6].frame = CGRect(x: bounds.width - sideInset - modW, y: y2, width: modW, height: rowH)
+    }
+
+    // Row 3: 123/ABC + Space + Return
+    let row3 = rows[3]
+    let y3 = rowFrames[3].minY
+    if row3.count == 3 {
+      let leftW = floor(contentW * 0.225)
+      let rightW = floor(contentW * 0.225)
+      let spaceW = contentW - leftW - rightW - 2 * hGap
+      row3[0].frame = CGRect(x: sideInset, y: y3, width: leftW, height: rowH)
+      row3[1].frame = CGRect(x: sideInset + leftW + hGap, y: y3, width: spaceW, height: rowH)
+      row3[2].frame = CGRect(x: bounds.width - sideInset - rightW, y: y3, width: rightW, height: rowH)
+
+      spaceLangLabel.frame = CGRect(x: spaceW - 52, y: rowH - 20, width: 44, height: 16)
+    }
+  }
+
+  private func layoutCenteredKeys(
+    _ keys: [KeyCapView],
+    y: CGFloat,
+    height: CGFloat,
+    keyWidth: CGFloat,
+    hGap: CGFloat
+  ) {
+    guard !keys.isEmpty else { return }
+    let totalW = CGFloat(keys.count) * keyWidth + CGFloat(keys.count - 1) * hGap
+    let startX = (bounds.width - totalW) * 0.5
+    for (idx, key) in keys.enumerated() {
+      key.frame = CGRect(
+        x: startX + CGFloat(idx) * (keyWidth + hGap),
+        y: y,
+        width: keyWidth,
+        height: height
+      )
+    }
+  }
+
+  // MARK: - Zero-Dead-Zone Nearest-Key Hit Testing
+
+  private func nearestKey(at point: CGPoint) -> KeyCapView? {
+    guard !rows.isEmpty, rowFrames.count == rows.count else { return nil }
+    var bestRow = 0
+    var bestRowDist = CGFloat.greatestFiniteMagnitude
+    for (idx, rf) in rowFrames.enumerated() {
+      let dist: CGFloat
+      if point.y < rf.minY {
+        dist = rf.minY - point.y
+      } else if point.y > rf.maxY {
+        dist = point.y - rf.maxY
+      } else {
+        dist = 0
+      }
+      if dist < bestRowDist {
+        bestRowDist = dist
+        bestRow = idx
+      }
+    }
+    let row = rows[bestRow]
+    var bestKey: KeyCapView?
+    var bestXDist = CGFloat.greatestFiniteMagnitude
+    for key in row {
+      let f = key.frame
+      if point.x >= f.minX && point.x <= f.maxX {
+        return key
+      }
+      let dx = point.x < f.minX ? (f.minX - point.x) : (point.x - f.maxX)
+      if dx < bestXDist {
+        bestXDist = dx
+        bestKey = key
+      }
+    }
+    return bestKey
+  }
+
+  private func isPointOnLanguageBadge(_ point: CGPoint, space: KeyCapView) -> Bool {
+    let badgeInGrid = space.convert(spaceLangLabel.frame.insetBy(dx: -8, dy: -6), to: self)
+    return badgeInGrid.contains(point)
+  }
+
+  // MARK: - Multi-Touch Handling with Two-Thumb Rollover
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for touch in touches {
+      let loc = touch.location(in: self)
+      guard let hitKey = nearestKey(at: loc) else { continue }
+
+      // Two-thumb rollover: commit any earlier pending character/space touch immediately
+      // so rapid alternating thumb typing never drops or reorders letters.
+      if case .character = hitKey.kind {
+        commitPendingRolloverTouches(excluding: touch)
+      } else if hitKey.kind == .space || hitKey.kind == .returnKey || hitKey.kind == .backspace {
+        commitPendingRolloverTouches(excluding: touch)
+      }
+
+      onTouchDownHaptic?()
+
+      switch hitKey.kind {
+      case .backspace:
+        hitKey.isPressed = true
+        activeTouches[touch] = ActiveTouch(
+          key: hitKey,
+          committedOnDown: true,
+          startPoint: loc,
+          isScrubbingSpace: false,
+          scrubAccumulator: 0,
+          longPressWorkItem: nil,
+          showingAccents: false
+        )
+        onBackspaceStep?()
+        startBackspaceRepeat()
+
+      case .shift:
+        hitKey.isPressed = true
+        activeTouches[touch] = ActiveTouch(
+          key: hitKey,
+          committedOnDown: true,
+          startPoint: loc,
+          isScrubbingSpace: false,
+          scrubAccumulator: 0,
+          longPressWorkItem: nil,
+          showingAccents: false
+        )
+        onShiftDown?()
+
+      case .modeSwitch(let title):
+        hitKey.isPressed = true
+        activeTouches[touch] = ActiveTouch(
+          key: hitKey,
+          committedOnDown: true,
+          startPoint: loc,
+          isScrubbingSpace: false,
+          scrubAccumulator: 0,
+          longPressWorkItem: nil,
+          showingAccents: false
+        )
+        onModeSwitch?(title)
+
+      case .subSwitch(let title):
+        hitKey.isPressed = true
+        activeTouches[touch] = ActiveTouch(
+          key: hitKey,
+          committedOnDown: true,
+          startPoint: loc,
+          isScrubbingSpace: false,
+          scrubAccumulator: 0,
+          longPressWorkItem: nil,
+          showingAccents: false
+        )
+        onSubSwitch?(title)
+
+      case .character(let ch):
+        hitKey.isPressed = true
+        showCallout(for: hitKey, owner: touch)
+        let work = scheduleAccentWorkItem(for: touch, key: hitKey, baseChar: ch)
+        activeTouches[touch] = ActiveTouch(
+          key: hitKey,
+          committedOnDown: false,
+          startPoint: loc,
+          isScrubbingSpace: false,
+          scrubAccumulator: 0,
+          longPressWorkItem: work,
+          showingAccents: false
+        )
+
+      case .space:
+        hitKey.isPressed = true
+        activeTouches[touch] = ActiveTouch(
+          key: hitKey,
+          committedOnDown: false,
+          startPoint: loc,
+          isScrubbingSpace: false,
+          scrubAccumulator: 0,
+          longPressWorkItem: nil,
+          showingAccents: false
+        )
+
+      case .returnKey:
+        hitKey.isPressed = true
+        activeTouches[touch] = ActiveTouch(
+          key: hitKey,
+          committedOnDown: false,
+          startPoint: loc,
+          isScrubbingSpace: false,
+          scrubAccumulator: 0,
+          longPressWorkItem: nil,
+          showingAccents: false
+        )
+      }
+    }
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for touch in touches {
+      guard var state = activeTouches[touch] else { continue }
+      let loc = touch.location(in: self)
+
+      if state.showingAccents, accentOwner === touch {
+        updateAccentSelection(at: loc)
+        continue
+      }
+
+      if state.key.kind == .space {
+        let prev = touch.previousLocation(in: self)
+        let totalDx = loc.x - state.startPoint.x
+        if !state.isScrubbingSpace && abs(totalDx) > 12 && (canScrubSpace?() ?? true) {
+          state.isScrubbingSpace = true
+          state.scrubAccumulator = 0
+        }
+        if state.isScrubbingSpace {
+          state.scrubAccumulator += (loc.x - prev.x)
+          let step: CGFloat = 9
+          while abs(state.scrubAccumulator) >= step {
+            let dir = state.scrubAccumulator > 0 ? 1 : -1
+            onSpaceScrub?(dir)
+            state.scrubAccumulator -= CGFloat(dir) * step
+          }
+          activeTouches[touch] = state
+        }
+        continue
+      }
+
+      if state.committedOnDown {
+        continue
+      }
+
+      guard let nextKey = nearestKey(at: loc), nextKey !== state.key else { continue }
+      // Only slide between character keys so slight thumb drift never drops a tap.
+      if case .character(let nextChar) = nextKey.kind, case .character = state.key.kind {
+        state.longPressWorkItem?.cancel()
+        state.key.isPressed = false
+        nextKey.isPressed = true
+        state.key = nextKey
+        showCallout(for: nextKey, owner: touch)
+        state.longPressWorkItem = scheduleAccentWorkItem(for: touch, key: nextKey, baseChar: nextChar)
+        activeTouches[touch] = state
+      }
+    }
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for touch in touches {
+      guard let state = activeTouches.removeValue(forKey: touch) else { continue }
+      state.longPressWorkItem?.cancel()
+      state.key.isPressed = false
+
+      if state.key.kind == .backspace {
+        stopBackspaceRepeat()
+      }
+      if calloutOwner === touch {
+        calloutView.hide()
+        calloutOwner = nil
+      }
+
+      if state.showingAccents, accentOwner === touch {
+        if let popup = accentPopup, popup.variants.indices.contains(popup.selectedIndex) {
+          let chosen = popup.variants[popup.selectedIndex]
+          dismissAccentPopup()
+          onCharacterCommit?(chosen)
+        } else {
+          dismissAccentPopup()
+        }
+        continue
+      }
+
+      if state.isScrubbingSpace || state.committedOnDown {
+        continue
+      }
+
+      switch state.key.kind {
+      case .character(let ch):
+        let output = displayTitleForChar?(ch) ?? ch
+        onCharacterCommit?(output)
+      case .space:
+        let endLoc = touch.location(in: self)
+        if let space = spaceKey,
+          isPointOnLanguageBadge(state.startPoint, space: space),
+          isPointOnLanguageBadge(endLoc, space: space)
+        {
+          onLanguageBadgeTap?()
+        } else {
+          onSpaceCommit?()
+        }
+      case .returnKey:
+        onReturnCommit?()
+      default:
+        break
+      }
+    }
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for touch in touches {
+      guard let state = activeTouches.removeValue(forKey: touch) else { continue }
+      state.longPressWorkItem?.cancel()
+      state.key.isPressed = false
+      if state.key.kind == .backspace {
+        stopBackspaceRepeat()
+      }
+      if calloutOwner === touch {
+        calloutView.hide()
+        calloutOwner = nil
+      }
+      if accentOwner === touch {
+        dismissAccentPopup()
+      }
+    }
+  }
+
+  func cancelAllTouches() {
+    for (_, state) in activeTouches {
+      state.longPressWorkItem?.cancel()
+      state.key.isPressed = false
+    }
+    activeTouches.removeAll()
+    stopBackspaceRepeat()
+    calloutView.hide()
+    calloutOwner = nil
+    dismissAccentPopup()
+  }
+
+  private func commitPendingRolloverTouches(excluding newTouch: UITouch) {
+    let candidates = activeTouches.filter { (t, st) in
+      t !== newTouch && !st.committedOnDown && !st.isScrubbingSpace && !st.showingAccents
+    }
+    for (touch, var state) in candidates {
+      switch state.key.kind {
+      case .character(let ch):
+        state.longPressWorkItem?.cancel()
+        state.longPressWorkItem = nil
+        state.committedOnDown = true
+        state.key.isPressed = false
+        activeTouches[touch] = state
+        if calloutOwner === touch {
+          calloutView.hide()
+          calloutOwner = nil
+        }
+        let output = displayTitleForChar?(ch) ?? ch
+        onCharacterCommit?(output)
+      case .space:
+        state.committedOnDown = true
+        state.key.isPressed = false
+        activeTouches[touch] = state
+        onSpaceCommit?()
+      default:
+        break
+      }
+    }
+  }
+
+  private func showCallout(for key: KeyCapView, owner: UITouch) {
+    guard case .character(let ch) = key.kind else { return }
+    let text = displayTitleForChar?(ch) ?? ch
+    calloutOwner = owner
+    calloutView.show(text: text, above: key.frame, in: bounds, palette: currentPalette)
+    bringSubviewToFront(calloutView)
+  }
+
+  // MARK: - Accelerating Backspace Repeat
+
+  private func startBackspaceRepeat() {
+    stopBackspaceRepeat()
+    backspaceRepeatCount = 0
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self else { return }
+      self.backspaceRepeatTimer = Timer.scheduledTimer(withTimeInterval: 0.065, repeats: true) {
+        [weak self] _ in
+        guard let self = self else { return }
+        self.backspaceRepeatCount += 1
+        if self.backspaceRepeatCount > 14 {
+          self.onBackspaceWordDelete?()
+        } else {
+          self.onBackspaceStep?()
+        }
+      }
+      if let timer = self.backspaceRepeatTimer {
+        RunLoop.main.add(timer, forMode: .common)
+      }
+    }
+    backspaceDelayWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: work)
+  }
+
+  private func stopBackspaceRepeat() {
+    backspaceDelayWorkItem?.cancel()
+    backspaceDelayWorkItem = nil
+    backspaceRepeatTimer?.invalidate()
+    backspaceRepeatTimer = nil
+    backspaceRepeatCount = 0
+  }
+
+  // MARK: - Slide-to-Pick Long-Press Accents
+
+  private func scheduleAccentWorkItem(
+    for touch: UITouch,
+    key: KeyCapView,
+    baseChar: String
+  ) -> DispatchWorkItem? {
+    guard let rawVariants = isAccentEnabled?(baseChar), !rawVariants.isEmpty else { return nil }
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, var state = self.activeTouches[touch], state.key === key else { return }
+      let upper = self.isUppercaseActive?() ?? false
+      let baseDisplay = upper ? baseChar.uppercased() : baseChar.lowercased()
+      let variants = [baseDisplay] + rawVariants.map { upper ? $0.uppercased() : $0 }
+      state.showingAccents = true
+      self.activeTouches[touch] = state
+      self.accentOwner = touch
+      self.calloutView.hide()
+      self.calloutOwner = nil
+      self.onTouchDownHaptic?()
+      self.showAccentPopup(for: key, variants: variants)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.34, execute: work)
+    return work
+  }
+
+  private func showAccentPopup(for key: KeyCapView, variants: [String]) {
+    dismissAccentPopup()
+    let p = currentPalette
+    let itemW: CGFloat = 34
+    let itemH: CGFloat = 42
+    let padX: CGFloat = 6
+    let padY: CGFloat = 4
+    let popupW = CGFloat(variants.count) * itemW + padX * 2
+    let popupH = itemH + padY * 2
+
+    let rawX = key.frame.midX - popupW * 0.5
+    let clampedX = max(4, min(bounds.width - popupW - 4, rawX))
+    let y = key.frame.minY - popupH - 6
+
+    let container = UIView(frame: CGRect(x: clampedX, y: y, width: popupW, height: popupH))
+    container.backgroundColor = p.calloutBg
+    container.layer.cornerRadius = 11
+    container.layer.cornerCurve = .continuous
+    container.layer.borderWidth = 1
+    container.layer.borderColor = p.border.cgColor
+    container.layer.shadowColor = UIColor.black.cgColor
+    container.layer.shadowOpacity = 0.35
+    container.layer.shadowRadius = 8
+    container.layer.shadowOffset = CGSize(width: 0, height: 4)
+    container.isUserInteractionEnabled = false
+
+    var labels: [UILabel] = []
+    for (idx, ch) in variants.enumerated() {
+      let lbl = UILabel(
+        frame: CGRect(x: padX + CGFloat(idx) * itemW, y: padY, width: itemW, height: itemH)
+      )
+      lbl.text = ch
+      lbl.textAlignment = .center
+      lbl.font = .systemFont(ofSize: 21, weight: .regular)
+      lbl.layer.cornerRadius = 7
+      lbl.layer.cornerCurve = .continuous
+      lbl.clipsToBounds = true
+      container.addSubview(lbl)
+      labels.append(lbl)
+    }
+
+    addSubview(container)
+    let defaultIdx = variants.count > 1 ? 1 : 0
+    accentPopup = AccentPopupState(
+      container: container,
+      labels: labels,
+      variants: variants,
+      selectedIndex: defaultIdx
+    )
+    styleAccentLabels()
+  }
+
+  private func updateAccentSelection(at point: CGPoint) {
+    guard var popup = accentPopup else { return }
+    let localX = point.x - popup.container.frame.minX - 6
+    let itemW: CGFloat = 34
+    let idx = max(0, min(popup.variants.count - 1, Int(floor(localX / itemW))))
+    if idx != popup.selectedIndex {
+      popup.selectedIndex = idx
+      accentPopup = popup
+      styleAccentLabels()
+    }
+  }
+
+  private func styleAccentLabels() {
+    guard let popup = accentPopup else { return }
+    let p = currentPalette
+    for (idx, lbl) in popup.labels.enumerated() {
+      if idx == popup.selectedIndex {
+        lbl.backgroundColor = p.accentBg
+        lbl.textColor = .black
+      } else {
+        lbl.backgroundColor = .clear
+        lbl.textColor = p.textPrimary
+      }
+    }
+  }
+
+  func dismissAccentPopup() {
+    accentPopup?.container.removeFromSuperview()
+    accentPopup = nil
+    accentOwner = nil
+  }
+}
+
+// MARK: - Main Keyboard View Controller
 
 final class KeyboardViewController: UIInputViewController {
   private let store = KeyboardSharedStore()
+  private let localTranscriber = KeyboardLocalSpeechTranscriber()
+  private let textCheckerQueue = DispatchQueue(
+    label: "com.dovo.keyboard.suggestions",
+    qos: .userInitiated
+  )
   private let textChecker = UITextChecker()
   private let haptic = UIImpactFeedbackGenerator(style: .light)
+
+  private var microphone: KeyboardMicrophone?
+  private var dictationPhase: DictationPhase = .idle
+  private var dictationSessionId: UUID?
+  private var dictationSamples: [Float] = []
+  private var dictationSeconds: Double = 0
+  private var dictationTargetLabel: String = "Dovo"
+  private var dictationTargetMachine: KeyboardMachineItem?
+  private var dictationErrorResetWorkItem: DispatchWorkItem?
 
   private var config = KeyboardConfig.defaultValue
   private var catalog: KeyboardRuntimeCatalog?
@@ -124,14 +1038,24 @@ final class KeyboardViewController: UIInputViewController {
   private var activeOverlay: OverlayPanel = .none
   private var activeLanguage: String = "en"
 
-  // Trackers for spacebar cursor scrub, double-space period, double-tap caps lock, repeat delete.
+  // Dirty-tracking caches so fast typing never triggers redundant UIKit work.
+  private var renderedShiftMode: ShiftMode?
+  private var renderedLayerMode: KeyboardLayer?
+  private var renderedReturnSignature: String = ""
+  private var suggestionGeneration: Int = 0
+  private var suggestionDebounceWorkItem: DispatchWorkItem?
+  private var currentSuggestions: [String] = []
+  private var currentSuggestionWord: String = ""
+  private var lexiconEntries: [(input: String, output: String)] = []
+  private var lastSeenPasteboardChangeCount: Int = -1
+  private var dismissedPasteboardChangeCount: Int = -1
+  private var quickPasteText: String?
+  private var quickPasteOtpCode: String?
   private var lastShiftTapTime: TimeInterval = 0
   private var lastSpaceTapTime: TimeInterval = 0
-  private var deleteRepeatTimer: Timer?
-  private var spaceScrubAccumulator: CGFloat = 0
-  private var isScrubbingSpace = false
+  private var ownEditTimestamp: TimeInterval = 0
 
-  // Inline Quick-Start Thread state (typed directly via QWERTY below when drawer is open).
+  // Inline Quick-Start Thread state.
   private var selectedMachineId: String?
   private var selectedProjectId: String?
   private var selectedModelId: String?
@@ -156,31 +1080,37 @@ final class KeyboardViewController: UIInputViewController {
   private var bottomStripHeightConstraint: NSLayoutConstraint?
   private let rootStack = UIStackView()
   private let topBar = UIView()
+  private let leftStatusArea = UIView()
   private let suggestionsStack = UIStackView()
+  private var suggestionButtons: [UIButton] = []
+  private let idleStatusLabel = UILabel()
+  private let quickPasteButton = UIButton(type: .system)
+  private let pendingDictationButton = UIButton(type: .system)
+  private let dictationHudStack = UIStackView()
+  private let dictationDotView = UIView()
+  private let dictationStatusLabel = UILabel()
+  private let dictationCancelButton = UIButton(type: .system)
+
   private let toolbarButtonsStack = UIStackView()
+  private var toolbarPanelButtons: [(OverlayPanel, UIButton)] = []
+  private let micButtonContainer = UIView()
+
   private let overlayContainer = UIView()
   private var overlayHeightConstraint: NSLayoutConstraint?
-  private let keyGridStack = UIStackView()
+  private let keyGrid = KeyboardTouchGridView()
   private let bottomStrip = UIView()
   private let globeButton = UIButton(type: .system)
-  private let micButton = UIButton(type: .system)
-  private var accentPopupView: UIView?
   private weak var threadPromptLabel: UILabel?
   private weak var threadStartButton: UIButton?
   private weak var quickAiPromptLabel: UILabel?
 
-  // Key button references for dynamic label/shift updates.
-  private var letterButtons: [KeyCapButton] = []
-  private var shiftButton: KeyCapButton?
-  private var returnButton: KeyCapButton?
-  private var spacebarButton: KeyCapButton?
-  private let spaceLangLabel = UILabel()
+  private var isDarkAppearance: Bool {
+    textDocumentProxy.keyboardAppearance == .dark
+      || traitCollection.userInterfaceStyle == .dark
+  }
 
   private var palette: KeyboardPalette {
-    let isDark =
-      textDocumentProxy.keyboardAppearance == .dark
-      || traitCollection.userInterfaceStyle == .dark
-    return KeyboardPalette.resolve(dark: isDark)
+    KeyboardPalette.resolve(dark: isDarkAppearance)
   }
 
   private static let accentMap: [String: [String]] = [
@@ -200,22 +1130,35 @@ final class KeyboardViewController: UIInputViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     reloadSharedState()
+    loadSupplementaryLexicon()
+    setupMicrophone()
     setupHierarchy()
-    rebuildKeyRows()
+    wireKeyGridCallbacks()
+    rebuildKeyLayer(force: true)
     applyTheme()
-    refreshSuggestions()
+    scheduleSuggestionsRefresh(immediate: true)
   }
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
+    haptic.prepare()
     reloadSharedState()
     store.writeHeartbeat(hasFullAccess: hasFullAccess)
     updateGlobeVisibility()
-    updateReturnKeyAppearance()
+    updateReturnKeyAppearance(force: true)
     applyTheme()
-    refreshSuggestions()
+    syncMicrophoneAvailability()
+    scheduleSuggestionsRefresh(immediate: true)
     if activeOverlay != .none {
       rebuildOverlay()
+    }
+  }
+
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    keyGrid.cancelAllTouches()
+    if dictationPhase != .idle {
+      cancelDictation()
     }
   }
 
@@ -229,22 +1172,100 @@ final class KeyboardViewController: UIInputViewController {
 
   override func textDidChange(_ textInput: UITextInput?) {
     super.textDidChange(textInput)
-    updateReturnKeyAppearance()
+    updateReturnKeyAppearance(force: false)
+    if textDocumentProxy.textContentType == .oneTimeCode {
+      refreshPasteboardQuickSuggestion()
+    }
+    // If this callback came immediately from our own insertText/deleteBackward, we already
+    // updated auto-cap & scheduled debounced suggestions — skip the duplicate synchronous pass.
+    let now = CACurrentMediaTime()
+    if now - ownEditTimestamp < 0.08 {
+      return
+    }
     applyAutoCapitalizationIfNeeded()
-    refreshSuggestions()
+    scheduleSuggestionsRefresh(immediate: false)
   }
 
   private func reloadSharedState() {
     config = store.loadConfig()
     activeLanguage = config.language == "nl" ? "nl" : "en"
-    clipboardEntries = store.captureSystemClipboardIfNeeded(
-      hasFullAccess: hasFullAccess,
-      enabled: config.clipboardCaptureEnabled
-    )
+    refreshPasteboardQuickSuggestion()
     snippets = store.loadSnippets()
     catalog = store.loadCatalog()
     pendingDictation = store.peekPendingDictation()
     ensureValidThreadSelections()
+  }
+
+  private func loadSupplementaryLexicon() {
+    requestSupplementaryLexicon { [weak self] lexicon in
+      let mapped = lexicon.entries.compactMap { entry -> (input: String, output: String)? in
+        let input = entry.userInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let output = entry.documentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !output.isEmpty else { return nil }
+        return (input: input.isEmpty ? output : input, output: output)
+      }
+      DispatchQueue.main.async {
+        self?.lexiconEntries = mapped
+      }
+    }
+  }
+
+  private func refreshPasteboardQuickSuggestion() {
+    if !hasFullAccess {
+      clipboardEntries = store.loadClipboardHistory()
+      quickPasteText = nil
+      quickPasteOtpCode = nil
+      return
+    }
+    let currentChangeCount = UIPasteboard.general.changeCount
+    if currentChangeCount != lastSeenPasteboardChangeCount {
+      lastSeenPasteboardChangeCount = currentChangeCount
+      if UIPasteboard.general.hasStrings,
+        let raw = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !raw.isEmpty
+      {
+        quickPasteText = String(raw.prefix(4000))
+        quickPasteOtpCode = Self.extractOtpCode(from: raw)
+      } else {
+        quickPasteText = nil
+        quickPasteOtpCode = nil
+      }
+      clipboardEntries = store.captureSystemClipboardIfNeeded(
+        hasFullAccess: hasFullAccess,
+        enabled: config.clipboardCaptureEnabled
+      )
+    } else {
+      clipboardEntries = store.loadClipboardHistory()
+    }
+    // If no OTP on local iOS pasteboard and the focused field asks for oneTimeCode,
+    // check the newest synced computer clip (e.g. 2FA code copied on Mac) too.
+    if quickPasteOtpCode == nil,
+      textDocumentProxy.textContentType == .oneTimeCode,
+      let recentClip = clipboardEntries.first,
+      let otp = Self.extractOtpCode(from: recentClip.text)
+    {
+      quickPasteOtpCode = otp
+    }
+  }
+
+  private static func extractOtpCode(from text: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, trimmed.count <= 280 else { return nil }
+    // Case 1: Pure 4-8 digit code (optionally formatted like "123-456" or "123 456").
+    let compact = trimmed.replacingOccurrences(of: "-", with: "").replacingOccurrences(of: " ", with: "")
+    if (4...8).contains(compact.count), compact.allSatisfy(\.isNumber) {
+      return compact
+    }
+    // Case 2: Verification SMS / email text containing a 4-8 digit OTP near keywords.
+    let pattern =
+      #"(?i)(?:code|otp|pin|passcode|verification|verificatie|bevestigingscode|login|auth)[^0-9]{0,20}(\d{4,8})\b"#
+    if let regex = try? NSRegularExpression(pattern: pattern),
+      let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
+      let range = Range(match.range(at: 1), in: trimmed)
+    {
+      return String(trimmed[range])
+    }
+    return nil
   }
 
   private func ensureValidThreadSelections() {
@@ -296,11 +1317,289 @@ final class KeyboardViewController: UIInputViewController {
     return machine.models.first
   }
 
+  // MARK: - Typeless-Style In-Keyboard WebKit Microphone + Dovo Studio Dictation
+
+  private func setupMicrophone() {
+    let mic = KeyboardMicrophone()
+    mic.onEvent = { [weak self] event in
+      self?.handleMicrophoneEvent(event)
+    }
+    microphone = mic
+  }
+
+  private func syncMicrophoneAvailability() {
+    microphone?.setTheme(dark: isDarkAppearance)
+    let isBusy = dictationPhase == .preparing || dictationPhase == .recording || dictationPhase == .transcribing
+    if !isBusy {
+      microphone?.setReady(hasFullAccess)
+    }
+  }
+
+  /// Resolves Dovo Studio's existing dictation target:
+  /// - Uses Dovo Studio's configured `dictationMachineId` (when `dictationMode == "runtime"`)
+  ///   if it's online, supports runtime dictation, and has a direct HTTP(S) address.
+  /// - Returns `nil` when `"This phone"` is selected or no direct HTTP(S) dictation machine is online
+  ///   (which seamlessly runs on-device Apple Speech inside the keyboard extension).
+  private func resolveDictationMachine() -> KeyboardMachineItem? {
+    guard let catalog = catalog else { return nil }
+    if catalog.dictationMode == "phone" {
+      return nil
+    }
+    let isDirectDictationCapable: (KeyboardMachineItem) -> Bool = { m in
+      m.online
+        && (m.runtimeDictationSupported ?? false)
+        && !m.address.isEmpty
+        && !m.address.hasPrefix("dovo-peer://")
+    }
+    if let targetId = catalog.dictationMachineId,
+      let target = catalog.machines.first(where: { $0.id == targetId }),
+      isDirectDictationCapable(target)
+    {
+      return target
+    }
+    if let selected = selectedMachine(), isDirectDictationCapable(selected) {
+      return selected
+    }
+    return catalog.machines.first(where: isDirectDictationCapable)
+  }
+
+  private func resolvedDictationLanguage() -> String {
+    if let pref = catalog?.dictationLanguage?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !pref.isEmpty
+    {
+      return pref
+    }
+    return activeLanguage
+  }
+
+  private func resolvedAppleSpeechLocale() -> String {
+    let lang = resolvedDictationLanguage().lowercased()
+    if lang.hasPrefix("nl") { return "nl-NL" }
+    if lang.hasPrefix("en") { return "en-US" }
+    if lang == "auto" { return activeLanguage == "nl" ? "nl-NL" : "en-US" }
+    return lang.contains("-") ? lang : (activeLanguage == "nl" ? "nl-NL" : "en-US")
+  }
+
+  private func handleMicrophoneEvent(_ event: KeyboardMicrophone.Event) {
+    switch event {
+    case .ready:
+      syncMicrophoneAvailability()
+
+    case .start:
+      triggerHaptic()
+      dictationErrorResetWorkItem?.cancel()
+      if let pending = store.peekPendingDictation() {
+        insertDictatedText(pending.text)
+        store.clearPendingDictation()
+        pendingDictation = nil
+        microphone?.setReady(hasFullAccess)
+        updateTopBarLeftContent()
+        return
+      }
+      guard hasFullAccess else {
+        showDictationError("Enable Allow Full Access in iOS Settings → Keyboards → Dovo Keyboard.")
+        microphone?.setReady(false)
+        return
+      }
+      // Reload catalog so recent Speech settings / computer online states are fresh.
+      catalog = store.loadCatalog()
+      let targetMachine = resolveDictationMachine()
+      dictationTargetMachine = targetMachine
+      dictationTargetLabel = targetMachine?.name ?? "On-device"
+      let session = UUID()
+      dictationSessionId = session
+      dictationSamples.removeAll(keepingCapacity: true)
+      dictationSeconds = 0
+      dictationPhase = .preparing
+      updateTopBarLeftContent()
+      microphone?.startCapture(session: session)
+
+    case .recording:
+      guard dictationPhase == .preparing else {
+        microphone?.abort()
+        return
+      }
+      dictationPhase = .recording
+      updateTopBarLeftContent()
+
+    case .audio(let samples, let peak):
+      guard dictationPhase == .recording else { return }
+      // Cap at 2 minutes (16 kHz * 120s) to stay well within extension memory limits.
+      if dictationSamples.count + samples.count <= 16_000 * 120 {
+        dictationSamples.append(contentsOf: samples)
+      }
+      dictationSeconds = Double(dictationSamples.count) / 16_000.0
+      updateDictationLiveIndicator(peak: peak)
+
+    case .stopped:
+      guard dictationPhase == .recording else {
+        if dictationPhase != .transcribing {
+          microphone?.setReady(hasFullAccess)
+        }
+        return
+      }
+      let capturedSamples = dictationSamples
+      let sessionId = dictationSessionId
+      dictationSamples.removeAll()
+      guard capturedSamples.count >= 2_400 else {
+        dictationPhase = .idle
+        dictationSessionId = nil
+        microphone?.setReady(hasFullAccess)
+        updateTopBarLeftContent()
+        return
+      }
+      dictationPhase = .transcribing
+      updateTopBarLeftContent()
+      runDictationTranscription(samples: capturedSamples, sessionId: sessionId)
+
+    case .error(let detail):
+      showDictationError(detail)
+      microphone?.abort()
+      microphone?.setReady(hasFullAccess)
+    }
+  }
+
+  private func runDictationTranscription(samples: [Float], sessionId: UUID?) {
+    let targetMachine = dictationTargetMachine
+    let lang = resolvedDictationLanguage()
+    let modelId = catalog?.dictationModelId
+    let appleLocale = resolvedAppleSpeechLocale()
+
+    let finishWithResult: (Result<String, Error>) -> Void = { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self = self, self.dictationSessionId == sessionId else { return }
+        self.dictationSessionId = nil
+        switch result {
+        case .success(let text):
+          let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+          self.dictationPhase = .idle
+          self.microphone?.setReady(self.hasFullAccess)
+          if !trimmed.isEmpty {
+            self.triggerHaptic()
+            self.insertDictatedText(trimmed)
+          }
+          self.updateTopBarLeftContent()
+        case .failure(let error):
+          self.showDictationError(error.localizedDescription)
+          self.microphone?.setReady(self.hasFullAccess)
+        }
+      }
+    }
+
+    let runLocalFallback: () -> Void = { [weak self] in
+      guard let self = self else { return }
+      Task {
+        do {
+          let text = try await self.localTranscriber.transcribe(
+            samples: samples,
+            localeIdentifier: appleLocale
+          )
+          finishWithResult(.success(text))
+        } catch {
+          finishWithResult(.failure(error))
+        }
+      }
+    }
+
+    if let machine = targetMachine {
+      store.transcribeDictation(
+        machine: machine,
+        samples: samples,
+        language: lang,
+        modelId: modelId
+      ) { result in
+        switch result {
+        case .success(let text):
+          finishWithResult(.success(text))
+        case .failure:
+          // Seamless fallback to on-device Apple Speech if the paired computer is unreachable
+          // or does not have its dictation model downloaded yet.
+          runLocalFallback()
+        }
+      }
+    } else {
+      runLocalFallback()
+    }
+  }
+
+  private func cancelDictation() {
+    dictationErrorResetWorkItem?.cancel()
+    dictationSessionId = nil
+    dictationSamples.removeAll()
+    dictationSeconds = 0
+    dictationPhase = .idle
+    microphone?.abort()
+    microphone?.setReady(hasFullAccess)
+    updateTopBarLeftContent()
+  }
+
+  private func showDictationError(_ message: String) {
+    dictationErrorResetWorkItem?.cancel()
+    dictationSessionId = nil
+    dictationSamples.removeAll()
+    dictationPhase = .error(message)
+    updateTopBarLeftContent()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self else { return }
+      if case .error = self.dictationPhase {
+        self.dictationPhase = .idle
+        self.updateTopBarLeftContent()
+      }
+    }
+    dictationErrorResetWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: work)
+  }
+
+  private func updateDictationLiveIndicator(peak: Float) {
+    let secs = Int(dictationSeconds)
+    let mm = secs / 60
+    let ss = secs % 60
+    let timeStr = String(format: "%d:%02d", mm, ss)
+    dictationStatusLabel.text = "\(dictationTargetLabel) · \(timeStr)"
+    let scale = CGFloat(1.0 + min(0.65, peak * 3.0))
+    dictationDotView.transform = CGAffineTransform(scaleX: scale, y: scale)
+  }
+
+  private func insertDictatedText(_ text: String) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    if activeOverlay == .quickThread {
+      if !threadPromptText.isEmpty && !threadPromptText.hasSuffix(" ") && !threadPromptText.hasSuffix("\n") {
+        threadPromptText.append(" ")
+      }
+      threadPromptText.append(trimmed)
+      threadStatusMessage = nil
+      if threadPromptLabel == nil {
+        rebuildOverlay()
+      } else {
+        refreshQuickThreadPromptUI()
+      }
+      return
+    }
+    if activeOverlay == .quickAI && quickAiCustomMode {
+      if !quickAiCustomPrompt.isEmpty && !quickAiCustomPrompt.hasSuffix(" ") {
+        quickAiCustomPrompt.append(" ")
+      }
+      quickAiCustomPrompt.append(trimmed)
+      rebuildOverlay()
+      return
+    }
+    ownEditTimestamp = CACurrentMediaTime()
+    let before = textDocumentProxy.documentContextBeforeInput ?? ""
+    let needsLeadingSpace: Bool
+    if let last = before.last {
+      needsLeadingSpace = !last.isWhitespace && last != "\n" && last != "(" && last != "[" && last != "\""
+    } else {
+      needsLeadingSpace = false
+    }
+    textDocumentProxy.insertText(needsLeadingSpace ? " \(trimmed)" : trimmed)
+    applyAutoCapitalizationIfNeeded()
+    scheduleSuggestionsRefresh(immediate: false)
+  }
+
   // MARK: - View Hierarchy
 
   private func setupHierarchy() {
-    // Keep view.translatesAutoresizingMaskIntoConstraints = true so UIKit stretches
-    // UIInputViewController.view to the full screen width across every iPhone/iPad size.
     inputView?.allowsSelfSizing = true
     view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     view.backgroundColor = .clear
@@ -319,8 +1618,8 @@ final class KeyboardViewController: UIInputViewController {
 
     NSLayoutConstraint.activate([
       rootStack.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
-      rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
-      rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
+      rootStack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      rootStack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       bottomConstraint,
       rootHeightConstraint!,
     ])
@@ -337,15 +1636,11 @@ final class KeyboardViewController: UIInputViewController {
     overlayHeightConstraint?.isActive = true
     rootStack.addArrangedSubview(overlayContainer)
 
-    keyGridStack.axis = .vertical
-    keyGridStack.alignment = .fill
-    keyGridStack.spacing = 11
-    keyGridStack.distribution = .fillEqually
-    keyGridStack.translatesAutoresizingMaskIntoConstraints = false
-    let gridHeight = keyGridStack.heightAnchor.constraint(equalToConstant: 212)
+    keyGrid.translatesAutoresizingMaskIntoConstraints = false
+    let gridHeight = keyGrid.heightAnchor.constraint(equalToConstant: 208)
     gridHeight.priority = .defaultHigh
     gridHeight.isActive = true
-    rootStack.addArrangedSubview(keyGridStack)
+    rootStack.addArrangedSubview(keyGrid)
 
     setupBottomStrip()
     rootStack.addArrangedSubview(bottomStrip)
@@ -355,7 +1650,7 @@ final class KeyboardViewController: UIInputViewController {
     let stripH: CGFloat = needsInputModeSwitchKey ? 38 : 0
     let stripGap: CGFloat = needsInputModeSwitchKey ? 6 : 0
     let overlayGap: CGFloat = activeOverlay == .none ? 0 : 6
-    let base: CGFloat = 38 + 6 + 212 + stripGap + stripH
+    let base: CGFloat = 38 + 6 + 208 + stripGap + stripH
     return base + overlayGap + overlayHeight()
   }
 
@@ -386,49 +1681,169 @@ final class KeyboardViewController: UIInputViewController {
     topBar.translatesAutoresizingMaskIntoConstraints = false
     topBar.heightAnchor.constraint(equalToConstant: 38).isActive = true
 
-    suggestionsStack.axis = .horizontal
-    suggestionsStack.spacing = 4
-    suggestionsStack.distribution = .fillEqually
-    suggestionsStack.translatesAutoresizingMaskIntoConstraints = false
-
+    leftStatusArea.translatesAutoresizingMaskIntoConstraints = false
     toolbarButtonsStack.axis = .horizontal
     toolbarButtonsStack.spacing = 4
     toolbarButtonsStack.alignment = .center
     toolbarButtonsStack.translatesAutoresizingMaskIntoConstraints = false
 
-    topBar.addSubview(suggestionsStack)
+    topBar.addSubview(leftStatusArea)
     topBar.addSubview(toolbarButtonsStack)
 
     NSLayoutConstraint.activate([
-      suggestionsStack.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 4),
-      suggestionsStack.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      suggestionsStack.heightAnchor.constraint(equalToConstant: 32),
+      leftStatusArea.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 6),
+      leftStatusArea.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+      leftStatusArea.heightAnchor.constraint(equalToConstant: 32),
 
-      toolbarButtonsStack.leadingAnchor.constraint(
-        greaterThanOrEqualTo: suggestionsStack.trailingAnchor,
-        constant: 6
-      ),
-      toolbarButtonsStack.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -4),
+      toolbarButtonsStack.leadingAnchor.constraint(equalTo: leftStatusArea.trailingAnchor, constant: 6),
+      toolbarButtonsStack.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -6),
       toolbarButtonsStack.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
       toolbarButtonsStack.heightAnchor.constraint(equalToConstant: 32),
     ])
-    suggestionsStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    leftStatusArea.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     toolbarButtonsStack.setContentHuggingPriority(.required, for: .horizontal)
 
-    rebuildToolbarButtons()
-  }
+    // Pre-allocated reusable suggestions stack (3 fixed slots — zero allocations per keystroke!).
+    suggestionsStack.axis = .horizontal
+    suggestionsStack.spacing = 4
+    suggestionsStack.distribution = .fillEqually
+    suggestionsStack.translatesAutoresizingMaskIntoConstraints = false
+    leftStatusArea.addSubview(suggestionsStack)
+    NSLayoutConstraint.activate([
+      suggestionsStack.topAnchor.constraint(equalTo: leftStatusArea.topAnchor),
+      suggestionsStack.bottomAnchor.constraint(equalTo: leftStatusArea.bottomAnchor),
+      suggestionsStack.leadingAnchor.constraint(equalTo: leftStatusArea.leadingAnchor),
+      suggestionsStack.trailingAnchor.constraint(equalTo: leftStatusArea.trailingAnchor),
+    ])
 
-  private func rebuildToolbarButtons() {
-    toolbarButtonsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    let buttons: [(String, OverlayPanel, String)] = [
+    suggestionButtons = (0..<3).map { index in
+      let btn = UIButton(type: .system)
+      btn.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+      btn.titleLabel?.lineBreakMode = .byTruncatingTail
+      btn.layer.cornerRadius = 8
+      btn.layer.cornerCurve = .continuous
+      btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
+      btn.isHidden = true
+      btn.addAction(
+        UIAction { [weak self] _ in
+          self?.handleSuggestionTapped(at: index)
+        },
+        for: .touchUpInside
+      )
+      suggestionsStack.addArrangedSubview(btn)
+      return btn
+    }
+
+    // Idle language label ("Dovo · EN" / "Dovo · NL")
+    idleStatusLabel.font = .systemFont(ofSize: 12, weight: .medium)
+    idleStatusLabel.translatesAutoresizingMaskIntoConstraints = false
+    leftStatusArea.addSubview(idleStatusLabel)
+    NSLayoutConstraint.activate([
+      idleStatusLabel.leadingAnchor.constraint(equalTo: leftStatusArea.leadingAnchor, constant: 4),
+      idleStatusLabel.centerYAnchor.constraint(equalTo: leftStatusArea.centerYAnchor),
+      idleStatusLabel.trailingAnchor.constraint(lessThanOrEqualTo: leftStatusArea.trailingAnchor),
+    ])
+
+    // One-tap iOS Clipboard / OTP paste suggestion pill
+    quickPasteButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
+    quickPasteButton.titleLabel?.lineBreakMode = .byTruncatingTail
+    quickPasteButton.layer.cornerRadius = 8
+    quickPasteButton.layer.cornerCurve = .continuous
+    quickPasteButton.contentEdgeInsets = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
+    quickPasteButton.translatesAutoresizingMaskIntoConstraints = false
+    quickPasteButton.isHidden = true
+    quickPasteButton.addAction(
+      UIAction { [weak self] _ in
+        self?.handleQuickPasteTapped()
+      },
+      for: .touchUpInside
+    )
+    leftStatusArea.addSubview(quickPasteButton)
+    NSLayoutConstraint.activate([
+      quickPasteButton.leadingAnchor.constraint(equalTo: leftStatusArea.leadingAnchor),
+      quickPasteButton.trailingAnchor.constraint(lessThanOrEqualTo: leftStatusArea.trailingAnchor),
+      quickPasteButton.centerYAnchor.constraint(equalTo: leftStatusArea.centerYAnchor),
+      quickPasteButton.heightAnchor.constraint(equalToConstant: 28),
+    ])
+
+    // Pending dictation one-tap insert pill
+    pendingDictationButton.setTitle("Insert dictation", for: .normal)
+    pendingDictationButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+    pendingDictationButton.layer.cornerRadius = 8
+    pendingDictationButton.layer.cornerCurve = .continuous
+    pendingDictationButton.contentEdgeInsets = UIEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
+    pendingDictationButton.translatesAutoresizingMaskIntoConstraints = false
+    pendingDictationButton.isHidden = true
+    pendingDictationButton.addAction(
+      UIAction { [weak self] _ in
+        guard let self = self, let pending = self.pendingDictation else { return }
+        self.triggerHaptic()
+        self.insertDictatedText(pending.text)
+        self.store.clearPendingDictation()
+        self.pendingDictation = nil
+        self.updateTopBarLeftContent()
+      },
+      for: .touchUpInside
+    )
+    leftStatusArea.addSubview(pendingDictationButton)
+    NSLayoutConstraint.activate([
+      pendingDictationButton.leadingAnchor.constraint(equalTo: leftStatusArea.leadingAnchor),
+      pendingDictationButton.centerYAnchor.constraint(equalTo: leftStatusArea.centerYAnchor),
+      pendingDictationButton.heightAnchor.constraint(equalToConstant: 28),
+    ])
+
+    // Inline live dictation HUD (replaces suggestions while dictating)
+    dictationHudStack.axis = .horizontal
+    dictationHudStack.alignment = .center
+    dictationHudStack.spacing = 6
+    dictationHudStack.translatesAutoresizingMaskIntoConstraints = false
+    dictationHudStack.isHidden = true
+
+    dictationDotView.translatesAutoresizingMaskIntoConstraints = false
+    dictationDotView.layer.cornerRadius = 4
+    dictationDotView.widthAnchor.constraint(equalToConstant: 8).isActive = true
+    dictationDotView.heightAnchor.constraint(equalToConstant: 8).isActive = true
+
+    dictationStatusLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+    dictationStatusLabel.lineBreakMode = .byTruncatingTail
+    dictationStatusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    dictationCancelButton.setImage(
+      UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)),
+      for: .normal
+    )
+    dictationCancelButton.accessibilityLabel = "Cancel dictation"
+    dictationCancelButton.layer.cornerRadius = 7
+    dictationCancelButton.layer.cornerCurve = .continuous
+    dictationCancelButton.translatesAutoresizingMaskIntoConstraints = false
+    dictationCancelButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
+    dictationCancelButton.heightAnchor.constraint(equalToConstant: 24).isActive = true
+    dictationCancelButton.addAction(
+      UIAction { [weak self] _ in
+        self?.triggerHaptic()
+        self?.cancelDictation()
+      },
+      for: .touchUpInside
+    )
+
+    dictationHudStack.addArrangedSubview(dictationDotView)
+    dictationHudStack.addArrangedSubview(dictationStatusLabel)
+    dictationHudStack.addArrangedSubview(dictationCancelButton)
+    leftStatusArea.addSubview(dictationHudStack)
+    NSLayoutConstraint.activate([
+      dictationHudStack.leadingAnchor.constraint(equalTo: leftStatusArea.leadingAnchor, constant: 2),
+      dictationHudStack.trailingAnchor.constraint(lessThanOrEqualTo: leftStatusArea.trailingAnchor),
+      dictationHudStack.centerYAnchor.constraint(equalTo: leftStatusArea.centerYAnchor),
+    ])
+
+    // Persistent toolbar buttons + persistent WKWebView mic button (never torn down!)
+    let specs: [(String, OverlayPanel, String)] = [
       ("doc.on.clipboard", .clipboard, "Clipboard"),
       ("bolt.fill", .snippets, "Snippets"),
       ("sparkles", .quickAI, "Quick AI"),
       ("plus.bubble.fill", .quickThread, "New Thread"),
     ]
-    for (symbol, panel, label) in buttons {
-      if panel == .quickAI && !config.quickAiEnabled { continue }
-      if panel == .quickThread && !config.quickThreadEnabled { continue }
+    toolbarPanelButtons = specs.map { (symbol, panel, label) in
       let btn = UIButton(type: .system)
       btn.setImage(
         UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)),
@@ -440,9 +1855,6 @@ final class KeyboardViewController: UIInputViewController {
       btn.translatesAutoresizingMaskIntoConstraints = false
       btn.widthAnchor.constraint(equalToConstant: 34).isActive = true
       btn.heightAnchor.constraint(equalToConstant: 30).isActive = true
-      let isActive = activeOverlay == panel
-      btn.backgroundColor = isActive ? palette.accentBg.withAlphaComponent(0.26) : palette.modifierBg
-      btn.tintColor = isActive ? palette.accentBg : palette.textPrimary
       btn.addAction(
         UIAction { [weak self] _ in
           self?.toggleOverlay(panel)
@@ -450,28 +1862,39 @@ final class KeyboardViewController: UIInputViewController {
         for: .touchUpInside
       )
       toolbarButtonsStack.addArrangedSubview(btn)
+      return (panel, btn)
     }
-    // Compact Dovo Dictation trigger in toolbar (avoids duplicating iOS's bottom-right mic icon).
-    let dictateBtn = UIButton(type: .system)
-    dictateBtn.setImage(
-      UIImage(systemName: "mic.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)),
-      for: .normal
-    )
-    dictateBtn.accessibilityLabel = "Dovo Dictation"
-    dictateBtn.layer.cornerRadius = 9
-    dictateBtn.layer.cornerCurve = .continuous
-    dictateBtn.translatesAutoresizingMaskIntoConstraints = false
-    dictateBtn.widthAnchor.constraint(equalToConstant: 34).isActive = true
-    dictateBtn.heightAnchor.constraint(equalToConstant: 30).isActive = true
-    dictateBtn.backgroundColor = palette.modifierBg
-    dictateBtn.tintColor = palette.textPrimary
-    dictateBtn.addAction(
-      UIAction { [weak self] _ in
-        self?.handleMicTapped()
-      },
-      for: .touchUpInside
-    )
-    toolbarButtonsStack.addArrangedSubview(dictateBtn)
+
+    micButtonContainer.translatesAutoresizingMaskIntoConstraints = false
+    micButtonContainer.layer.cornerRadius = 9
+    micButtonContainer.layer.cornerCurve = .continuous
+    micButtonContainer.clipsToBounds = true
+    micButtonContainer.widthAnchor.constraint(equalToConstant: 34).isActive = true
+    micButtonContainer.heightAnchor.constraint(equalToConstant: 30).isActive = true
+    if let webView = microphone?.webView {
+      micButtonContainer.addSubview(webView)
+      NSLayoutConstraint.activate([
+        webView.topAnchor.constraint(equalTo: micButtonContainer.topAnchor),
+        webView.bottomAnchor.constraint(equalTo: micButtonContainer.bottomAnchor),
+        webView.leadingAnchor.constraint(equalTo: micButtonContainer.leadingAnchor),
+        webView.trailingAnchor.constraint(equalTo: micButtonContainer.trailingAnchor),
+      ])
+    }
+    toolbarButtonsStack.addArrangedSubview(micButtonContainer)
+    updateToolbarButtonStyles()
+  }
+
+  private func updateToolbarButtonStyles() {
+    let p = palette
+    for (panel, btn) in toolbarPanelButtons {
+      let hidden =
+        (panel == .quickAI && !config.quickAiEnabled)
+        || (panel == .quickThread && !config.quickThreadEnabled)
+      btn.isHidden = hidden
+      let isActive = activeOverlay == panel
+      btn.backgroundColor = isActive ? p.accentBg.withAlphaComponent(0.26) : p.modifierBg
+      btn.tintColor = isActive ? p.accentBg : p.textPrimary
+    }
   }
 
   private func setupBottomStrip() {
@@ -508,237 +1931,84 @@ final class KeyboardViewController: UIInputViewController {
     rootHeightConstraint?.constant = desiredHeight()
   }
 
-  // MARK: - Key Grid (Exact Screenshot Layout)
+  // MARK: - Key Grid Callbacks & Layer Management
 
-  private func rebuildKeyRows() {
-    dismissAccentPopup()
-    keyGridStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    letterButtons.removeAll()
-    shiftButton = nil
-    returnButton = nil
-    spacebarButton = nil
-
-    switch layerMode {
-    case .letters:
-      addCharacterRow(["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"], inset: 0)
-      addCharacterRow(["a", "s", "d", "f", "g", "h", "j", "k", "l"], inset: 18)
-      addThirdLetterRow()
-      addBottomKeyRow(modeSwitchTitle: "123")
-    case .numbers:
-      addCharacterRow(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], inset: 0)
-      addCharacterRow(["-", "/", ":", ";", "(", ")", "€", "&", "@", "\""], inset: 0)
-      addThirdSymbolRow(subSwitchTitle: "#+=")
-      addBottomKeyRow(modeSwitchTitle: "ABC")
-    case .symbols:
-      addCharacterRow(["[", "]", "{", "}", "#", "%", "^", "*", "+", "="], inset: 0)
-      addCharacterRow(["_", "\\", "|", "~", "<", ">", "$", "£", "¥", "•"], inset: 0)
-      addThirdSymbolRow(subSwitchTitle: "123")
-      addBottomKeyRow(modeSwitchTitle: "ABC")
+  private func wireKeyGridCallbacks() {
+    keyGrid.onTouchDownHaptic = { [weak self] in
+      self?.triggerHaptic()
     }
-    applyTheme()
-    updateShiftAppearance()
-    updateReturnKeyAppearance()
-  }
-
-  private func makeRowStack(spacing: CGFloat = 6) -> UIStackView {
-    let row = UIStackView()
-    row.axis = .horizontal
-    row.spacing = spacing
-    row.alignment = .fill
-    row.distribution = .fill
-    row.translatesAutoresizingMaskIntoConstraints = false
-    return row
-  }
-
-  private func addCharacterRow(_ keys: [String], inset: CGFloat) {
-    let container = UIView()
-    container.translatesAutoresizingMaskIntoConstraints = false
-    let row = makeRowStack(spacing: 6)
-    row.distribution = .fillEqually
-    container.addSubview(row)
-    NSLayoutConstraint.activate([
-      row.topAnchor.constraint(equalTo: container.topAnchor),
-      row.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-      row.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: inset),
-      row.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -inset),
-    ])
-    for ch in keys {
-      let btn = createCharacterButton(ch)
-      row.addArrangedSubview(btn)
+    keyGrid.displayTitleForChar = { [weak self] baseChar in
+      guard let self = self else { return baseChar }
+      guard self.layerMode == .letters else { return baseChar }
+      return self.shiftMode == .lower ? baseChar.lowercased() : baseChar.uppercased()
     }
-    keyGridStack.addArrangedSubview(container)
-  }
-
-  private func addThirdLetterRow() {
-    let row = makeRowStack(spacing: 6)
-
-    let shift = createModifierButton(symbol: "shift", title: nil, accessibility: "Shift")
-    shift.addAction(UIAction { [weak self] _ in self?.handleShiftTap() }, for: .touchUpInside)
-    shiftButton = shift
-
-    let lettersStack = makeRowStack(spacing: 6)
-    lettersStack.distribution = .fillEqually
-    for ch in ["z", "x", "c", "v", "b", "n", "m"] {
-      lettersStack.addArrangedSubview(createCharacterButton(ch))
+    keyGrid.isUppercaseActive = { [weak self] in
+      guard let self = self else { return false }
+      return self.layerMode == .letters && self.shiftMode != .lower
     }
-
-    let backspace = createBackspaceButton()
-
-    row.addArrangedSubview(shift)
-    row.addArrangedSubview(lettersStack)
-    row.addArrangedSubview(backspace)
-
-    shift.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.132).isActive = true
-    backspace.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.132).isActive = true
-    keyGridStack.addArrangedSubview(row)
-  }
-
-  private func addThirdSymbolRow(subSwitchTitle: String) {
-    let row = makeRowStack(spacing: 6)
-
-    let subBtn = createModifierButton(symbol: nil, title: subSwitchTitle, accessibility: subSwitchTitle)
-    subBtn.addAction(
-      UIAction { [weak self] _ in
-        guard let self = self else { return }
-        self.triggerHaptic()
-        self.layerMode = (self.layerMode == .numbers) ? .symbols : .numbers
-        self.rebuildKeyRows()
-      },
-      for: .touchUpInside
-    )
-
-    let punctStack = makeRowStack(spacing: 6)
-    punctStack.distribution = .fillEqually
-    for ch in [".", ",", "?", "!", "'"] {
-      punctStack.addArrangedSubview(createCharacterButton(ch))
+    keyGrid.isAccentEnabled = { baseChar in
+      Self.accentMap[baseChar.lowercased()]
     }
-
-    let backspace = createBackspaceButton()
-
-    row.addArrangedSubview(subBtn)
-    row.addArrangedSubview(punctStack)
-    row.addArrangedSubview(backspace)
-
-    subBtn.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.145).isActive = true
-    backspace.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.145).isActive = true
-    keyGridStack.addArrangedSubview(row)
+    keyGrid.canScrubSpace = { [weak self] in
+      guard let self = self else { return false }
+      return !self.isTypingInInlinePrompt
+    }
+    keyGrid.onCharacterCommit = { [weak self] output in
+      self?.handleCharacterCommit(output)
+    }
+    keyGrid.onShiftDown = { [weak self] in
+      self?.handleShiftTap()
+    }
+    keyGrid.onBackspaceStep = { [weak self] in
+      self?.deleteBackwardChar()
+    }
+    keyGrid.onBackspaceWordDelete = { [weak self] in
+      self?.deleteBackwardWord()
+    }
+    keyGrid.onModeSwitch = { [weak self] _ in
+      guard let self = self else { return }
+      self.layerMode = (self.layerMode == .letters) ? .numbers : .letters
+      self.rebuildKeyLayer(force: false)
+    }
+    keyGrid.onSubSwitch = { [weak self] _ in
+      guard let self = self else { return }
+      self.layerMode = (self.layerMode == .numbers) ? .symbols : .numbers
+      self.rebuildKeyLayer(force: false)
+    }
+    keyGrid.onSpaceCommit = { [weak self] in
+      self?.handleSpaceTap()
+    }
+    keyGrid.onLanguageBadgeTap = { [weak self] in
+      self?.handleLanguageSwitchTap()
+    }
+    keyGrid.onSpaceScrub = { [weak self] dir in
+      self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: dir)
+    }
+    keyGrid.onReturnCommit = { [weak self] in
+      self?.handleReturnTap()
+    }
   }
 
-  private func addBottomKeyRow(modeSwitchTitle: String) {
-    let row = makeRowStack(spacing: 6)
-
-    let modeBtn = createModifierButton(symbol: nil, title: modeSwitchTitle, accessibility: modeSwitchTitle)
-    modeBtn.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
-    modeBtn.addAction(
-      UIAction { [weak self] _ in
-        guard let self = self else { return }
-        self.triggerHaptic()
-        self.layerMode = (self.layerMode == .letters) ? .numbers : .letters
-        self.rebuildKeyRows()
-      },
-      for: .touchUpInside
-    )
-
-    let space = KeyCapButton(type: .custom)
-    space.keyId = "space"
-    space.accessibilityLabel = "Space"
-    space.addAction(UIAction { [weak self] _ in self?.handleSpaceTap() }, for: .touchUpInside)
-
-    // Right-aligned "EN NL" bilingual badge matching Dominic's screenshot.
-    spaceLangLabel.translatesAutoresizingMaskIntoConstraints = false
-    spaceLangLabel.isUserInteractionEnabled = true
-    space.addSubview(spaceLangLabel)
-    NSLayoutConstraint.activate([
-      spaceLangLabel.trailingAnchor.constraint(equalTo: space.trailingAnchor, constant: -10),
-      spaceLangLabel.bottomAnchor.constraint(equalTo: space.bottomAnchor, constant: -5),
-    ])
-    let langTap = UITapGestureRecognizer(target: self, action: #selector(handleLanguageSwitchTap))
-    spaceLangLabel.addGestureRecognizer(langTap)
-
-    // Hold + drag on spacebar scrubs cursor smoothly.
-    let pan = UIPanGestureRecognizer(target: self, action: #selector(handleSpacebarPan(_:)))
-    pan.cancelsTouchesInView = true
-    space.addGestureRecognizer(pan)
-    spacebarButton = space
-
-    let ret = createModifierButton(symbol: "return", title: nil, accessibility: "Return")
-    ret.addAction(UIAction { [weak self] _ in self?.handleReturnTap() }, for: .touchUpInside)
-    returnButton = ret
-
-    row.addArrangedSubview(modeBtn)
-    row.addArrangedSubview(space)
-    row.addArrangedSubview(ret)
-
-    modeBtn.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.215).isActive = true
-    ret.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.225).isActive = true
-
-    keyGridStack.addArrangedSubview(row)
+  private func rebuildKeyLayer(force: Bool) {
+    if !force && renderedLayerMode == layerMode { return }
+    renderedLayerMode = layerMode
+    renderedShiftMode = nil
+    renderedReturnSignature = ""
+    keyGrid.configure(layer: layerMode, palette: palette)
     updateLanguageBadge()
+    updateShiftAppearance(force: true)
+    updateReturnKeyAppearance(force: true)
   }
 
-  private func createCharacterButton(_ baseChar: String) -> KeyCapButton {
-    let btn = KeyCapButton(type: .custom)
-    btn.keyId = baseChar
-    btn.setTitle(displayTitle(for: baseChar), for: .normal)
-    btn.titleLabel?.font = .systemFont(ofSize: 24, weight: .regular)
-    btn.addAction(
-      UIAction { [weak self] _ in
-        self?.handleCharacterTap(baseChar)
-      },
-      for: .touchUpInside
-    )
-    if Self.accentMap[baseChar.lowercased()] != nil {
-      let longPress = UILongPressGestureRecognizer(
-        target: self,
-        action: #selector(handleKeyLongPress(_:))
-      )
-      longPress.minimumPressDuration = 0.32
-      btn.addGestureRecognizer(longPress)
+  private func updateShiftAppearance(force: Bool = false) {
+    if !force && renderedShiftMode == shiftMode && renderedLayerMode == layerMode {
+      return
     }
-    letterButtons.append(btn)
-    return btn
-  }
+    renderedShiftMode = shiftMode
+    let upper = shiftMode != .lower
+    keyGrid.updateCharacterTitles(uppercase: upper, layer: layerMode)
 
-  private func createModifierButton(symbol: String?, title: String?, accessibility: String) -> KeyCapButton {
-    let btn = KeyCapButton(type: .custom)
-    btn.accessibilityLabel = accessibility
-    if let symbol = symbol {
-      btn.setImage(
-        UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)),
-        for: .normal
-      )
-    }
-    if let title = title {
-      btn.setTitle(title, for: .normal)
-      btn.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
-    }
-    return btn
-  }
-
-  private func createBackspaceButton() -> KeyCapButton {
-    let btn = createModifierButton(symbol: "delete.left", title: nil, accessibility: "Delete")
-    btn.addAction(
-      UIAction { [weak self] _ in
-        self?.handleBackspaceStep()
-      },
-      for: .touchDown
-    )
-    let hold = UILongPressGestureRecognizer(target: self, action: #selector(handleBackspaceHold(_:)))
-    hold.minimumPressDuration = 0.28
-    btn.addGestureRecognizer(hold)
-    return btn
-  }
-
-  private func displayTitle(for baseChar: String) -> String {
-    guard layerMode == .letters else { return baseChar }
-    return shiftMode == .lower ? baseChar.lowercased() : baseChar.uppercased()
-  }
-
-  private func updateShiftAppearance() {
-    for btn in letterButtons {
-      btn.setTitle(displayTitle(for: btn.keyId), for: .normal)
-    }
-    guard let shift = shiftButton else { return }
+    guard let shift = keyGrid.shiftKey else { return }
     let symbol: String
     switch shiftMode {
     case .lower:
@@ -748,9 +2018,9 @@ final class KeyboardViewController: UIInputViewController {
     case .capsLock:
       symbol = "capslock.fill"
     }
-    shift.setImage(
-      UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)),
-      for: .normal
+    shift.iconView.image = UIImage(
+      systemName: symbol,
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
     )
     shift.normalBg = shiftMode == .lower ? palette.modifierBg : palette.keyPressedBg
   }
@@ -775,33 +2045,37 @@ final class KeyboardViewController: UIInputViewController {
         ]
       )
     )
-    spaceLangLabel.attributedText = attr
+    keyGrid.spaceLangLabel.attributedText = attr
   }
 
-  private func updateReturnKeyAppearance() {
-    guard let ret = returnButton else { return }
+  private func updateReturnKeyAppearance(force: Bool = false) {
+    guard let ret = keyGrid.returnKey else { return }
+    let proxyType = textDocumentProxy.returnKeyType?.rawValue ?? -1
+    let sig = "\(activeOverlay)-\(quickAiCustomMode)-\(proxyType)-\(isDarkAppearance)"
+    if !force && sig == renderedReturnSignature { return }
+    renderedReturnSignature = sig
+
+    let p = palette
     if activeOverlay == .quickThread {
-      ret.setImage(
-        UIImage(systemName: "arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)),
-        for: .normal
+      ret.iconView.image = UIImage(
+        systemName: "arrow.up",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
       )
-      ret.setTitle(nil, for: .normal)
-      ret.normalBg = palette.accentBg
-      ret.tintColor = .black
+      ret.normalBg = p.accentBg
+      ret.iconView.tintColor = .black
       return
     }
     if activeOverlay == .quickAI && quickAiCustomMode {
-      ret.setImage(
-        UIImage(systemName: "sparkles", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)),
-        for: .normal
+      ret.iconView.image = UIImage(
+        systemName: "sparkles",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
       )
-      ret.setTitle(nil, for: .normal)
-      ret.normalBg = palette.accentBg
-      ret.tintColor = .black
+      ret.normalBg = p.accentBg
+      ret.iconView.tintColor = .black
       return
     }
-    ret.normalBg = palette.modifierBg
-    ret.tintColor = palette.textPrimary
+    ret.normalBg = p.modifierBg
+    ret.iconView.tintColor = p.textPrimary
     let symbol: String
     switch textDocumentProxy.returnKeyType {
     case .search, .google, .yahoo:
@@ -813,11 +2087,10 @@ final class KeyboardViewController: UIInputViewController {
     default:
       symbol = "return"
     }
-    ret.setImage(
-      UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)),
-      for: .normal
+    ret.iconView.image = UIImage(
+      systemName: symbol,
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
     )
-    ret.setTitle(nil, for: .normal)
   }
 
   private func applyTheme() {
@@ -828,48 +2101,37 @@ final class KeyboardViewController: UIInputViewController {
     overlayContainer.layer.borderWidth = 1
     overlayContainer.layer.borderColor = p.border.cgColor
 
-    for btn in letterButtons {
-      btn.normalBg = p.keyBg
-      btn.pressedBg = p.keyPressedBg
-      btn.setTitleColor(p.textPrimary, for: .normal)
-      btn.layer.shadowColor = p.keyShadow.cgColor
-    }
-    for row in keyGridStack.arrangedSubviews {
-      applyThemeToSubviews(row, palette: p)
-    }
-    if let space = spacebarButton {
-      space.normalBg = p.keyBg
-      space.pressedBg = p.keyPressedBg
-      space.layer.shadowColor = p.keyShadow.cgColor
-    }
+    keyGrid.applyPalette(p)
     globeButton.tintColor = p.textPrimary
-    micButton.tintColor = p.textPrimary
-    updateLanguageBadge()
-    updateShiftAppearance()
-    updateReturnKeyAppearance()
-    rebuildToolbarButtons()
-  }
+    idleStatusLabel.textColor = p.textMuted
+    pendingDictationButton.setTitleColor(p.accentBg, for: .normal)
+    pendingDictationButton.backgroundColor = p.accentBg.withAlphaComponent(0.18)
+    dictationCancelButton.backgroundColor = p.modifierBg
+    dictationCancelButton.tintColor = p.textPrimary
 
-  private func applyThemeToSubviews(_ root: UIView, palette p: KeyboardPalette) {
-    for sub in root.subviews {
-      if let btn = sub as? KeyCapButton {
-        if btn !== spacebarButton && !letterButtons.contains(btn) {
-          btn.normalBg = p.modifierBg
-          btn.pressedBg = p.modifierPressedBg
-          btn.setTitleColor(p.textPrimary, for: .normal)
-          btn.tintColor = p.textPrimary
-          btn.layer.shadowColor = p.keyShadow.cgColor
-        }
-      } else {
-        applyThemeToSubviews(sub, palette: p)
-      }
+    for btn in suggestionButtons {
+      btn.setTitleColor(p.textPrimary, for: .normal)
+      btn.backgroundColor = p.modifierBg
     }
+
+    updateLanguageBadge()
+    updateShiftAppearance(force: true)
+    updateReturnKeyAppearance(force: true)
+    updateToolbarButtonStyles()
+    updateTopBarLeftContent()
+    microphone?.setTheme(dark: isDarkAppearance)
   }
 
-  // MARK: - Key Input Routing (Host App vs Inline Quick Thread / Quick AI Prompt)
+  // MARK: - Ultra-Fast Key Input Routing
 
   private var isTypingInInlinePrompt: Bool {
     activeOverlay == .quickThread || (activeOverlay == .quickAI && quickAiCustomMode)
+  }
+
+  private func triggerHaptic() {
+    guard config.hapticFeedback else { return }
+    haptic.impactOccurred(intensity: 0.5)
+    haptic.prepare()
   }
 
   private func insertTypedText(_ text: String) {
@@ -886,11 +2148,17 @@ final class KeyboardViewController: UIInputViewController {
     }
     if activeOverlay == .quickAI && quickAiCustomMode {
       quickAiCustomPrompt.append(text)
-      rebuildOverlay()
+      if let lbl = quickAiPromptLabel {
+        lbl.text = quickAiCustomPrompt + "▎"
+        lbl.textColor = palette.textPrimary
+      } else {
+        rebuildOverlay()
+      }
       return
     }
+    ownEditTimestamp = CACurrentMediaTime()
     textDocumentProxy.insertText(text)
-    refreshSuggestions()
+    scheduleSuggestionsRefresh(immediate: false)
   }
 
   private func deleteBackwardChar() {
@@ -910,25 +2178,46 @@ final class KeyboardViewController: UIInputViewController {
     if activeOverlay == .quickAI && quickAiCustomMode {
       if !quickAiCustomPrompt.isEmpty {
         quickAiCustomPrompt.removeLast()
-        rebuildOverlay()
+        if let lbl = quickAiPromptLabel {
+          lbl.text =
+            quickAiCustomPrompt.isEmpty
+            ? "Type a Quick AI prompt below, then tap ✨…"
+            : quickAiCustomPrompt + "▎"
+          lbl.textColor = quickAiCustomPrompt.isEmpty ? palette.textMuted : palette.textPrimary
+        } else {
+          rebuildOverlay()
+        }
       }
       return
     }
+    ownEditTimestamp = CACurrentMediaTime()
     textDocumentProxy.deleteBackward()
-    applyAutoCapitalizationIfNeeded()
-    refreshSuggestions()
+    scheduleSuggestionsRefresh(immediate: false)
   }
 
-  private func triggerHaptic() {
-    if config.hapticFeedback {
-      haptic.impactOccurred()
+  private func deleteBackwardWord() {
+    if isTypingInInlinePrompt {
+      deleteBackwardChar()
+      return
     }
+    ownEditTimestamp = CACurrentMediaTime()
+    guard let before = textDocumentProxy.documentContextBeforeInput, !before.isEmpty else {
+      textDocumentProxy.deleteBackward()
+      return
+    }
+    var count = 0
+    for ch in before.reversed() {
+      count += 1
+      if count > 1 && ch.isWhitespace { break }
+      if count >= 24 { break }
+    }
+    for _ in 0..<max(1, count) {
+      textDocumentProxy.deleteBackward()
+    }
+    scheduleSuggestionsRefresh(immediate: false)
   }
 
-  private func handleCharacterTap(_ baseChar: String) {
-    dismissAccentPopup()
-    triggerHaptic()
-    let output = displayTitle(for: baseChar)
+  private func handleCharacterCommit(_ output: String) {
     insertTypedText(output)
     if shiftMode == .once {
       shiftMode = .lower
@@ -937,13 +2226,12 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func handleShiftTap() {
-    triggerHaptic()
-    let now = Date().timeIntervalSince1970
+    let now = CACurrentMediaTime()
     switch shiftMode {
     case .lower:
       shiftMode = .once
     case .once:
-      shiftMode = (now - lastShiftTapTime < 0.38) ? .capsLock : .lower
+      shiftMode = (now - lastShiftTapTime < 0.36) ? .capsLock : .lower
     case .capsLock:
       shiftMode = .lower
     }
@@ -952,22 +2240,46 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func handleSpaceTap() {
-    dismissAccentPopup()
-    triggerHaptic()
-    let now = Date().timeIntervalSince1970
+    let now = CACurrentMediaTime()
+    // Expand exact iOS Text Replacement shortcuts (from UILexicon) on space.
     if !isTypingInInlinePrompt,
-      now - lastSpaceTapTime < 0.32,
+      let before = textDocumentProxy.documentContextBeforeInput
+    {
+      let word = Self.extractTrailingWord(from: before)
+      if !word.isEmpty,
+        let replacement = lexiconEntries.first(where: {
+          $0.input.caseInsensitiveCompare(word) == .orderedSame
+            && $0.input.caseInsensitiveCompare($0.output) != .orderedSame
+        })
+      {
+        ownEditTimestamp = now
+        for _ in 0..<word.count {
+          textDocumentProxy.deleteBackward()
+        }
+        textDocumentProxy.insertText(replacement.output + " ")
+        lastSpaceTapTime = now
+        applyAutoCapitalizationIfNeeded()
+        scheduleSuggestionsRefresh(immediate: false)
+        return
+      }
+    }
+    if !isTypingInInlinePrompt,
+      now - lastSpaceTapTime < 0.30,
       let before = textDocumentProxy.documentContextBeforeInput,
       before.hasSuffix(" "),
       before.count >= 2
     {
       let prevChar = before[before.index(before.endIndex, offsetBy: -2)]
       if prevChar.isLetter || prevChar.isNumber {
+        ownEditTimestamp = now
         textDocumentProxy.deleteBackward()
         textDocumentProxy.insertText(". ")
         lastSpaceTapTime = 0
-        applyAutoCapitalizationIfNeeded()
-        refreshSuggestions()
+        if shiftMode == .lower && layerMode == .letters {
+          shiftMode = .once
+          updateShiftAppearance()
+        }
+        scheduleSuggestionsRefresh(immediate: false)
         return
       }
     }
@@ -975,12 +2287,13 @@ final class KeyboardViewController: UIInputViewController {
     insertTypedText(" ")
     if layerMode != .letters {
       layerMode = .letters
-      rebuildKeyRows()
+      rebuildKeyLayer(force: false)
+    } else if !isTypingInInlinePrompt {
+      applyAutoCapitalizationIfNeeded()
     }
   }
 
   private func handleReturnTap() {
-    triggerHaptic()
     if activeOverlay == .quickThread {
       submitQuickThread()
       return
@@ -993,145 +2306,27 @@ final class KeyboardViewController: UIInputViewController {
       }
       return
     }
+    ownEditTimestamp = CACurrentMediaTime()
     textDocumentProxy.insertText("\n")
-    applyAutoCapitalizationIfNeeded()
-    refreshSuggestions()
-  }
-
-  private func handleBackspaceStep() {
-    triggerHaptic()
-    deleteBackwardChar()
-  }
-
-  @objc private func handleBackspaceHold(_ gesture: UILongPressGestureRecognizer) {
-    switch gesture.state {
-    case .began:
-      deleteRepeatTimer?.invalidate()
-      deleteRepeatTimer = Timer.scheduledTimer(withTimeInterval: 0.085, repeats: true) { [weak self] _ in
-        self?.deleteBackwardChar()
-      }
-    case .ended, .cancelled, .failed:
-      deleteRepeatTimer?.invalidate()
-      deleteRepeatTimer = nil
-    default:
-      break
+    if shiftMode == .lower && layerMode == .letters {
+      shiftMode = .once
+      updateShiftAppearance()
     }
+    scheduleSuggestionsRefresh(immediate: false)
   }
 
-  @objc private func handleLanguageSwitchTap() {
+  private func handleLanguageSwitchTap() {
     triggerHaptic()
     activeLanguage = (activeLanguage == "en") ? "nl" : "en"
     config.language = activeLanguage
     config.secondaryLanguage = (activeLanguage == "en") ? "nl" : "en"
     store.saveConfig(config)
     updateLanguageBadge()
-    refreshSuggestions()
+    updateTopBarLeftContent()
+    scheduleSuggestionsRefresh(immediate: true)
   }
 
-  @objc private func handleSpacebarPan(_ gesture: UIPanGestureRecognizer) {
-    guard !isTypingInInlinePrompt else { return }
-    let translation = gesture.translation(in: view)
-    switch gesture.state {
-    case .began:
-      isScrubbingSpace = true
-      spaceScrubAccumulator = 0
-    case .changed:
-      spaceScrubAccumulator += translation.x
-      gesture.setTranslation(.zero, in: view)
-      let step: CGFloat = 10
-      while abs(spaceScrubAccumulator) >= step {
-        let dir = spaceScrubAccumulator > 0 ? 1 : -1
-        textDocumentProxy.adjustTextPosition(byCharacterOffset: dir)
-        spaceScrubAccumulator -= CGFloat(dir) * step
-      }
-    case .ended, .cancelled, .failed:
-      isScrubbingSpace = false
-      spaceScrubAccumulator = 0
-    default:
-      break
-    }
-  }
-
-  // MARK: - Long-Press Accents Popup
-
-  @objc private func handleKeyLongPress(_ gesture: UILongPressGestureRecognizer) {
-    guard gesture.state == .began, let btn = gesture.view as? KeyCapButton else { return }
-    guard let variants = Self.accentMap[btn.keyId.lowercased()], !variants.isEmpty else { return }
-    triggerHaptic()
-    showAccentPopup(for: btn, variants: variants)
-  }
-
-  private func showAccentPopup(for anchor: KeyCapButton, variants: [String]) {
-    dismissAccentPopup()
-    let p = palette
-    let popup = UIView()
-    popup.backgroundColor = p.surfaceElevated
-    popup.layer.cornerRadius = 10
-    popup.layer.cornerCurve = .continuous
-    popup.layer.borderWidth = 1
-    popup.layer.borderColor = p.border.cgColor
-    popup.layer.shadowColor = UIColor.black.cgColor
-    popup.layer.shadowOpacity = 0.35
-    popup.layer.shadowRadius = 8
-    popup.layer.shadowOffset = CGSize(width: 0, height: 4)
-    popup.translatesAutoresizingMaskIntoConstraints = false
-
-    let stack = UIStackView()
-    stack.axis = .horizontal
-    stack.spacing = 4
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    popup.addSubview(stack)
-    NSLayoutConstraint.activate([
-      stack.topAnchor.constraint(equalTo: popup.topAnchor, constant: 4),
-      stack.bottomAnchor.constraint(equalTo: popup.bottomAnchor, constant: -4),
-      stack.leadingAnchor.constraint(equalTo: popup.leadingAnchor, constant: 6),
-      stack.trailingAnchor.constraint(equalTo: popup.trailingAnchor, constant: -6),
-    ])
-
-    let upper = shiftMode != .lower
-    for ch in variants {
-      let display = upper ? ch.uppercased() : ch
-      let item = UIButton(type: .system)
-      item.setTitle(display, for: .normal)
-      item.setTitleColor(p.textPrimary, for: .normal)
-      item.titleLabel?.font = .systemFont(ofSize: 20, weight: .medium)
-      item.widthAnchor.constraint(equalToConstant: 32).isActive = true
-      item.heightAnchor.constraint(equalToConstant: 36).isActive = true
-      item.addAction(
-        UIAction { [weak self] _ in
-          guard let self = self else { return }
-          self.triggerHaptic()
-          self.insertTypedText(display)
-          if self.shiftMode == .once {
-            self.shiftMode = .lower
-            self.updateShiftAppearance()
-          }
-          self.dismissAccentPopup()
-        },
-        for: .touchUpInside
-      )
-      stack.addArrangedSubview(item)
-    }
-
-    view.addSubview(popup)
-    let anchorFrame = anchor.convert(anchor.bounds, to: view)
-    let centerConstraint = popup.centerXAnchor.constraint(equalTo: view.leadingAnchor, constant: anchorFrame.midX)
-    centerConstraint.priority = .defaultHigh
-    NSLayoutConstraint.activate([
-      centerConstraint,
-      popup.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 8),
-      popup.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -8),
-      popup.bottomAnchor.constraint(equalTo: view.topAnchor, constant: max(46, anchorFrame.minY - 4)),
-    ])
-    accentPopupView = popup
-  }
-
-  private func dismissAccentPopup() {
-    accentPopupView?.removeFromSuperview()
-    accentPopupView = nil
-  }
-
-  // MARK: - Auto-Capitalization & EN/NL Suggestions
+  // MARK: - Auto-Capitalization & Asynchronous Debounced EN/NL Suggestions
 
   private func applyAutoCapitalizationIfNeeded() {
     guard shiftMode != .capsLock, layerMode == .letters, !isTypingInInlinePrompt else { return }
@@ -1143,15 +2338,16 @@ final class KeyboardViewController: UIInputViewController {
       || before.hasSuffix(". ")
       || before.hasSuffix("! ")
       || before.hasSuffix("? ")
-    shiftMode = shouldCap ? .once : .lower
-    updateShiftAppearance()
+    let nextMode: ShiftMode = shouldCap ? .once : .lower
+    if nextMode != shiftMode {
+      shiftMode = nextMode
+      updateShiftAppearance()
+    }
   }
 
-  private func currentWordBeforeCursor() -> String {
-    guard let before = textDocumentProxy.documentContextBeforeInput else { return "" }
-    let scalars = before.unicodeScalars
+  private static func extractTrailingWord(from before: String) -> String {
     var chars: [UnicodeScalar] = []
-    for scalar in scalars.reversed() {
+    for scalar in before.unicodeScalars.reversed() {
       if CharacterSet.letters.contains(scalar) || scalar == "'" || scalar == "-" {
         chars.append(scalar)
       } else {
@@ -1161,102 +2357,231 @@ final class KeyboardViewController: UIInputViewController {
     return String(String.UnicodeScalarView(chars.reversed()))
   }
 
-  private func refreshSuggestions() {
-    suggestionsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    let p = palette
+  private func scheduleSuggestionsRefresh(immediate: Bool) {
+    suggestionDebounceWorkItem?.cancel()
+    suggestionGeneration &+= 1
+    let gen = suggestionGeneration
 
-    // Pending dictation takes top priority in the suggestion bar for one-tap insertion.
-    if let pending = pendingDictation {
-      let btn = makeSuggestionPill("Insert dictation", accent: true) { [weak self] in
-        guard let self = self else { return }
-        self.triggerHaptic()
-        self.insertTypedText(pending.text)
-        self.store.clearPendingDictation()
-        self.pendingDictation = nil
-        self.refreshSuggestions()
+    if dictationPhase != .idle || pendingDictation != nil || !config.showSuggestions || isTypingInInlinePrompt {
+      currentSuggestions = []
+      currentSuggestionWord = ""
+      updateTopBarLeftContent()
+      return
+    }
+
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, self.suggestionGeneration == gen else { return }
+      let before = self.textDocumentProxy.documentContextBeforeInput ?? ""
+      let word = Self.extractTrailingWord(from: before)
+      guard !word.isEmpty else {
+        self.currentSuggestions = []
+        self.currentSuggestionWord = ""
+        self.updateTopBarLeftContent()
+        return
       }
-      suggestionsStack.addArrangedSubview(btn)
-      return
-    }
-
-    guard config.showSuggestions, !isTypingInInlinePrompt else { return }
-    let word = currentWordBeforeCursor()
-    guard !word.isEmpty else {
-      let label = UILabel()
-      label.text = activeLanguage == "nl" ? "Dovo · NL" : "Dovo · EN"
-      label.font = .systemFont(ofSize: 12, weight: .medium)
-      label.textColor = p.textMuted
-      suggestionsStack.addArrangedSubview(label)
-      return
-    }
-
-    let checkerLang = activeLanguage == "nl" ? "nl_NL" : "en_US"
-    let range = NSRange(location: 0, length: (word as NSString).length)
-    var candidates: [String] = []
-    if let completions = textChecker.completions(forPartialWordRange: range, in: word, language: checkerLang) {
-      candidates.append(contentsOf: completions.prefix(3))
-    }
-    if candidates.count < 3 {
-      let misspelled = textChecker.rangeOfMisspelledWord(
-        in: word,
-        range: range,
-        startingAt: 0,
-        wrap: false,
-        language: checkerLang
-      )
-      if misspelled.location != NSNotFound,
-        let guesses = textChecker.guesses(forWordRange: misspelled, in: word, language: checkerLang)
-      {
-        for guess in guesses where !candidates.contains(guess) {
-          candidates.append(guess)
+      let checkerLang = self.activeLanguage == "nl" ? "nl_NL" : "en_US"
+      let lexiconSnapshot = self.lexiconEntries
+      self.textCheckerQueue.async { [weak self] in
+        guard let self = self else { return }
+        let range = NSRange(location: 0, length: (word as NSString).length)
+        var candidates: [String] = []
+        let lowerWord = word.lowercased()
+        let appendUnique: (String) -> Void = { item in
+          let clean = item.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !clean.isEmpty else { return }
+          if !candidates.contains(where: { $0.caseInsensitiveCompare(clean) == .orderedSame }) {
+            candidates.append(clean)
+          }
+        }
+        // 1. iOS Text Replacements & Contacts (UILexicon) exact matches first, then prefixes.
+        for entry in lexiconSnapshot where entry.input.caseInsensitiveCompare(word) == .orderedSame {
+          appendUnique(entry.output)
           if candidates.count >= 3 { break }
+        }
+        if candidates.count < 3 && lowerWord.count >= 2 {
+          for entry in lexiconSnapshot {
+            if entry.input.lowercased().hasPrefix(lowerWord)
+              || entry.output.lowercased().hasPrefix(lowerWord)
+            {
+              appendUnique(entry.output)
+              if candidates.count >= 3 { break }
+            }
+          }
+        }
+        // 2. Native EN/NL completions from UITextChecker.
+        if candidates.count < 3,
+          let completions = self.textChecker.completions(
+            forPartialWordRange: range,
+            in: word,
+            language: checkerLang
+          )
+        {
+          for comp in completions {
+            appendUnique(comp)
+            if candidates.count >= 3 { break }
+          }
+        }
+        // 3. Spell-check guesses for misspelled words.
+        if candidates.count < 3 {
+          let misspelled = self.textChecker.rangeOfMisspelledWord(
+            in: word,
+            range: range,
+            startingAt: 0,
+            wrap: false,
+            language: checkerLang
+          )
+          if misspelled.location != NSNotFound,
+            let guesses = self.textChecker.guesses(
+              forWordRange: misspelled,
+              in: word,
+              language: checkerLang
+            )
+          {
+            for guess in guesses {
+              appendUnique(guess)
+              if candidates.count >= 3 { break }
+            }
+          }
+        }
+        let finalCandidates = Array(candidates.prefix(3))
+        DispatchQueue.main.async { [weak self] in
+          guard let self = self, self.suggestionGeneration == gen else { return }
+          self.currentSuggestionWord = word
+          self.currentSuggestions = finalCandidates
+          self.updateTopBarLeftContent()
         }
       }
     }
-    for suggestion in candidates.prefix(3) {
-      let btn = makeSuggestionPill(suggestion, accent: false) { [weak self] in
-        self?.acceptSuggestion(suggestion, replacing: word)
-      }
-      suggestionsStack.addArrangedSubview(btn)
+    suggestionDebounceWorkItem = work
+    if immediate {
+      work.perform()
+    } else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.045, execute: work)
     }
   }
 
-  private func acceptSuggestion(_ suggestion: String, replacing currentWord: String) {
+  private func handleQuickPasteTapped() {
     triggerHaptic()
-    for _ in 0..<currentWord.count {
+    let isOtpField = textDocumentProxy.textContentType == .oneTimeCode
+    let textToInsert: String?
+    if let otp = quickPasteOtpCode, (isOtpField || quickPasteText == nil || (quickPasteText?.count ?? 0) <= 280) {
+      textToInsert = otp
+    } else {
+      textToInsert = quickPasteText
+    }
+    guard let payload = textToInsert, !payload.isEmpty else { return }
+    dismissedPasteboardChangeCount = lastSeenPasteboardChangeCount
+    quickPasteOtpCode = nil
+    quickPasteText = nil
+    insertTypedText(payload)
+    updateTopBarLeftContent()
+  }
+
+  private func updateTopBarLeftContent() {
+    let p = palette
+    if dictationPhase != .idle {
+      suggestionsStack.isHidden = true
+      idleStatusLabel.isHidden = true
+      quickPasteButton.isHidden = true
+      pendingDictationButton.isHidden = true
+      dictationHudStack.isHidden = false
+      switch dictationPhase {
+      case .idle:
+        break
+      case .preparing:
+        dictationDotView.backgroundColor = p.accentBg
+        dictationDotView.transform = .identity
+        dictationStatusLabel.text = "Starting mic…"
+        dictationStatusLabel.textColor = p.textPrimary
+      case .recording:
+        dictationDotView.backgroundColor = p.dangerBg
+        let secs = Int(dictationSeconds)
+        dictationStatusLabel.text = String(format: "%@ · %d:%02d", dictationTargetLabel, secs / 60, secs % 60)
+        dictationStatusLabel.textColor = p.textPrimary
+      case .transcribing:
+        dictationDotView.backgroundColor = p.accentBg
+        dictationDotView.transform = .identity
+        dictationStatusLabel.text = "Transcribing (\(dictationTargetLabel))…"
+        dictationStatusLabel.textColor = p.accentBg
+      case .error(let msg):
+        dictationDotView.backgroundColor = p.dangerBg
+        dictationDotView.transform = .identity
+        dictationStatusLabel.text = msg
+        dictationStatusLabel.textColor = p.dangerBg
+      }
+      return
+    }
+
+    dictationHudStack.isHidden = true
+
+    if pendingDictation != nil {
+      suggestionsStack.isHidden = true
+      idleStatusLabel.isHidden = true
+      quickPasteButton.isHidden = true
+      pendingDictationButton.isHidden = false
+      return
+    }
+    pendingDictationButton.isHidden = true
+
+    if config.showSuggestions && !isTypingInInlinePrompt && !currentSuggestions.isEmpty {
+      idleStatusLabel.isHidden = true
+      quickPasteButton.isHidden = true
+      suggestionsStack.isHidden = false
+      UIView.performWithoutAnimation {
+        for (idx, btn) in suggestionButtons.enumerated() {
+          if idx < currentSuggestions.count {
+            btn.setTitle(currentSuggestions[idx], for: .normal)
+            btn.isHidden = false
+          } else {
+            btn.isHidden = true
+          }
+        }
+      }
+      return
+    }
+
+    suggestionsStack.isHidden = true
+
+    // Surface one-tap OTP code or iOS clipboard quick-paste pill when not mid-word.
+    let hasFreshPaste = lastSeenPasteboardChangeCount != dismissedPasteboardChangeCount
+    let isOtpField = textDocumentProxy.textContentType == .oneTimeCode
+    if !isTypingInInlinePrompt, let otp = quickPasteOtpCode, (hasFreshPaste || isOtpField) {
+      idleStatusLabel.isHidden = true
+      quickPasteButton.isHidden = false
+      quickPasteButton.setTitle("Code · \(otp)", for: .normal)
+      quickPasteButton.setTitleColor(p.accentBg, for: .normal)
+      quickPasteButton.backgroundColor = p.accentBg.withAlphaComponent(0.18)
+      return
+    }
+    if !isTypingInInlinePrompt, hasFreshPaste, let clip = quickPasteText, !clip.isEmpty {
+      idleStatusLabel.isHidden = true
+      quickPasteButton.isHidden = false
+      let preview = String(clip.replacingOccurrences(of: "\n", with: " ").prefix(22))
+      let suffix = clip.count > 22 ? "…" : ""
+      quickPasteButton.setTitle("Paste · \(preview)\(suffix)", for: .normal)
+      quickPasteButton.setTitleColor(p.textPrimary, for: .normal)
+      quickPasteButton.backgroundColor = p.modifierBg
+      return
+    }
+
+    quickPasteButton.isHidden = true
+    idleStatusLabel.isHidden = isTypingInInlinePrompt
+    idleStatusLabel.text = activeLanguage == "nl" ? "Dovo · NL" : "Dovo · EN"
+  }
+
+  private func handleSuggestionTapped(at index: Int) {
+    guard currentSuggestions.indices.contains(index) else { return }
+    let suggestion = currentSuggestions[index]
+    let word = currentSuggestionWord
+    triggerHaptic()
+    ownEditTimestamp = CACurrentMediaTime()
+    for _ in 0..<word.count {
       textDocumentProxy.deleteBackward()
     }
     textDocumentProxy.insertText(suggestion + " ")
-    refreshSuggestions()
-  }
-
-  private func makeSuggestionPill(_ title: String, accent: Bool, action: @escaping () -> Void) -> UIButton {
-    let p = palette
-    let btn = UIButton(type: .system)
-    btn.setTitle(title, for: .normal)
-    btn.titleLabel?.font = .systemFont(ofSize: 13, weight: accent ? .semibold : .medium)
-    btn.titleLabel?.lineBreakMode = .byTruncatingTail
-    btn.setTitleColor(accent ? p.accentBg : p.textPrimary, for: .normal)
-    btn.backgroundColor = accent ? p.accentBg.withAlphaComponent(0.18) : p.modifierBg
-    btn.layer.cornerRadius = 8
-    btn.layer.cornerCurve = .continuous
-    btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
-    btn.addAction(UIAction { _ in action() }, for: .touchUpInside)
-    return btn
-  }
-
-  // MARK: - Bottom Mic / Host App Deep Link
-
-  private func handleMicTapped() {
-    triggerHaptic()
-    if let pending = store.peekPendingDictation() {
-      insertTypedText(pending.text)
-      store.clearPendingDictation()
-      pendingDictation = nil
-      refreshSuggestions()
-      return
-    }
-    openHostURL("dovo://keyboard-dictate")
+    currentSuggestions = []
+    currentSuggestionWord = ""
+    updateTopBarLeftContent()
   }
 
   private func openHostURL(_ urlString: String) {
@@ -1309,11 +2634,11 @@ final class KeyboardViewController: UIInputViewController {
         quickAiError = nil
       }
     }
-    rebuildToolbarButtons()
+    updateToolbarButtonStyles()
     updateHeights()
-    updateReturnKeyAppearance()
+    updateReturnKeyAppearance(force: true)
     rebuildOverlay()
-    refreshSuggestions()
+    scheduleSuggestionsRefresh(immediate: true)
   }
 
   private func currentFieldText() -> String {
@@ -1339,6 +2664,16 @@ final class KeyboardViewController: UIInputViewController {
       buildQuickThreadOverlay()
     }
     updateHeights()
+  }
+
+  private func makeRowStack(spacing: CGFloat = 6) -> UIStackView {
+    let row = UIStackView()
+    row.axis = .horizontal
+    row.spacing = spacing
+    row.alignment = .fill
+    row.distribution = .fill
+    row.translatesAutoresizingMaskIntoConstraints = false
+    return row
   }
 
   private func makeOverlayHeader(title: String, trailing: UIView? = nil) -> UIView {
@@ -1507,8 +2842,9 @@ final class KeyboardViewController: UIInputViewController {
           UIAction { [weak self] _ in
             guard let self = self else { return }
             self.triggerHaptic()
+            self.ownEditTimestamp = CACurrentMediaTime()
             self.textDocumentProxy.insertText(entry.text)
-            self.refreshSuggestions()
+            self.scheduleSuggestionsRefresh(immediate: false)
           },
           for: .touchUpInside
         )
@@ -1630,8 +2966,9 @@ final class KeyboardViewController: UIInputViewController {
           UIAction { [weak self] _ in
             guard let self = self else { return }
             self.triggerHaptic()
+            self.ownEditTimestamp = CACurrentMediaTime()
             self.textDocumentProxy.insertText(snippet.text)
-            self.refreshSuggestions()
+            self.scheduleSuggestionsRefresh(immediate: false)
           },
           for: .touchUpInside
         )
@@ -1645,6 +2982,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private func buildQuickAiOverlay() {
     let p = palette
+    quickAiPromptLabel = nil
     let machine = selectedMachine()
     let headerTitle = machine != nil ? "Quick AI · \(machine!.name)" : "Quick AI"
     let header = makeOverlayHeader(title: headerTitle)
@@ -1678,17 +3016,18 @@ final class KeyboardViewController: UIInputViewController {
 
     if quickAiCustomMode {
       let promptLabel = UILabel()
-      promptLabel.text = quickAiCustomPrompt.isEmpty ? "Type a Quick AI prompt below, then tap ✨…" : quickAiCustomPrompt
+      promptLabel.text = quickAiCustomPrompt.isEmpty ? "Type a Quick AI prompt below, then tap ✨…" : quickAiCustomPrompt + "▎"
       promptLabel.font = .systemFont(ofSize: 13)
       promptLabel.textColor = quickAiCustomPrompt.isEmpty ? p.textMuted : p.textPrimary
       promptLabel.numberOfLines = 2
+      quickAiPromptLabel = promptLabel
       stack.addArrangedSubview(promptLabel)
 
       let actions = makeRowStack(spacing: 6)
       actions.addArrangedSubview(
         makePillButton(title: "Back", highlighted: false) { [weak self] in
           self?.quickAiCustomMode = false
-          self?.updateReturnKeyAppearance()
+          self?.updateReturnKeyAppearance(force: true)
           self?.rebuildOverlay()
         }
       )
@@ -1698,7 +3037,7 @@ final class KeyboardViewController: UIInputViewController {
           let q = self.quickAiCustomPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
           guard !q.isEmpty else { return }
           self.quickAiCustomMode = false
-          self.updateReturnKeyAppearance()
+          self.updateReturnKeyAppearance(force: true)
           self.runQuickAiPrompt(q)
         }
       )
@@ -1730,6 +3069,7 @@ final class KeyboardViewController: UIInputViewController {
       row.addArrangedSubview(
         makePillButton(title: "Insert", highlighted: true) { [weak self] in
           self?.triggerHaptic()
+          self?.ownEditTimestamp = CACurrentMediaTime()
           self?.textDocumentProxy.insertText(result)
           self?.quickAiResult = nil
           self?.toggleOverlay(.quickAI)
@@ -1786,7 +3126,7 @@ final class KeyboardViewController: UIInputViewController {
       makePillButton(title: "Ask custom…", highlighted: true) { [weak self] in
         self?.quickAiCustomMode = true
         self?.quickAiCustomPrompt = ""
-        self?.updateReturnKeyAppearance()
+        self?.updateReturnKeyAppearance(force: true)
         self?.rebuildOverlay()
       }
     )
@@ -1832,7 +3172,7 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  // MARK: - Quick-Start Thread Overlay (Machine, All Projects, Model, Attachment)
+  // MARK: - Quick-Start Thread Overlay (No Project default, All Projects across Machines, Model, Attachment)
 
   private func refreshQuickThreadPromptUI() {
     let p = palette
@@ -1930,7 +3270,6 @@ final class KeyboardViewController: UIInputViewController {
     let project = selectedProject()
     let model = selectedModel()
 
-    // Composer card: multi-line prompt input preview (never overwritten by status banners).
     let promptCard = UIView()
     promptCard.backgroundColor = p.surfaceElevated
     promptCard.layer.cornerRadius = 11
@@ -1955,7 +3294,6 @@ final class KeyboardViewController: UIInputViewController {
     threadPromptLabel = promptLabel
     stack.addArrangedSubview(promptCard)
 
-    // Optional inline status / error / success banner.
     if let status = threadStatusMessage {
       let statusLabel = UILabel()
       statusLabel.font = .systemFont(ofSize: 12, weight: .medium)
@@ -1965,7 +3303,6 @@ final class KeyboardViewController: UIInputViewController {
       stack.addArrangedSubview(statusLabel)
     }
 
-    // Composer footer: scrollable Machine · Project · Model · Attachment chips + Send button.
     let footerRow = makeRowStack(spacing: 6)
     footerRow.alignment = .center
 
@@ -2059,9 +3396,7 @@ final class KeyboardViewController: UIInputViewController {
 
     refreshQuickThreadPromptUI()
 
-    // Picker list when choosing Project (all machines!), Machine, or Model.
     if threadPickerMode == .project {
-      // Quick mode row: No Project + Auto Scope (if available on current machine).
       let modesRow = makeRowStack(spacing: 6)
       if let scratch = machine.projects.first(where: { $0.kind == "scratch" }) {
         modesRow.addArrangedSubview(
@@ -2085,7 +3420,6 @@ final class KeyboardViewController: UIInputViewController {
         stack.addArrangedSubview(modesRow)
       }
 
-      // All real projects across all machines; selecting another machine's project switches automatically.
       for m in machines {
         let realProjects = m.projects.filter { $0.kind == "project" }
         for proj in realProjects {

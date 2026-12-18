@@ -407,8 +407,8 @@ export function FolderPicker({
             alignItems: 'center',
             gap: 10,
             paddingHorizontal: 14,
-            paddingVertical: 11,
-            minHeight: 52,
+            paddingVertical: 9,
+            minHeight: 46,
             backgroundColor: isSelected ? colors.selection : 'transparent',
             opacity: locked || !preferred ? 0.45 : 1,
           }}

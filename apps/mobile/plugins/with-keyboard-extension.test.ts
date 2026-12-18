@@ -194,11 +194,15 @@ describe('with-keyboard-extension', () => {
         expect(cfg.buildSettings.APPLICATION_EXTENSION_API_ONLY).toBe('YES')
       }
 
-      // Ensure output serializes cleanly as a valid pbxproj.
+      // Ensure output serializes cleanly as a valid pbxproj with all Swift sources & WebKit mic resources.
       const serialized = project.writeSync()
       expect(serialized).toContain('DovoKeyboard.appex')
       expect(serialized).toContain('KeyboardViewController.swift')
       expect(serialized).toContain('KeyboardSharedStore.swift')
+      expect(serialized).toContain('KeyboardMicrophone.swift')
+      expect(serialized).toContain('KeyboardTranscriber.swift')
+      expect(serialized).toContain('microphone.html')
+      expect(serialized).toContain('microphone-worklet.js')
 
       // Re-running must stay idempotent and update buildNumber without duplicating targets.
       const createdAgain = configureKeyboardXcodeTarget(project, {

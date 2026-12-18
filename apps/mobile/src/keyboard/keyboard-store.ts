@@ -4,8 +4,11 @@ import {
   defaultTaskHarness,
   projectMachineGroups,
   projectOrganization,
+  resolveDefaultDictationTarget,
+  runtimeComputerName,
   sortProjectGroupsByUsage,
   type Agent,
+  type DictationRuntimeCandidate,
   type RuntimeOverview,
   type RuntimeProfile,
   type Task,
@@ -92,6 +95,8 @@ export type KeyboardMachineItem = {
   readonly quickAiSupported: boolean
   readonly threadStartSupported: boolean
   readonly autoProjectSupported: boolean
+  readonly runtimeDictationSupported?: boolean
+  readonly dictationModelSelectionSupported?: boolean
   readonly scratchRepositoryId: string
   readonly projects: readonly KeyboardProjectItem[]
   readonly models: readonly KeyboardModelItem[]
@@ -102,6 +107,10 @@ export type KeyboardMachineItem = {
 export type KeyboardRuntimeCatalog = {
   readonly updatedAt: string
   readonly selectedMachineId?: string
+  readonly dictationMode?: 'runtime' | 'phone'
+  readonly dictationMachineId?: string
+  readonly dictationModelId?: string
+  readonly dictationLanguage?: string
   readonly machines: readonly KeyboardMachineItem[]
 }
 
@@ -409,11 +418,19 @@ function buildMachineModels(agents: readonly Agent[]): KeyboardModelItem[] {
   ]
 }
 
+export type KeyboardDictationPreferencesInput = {
+  readonly defaultDictationRuntimeId?: string | null
+  readonly runtimeDictationIds?: readonly string[]
+  readonly dictationModelId?: string | null
+  readonly dictationLanguage?: string | null
+}
+
 export function buildKeyboardRuntimeCatalog(input: {
   readonly profiles: readonly RuntimeProfile[]
   readonly overviews: readonly RuntimeOverview[]
   readonly selectedRuntimeId?: string | null
   readonly quickAiModelsByRuntime?: ReadonlyMap<string, readonly KeyboardQuickAiModel[]>
+  readonly dictationPreferences?: KeyboardDictationPreferencesInput
   readonly nowMs?: number
 }): KeyboardRuntimeCatalog {
   const nowMs = input.nowMs ?? Date.now()
@@ -506,6 +523,8 @@ export function buildKeyboardRuntimeCatalog(input: {
       quickAiSupported: snapshot?.quickAiSupported === true,
       threadStartSupported: snapshot?.threadStartSupported === true,
       autoProjectSupported,
+      runtimeDictationSupported: snapshot?.runtimeDictationSupported === true,
+      dictationModelSelectionSupported: snapshot?.dictationModelSelectionSupported === true,
       scratchRepositoryId: SCRATCH_PROJECT_ID,
       projects,
       models,
@@ -527,9 +546,48 @@ export function buildKeyboardRuntimeCatalog(input: {
     machines.find((item) => item.online)?.id ??
     machines[0]?.id
 
+  const dictationCandidates: DictationRuntimeCandidate[] = input.overviews.map((entry) => ({
+    runtimeId: entry.snapshot?.runtimeId ?? entry.profile.connection.runtimeId ?? entry.profile.id,
+    profileId: entry.profile.id,
+    name: runtimeComputerName(entry),
+    connected: entry.connected,
+    runtimeDictationSupported: entry.snapshot?.runtimeDictationSupported === true,
+    dictationModelSelectionSupported: entry.snapshot?.dictationModelSelectionSupported === true,
+    crossRuntimeDictationSupported: entry.snapshot?.crossRuntimeDictationSupported === true,
+  }))
+  const selectedOverview = input.selectedRuntimeId
+    ? overviewById.get(input.selectedRuntimeId)
+    : undefined
+  const threadRuntimeId =
+    selectedOverview?.snapshot?.runtimeId ??
+    selectedOverview?.profile.connection.runtimeId ??
+    input.selectedRuntimeId ??
+    undefined
+  const dictationResolution = input.dictationPreferences
+    ? resolveDefaultDictationTarget({
+        defaultDictationRuntimeId: input.dictationPreferences.defaultDictationRuntimeId ?? null,
+        runtimeDictationIds: input.dictationPreferences.runtimeDictationIds ?? [],
+        threadRuntimeId,
+        candidates: dictationCandidates,
+      })
+    : undefined
+  const dictationMode: 'runtime' | 'phone' | undefined = dictationResolution
+    ? dictationResolution.mode === 'runtime'
+      ? 'runtime'
+      : 'phone'
+    : undefined
+  const dictationMachineId =
+    dictationResolution?.mode === 'runtime' ? dictationResolution.target?.profileId : undefined
+  const dictationModelId = input.dictationPreferences?.dictationModelId?.trim() || undefined
+  const dictationLanguage = input.dictationPreferences?.dictationLanguage?.trim() || undefined
+
   return {
     updatedAt: new Date(nowMs).toISOString(),
     ...(selectedMachineId ? { selectedMachineId } : {}),
+    ...(dictationMode ? { dictationMode } : {}),
+    ...(dictationMachineId ? { dictationMachineId } : {}),
+    ...(dictationModelId ? { dictationModelId } : {}),
+    ...(dictationLanguage ? { dictationLanguage } : {}),
     machines,
   }
 }

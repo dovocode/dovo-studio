@@ -109,6 +109,11 @@ export const WebView=forwardRef((props,ref)=>{
     contents: `export const openAppLink=async(url,external)=>{window.openedLinks=(window.openedLinks??[]).concat({url,external})};export const useOpenAppLink=()=>openAppLink;`,
   },
   {
+    path: '../../ui/content/clipboard',
+    importer: mobile,
+    contents: `export const copyText=async text=>{window.copiedTexts=(window.copiedTexts??[]).concat(text)};export const readClipboardText=async()=>window.clipboardText??'';`,
+  },
+  {
     path: '../../screens/device-host-form',
     importer: mobile,
     contents: `export const deviceHostMessage=message=>message;`,

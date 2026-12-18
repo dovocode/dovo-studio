@@ -34,11 +34,18 @@ function separateExtensionPlists(project: XcodeProject) {
 
 export const KEYBOARD_TARGET_NAME = 'DovoKeyboard'
 export const KEYBOARD_APP_GROUP = 'group.com.dovo.studio'
-const KEYBOARD_SOURCE_FILES = ['KeyboardSharedStore.swift', 'KeyboardViewController.swift'] as const
+const KEYBOARD_SOURCE_FILES = [
+  'KeyboardSharedStore.swift',
+  'KeyboardMicrophone.swift',
+  'KeyboardTranscriber.swift',
+  'KeyboardViewController.swift',
+] as const
+const KEYBOARD_RESOURCE_FILES = ['microphone.html', 'microphone-worklet.js'] as const
 const KEYBOARD_ALL_FILES = [
   'Info.plist',
   'DovoKeyboard.entitlements',
   ...KEYBOARD_SOURCE_FILES,
+  ...KEYBOARD_RESOURCE_FILES,
 ] as const
 
 type PbxProject = {
@@ -122,7 +129,12 @@ export function configureKeyboardXcodeTarget(
       'Sources',
       targetUuid,
     )
-    pbx.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', targetUuid)
+    pbx.addBuildPhase(
+      KEYBOARD_RESOURCE_FILES.map((file) => `${KEYBOARD_TARGET_NAME}/${file}`),
+      'PBXResourcesBuildPhase',
+      'Resources',
+      targetUuid,
+    )
     pbx.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', targetUuid)
   }
 

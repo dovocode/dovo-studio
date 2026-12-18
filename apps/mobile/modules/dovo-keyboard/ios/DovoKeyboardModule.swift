@@ -64,8 +64,24 @@ public class DovoKeyboardModule: Module {
     return (json["hasFullAccess"] as? Bool) ?? false
   }
 
+  private func notifyWatchBridge(_ selectorName: String) {
+    DispatchQueue.main.async {
+      guard let bridgeClass = NSClassFromString("DovoWatchSessionBridge") as? NSObject.Type else {
+        return
+      }
+      let selector = NSSelectorFromString(selectorName)
+      if bridgeClass.responds(to: selector) {
+        _ = bridgeClass.perform(selector)
+      }
+    }
+  }
+
   public func definition() -> ModuleDefinition {
     Name("DovoKeyboard")
+
+    OnCreate {
+      self.notifyWatchBridge("startBridge")
+    }
 
     AsyncFunction("readFile") { (name: String) -> String? in
       let url = try self.validatedFileURL(name)
@@ -82,6 +98,10 @@ public class DovoKeyboardModule: Module {
         throw self.failure("Could not encode keyboard file as UTF-8.")
       }
       try data.write(to: url, options: .atomic)
+      if name == "catalog.json" {
+        NotificationCenter.default.post(name: Notification.Name("DovoCatalogDidUpdate"), object: nil)
+        self.notifyWatchBridge("syncCatalogNow")
+      }
       return true
     }
 

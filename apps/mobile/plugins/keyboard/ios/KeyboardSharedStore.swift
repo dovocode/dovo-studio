@@ -85,6 +85,8 @@ struct KeyboardMachineItem: Codable {
   let quickAiSupported: Bool
   let threadStartSupported: Bool
   let autoProjectSupported: Bool
+  let runtimeDictationSupported: Bool?
+  let dictationModelSelectionSupported: Bool?
   let scratchRepositoryId: String
   let projects: [KeyboardProjectItem]
   let models: [KeyboardModelItem]
@@ -95,6 +97,10 @@ struct KeyboardMachineItem: Codable {
 struct KeyboardRuntimeCatalog: Codable {
   let updatedAt: String
   let selectedMachineId: String?
+  let dictationMode: String?
+  let dictationMachineId: String?
+  let dictationModelId: String?
+  let dictationLanguage: String?
   let machines: [KeyboardMachineItem]
 }
 
@@ -604,6 +610,64 @@ final class KeyboardSharedStore {
         }
         sendMessage([attachmentId], false)
       }.resume()
+    }.resume()
+  }
+
+  /// Transcribes 16 kHz mono Float32 PCM using Dovo Studio's existing `/api/dictation/transcribe` endpoint.
+  func transcribeDictation(
+    machine: KeyboardMachineItem,
+    samples: [Float],
+    language: String,
+    modelId: String?,
+    completion: @escaping (Result<String, Error>) -> Void
+  ) {
+    guard !samples.isEmpty else {
+      completion(.success(""))
+      return
+    }
+    var pcm = Data(capacity: samples.count * 2)
+    for sample in samples {
+      let clamped = max(-1.0, min(1.0, sample))
+      let intSample = Int16(clamping: Int((clamped * 32767.0).rounded()))
+      var le = intSample.littleEndian
+      withUnsafeBytes(of: &le) { pcm.append(contentsOf: $0) }
+    }
+    var payload: [String: Any] = [
+      "id": UUID().uuidString.lowercased(),
+      "language": language.isEmpty ? "auto" : language,
+      "format": "pcm",
+      "data": pcm.base64EncodedString(),
+    ]
+    if let modelId = modelId, !modelId.isEmpty, machine.dictationModelSelectionSupported == true {
+      payload["modelId"] = modelId
+    }
+    guard
+      let req = makeRequest(
+        machine: machine,
+        path: "/api/dictation/transcribe",
+        method: "POST",
+        bodyObject: payload,
+        timeout: 60
+      )
+    else {
+      completion(.failure(apiError("Invalid computer address.")))
+      return
+    }
+    URLSession.shared.dataTask(with: req) { data, response, error in
+      if let error = error {
+        completion(.failure(error))
+        return
+      }
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+      guard (200..<300).contains(status),
+        let data = data,
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let text = json["text"] as? String
+      else {
+        completion(.failure(self.extractError(data: data, status: status)))
+        return
+      }
+      completion(.success(text.trimmingCharacters(in: .whitespacesAndNewlines)))
     }.resume()
   }
 

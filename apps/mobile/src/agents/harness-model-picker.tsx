@@ -1,6 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
 import {
   modelCatalogChoices,
   changeModelSettings,
@@ -180,89 +180,157 @@ function ComputerModelPicker({
       style={{ gap: 12 }}
     >
       <View style={{ gap: 8 }}>
-        <View
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           accessibilityLabel={uiText('Harnesses')}
-          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+          contentContainerStyle={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingVertical: 2,
+          }}
         >
-          {providers.map((choice) => (
-            <Pressable
-              key={choice.id}
-              accessibilityRole="button"
-              accessibilityLabel={choice.name}
-              accessibilityState={{ selected: filter === choice.id, disabled }}
-              disabled={disabled}
-              onPress={() => {
-                setFilter(choice.id)
+          {providers.map((choice) => {
+            const active = filter === choice.id
+            return (
+              <Pressable
+                key={choice.id}
+                accessibilityRole="button"
+                accessibilityLabel={choice.name}
+                accessibilityState={{ selected: active, disabled }}
+                disabled={disabled}
+                onPress={() => {
+                  setFilter(active ? 'all' : choice.id)
+                  setQuery('')
+                  setCustom(false)
+                }}
+                style={{
+                  minHeight: 36,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  paddingHorizontal: 11,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: active ? colors.accent : colors.border,
+                  backgroundColor: active ? colors.selection : colors.surface,
+                }}
+              >
+                <HarnessIcon provider={choice.iconProvider ?? choice.provider} size={15} />
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: 13,
+                    fontWeight: active ? '600' : '500',
+                    color: active ? colors.accent : colors.text,
+                  }}
+                >
+                  {choice.name}
+                </Text>
+              </Pressable>
+            )
+          })}
+        </ScrollView>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <SearchField
+              label={uiText('Search harnesses and models')}
+              placeholder={uiText('Find a model')}
+              value={query}
+              onChangeText={setQuery}
+              onSubmitEditing={() => {
+                const matches = [...catalogs.current.values()].flatMap((entry) => entry.matches)
+                if (filter === 'agents') {
+                  const matches = savedAgents.filter((choice) =>
+                    choice.name.toLowerCase().includes(search),
+                  )
+                  if (matches.length === 1) {
+                    const next = selectedTaskHarness(task, agents, matches[0].id, acpInstallations)
+                    if (next) choose(matches[0].id, next)
+                  }
+                } else if (matches.length === 1) matches[0]?.()
+              }}
+            />
+          </View>
+          <View style={{ flexShrink: 0, maxWidth: 150 }}>
+            <ChoiceControl
+              label={uiText('Filter models')}
+              hideLabel
+              compact
+              value={filter}
+              items={[
+                { id: 'all', name: uiText('All providers') },
+                { id: 'favorites', name: uiText('Favorites') },
+                ...(!modelsOnly ? [{ id: 'agents', name: uiText('Saved agents') }] : []),
+                ...providers.map((choice) => ({ id: choice.id, name: choice.name })),
+              ]}
+              onChange={(value) => {
+                setFilter(value)
                 setQuery('')
                 setCustom(false)
               }}
-              style={{
-                minHeight: 40,
-                maxWidth: '100%',
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-                paddingHorizontal: 12,
-                borderRadius: 999,
-                borderWidth: 1,
-                borderColor: filter === choice.id ? colors.accent : colors.border,
-                backgroundColor: filter === choice.id ? colors.selection : colors.surface,
-              }}
-            >
-              <HarnessIcon provider={choice.iconProvider ?? choice.provider} size={16} />
-              <Text
-                numberOfLines={1}
-                style={{
-                  flexShrink: 1,
-                  fontSize: 13.5,
-                  fontWeight: filter === choice.id ? '600' : '500',
-                  color: colors.text,
-                }}
-              >
-                {choice.name}
-              </Text>
-            </Pressable>
-          ))}
+            />
+          </View>
         </View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <SearchField
-            label={uiText('Search harnesses and models')}
-            placeholder={uiText('Find a model')}
-            value={query}
-            onChangeText={setQuery}
-            onSubmitEditing={() => {
-              const matches = [...catalogs.current.values()].flatMap((entry) => entry.matches)
-              if (filter === 'agents') {
-                const matches = savedAgents.filter((choice) =>
-                  choice.name.toLowerCase().includes(search),
-                )
-                if (matches.length === 1) {
-                  const next = selectedTaskHarness(task, agents, matches[0].id, acpInstallations)
-                  if (next) choose(matches[0].id, next)
-                }
-              } else if (matches.length === 1) matches[0]?.()
-            }}
-          />
-        </View>
-        <View style={{ alignSelf: 'flex-start', maxWidth: '100%' }}>
-          <ChoiceControl
-            label={uiText('Filter models')}
-            hideLabel
-            compact
-            value={filter}
-            items={[
-              { id: 'all', name: uiText('All providers') },
-              { id: 'favorites', name: uiText('Favorites') },
-              ...(!modelsOnly ? [{ id: 'agents', name: uiText('Saved agents') }] : []),
-              ...providers.map((choice) => ({ id: choice.id, name: choice.name })),
-            ]}
-            onChange={(value) => {
-              setFilter(value)
-              setQuery('')
-              setCustom(false)
-            }}
-          />
-        </View>
+        {efforts.length > 0 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            accessibilityLabel={uiText('Quick reasoning level')}
+            contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
+            {[
+              { id: '', name: uiText('Default') },
+              ...efforts,
+              ...(agent.reasoning && !efforts.some((effort) => effort.id === agent.reasoning)
+                ? [{ id: agent.reasoning, name: agent.reasoning }]
+                : []),
+            ].map((effort) => {
+              const active = (agent.reasoning ?? '') === effort.id
+              return (
+                <Pressable
+                  key={effort.id || '__default__'}
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Reasoning {value0}', { value0: effort.name })}
+                  accessibilityState={{ selected: active, disabled }}
+                  disabled={disabled}
+                  onPress={() =>
+                    choose(selection, changeModelSettings(agent, { reasoning: effort.id }, catalog))
+                  }
+                  style={{
+                    minHeight: 32,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 10,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: active ? colors.accent : colors.border,
+                    backgroundColor: active ? colors.selection : colors.surface,
+                    opacity: disabled ? 0.45 : 1,
+                  }}
+                >
+                  {effort.id === 'ultra' && (
+                    <Icon name="ultra" size={12} color={active ? colors.accent : colors.muted} />
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: active ? '600' : '500',
+                      color: active ? colors.accent : colors.text,
+                    }}
+                  >
+                    {effort.name}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+        )}
       </View>
       <View
         accessibilityLabel={
@@ -543,34 +611,6 @@ function ComputerModelPicker({
           {preferenceError}
         </Text>
       )}
-      {filter !== 'agents' && (
-        <View style={{ gap: 6 }}>
-          <Text style={[styles.muted, { fontSize: 13, paddingHorizontal: 12 }]}>
-            <InterfaceText>{'Catalog'}</InterfaceText>
-          </Text>
-          <View style={{ backgroundColor: colors.surface, borderRadius: 16, overflow: 'hidden' }}>
-            <View
-              style={{
-                minHeight: 48,
-                paddingHorizontal: 14,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              <Text style={{ flex: 1, color: colors.text, fontSize: 16 }}>
-                {uiText('Manage hidden models')}
-              </Text>
-              <Switch
-                accessibilityLabel={uiText('Manage hidden models')}
-                value={manageHidden}
-                onValueChange={setManageHidden}
-                trackColor={{ true: colors.accent }}
-              />
-            </View>
-          </View>
-        </View>
-      )}
       <Action
         secondary
         label={catalogExpanded ? uiText('Hide catalog settings') : uiText('Catalog settings')}
@@ -579,28 +619,35 @@ function ComputerModelPicker({
       {catalogExpanded && filter !== 'agents' && (
         <>
           <View style={{ backgroundColor: colors.surface, borderRadius: 16, overflow: 'hidden' }}>
-            {[{ label: uiText('Legacy models'), value: showLegacy, change: setShowLegacy }].map(
-              (control) => (
-                <View
-                  key={control.label}
-                  style={{
-                    minHeight: 48,
-                    paddingHorizontal: 14,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <Text style={{ flex: 1, color: colors.text, fontSize: 16 }}>{control.label}</Text>
-                  <Switch
-                    accessibilityLabel={control.label}
-                    value={control.value}
-                    onValueChange={control.change}
-                    trackColor={{ true: colors.accent }}
-                  />
-                </View>
-              ),
-            )}
+            {[
+              {
+                label: uiText('Manage hidden models'),
+                value: manageHidden,
+                change: setManageHidden,
+              },
+              { label: uiText('Legacy models'), value: showLegacy, change: setShowLegacy },
+            ].map((control, index) => (
+              <View
+                key={control.label}
+                style={{
+                  minHeight: 48,
+                  paddingHorizontal: 14,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  borderTopWidth: index ? 1 : 0,
+                  borderTopColor: colors.border,
+                }}
+              >
+                <Text style={{ flex: 1, color: colors.text, fontSize: 16 }}>{control.label}</Text>
+                <Switch
+                  accessibilityLabel={control.label}
+                  value={control.value}
+                  onValueChange={control.change}
+                  trackColor={{ true: colors.accent }}
+                />
+              </View>
+            ))}
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -688,9 +735,7 @@ function ProviderModels({
 
   const { colors, styles } = useTheme()
   const connected = useSelectedRuntime(runtimeProvider, selectPickerConnected)
-  const [expanded, setExpanded] = useState(
-    selected || ['codex', 'claude'].includes(candidate.provider),
-  )
+  const [expanded, setExpanded] = useState(selected)
   const [limit, setLimit] = useState(pageSize)
   const open = narrowed || expanded
   const { catalog, loading, error, refresh, canDiscover } = useModelCatalog(candidate, open)

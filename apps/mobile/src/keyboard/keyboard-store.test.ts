@@ -132,8 +132,12 @@ describe('keyboard-store', () => {
         pulls: null,
         pullError: null,
         snapshot: {
+          runtimeId: 'rt-mac-studio',
           quickAiSupported: true,
           threadStartSupported: true,
+          runtimeDictationSupported: true,
+          dictationModelSelectionSupported: true,
+          crossRuntimeDictationSupported: true,
           workspace: {
             repositories: [
               { id: SCRATCH_PROJECT_ID, name: 'No Project', kind: 'scratch', path: '/tmp/scratch' },
@@ -187,10 +191,22 @@ describe('keyboard-store', () => {
       profiles,
       overviews,
       selectedRuntimeId: 'mac-studio',
+      dictationPreferences: {
+        defaultDictationRuntimeId: 'rt-mac-studio',
+        runtimeDictationIds: ['rt-mac-studio'],
+        dictationModelId: 'parakeet-tdt-0.6b-v3',
+        dictationLanguage: 'nl',
+      },
       nowMs,
     })
 
     expect(catalog.selectedMachineId).toBe('mac-studio')
+    expect(catalog.dictationMode).toBe('runtime')
+    expect(catalog.dictationMachineId).toBe('mac-studio')
+    expect(catalog.dictationModelId).toBe('parakeet-tdt-0.6b-v3')
+    expect(catalog.dictationLanguage).toBe('nl')
+    expect(catalog.machines[0]?.runtimeDictationSupported).toBe(true)
+    expect(catalog.machines[0]?.dictationModelSelectionSupported).toBe(true)
     expect(catalog.machines[0]?.id).toBe('mac-studio')
     // Preserves HTTP LAN/VPN address without upgrading to HTTPS.
     expect(catalog.machines[0]?.address).toBe('http://100.64.0.10:7777')

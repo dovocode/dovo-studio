@@ -22,6 +22,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>DovoKeyboardAppGroupId</key>
 	<string>group.com.dovo.studio</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Use the microphone for dictation directly inside Dovo Keyboard.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Turn your speech into text directly inside Dovo Keyboard.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

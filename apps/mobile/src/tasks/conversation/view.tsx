@@ -1431,18 +1431,32 @@ export function Conversation({
           onLayout={viewport.refresh}
         >
           {emptyDraft && !task.bot && !!startModes && !newestFirst.length ? (
-            <View
+            <ScrollView
               testID="Conversation messages"
-              style={{
-                flex: 1,
-                paddingTop: 44,
-                paddingHorizontal: 20,
+              keyboardShouldPersistTaps="handled"
+              contentInsetAdjustmentBehavior="automatic"
+              style={{ flex: 1 }}
+              contentContainerStyle={{
+                flexGrow: 1,
+                justifyContent: 'center',
+                paddingTop: 12,
+                paddingHorizontal: 16,
                 paddingBottom: 12,
+                gap: 12,
               }}
             >
-              {listEmpty}
-              {listHeader}
-            </View>
+              <View style={{ width: '100%', alignItems: 'center' }}>
+                <TaskEmptyState
+                  startModes={startModes}
+                  projectName={project?.kind !== 'scratch' ? project?.name : undefined}
+                />
+              </View>
+              {children && (
+                <View style={{ width: '100%', maxWidth: 480, alignSelf: 'center', gap: 6 }}>
+                  {children}
+                </View>
+              )}
+            </ScrollView>
           ) : (
             <FlatList
               key={positionKey}

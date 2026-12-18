@@ -1,0 +1,276 @@
+<!doctype html>
+<html>
+  <head>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+      }
+      button {
+        appearance: none;
+        -webkit-appearance: none;
+        border: 0;
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        border-radius: 9px;
+        background: rgba(255, 255, 255, 0.11);
+        color: rgba(250, 250, 252, 0.98);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition:
+          background 0.12s ease,
+          transform 0.08s ease;
+      }
+      button:active {
+        transform: scale(0.94);
+      }
+      button.light {
+        background: rgba(173, 178, 190, 0.72);
+        color: rgba(20, 20, 26, 0.96);
+      }
+      button.recording {
+        background: #ef4444;
+        color: #ffffff;
+      }
+      button.working {
+        background: rgba(111, 168, 223, 0.28);
+        color: #6fa8df;
+      }
+      button:disabled {
+        opacity: 0.45;
+      }
+      svg {
+        width: 15px;
+        height: 15px;
+        display: block;
+      }
+      .spin {
+        width: 13px;
+        height: 13px;
+        border: 2px solid currentColor;
+        border-top-color: transparent;
+        border-radius: 50%;
+        animation: dovo-spin 0.7s linear infinite;
+      }
+      @keyframes dovo-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <button
+      id="record"
+      type="button"
+      aria-label="Dovo Dictation"
+      onclick="toggle()"
+      disabled
+    ></button>
+    <script>
+      const MIC_SVG =
+        '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a1 1 0 1 1 2 0 7 7 0 0 1-6 6.93V21h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-3.07A7 7 0 0 1 5 11a1 1 0 1 1 2 0 5 5 0 0 0 10 0z"/></svg>'
+      const STOP_SVG =
+        '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>'
+      const SPIN_HTML = '<span class="spin" aria-hidden="true"></span>'
+
+      let context, stream, source, worklet
+      let generation = 0
+      let recording = false
+      let busy = false
+      let session = null
+      let closedSession
+      let darkTheme = true
+
+      const button = document.getElementById('record')
+      const report = (kind, extra = {}) => {
+        try {
+          window.webkit.messageHandlers.capture.postMessage({ kind, session, ...extra })
+        } catch (_) {}
+      }
+
+      function renderIcon(mode) {
+        button.className = darkTheme ? '' : 'light'
+        if (mode === 'recording') {
+          button.className = 'recording'
+          button.innerHTML = STOP_SVG
+        } else if (mode === 'working') {
+          button.className = 'working'
+          button.innerHTML = SPIN_HTML
+        } else {
+          button.innerHTML = MIC_SVG
+        }
+      }
+
+      function setTheme(isDark) {
+        darkTheme = !!isDark
+        if (recording) renderIcon('recording')
+        else if (busy) renderIcon('working')
+        else renderIcon('idle')
+      }
+
+      function ready() {
+        recording = false
+        busy = false
+        button.disabled = false
+        renderIcon('idle')
+      }
+
+      function disable() {
+        button.disabled = true
+      }
+
+      function toggle() {
+        if (recording) {
+          stopCapture()
+          return
+        }
+        if (busy) return
+        busy = true
+        button.disabled = true
+        renderIcon('working')
+        report('start')
+      }
+
+      async function startCapture(id) {
+        session = id
+        closedSession = undefined
+        const token = ++generation
+        try {
+          const acquired = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+          if (token !== generation) {
+            acquired.getTracks().forEach((t) => t.stop())
+            return
+          }
+          stream = acquired
+          context = new AudioContext()
+          await context.resume()
+          if (token !== generation) return
+          await context.audioWorklet.addModule('microphone-worklet.js')
+          if (token !== generation) return
+          source = context.createMediaStreamSource(stream)
+          worklet = new AudioWorkletNode(context, 'dovo-pcm', {
+            numberOfInputs: 1,
+            numberOfOutputs: 0,
+          })
+          worklet.port.onmessage = (e) => {
+            if (token !== generation) return
+            if (e.data.samples) {
+              report('audio', { samples: e.data.samples, peak: e.data.peak || 0 })
+            }
+            if (e.data.flushed) {
+              finishStop()
+            }
+          }
+          source.connect(worklet)
+          stream.getAudioTracks()[0].onended = () => {
+            if (recording) {
+              report('error', { detail: 'Microphone interrupted.' })
+              abortCapture()
+            }
+          }
+          recording = true
+          busy = false
+          button.disabled = false
+          renderIcon('recording')
+          report('recording')
+        } catch (e) {
+          if (token !== generation) return
+          report('error', {
+            detail: (e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : String(e)),
+          })
+          stopCapture()
+        }
+      }
+
+      async function finishStop() {
+        if (closedSession === session) return
+        const stoppedSession = session
+        closedSession = session
+        generation++
+        if (stream) {
+          stream.getTracks().forEach((t) => {
+            t.onended = null
+            t.stop()
+          })
+        }
+        stream = null
+        if (source) source.disconnect()
+        if (worklet) worklet.disconnect()
+        source = null
+        worklet = null
+        const closing = context
+        context = null
+        if (closing && closing.state !== 'closed') {
+          try {
+            await closing.close()
+          } catch (_) {}
+        }
+        report('stopped', { session: stoppedSession })
+      }
+
+      function abortCapture() {
+        recording = false
+        busy = true
+        button.disabled = true
+        renderIcon('working')
+        finishStop()
+      }
+
+      function stopCapture() {
+        const wasRecording = recording
+        recording = false
+        busy = true
+        button.disabled = true
+        renderIcon('working')
+        if (wasRecording && worklet) {
+          // Flush while the input clock still runs; stopping the track first can suspend
+          // the worklet before its flush acknowledgement is delivered on iOS.
+          const token = generation
+          worklet.port.postMessage('flush')
+          setTimeout(() => {
+            if (token === generation) {
+              report('error', { detail: 'Audio finalization was interrupted.' })
+              finishStop()
+            }
+          }, 1500)
+        } else {
+          finishStop()
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && (recording || busy)) abortCapture()
+      })
+      window.addEventListener('pagehide', () => {
+        if (recording || busy) abortCapture()
+      })
+
+      renderIcon('idle')
+      report('ready')
+    </script>
+  </body>
+</html>

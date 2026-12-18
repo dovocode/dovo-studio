@@ -17,11 +17,12 @@ export function TaskEmptyState({
     <View
       testID="Thread start"
       style={{
-        flex: 1,
+        flex: startModes ? undefined : 1,
+        width: '100%',
         justifyContent: 'center',
         alignItems: 'center',
         gap: 8,
-        paddingVertical: 16,
+        paddingVertical: startModes ? 6 : 16,
         paddingHorizontal: 4,
       }}
     >

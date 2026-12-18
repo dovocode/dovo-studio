@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 import * as runtimeProvider from '../runtime/connection/provider'
 import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
+import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { fetchQuickAiOptions } from '../shell/quick-ai-client'
 import { claimLaunchRoute } from '../shell/launch-route'
 import { taskHref } from '../shell/task-route'
@@ -36,6 +37,7 @@ export function useKeyboardBridge(): void {
     sameRuntimeSlice,
   )
 
+  const preferences = useMobilePreferences()
   const quickAiCacheRef = useRef<Map<string, readonly KeyboardQuickAiModel[]>>(new Map())
 
   useEffect(() => {
@@ -73,6 +75,12 @@ export function useKeyboardBridge(): void {
         overviews,
         selectedRuntimeId: selectedId,
         quickAiModelsByRuntime: quickAiCacheRef.current,
+        dictationPreferences: {
+          defaultDictationRuntimeId: preferences.defaultDictationRuntimeId,
+          runtimeDictationIds: preferences.runtimeDictationIds,
+          dictationModelId: preferences.dictationModelId,
+          dictationLanguage: preferences.dictationLanguage,
+        },
       })
       await writeKeyboardCatalog(catalog)
     }
@@ -81,7 +89,15 @@ export function useKeyboardBridge(): void {
     return () => {
       active = false
     }
-  }, [profiles, overviews, selectedId])
+  }, [
+    profiles,
+    overviews,
+    selectedId,
+    preferences.defaultDictationRuntimeId,
+    preferences.runtimeDictationIds,
+    preferences.dictationModelId,
+    preferences.dictationLanguage,
+  ])
 
   useEffect(() => {
     let active = true
