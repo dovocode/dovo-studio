@@ -761,7 +761,7 @@ export function SharedBrowserActions({
               ? 'Send image to a thread'
               : selection?.kind === 'link'
                 ? 'Send link to a thread'
-                : 'Send to a thread'}
+                : 'Add selection to a thread'}
           </DialogTitle>
           <DialogDescription>
             {deliveryMode === 'send'
@@ -807,7 +807,11 @@ export function SharedBrowserActions({
               <img
                 className="max-h-36 max-w-full rounded-md"
                 src={selection.image}
-                alt="Image to attach to the thread"
+                alt={
+                  selection.kind === 'image'
+                    ? 'Image to attach to the thread'
+                    : 'Screenshot to attach to the draft'
+                }
               />
               {selection.investigation && comparisonProfile && (
                 <BrowserComparison
@@ -826,7 +830,7 @@ export function SharedBrowserActions({
                 disabled={busy}
                 onClick={() => setSelection({ ...selection, image: undefined })}
               >
-                Remove image
+                {selection.kind === 'image' ? 'Remove image' : 'Remove screenshot'}
               </Button>
             </div>
           )}
@@ -861,7 +865,14 @@ export function SharedBrowserActions({
               onValueChange={setProjectId}
               disabled={busy || !store.connected}
             >
-              <SelectTrigger aria-label="Project for new thread" className="min-w-0 flex-1">
+              <SelectTrigger
+                aria-label={
+                  deliveryMode === 'draft'
+                    ? 'Project for new draft thread'
+                    : 'Project for new thread'
+                }
+                className="min-w-0 flex-1"
+              >
                 <SelectValue placeholder="Choose project on this computer…" />
               </SelectTrigger>
               <SelectContent>
