@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["DovoKeyboardModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.dovokeyboard.DovoKeyboardModule"]
+  }
+}

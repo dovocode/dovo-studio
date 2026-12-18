@@ -133,6 +133,16 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
             'speech voice siri language dictation read replies aloud speaking speed driving car',
         },
         {
+          title: uiText('System keyboard'),
+          subtitle: uiText('Clipboard history, snippets, Quick AI and quick threads'),
+          icon: 'device',
+          path: '/settings/keyboard',
+          group: 'Chat & voice',
+          local: true,
+          keywords:
+            'keyboard ime ios android clipboard history snippets templates quick ai dictation en nl',
+        },
+        {
           title: uiText('Notifications'),
           subtitle: uiText('Task alerts, computer subscriptions and Live Activities'),
           icon: 'settings',

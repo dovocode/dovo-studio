@@ -1,0 +1,424 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { randomUUID } from 'expo-crypto'
+import { useCallback, useContext, useEffect, useState } from 'react'
+import { Platform, View } from 'react-native'
+import {
+  clearUnpinnedClipboard,
+  DEFAULT_KEYBOARD_CONFIG,
+  removeClipboardEntry,
+  removeSnippet,
+  STARTER_SNIPPETS,
+  toggleClipboardPin,
+  upsertSnippet,
+  type KeyboardClipboardEntry,
+  type KeyboardConfig,
+  type KeyboardLanguage,
+  type KeyboardSnippet,
+} from '../keyboard/keyboard-store'
+import {
+  getKeyboardStatus,
+  openSystemKeyboardSettings,
+  readKeyboardClipboardHistory,
+  readKeyboardConfig,
+  readKeyboardSnippets,
+  showAndroidInputMethodPicker,
+  writeKeyboardClipboardHistory,
+  writeKeyboardConfig,
+  writeKeyboardSnippets,
+  writePendingKeyboardDictation,
+  type NativeKeyboardStatus,
+} from '../keyboard/keyboard-native'
+import { useDictation } from '../tasks/composer/use-dictation'
+import { copyText } from '../ui/content/clipboard'
+import { Text } from '../ui/content/text'
+import { ScreenHeader } from '../ui/layout/screen-header'
+import { SettingsAction, SettingsChoice, SettingsField } from './settings-controls'
+import { SettingsGroup, SettingsSwitchRow } from './settings-group'
+import { SettingsScrollView, SettingsSearchContext } from './settings-search'
+import { SettingsPage, useSettingsTheme } from './settings-theme'
+
+export default function KeyboardSettingsScreen() {
+  const uiText = useInterfaceText()
+  const { colors, styles } = useSettingsTheme()
+  const settingsAnchor = useContext(SettingsSearchContext)
+
+  const [status, setStatus] = useState<NativeKeyboardStatus>({
+    supported: Platform.OS !== 'web',
+    enabled: false,
+    fullAccessLikely: Platform.OS === 'android',
+    platform: Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web',
+  })
+  const [config, setConfig] = useState<KeyboardConfig>(DEFAULT_KEYBOARD_CONFIG)
+  const [clipboard, setClipboard] = useState<readonly KeyboardClipboardEntry[]>([])
+  const [snippets, setSnippets] = useState<readonly KeyboardSnippet[]>([])
+  const [snippetTitle, setSnippetTitle] = useState('')
+  const [snippetShortcut, setSnippetShortcut] = useState('')
+  const [snippetBody, setSnippetBody] = useState('')
+  const [dictationDraft, setDictationDraft] = useState('')
+  const [dictationNotice, setDictationNotice] = useState('')
+
+  const dictation = useDictation()
+
+  const refreshAll = useCallback(async () => {
+    const [nextStatus, nextConfig, nextClipboard, nextSnippets] = await Promise.all([
+      getKeyboardStatus(),
+      readKeyboardConfig(),
+      readKeyboardClipboardHistory(),
+      readKeyboardSnippets(),
+    ])
+    setStatus(nextStatus)
+    setConfig(nextConfig)
+    setClipboard(nextClipboard)
+    setSnippets(nextSnippets)
+  }, [])
+
+  useEffect(() => {
+    void refreshAll()
+  }, [refreshAll])
+
+  const updateConfig = useCallback(
+    async (patch: Partial<KeyboardConfig>) => {
+      const next: KeyboardConfig = { ...config, ...patch }
+      setConfig(next)
+      await writeKeyboardConfig(next)
+    },
+    [config],
+  )
+
+  const handleLanguageChange = useCallback(
+    (value: string) => {
+      const language: KeyboardLanguage = value === 'nl' ? 'nl' : 'en'
+      void updateConfig({
+        language,
+        secondaryLanguage: language === 'en' ? 'nl' : 'en',
+      })
+    },
+    [updateConfig],
+  )
+
+  const handleTogglePin = useCallback(
+    async (id: string) => {
+      const next = toggleClipboardPin(clipboard, id)
+      setClipboard(next)
+      await writeKeyboardClipboardHistory(next)
+    },
+    [clipboard],
+  )
+
+  const handleDeleteClip = useCallback(
+    async (id: string) => {
+      const next = removeClipboardEntry(clipboard, id)
+      setClipboard(next)
+      await writeKeyboardClipboardHistory(next)
+    },
+    [clipboard],
+  )
+
+  const handleClearUnpinned = useCallback(async () => {
+    const next = clearUnpinnedClipboard(clipboard)
+    setClipboard(next)
+    await writeKeyboardClipboardHistory(next)
+  }, [clipboard])
+
+  const handleAddSnippet = useCallback(async () => {
+    const title = snippetTitle.trim()
+    const text = snippetBody.trim()
+    if (!title || !text) return
+    const next = upsertSnippet(snippets, {
+      id: randomUUID(),
+      title,
+      text,
+      shortcut: snippetShortcut.trim() || undefined,
+    })
+    setSnippets(next)
+    setSnippetTitle('')
+    setSnippetShortcut('')
+    setSnippetBody('')
+    await writeKeyboardSnippets(next)
+  }, [snippetTitle, snippetBody, snippetShortcut, snippets])
+
+  const handleAddStarters = useCallback(async () => {
+    let next = [...snippets]
+    for (const starter of STARTER_SNIPPETS) {
+      next = upsertSnippet(next, {
+        id: randomUUID(),
+        title: starter.title,
+        text: starter.text,
+        shortcut: starter.shortcut,
+      })
+    }
+    setSnippets(next)
+    await writeKeyboardSnippets(next)
+  }, [snippets])
+
+  const handleDeleteSnippet = useCallback(
+    async (id: string) => {
+      const next = removeSnippet(snippets, id)
+      setSnippets(next)
+      await writeKeyboardSnippets(next)
+    },
+    [snippets],
+  )
+
+  const handleStartDictation = useCallback(async () => {
+    setDictationNotice('')
+    setDictationDraft('')
+    await dictation.start({
+      onResult: (text) => setDictationDraft(text),
+      onFinish: (text) => {
+        const trimmed = text.trim()
+        setDictationDraft(trimmed)
+        if (!trimmed) return
+        void (async () => {
+          await writePendingKeyboardDictation({
+            id: randomUUID(),
+            text: trimmed,
+            createdAt: new Date().toISOString(),
+          })
+          await copyText(trimmed).catch(() => {})
+          setDictationNotice(
+            uiText('Saved for Dovo Keyboard. Return to your app and tap Insert dictation.'),
+          )
+        })()
+      },
+    })
+  }, [dictation, uiText])
+
+  const isDictating = dictation.isStarting || dictation.isRecording || dictation.isStopping
+  const statusLabel = status.enabled
+    ? status.platform === 'ios' && !status.fullAccessLikely
+      ? uiText('Enabled (Allow Full Access for clipboard, Quick AI, and threads)')
+      : uiText('Enabled and ready')
+    : uiText('Not enabled yet in system settings')
+
+  const setupSteps =
+    Platform.OS === 'ios'
+      ? uiText(
+          'Open iOS Settings → Dovo Studio → Keyboards, turn on Dovo Keyboard, and enable Allow Full Access for clipboard history, Quick AI, and Quick-Start Thread.',
+        )
+      : uiText(
+          'Open Android Input Method Settings, enable Dovo Keyboard, and pick it from the keyboard switcher.',
+        )
+
+  return (
+    <SettingsPage>
+      <View style={styles.screen}>
+        <ScreenHeader title={uiText('System keyboard')} />
+        <SettingsScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
+          <SettingsGroup title={uiText('Setup')} description={setupSteps}>
+            <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
+              <Text style={styles.text}>{uiText('Keyboard status')}</Text>
+              <Text style={styles.muted}>{statusLabel}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                <SettingsAction
+                  label={uiText('Open keyboard settings')}
+                  onPress={() => void openSystemKeyboardSettings()}
+                />
+                {Platform.OS === 'android' ? (
+                  <SettingsAction
+                    label={uiText('Switch keyboard')}
+                    onPress={() => void showAndroidInputMethodPicker()}
+                  />
+                ) : null}
+                <SettingsAction
+                  label={uiText('Refresh status')}
+                  onPress={() => void refreshAll()}
+                />
+              </View>
+            </View>
+          </SettingsGroup>
+
+          <SettingsGroup
+            title={uiText('Keyboard dictation')}
+            description={
+              settingsAnchor === 'dictate'
+                ? uiText('Tap Start dictation to capture voice for Dovo Keyboard.')
+                : uiText('Dictate here when triggered from the keyboard mic button.')
+            }
+          >
+            <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
+              {dictationDraft ? <Text style={styles.text}>{dictationDraft}</Text> : null}
+              {dictationNotice ? (
+                <Text style={{ color: colors.accent, fontSize: 13 }}>{dictationNotice}</Text>
+              ) : null}
+              {dictation.error ? (
+                <Text style={{ color: colors.error, fontSize: 13 }}>{dictation.error}</Text>
+              ) : null}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {isDictating ? (
+                  <SettingsAction
+                    label={uiText('Finish dictation')}
+                    onPress={() => dictation.stop()}
+                  />
+                ) : (
+                  <SettingsAction
+                    label={uiText('Start keyboard dictation')}
+                    onPress={() => void handleStartDictation()}
+                  />
+                )}
+              </View>
+            </View>
+          </SettingsGroup>
+
+          <SettingsGroup
+            title={uiText('Typing & toolbar')}
+            description={uiText(
+              'Uses the EN/NL layout with long-press accents, spacebar cursor trackpad, and quick Dovo tools.',
+            )}
+          >
+            <SettingsChoice
+              label={uiText('Primary keyboard language')}
+              value={config.language}
+              onChange={handleLanguageChange}
+              items={[
+                { id: 'en', name: uiText('English (EN)') },
+                { id: 'nl', name: uiText('Dutch (NL)') },
+              ]}
+            />
+            <SettingsSwitchRow
+              label={uiText('Show word suggestions')}
+              value={config.showSuggestions}
+              onValueChange={(value) => void updateConfig({ showSuggestions: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Capture clipboard history')}
+              value={config.clipboardCaptureEnabled}
+              onValueChange={(value) => void updateConfig({ clipboardCaptureEnabled: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Show Quick AI in keyboard')}
+              value={config.quickAiEnabled}
+              onValueChange={(value) => void updateConfig({ quickAiEnabled: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Show Quick-Start Thread in keyboard')}
+              value={config.quickThreadEnabled}
+              onValueChange={(value) => void updateConfig({ quickThreadEnabled: value })}
+            />
+            <SettingsSwitchRow
+              label={uiText('Key haptic feedback')}
+              value={config.hapticFeedback}
+              onValueChange={(value) => void updateConfig({ hapticFeedback: value })}
+            />
+          </SettingsGroup>
+
+          <SettingsGroup
+            title={uiText('Clipboard history')}
+            description={uiText('Pinned items stay at the top and survive cleanup.')}
+          >
+            <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
+              {clipboard.length === 0 ? (
+                <Text style={styles.muted}>
+                  {uiText(
+                    'No clipboard entries yet. Copied text appears here and in Dovo Keyboard.',
+                  )}
+                </Text>
+              ) : (
+                <>
+                  {clipboard.slice(0, 20).map((entry) => (
+                    <View
+                      key={entry.id}
+                      style={{
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        borderRadius: 10,
+                        padding: 10,
+                        gap: 6,
+                      }}
+                    >
+                      <Text style={styles.text} numberOfLines={2}>
+                        {entry.text}
+                      </Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                        <SettingsAction
+                          label={entry.pinned ? uiText('Unpin') : uiText('Pin')}
+                          onPress={() => void handleTogglePin(entry.id)}
+                        />
+                        <SettingsAction
+                          label={uiText('Copy')}
+                          onPress={() => void copyText(entry.text)}
+                        />
+                        <SettingsAction
+                          label={uiText('Delete')}
+                          onPress={() => void handleDeleteClip(entry.id)}
+                        />
+                      </View>
+                    </View>
+                  ))}
+                  <SettingsAction
+                    label={uiText('Clear unpinned history')}
+                    onPress={() => void handleClearUnpinned()}
+                  />
+                </>
+              )}
+            </View>
+          </SettingsGroup>
+
+          <SettingsGroup
+            title={uiText('Pinned snippets')}
+            description={uiText('One-tap templates available from the keyboard toolbar.')}
+          >
+            <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
+              <SettingsField
+                label={uiText('Snippet title')}
+                value={snippetTitle}
+                onChangeText={setSnippetTitle}
+                placeholder={uiText('e.g. PR review prompt')}
+              />
+              <SettingsField
+                label={uiText('Shortcut (optional)')}
+                value={snippetShortcut}
+                onChangeText={setSnippetShortcut}
+                placeholder="/review"
+              />
+              <SettingsField
+                label={uiText('Snippet text')}
+                value={snippetBody}
+                onChangeText={setSnippetBody}
+                placeholder={uiText('Text to insert when tapped')}
+                multiline
+              />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <SettingsAction
+                  label={uiText('Save snippet')}
+                  onPress={() => void handleAddSnippet()}
+                />
+                {snippets.length === 0 ? (
+                  <SettingsAction
+                    label={uiText('Add starter snippets')}
+                    onPress={() => void handleAddStarters()}
+                  />
+                ) : null}
+              </View>
+              {snippets.map((snippet) => (
+                <View
+                  key={snippet.id}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    borderRadius: 10,
+                    padding: 10,
+                    gap: 4,
+                  }}
+                >
+                  <Text style={styles.text}>
+                    {snippet.shortcut ? `${snippet.title} (${snippet.shortcut})` : snippet.title}
+                  </Text>
+                  <Text style={styles.muted} numberOfLines={2}>
+                    {snippet.text}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                    <SettingsAction
+                      label={uiText('Delete')}
+                      onPress={() => void handleDeleteSnippet(snippet.id)}
+                    />
+                  </View>
+                </View>
+              ))}
+            </View>
+          </SettingsGroup>
+        </SettingsScrollView>
+      </View>
+    </SettingsPage>
+  )
+}

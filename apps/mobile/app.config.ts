@@ -47,6 +47,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         : []),
       './plugins/with-lucide-icons.ts',
       './plugins/with-app-shortcuts.ts',
+      './plugins/with-keyboard-extension.ts',
       './plugins/with-question-notifications.ts',
       ['./plugins/with-live-activity-push.ts', { enabled: push || notifications }],
       ...(config.plugins ?? []).map((plugin): NonNullable<ExpoConfig['plugins']>[number] =>

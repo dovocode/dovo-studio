@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo'
 import { randomUUID } from 'expo-crypto'
 import { Share } from 'react-native'
 import { rememberCopiedMessageImages, type CopiedImages } from './copied-message-images'
+import { recordLocalKeyboardClipboard } from '../../keyboard/keyboard-bridge'
 
 type ClipboardModule = {
   setStringAsync(text: string, options: { inputFormat?: 'plainText' | 'html' }): Promise<boolean>
@@ -20,11 +21,15 @@ export async function copyText(text: string, images?: CopiedImages): Promise<'co
     const marker = randomUUID()
     await composer.copyWithImages(text, marker)
     rememberCopiedMessageImages({ marker, images })
+    void recordLocalKeyboardClipboard(text)
     return 'copied'
   }
   rememberCopiedMessageImages()
   if (clipboard) {
-    if (await clipboard.setStringAsync(text, { inputFormat: 'plainText' })) return 'copied'
+    if (await clipboard.setStringAsync(text, { inputFormat: 'plainText' })) {
+      void recordLocalKeyboardClipboard(text)
+      return 'copied'
+    }
     throw new Error('Could not copy to the clipboard. Try again or use Share.')
   }
   await Share.share({ message: text })

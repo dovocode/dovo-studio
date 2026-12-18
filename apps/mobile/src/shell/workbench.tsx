@@ -18,6 +18,7 @@ import { taskHref } from './task-route'
 import { issueHref, jiraIssueHref, pipelineHref } from './source-route'
 import { collectionPaths as routes, workbenchRoute, type WorkbenchTab as Tab } from './route-paths'
 import { useCompanionDeepLinks } from './companion-deep-links'
+import { useKeyboardBridge } from '../keyboard/keyboard-bridge'
 import { useShortcuts } from './shortcuts'
 import { launchRouteClaimed } from './launch-route'
 import { KeyboardCommands, type KeyboardCommand } from './keyboard-commands'
@@ -446,6 +447,7 @@ export function Workbench() {
   }, [runtime.ready, runtime.profiles.length])
   // Car mode: Tasks and Settings only.
   useCompanionDeepLinks()
+  useKeyboardBridge()
   const shortcuts = useShortcuts()
   const routedShortcut = useRef('')
   const newThread = useCallback(() => {

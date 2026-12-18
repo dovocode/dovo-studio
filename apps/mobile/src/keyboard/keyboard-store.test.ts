@@ -1,0 +1,245 @@
+import { describe, expect, it } from 'vite-plus/test'
+import {
+  SCRATCH_PROJECT_ID,
+  defaultTaskHarness,
+  taskMessageSchema,
+  decode,
+  type RuntimeOverview,
+  type RuntimeProfile,
+} from '@dovo/protocol'
+import {
+  DEFAULT_KEYBOARD_CONFIG,
+  KEYBOARD_AUTO_PROJECT_ID,
+  KEYBOARD_CLIPBOARD_MAX_ITEMS,
+  buildKeyboardRuntimeCatalog,
+  buildQuickThreadRequestPlan,
+  clearUnpinnedClipboard,
+  parseClipboardHistory,
+  parseKeyboardConfig,
+  parseSnippets,
+  recordClipboardEntry,
+  removeClipboardEntry,
+  removeSnippet,
+  toggleClipboardPin,
+  upsertSnippet,
+} from './keyboard-store'
+
+describe('keyboard-store', () => {
+  it('deduplicates clipboard history, respects pinned items, and caps at 50 entries', () => {
+    let entries = recordClipboardEntry([], {
+      id: 'c1',
+      text: '  hello world  ',
+      source: 'local',
+      now: '2026-12-18T10:00:00.000Z',
+    })
+    entries = recordClipboardEntry(entries, {
+      id: 'c2',
+      text: 'second item',
+      source: 'synced',
+      sourceLabel: 'Mac Studio',
+      now: '2026-12-18T10:01:00.000Z',
+    })
+    entries = toggleClipboardPin(entries, 'c1', '2026-12-18T10:02:00.000Z')
+    expect(entries[0]?.id).toBe('c1')
+    expect(entries[0]?.pinned).toBe(true)
+
+    // Re-recording existing text updates timestamp without duplicating.
+    entries = recordClipboardEntry(entries, {
+      id: 'c3',
+      text: 'hello world',
+      source: 'synced',
+      sourceLabel: 'MacBook',
+      now: '2026-12-18T10:05:00.000Z',
+    })
+    expect(entries).toHaveLength(2)
+    expect(entries[0]?.sourceLabel).toBe('MacBook')
+
+    // Adding 60 more entries caps at 50 while keeping pinned entries intact.
+    for (let i = 0; i < 60; i += 1) {
+      entries = recordClipboardEntry(entries, {
+        id: `extra-${i}`,
+        text: `clipboard item ${i}`,
+        source: 'local',
+        now: `2026-12-18T11:${String(i).padStart(2, '0')}:00.000Z`,
+      })
+    }
+    expect(entries).toHaveLength(KEYBOARD_CLIPBOARD_MAX_ITEMS)
+    expect(entries.some((item) => item.id === 'c1' && item.pinned)).toBe(true)
+
+    const onlyPinned = clearUnpinnedClipboard(entries)
+    expect(onlyPinned.map((item) => item.id)).toEqual(['c1'])
+    expect(removeClipboardEntry(onlyPinned, 'c1')).toEqual([])
+  })
+
+  it('upserts, parses, and removes snippets cleanly', () => {
+    let snippets = upsertSnippet([], {
+      id: 's1',
+      title: 'PR review',
+      text: 'Check edge cases and tests.',
+      shortcut: '/pr',
+      now: '2026-12-18T12:00:00.000Z',
+    })
+    snippets = upsertSnippet(snippets, {
+      id: 's1',
+      title: 'PR review updated',
+      text: 'Check edge cases, types, and tests.',
+      shortcut: '/pr',
+      now: '2026-12-18T12:05:00.000Z',
+    })
+    expect(snippets).toHaveLength(1)
+    expect(snippets[0]?.title).toBe('PR review updated')
+    expect(parseSnippets(JSON.stringify(snippets))).toHaveLength(1)
+    expect(removeSnippet(snippets, 's1')).toEqual([])
+  })
+
+  it('parses config safely with defaults on corrupt or empty input', () => {
+    expect(parseKeyboardConfig(null)).toEqual(DEFAULT_KEYBOARD_CONFIG)
+    expect(parseKeyboardConfig('{bad json')).toEqual(DEFAULT_KEYBOARD_CONFIG)
+    expect(parseClipboardHistory('not-array')).toEqual([])
+    const custom = parseKeyboardConfig(
+      JSON.stringify({
+        language: 'nl',
+        hapticFeedback: false,
+        defaultMachineId: 'rt-1',
+      }),
+    )
+    expect(custom.language).toBe('nl')
+    expect(custom.secondaryLanguage).toBe('en')
+    expect(custom.hapticFeedback).toBe(false)
+    expect(custom.defaultMachineId).toBe('rt-1')
+  })
+
+  it('builds machine catalog with popularity-sorted projects, No Project, Auto Scope, and valid thread payload', () => {
+    const nowMs = Date.parse('2026-12-18T16:00:00.000Z')
+    const profiles: RuntimeProfile[] = [
+      {
+        id: 'mac-studio',
+        name: 'Mac Studio',
+        connection: { address: 'http://100.64.0.10:7777', token: 'tok-mac' },
+      },
+      {
+        id: 'offline-pc',
+        name: 'Offline PC',
+        connection: { address: 'http://192.168.1.50:7777', token: 'tok-pc' },
+      },
+    ]
+    const overviews: RuntimeOverview[] = [
+      {
+        profile: profiles[0]!,
+        connected: true,
+        lastSeen: null,
+        error: null,
+        pulls: null,
+        pullError: null,
+        snapshot: {
+          quickAiSupported: true,
+          threadStartSupported: true,
+          workspace: {
+            repositories: [
+              { id: SCRATCH_PROJECT_ID, name: 'No Project', kind: 'scratch', path: '/tmp/scratch' },
+              { id: 'repo-alpha', name: 'Alpha', path: '/code/alpha', branch: 'main' },
+              { id: 'repo-zeta', name: 'Zeta', path: '/code/zeta', branch: 'main' },
+            ],
+            tasks: [
+              {
+                id: 't1',
+                repositoryId: 'repo-zeta',
+                title: 'Recent Zeta work',
+                agentId: 'a1',
+                harness: defaultTaskHarness('codex'),
+                execution: 'main',
+                status: 'running',
+                createdAt: '2026-12-18T15:30:00.000Z',
+                updatedAt: '2026-12-18T15:55:00.000Z',
+                messages: [],
+                files: [],
+                draft: '',
+                example: false,
+              },
+            ],
+            agents: [
+              {
+                id: 'a1',
+                name: 'Codex High',
+                provider: 'codex',
+                model: 'gpt-6.3-astra',
+                reasoning: 'high',
+                instructions: '',
+                endpoint: '',
+                permission: 'workspace-write',
+              },
+            ],
+          },
+        } as unknown as RuntimeOverview['snapshot'],
+      },
+      {
+        profile: profiles[1]!,
+        connected: false,
+        lastSeen: null,
+        error: null,
+        pulls: null,
+        pullError: null,
+        snapshot: null,
+      },
+    ]
+
+    const catalog = buildKeyboardRuntimeCatalog({
+      profiles,
+      overviews,
+      selectedRuntimeId: 'mac-studio',
+      nowMs,
+    })
+
+    expect(catalog.selectedMachineId).toBe('mac-studio')
+    expect(catalog.machines[0]?.id).toBe('mac-studio')
+    // Preserves HTTP LAN/VPN address without upgrading to HTTPS.
+    expect(catalog.machines[0]?.address).toBe('http://100.64.0.10:7777')
+    // Projects: No Project, Auto Scope, then popularity-sorted Zeta before Alpha.
+    expect(catalog.machines[0]?.projects.map((p) => p.id)).toEqual([
+      SCRATCH_PROJECT_ID,
+      KEYBOARD_AUTO_PROJECT_ID,
+      'repo-zeta',
+      'repo-alpha',
+    ])
+
+    const machine = catalog.machines[0]!
+    const project = machine.projects[2]!
+    const model = machine.models[0]!
+
+    // Verify atomic thread-start payload validates cleanly against protocol taskMessageSchema.
+    const planNoAttachment = buildQuickThreadRequestPlan({
+      taskId: '11111111-1111-4111-8111-111111111111',
+      messageId: '22222222-2222-4222-8222-222222222222',
+      text: 'Investigate keyboard latency',
+      machine,
+      project,
+      model,
+      hasAttachment: false,
+      now: '2026-12-18T16:00:00.000Z',
+    })
+    expect(planNoAttachment.useAtomicThreadStart).toBe(true)
+    const decoded = decode(taskMessageSchema, {
+      id: planNoAttachment.taskId,
+      messageId: planNoAttachment.messageId,
+      text: 'Investigate keyboard latency',
+      attachmentIds: [],
+      turnSettings: planNoAttachment.turnSettings,
+      createTask: planNoAttachment.task,
+    })
+    expect(decoded.createTask?.repositoryId).toBe('repo-zeta')
+
+    // With attachment, must create draft first instead of atomic thread-start.
+    const planWithAttachment = buildQuickThreadRequestPlan({
+      taskId: '11111111-1111-4111-8111-111111111112',
+      messageId: '22222222-2222-4222-8222-222222222223',
+      text: 'Check this screenshot',
+      machine,
+      project: machine.projects[1]!, // Auto Scope
+      model,
+      hasAttachment: true,
+    })
+    expect(planWithAttachment.useAtomicThreadStart).toBe(false)
+    expect(planWithAttachment.task.autoProject).toBe(true)
+    expect(planWithAttachment.task.repositoryId).toBe(SCRATCH_PROJECT_ID)
+  })
+})

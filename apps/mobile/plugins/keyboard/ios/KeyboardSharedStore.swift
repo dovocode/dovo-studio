@@ -1,0 +1,623 @@
+import Foundation
+import UIKit
+
+struct KeyboardClipboardEntry: Codable {
+  let id: String
+  let text: String
+  let source: String
+  let sourceLabel: String?
+  var pinned: Bool
+  let createdAt: String
+  var updatedAt: String
+}
+
+struct KeyboardSnippet: Codable {
+  let id: String
+  let title: String
+  let text: String
+  let shortcut: String?
+  let createdAt: String
+  let updatedAt: String
+}
+
+struct KeyboardConfig: Codable {
+  var language: String
+  var secondaryLanguage: String
+  var showToolbar: Bool
+  var showSuggestions: Bool
+  var clipboardCaptureEnabled: Bool
+  var hapticFeedback: Bool
+  var quickAiEnabled: Bool
+  var quickThreadEnabled: Bool
+  var defaultMachineId: String?
+  var defaultProjectId: String?
+  var defaultModelId: String?
+
+  static let defaultValue = KeyboardConfig(
+    language: "en",
+    secondaryLanguage: "nl",
+    showToolbar: true,
+    showSuggestions: true,
+    clipboardCaptureEnabled: true,
+    hapticFeedback: true,
+    quickAiEnabled: true,
+    quickThreadEnabled: true,
+    defaultMachineId: nil,
+    defaultProjectId: nil,
+    defaultModelId: nil
+  )
+}
+
+struct KeyboardProjectItem: Codable {
+  let id: String
+  let name: String
+  let branch: String?
+  let kind: String
+  let pinned: Bool
+}
+
+struct KeyboardModelItem: Codable {
+  let id: String
+  let label: String
+  let agentId: String
+  let provider: String
+  let model: String
+  let reasoning: String
+  let acpInstallationId: String?
+  let instructions: String
+  let endpoint: String
+  let permission: String
+  let approvalPolicy: String?
+  let sandboxMode: String?
+}
+
+struct KeyboardQuickAiModel: Codable {
+  let id: String
+  let name: String
+}
+
+struct KeyboardMachineItem: Codable {
+  let id: String
+  let name: String
+  let address: String
+  let token: String
+  let online: Bool
+  let quickAiSupported: Bool
+  let threadStartSupported: Bool
+  let autoProjectSupported: Bool
+  let scratchRepositoryId: String
+  let projects: [KeyboardProjectItem]
+  let models: [KeyboardModelItem]
+  let quickAiModels: [KeyboardQuickAiModel]
+  let defaultModelId: String?
+}
+
+struct KeyboardRuntimeCatalog: Codable {
+  let updatedAt: String
+  let selectedMachineId: String?
+  let machines: [KeyboardMachineItem]
+}
+
+struct KeyboardPendingDictation: Codable {
+  let id: String
+  let text: String
+  let createdAt: String
+}
+
+struct KeyboardAttachmentPayload {
+  let name: String
+  let base64Data: String
+  let summary: String
+}
+
+final class KeyboardSharedStore {
+  static let appGroupId = "group.com.dovo.studio"
+  private static let maxClipboardItems = 50
+  private static let maxClipboardChars = 8000
+  private static let maxImageBytes = 4 * 1024 * 1024
+
+  private let encoder: JSONEncoder = {
+    let e = JSONEncoder()
+    return e
+  }()
+
+  private let decoder = JSONDecoder()
+
+  private lazy var isoFormatter: ISO8601DateFormatter = {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return f
+  }()
+
+  private var directoryURL: URL? {
+    let groupId =
+      (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
+      ?? Self.appGroupId
+    guard
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: groupId
+      )
+    else {
+      return nil
+    }
+    let dir = container.appendingPathComponent("dovo-keyboard", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+  }
+
+  private func fileURL(_ name: String) -> URL? {
+    directoryURL?.appendingPathComponent(name)
+  }
+
+  func nowIso() -> String {
+    isoFormatter.string(from: Date())
+  }
+
+  func writeHeartbeat(hasFullAccess: Bool) {
+    guard let url = fileURL("extension-status.json") else { return }
+    let payload: [String: Any] = [
+      "hasFullAccess": hasFullAccess,
+      "updatedAt": nowIso(),
+    ]
+    if let data = try? JSONSerialization.data(withJSONObject: payload) {
+      try? data.write(to: url, options: .atomic)
+    }
+  }
+
+  func loadConfig() -> KeyboardConfig {
+    guard let url = fileURL("config.json"),
+      let data = try? Data(contentsOf: url),
+      let config = try? decoder.decode(KeyboardConfig.self, from: data)
+    else {
+      return .defaultValue
+    }
+    return config
+  }
+
+  func saveConfig(_ config: KeyboardConfig) {
+    guard let url = fileURL("config.json"),
+      let data = try? encoder.encode(config)
+    else { return }
+    try? data.write(to: url, options: .atomic)
+  }
+
+  func loadClipboardHistory() -> [KeyboardClipboardEntry] {
+    guard let url = fileURL("clipboard-history.json"),
+      let data = try? Data(contentsOf: url),
+      let entries = try? decoder.decode([KeyboardClipboardEntry].self, from: data)
+    else {
+      return []
+    }
+    return sortClipboard(entries)
+  }
+
+  func saveClipboardHistory(_ entries: [KeyboardClipboardEntry]) {
+    guard let url = fileURL("clipboard-history.json"),
+      let data = try? encoder.encode(trimClipboard(entries))
+    else { return }
+    try? data.write(to: url, options: .atomic)
+  }
+
+  @discardableResult
+  func captureSystemClipboardIfNeeded(hasFullAccess: Bool, enabled: Bool) -> [KeyboardClipboardEntry] {
+    var entries = loadClipboardHistory()
+    guard hasFullAccess, enabled else { return entries }
+    guard let raw = UIPasteboard.general.string else { return entries }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return entries }
+    let clipped = String(trimmed.prefix(Self.maxClipboardChars))
+    let now = nowIso()
+
+    if let existingIdx = entries.firstIndex(where: { $0.text == clipped }) {
+      entries[existingIdx].updatedAt = now
+    } else {
+      entries.insert(
+        KeyboardClipboardEntry(
+          id: UUID().uuidString,
+          text: clipped,
+          source: "local",
+          sourceLabel: nil,
+          pinned: false,
+          createdAt: now,
+          updatedAt: now
+        ),
+        at: 0
+      )
+    }
+    entries = trimClipboard(entries)
+    saveClipboardHistory(entries)
+    return entries
+  }
+
+  func toggleClipboardPin(id: String) -> [KeyboardClipboardEntry] {
+    var entries = loadClipboardHistory()
+    if let idx = entries.firstIndex(where: { $0.id == id }) {
+      entries[idx].pinned.toggle()
+      entries[idx].updatedAt = nowIso()
+    }
+    entries = trimClipboard(entries)
+    saveClipboardHistory(entries)
+    return entries
+  }
+
+  func deleteClipboardEntry(id: String) -> [KeyboardClipboardEntry] {
+    let entries = loadClipboardHistory().filter { $0.id != id }
+    saveClipboardHistory(entries)
+    return entries
+  }
+
+  private func sortClipboard(_ entries: [KeyboardClipboardEntry]) -> [KeyboardClipboardEntry] {
+    entries.sorted { a, b in
+      if a.pinned != b.pinned { return a.pinned && !b.pinned }
+      return a.updatedAt > b.updatedAt
+    }
+  }
+
+  private func trimClipboard(_ entries: [KeyboardClipboardEntry]) -> [KeyboardClipboardEntry] {
+    let sorted = sortClipboard(entries)
+    if sorted.count <= Self.maxClipboardItems { return sorted }
+    let pinned = sorted.filter { $0.pinned }.prefix(Self.maxClipboardItems)
+    let remaining = max(0, Self.maxClipboardItems - pinned.count)
+    let unpinned = sorted.filter { !$0.pinned }.prefix(remaining)
+    return Array(pinned) + Array(unpinned)
+  }
+
+  func loadSnippets() -> [KeyboardSnippet] {
+    guard let url = fileURL("snippets.json"),
+      let data = try? Data(contentsOf: url),
+      let items = try? decoder.decode([KeyboardSnippet].self, from: data)
+    else {
+      return []
+    }
+    return items
+  }
+
+  func loadCatalog() -> KeyboardRuntimeCatalog? {
+    guard let url = fileURL("catalog.json"),
+      let data = try? Data(contentsOf: url),
+      let catalog = try? decoder.decode(KeyboardRuntimeCatalog.self, from: data)
+    else {
+      return nil
+    }
+    return catalog
+  }
+
+  func peekPendingDictation() -> KeyboardPendingDictation? {
+    guard let url = fileURL("pending-dictation.json"),
+      let data = try? Data(contentsOf: url),
+      !data.isEmpty,
+      let item = try? decoder.decode(KeyboardPendingDictation.self, from: data),
+      !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else {
+      return nil
+    }
+    return item
+  }
+
+  func clearPendingDictation() {
+    guard let url = fileURL("pending-dictation.json") else { return }
+    try? Data().write(to: url, options: .atomic)
+  }
+
+  /// Reads the current system clipboard image (PNG/JPEG) or text clip for Quick-Start Thread attachment.
+  func readClipboardAttachment(hasFullAccess: Bool) -> KeyboardAttachmentPayload? {
+    guard hasFullAccess else { return nil }
+    if let image = UIPasteboard.general.image {
+      let imageData =
+        image.jpegData(compressionQuality: 0.82)
+        ?? image.pngData()
+      if let data = imageData, data.count <= Self.maxImageBytes {
+        let kb = max(1, data.count / 1024)
+        return KeyboardAttachmentPayload(
+          name: "clipboard-image.jpg",
+          base64Data: data.base64EncodedString(),
+          summary: "Clipboard image (\(kb) KB)"
+        )
+      }
+    }
+    if let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !text.isEmpty,
+      let data = text.data(using: .utf8)
+    {
+      let preview = String(text.prefix(28)).replacingOccurrences(of: "\n", with: " ")
+      return KeyboardAttachmentPayload(
+        name: "clipboard-clip.txt",
+        base64Data: data.base64EncodedString(),
+        summary: "Clip: \(preview)"
+      )
+    }
+    return nil
+  }
+
+  // MARK: - Paired Runtime HTTP(S) Calls (preserves HTTP for LAN/Tailscale/NetBird)
+
+  private func makeRequest(
+    machine: KeyboardMachineItem,
+    path: String,
+    method: String,
+    bodyObject: Any? = nil,
+    timeout: TimeInterval = 30
+  ) -> URLRequest? {
+    let base = machine.address.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    guard let url = URL(string: "\(base)\(path)") else { return nil }
+    var request = URLRequest(url: url, timeoutInterval: timeout)
+    request.httpMethod = method
+    request.setValue("Bearer \(machine.token)", forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    if let bodyObject = bodyObject {
+      request.httpBody = try? JSONSerialization.data(withJSONObject: bodyObject)
+    }
+    return request
+  }
+
+  func runQuickAI(
+    machine: KeyboardMachineItem,
+    question: String,
+    context: String?,
+    completion: @escaping (Result<String, Error>) -> Void
+  ) {
+    // First resolve a Quick AI model id (cached in catalog or fetched via GET /api/desktop/quick-ai).
+    let dispatchPost: (String) -> Void = { modelId in
+      var payload: [String: Any] = [
+        "model": modelId,
+        "question": question,
+      ]
+      if let ctx = context?.trimmingCharacters(in: .whitespacesAndNewlines), !ctx.isEmpty {
+        payload["context"] = String(ctx.prefix(16000))
+      }
+      guard
+        let req = self.makeRequest(
+          machine: machine,
+          path: "/api/desktop/quick-ai",
+          method: "POST",
+          bodyObject: payload,
+          timeout: 60
+        )
+      else {
+        completion(.failure(self.apiError("Invalid computer address.")))
+        return
+      }
+      URLSession.shared.dataTask(with: req) { data, response, error in
+        if let error = error {
+          completion(.failure(error))
+          return
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status),
+          let data = data,
+          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let answer = json["answer"] as? String
+        else {
+          completion(.failure(self.extractError(data: data, status: status)))
+          return
+        }
+        completion(.success(answer))
+      }.resume()
+    }
+
+    if let cachedModel = machine.quickAiModels.first?.id, !cachedModel.isEmpty {
+      dispatchPost(cachedModel)
+      return
+    }
+
+    guard
+      let getReq = makeRequest(
+        machine: machine,
+        path: "/api/desktop/quick-ai",
+        method: "GET",
+        timeout: 15
+      )
+    else {
+      completion(.failure(apiError("Invalid computer address.")))
+      return
+    }
+    URLSession.shared.dataTask(with: getReq) { data, response, error in
+      if let error = error {
+        completion(.failure(error))
+        return
+      }
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+      guard (200..<300).contains(status),
+        let data = data,
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let models = json["models"] as? [[String: Any]],
+        let firstId = models.first?["id"] as? String
+      else {
+        completion(.failure(self.extractError(data: data, status: status)))
+        return
+      }
+      dispatchPost(firstId)
+    }.resume()
+  }
+
+  func startQuickThread(
+    machine: KeyboardMachineItem,
+    project: KeyboardProjectItem,
+    model: KeyboardModelItem,
+    promptText: String,
+    attachment: KeyboardAttachmentPayload?,
+    completion: @escaping (Result<String, Error>) -> Void
+  ) {
+    let trimmed = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty || attachment != nil else {
+      completion(.failure(apiError("Enter a prompt or attach a clip first.")))
+      return
+    }
+
+    let taskId = UUID().uuidString.lowercased()
+    let messageId = UUID().uuidString.lowercased()
+    let title = String((trimmed.isEmpty ? "New thread" : trimmed).prefix(80))
+    let isAuto = project.kind == "auto"
+    let repositoryId = project.kind == "project" ? project.id : machine.scratchRepositoryId
+
+    var harness: [String: Any] = [
+      "provider": model.provider,
+      "model": model.model,
+      "reasoning": model.reasoning,
+      "instructions": model.instructions,
+      "permission": model.permission,
+      "endpoint": model.endpoint,
+    ]
+    if let acpId = model.acpInstallationId, !acpId.isEmpty {
+      harness["acpInstallationId"] = acpId
+    }
+    if let approval = model.approvalPolicy, !approval.isEmpty {
+      harness["approvalPolicy"] = approval
+    }
+    if let sandbox = model.sandboxMode, !sandbox.isEmpty {
+      harness["sandboxMode"] = sandbox
+    }
+
+    var taskObj: [String: Any] = [
+      "id": taskId,
+      "repositoryId": repositoryId,
+      "title": title,
+      "agentId": model.agentId,
+      "harness": harness,
+      "execution": "main",
+      "status": "draft",
+      "createdAt": nowIso(),
+      "messages": [],
+      "files": [],
+      "draft": "",
+      "example": false,
+    ]
+    if isAuto {
+      taskObj["autoProject"] = true
+    }
+
+    var turnSettings: [String: Any] = [
+      "provider": model.provider,
+      "model": model.model,
+      "reasoning": model.reasoning,
+    ]
+    if let acpId = model.acpInstallationId, !acpId.isEmpty {
+      turnSettings["acpInstallationId"] = acpId
+    }
+
+    let sendMessage: ([String], Bool) -> Void = { attachmentIds, includeCreateTask in
+      var msgPayload: [String: Any] = [
+        "id": taskId,
+        "messageId": messageId,
+        "text": trimmed,
+        "attachmentIds": attachmentIds,
+        "turnSettings": turnSettings,
+        "initialTitle": ["before": "New thread", "after": title],
+      ]
+      if includeCreateTask {
+        msgPayload["createTask"] = taskObj
+      }
+      guard
+        let req = self.makeRequest(
+          machine: machine,
+          path: "/api/tasks/message",
+          method: "POST",
+          bodyObject: msgPayload,
+          timeout: 30
+        )
+      else {
+        completion(.failure(self.apiError("Invalid computer address.")))
+        return
+      }
+      URLSession.shared.dataTask(with: req) { data, response, error in
+        if let error = error {
+          completion(.failure(error))
+          return
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+          completion(.failure(self.extractError(data: data, status: status)))
+          return
+        }
+        completion(.success(taskId))
+      }.resume()
+    }
+
+    // Fast atomic path when runtime supports threadStartSupported and there is no attachment.
+    if machine.threadStartSupported && attachment == nil {
+      sendMessage([], true)
+      return
+    }
+
+    // Two/three-step path: PATCH /api/workspace -> optional POST /api/attachments/upload -> POST /api/tasks/message.
+    let patchBody: [String: Any] = [
+      "collection": "tasks",
+      "id": taskId,
+      "create": taskObj,
+      "changes": [String: Any](),
+    ]
+    guard
+      let patchReq = makeRequest(
+        machine: machine,
+        path: "/api/workspace",
+        method: "PATCH",
+        bodyObject: patchBody,
+        timeout: 25
+      )
+    else {
+      completion(.failure(apiError("Invalid computer address.")))
+      return
+    }
+    URLSession.shared.dataTask(with: patchReq) { data, response, error in
+      if let error = error {
+        completion(.failure(error))
+        return
+      }
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+      guard (200..<300).contains(status) else {
+        completion(.failure(self.extractError(data: data, status: status)))
+        return
+      }
+      guard let attachment = attachment else {
+        sendMessage([], false)
+        return
+      }
+      let attachmentId = UUID().uuidString.lowercased()
+      let uploadBody: [String: Any] = [
+        "taskId": taskId,
+        "id": attachmentId,
+        "name": attachment.name,
+        "data": attachment.base64Data,
+      ]
+      guard
+        let uploadReq = self.makeRequest(
+          machine: machine,
+          path: "/api/attachments/upload",
+          method: "POST",
+          bodyObject: uploadBody,
+          timeout: 40
+        )
+      else {
+        completion(.failure(self.apiError("Invalid computer address.")))
+        return
+      }
+      URLSession.shared.dataTask(with: uploadReq) { upData, upResponse, upError in
+        if let upError = upError {
+          completion(.failure(upError))
+          return
+        }
+        let upStatus = (upResponse as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(upStatus) else {
+          completion(.failure(self.extractError(data: upData, status: upStatus)))
+          return
+        }
+        sendMessage([attachmentId], false)
+      }.resume()
+    }.resume()
+  }
+
+  private func apiError(_ message: String) -> NSError {
+    NSError(domain: "DovoKeyboard", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+  }
+
+  private func extractError(data: Data?, status: Int) -> NSError {
+    if let data = data,
+      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let message = (json["error"] as? String) ?? (json["message"] as? String),
+      !message.isEmpty
+    {
+      return apiError(message)
+    }
+    return apiError("Request failed (HTTP \(status)).")
+  }
+}

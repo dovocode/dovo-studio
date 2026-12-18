@@ -24,6 +24,7 @@ import {
   ActivitySettingsScreen,
 } from '../../../screens/settings-computer'
 import AppearanceScreen from '../../../screens/appearance'
+import KeyboardSettingsScreen from '../../../screens/keyboard-settings'
 import ReportProblemScreen from '../../../screens/report-problem'
 import { router, useLocalSearchParams } from 'expo-router'
 import { View } from 'react-native'
@@ -71,6 +72,7 @@ const screens: Readonly<Partial<Record<string, ComponentType>>> = {
   'activity-retention': ActivitySettingsScreen,
   conversation: ConversationSettingsScreen,
   speech: SpeechSettingsScreen,
+  keyboard: KeyboardSettingsScreen,
   'task-preferences': TaskPreferencesScreen,
 }
 
