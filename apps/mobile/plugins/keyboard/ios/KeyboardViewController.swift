@@ -691,29 +691,32 @@ private final class KeyboardTouchGridView: UIView {
 
     let hasNumberRow = rows.count == 5
     let offset = hasNumberRow ? 1 : 0
-    let sideInset: CGFloat = 3
+    let sideInset: CGFloat = 4
+    let topGrace: CGFloat = 6
+    let bottomGrace: CGFloat = 4
     let hGap: CGFloat = 6
-    let vGap: CGFloat = 11
+    let vGap: CGFloat = 12
     let contentW = bounds.width - sideInset * 2
+    let usableH = max(120, bounds.height - topGrace - bottomGrace)
     let unitW = (contentW - 9 * hGap) / 10.0
 
     let rowH: CGFloat
     if hasNumberRow {
       let numRowH: CGFloat = 34
       let numRowGap: CGFloat = 8
-      let remainingH = max(120, bounds.height - numRowH - numRowGap)
+      let remainingH = max(120, usableH - numRowH - numRowGap)
       rowH = floor((remainingH - 3 * vGap) / 4.0)
-      var frames: [CGRect] = [CGRect(x: 0, y: 0, width: bounds.width, height: numRowH)]
+      var frames: [CGRect] = [CGRect(x: 0, y: topGrace, width: bounds.width, height: numRowH)]
       for idx in 0..<4 {
-        let y = numRowH + numRowGap + CGFloat(idx) * (rowH + vGap)
+        let y = topGrace + numRowH + numRowGap + CGFloat(idx) * (rowH + vGap)
         frames.append(CGRect(x: 0, y: y, width: bounds.width, height: rowH))
       }
       rowFrames = frames
       layoutCenteredKeys(rows[0], y: rowFrames[0].minY, height: numRowH, keyWidth: unitW, hGap: hGap)
     } else {
-      rowH = floor((bounds.height - 3 * vGap) / 4.0)
+      rowH = floor((usableH - 3 * vGap) / 4.0)
       rowFrames = (0..<4).map { idx in
-        CGRect(x: 0, y: CGFloat(idx) * (rowH + vGap), width: bounds.width, height: rowH)
+        CGRect(x: 0, y: topGrace + CGFloat(idx) * (rowH + vGap), width: bounds.width, height: rowH)
       }
     }
 
@@ -785,50 +788,79 @@ private final class KeyboardTouchGridView: UIView {
     }
   }
 
-  // MARK: - Zero-Dead-Zone Nearest-Key Hit Testing with Thumb Parallax & Bigram Gravity
+  // MARK: - Zero-Dead-Zone Nearest-Key Hit Testing with Grace Space, Parallax & Bigram Gravity
 
   private func nearestKey(at point: CGPoint, applyGravity: Bool = true) -> KeyCapView? {
     // A rolling Space can switch from symbols to letters before UIKit's next layout pass.
     if rowFrames.isEmpty { layoutIfNeeded() }
     guard !rows.isEmpty, rowFrames.count == rows.count else { return nil }
 
-    // Thumbs physically contact iPhone glass ~3pt below where the user visually aims.
-    let adjustedY = point.y - 3.0
-
-    var bestRow = 0
-    var bestRowDist = CGFloat.greatestFiniteMagnitude
-    for (idx, rf) in rowFrames.enumerated() {
-      let dist: CGFloat
-      if adjustedY < rf.minY {
-        dist = rf.minY - adjustedY
-      } else if adjustedY > rf.maxY {
-        dist = adjustedY - rf.maxY
-      } else {
-        dist = 0
+    let bottomRowFrame = rowFrames[rowFrames.count - 1]
+    // Apply subtle -2.5pt thumb-parallax compensation ONLY above the bottom row so taps near
+    // Spacebar's top edge are never pushed upward into v/b/n. Give Spacebar +2pt top grace too.
+    let bestRow: Int
+    if point.y >= bottomRowFrame.minY - 2.0 {
+      bestRow = rows.count - 1
+    } else {
+      let adjustedY = point.y - 2.5
+      var chosen = 0
+      var bestRowDist = CGFloat.greatestFiniteMagnitude
+      for idx in 0..<(rowFrames.count - 1) {
+        let rf = rowFrames[idx]
+        let dist: CGFloat
+        if adjustedY < rf.minY {
+          dist = rf.minY - adjustedY
+        } else if adjustedY > rf.maxY {
+          dist = adjustedY - rf.maxY
+        } else {
+          dist = 0
+        }
+        if dist < bestRowDist {
+          bestRowDist = dist
+          chosen = idx
+        }
       }
-      if dist < bestRowDist {
-        bestRowDist = dist
-        bestRow = idx
-      }
+      bestRow = chosen
     }
     let row = rows[bestRow]
 
-    // On Shift/Backspace row, split the visual gutters cleanly at midpoint (slightly protecting
-    // `z` and `m` by 2pt so aiming for `m` never accidentally triggers destructive Backspace).
+    // Bottom row (123/ABC, Space, Return): use true edge boundaries (NEVER midX on unequal widths!)
+    // and give Space generous +5pt grace on both sides so Space taps never misfire into 123 or Return.
+    if bestRow == rows.count - 1, row.count == 3 {
+      let spaceFrame = row[1].frame
+      if point.x >= spaceFrame.minX - 5.0 && point.x <= spaceFrame.maxX + 5.0 {
+        return row[1]
+      }
+      return point.x < spaceFrame.minX ? row[0] : row[2]
+    }
+
+    // Shift/Backspace row: split visual gutters cleanly at midpoint with +2pt grace protecting
+    // `z` and `m` so aiming for `m` never accidentally triggers Backspace.
     if bestRow == rows.count - 2, row.count >= 3 {
       let leftBoundary = (row[0].frame.maxX + row[1].frame.minX) * 0.5 - 1.5
       let rightBoundary = (row[row.count - 2].frame.maxX + row[row.count - 1].frame.minX) * 0.5 + 2.0
       if point.x < leftBoundary { return row.first }
       if point.x >= rightBoundary { return row.last }
+      // Inside the letter/punctuation span on row 2, only compare the inner character keys.
+      let innerKeys = Array(row[1..<(row.count - 1)])
+      return nearestCharacterKey(in: innerKeys, atX: point.x, applyGravity: applyGravity)
     }
 
+    return nearestCharacterKey(in: row, atX: point.x, applyGravity: applyGravity)
+  }
+
+  private func nearestCharacterKey(
+    in keys: [KeyCapView],
+    atX x: CGFloat,
+    applyGravity: Bool
+  ) -> KeyCapView? {
     var bestKey: KeyCapView?
     var bestCenterDist = CGFloat.greatestFiniteMagnitude
     var secondKey: KeyCapView?
     var secondCenterDist = CGFloat.greatestFiniteMagnitude
 
-    for key in row {
-      let d = abs(point.x - key.frame.midX)
+    for key in keys {
+      let d = abs(x - key.frame.midX)
       if d < bestCenterDist {
         secondKey = bestKey
         secondCenterDist = bestCenterDist
@@ -1840,11 +1872,11 @@ final class KeyboardViewController: UIInputViewController {
     let base: CGFloat
     switch config.keyHeight {
     case "compact":
-      base = 206
+      base = 216
     case "tall":
-      base = 234
+      base = 244
     default:
-      base = 218
+      base = 228
     }
     let numberRowExtra: CGFloat = (config.showNumberRow && layerMode == .letters) ? 42 : 0
     return base + numberRowExtra
