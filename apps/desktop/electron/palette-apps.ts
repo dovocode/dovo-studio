@@ -3,9 +3,12 @@ import { promisify } from 'node:util'
 import { homedir } from 'node:os'
 import { join, basename, extname, isAbsolute } from 'node:path'
 import { readdir, readFile } from 'node:fs/promises'
-import { app as electronApp, type BrowserWindow, shell } from 'electron'
+import * as electron from 'electron'
+import type { BrowserWindow } from 'electron'
 import { evaluatePasteDelivery, type PasteDeliveryResult } from '@dovo/protocol'
 import { decodeWindowIdentity, verifyLinuxIdentity } from './launcher-windows.js'
+
+const { app: electronApp, shell } = electron
 
 const run = promisify(execFile)
 const windowsMenu = 'Microsoft/Windows/Start Menu/Programs'
@@ -833,13 +836,21 @@ export async function launchApplication(id: string) {
 export type PasteTarget = {
   windowId?: string
   dovoWindow?: Pick<BrowserWindow, 'isDestroyed' | 'isMinimized' | 'restore' | 'focus'> & {
-    webContents: Pick<Electron.WebContents, 'isDestroyed' | 'paste'>
+    show?: () => void
+    isFocused?: () => boolean
+    webContents: Pick<Electron.WebContents, 'isDestroyed' | 'paste'> & {
+      focus?: () => void
+    }
   }
+  popupWebContents?: Pick<Electron.WebContents, 'isDestroyed'>
   deactivateApp?: () => void
 }
 
+let promptedDarwinAccessibility = false
+
 const DARWIN_PASTE_SCRIPT = `
 ObjC.import('AppKit')
+ObjC.import('ApplicationServices')
 ObjC.import('CoreGraphics')
 
 function unwrapStr(value) {
@@ -851,6 +862,14 @@ function frontmostPid() {
   const front = $.NSWorkspace.sharedWorkspace.frontmostApplication
   if (!front || front.isNil()) return 0
   return Number(front.processIdentifier) || 0
+}
+
+function isAccessibilityTrusted() {
+  try {
+    return Boolean($.AXIsProcessTrusted())
+  } catch {
+    return false
+  }
 }
 
 function postCommandV() {
@@ -890,14 +909,14 @@ function run(argv) {
             if (procs && procs.length) procs[0].frontmost = true
           } catch {}
         }
-        for (let i = 0; i < 20; i++) {
+        for (let i = 0; i < 30; i++) {
           if (frontmostPid() === target.pid) break
           delay(0.015)
         }
       }
     }
   } else if (!allowSelf && selfPid) {
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < 40; i++) {
       if (frontmostPid() !== selfPid) break
       delay(0.015)
     }
@@ -907,12 +926,15 @@ function run(argv) {
     return JSON.stringify({ ok: false, reason: 'still-self' })
   }
 
-  delay(0.04)
+  delay(0.08)
   try {
     const se = Application('System Events')
     se.keystroke('v', { using: ['command down'] })
     return JSON.stringify({ ok: true, method: 'system-events' })
   } catch {
+    if (!isAccessibilityTrusted()) {
+      return JSON.stringify({ ok: false, reason: 'accessibility-denied' })
+    }
     try {
       postCommandV()
       return JSON.stringify({ ok: true, method: 'cgevent' })
@@ -1027,10 +1049,33 @@ export async function pasteToActiveApplication(
   if (hasVerifiedDovoWindow && dovoWindow) {
     try {
       if (dovoWindow.isMinimized()) dovoWindow.restore()
+      dovoWindow.show?.()
       dovoWindow.focus()
-      await new Promise((resolve) => setTimeout(resolve, 25))
+      dovoWindow.webContents.focus?.()
+      if (typeof dovoWindow.isFocused === 'function') {
+        for (let i = 0; i < 12; i++) {
+          if (dovoWindow.isFocused()) break
+          await new Promise((resolve) => setTimeout(resolve, 15))
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 45))
       if (!dovoWindow.isDestroyed() && !dovoWindow.webContents.isDestroyed()) {
-        dovoWindow.webContents.paste()
+        let focusedContents: Electron.WebContents | null = null
+        try {
+          const wc = (electron as { webContents?: typeof electron.webContents }).webContents
+          if (typeof wc?.getFocusedWebContents === 'function') {
+            focusedContents = wc.getFocusedWebContents()
+          }
+        } catch {
+          focusedContents = null
+        }
+        const targetContents =
+          focusedContents &&
+          !focusedContents.isDestroyed() &&
+          focusedContents !== target?.popupWebContents
+            ? focusedContents
+            : dovoWindow.webContents
+        targetContents.paste()
         return { status: 'pasted', reason: 'verified-dovo', targetApp: 'Dovo Studio' }
       }
       return { status: 'copied-only', reason: 'target-verification-failed' }
@@ -1040,7 +1085,8 @@ export async function pasteToActiveApplication(
   }
 
   const identity = target?.windowId ? decodeWindowIdentity(target.windowId) : null
-  const isSelfTarget = identity !== null && identity.pid === process.pid
+  // When no Dovo window was focused prior to opening the launcher, a captured self PID means
+  // captureWindow() raced with the popup becoming frontmost — never paste back into ourselves.
   const allowBestEffort = target?.allowBestEffortFallback !== false
   const options = { timeout: 2500, windowsHide: true }
 
@@ -1054,14 +1100,15 @@ export async function pasteToActiveApplication(
               launchTimeMs: identity.launchTimeMs,
             }
           : null
-      if (!darwinTarget && !isSelfTarget) {
+      if (!darwinTarget) {
         if (!allowBestEffort) return { status: 'copied-only', reason: 'target-missing' }
         target?.deactivateApp?.()
+        await new Promise((resolve) => setTimeout(resolve, 60))
       }
       const first = await runDarwinPaste({
         target: darwinTarget,
         selfPid: process.pid,
-        allowSelf: isSelfTarget,
+        allowSelf: false,
       })
       if (first.ok) {
         return {
@@ -1072,6 +1119,7 @@ export async function pasteToActiveApplication(
       }
       if (first.reason === 'still-self' && target?.deactivateApp) {
         target.deactivateApp()
+        await new Promise((resolve) => setTimeout(resolve, 60))
         const second = await runDarwinPaste({
           target: darwinTarget,
           selfPid: process.pid,
@@ -1084,10 +1132,30 @@ export async function pasteToActiveApplication(
             targetApp: darwinTarget?.bundleId,
           }
         }
+        if (second.reason === 'accessibility-denied' && !promptedDarwinAccessibility) {
+          promptedDarwinAccessibility = true
+          try {
+            const sp = (electron as { systemPreferences?: typeof electron.systemPreferences })
+              .systemPreferences
+            sp?.isTrustedAccessibilityClient?.(true)
+          } catch {}
+        }
+      } else if (first.reason === 'accessibility-denied' && !promptedDarwinAccessibility) {
+        promptedDarwinAccessibility = true
+        try {
+          const sp = (electron as { systemPreferences?: typeof electron.systemPreferences })
+            .systemPreferences
+          sp?.isTrustedAccessibilityClient?.(true)
+        } catch {}
       }
       return {
         status: 'copied-only',
-        reason: darwinTarget ? 'target-verification-failed' : 'automation-unavailable',
+        reason:
+          first.reason === 'accessibility-denied'
+            ? 'automation-unavailable'
+            : darwinTarget
+              ? 'target-verification-failed'
+              : 'automation-unavailable',
       }
     }
 

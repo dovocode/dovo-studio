@@ -137,22 +137,32 @@ it('avoids Electron getFileIcon size "large" on macOS where IconLoader::ReadIcon
 
 it('pastes directly into a focused Dovo Studio window via webContents.paste without deactivating the app', async () => {
   const restore = vi.fn<() => void>()
+  const show = vi.fn<() => void>()
   const focus = vi.fn<() => void>()
+  const wcFocus = vi.fn<() => void>()
   const paste = vi.fn<() => void>()
   const deactivateApp = vi.fn<() => void>()
+  let focused = false
+  focus.mockImplementation(() => {
+    focused = true
+  })
   const result = await pasteToActiveApplication({
     dovoWindow: {
       isDestroyed: () => false,
       isMinimized: () => true,
+      isFocused: () => focused,
       restore,
+      show,
       focus,
-      webContents: { isDestroyed: () => false, paste },
+      webContents: { isDestroyed: () => false, focus: wcFocus, paste },
     },
     deactivateApp,
   })
   expect(result).toEqual({ status: 'pasted', reason: 'verified-dovo', targetApp: 'Dovo Studio' })
   expect(restore).toHaveBeenCalledOnce()
+  expect(show).toHaveBeenCalledOnce()
   expect(focus).toHaveBeenCalledOnce()
+  expect(wcFocus).toHaveBeenCalledOnce()
   expect(paste).toHaveBeenCalledOnce()
   expect(deactivateApp).not.toHaveBeenCalled()
 })

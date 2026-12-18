@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from 'react'
 import {
   ArrowLeft,
   Check,
@@ -98,12 +106,14 @@ export function LauncherDictation({
   const [copiedNotice, setCopiedNotice] = useState(false)
   const [actionError, setActionError] = useState('')
   const [elapsed, setElapsed] = useState(0)
+  const [hudHovered, setHudHovered] = useState(false)
 
   const finishModeRef = useRef<'paste' | 'copy' | 'review'>(autoPaste ? 'paste' : 'review')
   const autoPasteRef = useRef(autoPaste)
   autoPasteRef.current = autoPaste
   const autoStartedRef = useRef(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const liveScrollRef = useRef<HTMLDivElement>(null)
 
   const activeProfile = useMemo(
     () => registry.profiles.find((p) => p.id === registry.activeId) ?? registry.profiles[0],
@@ -137,6 +147,17 @@ export function LauncherDictation({
   const isStarting = own && session?.phase === 'starting'
   const isTranscribing = own && session?.phase === 'transcribing'
   const isBusy = isStarting || isRecording || isTranscribing
+  const ready = !!status?.engine && !!status?.model
+  const otherSessionRunning = !!session && !own
+  const sessionError = own && session?.phase === 'error' ? session.error : ''
+  const liveText = own ? session?.preview || session?.transcript || '' : ''
+  const hasBlockingError = Boolean(sessionError || statusError || actionError)
+  const hudMode =
+    Boolean(speechBridge) &&
+    !otherSessionRunning &&
+    (ready || (!status && !statusError)) &&
+    !hasBlockingError &&
+    (isBusy || pasting || !transcript)
 
   useEffect(() => {
     if (!isRecording) return
@@ -149,10 +170,15 @@ export function LauncherDictation({
   }, [isRecording])
 
   useEffect(() => {
+    const el = liveScrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [liveText])
+
+  useEffect(() => {
     void bridge.studio?.setBlurPolicy?.('keep').catch(() => {})
-    const preset = isRecording || isTranscribing ? 'dictation-compact' : 'dictation-review'
+    const preset = hudMode ? 'dictation-compact' : 'dictation-review'
     void bridge.studio?.setWindowPreset?.(preset).catch(() => {})
-  }, [bridge.studio, isRecording, isTranscribing])
+  }, [bridge.studio, hudMode])
 
   const deliverPaste = useCallback(
     async (text: string) => {
@@ -169,7 +195,9 @@ export function LauncherDictation({
             setActionError(
               result.reason === 'target-verification-failed'
                 ? 'Copied to clipboard — the original window could not be verified, so automatic paste was skipped.'
-                : 'Copied to clipboard — automatic paste is unavailable for this window.',
+                : mac
+                  ? 'Copied to clipboard — grant Accessibility access to Dovo Studio in System Settings for automatic paste.'
+                  : 'Copied to clipboard — automatic paste is unavailable for this window.',
             )
           }
         } else {
@@ -250,7 +278,6 @@ export function LauncherDictation({
   }, [openedDirectly, bridge, back])
 
   // Auto-start recording as soon as status confirms the selected speech engine is ready.
-  const ready = !!status?.engine && !!status?.model
   useEffect(() => {
     if (!ready || autoStartedRef.current) return
     autoStartedRef.current = true
@@ -329,46 +356,187 @@ export function LauncherDictation({
   }
 
   const engineLabel = prefs.dictationProvider === 'apple' ? 'Apple Speech' : activeModel.name
-  const liveText = own ? session?.preview || session?.transcript || '' : ''
   const wordCount = useMemo(() => {
     const words = transcript.trim().split(/\s+/).filter(Boolean)
     return words.length
   }, [transcript])
   const downloading = installing || status?.downloading === true
-  const otherSessionRunning = !!session && !own
-  const sessionError = own && session?.phase === 'error' ? session.error : ''
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      cancelAndExit()
+      return
+    }
+    if (isRecording) {
+      if (event.key === 'Enter' && event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault()
+        finishRecording('copy')
+        return
+      }
+      if (
+        event.key === 'Enter' &&
+        !event.shiftKey &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey
+      ) {
+        event.preventDefault()
+        finishRecording(autoPaste ? 'paste' : 'review')
+        return
+      }
+    }
+  }
+
+  if (hudMode) {
+    const hudPlaceholder = isStarting
+      ? 'Starting…'
+      : isTranscribing
+        ? 'Transcribing…'
+        : pasting
+          ? 'Pasting…'
+          : 'Listening…'
+    return (
+      <div
+        data-dictation-hud=""
+        tabIndex={-1}
+        className="group relative flex h-full w-full flex-col justify-center overflow-hidden px-3.5 py-2 outline-none"
+        onMouseEnter={() => setHudHovered(true)}
+        onMouseLeave={() => setHudHovered(false)}
+        onKeyDown={handleKeyDown}
+      >
+        <div
+          className={
+            'flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 transition-transform duration-150 ' +
+            (hudHovered ? '-translate-y-2.5' : '')
+          }
+        >
+          <div className="flex shrink-0 items-center justify-center gap-2">
+            {isTranscribing || pasting || isStarting ? (
+              <LoaderCircle size={13} className="animate-spin text-ink-secondary" />
+            ) : (
+              <StatusDot tone="danger" size="sm" pulse={isRecording} />
+            )}
+            <LiveDictationWaveform active={isRecording} size="sm" />
+          </div>
+          <div
+            ref={liveScrollRef}
+            aria-live="polite"
+            className="max-h-10 w-full overflow-y-auto text-center text-[13px] leading-snug text-ink-primary"
+          >
+            {liveText ? (
+              <span>{liveText}</span>
+            ) : (
+              <span className="text-xs text-ink-tertiary">{hudPlaceholder}</span>
+            )}
+          </div>
+        </div>
+
+        <div
+          data-dictation-hud-controls=""
+          aria-hidden={!hudHovered}
+          className={
+            'absolute inset-x-0 bottom-0 flex h-8 items-center justify-between gap-1 border-t border-border-hairline/80 bg-[var(--surface-overlay-effective)]/95 px-2.5 backdrop-blur-md transition-opacity duration-150 ' +
+            (hudHovered
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100')
+          }
+        >
+          <div className="flex min-w-0 items-center gap-1">
+            {!openedDirectly && (
+              <Button
+                size="icon-xs"
+                aria-label="Back to launcher"
+                variant="ghost"
+                onClick={() => {
+                  if (dictationSession.read()?.scope === SCOPE) void dictationSession.cancel()
+                  back()
+                }}
+              >
+                <ArrowLeft size={12} />
+              </Button>
+            )}
+            {isRecording ? (
+              <>
+                <span className="px-1 font-mono text-[10px] tabular-nums text-status-danger">
+                  {formatElapsed(elapsed)}
+                </span>
+                <Button
+                  size="xs"
+                  className="h-6 gap-1 px-2 text-[11px]"
+                  onClick={() => finishRecording(autoPaste ? 'paste' : 'review')}
+                >
+                  <Square size={10} />
+                  {autoPaste ? 'Paste' : 'Stop'}
+                </Button>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Stop and copy"
+                  title="Stop & Copy"
+                  onClick={() => finishRecording('copy')}
+                >
+                  <Copy size={12} />
+                </Button>
+                {autoPaste && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="h-6 px-1.5 text-[11px] text-ink-secondary"
+                    onClick={() => finishRecording('review')}
+                  >
+                    Review
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Button
+                size="xs"
+                variant="ghost"
+                className="h-6 px-2 text-[11px]"
+                onClick={cancelAndExit}
+              >
+                Cancel
+              </Button>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoPaste}
+              aria-pressed={autoPaste}
+              aria-label={`Auto-paste ${autoPaste ? 'on' : 'off'}`}
+              title={`Auto-paste ${autoPaste ? 'on' : 'off'}`}
+              onClick={() => onAutoPasteChange(!autoPaste)}
+              className={
+                'inline-flex h-6 items-center gap-1 rounded-[var(--radius-control)] px-1.5 text-[11px] transition-colors ' +
+                (autoPaste
+                  ? 'bg-surface-l2 text-ink-primary'
+                  : 'text-ink-tertiary hover:bg-surface-l2/60 hover:text-ink-secondary')
+              }
+            >
+              <ClipboardPaste size={11} />
+              <span>{autoPaste ? 'Auto-paste' : 'Manual'}</span>
+            </button>
+            <Button
+              size="icon-xs"
+              aria-label="Close dictation"
+              variant="ghost"
+              onClick={cancelAndExit}
+            >
+              <X size={13} />
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <div
-      className="flex h-full flex-col"
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          event.stopPropagation()
-          cancelAndExit()
-          return
-        }
-        if (isRecording) {
-          if (event.key === 'Enter' && event.altKey && !event.ctrlKey && !event.metaKey) {
-            event.preventDefault()
-            finishRecording('copy')
-            return
-          }
-          if (
-            event.key === 'Enter' &&
-            !event.shiftKey &&
-            !event.altKey &&
-            !event.ctrlKey &&
-            !event.metaKey
-          ) {
-            event.preventDefault()
-            finishRecording(autoPaste ? 'paste' : 'review')
-            return
-          }
-        }
-      }}
-    >
+    <div className="flex h-full flex-col" onKeyDown={handleKeyDown}>
       <header className={LAUNCHER_HEADER_BAR}>
         <Button
           size="icon-sm"
@@ -381,46 +549,22 @@ export function LauncherDictation({
         >
           <ArrowLeft size={15} />
         </Button>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span
-            className={
-              'flex size-6 shrink-0 items-center justify-center rounded-full border ' +
-              (isRecording
-                ? 'border-status-danger-border bg-status-danger-soft text-status-danger'
-                : 'border-border-hairline bg-surface-l2 text-ink-secondary')
-            }
-            aria-hidden="true"
-          >
-            <Mic size={13} className={isRecording ? 'animate-pulse' : undefined} />
-          </span>
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <Mic size={13} className="shrink-0 text-ink-secondary" aria-hidden="true" />
           <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-ink-primary">
             Dictation
           </h2>
-          {isRecording && (
-            <Badge
-              variant="danger"
-              className="gap-1.5 px-1.5 py-0 font-mono text-[10px] tabular-nums"
-            >
-              <StatusDot tone="danger" size="sm" pulse />
-              {formatElapsed(elapsed)}
-            </Badge>
-          )}
-          {isTranscribing && (
-            <Badge variant="secondary" className="gap-1 px-1.5 py-0 text-[10px]">
-              <LoaderCircle size={10} className="animate-spin" />
-              Transcribing
-            </Badge>
-          )}
           {appContext?.app && (
             <span className="hidden truncate text-[11px] text-ink-tertiary sm:inline">
-              · {autoPaste ? `Paste into ${appContext.app}` : appContext.app}
+              · {appContext.app}
             </span>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex min-w-0 shrink items-center gap-1">
           {prefs.dictationProvider !== 'apple' && (
             <ChoicePicker
               aria-label="Speech model"
+              className="h-7 max-w-[140px] px-2 text-[11px]"
               value={activeModel.id}
               disabled={isBusy || downloading}
               onValueChange={(value) => {
@@ -439,6 +583,7 @@ export function LauncherDictation({
           )}
           <ChoicePicker
             aria-label="Dictation language"
+            className="h-7 max-w-[92px] px-2 text-[11px]"
             value={prefs.dictationLanguage}
             disabled={isBusy}
             onValueChange={(value) => {
@@ -451,13 +596,19 @@ export function LauncherDictation({
               </option>
             ))}
           </ChoicePicker>
+          <Button
+            size="icon-sm"
+            aria-label="Close dictation"
+            variant="ghost"
+            className="shrink-0"
+            onClick={cancelAndExit}
+          >
+            <X size={15} />
+          </Button>
         </div>
-        <Button size="icon-sm" aria-label="Close dictation" variant="ghost" onClick={cancelAndExit}>
-          <X size={15} />
-        </Button>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto bg-surface-l0/35 p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-auto bg-surface-l0/35 p-3">
         {!speechBridge ? (
           <div
             className={`flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center ${LAUNCHER_MODULE_CARD}`}
@@ -550,25 +701,15 @@ export function LauncherDictation({
           </div>
         ) : (
           <>
-            <div className={`p-4 ${LAUNCHER_MODULE_CARD}`}>
-              <div className="flex items-center justify-between gap-2">
+            <div className={`p-3 ${LAUNCHER_MODULE_CARD}`}>
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs">
-                  <span
-                    className={
-                      'font-medium ' + (isRecording ? 'text-status-danger' : 'text-ink-primary')
-                    }
-                  >
-                    {isStarting
-                      ? 'Starting microphone…'
-                      : isRecording
-                        ? 'Listening… speak now'
-                        : isTranscribing
-                          ? 'Finishing transcript…'
-                          : pasting
-                            ? 'Pasting into active app…'
-                            : transcript
-                              ? 'Transcript ready'
-                              : 'Ready to dictate'}
+                  <span className="font-medium text-ink-primary">
+                    {pasting
+                      ? 'Pasting into active app…'
+                      : transcript
+                        ? 'Transcript ready'
+                        : 'Ready to dictate'}
                   </span>
                   <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">
                     {engineLabel}
@@ -587,79 +728,61 @@ export function LauncherDictation({
                 </button>
               </div>
 
-              <div className="my-3 flex justify-center">
-                <LiveDictationWaveform active={isRecording} size="lg" />
+              <div className="space-y-1.5">
+                <textarea
+                  ref={textareaRef}
+                  aria-label="Dictated text"
+                  placeholder="Press Record or your dictation hotkey to start speaking…"
+                  rows={3}
+                  className="w-full resize-none rounded-[var(--radius-inner)] border border-border-default bg-surface-inset p-2.5 text-sm leading-relaxed text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                  value={transcript}
+                  onChange={(event) => setTranscript(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return
+                    if (
+                      event.key === 'Enter' &&
+                      (event.metaKey || event.ctrlKey) &&
+                      transcript.trim()
+                    ) {
+                      event.preventDefault()
+                      void deliverPaste(transcript)
+                      return
+                    }
+                    if (
+                      event.key === 'Enter' &&
+                      event.altKey &&
+                      !event.metaKey &&
+                      !event.ctrlKey &&
+                      transcript.trim()
+                    ) {
+                      event.preventDefault()
+                      void deliverCopy(transcript)
+                    }
+                  }}
+                />
+                {transcript.trim() && (
+                  <div className="flex items-center justify-between text-[11px] text-ink-tertiary">
+                    <span>
+                      {wordCount} {wordCount === 1 ? 'word' : 'words'} · {transcript.trim().length}{' '}
+                      chars
+                    </span>
+                    {rawTranscript !== null && (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 text-ink-secondary hover:text-ink-primary"
+                        onClick={() => {
+                          setTranscript(rawTranscript)
+                          setRawTranscript(null)
+                        }}
+                      >
+                        <RotateCcw size={11} /> Undo AI cleanup
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {isBusy ? (
-                <div className="min-h-24 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset p-3 text-sm leading-relaxed text-ink-primary">
-                  {liveText || (
-                    <span className="text-ink-tertiary">
-                      {isStarting
-                        ? 'Opening audio capture…'
-                        : isTranscribing
-                          ? 'Finalizing transcription…'
-                          : 'Your words will appear here live as you speak.'}
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <textarea
-                    ref={textareaRef}
-                    aria-label="Dictated text"
-                    placeholder="Press Record or your dictation hotkey to start speaking…"
-                    rows={5}
-                    className="w-full resize-none rounded-[var(--radius-inner)] border border-border-default bg-surface-inset p-3 text-sm leading-relaxed text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
-                    value={transcript}
-                    onChange={(event) => setTranscript(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing) return
-                      if (
-                        event.key === 'Enter' &&
-                        (event.metaKey || event.ctrlKey) &&
-                        transcript.trim()
-                      ) {
-                        event.preventDefault()
-                        void deliverPaste(transcript)
-                        return
-                      }
-                      if (
-                        event.key === 'Enter' &&
-                        event.altKey &&
-                        !event.metaKey &&
-                        !event.ctrlKey &&
-                        transcript.trim()
-                      ) {
-                        event.preventDefault()
-                        void deliverCopy(transcript)
-                      }
-                    }}
-                  />
-                  {transcript.trim() && (
-                    <div className="flex items-center justify-between text-[11px] text-ink-tertiary">
-                      <span>
-                        {wordCount} {wordCount === 1 ? 'word' : 'words'} ·{' '}
-                        {transcript.trim().length} chars
-                      </span>
-                      {rawTranscript !== null && (
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1 text-ink-secondary hover:text-ink-primary"
-                          onClick={() => {
-                            setTranscript(rawTranscript)
-                            setRawTranscript(null)
-                          }}
-                        >
-                          <RotateCcw size={11} /> Undo AI cleanup
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="mt-3 flex flex-wrap items-center gap-2">
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                 {isRecording ? (
                   <>
                     <Button

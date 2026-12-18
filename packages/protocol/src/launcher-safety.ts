@@ -254,8 +254,8 @@ export const LAUNCHER_WINDOW_PRESETS: Readonly<
   search: { width: 720, height: 540, minWidth: 520, minHeight: 400 },
   split: { width: 880, height: 620, minWidth: 640, minHeight: 460 },
   task: { width: 720, height: 580, minWidth: 520, minHeight: 420 },
-  'dictation-compact': { width: 500, height: 196, minWidth: 420, minHeight: 168 },
-  'dictation-review': { width: 640, height: 390, minWidth: 480, minHeight: 300 },
+  'dictation-compact': { width: 380, height: 100, minWidth: 300, minHeight: 72 },
+  'dictation-review': { width: 460, height: 268, minWidth: 360, minHeight: 200 },
 }
 
 export type LauncherWorkArea = { x: number; y: number; width: number; height: number }

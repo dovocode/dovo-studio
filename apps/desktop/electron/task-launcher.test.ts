@@ -15,7 +15,9 @@ const f = vi.hoisted(() => ({
   unregister: vi.fn<(key: string) => void>(),
 }))
 const launch = vi.hoisted(() => vi.fn<() => Promise<void>>())
-const pasteApp = vi.hoisted(() => vi.fn<(target?: unknown) => Promise<void>>(async () => {}))
+const pasteApp = vi.hoisted(() =>
+  vi.fn<(target?: unknown) => Promise<{ status: string; reason: string } | void>>(async () => {}),
+)
 const captureWindowMock = vi.hoisted(() =>
   vi.fn<() => Promise<string | undefined>>(async () => undefined),
 )
@@ -410,5 +412,17 @@ it('validates named resize presets and enforces mode-aware blur dismissal', asyn
   invoke('blur-policy', 'dismiss', popup.webContents)
   popup.callbacks.get('blur')?.(blurEvent)
   expect(popup.visible).toBe(false)
+  bridge.dispose()
+})
+
+it('re-shows the dictation popup when direct paste falls back to copied-only', async () => {
+  const { invoke, bridge } = fixture()
+  invoke('show-palette', 'dictation')
+  const popup = f.windows[0]!
+  await vi.waitFor(() => expect(popup.visible).toBe(true))
+  pasteApp.mockResolvedValueOnce({ status: 'copied-only', reason: 'automation-unavailable' })
+  const result = await invoke('paste-text', 'Copied fallback text', popup.webContents)
+  expect(result).toEqual({ status: 'copied-only', reason: 'automation-unavailable' })
+  expect(popup.visible).toBe(true)
   bridge.dispose()
 })

@@ -95,7 +95,7 @@ export function registerTaskLauncher(
   let target: LauncherTarget = { prompt: '' }
   let activePreset: LauncherWindowPreset = 'search'
   let blurPolicy: LauncherBlurPolicy = 'keep'
-  const CAPTURE_OPEN_DEADLINE_MS = 220
+  const CAPTURE_OPEN_DEADLINE_MS = 500
   const deactivateApp = () => {
     if (process.platform === 'darwin' && typeof app.hide === 'function') app.hide()
   }
@@ -334,6 +334,7 @@ export function registerTaskLauncher(
           pasteResult = await pasteToActiveApplication({
             windowId: targetWindow,
             dovoWindow: targetDovo,
+            popupWebContents: popup?.webContents,
             deactivateApp,
           })
         }
@@ -517,8 +518,17 @@ export function registerTaskLauncher(
       const delivered = await pasteToActiveApplication({
         windowId: targetWindow,
         dovoWindow: targetDovo,
+        popupWebContents: popup?.webContents,
         deactivateApp,
       })
+      if (
+        delivered?.status === 'copied-only' &&
+        current === ticket &&
+        popup &&
+        !popup.isDestroyed()
+      ) {
+        popup.show()
+      }
       return (
         delivered ??
         ({ status: 'pasted', reason: 'verified-external' } satisfies PasteDeliveryResult)
