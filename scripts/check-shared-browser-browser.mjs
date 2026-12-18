@@ -1165,6 +1165,14 @@ async function checkBackgroundRemoteBrowser() {
         url: 'http://lan.local:3000/remote',
         title: 'Remote page',
         kind: 'remote',
+        runtimeId: 'mac',
+        profileId: 'default',
+      },
+      {
+        id: 'origin-local',
+        url: 'http://lan.local:3000/origin',
+        title: 'Origin tab',
+        kind: 'remote',
         runtimeId: 'runtime',
         profileId: 'default',
       },
@@ -1173,6 +1181,9 @@ async function checkBackgroundRemoteBrowser() {
   const visibility = () => page.evaluate(() => window.remoteVisibility.at(-1))
   try {
     await page.waitForFunction(() => window.remoteVisibility.at(-1) === true)
+    await page.waitForFunction(
+      () => window.controlledTabs.find((tab) => tab.id === 'origin-local')?.kind === 'web',
+    )
     await page.evaluate(() => {
       window.fixtureBackground = true
       window.renderBrowser()

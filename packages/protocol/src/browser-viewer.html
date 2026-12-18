@@ -346,6 +346,12 @@
         font-size: 12px;
         justify-content: flex-start;
       }
+      body.mobile #contextMenu button {
+        min-height: 40px;
+        height: 40px;
+        padding: 0 12px;
+        font-size: 14px;
+      }
       #contextMenu hr {
         border: 0;
         border-top: 1px solid var(--border);
@@ -426,6 +432,9 @@
       }
       #page {
         touch-action: none;
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
         display: block;
         background: white;
         flex-shrink: 0;

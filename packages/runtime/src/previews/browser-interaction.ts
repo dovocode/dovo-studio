@@ -3,6 +3,13 @@ export function browserInteraction() {
   let target: Element | undefined
   let scheduled = false
   let previous = ''
+  const deepActive = () => {
+    let active: Element | null = document.activeElement
+    while (active && 'shadowRoot' in active && active.shadowRoot?.activeElement) {
+      active = active.shadowRoot.activeElement
+    }
+    return active
+  }
   const editable = (element: Element | null) =>
     (element instanceof HTMLInputElement &&
       !element.disabled &&
@@ -24,7 +31,7 @@ export function browserInteraction() {
           ? 'text'
           : cursor,
       href: href.slice(0, 4096),
-      editable: editable(document.activeElement),
+      editable: editable(deepActive()),
     }
     const encoded = JSON.stringify(value)
     if (encoded === previous) return

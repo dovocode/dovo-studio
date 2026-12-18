@@ -37,6 +37,7 @@ import { BrowserToolbar, type BrowserMode } from './browser-toolbar'
 import { browserAddress } from '../../browser/browser-state'
 import { useOpenAppLink } from '../../ui/content/open-link'
 import { Action } from '../../ui/controls/action'
+import { copyText, readClipboardText } from '../../ui/content/clipboard'
 import { shareBrowserDownload } from './browser-download'
 const localPreviewTicket = mutableStruct({ ticket: Schema.String })
 const bridgeSchema = mutableStruct({
@@ -472,6 +473,35 @@ function RemoteBrowserContent({
                 sessionEnded.current = false
                 setEnded(false)
               }
+              return
+            }
+            if (
+              message &&
+              typeof message === 'object' &&
+              'channel' in message &&
+              message.channel === 'dovo-browser' &&
+              'type' in message &&
+              message.type === 'copyText' &&
+              'text' in message &&
+              typeof message.text === 'string'
+            ) {
+              void copyText(message.text.slice(0, 16000)).catch(() => {})
+              return
+            }
+            if (
+              message &&
+              typeof message === 'object' &&
+              'channel' in message &&
+              message.channel === 'dovo-browser' &&
+              'type' in message &&
+              message.type === 'requestPaste'
+            ) {
+              void readClipboardText()
+                .then((text) => {
+                  if (text && mounted.current)
+                    post({ type: 'input', input: { type: 'text', text: text.slice(0, 16000) } })
+                })
+                .catch(() => {})
               return
             }
             if (

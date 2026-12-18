@@ -64,6 +64,7 @@ export function useBrowserPinSync<T extends PinTab>(options: Options<T>) {
   const { enabled, owner, runtimeId, connected, tabs, target } = options
   const [session, setSession] = useState<Session>()
   const [retry, setRetry] = useState(0)
+  const [autoRetry, setAutoRetry] = useState(0)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const observed = useRef(false)
@@ -266,11 +267,17 @@ export function useBrowserPinSync<T extends PinTab>(options: Options<T>) {
       now: Date.now(),
       createChangeId: randomUUID,
     })
-    autoObserved.current = result.observed
     if (result.sharedChanged) auto.publish(result.shared)
-    if (result.tabsChanged)
-      current.update((previousTabs) => (previousTabs === currentTabs ? result.tabs : previousTabs))
-  }, [autoActive, autoLocalSignature, autoSharedSignature])
+    if (result.tabsChanged) {
+      current.update((previousTabs) => {
+        if (previousTabs === currentTabs) return result.tabs
+        queueMicrotask(() => setAutoRetry((count) => count + 1))
+        return previousTabs
+      })
+      return
+    }
+    autoObserved.current = result.observed
+  }, [autoActive, autoLocalSignature, autoSharedSignature, autoRetry])
 
   function remove() {
     const vault = session?.key?.vault

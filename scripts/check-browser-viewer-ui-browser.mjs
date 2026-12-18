@@ -9,9 +9,10 @@ const marker = 'export const remoteBrowserHtml = '
 const html = JSON.parse(source.slice(source.indexOf(marker) + marker.length))
 // Only the transport is simulated: exercise the actual viewer, controls and styles.
 const shim = `<script>
-window.outbox=[];window.bridges=[];window.shortcuts=[];
+window.outbox=[];window.bridges=[];window.shortcuts=[];window.clipboardBridges=[];
 window.WebSocket=class {static OPEN=1;readyState=1;constructor(){window.socket=this;queueMicrotask(()=>this.onopen?.())}send(data){window.outbox.push(JSON.parse(data))}close(){this.readyState=3}};
 window.addEventListener('message',event=>{if(event.data?.channel==='dovo-browser'&&['ready','reconnect','close','focusAddress','performance'].includes(event.data.type)){window.bridges.push(event.data.type);if(event.data.type==='reconnect')event.stopImmediatePropagation()}});
+window.addEventListener('message',event=>{if(event.data?.channel==='dovo-browser'&&['copyText','requestPaste'].includes(event.data.type))window.clipboardBridges.push(event.data)});
 window.addEventListener('message',event=>{if(event.data?.channel==='dovo-browser'&&event.data.type==='shortcut')window.shortcuts.push(event.data)});
 </script>`
 const browser = await chromium.launch()
@@ -517,6 +518,127 @@ try {
       await connectFreshViewer(replacementSession)
       await state('Older runtime after remount', undefined)
       assert.equal(await replacement.isVisible(), false)
+    }
+    if (width === 390 && touch) {
+      // Render a non-blank frame so the canvas is visible and interactive for keyboard/long-press/paste checks.
+      await page.evaluate(() => {
+        window.outbox.length = 0
+        window.clipboardBridges.length = 0
+        window.socket.onmessage({
+          data: JSON.stringify({
+            type: 'state',
+            url: 'https://sign-in.example/',
+            title: 'Sign in',
+            back: true,
+            forward: false,
+            loading: false,
+            editable: true,
+            touch: true,
+          }),
+        })
+        const canvas = document.getElementById('page')
+        canvas.hidden = false
+        canvas.width = 390
+        canvas.height = 600
+      })
+      // 1. Keyboard stays open across keystrokes even when host reports editable: false (e.g. iframe inputs).
+      await page.getByRole('button', { name: 'Keyboard', exact: true }).click()
+      assert.equal(
+        await page.evaluate(() => document.activeElement === document.getElementById('editor')),
+        true,
+        'Keyboard toggle focuses editor',
+      )
+      await page.keyboard.type('a')
+      await page.evaluate(() =>
+        window.socket.onmessage({
+          data: JSON.stringify({
+            type: 'state',
+            url: 'https://sign-in.example/',
+            title: 'Sign in',
+            back: true,
+            forward: false,
+            loading: false,
+            editable: false,
+            touch: true,
+          }),
+        }),
+      )
+      assert.equal(
+        await page.evaluate(() => document.activeElement === document.getElementById('editor')),
+        true,
+        'Keyboard must not dismiss after keystroke when editable turns false',
+      )
+      // 2. Paste directly on editor forwards clipboard text to remote page.
+      await page.evaluate(() => {
+        const editor = document.getElementById('editor')
+        const dt = new DataTransfer()
+        dt.setData('text/plain', 'pasted-from-mobile')
+        editor.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
+        )
+      })
+      assert.equal(
+        await page.evaluate(() =>
+          window.outbox.some((m) => m.type === 'text' && m.text === 'pasted-from-mobile'),
+        ),
+        true,
+        'Editor paste forwards text to host browser',
+      )
+      // 3. Touch long-press triggers contextMenuHitTest and renders Copy + Paste bridged through host.
+      await page.evaluate(() => {
+        window.outbox.length = 0
+        const canvas = document.getElementById('page')
+        canvas.setPointerCapture = () => {}
+        canvas.dispatchEvent(
+          new PointerEvent('pointerdown', {
+            pointerId: 42,
+            pointerType: 'touch',
+            clientX: 120,
+            clientY: 200,
+            bubbles: true,
+          }),
+        )
+      })
+      await page.waitForTimeout(540)
+      const hitTest = await page.evaluate(() =>
+        window.outbox.find((m) => m.type === 'contextMenuHitTest'),
+      )
+      assert.ok(hitTest?.requestId, 'Touch long-press sends contextMenuHitTest')
+      await page.evaluate((requestId) => {
+        window.socket.onmessage({
+          data: JSON.stringify({
+            type: 'contextMenu',
+            requestId,
+            x: 120,
+            y: 200,
+            pageUrl: 'https://sign-in.example/',
+            selectionText: 'selected-remote-text',
+            editable: true,
+          }),
+        })
+      }, hitTest.requestId)
+      const copyBtn = page.getByRole('menuitem', { name: 'Copy', exact: true })
+      const pasteBtn = page.getByRole('menuitem', { name: 'Paste', exact: true })
+      await copyBtn.waitFor()
+      await pasteBtn.waitFor()
+      await copyBtn.click()
+      await page.waitForFunction(() =>
+        window.clipboardBridges.some(
+          (m) => m.type === 'copyText' && m.text === 'selected-remote-text',
+        ),
+      )
+      await page.evaluate(() => {
+        const canvas = document.getElementById('page')
+        canvas.dispatchEvent(
+          new PointerEvent('pointerup', {
+            pointerId: 42,
+            pointerType: 'touch',
+            clientX: 120,
+            clientY: 200,
+            bubbles: true,
+          }),
+        )
+      })
     }
     // Device previews keep hardware actions, without irrelevant browser viewport settings.
     await post({ type: 'configure', device: { platform: 'ios', kind: 'physical' } })

@@ -291,6 +291,15 @@ export function RemoteBrowser({
       if (data.type === 'performance' && 'details' in data && typeof data.details === 'string')
         reportPerformance(data.details.slice(0, 2000))
       if (data.type === 'focusAddress') focusAddress()
+      if (data.type === 'copyText' && 'text' in data && typeof data.text === 'string')
+        void navigator.clipboard?.writeText(data.text.slice(0, 16000)).catch(() => {})
+      if (data.type === 'requestPaste')
+        void navigator.clipboard
+          ?.readText()
+          .then((text) => {
+            if (text) post({ type: 'input', input: { type: 'text', text: text.slice(0, 16000) } })
+          })
+          .catch(() => {})
       if (
         data.type === 'shortcut' &&
         'key' in data &&

@@ -88,3 +88,31 @@ it('rejects non-http(s) and credential-bearing URLs and caps active and removed 
   expect(merged.entries.some((entry) => entry.url === 'https://active-119.example/')).toBe(true)
   expect(merged.entries.some((entry) => entry.url === 'https://active-0.example/')).toBe(false)
 })
+
+it('deduplicates trailing-slash equivalent URLs using last-write-wins', () => {
+  const withoutSlash = {
+    entries: [
+      {
+        url: 'https://github.com/dovocode/dovo-studio',
+        pinned: true,
+        profileName: 'Work',
+        updatedAt: 100,
+        changeId: 'a',
+      },
+    ],
+  }
+  const withSlash = {
+    entries: [
+      {
+        url: 'https://github.com/dovocode/dovo-studio/',
+        pinned: false,
+        updatedAt: 200,
+        changeId: 'b',
+      },
+    ],
+  }
+  const merged = mergeSharedPinnedTabs(withoutSlash, withSlash)
+  expect(merged.entries).toHaveLength(1)
+  expect(merged.entries[0]?.pinned).toBe(false)
+  expect(activeSharedPinnedTabs(merged)).toEqual([])
+})

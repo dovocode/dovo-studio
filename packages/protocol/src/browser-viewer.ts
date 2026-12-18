@@ -20,6 +20,19 @@ declare global {
     ReactNativeWebView?: { postMessage: (message: string) => void }
   }
 }
+function viewerUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+    return crypto.randomUUID()
+  const bytes = new Uint8Array(16)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function')
+    crypto.getRandomValues(bytes)
+  else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256)
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
 function element<T extends HTMLElement>(id: string, constructor: { new (): T }) {
   const found = document.getElementById(id)
   if (!(found instanceof constructor)) throw new Error(`Missing browser control: ${id}`)
@@ -88,7 +101,7 @@ document.addEventListener(
     if (['+', '=', '-', '0', 'p'].includes(key) && online && !event.altKey) {
       event.preventDefault()
       event.stopPropagation()
-      if (key === 'p') send({ type: 'printPdf', requestId: crypto.randomUUID() })
+      if (key === 'p') send({ type: 'printPdf', requestId: viewerUuid() })
       else send({ type: 'zoom', direction: key === '0' ? 'reset' : key === '-' ? 'out' : 'in' })
       return
     }
@@ -215,7 +228,7 @@ muteAudioBtn.onclick = () => send({ type: 'mute', muted: !currentMuted })
 printPdfBtn.onclick = () => {
   more.open = false
   notice('Generating PDF…')
-  send({ type: 'printPdf', requestId: crypto.randomUUID() })
+  send({ type: 'printPdf', requestId: viewerUuid() })
 }
 colorSchemeSelect.onchange = () => {
   const val = colorSchemeSelect.value as 'no-preference' | 'light' | 'dark'
@@ -333,23 +346,67 @@ function scheduleReconnect() {
   return true
 }
 let keyboardOpen = false,
+  keyboardManual = false,
   composing = false
 let keyboardGestureUntil = 0
+let lastKeyInputAt = 0
+let pendingTapBlurCheck = false
+let handledBeforeInputDelete = false
 let primaryModifier: 'Control' | 'Meta' | undefined
 function editableFocus(editable: boolean) {
-  if (editable && performance.now() < keyboardGestureUntil && document.activeElement === canvas) {
-    keyboardGestureUntil = 0
-    setKeyboard(true)
-  } else if (!editable && document.activeElement === editor) setKeyboard(false)
+  if (editable) {
+    pendingTapBlurCheck = false
+    if (performance.now() < keyboardGestureUntil && document.activeElement !== editor) {
+      keyboardGestureUntil = 0
+      setKeyboard(true, false)
+    }
+  } else if (
+    document.activeElement === editor &&
+    !keyboardManual &&
+    pendingTapBlurCheck &&
+    performance.now() - lastKeyInputAt > 1200
+  ) {
+    pendingTapBlurCheck = false
+    setKeyboard(false)
+  }
 }
 const sentinel = '\u200b'
 const bridge = (
-  type: 'ready' | 'reconnect' | 'close' | 'screenshot' | 'focusAddress',
-  image?: string,
+  type:
+    | 'ready'
+    | 'reconnect'
+    | 'close'
+    | 'screenshot'
+    | 'focusAddress'
+    | 'copyText'
+    | 'requestPaste',
+  payload?: string,
 ) => {
-  const message = { channel: 'dovo-browser', type, ...(image ? { image } : {}) }
+  const message = {
+    channel: 'dovo-browser',
+    type,
+    ...(type === 'screenshot' && payload ? { image: payload } : {}),
+    ...(type === 'copyText' && payload !== undefined ? { text: payload } : {}),
+  }
   if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(message))
   else window.parent.postMessage(message, '*')
+}
+function copyToHostClipboard(text: string) {
+  bridge('copyText', text)
+  void navigator.clipboard?.writeText(text).catch(() => {})
+}
+function pasteFromHostClipboard() {
+  if (!online) return
+  if (window.ReactNativeWebView || window.parent !== window) {
+    bridge('requestPaste')
+    return
+  }
+  void navigator.clipboard
+    ?.readText()
+    .then((text) => {
+      if (text) send({ type: 'text', text: text.slice(0, 16000) })
+    })
+    .catch(() => {})
 }
 let externalNavigation = false
 let workspaceShortcuts = false
@@ -940,28 +997,41 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
           contextMenu.appendChild(btn)
         }
         const addSep = () => contextMenu.appendChild(document.createElement('hr'))
+        if (message.editable) {
+          addBtn('Paste', () => pasteFromHostClipboard())
+          addBtn('Select all', () =>
+            send({ type: 'key', key: `${primaryModifier ?? 'Control'}+a` }),
+          )
+          addSep()
+        }
         if (message.linkUrl) {
           const link = message.linkUrl
           addBtn('Open link in new tab', () => send({ type: 'openTab', url: link }))
-          addBtn('Copy link address', () => void navigator.clipboard?.writeText(link))
+          addBtn('Copy link address', () => copyToHostClipboard(link))
           addSep()
         }
         if (message.imageUrl) {
           const img = message.imageUrl
           addBtn('Open image in new tab', () => send({ type: 'openTab', url: img }))
-          addBtn('Copy image address', () => void navigator.clipboard?.writeText(img))
+          addBtn('Copy image address', () => copyToHostClipboard(img))
           addSep()
         }
         if (message.selectionText) {
           const selected = message.selectionText
-          addBtn('Copy', () => void navigator.clipboard?.writeText(selected))
+          addBtn('Copy', () => copyToHostClipboard(selected))
+          addSep()
+        }
+        if (!message.editable) {
+          addBtn('Paste', () => pasteFromHostClipboard())
+          if (document.body.classList.contains('mobile'))
+            addBtn('Show keyboard', () => setKeyboard(true, true))
           addSep()
         }
         addBtn('Back', () => send({ type: 'back' }), back.disabled)
         addBtn('Forward', () => send({ type: 'forward' }), forward.disabled)
         addBtn('Reload', () => send({ type: 'reload' }))
         addSep()
-        addBtn('Save as PDF…', () => send({ type: 'printPdf', requestId: crypto.randomUUID() }))
+        addBtn('Save as PDF…', () => send({ type: 'printPdf', requestId: viewerUuid() }))
         if (/^https?:\/\//i.test(message.pageUrl)) {
           addBtn('View page source', () =>
             send({ type: 'openTab', url: `view-source:${message.pageUrl}` }),
@@ -1368,6 +1438,19 @@ window.addEventListener('keydown', (ev) => {
 
 const multiTouch = new Map<number, { x: number; y: number }>()
 let twoFingerStart: { cx: number; dist: number } | null = null
+let longPressTimer: ReturnType<typeof setTimeout> | undefined
+let longPressOrigin: { pointerId: number; clientX: number; clientY: number } | undefined
+let longPressTriggered = false
+function cancelLongPress() {
+  if (longPressTimer) clearTimeout(longPressTimer)
+  longPressTimer = undefined
+  longPressOrigin = undefined
+}
+function requestContextMenu(clientX: number, clientY: number, pt: { x: number; y: number }) {
+  const requestId = viewerUuid()
+  pendingContextMenuPoint = { requestId, clientX, clientY }
+  send({ type: 'contextMenuHitTest', requestId, ...pt })
+}
 
 canvas.onpointerdown = (event) => {
   if (agentCursorEl) {
@@ -1384,6 +1467,7 @@ canvas.onpointerdown = (event) => {
   if (event.pointerType === 'touch' && !simulator) {
     multiTouch.set(event.pointerId, { x: event.clientX, y: event.clientY })
     if (multiTouch.size === 2) {
+      cancelLongPress()
       const [a, b] = [...multiTouch.values()]
       twoFingerStart = {
         cx: (a!.x + b!.x) / 2,
@@ -1397,9 +1481,34 @@ canvas.onpointerdown = (event) => {
   pointerPosition = { clientX: event.clientX, clientY: event.clientY }
   flushMovement()
   canvas.setPointerCapture(event.pointerId)
-  canvas.focus({ preventScroll: true })
+  // Avoid stealing focus from the virtual keyboard input on touch so typing/scrolling stays smooth.
+  if (event.pointerType !== 'touch' || !keyboardOpen) canvas.focus({ preventScroll: true })
   if (!simulator && event.pointerType === 'touch') keyboardGestureUntil = performance.now() + 2000
   const point = position(event)
+  if (!simulator && event.pointerType === 'touch' && multiTouch.size <= 1) {
+    cancelLongPress()
+    longPressTriggered = false
+    const downClientX = event.clientX
+    const downClientY = event.clientY
+    const downPoint = point
+    longPressOrigin = { pointerId: event.pointerId, clientX: downClientX, clientY: downClientY }
+    longPressTimer = setTimeout(() => {
+      longPressTimer = undefined
+      if (activePointer !== event.pointerId || !online) return
+      longPressTriggered = true
+      if (touch?.id === event.pointerId) touch.moved = true
+      if (nativeTouch) {
+        send({
+          type: 'pointer',
+          phase: 'up',
+          button: 'left',
+          pointerType: 'touch',
+          ...downPoint,
+        })
+      }
+      requestContextMenu(downClientX, downClientY, downPoint)
+    }, 480)
+  }
   clickCount =
     lastClick &&
     performance.now() - lastClick.at < 500 &&
@@ -1428,6 +1537,13 @@ canvas.onpointerdown = (event) => {
 function movePointer(event: PointerEvent) {
   if (!online || (activePointer !== undefined && activePointer !== event.pointerId)) return
   if ((simulator || event.pointerType === 'touch') && activePointer === undefined) return
+  if (
+    longPressOrigin?.pointerId === event.pointerId &&
+    Math.hypot(event.clientX - longPressOrigin.clientX, event.clientY - longPressOrigin.clientY) >
+      10
+  ) {
+    cancelLongPress()
+  }
   pointerPosition = { clientX: event.clientX, clientY: event.clientY }
   if (
     !simulator &&
@@ -1483,6 +1599,20 @@ canvas.onpointerup = (event) => {
     multiTouch.delete(event.pointerId)
   }
   if (!online || activePointer !== event.pointerId) return
+  const wasLongPress = longPressTriggered
+  const movedDuringTouch =
+    (touch?.id === event.pointerId && touch.moved) ||
+    (longPressOrigin?.pointerId === event.pointerId &&
+      Math.hypot(event.clientX - longPressOrigin.clientX, event.clientY - longPressOrigin.clientY) >
+        10)
+  cancelLongPress()
+  longPressTriggered = false
+  if (wasLongPress) {
+    activePointer = undefined
+    pointerPosition = undefined
+    touch = undefined
+    return
+  }
   // WebKit may deliver the final position only on release, especially for fast flicks.
   // Chromium touchEnd contains no coordinates, so forward that movement first.
   if (pointerPosition?.clientX !== event.clientX || pointerPosition?.clientY !== event.clientY)
@@ -1490,6 +1620,10 @@ canvas.onpointerup = (event) => {
   activePointer = undefined
   pointerPosition = undefined
   flushMovement()
+  if (event.pointerType === 'touch' && !simulator && !movedDuringTouch) {
+    keyboardGestureUntil = performance.now() + 2000
+    if (keyboardOpen && !keyboardManual) pendingTapBlurCheck = true
+  }
   if (event.pointerType === 'touch' && !simulator && !nativeTouch) {
     if (touch?.id === event.pointerId && !touch.moved) {
       send({ type: 'pointer', phase: 'down', button: 'left', ...position(event) })
@@ -1511,6 +1645,9 @@ function cancelPointer(event: PointerEvent) {
   multiTouch.delete(event.pointerId)
   if (multiTouch.size < 2) twoFingerStart = null
   if (activePointer !== event.pointerId) return
+  cancelLongPress()
+  const wasLongPress = longPressTriggered
+  longPressTriggered = false
   activePointer = undefined
   cancelAnimationFrame(moveFrame)
   clearTimeout(moveTimer)
@@ -1518,13 +1655,14 @@ function cancelPointer(event: PointerEvent) {
   moveFrame = 0
   move = undefined
   touch = undefined
-  send({
-    type: 'pointer',
-    phase: 'up',
-    button: button(event),
-    pointerType: event.pointerType === 'touch' ? 'touch' : 'mouse',
-    ...position(pointerPosition ?? event),
-  })
+  if (!wasLongPress)
+    send({
+      type: 'pointer',
+      phase: 'up',
+      button: button(event),
+      pointerType: event.pointerType === 'touch' ? 'touch' : 'mouse',
+      ...position(pointerPosition ?? event),
+    })
   pointerPosition = undefined
 }
 canvas.onpointercancel = cancelPointer
@@ -1535,10 +1673,7 @@ canvas.oncontextmenu = (event) => {
   event.preventDefault()
   if (simulator || !online) return
   if (event.shiftKey) return
-  const pt = position(event)
-  const requestId = crypto.randomUUID()
-  pendingContextMenuPoint = { requestId, clientX: event.clientX, clientY: event.clientY }
-  send({ type: 'contextMenuHitTest', requestId, ...pt })
+  requestContextMenu(event.clientX, event.clientY, position(event))
 }
 viewport.addEventListener('dragover', (event) => {
   if (simulator || !online || !event.dataTransfer?.types.includes('Files')) return
@@ -1616,6 +1751,8 @@ const keys = new Set([
 ])
 function keydown(event: KeyboardEvent) {
   if (event.isComposing || !online) return
+  lastKeyInputAt = performance.now()
+  pendingTapBlurCheck = false
   // Let the client generate its paste event. Forwarding the shortcut would paste
   // the host's clipboard instead of the text the user explicitly chose here.
   if (
@@ -1645,15 +1782,33 @@ function keydown(event: KeyboardEvent) {
 }
 canvas.onkeydown = keydown
 editor.onkeydown = keydown
-canvas.onpaste = (event) => {
+function handlePaste(event: ClipboardEvent) {
+  if (!online) return
   const text = event.clipboardData?.getData('text/plain')
   if (text) {
     event.preventDefault()
+    lastKeyInputAt = performance.now()
+    pendingTapBlurCheck = false
     send({ type: 'text', text: text.slice(0, 16000) })
   }
 }
-function setKeyboard(open: boolean) {
+canvas.onpaste = handlePaste
+editor.onpaste = handlePaste
+document.addEventListener('paste', (event) => {
+  if (
+    event.defaultPrevented ||
+    event.target === address ||
+    event.target === dialogValue ||
+    event.target === authUsername ||
+    event.target === authPassword
+  )
+    return
+  handlePaste(event)
+})
+function setKeyboard(open: boolean, manual = false) {
   keyboardOpen = open
+  keyboardManual = open ? manual : false
+  pendingTapBlurCheck = false
   keyboard.setAttribute('aria-pressed', String(open))
   if (open) {
     editor.value = sentinel
@@ -1661,27 +1816,40 @@ function setKeyboard(open: boolean) {
     editor.setSelectionRange(1, 1)
   } else editor.blur()
 }
-keyboard.onclick = () => setKeyboard(!keyboardOpen)
+keyboard.onclick = () => setKeyboard(!keyboardOpen, !keyboardOpen)
 editor.addEventListener('beforeinput', (event) => {
   if (composing || event.isComposing) return
+  lastKeyInputAt = performance.now()
+  pendingTapBlurCheck = false
   if (event.inputType === 'deleteContentBackward' || event.inputType === 'deleteContentForward') {
+    handledBeforeInputDelete = true
     event.preventDefault()
     send({ type: 'key', key: event.inputType === 'deleteContentBackward' ? 'Backspace' : 'Delete' })
   } else if (event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph') {
     event.preventDefault()
     send({ type: 'key', key: 'Enter' })
+  } else if (event.inputType === 'insertFromPaste' && event.data) {
+    event.preventDefault()
+    send({ type: 'text', text: event.data.slice(0, 16000) })
   }
 })
 function inputText() {
   if (composing) return
-  const text = editor.value.replace(sentinel, '')
+  lastKeyInputAt = performance.now()
+  pendingTapBlurCheck = false
+  const raw = editor.value
+  const text = raw.replaceAll(sentinel, '')
   if (text) send({ type: 'text', text: text.slice(0, 16000) })
+  else if (raw === '' && !handledBeforeInputDelete) send({ type: 'key', key: 'Backspace' })
+  handledBeforeInputDelete = false
   editor.value = sentinel
-  editor.setSelectionRange(1, 1)
+  if (document.activeElement === editor) editor.setSelectionRange(1, 1)
 }
 editor.oninput = inputText
 editor.addEventListener('compositionstart', () => {
   composing = true
+  lastKeyInputAt = performance.now()
+  pendingTapBlurCheck = false
 })
 editor.addEventListener('compositionend', () => {
   composing = false
@@ -1689,6 +1857,7 @@ editor.addEventListener('compositionend', () => {
 })
 editor.onblur = () => {
   keyboardOpen = false
+  keyboardManual = false
   keyboard.setAttribute('aria-pressed', 'false')
 }
 function suspend() {

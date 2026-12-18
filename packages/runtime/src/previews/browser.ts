@@ -1368,21 +1368,23 @@ export class RemoteBrowsers {
         await session.cdp.send('Page.getNavigationHistory'),
       )
       const historyStart = Math.max(0, history.currentIndex - 50)
-      const info = await session.page.evaluate(() => ({
-        title: document.title,
-        editable:
-          (document.activeElement instanceof HTMLInputElement &&
-            !document.activeElement.disabled &&
-            !document.activeElement.readOnly &&
+      const info = await session.page.evaluate(() => {
+        let active: Element | null = document.activeElement
+        while (active && 'shadowRoot' in active && active.shadowRoot?.activeElement) {
+          active = active.shadowRoot.activeElement
+        }
+        const inIframe = active instanceof HTMLIFrameElement
+        const editable =
+          (active instanceof HTMLInputElement &&
+            !active.disabled &&
+            !active.readOnly &&
             ['text', 'search', 'tel', 'url', 'email', 'password', 'number'].includes(
-              document.activeElement.type,
+              active.type,
             )) ||
-          (document.activeElement instanceof HTMLTextAreaElement &&
-            !document.activeElement.disabled &&
-            !document.activeElement.readOnly) ||
-          (document.activeElement instanceof HTMLElement &&
-            document.activeElement.isContentEditable),
-      }))
+          (active instanceof HTMLTextAreaElement && !active.disabled && !active.readOnly) ||
+          (active instanceof HTMLElement && active.isContentEditable)
+        return { title: document.title, editable, inIframe }
+      })
       if (documentId !== session.certificateDocumentId || url !== session.page.url()) {
         this.scheduleState(session)
         return
@@ -1397,7 +1399,7 @@ export class RemoteBrowsers {
         title: info.title,
         favicon: session.favicon,
         ...(session.themeColor !== undefined ? { themeColor: session.themeColor } : {}),
-        editable: info.editable,
+        editable: info.editable || (info.inIframe && session.interaction?.editable === true),
         back: history.currentIndex > 0,
         navigationHistory: {
           currentIndex: history.currentIndex - historyStart,
@@ -2183,13 +2185,17 @@ export class RemoteBrowsers {
               const img = (
                 target instanceof HTMLImageElement ? target : target?.closest?.('img[src]')
               ) as HTMLImageElement | null
-              const active = document.activeElement
+              let active: Element | null = document.activeElement
+              while (active && 'shadowRoot' in active && active.shadowRoot?.activeElement) {
+                active = active.shadowRoot.activeElement
+              }
               const editable =
-                (target instanceof HTMLInputElement && target.type !== 'password') ||
-                target instanceof HTMLTextAreaElement ||
+                (target instanceof HTMLInputElement && !target.disabled && !target.readOnly) ||
+                (target instanceof HTMLTextAreaElement && !target.disabled && !target.readOnly) ||
                 (target instanceof HTMLElement && target.isContentEditable) ||
-                active instanceof HTMLInputElement ||
-                active instanceof HTMLTextAreaElement
+                (active instanceof HTMLInputElement && !active.disabled && !active.readOnly) ||
+                (active instanceof HTMLTextAreaElement && !active.disabled && !active.readOnly) ||
+                (active instanceof HTMLElement && active.isContentEditable)
               const selectionText = (window.getSelection()?.toString() ?? '').trim().slice(0, 4096)
               return {
                 pageUrl: location.href,

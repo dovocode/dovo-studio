@@ -1,6 +1,8 @@
 import {
   activeSharedPinnedTabs,
   browserWebLink,
+  canonicalPinnedTabKey,
+  emptySharedPinnedTabs,
   isPrivateBrowserProfile,
   mergeSharedPinnedTabs,
   wakeBrowserTab,
@@ -35,6 +37,19 @@ export function pinProfile(tab: PinTab) {
 function home(tab: PinTab) {
   if (!tab.pinned) return
   return browserWebLink({ url: tab.homeUrl || tab.url, title: '' })?.url
+}
+
+function pinKey(url: string | undefined) {
+  return url ? canonicalPinnedTabKey(url) : undefined
+}
+
+function tabCandidateKeys(tab: PinTab): string[] {
+  const keys: string[] = []
+  const homeKey = pinKey(tab.homeUrl)
+  if (homeKey) keys.push(homeKey)
+  const urlKey = pinKey(tab.url)
+  if (urlKey && !keys.includes(urlKey)) keys.push(urlKey)
+  return keys
 }
 
 const fingerprint = (url: string) => bytesToHex(sha256(utf8ToBytes(url)))
@@ -99,36 +114,56 @@ export function reconcilePins<T extends PinTab>(
     removed.add(fingerprint(url))
   }
   const next = [...tabs]
+  const removeIndices = new Set<number>()
   for (const profile of profiles) {
     const pages = tabs.filter((tab) => pinProfile(tab) === profile)
     const source = pages.find((tab) => !tab.detached)
     if (!source) continue
-    const missing = new Set(urls)
+    const wantedByKey = new Map<string, string>()
+    for (const url of urls) {
+      const key = pinKey(url)
+      if (key && !wantedByKey.has(key)) wantedByKey.set(key, url)
+    }
+    const missingKeys = new Set(wantedByKey.keys())
+    const seenPinnedKeys = new Set<string>()
     for (const tab of pages) {
       const url = home(tab)
-      if (!url) continue
-      missing.delete(url)
-      if (!urls.has(url) && !tab.detached)
-        next[tabs.indexOf(tab)] = { ...tab, pinned: false, homeUrl: undefined }
+      const key = pinKey(url)
+      if (!url || !key) continue
+      const idx = tabs.indexOf(tab)
+      if (!wantedByKey.has(key)) {
+        if (!tab.detached) next[idx] = { ...tab, pinned: false, homeUrl: undefined }
+        continue
+      }
+      missingKeys.delete(key)
+      if (seenPinnedKeys.has(key)) {
+        // Collapse duplicate pinned tabs targeting the same canonical URL.
+        if (!tab.detached) removeIndices.add(idx)
+      } else {
+        seenPinnedKeys.add(key)
+      }
     }
-    for (const url of missing) {
+    for (const key of missingKeys) {
+      const url = wantedByKey.get(key)!
       const match = pages.find(
-        (tab) =>
-          !tab.pinned && !tab.detached && browserWebLink({ url: tab.url, title: '' })?.url === url,
+        (tab) => !tab.pinned && !tab.detached && tabCandidateKeys(tab).includes(key),
       )
       if (match)
         next[tabs.indexOf(match)] = { ...wakeBrowserTab(match, now), pinned: true, homeUrl: url }
       else {
-        if (next.length >= 100)
+        if (next.length - removeIndices.size >= 100)
           throw new Error('Close some tabs or share fewer profiles to fit the 100-tab limit.')
         next.push(create(source, url))
       }
     }
   }
+  const deduplicated = removeIndices.size
+    ? next.filter((_tab, index) => !removeIndices.has(index))
+    : next
   return {
-    tabs: next,
+    tabs: deduplicated,
     homes: { urls: [...urls], removed: [...removed].slice(-200) },
-    changed: next.length !== tabs.length || next.some((tab, i) => tab !== tabs[i]),
+    changed: deduplicated.length !== tabs.length || deduplicated.some((tab, i) => tab !== tabs[i]),
   }
 }
 
@@ -167,21 +202,37 @@ export function reconcileAutoPinnedTabs<T extends PinTab>(options: {
   for (const tab of tabs) {
     if (tab.kind !== localKind || tab.detached || !pinProfile(tab)) continue
     const url = home(tab)
-    if (!url || observedProfileName.has(url)) continue
+    const key = pinKey(url)
+    if (!url || !key || observedProfileName.has(key)) continue
     const name = profileNameOf?.(tab.profileId)?.trim()
-    if (name) observedProfileName.set(url, name)
+    if (name) observedProfileName.set(key, name)
   }
-  const sharedByUrl = new Map(shared.entries.map((entry) => [entry.url, entry]))
-  const previousUrls = previous ? new Set(previous.values()) : new Set<string>()
-  const currentUrls = new Set(observed.values())
+  const normalizedShared = mergeSharedPinnedTabs(emptySharedPinnedTabs(), shared)
+  const sharedByKey = new Map<string, SharedPinnedTabEntry>()
+  for (const entry of normalizedShared.entries) {
+    const key = pinKey(entry.url)
+    if (key) sharedByKey.set(key, entry)
+  }
+  const previousKeys = new Set<string>()
+  if (previous) {
+    for (const url of previous.values()) {
+      const key = pinKey(url)
+      if (key) previousKeys.add(key)
+    }
+  }
+  const currentByKey = new Map<string, string>()
+  for (const url of observed.values()) {
+    const key = pinKey(url)
+    if (key && !currentByKey.has(key)) currentByKey.set(key, url)
+  }
   const updates: SharedPinnedTabEntry[] = []
 
-  for (const url of currentUrls) {
-    if (previous && previousUrls.has(url)) continue
-    const existing = sharedByUrl.get(url)
+  for (const [key, url] of currentByKey) {
+    if (previous && previousKeys.has(key)) continue
+    const existing = sharedByKey.get(key)
     if (!previous) {
       if (existing) continue
-      const profileName = observedProfileName.get(url)
+      const profileName = observedProfileName.get(key)
       updates.push({
         url,
         pinned: true,
@@ -190,9 +241,9 @@ export function reconcileAutoPinnedTabs<T extends PinTab>(options: {
         changeId: createChangeId(),
       })
     } else if (!existing || !existing.pinned) {
-      const profileName = observedProfileName.get(url) ?? existing?.profileName
+      const profileName = observedProfileName.get(key) ?? existing?.profileName
       updates.push({
-        url,
+        url: existing?.url ?? url,
         pinned: true,
         ...(profileName ? { profileName } : {}),
         updatedAt: Math.max(now, (existing?.updatedAt ?? 0) + 1),
@@ -203,7 +254,8 @@ export function reconcileAutoPinnedTabs<T extends PinTab>(options: {
 
   if (previous) {
     for (const [tabId, url] of previous) {
-      if (currentUrls.has(url)) continue
+      const key = pinKey(url)
+      if (!key || currentByKey.has(key)) continue
       const survivedUnpinned = tabs.some(
         (tab) =>
           tab.id === tabId &&
@@ -213,10 +265,10 @@ export function reconcileAutoPinnedTabs<T extends PinTab>(options: {
           (!tab.pinned || observed.has(tabId)),
       )
       if (!survivedUnpinned) continue
-      const existing = sharedByUrl.get(url)
+      const existing = sharedByKey.get(key)
       if (!existing || existing.pinned) {
         updates.push({
-          url,
+          url: existing?.url ?? url,
           pinned: false,
           ...(existing?.profileName ? { profileName: existing.profileName } : {}),
           updatedAt: Math.max(now, (existing?.updatedAt ?? 0) + 1),
@@ -226,31 +278,72 @@ export function reconcileAutoPinnedTabs<T extends PinTab>(options: {
     }
   }
 
-  const nextShared = updates.length ? mergeSharedPinnedTabs(shared, { entries: updates }) : shared
+  const nextShared = updates.length
+    ? mergeSharedPinnedTabs(normalizedShared, { entries: updates })
+    : normalizedShared
   const activeEntries = activeSharedPinnedTabs(nextShared)
-  const activeUrlSet = new Set(activeEntries.map((entry) => entry.url))
+  const activeByKey = new Map<string, SharedPinnedTabEntry>()
+  for (const entry of activeEntries) {
+    const key = pinKey(entry.url)
+    if (key && !activeByKey.has(key)) activeByKey.set(key, entry)
+  }
   const next = [...tabs]
-  const pinnedLocally = new Set<string>()
+  const pinnedIndicesByKey = new Map<string, number[]>()
 
   for (let index = 0; index < next.length; index++) {
     const tab = next[index]!
     if (tab.kind !== localKind || tab.detached || !pinProfile(tab)) continue
     const url = home(tab)
-    if (!url) continue
-    if (!activeUrlSet.has(url)) {
+    const key = pinKey(url)
+    if (!url || !key) continue
+    if (!activeByKey.has(key)) {
       next[index] = { ...tab, pinned: false, homeUrl: undefined }
     } else {
-      pinnedLocally.add(url)
+      const list = pinnedIndicesByKey.get(key) ?? []
+      list.push(index)
+      pinnedIndicesByKey.set(key, list)
     }
   }
 
-  for (const entry of activeEntries) {
-    if (pinnedLocally.has(entry.url)) continue
+  // Collapse duplicate local pinned tabs targeting the same canonical URL, keeping the best match.
+  const removeIndices = new Set<number>()
+  for (const [key, indices] of pinnedIndicesByKey) {
+    if (indices.length <= 1) continue
+    const entry = activeByKey.get(key)
+    let keeper = indices[0]!
+    let keeperScore = -1
+    for (const idx of indices) {
+      const tab = next[idx]!
+      const profileMatch =
+        entry?.profileName &&
+        profileNameOf?.(tab.profileId)?.trim().toLowerCase() ===
+          entry.profileName.trim().toLowerCase()
+          ? 2
+          : 0
+      const hasDistinctNavigation = tab.homeUrl && pinKey(tab.url) !== key ? 1 : 0
+      const score = profileMatch * 10 + hasDistinctNavigation * 5
+      if (
+        score > keeperScore ||
+        (score === keeperScore && (tab.visitedAt ?? 0) > (next[keeper]?.visitedAt ?? 0))
+      ) {
+        keeper = idx
+        keeperScore = score
+      }
+    }
+    for (const idx of indices) {
+      if (idx !== keeper) removeIndices.add(idx)
+    }
+  }
+
+  const pinnedKeysLocally = new Set(pinnedIndicesByKey.keys())
+  for (const [key, entry] of activeByKey) {
+    if (pinnedKeysLocally.has(key)) continue
     let matchIndex = -1
     for (let index = 0; index < next.length; index++) {
+      if (removeIndices.has(index)) continue
       const tab = next[index]!
       if (tab.kind !== localKind || tab.detached || tab.pinned || !pinProfile(tab)) continue
-      if (browserWebLink({ url: tab.url, title: '' })?.url !== entry.url) continue
+      if (!tabCandidateKeys(tab).includes(key)) continue
       if (
         entry.profileName &&
         profileNameOf?.(tab.profileId)?.trim().toLowerCase() === entry.profileName.toLowerCase()
@@ -263,18 +356,23 @@ export function reconcileAutoPinnedTabs<T extends PinTab>(options: {
     if (matchIndex !== -1) {
       const match = next[matchIndex]!
       next[matchIndex] = { ...wakeBrowserTab(match, now), pinned: true, homeUrl: entry.url }
-      pinnedLocally.add(entry.url)
-    } else if (next.length < 100) {
+      pinnedKeysLocally.add(key)
+    } else if (next.length - removeIndices.size < 100) {
       next.push(create(entry.url, entry.profileName))
-      pinnedLocally.add(entry.url)
+      pinnedKeysLocally.add(key)
     }
   }
 
+  const deduplicated = removeIndices.size
+    ? next.filter((_tab, index) => !removeIndices.has(index))
+    : next
+
   return {
-    tabs: next,
-    tabsChanged: next.length !== tabs.length || next.some((tab, index) => tab !== tabs[index]),
+    tabs: deduplicated,
+    tabsChanged:
+      deduplicated.length !== tabs.length || deduplicated.some((tab, index) => tab !== tabs[index]),
     shared: nextShared,
     sharedChanged: JSON.stringify(nextShared) !== JSON.stringify(shared),
-    observed: observeLocalPins(next, localKind),
+    observed: observeLocalPins(deduplicated, localKind),
   }
 }

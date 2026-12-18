@@ -30,6 +30,20 @@ export function normalizeSharedPinnedTabUrl(url: string): string | undefined {
   return browserWebLink({ url, title: '' })?.url
 }
 
+/** Canonical comparison key that ignores trailing slashes on non-root paths so equivalent URLs dedup cleanly. */
+export function canonicalPinnedTabKey(url: string): string | undefined {
+  const normalized = normalizeSharedPinnedTabUrl(url)
+  if (!normalized) return undefined
+  try {
+    const parsed = new URL(normalized)
+    const pathname =
+      parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, '') || '/' : parsed.pathname
+    return `${parsed.origin.toLowerCase()}${pathname}${parsed.search}${parsed.hash}`
+  } catch {
+    return normalized
+  }
+}
+
 export function sharedPinnedTabsIssue(value: SharedPinnedTabs): string | undefined {
   for (const entry of value.entries) {
     if (normalizeSharedPinnedTabUrl(entry.url) !== entry.url) {
@@ -50,10 +64,11 @@ export function mergeSharedPinnedTabs(
   left: SharedPinnedTabs,
   right: SharedPinnedTabs,
 ): SharedPinnedTabs {
-  const byUrl = new Map<string, SharedPinnedTabEntry>()
+  const byKey = new Map<string, SharedPinnedTabEntry>()
   for (const raw of [...left.entries, ...right.entries]) {
     const url = normalizeSharedPinnedTabUrl(raw.url)
-    if (!url) continue
+    const key = url ? canonicalPinnedTabKey(url) : undefined
+    if (!url || !key) continue
     const profileName = raw.profileName?.trim().slice(0, 120) || undefined
     const entry: SharedPinnedTabEntry = {
       url,
@@ -62,12 +77,12 @@ export function mergeSharedPinnedTabs(
       updatedAt: raw.updatedAt,
       changeId: raw.changeId,
     }
-    const current = byUrl.get(url)
-    if (!current || compareRevision(entry, current) > 0) byUrl.set(url, entry)
+    const current = byKey.get(key)
+    if (!current || compareRevision(entry, current) > 0) byKey.set(key, entry)
   }
   const active: SharedPinnedTabEntry[] = []
   const removed: SharedPinnedTabEntry[] = []
-  for (const entry of byUrl.values()) {
+  for (const entry of byKey.values()) {
     if (entry.pinned) active.push(entry)
     else removed.push(entry)
   }

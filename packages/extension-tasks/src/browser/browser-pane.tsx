@@ -520,6 +520,21 @@ function BrowserContent({
   const agentAccess = preferences.browserAgentAccess[scope] ?? false
   // Shared workspace tabs join the desktop CDP host while Studio Browsers is on locally.
   const localOverview = runtimes.find((entry) => entry.profile.id === store.localRuntimeId)
+  const isLocalRuntimeId = (runtimeId?: string) => {
+    if (!runtimeId) return false
+    if (runtimeId === store.localRuntimeId) return true
+    if (localOverview?.snapshot?.runtimeId && runtimeId === localOverview.snapshot.runtimeId)
+      return true
+    if (
+      localOverview?.profile.connection.runtimeId &&
+      runtimeId === localOverview.profile.connection.runtimeId
+    )
+      return true
+    return false
+  }
+  const remoteRuntimes = browser
+    ? runtimes.filter((entry) => !isLocalRuntimeId(entry.profile.id))
+    : runtimes
   const studioBrowsersLocal =
     (localOverview?.snapshot ?? (store.localRuntimeId === activeRuntimeId ? snapshot : null))
       ?.studioTools?.browsers ?? false
@@ -687,14 +702,22 @@ function BrowserContent({
       : selectedTab.runtimeId
   useEffect(() => {
     if (!shared || !browser || !store.localRuntimeId) return
-    setTabs((previous) =>
-      previous.map((tab) =>
-        tab.kind === 'web' && tab.runtimeId !== store.localRuntimeId
-          ? { ...tab, runtimeId: store.localRuntimeId ?? undefined }
-          : tab,
-      ),
-    )
-  }, [shared, browser, store.localRuntimeId])
+    setTabs((previous) => {
+      let changed = false
+      const next = previous.map((tab) => {
+        if (tab.kind === 'web' && tab.runtimeId !== store.localRuntimeId) {
+          changed = true
+          return { ...tab, runtimeId: store.localRuntimeId ?? undefined }
+        }
+        if (tab.kind === 'remote' && isLocalRuntimeId(tab.runtimeId)) {
+          changed = true
+          return { ...tab, kind: 'web' as const, runtimeId: store.localRuntimeId ?? undefined }
+        }
+        return tab
+      })
+      return changed ? next : previous
+    })
+  }, [shared, browser, store.localRuntimeId, localOverview?.snapshot?.runtimeId, tabs])
   const regularTabs = tabs.filter((tab) => !tab.previewOf)
   const setTabThreadOpen = (id: string, open: boolean) =>
     setTabs((previous) =>
@@ -761,8 +784,9 @@ function BrowserContent({
     exchange: (body, schema) => request('/api/browser/transfer', body, schema),
     autoSync: {
       supported:
-        snapshot?.sharedPinnedTabsSupported === true ||
-        runtimes.some((entry) => entry.snapshot?.sharedPinnedTabsSupported === true),
+        !storageWindowId &&
+        (snapshot?.sharedPinnedTabsSupported === true ||
+          runtimes.some((entry) => entry.snapshot?.sharedPinnedTabsSupported === true)),
       enabled: preferences.autoSyncPinnedTabs ?? true,
       localKind: 'web',
       shared: preferences.sharedPinnedTabs ?? { entries: [] },
@@ -1162,14 +1186,16 @@ function BrowserContent({
       return
     }
     if (isPrivateBrowserProfile(profileId)) profileId = `private-${randomUUID()}`
+    const effectiveKind: BrowserTab['kind'] =
+      browser && kind === 'remote' && isLocalRuntimeId(runtimeId) ? 'web' : kind
     const tab: BrowserTab = {
       id: randomUUID(),
       url: target,
       title,
       favicon,
-      kind,
+      kind: effectiveKind,
       profileId,
-      runtimeId: kind === 'web' ? (store.localRuntimeId ?? undefined) : runtimeId,
+      runtimeId: effectiveKind === 'web' ? (store.localRuntimeId ?? undefined) : runtimeId,
       visitedAt: target ? Date.now() : 0,
       lastActiveAt: Date.now(),
     }
@@ -1257,9 +1283,7 @@ function BrowserContent({
       return
     }
     const localTab =
-      browser &&
-      !openLink.remote &&
-      (!openLink.runtimeId || openLink.runtimeId === store.localRuntimeId)
+      !!browser && (!openLink.runtimeId ? !openLink.remote : isLocalRuntimeId(openLink.runtimeId))
     const tab = newTab(
       isBrowserLocalFileUrl(openLink.url) ? openLink.url : previewUrl(openLink.url),
       localTab ? 'web' : 'remote',
@@ -3235,12 +3259,16 @@ function BrowserContent({
             >
               New private tab
             </DropdownMenu.Item>
-            <DropdownMenu.Separator className="my-1 h-px bg-border" />
-            <DropdownMenu.Label className="px-2 py-1 text-[0.6875rem] text-muted-foreground">
-              New remote tab
-            </DropdownMenu.Label>
+            {(!shared || remoteRuntimes.length > 0) && (
+              <>
+                <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                <DropdownMenu.Label className="px-2 py-1 text-[0.6875rem] text-muted-foreground">
+                  New remote tab
+                </DropdownMenu.Label>
+              </>
+            )}
             {shared
-              ? runtimes.map((entry) => (
+              ? remoteRuntimes.map((entry) => (
                   <DropdownMenu.Item
                     key={entry.profile.id}
                     className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent data-[disabled]:opacity-50"
@@ -5892,16 +5920,18 @@ function BrowserContent({
                   disabled={busy}
                   onValueChange={(value) => {
                     setRemoteOnline(false)
+                    const targetRuntimeId = value.startsWith('remote:') ? value.slice(7) : undefined
+                    const chooseLocal =
+                      value === 'web' || (!!browser && isLocalRuntimeId(targetRuntimeId))
                     setTabs((previous) =>
                       previous.map((tab) =>
                         tab.id === activeTab
                           ? {
                               ...tab,
-                              kind: value === 'web' ? 'web' : 'remote',
-                              runtimeId:
-                                value === 'web'
-                                  ? (store.localRuntimeId ?? undefined)
-                                  : value.slice(7),
+                              kind: chooseLocal ? 'web' : 'remote',
+                              runtimeId: chooseLocal
+                                ? (store.localRuntimeId ?? undefined)
+                                : targetRuntimeId,
                               profileId: 'default',
                             }
                           : tab,
@@ -5910,7 +5940,7 @@ function BrowserContent({
                   }}
                 >
                   {browser && <option value="web">This computer</option>}
-                  {runtimes.map((entry) => (
+                  {remoteRuntimes.map((entry) => (
                     <option key={entry.profile.id} value={`remote:${entry.profile.id}`}>
                       {runtimeComputerName(entry)}
                       {entry.connected ? '' : ' · offline'}

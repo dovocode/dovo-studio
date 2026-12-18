@@ -208,3 +208,80 @@ it('automatically reconciles local pinned tabs across machines without resurrect
   expect(staleRestartA.tabsChanged).toBe(true)
   expect(staleRestartA.tabs[0]?.pinned).toBe(false)
 })
+
+it('collapses duplicate local pinned tabs and trailing-slash variants during auto sync', () => {
+  let seq = 0
+  const nextId = () => `dup-${++seq}`
+  const profileNames: Record<string, string> = { work: 'Milence', default: 'Default' }
+  const makeLocal = (url: string, profileName?: string): PinTab => ({
+    kind: 'web',
+    profileId: profileName === 'Milence' ? 'work' : 'default',
+    id: `auto-${url}`,
+    url,
+    homeUrl: url,
+    pinned: true,
+  })
+  const duplicateTabs: PinTab[] = [
+    {
+      kind: 'web',
+      profileId: 'default',
+      id: 'dup-1',
+      url: 'https://github.com/dovocode/dovo-studio',
+      homeUrl: 'https://github.com/dovocode/dovo-studio',
+      pinned: true,
+      visitedAt: 10,
+    },
+    {
+      kind: 'web',
+      profileId: 'work',
+      id: 'dup-2',
+      url: 'https://github.com/dovocode/dovo-studio/pulls',
+      homeUrl: 'https://github.com/dovocode/dovo-studio/',
+      pinned: true,
+      visitedAt: 20,
+    },
+    {
+      kind: 'web',
+      profileId: 'default',
+      id: 'dup-3',
+      url: 'https://github.com/dovocode/dovo-studio/',
+      homeUrl: 'https://github.com/dovocode/dovo-studio/',
+      pinned: true,
+      visitedAt: 5,
+    },
+  ]
+  const shared = {
+    entries: [
+      {
+        url: 'https://github.com/dovocode/dovo-studio',
+        pinned: true,
+        profileName: 'Milence',
+        updatedAt: 50,
+        changeId: 'c-1',
+      },
+      {
+        url: 'https://github.com/dovocode/dovo-studio/',
+        pinned: true,
+        profileName: 'Milence',
+        updatedAt: 60,
+        changeId: 'c-2',
+      },
+    ],
+  }
+  const reconciled = reconcileAutoPinnedTabs({
+    tabs: duplicateTabs,
+    localKind: 'web',
+    previous: null,
+    shared,
+    profileNameOf: (id) => (id === 'default' ? undefined : profileNames[id]),
+    create: makeLocal,
+    now: 200,
+    createChangeId: nextId,
+  })
+  expect(reconciled.tabsChanged).toBe(true)
+  expect(reconciled.sharedChanged).toBe(true)
+  expect(reconciled.shared.entries).toHaveLength(1)
+  expect(reconciled.tabs).toHaveLength(1)
+  // Keeps the matching profile tab that also has active navigation.
+  expect(reconciled.tabs[0]?.id).toBe('dup-2')
+})

@@ -137,7 +137,7 @@ window.calls=[];window.nativeOps=[];window.copied=null;window.platformOs='androi
 export const storage={getItem:async k=>localStorage.getItem(k),setItem:async(k,v)=>{localStorage.setItem(k,v)},removeItem:async k=>localStorage.removeItem(k)};
 export default storage;
 export const WHEN_UNLOCKED_THIS_DEVICE_ONLY='unlocked',getItemAsync=k=>storage.getItem(k),setItemAsync=(k,v)=>storage.setItem(k,v),deleteItemAsync=k=>storage.removeItem(k);
-export const setStringAsync=async text=>{window.copied=text};
+export const setStringAsync=async text=>{window.copied=text};export const copyText=async text=>{window.copied=text;return 'copied'};export const readClipboardText=async()=>window.copied??'';
 let uuid=0;export const randomUUID=()=> '00000000-0000-4000-8000-'+String(++uuid).padStart(12,'0');
 const clean=s=>Object.assign({},...([s].flat(Infinity).filter(Boolean)));
 const css=s=>{const v=clean(s);if(v.paddingHorizontal){v.paddingLeft=v.paddingRight=v.paddingHorizontal;delete v.paddingHorizontal}if(v.paddingVertical){v.paddingTop=v.paddingBottom=v.paddingVertical;delete v.paddingVertical}return v};
