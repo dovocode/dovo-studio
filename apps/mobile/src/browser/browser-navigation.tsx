@@ -116,7 +116,7 @@ export function BrowserNavigation({
     <View
       accessibilityLabel={uiText('Browser navigation')}
       style={{
-        paddingHorizontal: tabBarStyle ? TAB_BAR_HORIZONTAL_INSET : 10,
+        paddingHorizontal: 8,
         paddingTop: tabBarStyle ? 0 : 2,
         paddingBottom: tabBarStyle ? 0 : 6,
         flexDirection: 'row',
@@ -129,7 +129,7 @@ export function BrowserNavigation({
           style={{
             borderRadius: 999,
             height: pillHeight,
-            paddingHorizontal: 2,
+            paddingHorizontal: compact ? 0 : 2,
             flexDirection: 'row',
             alignItems: 'center',
             flexShrink: 0,
@@ -167,7 +167,7 @@ export function BrowserNavigation({
           flex: 1,
           minWidth: 0,
           borderRadius: 999,
-          paddingHorizontal: 6,
+          paddingHorizontal: 0,
           flexDirection: 'row',
           alignItems: 'center',
           minHeight: pillHeight,
