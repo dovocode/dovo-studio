@@ -3,12 +3,15 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { projectIcon, projectIconColor, projectIconInitials } from '@dovo/protocol'
 import { RuntimeIcon } from '../../ui/content/runtime-icon'
 import type { ReactNode } from 'react'
+import { useMemo } from 'react'
 import {
+  computeProjectUsageMap,
   runtimeComputerName,
   taskProjectGroups,
   projectOrganizationSections,
   preferredProjectEntry,
   projectDefaultServer,
+  sortProjectGroupsByUsage,
   type Repository,
 } from '@dovo/protocol'
 import { designTokens } from '@dovo/design'
@@ -70,6 +73,7 @@ export function FolderPicker({
   const [transferring, setTransferring] = useApplicationState(false)
   const [mode, setMode] = useApplicationState<'projects' | 'servers' | 'add-runtime'>('projects')
   const [query, setQuery] = useApplicationState('')
+  const [sortBy, setSortBy] = useApplicationState<'usage' | 'name'>('usage')
   const [adding, setAdding] = useApplicationState<string | null>(null)
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
@@ -98,19 +102,36 @@ export function FolderPicker({
   )
   const scratch = groups.find((group) => group.key === 'scratch')
   const allProjectGroups = groups.filter((group) => !chatOnly && group.key !== 'scratch')
-  const matches = allProjectGroups
-    .filter((group) =>
-      group.entries.some(({ repository, source }) =>
-        `${group.name} ${group.organization ?? ''} ${repository.path} ${repository.branch ?? ''} ${repository.gitIdentity ?? ''} ${runtimeComputerName(source)}`
-          .toLowerCase()
-          .includes(query.trim().toLowerCase()),
+  const usageMap = useMemo(
+    () =>
+      computeProjectUsageMap(
+        sources.map((source) => ({
+          runtimeId: source.profile.id,
+          tasks:
+            source.profile.id === runtime.activeId
+              ? (runtime.snapshot?.workspace.tasks ?? source.snapshot?.workspace.tasks)
+              : source.snapshot?.workspace.tasks,
+        })),
       ),
-    )
-    .sort((left, right) => {
-      const leftReady = preferredProjectEntry(left.entries, runtime.activeId) ? 0 : 1
-      const rightReady = preferredProjectEntry(right.entries, runtime.activeId) ? 0 : 1
-      return leftReady - rightReady
-    })
+    [sources, runtime.activeId, runtime.snapshot?.workspace.tasks],
+  )
+  const filteredMatches = allProjectGroups.filter((group) =>
+    group.entries.some(({ repository, source }) =>
+      `${group.name} ${group.organization ?? ''} ${repository.path} ${repository.branch ?? ''} ${repository.gitIdentity ?? ''} ${runtimeComputerName(source)}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    ),
+  )
+  const matches =
+    sortBy === 'usage'
+      ? sortProjectGroupsByUsage(filteredMatches, usageMap, (group) =>
+          Boolean(preferredProjectEntry(group.entries, runtime.activeId)),
+        )
+      : [...filteredMatches].sort((left, right) => {
+          const leftReady = preferredProjectEntry(left.entries, runtime.activeId) ? 0 : 1
+          const rightReady = preferredProjectEntry(right.entries, runtime.activeId) ? 0 : 1
+          return leftReady - rightReady
+        })
   const locked = disabled || busy
   const choose = async (repository: Repository, runtimeId: string, preserveAuto = false) => {
     const source = sources.find((source) => source.profile.id === runtimeId)
@@ -476,22 +497,50 @@ export function FolderPicker({
           paddingRight: 2,
         }}
       >
-        <Text
-          accessibilityRole="header"
-          style={[
-            styles.muted,
-            {
-              fontSize: 12,
-              lineHeight: 16,
-              fontWeight: '600',
-              letterSpacing: 0.4,
-              textTransform: 'uppercase',
-              color: colors.muted,
-            },
-          ]}
-        >
-          {uiText('Projects')}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text
+            accessibilityRole="header"
+            style={[
+              styles.muted,
+              {
+                fontSize: 12,
+                lineHeight: 16,
+                fontWeight: '600',
+                letterSpacing: 0.4,
+                textTransform: 'uppercase',
+                color: colors.muted,
+              },
+            ]}
+          >
+            {uiText('Projects')}
+          </Text>
+          {!chatOnly && allProjectGroups.length > 1 && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Sort projects')}
+              onPress={() => setSortBy((prev) => (prev === 'usage' ? 'name' : 'usage'))}
+              style={{
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                minHeight: 32,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: designTokens.radius.control,
+              }}
+            >
+              <Text
+                style={{
+                  color: colors.muted,
+                  fontSize: 12,
+                  lineHeight: 16,
+                  fontWeight: '500',
+                }}
+              >
+                {sortBy === 'usage' ? uiText('Popular') : uiText('A–Z')}
+              </Text>
+            </Pressable>
+          )}
+        </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 1 }}>
           {serverControl}
           <Pressable
@@ -556,6 +605,9 @@ export function FolderPicker({
           style={{ maxHeight: 220 }}
         >
           {(() => {
+            if (sortBy === 'usage') {
+              return matches.map((group, index) => prominentProjectRow(group, index > 0))
+            }
             let rowIndex = 0
             return projectOrganizationSections(matches).map(({ name, projects }) => (
               <View key={name ?? ''}>

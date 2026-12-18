@@ -13,15 +13,19 @@ import {
 import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
 import {
   changeTaskAutoProject,
+  computeProjectUsageMap,
   taskProjectGroups,
   projectOrganizationSections,
   preferredProjectEntry,
   projectDefaultServer,
+  sortProjectGroupsByUsage,
+  type ProjectUsageTask,
 } from '@dovo/protocol'
 import { Button, Input, Popover, ProjectIcon } from '@dovo/studio-ui'
 import { ProjectTransferDialog } from '@dovo/extension-scm/project-transfer'
 import { RepositoryDialog } from '@dovo/extension-scm/repository-dialog'
 import {
+  ArrowDownWideNarrow,
   Check,
   ChevronDown,
   Folder,
@@ -32,7 +36,7 @@ import {
   Search,
   Layers,
 } from 'lucide-react'
-import { useRef, useState, type ComponentProps } from 'react'
+import { useMemo, useRef, useState, type ComponentProps } from 'react'
 import { taskSources, type TaskSource } from '../../list/task-collection'
 import { moveTaskDraft } from './task-machine-selector'
 import { changeTaskProject } from './task-project-selection'
@@ -43,6 +47,7 @@ type ComposerProjectSource = {
   name: string
   online: boolean
   repositories: readonly Repository[]
+  tasks: readonly ProjectUsageTask[]
   defaults: RuntimeSnapshot['defaults']
   runtimeIcon: RuntimeSnapshot['runtimeIcon']
 }
@@ -62,6 +67,7 @@ function selectComposerProjectWorkspace(store: WorkspaceContextValue): ComposerP
     name: source.name,
     online: source.online,
     repositories: source.workspace.repositories,
+    tasks: source.workspace.tasks,
     defaults: source.snapshot?.defaults,
     runtimeIcon: source.snapshot?.runtimeIcon,
   }))
@@ -93,6 +99,7 @@ function sameComposerProjectSlice(a: ComposerProjectSlice, b: ComposerProjectSli
       left.name !== right.name ||
       left.online !== right.online ||
       left.repositories !== right.repositories ||
+      left.tasks !== right.tasks ||
       left.defaults !== right.defaults ||
       left.runtimeIcon !== right.runtimeIcon
     )
@@ -142,6 +149,7 @@ export function ComposerProject({
   const [serverOpen, setServerOpen] = useState(false)
   const [transferring, setTransferring] = useState(false)
   const [query, setQuery] = useState('')
+  const [sortBy, setSortBy] = useState<'usage' | 'name'>('usage')
   const [adding, setAdding] = useState<ComposerProjectSource | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -258,20 +266,25 @@ export function ComposerProject({
     ),
   )
   const allProjectGroups = groups.filter((group) => group.key !== 'scratch')
+  const usageMap = useMemo(() => computeProjectUsageMap(sources), [sources])
   const normalizedQuery = query.trim().toLowerCase()
-  const matches = allProjectGroups
-    .filter((group) =>
-      group.entries.some(({ repository, source }) =>
-        `${group.name} ${group.organization ?? ''} ${repository.name} ${repository.path} ${repository.branch ?? ''} ${repository.gitIdentity ?? ''} ${source.name}`
-          .toLowerCase()
-          .includes(normalizedQuery),
-      ),
-    )
-    .sort((left, right) => {
-      const leftReady = preferredProjectEntry(left.entries, activeRuntimeId) ? 0 : 1
-      const rightReady = preferredProjectEntry(right.entries, activeRuntimeId) ? 0 : 1
-      return leftReady - rightReady
-    })
+  const filteredMatches = allProjectGroups.filter((group) =>
+    group.entries.some(({ repository, source }) =>
+      `${group.name} ${group.organization ?? ''} ${repository.name} ${repository.path} ${repository.branch ?? ''} ${repository.gitIdentity ?? ''} ${source.name}`
+        .toLowerCase()
+        .includes(normalizedQuery),
+    ),
+  )
+  const matches =
+    sortBy === 'usage'
+      ? sortProjectGroupsByUsage(filteredMatches, usageMap, (group) =>
+          Boolean(preferredProjectEntry(group.entries, activeRuntimeId)),
+        )
+      : [...filteredMatches].sort((left, right) => {
+          const leftReady = preferredProjectEntry(left.entries, activeRuntimeId) ? 0 : 1
+          const rightReady = preferredProjectEntry(right.entries, activeRuntimeId) ? 0 : 1
+          return leftReady - rightReady
+        })
   const scratch = groups.find((group) => group.key === 'scratch')
   const prominentProjectRow = (group: (typeof groups)[number]) => {
     const preferred = preferredProjectEntry(group.entries, activeRuntimeId)
@@ -758,9 +771,29 @@ export function ComposerProject({
           </div>
           <div className="flex w-full flex-col gap-1.5 text-left">
             <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
-                Projects
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+                  Projects
+                </span>
+                {allProjectGroups.length > 1 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={uiText('Sort projects')}
+                    title={
+                      sortBy === 'usage'
+                        ? 'Sorted by popularity and recently used. Click to sort A–Z.'
+                        : 'Sorted A–Z by organization. Click to sort by popularity and recently used.'
+                    }
+                    onClick={() => setSortBy((prev) => (prev === 'usage' ? 'name' : 'usage'))}
+                    className="h-5 gap-1 rounded-[var(--radius-control)] px-1.5 text-[0.6875rem] font-normal text-muted-foreground hover:text-foreground"
+                  >
+                    <ArrowDownWideNarrow className="size-3" aria-hidden="true" />
+                    <span>{sortBy === 'usage' ? uiText('Popular') : uiText('A–Z')}</span>
+                  </Button>
+                )}
+              </div>
               <div className="flex items-center gap-1.5">
                 {(allProjectGroups.length > 4 || query.length > 0) && (
                   <label className="flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l1/70 px-2 py-0.5 text-xs text-muted-foreground focus-within:border-border-focus focus-within:text-foreground">
@@ -838,16 +871,18 @@ export function ComposerProject({
                 }}
                 className="startup-project-rows max-h-52 overflow-y-auto"
               >
-                {projectOrganizationSections(matches).map(({ name, projects }) => (
-                  <div key={name ?? ''} className="startup-project-rows">
-                    {name && (
-                      <h3 className="bg-surface-l1/40 px-3.5 py-1.5 text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
-                        {name}
-                      </h3>
-                    )}
-                    {projects.map(prominentProjectRow)}
-                  </div>
-                ))}
+                {sortBy === 'usage'
+                  ? matches.map(prominentProjectRow)
+                  : projectOrganizationSections(matches).map(({ name, projects }) => (
+                      <div key={name ?? ''} className="startup-project-rows">
+                        {name && (
+                          <h3 className="bg-surface-l1/40 px-3.5 py-1.5 text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+                            {name}
+                          </h3>
+                        )}
+                        {projects.map(prominentProjectRow)}
+                      </div>
+                    ))}
                 {!matches.length && (
                   <p
                     role="status"

@@ -1,11 +1,13 @@
 import { expect, it } from 'vite-plus/test'
 import {
+  computeProjectUsageMap,
   gitRemoteIdentity,
   projectMachineGroups,
   taskProjectGroups,
   preferredProjectEntry,
   projectDefaultServer,
   projectOrganization,
+  sortProjectGroupsByUsage,
 } from './project-machines'
 import { updateSharedSettingsEntry } from './scoped-settings'
 import { runtimeDefaultsSchema } from './runtime-setup'
@@ -451,4 +453,86 @@ it('resolves organization from the newest shared revision, even from an offline 
       { runtimeId: 'two', repository: { ...base, gitIdentity: undefined } },
     ]),
   ).toEqual({ pinned: false, archived: false })
+})
+
+it('sorts projects by combined popularity and recency across machines while keeping pinned first and offline last', () => {
+  const now = Date.parse('2026-12-18T12:00:00Z')
+  const daysAgo = (days: number) => new Date(now - days * 86_400_000).toISOString()
+  const makeRepo = (
+    id: string,
+    name: string,
+    opts: { gitIdentity?: string; pinned?: boolean } = {},
+  ) => ({
+    id,
+    name,
+    path: `/${id}`,
+    branch: 'main',
+    ...opts,
+  })
+  const groups = taskProjectGroups([
+    { runtimeId: 'mac-a', online: true, repository: makeRepo('alpha', 'Alpha') },
+    {
+      runtimeId: 'mac-a',
+      online: true,
+      repository: makeRepo('popular-a', 'Popular', { gitIdentity: 'github.com/team/popular' }),
+    },
+    {
+      runtimeId: 'mac-b',
+      online: true,
+      repository: makeRepo('popular-b', 'Popular', { gitIdentity: 'github.com/team/popular' }),
+    },
+    { runtimeId: 'mac-a', online: true, repository: makeRepo('recent', 'Zebra Recent') },
+    {
+      runtimeId: 'mac-a',
+      online: true,
+      repository: makeRepo('pinned', 'Pinned Unused', { pinned: true }),
+    },
+    { runtimeId: 'mac-off', online: false, repository: makeRepo('offline', 'Offline Busy') },
+  ]).filter((group) => group.key !== 'scratch')
+
+  const usage = computeProjectUsageMap(
+    [
+      {
+        runtimeId: 'mac-a',
+        tasks: [
+          // Popular has 3 recent threads across two machines
+          { repositoryId: 'popular-a', updatedAt: daysAgo(1), status: 'done' },
+          { repositoryId: 'popular-a', updatedAt: daysAgo(2), status: 'done' },
+          // Zebra Recent has 1 thread from minutes ago
+          { repositoryId: 'recent', updatedAt: daysAgo(0.01), status: 'running' },
+          // Alpha only has an example thread and an untouched empty draft (both ignored)
+          { repositoryId: 'alpha', updatedAt: daysAgo(0), status: 'draft', draft: '' },
+          { repositoryId: 'alpha', updatedAt: daysAgo(0), status: 'done', example: true },
+        ],
+      },
+      {
+        runtimeId: 'mac-b',
+        tasks: [{ repositoryId: 'popular-b', updatedAt: daysAgo(0.5), status: 'done' }],
+      },
+      {
+        runtimeId: 'mac-off',
+        tasks: [
+          { repositoryId: 'offline', updatedAt: daysAgo(0), status: 'done' },
+          { repositoryId: 'offline', updatedAt: daysAgo(0), status: 'done' },
+          { repositoryId: 'offline', updatedAt: daysAgo(0), status: 'done' },
+        ],
+      },
+    ],
+    now,
+  )
+
+  const sorted = sortProjectGroupsByUsage(
+    groups,
+    usage,
+    (group) => group.entries.some((entry) => entry.online),
+    now,
+  )
+
+  expect(sorted.map((group) => group.name)).toEqual([
+    'Pinned Unused',
+    'Popular',
+    'Zebra Recent',
+    'Alpha',
+    'Offline Busy',
+  ])
 })

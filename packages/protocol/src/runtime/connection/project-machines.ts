@@ -197,3 +197,120 @@ export function preferredProjectEntry<
     )[0]
   )
 }
+
+export type ProjectUsageTask = {
+  repositoryId: string
+  createdAt?: string
+  updatedAt?: string
+  status?: string
+  draft?: string
+  archived?: boolean
+  archivedAt?: string | null
+  example?: boolean
+}
+
+export type ProjectUsageSummary = {
+  /** Time-decayed task count across non-example threads. */
+  score: number
+  /** Latest thread activity timestamp (epoch ms), or 0 when unused. */
+  lastUsedMs: number
+  /** Qualifying thread count. */
+  count: number
+}
+
+const DAY_MS = 86_400_000
+
+function projectUsageKey(runtimeId: string | null, repositoryId: string): string {
+  return `${runtimeId ?? ''}\0${repositoryId}`
+}
+
+/**
+ * Aggregate per-(runtimeId, repositoryId) popularity and recency metrics from workspace threads.
+ * Ignores example threads and empty untouched drafts; weights recent activity higher while keeping
+ * frequently used projects near the top.
+ */
+export function computeProjectUsageMap(
+  sources: ReadonlyArray<{
+    runtimeId: string | null
+    tasks?: readonly ProjectUsageTask[]
+  }>,
+  nowMs = Date.now(),
+): Map<string, ProjectUsageSummary> {
+  const usage = new Map<string, ProjectUsageSummary>()
+  for (const source of sources) {
+    if (!source.tasks?.length) continue
+    for (const task of source.tasks) {
+      if (!task.repositoryId || task.example) continue
+      if (task.status === 'draft' && !task.draft?.trim()) continue
+      const key = projectUsageKey(source.runtimeId, task.repositoryId)
+      const parsed = Date.parse(task.updatedAt || task.createdAt || '')
+      const validTs = Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+      const ageDays = validTs > 0 ? Math.max(0, (nowMs - validTs) / DAY_MS) : 30
+      const archivedFactor = task.archived || task.archivedAt ? 0.35 : 1
+      const weight = Math.exp(-ageDays / 14) * archivedFactor
+      const existing = usage.get(key)
+      if (existing) {
+        existing.score += weight
+        existing.count += 1
+        if (validTs > existing.lastUsedMs) existing.lastUsedMs = validTs
+      } else {
+        usage.set(key, {
+          score: weight,
+          lastUsedMs: validTs,
+          count: 1,
+        })
+      }
+    }
+  }
+  return usage
+}
+
+/**
+ * Sort project groups by availability, pinned status, combined popularity + recency score,
+ * latest activity timestamp, thread count, and finally name.
+ */
+export function sortProjectGroupsByUsage<
+  T extends {
+    name: string
+    pinned: boolean
+    entries: readonly { runtimeId: string | null; repository: Pick<Repository, 'id'> }[]
+  },
+>(
+  groups: readonly T[],
+  usageByRepo: ReadonlyMap<string, ProjectUsageSummary>,
+  isReady: (group: T) => boolean,
+  nowMs = Date.now(),
+): T[] {
+  const scored = groups.map((group) => {
+    let popularity = 0
+    let lastUsedMs = 0
+    let count = 0
+    for (const entry of group.entries) {
+      const stats = usageByRepo.get(projectUsageKey(entry.runtimeId, entry.repository.id))
+      if (!stats) continue
+      popularity += stats.score
+      count += stats.count
+      if (stats.lastUsedMs > lastUsedMs) lastUsedMs = stats.lastUsedMs
+    }
+    const recencyBoost =
+      lastUsedMs > 0 ? 1.5 * Math.exp(-Math.max(0, (nowMs - lastUsedMs) / DAY_MS) / 3) : 0
+    return {
+      group,
+      ready: isReady(group) ? 0 : 1,
+      score: popularity + recencyBoost,
+      lastUsedMs,
+      count,
+    }
+  })
+
+  scored.sort((a, b) => {
+    if (a.ready !== b.ready) return a.ready - b.ready
+    const pinnedDiff = pinnedFirst(a.group, b.group)
+    if (pinnedDiff !== 0) return pinnedDiff
+    if (Math.abs(b.score - a.score) > 1e-6) return b.score - a.score
+    if (b.lastUsedMs !== a.lastUsedMs) return b.lastUsedMs - a.lastUsedMs
+    if (b.count !== a.count) return b.count - a.count
+    return a.group.name.localeCompare(b.group.name)
+  })
+  return scored.map((item) => item.group)
+}
