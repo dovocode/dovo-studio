@@ -8,7 +8,6 @@ import {
 } from '@dovo/protocol'
 import {
   Keyboard,
-  Platform,
   Text,
   View,
   useWindowDimensions,
@@ -235,7 +234,7 @@ export function NativeComposerInput({
       {...(nativeModule?.copyWithImages && onPasteCopiedImages
         ? { onPasteCopiedImages: ({ nativeEvent }) => onPasteCopiedImages(nativeEvent.marker) }
         : {})}
-      {...(Platform.OS === 'android' && onRichContentImage
+      {...(onRichContentImage
         ? { onRichContentImage: ({ nativeEvent }) => onRichContentImage(nativeEvent) }
         : {})}
       onSize={({ nativeEvent }) => setHeight(nativeEvent.height)}
