@@ -2,7 +2,7 @@ import { requireOptionalNativeModule } from 'expo'
 import { randomUUID } from 'expo-crypto'
 import { Share } from 'react-native'
 import { rememberCopiedMessageImages, type CopiedImages } from './copied-message-images'
-import { recordLocalKeyboardClipboard } from '../../keyboard/keyboard-bridge'
+import { recordLocalKeyboardClipboard } from '../../keyboard/keyboard-clipboard'
 
 type ClipboardModule = {
   setStringAsync(text: string, options: { inputFormat?: 'plainText' | 'html' }): Promise<boolean>

@@ -1,6 +1,5 @@
 import { requireOptionalNativeModule } from 'expo'
 import * as ExpoLinking from 'expo-linking'
-import { randomUUID } from 'expo-crypto'
 import { router } from 'expo-router'
 import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
@@ -9,49 +8,17 @@ import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/sele
 import { fetchQuickAiOptions } from '../shell/quick-ai-client'
 import { claimLaunchRoute } from '../shell/launch-route'
 import { taskHref } from '../shell/task-route'
-import {
-  readKeyboardClipboardHistory,
-  readKeyboardConfig,
-  writeKeyboardCatalog,
-  writeKeyboardClipboardHistory,
-} from './keyboard-native'
-import {
-  buildKeyboardRuntimeCatalog,
-  recordClipboardEntry,
-  type KeyboardQuickAiModel,
-} from './keyboard-store'
+import { writeKeyboardCatalog } from './keyboard-native'
+import { buildKeyboardRuntimeCatalog, type KeyboardQuickAiModel } from './keyboard-store'
 import { parseKeyboardDeepLink } from './keyboard-links'
 export { parseKeyboardDeepLink, type KeyboardDeepLink } from './keyboard-links'
+export { recordLocalKeyboardClipboard } from './keyboard-clipboard'
 
 type ExpoLinkingNativeModule = {
   addListener?: (
     eventName: 'onURLReceived',
     listener: (event: { url?: string }) => void,
   ) => { remove(): void }
-}
-
-/** Records text copied inside Dovo Studio into the shared system keyboard clipboard history. */
-export async function recordLocalKeyboardClipboard(
-  text: string,
-  sourceLabel?: string,
-): Promise<void> {
-  if (Platform.OS === 'web') return
-  const trimmed = text.trim()
-  if (!trimmed) return
-  try {
-    const config = await readKeyboardConfig()
-    if (!config.clipboardCaptureEnabled) return
-    const existing = await readKeyboardClipboardHistory()
-    const updated = recordClipboardEntry(existing, {
-      id: randomUUID(),
-      text: trimmed,
-      source: 'local',
-      ...(sourceLabel ? { sourceLabel } : {}),
-    })
-    await writeKeyboardClipboardHistory(updated)
-  } catch {
-    // Non-fatal: copying in the app must never fail if shared keyboard storage is unavailable.
-  }
 }
 
 /**
