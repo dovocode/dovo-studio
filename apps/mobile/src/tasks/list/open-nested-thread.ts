@@ -1,4 +1,5 @@
 import {
+  prepareRuntimeTask,
   resolveThreadRuntime,
   type NestedThread,
   type RuntimeOverview,
@@ -16,9 +17,11 @@ export function openNestedThread(
 ) {
   const resolveRuntime = (node: NestedThread) =>
     resolveThreadRuntime(node, profiles, overviews)?.id ?? node.runtimeId
-  const runtimeId = resolveRuntime(child)
+  const childOwner = resolveThreadRuntime(child, profiles, overviews)
+  const runtimeId = childOwner?.id ?? child.runtimeId
   const parentRuntimeId = resolveRuntime(parent)
   if (!runtimeId || !parentRuntimeId) return
+  if (childOwner) prepareRuntimeTask(childOwner.connection, child.threadId)
   const href = taskHref(
     runtimeId,
     child.threadId,

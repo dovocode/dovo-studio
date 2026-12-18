@@ -41,7 +41,7 @@ export function mobileModelCatalogScopeReader(
         : runtime.overviews.find((entry) => entry.profile.id === profile.id)?.snapshot
     const installation =
       agent.provider === 'acp'
-        ? snapshot?.acpInstallations.find((item) => item.id === agent.acpInstallationId)
+        ? snapshot?.acpInstallations?.find((item) => item.id === agent.acpInstallationId)
         : undefined
     const generationId =
       agent.provider === 'acp' && agent.acpInstallationId

@@ -88,13 +88,9 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
     providerLock,
   ])
   const [connection, setConnection] = useApplicationState(false)
-  const [saving, setSaving] = useApplicationState(false)
-  const savingRef = useRef(false)
   const [error, setError] = useApplicationState('')
   const save = async (change: (current: Task, agents: typeof workspaceAgents) => Task) => {
-    if (disabled || savingRef.current || task.status === 'running') return false
-    savingRef.current = true
-    setSaving(true)
+    if (disabled || task.status === 'running') return false
     setError('')
     try {
       if (!permissionPolicySupported) {
@@ -114,14 +110,13 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
           ),
         ),
       )
-      await flush()
+      // Apply optimistically and flush this task in the background so rapid model,
+      // reasoning, speed, and access changes never stall behind a remote round trip.
+      void flush(task.id).catch((flushError: unknown) => setError(String(flushError)))
       return true
     } catch (error) {
       setError(String(error))
       return false
-    } finally {
-      savingRef.current = false
-      setSaving(false)
     }
   }
   const apply = async (harness: TaskHarness, standalone = false) => {
@@ -142,7 +137,7 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
     return save((current, agents) => changeTaskHarness(current, agents, harness, standalone))
   }
   const customAgent = task.agentId ? agents.find((agent) => agent.id === task.agentId) : undefined
-  const locked = disabled || saving || handoff.busy || (!canDefer && task.status === 'running')
+  const locked = disabled || handoff.busy || (!canDefer && task.status === 'running')
   const { shortcutOverrides } = useAppPreferences()
   const applyRef = useRef(apply)
   applyRef.current = apply

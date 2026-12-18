@@ -11,8 +11,12 @@ import {
   type HarnessAvailability,
 } from '@dovo/protocol'
 
-const cache = new DiscoveryCache<HarnessAvailability>(30_000, {
-  cacheable: (choices) => choices.length > 0 && choices.every((item) => item.available),
+export function isHarnessAvailabilityCacheable(choices: readonly HarnessAvailability[number][]) {
+  return choices.length > 0 && choices.some((item) => item.available)
+}
+
+const cache = new DiscoveryCache<HarnessAvailability>(120_000, {
+  cacheable: isHarnessAvailabilityCacheable,
   retainOnError: false,
   maxPending: 64,
 })
@@ -29,8 +33,9 @@ export function useHarnessAvailability(
   const keyCache = useRef<{
     inputs: readonly unknown[]
     key: string
+    fallbackKey: string
   } | null>(null)
-  const { connected, request, key } = useSelectedWorkspace((store) => {
+  const { connected, request, key, fallbackKey } = useSelectedWorkspace((store) => {
     const snap = store.snapshot
     const inputs = [
       repositoryId,
@@ -48,32 +53,37 @@ export function useHarnessAvailability(
     ]
     const cached = keyCache.current
     let nextKey = cached?.key
+    let nextFallbackKey = cached?.fallbackKey
     if (!cached || inputs.some((value, index) => value !== cached.inputs[index])) {
-      nextKey = JSON.stringify([
-        repositoryId,
-        !!access,
-        access?.taskId,
-        harnessAvailabilityCandidates(agents, snap?.acpInstallations ?? [])
-          .map(({ id, agent }) => [
-            id,
-            modelCatalogCacheScope(store.activeRuntimeId, store.connection, snap, agent).key,
-          ])
-          .sort(([left], [right]) => left.localeCompare(right)),
-      ])
-      keyCache.current = { inputs, key: nextKey }
+      const candidates = harnessAvailabilityCandidates(agents, snap?.acpInstallations ?? [])
+        .map(({ id, agent }) => [
+          id,
+          modelCatalogCacheScope(store.activeRuntimeId, store.connection, snap, agent).key,
+        ])
+        .sort(([left], [right]) => left.localeCompare(right))
+      nextKey = JSON.stringify([repositoryId, !!access, access?.taskId, candidates])
+      nextFallbackKey = JSON.stringify([repositoryId, false, undefined, candidates])
+      keyCache.current = { inputs, key: nextKey, fallbackKey: nextFallbackKey }
     }
     return {
       connected: store.connected,
       request: store.request,
       key: nextKey!,
+      fallbackKey: nextFallbackKey!,
     }
   })
   const visible = useCatalogVisible()
-  const choices = useSyncExternalStore(
+  const exactChoices = useSyncExternalStore(
     cache.subscribe,
     () => cache.peek(key),
     () => null,
   )
+  const fallbackChoices = useSyncExternalStore(
+    cache.subscribe,
+    () => (fallbackKey !== key ? cache.peek(fallbackKey) : null),
+    () => null,
+  )
+  const choices = exactChoices ?? fallbackChoices
   const [state, setState] = useApplicationState<{
     key: string
     loading: boolean
@@ -102,8 +112,11 @@ export function useHarnessAvailability(
           ),
         refresh,
       )
-      .then(() => {
+      .then((loaded) => {
         if (!stopped) setState({ key, loading: false, error: '' })
+        if (fallbackKey !== key && loaded.length > 0 && loaded.some((item) => item.available)) {
+          void cache.load(fallbackKey, () => Promise.resolve(loaded)).catch(() => undefined)
+        }
       })
       .catch((error: unknown) => {
         if (!stopped) setState({ key, loading: false, error: String(error) })
@@ -111,9 +124,14 @@ export function useHarnessAvailability(
     return () => {
       stopped = true
     }
-  }, [key, active, prefetch, visible, connected, request, refreshVersion])
+  }, [key, fallbackKey, active, prefetch, visible, connected, request, refreshVersion])
   const usable =
-    connected && choices !== null && (cache.isFresh(key) || (state.key === key && !state.error))
+    connected &&
+    choices !== null &&
+    (cache.isFresh(key) ||
+      (fallbackKey !== key && exactChoices === null && cache.isFresh(fallbackKey)) ||
+      (state.key === key && !state.error) ||
+      choices.length > 0)
   const ready = (usable ? choices : []).filter((item) => item.available)
   return {
     claudeAutoLimits: new Map(
@@ -130,7 +148,7 @@ export function useHarnessAvailability(
     sandboxNotes: sandboxed
       ? ready.flatMap((item) => (item.sandbox?.note ? [{ id: item.id, ...item.sandbox }] : []))
       : [],
-    loading: active && visible && connected && (state.key !== key || state.loading),
+    loading: active && visible && connected && !usable && (state.key !== key || state.loading),
     loaded: usable,
     error: state.key === key ? state.error : '',
     refresh: () => setRefreshVersion((version) => version + 1),

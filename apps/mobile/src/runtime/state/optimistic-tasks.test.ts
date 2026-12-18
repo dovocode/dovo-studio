@@ -306,3 +306,58 @@ it('clears custom-agent overrides when optimistically switching to a built-in ha
   expect(resolveTaskAgent(visible, [])?.model).toBe('selected-built-in-model')
   expect(original.snapshot.workspace.tasks[0]!.agentOverrides.model).toBe('stale-custom-model')
 })
+
+it('previews project changes optimistically without losing draft text and rolls back on failure', async () => {
+  const draftTask = { ...task, status: 'draft' as const, draft: 'Keep this unsent prompt' }
+  const baseEntry: RuntimeOverview = {
+    ...entry,
+    snapshot: {
+      ...entry.snapshot!,
+      workspace: {
+        ...entry.snapshot!.workspace,
+        tasks: [draftTask],
+      },
+    },
+  }
+  let pending: OptimisticTask[] = []
+  const publish = (update: (items: OptimisticTask[]) => OptimisticTask[]) => {
+    pending = update(pending)
+  }
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>()
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(
+          optimisticTaskEffect(
+            {
+              id: Symbol(),
+              connection: profile.connection,
+              taskId: draftTask.id,
+              changes: {
+                repositoryId: 'repo-2',
+                autoProject: undefined,
+                execution: 'worktree',
+              },
+            },
+            publish,
+            Deferred.await(gate).pipe(
+              Effect.andThen(Effect.fail(new Error('Project switch rejected'))),
+            ),
+          ),
+        ),
+      )
+      yield* Effect.yieldNow
+      const preview = previewTasks(baseEntry, pending).snapshot!.workspace.tasks[0]!
+      expect(preview.repositoryId).toBe('repo-2')
+      expect(preview.execution).toBe('worktree')
+      expect(preview.draft).toBe('Keep this unsent prompt')
+
+      yield* Deferred.succeed(gate, undefined)
+      const exit = yield* Fiber.join(fiber)
+      expect(exit._tag).toBe('Failure')
+      expect(previewTasks(baseEntry, pending).snapshot!.workspace.tasks[0]!.repositoryId).toBe(
+        'repo',
+      )
+    }),
+  )
+})

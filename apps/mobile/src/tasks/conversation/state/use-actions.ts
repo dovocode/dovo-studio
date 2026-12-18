@@ -3,13 +3,12 @@ import { sendingDraft, sendDestination, type MobilePendingSend } from '../../com
 import { mobileWorkflow } from '../../../runtime/state/native-effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import { useApplicationState } from '../../../runtime/state/application-state'
-import { mutableStruct } from '@dovo/protocol'
 import { Alert } from 'react-native'
 import { randomUUID, digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto'
 import type { PendingQueueRestore } from '../../draft/storage'
 import { nativeEffect } from '../../../runtime/state/native-effect'
 import { useCallback, useEffect, useRef } from 'react'
-import { Schema, Effect } from 'effect'
+import { Effect } from 'effect'
 import {
   conversationPageSchema,
   type TurnSettings,
@@ -33,11 +32,13 @@ import {
   resolveComposerSendRaceFallback,
   resolveThreadComposerActions,
   threadActionToComposerMode,
+  workspacePatchResultSchema,
   type Task,
   visiblePendingMessage,
   isPendingMessageReconciledBySnapshot,
   mergePendingMessages,
 } from '@dovo/protocol'
+import type { TaskPreview } from '../../../runtime/state/optimistic-tasks'
 import * as runtimeProvider from '../../../runtime/connection/provider'
 import type { Runtime } from '../../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../../runtime/connection/selector'
@@ -81,6 +82,7 @@ const selectConversationActionRuntime = (runtime: Runtime) => {
     connection: runtime.connection,
     activeId: runtime.activeId,
     profile: runtime.profile,
+    previewTaskEffect: runtime.previewTaskEffect,
     readEffect: runtime.readEffect,
     callEffect: runtime.callEffect,
     pendingMessages: runtime.pendingMessages,
@@ -565,6 +567,26 @@ export function useConversationActions(task: Task, visible = true) {
     !task.example &&
     !!task.repositoryId &&
     !!agent
+  const PREVIEWABLE_PATCH_FIELDS = new Set<keyof TaskPreview>([
+    'pinned',
+    'archived',
+    'snoozedUntil',
+    'repositoryId',
+    'autoProject',
+    'autoProjectExecution',
+    'execution',
+    'setupCommand',
+    'worktreeFromOrigin',
+    'worktreeIncludeChanges',
+    'existingWorktreePath',
+    'worktreeBaseBranch',
+    'agentId',
+    'harness',
+    'harnessCustomized',
+    'modelSelection',
+    'modelSelectionDifficulty',
+    'agentOverrides',
+  ])
   const patchEffect = (
     changes: Record<
       string,
@@ -575,20 +597,31 @@ export function useConversationActions(task: Task, visible = true) {
     >,
     refresh = true,
     defer = false,
-  ) =>
-    (refresh ? callEffect : readEffect)(
+  ) => {
+    const request = (refresh ? callEffect : readEffect)(
       '/api/workspace',
       {
         collection: 'tasks',
         id: task.id,
         changes,
       },
-      mutableStruct({
-        revision: Schema.Number.pipe(Schema.check(Schema.isFinite())),
-      }),
+      workspacePatchResultSchema,
       'PATCH',
       { defer },
     )
+    if (!profile || !snapshot.previewTaskEffect) return request
+    const preview: Record<string, unknown> = {}
+    let hasPreview = false
+    for (const [field, value] of Object.entries(changes)) {
+      if (PREVIEWABLE_PATCH_FIELDS.has(field as keyof TaskPreview)) {
+        preview[field] = value.after === null ? undefined : value.after
+        hasPreview = true
+      }
+    }
+    return hasPreview
+      ? snapshot.previewTaskEffect(profile, task.id, preview as TaskPreview, request)
+      : request
+  }
   const patch = (changes: Parameters<typeof patchEffect>[0]) =>
     runClientEffect(patchEffect(changes))
   const draftSync = useDraftSync({

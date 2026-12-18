@@ -17,9 +17,9 @@ import {
   taskHarnessSchema,
   responses,
 } from '@dovo/protocol'
-import { mobileWorkflow } from '../../runtime/state/native-effect'
 import { workspacePatchResultSchema } from '@dovo/protocol'
 import { resolveScopedAgents, decode, harnessDisplayName, harnessShortName } from '@dovo/protocol'
+import { Effect } from 'effect'
 import { useEffect, useRef, useState } from 'react'
 import { Action } from '../../ui/controls/action'
 import { View } from 'react-native'
@@ -48,7 +48,6 @@ import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { Choice } from '../../ui/controls/choice'
 import { Field } from '../../ui/controls/field'
 import { useTheme } from '../../ui/theme'
-import { useAction } from '../../ui/controls/use-action'
 import {
   harnessNames,
   taskHarnessChanges,
@@ -77,46 +76,92 @@ export function HarnessSettings({
 
   const { styles, colors } = useTheme()
   const [turnError, setTurnError] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const [pendingSaveCount, setPendingSaveCount] = useState(0)
   const [advanced, setAdvanced] = useState(false)
   const sheet = useRef<SheetHandle>(null)
   const completed = useRef(false)
+  const saveChain = useRef<Promise<void>>(Promise.resolve())
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   const { snapshot, connected, profile, callEffect, previewTaskEffect } = useSelectedRuntime(
-      runtimeProvider,
-      (runtime) => ({
-        snapshot: runtime.snapshot,
-        connected: runtime.connected,
-        profile: runtime.profile,
-        callEffect: runtime.callEffect,
-        previewTaskEffect: runtime.previewTaskEffect,
-      }),
-      (left, right) => {
-        if (
-          left.connected !== right.connected ||
-          left.profile !== right.profile ||
-          left.callEffect !== right.callEffect ||
-          left.previewTaskEffect !== right.previewTaskEffect
-        )
-          return false
-        const ls = left.snapshot
-        const rs = right.snapshot
-        if (ls === rs) return true
-        if (!ls || !rs) return false
-        return (
-          ls.threadHandoffsSupported === rs.threadHandoffsSupported &&
-          ls.pendingBotHarnessSupported === rs.pendingBotHarnessSupported &&
-          ls.persistentTurnModelsSupported === rs.persistentTurnModelsSupported &&
-          ls.permissionPolicySupported === rs.permissionPolicySupported &&
-          ls.smartModelSelectionEnabled === rs.smartModelSelectionEnabled &&
-          ls.defaults === rs.defaults &&
-          ls.acpInstallations === rs.acpInstallations &&
-          ls.workspace.agents === rs.workspace.agents &&
-          ls.workspace.repositories.find((repo) => repo.id === task.repositoryId) ===
-            rs.workspace.repositories.find((repo) => repo.id === task.repositoryId)
-        )
-      },
-    ),
-    { act, busy, error } = useAction()
+    runtimeProvider,
+    (runtime) => ({
+      snapshot: runtime.snapshot,
+      connected: runtime.connected,
+      profile: runtime.profile,
+      callEffect: runtime.callEffect,
+      previewTaskEffect: runtime.previewTaskEffect,
+    }),
+    (left, right) => {
+      if (
+        left.connected !== right.connected ||
+        left.profile !== right.profile ||
+        left.callEffect !== right.callEffect ||
+        left.previewTaskEffect !== right.previewTaskEffect
+      )
+        return false
+      const ls = left.snapshot
+      const rs = right.snapshot
+      if (ls === rs) return true
+      if (!ls || !rs) return false
+      return (
+        ls.threadHandoffsSupported === rs.threadHandoffsSupported &&
+        ls.pendingBotHarnessSupported === rs.pendingBotHarnessSupported &&
+        ls.persistentTurnModelsSupported === rs.persistentTurnModelsSupported &&
+        ls.permissionPolicySupported === rs.permissionPolicySupported &&
+        ls.smartModelSelectionEnabled === rs.smartModelSelectionEnabled &&
+        ls.defaults === rs.defaults &&
+        ls.acpInstallations === rs.acpInstallations &&
+        ls.workspace.agents === rs.workspace.agents &&
+        ls.workspace.repositories.find((repo) => repo.id === task.repositoryId) ===
+          rs.workspace.repositories.find((repo) => repo.id === task.repositoryId)
+      )
+    },
+  )
+  const busy = pendingSaveCount > 0
+  const error = saveError
+  const queuePatch = (
+    preview: Parameters<typeof previewTaskEffect>[2],
+    changes: Record<string, { before: unknown; after: unknown }>,
+  ) => {
+    if (!profile) {
+      setSaveError('This computer is no longer saved.')
+      return
+    }
+    setSaveError('')
+    setPendingSaveCount((count) => count + 1)
+    const prior = saveChain.current
+    const sequenced = Effect.promise(() => prior.catch(() => undefined)).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          callEffect(
+            '/api/workspace',
+            { collection: 'tasks', id: task.id, changes },
+            workspacePatchResultSchema,
+            'PATCH',
+          ),
+        ),
+      ),
+    )
+    const next = runClientEffect(previewTaskEffect(profile, task.id, preview, sequenced))
+      .then(
+        () => undefined,
+        (cause: unknown) => {
+          if (mounted.current) setSaveError(cause instanceof Error ? cause.message : String(cause))
+        },
+      )
+      .finally(() => {
+        if (mounted.current) setPendingSaveCount((count) => Math.max(0, count - 1))
+      })
+    saveChain.current = next
+  }
   const handoff = useHarnessHandoff({
     task: turn?.value ? { ...task, draftTurnSettings: task.draftTurnSettings ?? turn.value } : task,
     scope: JSON.stringify([profile?.id, profile?.connection]),
@@ -141,10 +186,10 @@ export function HarnessSettings({
     else sheet.current?.dismiss()
   }, [handoff.notice, inline, onClose])
   useEffect(() => {
-    // An inline editor must keep its enclosing sheet mounted until saving finishes.
-    onBusyChange?.(busy || handoff.busy)
+    // Only cross-provider handoffs require keeping the enclosing sheet open.
+    onBusyChange?.(handoff.busy)
     return () => onBusyChange?.(false)
-  }, [busy, handoff.busy, onBusyChange])
+  }, [handoff.busy, onBusyChange])
   const agents = resolveScopedAgents(
     snapshot?.defaults,
     task.bot
@@ -221,7 +266,6 @@ export function HarnessSettings({
     (choice) => choice.id === selection && choice.provider === agent.provider,
   )
   const controlsDisabled =
-    busy ||
     handoff.busy ||
     (!turn && task.status === 'running' && !(task.bot && snapshot?.pendingBotHarnessSupported)) ||
     !!task.archivedAt ||
@@ -275,38 +319,31 @@ export function HarnessSettings({
       turn.onChange(agentTurnSettings(next, true))
       return
     }
-    act(() =>
-      mobileWorkflow(function* () {
-        if (
-          !choices.some(
-            (choice) => choice.id === nextSelection && choice.provider === next.provider,
-          )
-        )
-          throw new Error('Choose an available harness or agent.')
-        const issue = permissionPolicyUIIssue(next, snapshot?.permissionPolicySupported === true)
-        if (issue) throw new Error(issue)
-        if (!supportsAccess(next.provider, next.permission))
-          throw new Error('This access mode is unavailable for this harness.')
-        if (!profile) throw new Error('This computer is no longer saved.')
-        const changes = taskHarnessChanges(task, nextSelection, next)
-        yield* previewTaskEffect(
-          profile,
-          task.id,
-          {
-            agentId: changes.agentId.after,
-            harness: changes.harness.after,
-            harnessCustomized: changes.harnessCustomized.after,
-            modelSelection: undefined,
-            agentOverrides: changes.agentOverrides.after ?? undefined,
-          },
-          callEffect(
-            '/api/workspace',
-            { collection: 'tasks', id: task.id, changes },
-            workspacePatchResultSchema,
-            'PATCH',
-          ),
-        )
-      }),
+    if (
+      !choices.some((choice) => choice.id === nextSelection && choice.provider === next.provider)
+    ) {
+      setSaveError('Choose an available harness or agent.')
+      return
+    }
+    const issue = permissionPolicyUIIssue(next, snapshot?.permissionPolicySupported === true)
+    if (issue) {
+      setSaveError(issue)
+      return
+    }
+    if (!supportsAccess(next.provider, next.permission)) {
+      setSaveError('This access mode is unavailable for this harness.')
+      return
+    }
+    const changes = taskHarnessChanges(task, nextSelection, next)
+    queuePatch(
+      {
+        agentId: changes.agentId.after,
+        harness: changes.harness.after,
+        harnessCustomized: changes.harnessCustomized.after,
+        modelSelection: undefined,
+        agentOverrides: changes.agentOverrides.after ?? undefined,
+      },
+      changes,
     )
   }
   const content = (
@@ -350,80 +387,50 @@ export function HarnessSettings({
           ]}
           onChange={(value) => {
             if (value === 'fixed') {
-              act(() =>
-                mobileWorkflow(function* () {
-                  if (!profile) throw new Error('This computer is no longer saved.')
-                  yield* previewTaskEffect(
-                    profile,
-                    task.id,
-                    { modelSelection: undefined, harnessCustomized: true },
-                    callEffect(
-                      '/api/workspace',
-                      {
-                        collection: 'tasks',
-                        id: task.id,
-                        changes: {
-                          modelSelection: { before: task.modelSelection ?? null, after: null },
-                          harnessCustomized: {
-                            before: task.harnessCustomized ?? null,
-                            after: true,
-                          },
-                        },
-                      },
-                      workspacePatchResultSchema,
-                      'PATCH',
-                    ),
-                  )
-                }),
+              queuePatch(
+                { modelSelection: undefined, harnessCustomized: true },
+                {
+                  modelSelection: { before: task.modelSelection ?? null, after: null },
+                  harnessCustomized: {
+                    before: task.harnessCustomized ?? null,
+                    after: true,
+                  },
+                },
               )
               return
             }
             if (value !== 'inherit' && value !== 'auto' && value !== 'smart') return
-            act(() =>
-              mobileWorkflow(function* () {
-                if (!profile) throw new Error('This computer is no longer saved.')
-                const next = changeTaskModelSelection(
-                  task,
-                  value,
-                  task.bot
-                    ? undefined
-                    : snapshot?.workspace.repositories.find(
-                        (repo) => repo.id === task.repositoryId,
-                      ),
-                  snapshot?.defaults,
-                )
-                yield* previewTaskEffect(
-                  profile,
-                  task.id,
-                  {
-                    modelSelection: value,
-                    harness: next.harness,
-                    agentId: '',
-                    agentOverrides: undefined,
-                    harnessCustomized: next.harnessCustomized,
+            try {
+              const next = changeTaskModelSelection(
+                task,
+                value,
+                task.bot
+                  ? undefined
+                  : snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId),
+                snapshot?.defaults,
+              )
+              queuePatch(
+                {
+                  modelSelection: value,
+                  harness: next.harness,
+                  agentId: '',
+                  agentOverrides: undefined,
+                  harnessCustomized: next.harnessCustomized,
+                },
+                {
+                  modelSelection: { before: task.modelSelection ?? null, after: value },
+                  harness: { before: task.harness ?? null, after: next.harness },
+                  agentId: { before: task.agentId, after: '' },
+                  agentOverrides: { before: task.agentOverrides ?? null, after: null },
+                  harnessCustomized: {
+                    before: task.harnessCustomized ?? null,
+                    after: next.harnessCustomized ?? null,
                   },
-                  callEffect(
-                    '/api/workspace',
-                    {
-                      collection: 'tasks',
-                      id: task.id,
-                      changes: {
-                        modelSelection: { before: task.modelSelection ?? null, after: value },
-                        harness: { before: task.harness ?? null, after: next.harness },
-                        agentId: { before: task.agentId, after: '' },
-                        agentOverrides: { before: task.agentOverrides ?? null, after: null },
-                        harnessCustomized: {
-                          before: task.harnessCustomized ?? null,
-                          after: next.harnessCustomized ?? null,
-                        },
-                      },
-                    },
-                    workspacePatchResultSchema,
-                    'PATCH',
-                  ),
-                )
-              }),
-            )
+                },
+              )
+            } catch (cause) {
+              setSaveError(cause instanceof Error ? cause.message : String(cause))
+            }
           }}
         />
       )}
@@ -434,34 +441,22 @@ export function HarnessSettings({
           value={task.modelSelectionDifficulty ?? 'auto'}
           items={[...automaticDifficultyChoices]}
           disabled={controlsDisabled}
-          onChange={(reasoning) =>
-            act(() =>
-              mobileWorkflow(function* () {
-                if (!profile) throw new Error('This computer is no longer saved.')
-                const difficulty = decode(taskModelSelectionDifficultySchema, reasoning)
-                yield* previewTaskEffect(
-                  profile,
-                  task.id,
-                  { modelSelectionDifficulty: difficulty },
-                  callEffect(
-                    '/api/workspace',
-                    {
-                      collection: 'tasks',
-                      id: task.id,
-                      changes: {
-                        modelSelectionDifficulty: {
-                          before: task.modelSelectionDifficulty ?? null,
-                          after: difficulty,
-                        },
-                      },
-                    },
-                    workspacePatchResultSchema,
-                    'PATCH',
-                  ),
-                )
-              }),
-            )
-          }
+          onChange={(reasoning) => {
+            try {
+              const difficulty = decode(taskModelSelectionDifficultySchema, reasoning)
+              queuePatch(
+                { modelSelectionDifficulty: difficulty },
+                {
+                  modelSelectionDifficulty: {
+                    before: task.modelSelectionDifficulty ?? null,
+                    after: difficulty,
+                  },
+                },
+              )
+            } catch (cause) {
+              setSaveError(cause instanceof Error ? cause.message : String(cause))
+            }
+          }}
         />
       )}
       {!!(error || turnError) && (
@@ -724,7 +719,7 @@ export function HarnessSettings({
       ref={sheet}
       title={advanced ? uiText('Model settings') : uiText('Agent & model')}
       onClose={onClose}
-      busy={busy || handoff.busy}
+      busy={handoff.busy}
     >
       {content}
     </Sheet>

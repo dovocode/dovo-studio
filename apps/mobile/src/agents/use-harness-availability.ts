@@ -12,8 +12,8 @@ import * as runtimeProvider from '../runtime/connection/provider'
 import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
 import { useAppActive } from '../runtime/state/app-active'
 
-const cache = new DiscoveryCache<HarnessAvailability>(30_000, {
-  cacheable: (choices) => choices.length > 0 && choices.every((item) => item.available),
+const cache = new DiscoveryCache<HarnessAvailability>(120_000, {
+  cacheable: (choices) => choices.length > 0 && choices.some((item) => item.available),
   retainOnError: false,
   maxPending: 64,
 })
@@ -24,12 +24,14 @@ export function useHarnessAvailability(
   /** The thread runs in a container sandbox: only harnesses that can run there are available. */
   sandboxed = false,
   access?: { taskId?: string },
+  active = true,
 ) {
   const keyCache = useRef<{
     inputs: readonly unknown[]
     key: string
+    fallbackKey: string
   } | null>(null)
-  const { profile, connected, readRuntime, key } = useSelectedRuntime(
+  const { profile, connected, readRuntime, key, fallbackKey } = useSelectedRuntime(
     runtimeProvider,
     (runtime) => {
       const snap = runtime.snapshot
@@ -49,43 +51,48 @@ export function useHarnessAvailability(
       ]
       const cached = keyCache.current
       let nextKey = cached?.key
+      let nextFallbackKey = cached?.fallbackKey
       if (!cached || inputs.some((value, index) => value !== cached.inputs[index])) {
-        nextKey = JSON.stringify([
-          repositoryId,
-          !!access,
-          access?.taskId,
-          harnessAvailabilityCandidates(agents, snap?.acpInstallations ?? [])
-            .map(({ id, agent }) => [
-              id,
-              modelCatalogCacheScope(runtime.profile?.id, runtime.profile?.connection, snap, agent)
-                .key,
-            ])
-            .sort(([left], [right]) => left.localeCompare(right)),
-        ])
-        keyCache.current = { inputs, key: nextKey }
+        const candidates = harnessAvailabilityCandidates(agents, snap?.acpInstallations ?? [])
+          .map(({ id, agent }) => [
+            id,
+            modelCatalogCacheScope(runtime.profile?.id, runtime.profile?.connection, snap, agent)
+              .key,
+          ])
+          .sort(([left], [right]) => left.localeCompare(right))
+        nextKey = JSON.stringify([repositoryId, !!access, access?.taskId, candidates])
+        nextFallbackKey = JSON.stringify([repositoryId, false, undefined, candidates])
+        keyCache.current = { inputs, key: nextKey, fallbackKey: nextFallbackKey }
       }
       return {
         profile: runtime.profile,
         connected: runtime.connected,
         readRuntime: runtime.readRuntime,
         key: nextKey!,
+        fallbackKey: nextFallbackKey!,
       }
     },
     sameRuntimeSlice,
   )
   const foreground = useAppActive()
-  const choices = useSyncExternalStore(
+  const exactChoices = useSyncExternalStore(
     cache.subscribe,
     () => cache.peek(key),
     () => null,
   )
+  const fallbackChoices = useSyncExternalStore(
+    cache.subscribe,
+    () => (fallbackKey !== key ? cache.peek(fallbackKey) : null),
+    () => null,
+  )
+  const choices = exactChoices ?? fallbackChoices
   const [state, setState] = useApplicationState<{
     key: string
     loading: boolean
     error: string
   }>({ key: '', loading: false, error: '' })
   useEffect(() => {
-    if (!profile || !connected || !foreground) return
+    if (!active || !profile || !connected || !foreground || !readRuntime) return
     let stopped = false
     setState({ key, loading: !cache.isFresh(key), error: '' })
     void cache
@@ -97,8 +104,13 @@ export function useHarnessAvailability(
           harnessAvailabilitySchema,
         ),
       )
-      .then(() => {
+      .then((loaded) => {
         if (!stopped) setState({ key, loading: false, error: '' })
+        // Populate the repo-level fallback cache when a task-scoped probe succeeds so
+        // opening the picker on another thread in the same repo renders immediately.
+        if (fallbackKey !== key && loaded.length > 0 && loaded.some((item) => item.available)) {
+          void cache.load(fallbackKey, () => Promise.resolve(loaded)).catch(() => undefined)
+        }
       })
       .catch((error: unknown) => {
         if (!stopped) setState({ key, loading: false, error: String(error) })
@@ -106,10 +118,15 @@ export function useHarnessAvailability(
     return () => {
       stopped = true
     }
-  }, [key, connected, foreground, readRuntime])
+  }, [active, key, fallbackKey, connected, foreground, readRuntime])
   const usable =
-    connected && (cache.isFresh(key) || (state.key === key && !state.loading && !state.error))
-  const ready = (usable ? (choices ?? []) : []).filter((item) => item.available)
+    connected &&
+    choices !== null &&
+    (cache.isFresh(key) ||
+      (fallbackKey !== key && exactChoices === null && cache.isFresh(fallbackKey)) ||
+      (state.key === key && !state.error) ||
+      choices.length > 0)
+  const ready = (usable ? choices : []).filter((item) => item.available)
   return {
     claudeAutoLimits: new Map(
       ready.flatMap(({ id, claudeAutoDisabledBy }) =>
@@ -125,7 +142,7 @@ export function useHarnessAvailability(
     sandboxNotes: sandboxed
       ? ready.flatMap((item) => (item.sandbox?.note ? [{ id: item.id, ...item.sandbox }] : []))
       : [],
-    loading: foreground && connected && (state.key !== key || state.loading),
+    loading: active && foreground && connected && !usable && (state.key !== key || state.loading),
     error: state.key === key ? state.error : '',
   }
 }

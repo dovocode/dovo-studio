@@ -172,6 +172,7 @@ export function StartupThread({
                     entry.snapshot?.workspace.agents,
                   )
                   await saveRuntimeDraft(targetId, next.id, text)
+                  await runClientEffect(drafts.flushEffect())
                   setSelection({ runtimeId: targetId, task: next })
                 },
               }}

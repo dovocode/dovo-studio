@@ -1,4 +1,4 @@
-import { Keyboard } from 'react-native'
+import * as ReactNative from 'react-native'
 import type {
   NativeComposerInputProps,
   NativeReferenceMessageProps,
@@ -11,4 +11,4 @@ export function NativeComposerInput(_props: NativeComposerInputProps) {
 export function NativeReferenceMessage(_props: NativeReferenceMessageProps) {
   return null
 }
-export const dismissComposerKeyboard = () => Keyboard.dismiss()
+export const dismissComposerKeyboard = () => ReactNative.Keyboard?.dismiss?.()

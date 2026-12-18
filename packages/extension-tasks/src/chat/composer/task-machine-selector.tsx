@@ -2,6 +2,7 @@ import { Schema } from 'effect'
 import { useWorkspace, useStudioHost } from '@dovo/studio-core'
 import { taskMachineDraft, taskMachineDraftState, taskSchema, type Task } from '@dovo/protocol'
 import { taskSources } from '../../list/task-collection'
+import { flushTaskComposerDraft } from './composer-draft-flusher'
 
 export async function moveTaskDraft(
   store: ReturnType<typeof useWorkspace>,
@@ -9,51 +10,82 @@ export async function moveTaskDraft(
   task: Task,
   source: ReturnType<typeof taskSources>[number],
   target: import('@dovo/protocol').Repository,
+  options?: {
+    preserveAuto?: boolean
+    getLatestStore?: () => ReturnType<typeof useWorkspace>
+  },
 ) {
-  const profile = store.runtimeRegistry.profiles.find((item) => item.id === source.runtimeId)
-  const origin = store.runtimeRegistry.profiles.find((item) => item.id === store.activeRuntimeId)
-  const repository = store.workspace.repositories.find((item) => item.id === task.repositoryId)
+  const latest = () => options?.getLatestStore?.() ?? store
+  const currentStore = latest()
+  const profile = currentStore.runtimeRegistry.profiles.find((item) => item.id === source.runtimeId)
+  const origin = currentStore.runtimeRegistry.profiles.find(
+    (item) => item.id === currentStore.activeRuntimeId,
+  )
+  const repository = currentStore.workspace.repositories.find(
+    (item) => item.id === task.repositoryId,
+  )
   if (!profile || !repository) throw new Error('This computer or project is no longer available.')
   if (!source.online) throw new Error('This computer is offline.')
   if (
-    store.snapshot?.checkedDraftMoveSupported !== true ||
+    currentStore.snapshot?.checkedDraftMoveSupported !== true ||
     source.snapshot?.checkedDraftMoveSupported !== true
   )
     throw new Error(
       'Update Dovo on both computers before moving drafts. The source draft has been preserved.',
     )
-  await store.flush()
-  await store.readRuntime(
+  // Flush any debounced text from the composer before flushing workspace patches so
+  // both origin and destination observe the exact same draft text.
+  const flushedText = flushTaskComposerDraft(task.id)
+  await latest().flush(task.id)
+  const flushedStore = latest()
+  const latestTask = flushedStore.workspace.tasks.find((item) => item.id === task.id) ?? task
+  const flushedSourceTask: Task =
+    flushedText !== undefined && latestTask.draft !== flushedText
+      ? { ...latestTask, draft: flushedText }
+      : latestTask
+  const effectiveTask: Task = {
+    ...flushedSourceTask,
+    autoProject: options?.preserveAuto ? flushedSourceTask.autoProject : undefined,
+    autoProjectExecution: options?.preserveAuto
+      ? flushedSourceTask.autoProjectExecution
+      : undefined,
+  }
+  await flushedStore.readRuntime(
     profile,
     '/api/tasks/draft-receive',
     {
-      task: taskMachineDraft(task, target, source.snapshot?.defaults, store.workspace.agents),
+      task: taskMachineDraft(
+        effectiveTask,
+        target,
+        source.snapshot?.defaults,
+        flushedStore.workspace.agents,
+      ),
       gitIdentity: target.gitIdentity ?? '',
       projectKind: target.kind,
     },
     taskSchema,
   )
-  const request: typeof store.request = origin
-    ? (path, input, schema, method) => store.readRuntime(origin, path, input, schema, method)
-    : store.request
+  const request: typeof flushedStore.request = origin
+    ? (path, input, schema, method) => flushedStore.readRuntime(origin, path, input, schema, method)
+    : flushedStore.request
   await request(
     '/api/tasks/draft-moved',
     {
-      id: task.id,
-      repositoryId: task.repositoryId,
-      draft: task.draft,
-      expected: taskMachineDraftState(task),
+      id: flushedSourceTask.id,
+      repositoryId: flushedSourceTask.repositoryId,
+      draft: flushedSourceTask.draft,
+      expected: taskMachineDraftState(flushedSourceTask),
       gitIdentity: repository.gitIdentity ?? '',
       projectKind: repository.kind,
     },
     Schema.Struct({ ok: Schema.Boolean }),
   )
   // Read the received draft before opening it, without waiting for unrelated servers or PRs.
-  await store.refreshRuntime(profile)
-  await store.switchRuntime(profile.id)
-  host.navigate({ viewId: 'tasks', entityId: task.id })
+  await flushedStore.refreshRuntime(profile)
+  await flushedStore.switchRuntime(profile.id)
+  host.navigate({ viewId: 'tasks', entityId: flushedSourceTask.id })
   if (origin)
-    void store.refreshRuntime(origin).catch((error: unknown) => {
+    void flushedStore.refreshRuntime(origin).catch((error: unknown) => {
       console.error('Could not refresh the source server after moving the draft', error)
     })
 }

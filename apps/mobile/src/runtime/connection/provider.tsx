@@ -264,11 +264,15 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       // Handover invalidates pending negotiation as well as open native sockets.
       // Abort the old sync ticket and reconnect now, rather than refreshing an
       // OPEN socket or waiting for a ticket issued on the previous network.
-      if (selected && !entryRef.current[selected.id]?.unauthorized) {
-        if (selected.connection.peer && isPeerAddress(selected.connection.address)) {
-          void preconnectPeerConnection(selected.connection.address).catch(() => {})
+      for (const owner of current.current.profiles) {
+        if (entryRef.current[owner.id]?.unauthorized) continue
+        if (owner.id !== selected?.id && !warmSyncs.current.has(owner.id)) continue
+        if (owner.connection.peer && isPeerAddress(owner.connection.address)) {
+          void preconnectPeerConnection(owner.connection.address).catch(() => {})
         }
-        retryRuntimeSync(selected.connection)
+        retryRuntimeSync(owner.connection)
+      }
+      if (selected && !entryRef.current[selected.id]?.unauthorized) {
         wakeSelectedLive.current?.()
         wakeSelectedFallback.current?.()
         sharedStateSync.current?.retry()
@@ -1743,89 +1747,150 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     setStorageIssue,
     recoverOfflineStorageEffect,
   ])
-  useEffect(() => {
-    // Connect while disk restoration runs. A live baseline must not wait for saved history.
-    if (!registryLoaded || recovering || !profile || !appForeground) return
-    let stopped = false
-    let wakeFallback = () => {}
-    let connecting = true
-    const live = startRuntimeSync(profile.connection, {
-      active: () => networkAvailable.current,
-      onWake: () => wakeFallback(),
-      onError: (message) => {
-        if (stopped) return
-        updateEntry(profile, (previous) => ({
-          ...previous,
-          connected: false,
-          error: message,
-        }))
-      },
-      onStatus: (status) => {
-        connecting = status === 'connecting'
-        wakeFallback()
-      },
-      onSnapshot: (snapshot) => {
-        if (
-          stopped ||
-          !mutations.acceptsWorkspaceSnapshot(profile.connection, snapshot) ||
-          (entryRef.current[profile.id]?.snapshot?.runtimeInstanceId ===
-            snapshot.runtimeInstanceId &&
-            (entryRef.current[profile.id]?.snapshot?.revision ?? -1) > snapshot.revision)
-        )
-          return
-        if (current.current.activeId === profile.id) markMobileResume('fresh-snapshot', 'websocket')
-        sequence.current.set(profile.id, (sequence.current.get(profile.id) ?? 0) + 1)
-        mutations.workspaceRefreshed(
-          profile.connection,
-          mutations.workspaceRefreshCheckpoint(profile.connection),
-          snapshot,
-        )
-        updateEntry(profile, (previous) => ({
-          ...previous,
-          snapshot,
-          connected: true,
-          lastSeen: new Date().toISOString(),
-          error: null,
-          unauthorized: false,
-        }))
-        setReady(true)
-      },
-    })
-    const needsFallback = () =>
-      networkAvailable.current &&
-      !live.online() &&
-      // A revoked pairing cannot recover by polling; explicit Reconnect still checks it.
-      !entryRef.current[profile.id]?.unauthorized &&
-      // Cached UI is usable during the first handshake. Its existing deadlines/status
-      // changes wake fallback on failure, without downloading two workspace baselines.
-      (!connecting || (readyRef.current && !entryRef.current[profile.id]?.snapshot))
-    const polling = startPolling(
-      Effect.suspend(() => (needsFallback() ? refreshProfileEffect(profile) : Effect.void)),
+  const warmSyncs = useRef(
+    new Map<
+      string,
       {
-        enabled: needsFallback,
-        interval: 5000,
-        // An unreachable host is not hammered every second; foregrounding still retries at once.
-        backoff: 60000,
-        // refreshProfileEffect owns error publication and rejects failures superseded
-        // by a newer request or streamed snapshot. Do not publish them again here.
-        onError: () => {},
-      },
-    )
-    wakeFallback = polling.wake
-    wakeSelectedLive.current = live.refresh
-    wakeSelectedFallback.current = polling.refresh
+        connectionKey: string
+        live: ReturnType<typeof startRuntimeSync>
+        wakeFallback: () => void
+        stop: () => void
+      }
+    >(),
+  )
+  useEffect(() => {
     return () => {
-      stopped = true
-      if (wakeSelectedLive.current === live.refresh) wakeSelectedLive.current = undefined
-      if (wakeSelectedFallback.current === polling.refresh) wakeSelectedFallback.current = undefined
-      live.stop()
-      void polling.stop()
+      for (const entry of warmSyncs.current.values()) entry.stop()
+      warmSyncs.current.clear()
+      wakeSelectedLive.current = undefined
+      wakeSelectedFallback.current = undefined
     }
+  }, [])
+  useEffect(() => {
+    const stopAll = () => {
+      for (const entry of warmSyncs.current.values()) entry.stop()
+      warmSyncs.current.clear()
+      wakeSelectedLive.current = undefined
+      wakeSelectedFallback.current = undefined
+    }
+    // Connect while disk restoration runs. A live baseline must not wait for saved history.
+    if (!registryLoaded || recovering || !appForeground) {
+      stopAll()
+      return
+    }
+    // Keep the active computer plus up to 3 paired computers warm while foregrounded so
+    // switching threads between machines reuses an already-open WebSocket instead of
+    // tearing down and re-handshaking on every switch.
+    const targets: RuntimeProfile[] = []
+    if (profile) targets.push(profile)
+    if (computerRefresh !== 'manual') {
+      for (const owner of registry.profiles) {
+        if (targets.length >= 4) break
+        if (owner.id === profile?.id) continue
+        if (entryRef.current[owner.id]?.unauthorized) continue
+        targets.push(owner)
+      }
+    }
+    const targetIds = new Set(targets.map((owner) => owner.id))
+    for (const [id, existing] of warmSyncs.current) {
+      const next = targets.find((owner) => owner.id === id)
+      const nextKey = next ? JSON.stringify([next.connection.address, next.connection.token]) : null
+      if (!targetIds.has(id) || existing.connectionKey !== nextKey) {
+        existing.stop()
+        warmSyncs.current.delete(id)
+      }
+    }
+    for (const owner of targets) {
+      const connectionKey = JSON.stringify([owner.connection.address, owner.connection.token])
+      if (warmSyncs.current.has(owner.id)) continue
+      let stopped = false
+      let wakeFallback = () => {}
+      let connecting = true
+      const live = startRuntimeSync(owner.connection, {
+        active: () => networkAvailable.current,
+        onWake: () => wakeFallback(),
+        onError: (message) => {
+          if (stopped) return
+          updateEntry(owner, (previous) => ({
+            ...previous,
+            connected: false,
+            error: message,
+          }))
+        },
+        onStatus: (status) => {
+          connecting = status === 'connecting'
+          wakeFallback()
+        },
+        onSnapshot: (snapshot) => {
+          if (
+            stopped ||
+            !mutations.acceptsWorkspaceSnapshot(owner.connection, snapshot) ||
+            (entryRef.current[owner.id]?.snapshot?.runtimeInstanceId ===
+              snapshot.runtimeInstanceId &&
+              (entryRef.current[owner.id]?.snapshot?.revision ?? -1) > snapshot.revision)
+          )
+            return
+          if (current.current.activeId === owner.id) markMobileResume('fresh-snapshot', 'websocket')
+          sequence.current.set(owner.id, (sequence.current.get(owner.id) ?? 0) + 1)
+          mutations.workspaceRefreshed(
+            owner.connection,
+            mutations.workspaceRefreshCheckpoint(owner.connection),
+            snapshot,
+          )
+          updateEntry(owner, (previous) => ({
+            ...previous,
+            snapshot,
+            connected: true,
+            lastSeen: new Date().toISOString(),
+            error: null,
+            unauthorized: false,
+          }))
+          if (current.current.activeId === owner.id) setReady(true)
+        },
+      })
+      const needsFallback = () =>
+        current.current.activeId === owner.id &&
+        networkAvailable.current &&
+        !live.online() &&
+        // A revoked pairing cannot recover by polling; explicit Reconnect still checks it.
+        !entryRef.current[owner.id]?.unauthorized &&
+        // Cached UI is usable during the first handshake. Its existing deadlines/status
+        // changes wake fallback on failure, without downloading two workspace baselines.
+        (!connecting || (readyRef.current && !entryRef.current[owner.id]?.snapshot))
+      const polling = startPolling(
+        Effect.suspend(() => (needsFallback() ? refreshProfileEffect(owner) : Effect.void)),
+        {
+          enabled: needsFallback,
+          interval: 5000,
+          // An unreachable host is not hammered every second; foregrounding still retries at once.
+          backoff: 60000,
+          // refreshProfileEffect owns error publication and rejects failures superseded
+          // by a newer request or streamed snapshot. Do not publish them again here.
+          onError: () => {},
+        },
+      )
+      wakeFallback = polling.wake
+      warmSyncs.current.set(owner.id, {
+        connectionKey,
+        live,
+        wakeFallback: polling.refresh,
+        stop: () => {
+          stopped = true
+          live.stop()
+          void polling.stop()
+        },
+      })
+    }
+    const activeSync = profile ? warmSyncs.current.get(profile.id) : undefined
+    wakeSelectedLive.current = activeSync?.live.refresh
+    wakeSelectedFallback.current = activeSync?.wakeFallback
   }, [
     registryLoaded,
     recovering,
     profile,
+    registry.profiles,
     appForeground,
+    computerRefresh,
     refreshProfileEffect,
     updateEntry,
     mutations,

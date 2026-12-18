@@ -414,9 +414,10 @@ try {
   await page.waitForFunction(
     () => window.saved?.input.changes.harness?.after.model === 'task-model',
   )
-  // While the save is pending the picker is disabled, but browsing and favorites stay usable.
-  if (!(await page.getByRole('button', { name: 'Task Model', exact: true }).isDisabled()))
-    throw new Error('A disabled picker still allowed changing the model')
+  // While the save is pending the selection updates optimistically and browsing/favorites stay usable.
+  await page.waitForFunction(() => window.visibleTask?.harness?.model === 'task-model')
+  if (await page.getByRole('button', { name: 'Task Model', exact: true }).isDisabled())
+    throw new Error('Model picker blocked further edits while saving optimistically')
   await page.getByRole('button', { name: 'Favorite Task Model', exact: true }).click()
   await page.getByRole('combobox', { name: 'Filter models', exact: true }).selectOption('favorites')
   await page.getByRole('button', { name: 'Unfavorite Task Model', exact: true }).click()

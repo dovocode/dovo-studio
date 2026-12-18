@@ -41,7 +41,7 @@ export function modelCatalogCacheScope(
     : ['legacy', connection?.address, connection?.token]
   const installation =
     agent.provider === 'acp'
-      ? snapshot?.acpInstallations.find((item) => item.id === agent.acpInstallationId)
+      ? snapshot?.acpInstallations?.find((item) => item.id === agent.acpInstallationId)
       : undefined
   const generationId =
     agent.provider === 'acp' && agent.acpInstallationId

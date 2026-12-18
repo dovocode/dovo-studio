@@ -18,6 +18,8 @@ import { useSelectedWorkspace } from '../../workspace-selector'
 import { taskDraftIdentity } from '@dovo/protocol'
 import { createComposerDraft } from './composer-draft'
 import { appendHandoff } from '../../detail/side-threads'
+import { registerTaskComposerDraftFlusher } from './composer-draft-flusher'
+export { flushTaskComposerDraft, registerTaskComposerDraftFlusher } from './composer-draft-flusher'
 
 /**
  * Persist a composer draft. A send acknowledgement passes `expected`, so a delayed result
@@ -188,6 +190,18 @@ export function useComposerDraft(
       document.removeEventListener('visibilitychange', hide)
     }
   }, [controller, report])
+  useLayoutEffect(
+    () =>
+      registerTaskComposerDraftFlusher(task.id, () => {
+        try {
+          savedController.flush()
+        } catch (cause) {
+          report(cause)
+        }
+        return savedController.text
+      }),
+    [savedController, task.id, report],
+  )
   useLayoutEffect(
     () => () => {
       try {

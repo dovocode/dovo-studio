@@ -12,7 +12,10 @@ import {
 import { Schema } from 'effect'
 import { useAppActive } from '../runtime/state/app-active'
 import { useApplicationState } from '../runtime/state/application-state'
-import { useRuntime, useRuntimeSelector } from '../runtime/connection/provider'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { useRuntimeSelector } from '../runtime/connection/provider'
+import { useSelectedRuntime } from '../runtime/connection/selector'
+import type { Runtime } from '../runtime/connection/context'
 import {
   MobileModelCatalogCache,
   mobileModelCatalogScope,
@@ -74,12 +77,37 @@ export function useCachedModelCatalog(
       : '',
   }
 }
+const selectCatalogConnection = (runtime: Runtime) => ({
+  profile: runtime.profile,
+  connected: runtime.connected,
+  readRuntime: runtime.readRuntime,
+})
+
 export function useModelCatalog(agent: AgentDiscovery | undefined, active = true) {
-  const { profile, connected, readRuntime, snapshot } = useRuntime()
+  const { profile, connected, readRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    selectCatalogConnection,
+  )
+  const scope = useRuntimeSelector(
+    useMemo(() => mobileModelCatalogScopeReader(profile ?? undefined, agent), [agent, profile]),
+    sameScope,
+  )
   const foreground = useAppActive()
-  const { catalog, modelName } = useCachedModelCatalog(agent, profile ?? undefined)
-  const scope = agent && profile ? mobileModelCatalogScope(profile, agent, snapshot) : null
   const key = scope?.key ?? ''
+  const catalog = useSyncExternalStore(
+    cache.subscribe,
+    () => (scope ? cache.peek(scope) : null),
+    () => null,
+  )
+  useEffect(() => {
+    if (scope)
+      void cache
+        .ensure(scope)
+        .catch((error: unknown) => console.warn('Could not restore model metadata', error))
+  }, [key])
+  const modelName = agent
+    ? modelDisplayName(agent.model, catalog?.models.find((model) => model.id === agent.model)?.name)
+    : ''
   const [state, setState] = useApplicationState({ key: '', loading: false, error: '' })
   const [refresh, setRefresh] = useApplicationState({ key: '', sequence: 0 })
   const lastRefresh = useRef(0)
@@ -105,20 +133,25 @@ export function useModelCatalog(agent: AgentDiscovery | undefined, active = true
     setState({ key, loading: true, error: '' })
     const timer = setTimeout(() => {
       if (force) lastRefresh.current = requestedRefresh
-      void loadMobileModelCatalog(
-        profile,
-        agent,
-        (input) => readRuntime(profile, '/api/agents/models', input, modelCatalogSchema),
-        force,
-        snapshot,
-        () =>
-          readRuntime(
-            profile,
-            '/api/agents/models/cached',
-            modelDiscoveryInput(agent),
-            cachedSchema,
-          ),
-      )
+      void cache
+        .load(
+          scope,
+          () =>
+            readRuntime(
+              profile,
+              '/api/agents/models',
+              { ...modelDiscoveryInput(agent), refresh: force },
+              modelCatalogSchema,
+            ),
+          force,
+          () =>
+            readRuntime(
+              profile,
+              '/api/agents/models/cached',
+              modelDiscoveryInput(agent),
+              cachedSchema,
+            ),
+        )
         .then(() => {
           if (!stopped) setState({ key, loading: false, error: '' })
         })

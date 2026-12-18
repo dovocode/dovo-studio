@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { queueTemplateSource, type Task } from '@dovo/protocol'
 import { useQueueTemplates } from '@dovo/studio-core/queue-templates'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -38,6 +38,10 @@ export function QueueTemplates({
   const templates = useQueueTemplates(task.id, task.repositoryId, read, call)
   const [name, setName] = useState('')
   const [deleting, setDeleting] = useState('')
+  useEffect(() => {
+    setName('')
+    setDeleting('')
+  }, [task.repositoryId])
   const available =
     queueTemplatesSupported &&
     !task.archived &&
