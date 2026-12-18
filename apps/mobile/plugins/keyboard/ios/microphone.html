@@ -41,7 +41,13 @@
     </style>
   </head>
   <body>
-    <button id="record" type="button" aria-label="Dovo Dictation" onclick="toggle()" disabled></button>
+    <button
+      id="record"
+      type="button"
+      aria-label="Dovo Dictation"
+      onclick="toggle()"
+      disabled
+    ></button>
     <script>
       let context, stream, source, worklet
       let generation = 0
@@ -92,7 +98,10 @@
         const token = ++generation
         try {
           context = new AudioContext()
-          const resumed = context.resume().then(() => null, (error) => error)
+          const resumed = context.resume().then(
+            () => null,
+            (error) => error,
+          )
           const acquired = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
           if (token !== generation) {
             acquired.getTracks().forEach((t) => t.stop())
