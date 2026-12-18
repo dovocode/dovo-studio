@@ -91,6 +91,7 @@
   "Attempt {value0}",
   "Auto project",
   "Auto-capitalization",
+  "Auto-correction",
   "Auto-disabled after {value0} failures",
   "Auto-resume after rate limit",
   "Auto-run on @mention: Off",

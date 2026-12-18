@@ -336,6 +336,95 @@ private final class KeyCalloutView: UIView {
   }
 }
 
+// MARK: - Bilingual EN/NL Spatial Gravity & QWERTY Distance Scoring
+
+private enum TypingGeometry {
+  // Normalized QWERTY key positions (column, row) for fast spatial proximity scoring.
+  static let positions: [Character: (x: Double, y: Double)] = [
+    "q": (0.0, 0), "w": (1.0, 0), "e": (2.0, 0), "r": (3.0, 0), "t": (4.0, 0),
+    "y": (5.0, 0), "u": (6.0, 0), "i": (7.0, 0), "o": (8.0, 0), "p": (9.0, 0),
+    "a": (0.5, 1), "s": (1.5, 1), "d": (2.5, 1), "f": (3.5, 1), "g": (4.5, 1),
+    "h": (5.5, 1), "j": (6.5, 1), "k": (7.5, 1), "l": (8.5, 1),
+    "z": (1.5, 2), "x": (2.5, 2), "c": (3.5, 2), "v": (4.5, 2), "b": (5.5, 2),
+    "n": (6.5, 2), "m": (7.5, 2),
+  ]
+
+  // High-frequency English + Dutch bigrams used ONLY to break ambiguous edge-border ties.
+  private static let highFreqBigrams: Set<String> = [
+    // Core English + shared EN/NL bigrams
+    "th", "he", "in", "er", "an", "re", "on", "at", "en", "nd", "ti", "es", "or", "te", "of",
+    "ed", "is", "it", "al", "ar", "st", "to", "nt", "ng", "se", "ha", "as", "ou", "io", "le",
+    "ve", "co", "me", "de", "hi", "ri", "ro", "ic", "ne", "ea", "ra", "ce", "li", "ch", "ll",
+    "be", "ma", "si", "om", "ur", "ca", "el", "ta", "la", "ns", "di", "fo", "ho", "pe", "ec",
+    "pr", "no", "ct", "us", "ac", "ot", "il", "tr", "ly", "nc", "et", "ut", "ss", "so", "rs",
+    "un", "lo", "wa", "ge", "ie", "wh", "ee", "wi", "em", "ad", "ol", "rt", "po", "we", "na",
+    "ul", "ni", "ts", "mo", "ow", "pa", "im", "mi", "ai", "sh", "ir", "su", "id", "os", "iv",
+    "ia", "am", "fi", "ci", "vi", "pl", "ig", "tu", "ev", "ld", "ry", "mp", "fe", "bl", "ab",
+    "gh", "ty", "op", "wo", "sa", "ay", "ex", "ke", "fr", "oo", "av", "ag", "if", "ap", "gr",
+    "qu", "ck", "kn", "ph", "sp", "sw", "br", "cr", "dr", "fl", "gl", "sl", "st", "wr",
+    // High-frequency Dutch bigrams
+    "ij", "aa", "oe", "ui", "eu", "ei", "je", "ik", "va", "da", "ze", "op", "me", "ni", "et",
+    "oo", "ee", "uu", "dt", "ng", "nk", "sc", "ch", "kt", "rd", "rg", "rk", "rm", "rn", "rp",
+    "rt", "st", "vr", "wr", "zw", "kn", "vl", "sl", "sn", "sm", "tw", "dw", "kw", "ge", "be",
+    "ve", "te", "de", "he", "we", "ze", "ne", "me", "ke", "le", "re", "se", "pe", "je",
+  ]
+
+  static func bigramBonus(prev: Character?, next: String) -> CGFloat {
+    guard let prev, let nextChar = next.lowercased().first else { return 0 }
+    let key = "\(prev.lowercased())\(nextChar)"
+    return highFreqBigrams.contains(key) ? 3.5 : 0
+  }
+
+  static func keyDistance(_ a: Character, _ b: Character) -> Double {
+    if a == b { return 0 }
+    guard let pa = positions[a], let pb = positions[b] else { return 1.5 }
+    let dx = pa.x - pb.x
+    let dy = pa.y - pb.y
+    return hypot(dx, dy)
+  }
+
+  /// Weighted QWERTY Damerau-Levenshtein distance between typed word and candidate.
+  static func spatialEditCost(typed: String, candidate: String) -> Double {
+    let a = Array(typed.lowercased())
+    let b = Array(candidate.lowercased())
+    let n = a.count
+    let m = b.count
+    guard abs(n - m) <= 2 else { return 99.0 }
+    var dp = Array(repeating: Array(repeating: 0.0, count: m + 1), count: n + 1)
+    for i in 0...n { dp[i][0] = Double(i) * 0.85 }
+    for j in 0...m { dp[0][j] = Double(j) * 0.85 }
+    for i in 1...n {
+      for j in 1...m {
+        let subCost: Double
+        if a[i - 1] == b[j - 1] {
+          subCost = 0
+        } else {
+          let dist = keyDistance(a[i - 1], b[j - 1])
+          if dist <= 1.25 {
+            subCost = 0.38
+          } else if dist <= 1.85 {
+            subCost = 0.72
+          } else {
+            subCost = 1.45
+          }
+        }
+        var best = min(
+          dp[i - 1][j] + 0.80,       // extra letter typed
+          min(
+            dp[i][j - 1] + 0.80,     // missed letter
+            dp[i - 1][j - 1] + subCost
+          )
+        )
+        if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+          best = min(best, dp[i - 2][j - 2] + 0.45) // adjacent transposition
+        }
+        dp[i][j] = best
+      }
+    }
+    return dp[n][m]
+  }
+}
+
 // MARK: - Zero-Dead-Zone Multi-Touch Key Grid with Two-Thumb Rollover
 
 private final class KeyboardTouchGridView: UIView {
@@ -348,7 +437,9 @@ private final class KeyboardTouchGridView: UIView {
 
   private struct ActiveTouch {
     let touch: UITouch
+    let startPoint: CGPoint
     var key: KeyCapView
+    var hasSlidToDifferentKey = false
     var isScrubbingSpace = false
     var scrubAccumulator: CGFloat = 0
     var longPressWorkItem: DispatchWorkItem?
@@ -371,6 +462,7 @@ private final class KeyboardTouchGridView: UIView {
   var isUppercaseActive: (() -> Bool)?
   var canScrubSpace: (() -> Bool)?
   var isKeyPreviewEnabled: (() -> Bool)?
+  var previousTypedCharacter: (() -> Character?)?
 
   private var rows: [[KeyCapView]] = []
   private var allKeys: [KeyCapView] = []
@@ -601,7 +693,7 @@ private final class KeyboardTouchGridView: UIView {
     let offset = hasNumberRow ? 1 : 0
     let sideInset: CGFloat = 3
     let hGap: CGFloat = 6
-    let vGap: CGFloat = 10
+    let vGap: CGFloat = 11
     let contentW = bounds.width - sideInset * 2
     let unitW = (contentW - 9 * hGap) / 10.0
 
@@ -631,14 +723,14 @@ private final class KeyboardTouchGridView: UIView {
     // Main Row 1: 9 keys staggered by half pitch (letters) or 10 keys (numbers/symbols)
     layoutCenteredKeys(rows[offset + 1], y: rowFrames[offset + 1].minY, height: rowH, keyWidth: unitW, hGap: hGap)
 
-    // Main Row 2: Shift + 7 letters + Backspace or sub + 5 punct + Backspace
+    // Main Row 2: Apple-calibrated Shift (44pt) + clean visual gap + 7 letters + clean visual gap + Backspace (44pt)
     let row2 = rows[offset + 2]
     let y2 = rowFrames[offset + 2].minY
     if currentLayer == .letters, row2.count == 9 {
       let lettersW = 7 * unitW + 6 * hGap
       let lettersStartX = (bounds.width - lettersW) * 0.5
       let sideSpace = lettersStartX - sideInset
-      let modW = max(38, sideSpace - hGap)
+      let modW = max(40, min(46, sideSpace - 10))
       row2[0].frame = CGRect(x: sideInset, y: y2, width: modW, height: rowH)
       for i in 0..<7 {
         let x = lettersStartX + CGFloat(i) * (unitW + hGap)
@@ -658,12 +750,12 @@ private final class KeyboardTouchGridView: UIView {
       row2[6].frame = CGRect(x: bounds.width - sideInset - modW, y: y2, width: modW, height: rowH)
     }
 
-    // Main Row 3: 123/ABC + Space + Return
+    // Main Row 3: Apple-calibrated 123/ABC (24%) + Space (52%) + Return (24%)
     let row3 = rows[offset + 3]
     let y3 = rowFrames[offset + 3].minY
     if row3.count == 3 {
-      let leftW = floor(contentW * 0.225)
-      let rightW = floor(contentW * 0.225)
+      let leftW = floor(contentW * 0.24)
+      let rightW = floor(contentW * 0.24)
       let spaceW = contentW - leftW - rightW - 2 * hGap
       row3[0].frame = CGRect(x: sideInset, y: y3, width: leftW, height: rowH)
       row3[1].frame = CGRect(x: sideInset + leftW + hGap, y: y3, width: spaceW, height: rowH)
@@ -693,20 +785,24 @@ private final class KeyboardTouchGridView: UIView {
     }
   }
 
-  // MARK: - Zero-Dead-Zone Nearest-Key Hit Testing
+  // MARK: - Zero-Dead-Zone Nearest-Key Hit Testing with Thumb Parallax & Bigram Gravity
 
-  private func nearestKey(at point: CGPoint) -> KeyCapView? {
+  private func nearestKey(at point: CGPoint, applyGravity: Bool = true) -> KeyCapView? {
     // A rolling Space can switch from symbols to letters before UIKit's next layout pass.
     if rowFrames.isEmpty { layoutIfNeeded() }
     guard !rows.isEmpty, rowFrames.count == rows.count else { return nil }
+
+    // Thumbs physically contact iPhone glass ~3pt below where the user visually aims.
+    let adjustedY = point.y - 3.0
+
     var bestRow = 0
     var bestRowDist = CGFloat.greatestFiniteMagnitude
     for (idx, rf) in rowFrames.enumerated() {
       let dist: CGFloat
-      if point.y < rf.minY {
-        dist = rf.minY - point.y
-      } else if point.y > rf.maxY {
-        dist = point.y - rf.maxY
+      if adjustedY < rf.minY {
+        dist = rf.minY - adjustedY
+      } else if adjustedY > rf.maxY {
+        dist = adjustedY - rf.maxY
       } else {
         dist = 0
       }
@@ -716,28 +812,57 @@ private final class KeyboardTouchGridView: UIView {
       }
     }
     let row = rows[bestRow]
-    // Give the full outer gutters to the modifiers, without taking any visible letter area.
-    if bestRow == rows.count - 2 {
-      if point.x < row[1].frame.minX { return row.first }
-      if point.x >= row[row.count - 2].frame.maxX { return row.last }
+
+    // On Shift/Backspace row, split the visual gutters cleanly at midpoint (slightly protecting
+    // `z` and `m` by 2pt so aiming for `m` never accidentally triggers destructive Backspace).
+    if bestRow == rows.count - 2, row.count >= 3 {
+      let leftBoundary = (row[0].frame.maxX + row[1].frame.minX) * 0.5 - 1.5
+      let rightBoundary = (row[row.count - 2].frame.maxX + row[row.count - 1].frame.minX) * 0.5 + 2.0
+      if point.x < leftBoundary { return row.first }
+      if point.x >= rightBoundary { return row.last }
     }
+
     var bestKey: KeyCapView?
-    var bestXDist = CGFloat.greatestFiniteMagnitude
+    var bestCenterDist = CGFloat.greatestFiniteMagnitude
+    var secondKey: KeyCapView?
+    var secondCenterDist = CGFloat.greatestFiniteMagnitude
+
     for key in row {
-      let f = key.frame
-      if point.x >= f.minX && point.x <= f.maxX {
-        return key
-      }
-      let dx = point.x < f.minX ? (f.minX - point.x) : (point.x - f.maxX)
-      if dx < bestXDist {
-        bestXDist = dx
+      let d = abs(point.x - key.frame.midX)
+      if d < bestCenterDist {
+        secondKey = bestKey
+        secondCenterDist = bestCenterDist
         bestKey = key
+        bestCenterDist = d
+      } else if d < secondCenterDist {
+        secondKey = key
+        secondCenterDist = d
+      }
+    }
+
+    // Apply lightweight EN/NL bigram gravity ONLY in the ambiguous edge zone between two
+    // horizontally adjacent letter keys — never overrides a clear tap inside a key's core.
+    if applyGravity,
+      currentLayer == .letters,
+      let primary = bestKey,
+      let neighbor = secondKey,
+      case .character(let ch1) = primary.kind,
+      case .character(let ch2) = neighbor.kind,
+      !primary.isNumberRowKey,
+      !neighbor.isNumberRowKey,
+      bestCenterDist > primary.frame.width * 0.36
+    {
+      let prevChar = previousTypedCharacter?()
+      let score1 = bestCenterDist - TypingGeometry.bigramBonus(prev: prevChar, next: ch1)
+      let score2 = secondCenterDist - TypingGeometry.bigramBonus(prev: prevChar, next: ch2)
+      if score2 < score1 {
+        return neighbor
       }
     }
     return bestKey
   }
 
-  // MARK: - Multi-Touch Handling with Two-Thumb Rollover
+  // MARK: - Multi-Touch Handling with Two-Thumb Rollover & Tap-Landing Hysteresis
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
     for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
@@ -745,9 +870,11 @@ private final class KeyboardTouchGridView: UIView {
       if let previous = activeTouch?.touch {
         finishTouch(previous, commit: true)
       }
-      guard let key = nearestKey(at: touch.location(in: self)) else { continue }
+      let loc = touch.location(in: self)
+      guard let key = nearestKey(at: loc, applyGravity: true) else { continue }
+      onTouchDownHaptic?()
       key.isPressed = true
-      var state = ActiveTouch(touch: touch, key: key)
+      var state = ActiveTouch(touch: touch, startPoint: loc, key: key)
       switch key.kind {
       case .backspace:
         onBackspaceStep?()
@@ -776,7 +903,6 @@ private final class KeyboardTouchGridView: UIView {
         break
       }
       activeTouch = state
-      onTouchDownHaptic?()
     }
   }
 
@@ -800,13 +926,21 @@ private final class KeyboardTouchGridView: UIView {
       }
 
       guard case .character = state.key.kind else { continue }
-      guard let nextKey = nearestKey(at: loc), nextKey !== state.key else { continue }
-      // Only slide between character keys so slight thumb drift never drops a tap.
-      if case .character(let nextChar) = nextKey.kind {
+      // Prevent slight thumb rolls while lifting from switching to a neighboring key:
+      // require a deliberate >= 18pt slide before allowing slide-to-another-key selection.
+      if !state.hasSlidToDifferentKey {
+        let dragDist = hypot(loc.x - state.startPoint.x, loc.y - state.startPoint.y)
+        if dragDist < 18 { continue }
+      }
+      guard let nextKey = nearestKey(at: loc, applyGravity: false), nextKey !== state.key else { continue }
+      if case .character(let nextChar) = nextKey.kind,
+        nextKey.frame.insetBy(dx: 3, dy: 3).contains(loc)
+      {
         state.longPressWorkItem?.cancel()
         state.key.isPressed = false
         nextKey.isPressed = true
         state.key = nextKey
+        state.hasSlidToDifferentKey = true
         showCallout(for: nextKey)
         state.longPressWorkItem = scheduleAccentWorkItem(for: touch, key: nextKey, baseChar: nextChar)
         activeTouch = state
@@ -1039,6 +1173,9 @@ final class KeyboardViewController: UIInputViewController {
   private var suggestionDebounceWorkItem: DispatchWorkItem?
   private var currentSuggestions: [String] = []
   private var currentSuggestionWord: String = ""
+  private var currentAutoCorrectCandidate: String?
+  private var lastAutoCorrection: (original: String, corrected: String)?
+  private var lastTypedChar: Character?
   private var lexiconEntries: [(input: String, output: String)] = []
   private var replacements: [String: String] = [:]
   private var isOtpField = false
@@ -1703,11 +1840,11 @@ final class KeyboardViewController: UIInputViewController {
     let base: CGFloat
     switch config.keyHeight {
     case "compact":
-      base = 208
+      base = 206
     case "tall":
-      base = 248
+      base = 234
     default:
-      base = 228
+      base = 218
     }
     let numberRowExtra: CGFloat = (config.showNumberRow && layerMode == .letters) ? 42 : 0
     return base + numberRowExtra
@@ -2088,6 +2225,9 @@ final class KeyboardViewController: UIInputViewController {
     keyGrid.isKeyPreviewEnabled = { [weak self] in
       self?.config.keyPreviewPopup ?? true
     }
+    keyGrid.previousTypedCharacter = { [weak self] in
+      self?.lastTypedChar
+    }
     keyGrid.onCharacterCommit = { [weak self] output in
       self?.handleCharacterCommit(output)
     }
@@ -2333,7 +2473,9 @@ final class KeyboardViewController: UIInputViewController {
 
   private func deleteBackwardChar(byWord: Bool = false) {
     lastSpaceTapTime = 0
+    lastTypedChar = nil
     if activeOverlay == .quickThread {
+      lastAutoCorrection = nil
       if !threadPromptText.isEmpty {
         let hadStatus = threadStatusMessage != nil
         threadPromptText.removeLast(byWord ? Self.backwardWordLength(in: threadPromptText) : 1)
@@ -2347,6 +2489,7 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     if activeOverlay == .quickAI && quickAiCustomMode {
+      lastAutoCorrection = nil
       if !quickAiCustomPrompt.isEmpty {
         quickAiCustomPrompt.removeLast(byWord ? Self.backwardWordLength(in: quickAiCustomPrompt) : 1)
         if let lbl = quickAiPromptLabel {
@@ -2362,6 +2505,21 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     let proxy = textDocumentProxy
+    // Instant 1-tap Backspace undo for an auto-correction that just happened on Space.
+    if !byWord, let undo = lastAutoCorrection {
+      lastAutoCorrection = nil
+      if proxy.selectedText?.isEmpty != false,
+        let before = proxy.documentContextBeforeInput,
+        before.hasSuffix(undo.corrected + " ")
+      {
+        ownEditTimestamp = CACurrentMediaTime()
+        for _ in 0..<(undo.corrected.count + 1) { proxy.deleteBackward() }
+        proxy.insertText(undo.original)
+        cancelSuggestionWork()
+        return
+      }
+    }
+    lastAutoCorrection = nil
     var count = 1
     if byWord, proxy.selectedText?.isEmpty != false, let before = proxy.documentContextBeforeInput {
       // Bound the synchronous delete calls for long URLs and unbroken text.
@@ -2374,6 +2532,8 @@ final class KeyboardViewController: UIInputViewController {
 
   private func handleCharacterCommit(_ output: String) {
     lastSpaceTapTime = 0
+    lastAutoCorrection = nil
+    lastTypedChar = output.last
     insertTypedText(output)
     if shiftMode == .once {
       shiftMode = .lower
@@ -2383,6 +2543,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private func handleShiftTap() {
     let now = CACurrentMediaTime()
+    lastAutoCorrection = nil
     cancelSuggestionWork()
     switch shiftMode {
     case .lower:
@@ -2398,23 +2559,40 @@ final class KeyboardViewController: UIInputViewController {
 
   private func handleSpaceTap() {
     let now = CACurrentMediaTime()
+    lastTypedChar = nil
     let switchToLetters = layerMode != .letters
     if switchToLetters { layerMode = .letters }
     if isTypingInInlinePrompt {
+      lastAutoCorrection = nil
       insertTypedText(" ")
     } else {
       let proxy = textDocumentProxy
       let checkShortcut = config.textReplacements && !replacements.isEmpty
+      let checkAutoCorrect = config.autoCorrection && proxy.autocorrectionType != .no
       let doubleTap = config.doubleSpacePeriod && now - lastSpaceTapTime < 0.30
-      let needsContext = checkShortcut || doubleTap || config.autoCapitalization
+      let needsContext = checkShortcut || checkAutoCorrect || doubleTap || config.autoCapitalization
       let before = needsContext ? (proxy.documentContextBeforeInput ?? "") : ""
-      let word = checkShortcut ? Self.extractTrailingWord(from: before) : ""
+      let word = (checkShortcut || checkAutoCorrect) ? Self.extractTrailingWord(from: before) : ""
       var insertion = " "
       var deleteCount = 0
-      if let replacement = replacements[word.lowercased()] {
+      var appliedAutoCorrection: (original: String, corrected: String)?
+      if checkShortcut, let replacement = replacements[word.lowercased()] {
         insertion = replacement + " "
         deleteCount = word.count
-      } else if doubleTap, before.hasSuffix(" "), let previous = before.dropLast().last,
+      } else if checkAutoCorrect, !word.isEmpty {
+        let candidate: String?
+        if word == currentSuggestionWord, let precomputed = currentAutoCorrectCandidate {
+          candidate = precomputed
+        } else {
+          candidate = bestAutoCorrection(for: word)
+        }
+        if let fixed = candidate, fixed != word {
+          insertion = fixed + " "
+          deleteCount = word.count
+          appliedAutoCorrection = (original: word, corrected: fixed)
+        }
+      }
+      if deleteCount == 0, doubleTap, before.hasSuffix(" "), let previous = before.dropLast().last,
         previous.isLetter || previous.isNumber
       {
         insertion = ". "
@@ -2423,10 +2601,12 @@ final class KeyboardViewController: UIInputViewController {
       if deleteCount > 0, proxy.selectedText?.isEmpty == false {
         insertion = " "
         deleteCount = 0
+        appliedAutoCorrection = nil
       }
       ownEditTimestamp = CACurrentMediaTime()
       for _ in 0..<deleteCount { proxy.deleteBackward() }
       proxy.insertText(insertion)
+      lastAutoCorrection = appliedAutoCorrection
       lastSpaceTapTime = insertion == ". " ? 0 : now
       cancelSuggestionWork()
       clearSuggestions()
@@ -2438,6 +2618,8 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func handleReturnTap() {
+    lastTypedChar = nil
+    lastAutoCorrection = nil
     if activeOverlay == .quickThread {
       submitQuickThread()
       return
@@ -2510,6 +2692,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private func clearSuggestions() {
     currentSuggestionWord = ""
+    currentAutoCorrectCandidate = nil
     guard !currentSuggestions.isEmpty else { return }
     currentSuggestions = []
     updateTopBarLeftContent()
@@ -2576,8 +2759,71 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
+  /// Bilingual EN/NL spatial QWERTY auto-correction.
+  /// Never alters words valid in either English or Dutch, all-caps acronyms, or camelCase identifiers.
+  private func bestAutoCorrection(for word: String) -> String? {
+    guard config.autoCorrection, word.count >= 2, word.count <= 24 else { return nil }
+    guard word.allSatisfy({ $0.isLetter || $0 == "'" }) else { return nil }
+    // Skip all-caps acronyms (API, PR, SSH) and camelCase identifiers (viewDidLoad).
+    let tail = word.dropFirst()
+    if tail.contains(where: { $0.isUppercase }) { return nil }
+
+    let primaryLang = activeLanguage == "nl" ? "nl_NL" : "en_US"
+    let secondaryLang = activeLanguage == "nl" ? "en_US" : "nl_NL"
+    let range = NSRange(word.startIndex..., in: word)
+
+    // If valid in primary OR secondary language, do not autocorrect.
+    let missPrimary = textChecker.rangeOfMisspelledWord(
+      in: word, range: range, startingAt: 0, wrap: false, language: primaryLang
+    )
+    if missPrimary.location == NSNotFound { return nil }
+    let missSecondary = textChecker.rangeOfMisspelledWord(
+      in: word, range: range, startingAt: 0, wrap: false, language: secondaryLang
+    )
+    if missSecondary.location == NSNotFound { return nil }
+
+    var guessPool: [String] = []
+    if let primaryGuesses = textChecker.guesses(forWordRange: missPrimary, in: word, language: primaryLang) {
+      guessPool.append(contentsOf: primaryGuesses.prefix(8))
+    }
+    if let secondaryGuesses = textChecker.guesses(forWordRange: missSecondary, in: word, language: secondaryLang) {
+      for g in secondaryGuesses.prefix(5) where !guessPool.contains(g) {
+        guessPool.append(g)
+      }
+    }
+    guard !guessPool.isEmpty else { return nil }
+
+    var bestGuess: String?
+    var bestScore = Double.greatestFiniteMagnitude
+    for (idx, candidate) in guessPool.enumerated() {
+      guard !candidate.contains(" "), !candidate.contains("-") else { continue }
+      let spatial = TypingGeometry.spatialEditCost(typed: word, candidate: candidate)
+      // Slight rank bias favors Apple's language-model ordering when spatial distance ties.
+      let score = spatial + Double(idx) * 0.04
+      if score < bestScore {
+        bestScore = score
+        bestGuess = candidate
+      }
+    }
+
+    let maxAllowed = word.count <= 4 ? 1.15 : 1.55
+    guard let chosen = bestGuess, bestScore <= maxAllowed else { return nil }
+    if word.first?.isUppercase == true, let first = chosen.first, first.isLowercase {
+      return first.uppercased() + chosen.dropFirst()
+    }
+    return chosen
+  }
+
   private func finishSuggestions(for word: String, lexicon: SuggestionCandidates) {
     var candidates = lexicon
+    let autoFix = (config.autoCorrection && textDocumentProxy.autocorrectionType != .no)
+      ? bestAutoCorrection(for: word)
+      : nil
+    currentAutoCorrectCandidate = autoFix
+    if let autoFix {
+      candidates.append(autoFix)
+    }
+
     let range = NSRange(word.startIndex..., in: word)
     let language = activeLanguage == "nl" ? "nl_NL" : "en_US"
     if !candidates.isFull,
@@ -2602,7 +2848,6 @@ final class KeyboardViewController: UIInputViewController {
       }
     }
     currentSuggestionWord = word
-    guard currentSuggestions != candidates.values else { return }
     currentSuggestions = candidates.values
     updateTopBarLeftContent()
   }
@@ -2676,7 +2921,13 @@ final class KeyboardViewController: UIInputViewController {
       UIView.performWithoutAnimation {
         for (idx, btn) in suggestionButtons.enumerated() {
           if idx < currentSuggestions.count {
-            btn.setTitle(currentSuggestions[idx], for: .normal)
+            let title = currentSuggestions[idx]
+            let isAutoFix = (idx == 0 && title == currentAutoCorrectCandidate)
+            btn.setTitle(title, for: .normal)
+            btn.backgroundColor = isAutoFix ? p.selectionBg : p.modifierBg
+            btn.setTitleColor(isAutoFix ? p.accentBg : p.textPrimary, for: .normal)
+            btn.layer.borderWidth = isAutoFix ? 1 : 0
+            btn.layer.borderColor = (isAutoFix ? p.accentBg : UIColor.clear).cgColor
             btn.isHidden = false
           } else {
             btn.isHidden = true

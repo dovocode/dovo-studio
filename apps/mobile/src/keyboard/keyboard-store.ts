@@ -64,6 +64,7 @@ export type KeyboardConfig = {
   readonly keyHeight: KeyboardKeyHeight
   readonly showNumberRow: boolean
   readonly keyPreviewPopup: boolean
+  readonly autoCorrection: boolean
   readonly autoCapitalization: boolean
   readonly doubleSpacePeriod: boolean
   readonly textReplacements: boolean
@@ -178,6 +179,7 @@ export const DEFAULT_KEYBOARD_CONFIG: KeyboardConfig = {
   keyHeight: 'normal',
   showNumberRow: false,
   keyPreviewPopup: true,
+  autoCorrection: true,
   autoCapitalization: true,
   doubleSpacePeriod: true,
   textReplacements: true,
@@ -247,6 +249,7 @@ export function parseKeyboardConfig(raw: string | null | undefined): KeyboardCon
       keyHeight,
       showNumberRow: parsed.showNumberRow === true,
       keyPreviewPopup: parsed.keyPreviewPopup !== false,
+      autoCorrection: parsed.autoCorrection !== false,
       autoCapitalization: parsed.autoCapitalization !== false,
       doubleSpacePeriod: parsed.doubleSpacePeriod !== false,
       textReplacements: parsed.textReplacements !== false,

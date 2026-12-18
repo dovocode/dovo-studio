@@ -102,6 +102,7 @@ describe('keyboard-store', () => {
         keyHeight: 'tall',
         showNumberRow: true,
         keyPreviewPopup: false,
+        autoCorrection: false,
         autoCapitalization: false,
         doubleSpacePeriod: false,
         textReplacements: false,
@@ -117,6 +118,7 @@ describe('keyboard-store', () => {
     expect(custom.keyHeight).toBe('tall')
     expect(custom.showNumberRow).toBe(true)
     expect(custom.keyPreviewPopup).toBe(false)
+    expect(custom.autoCorrection).toBe(false)
     expect(custom.autoCapitalization).toBe(false)
     expect(custom.doubleSpacePeriod).toBe(false)
     expect(custom.textReplacements).toBe(false)

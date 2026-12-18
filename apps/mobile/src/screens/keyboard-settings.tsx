@@ -330,6 +330,11 @@ export default function KeyboardSettingsScreen() {
               onValueChange={(value) => void updateConfig({ keyPreviewPopup: value })}
             />
             <SettingsSwitchRow
+              label={uiText('Auto-correction')}
+              value={config.autoCorrection}
+              onValueChange={(value) => void updateConfig({ autoCorrection: value })}
+            />
+            <SettingsSwitchRow
               label={uiText('Auto-capitalization')}
               value={config.autoCapitalization}
               onValueChange={(value) => void updateConfig({ autoCapitalization: value })}

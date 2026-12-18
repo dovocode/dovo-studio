@@ -26,6 +26,7 @@ struct KeyboardConfig: Codable {
   var keyHeight: String
   var showNumberRow: Bool
   var keyPreviewPopup: Bool
+  var autoCorrection: Bool
   var autoCapitalization: Bool
   var doubleSpacePeriod: Bool
   var textReplacements: Bool
@@ -49,6 +50,7 @@ struct KeyboardConfig: Codable {
     keyHeight: "normal",
     showNumberRow: false,
     keyPreviewPopup: true,
+    autoCorrection: true,
     autoCapitalization: true,
     doubleSpacePeriod: true,
     textReplacements: true,
@@ -73,6 +75,7 @@ struct KeyboardConfig: Codable {
     keyHeight: String,
     showNumberRow: Bool,
     keyPreviewPopup: Bool,
+    autoCorrection: Bool,
     autoCapitalization: Bool,
     doubleSpacePeriod: Bool,
     textReplacements: Bool,
@@ -95,6 +98,7 @@ struct KeyboardConfig: Codable {
     self.keyHeight = keyHeight
     self.showNumberRow = showNumberRow
     self.keyPreviewPopup = keyPreviewPopup
+    self.autoCorrection = autoCorrection
     self.autoCapitalization = autoCapitalization
     self.doubleSpacePeriod = doubleSpacePeriod
     self.textReplacements = textReplacements
@@ -121,6 +125,7 @@ struct KeyboardConfig: Codable {
     keyHeight = (try? c.decodeIfPresent(String.self, forKey: .keyHeight)) ?? def.keyHeight
     showNumberRow = (try? c.decodeIfPresent(Bool.self, forKey: .showNumberRow)) ?? def.showNumberRow
     keyPreviewPopup = (try? c.decodeIfPresent(Bool.self, forKey: .keyPreviewPopup)) ?? def.keyPreviewPopup
+    autoCorrection = (try? c.decodeIfPresent(Bool.self, forKey: .autoCorrection)) ?? def.autoCorrection
     autoCapitalization = (try? c.decodeIfPresent(Bool.self, forKey: .autoCapitalization)) ?? def.autoCapitalization
     doubleSpacePeriod = (try? c.decodeIfPresent(Bool.self, forKey: .doubleSpacePeriod)) ?? def.doubleSpacePeriod
     textReplacements = (try? c.decodeIfPresent(Bool.self, forKey: .textReplacements)) ?? def.textReplacements
