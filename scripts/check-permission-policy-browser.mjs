@@ -448,7 +448,13 @@ try {
   })
   await pendingPicker.getByRole('radio', { name: 'High', exact: true }).click()
   await pendingPicker.waitForFunction(() => typeof window.finishFlush === 'function')
-  assert(await pendingPicker.getByRole('radio', { name: 'Low', exact: true }).isDisabled())
+  assert.equal(
+    await pendingPicker
+      .getByRole('radio', { name: 'High', exact: true })
+      .getAttribute('aria-checked'),
+    'true',
+  )
+  assert(await pendingPicker.getByRole('radio', { name: 'Low', exact: true }).isEnabled())
   assert(
     await pendingPicker
       .locator('[data-model-picker]')
