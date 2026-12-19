@@ -326,6 +326,8 @@ final class KeyboardSharedStore {
   private static let maxClipboardItems = 50
   private static let maxClipboardChars = 8000
   private static let maxImageBytes = 4 * 1024 * 1024
+  private static let maxGifBytes = 12 * 1024 * 1024
+  static let pendingGifDarwinNotification = "com.dovo.studio.keyboard.gif"
 
   private let encoder: JSONEncoder = {
     let e = JSONEncoder()
@@ -859,6 +861,7 @@ final class KeyboardSharedStore {
     let title: String
     let previewUrl: String
     let gifUrl: String
+    let fallbackGifUrl: String?
   }
 
   func defaultKlipyApiKey() -> String {
@@ -939,8 +942,18 @@ final class KeyboardSharedStore {
         let gif = ((images?["downsized_medium"] as? [String: Any])?["url"] as? String)
           ?? ((images?["fixed_height"] as? [String: Any])?["url"] as? String)
           ?? ((images?["original"] as? [String: Any])?["url"] as? String)
+        let fallbackGif = ((images?["fixed_height_small"] as? [String: Any])?["url"] as? String)
         if let preview, let gif, !preview.isEmpty, !gif.isEmpty {
-          items.append(KeyboardGifItem(id: id, slug: nil, title: title, previewUrl: preview, gifUrl: gif))
+          items.append(
+            KeyboardGifItem(
+              id: id,
+              slug: nil,
+              title: title,
+              previewUrl: preview,
+              gifUrl: gif,
+              fallbackGifUrl: fallbackGif != gif ? fallbackGif : nil
+            )
+          )
         }
       }
       return items
@@ -957,8 +970,18 @@ final class KeyboardSharedStore {
           ?? ((formats?["gif"] as? [String: Any])?["url"] as? String)
         let gif = ((formats?["gif"] as? [String: Any])?["url"] as? String)
           ?? ((formats?["tinygif"] as? [String: Any])?["url"] as? String)
+        let fallbackGif = ((formats?["tinygif"] as? [String: Any])?["url"] as? String)
         if let preview, let gif, !preview.isEmpty, !gif.isEmpty {
-          items.append(KeyboardGifItem(id: id, slug: nil, title: title, previewUrl: preview, gifUrl: gif))
+          items.append(
+            KeyboardGifItem(
+              id: id,
+              slug: nil,
+              title: title,
+              previewUrl: preview,
+              gifUrl: gif,
+              fallbackGifUrl: fallbackGif != gif ? fallbackGif : nil
+            )
+          )
         }
       }
       return items
@@ -984,8 +1007,18 @@ final class KeyboardSharedStore {
         let gif = ((md?["gif"] as? [String: Any])?["url"] as? String)
           ?? ((sm?["gif"] as? [String: Any])?["url"] as? String)
           ?? ((hd?["gif"] as? [String: Any])?["url"] as? String)
+        let fallbackGif = ((sm?["gif"] as? [String: Any])?["url"] as? String)
         if let preview, let gif, !preview.isEmpty, !gif.isEmpty {
-          items.append(KeyboardGifItem(id: id, slug: slug, title: title, previewUrl: preview, gifUrl: gif))
+          items.append(
+            KeyboardGifItem(
+              id: id,
+              slug: slug,
+              title: title,
+              previewUrl: preview,
+              gifUrl: gif,
+              fallbackGifUrl: fallbackGif != gif ? fallbackGif : nil
+            )
+          )
         }
       }
     }
@@ -1032,15 +1065,71 @@ final class KeyboardSharedStore {
     }.resume()
   }
 
-  func fetchGifData(urlString: String, completion: @escaping (Data?) -> Void) {
-    guard let url = URL(string: urlString) else { completion(nil); return }
-    URLSession.shared.dataTask(with: url) { data, _, _ in
-      guard let data, !data.isEmpty, data.count <= Self.maxImageBytes else {
+  func fetchGifData(
+    urlString: String,
+    fallbackUrlString: String? = nil,
+    completion: @escaping (Data?) -> Void
+  ) {
+    guard let url = URL(string: urlString) else {
+      if let fallback = fallbackUrlString, !fallback.isEmpty {
+        fetchGifData(urlString: fallback, fallbackUrlString: nil, completion: completion)
+      } else {
         completion(nil)
+      }
+      return
+    }
+    var req = URLRequest(url: url, timeoutInterval: 12)
+    req.cachePolicy = .returnCacheDataElseLoad
+    URLSession.shared.dataTask(with: req) { [weak self] data, response, _ in
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+      if (200...299).contains(status), let data, !data.isEmpty, data.count <= Self.maxGifBytes {
+        completion(data)
         return
       }
-      completion(data)
+      if let fallback = fallbackUrlString, !fallback.isEmpty, fallback != urlString {
+        self?.fetchGifData(urlString: fallback, fallbackUrlString: nil, completion: completion)
+      } else {
+        completion(nil)
+      }
     }.resume()
+  }
+
+  /// Stages an animated GIF in the shared App Group and notifies Dovo Studio's active iOS composer
+  /// so tapping a GIF inside Dovo Studio attaches the image directly without an extra Paste tap.
+  func stagePendingGifForHostApp(data: Data, title: String) {
+    guard !data.isEmpty, data.count <= Self.maxGifBytes,
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: Self.appGroupId
+      )
+    else { return }
+    let gifFile = container.appendingPathComponent("pending-keyboard-gif.gif")
+    let metaFile = container.appendingPathComponent("pending-keyboard-gif.json")
+    let cleanTitle = title
+      .lowercased()
+      .replacingOccurrences(of: "[^a-z0-9_-]+", with: "-", options: .regularExpression)
+      .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    let baseName = cleanTitle.isEmpty ? "gif" : String(cleanTitle.prefix(40))
+    let meta: [String: Any] = [
+      "id": UUID().uuidString,
+      "name": "\(baseName).gif",
+      "mimeType": "image/gif",
+      "createdAtMs": Int64(Date().timeIntervalSince1970 * 1000),
+    ]
+    do {
+      try data.write(to: gifFile, options: .atomic)
+      let metaData = try JSONSerialization.data(withJSONObject: meta)
+      try metaData.write(to: metaFile, options: .atomic)
+      let center = CFNotificationCenterGetDarwinNotifyCenter()
+      CFNotificationCenterPostNotification(
+        center,
+        CFNotificationName(Self.pendingGifDarwinNotification as CFString),
+        nil,
+        nil,
+        true
+      )
+    } catch {
+      // Clipboard copy remains available even if App Group staging fails.
+    }
   }
 
   /// Downsamples encoded image bytes via ImageIO before full RGBA decode so 12MP clipboard photos

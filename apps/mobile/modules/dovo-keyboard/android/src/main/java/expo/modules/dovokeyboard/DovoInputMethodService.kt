@@ -37,6 +37,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.textservice.SentenceSuggestionsInfo
 import android.view.textservice.SpellCheckerSession
@@ -52,6 +54,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.inline.InlinePresentationSpec
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.URL
 import java.text.BreakIterator
 import java.util.Locale
@@ -3139,9 +3142,14 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
             }
             setOnClickListener {
               triggerHaptic(it)
+              handleGifImageTapped(item)
+            }
+            setOnLongClickListener {
+              triggerHaptic(it)
               currentInputConnection?.commitText(item.gifUrl, 1)
               gifStatusBanner = "Inserted GIF link"
               rebuildOverlay()
+              true
             }
           }
           val img = ImageView(this).apply {
@@ -3152,29 +3160,6 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
             )
           }
           card.addView(img)
-          val copyBtn = TextView(this).apply {
-            text = "Copy"
-            textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            background = roundedBg(Color.argb(160, 0, 0, 0), 6f)
-            setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
-            layoutParams = FrameLayout.LayoutParams(
-              ViewGroup.LayoutParams.WRAP_CONTENT,
-              ViewGroup.LayoutParams.WRAP_CONTENT,
-              Gravity.TOP or Gravity.END,
-            ).apply {
-              topMargin = dp(4f)
-              marginEnd = dp(4f)
-            }
-            setOnClickListener {
-              triggerHaptic(it)
-              clipboardManager?.setPrimaryClip(ClipData.newPlainText("GIF", item.gifUrl))
-              gifStatusBanner = "Copied GIF link"
-              rebuildOverlay()
-            }
-          }
-          card.addView(copyBtn)
           val cached = gifThumbCache.get(item.previewUrl)
           if (cached != null) {
             img.setImageBitmap(cached)
@@ -3214,6 +3199,72 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         setPadding(0, dp(2f), 0, dp(4f))
       },
     )
+  }
+
+  private fun editorAcceptsGif(editorInfo: EditorInfo?): Boolean {
+    if (editorInfo == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
+    val mimes = editorInfo.contentMimeTypes ?: return false
+    return mimes.any { mime ->
+      val lower = mime.lowercase(Locale.ROOT)
+      lower == "image/gif" || lower == "image/*" || lower == "*/*"
+    }
+  }
+
+  private fun handleGifImageTapped(item: KeyboardGifItem) {
+    val apiKey = DovoKeyboardStore.resolvedGifApiKey(this, settings)
+    DovoKeyboardClient.reportKlipyShare(settings.gifProvider, apiKey, item.slug, emojiSearchQuery)
+    gifStatusBanner = "Loading GIF image…"
+    rebuildOverlay()
+    ioExecutor.execute {
+      val bytes = DovoKeyboardClient.downloadGifBytes(item.gifUrl, item.fallbackGifUrl)
+      if (bytes == null || bytes.isEmpty()) {
+        mainHandler.post {
+          gifStatusBanner = "Could not load GIF image. Long-press to insert link."
+          if (activeOverlay == Overlay.EMOJI && emojiTab == EmojiTab.GIF) rebuildOverlay()
+        }
+        return@execute
+      }
+      val dir = File(cacheDir, DovoKeyboardGifProvider.GIF_CACHE_DIR).apply { mkdirs() }
+      // Keep cache bounded to the 20 most recent GIFs.
+      dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(20)?.forEach { it.delete() }
+      val safeBase = item.id.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64).ifBlank { "gif" }
+      val fileName = "dovo-$safeBase-${System.currentTimeMillis() % 100000}.gif"
+      val file = File(dir, fileName)
+      val written = runCatching { file.writeBytes(bytes); true }.getOrDefault(false)
+      if (!written) {
+        mainHandler.post {
+          gifStatusBanner = "Could not cache GIF image."
+          if (activeOverlay == Overlay.EMOJI && emojiTab == EmojiTab.GIF) rebuildOverlay()
+        }
+        return@execute
+      }
+      val contentUri = Uri.parse("content://${packageName}.dovo.keyboard.gifs/$fileName")
+      mainHandler.post {
+        val ic = currentInputConnection
+        val editorInfo = currentInputEditorInfo
+        var committed = false
+        if (ic != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1 && editorAcceptsGif(editorInfo)) {
+          val hostPkg = editorInfo?.packageName
+          if (!hostPkg.isNullOrEmpty()) {
+            runCatching { grantUriPermission(hostPkg, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+          }
+          val description = ClipDescription(item.title.ifBlank { "GIF" }, arrayOf("image/gif"))
+          val info = InputContentInfo(contentUri, description, runCatching { Uri.parse(item.gifUrl) }.getOrNull())
+          committed = runCatching {
+            ic.commitContent(info, InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
+          }.getOrDefault(false)
+        }
+        if (committed) {
+          gifStatusBanner = "Inserted GIF image"
+        } else {
+          runCatching {
+            clipboardManager?.setPrimaryClip(ClipData.newUri(contentResolver, "GIF", contentUri))
+          }
+          gifStatusBanner = "Copied GIF image — paste in an app that supports GIFs"
+        }
+        if (activeOverlay == Overlay.EMOJI && emojiTab == EmojiTab.GIF) rebuildOverlay()
+      }
+    }
   }
 
   companion object {

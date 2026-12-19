@@ -28,6 +28,8 @@ internal data class KeyboardGifItem(
   val title: String,
   val previewUrl: String,
   val gifUrl: String,
+  val slug: String? = null,
+  val fallbackGifUrl: String? = null,
 )
 
 internal data class KeyboardAttachmentPayload(
@@ -287,8 +289,9 @@ internal object DovoKeyboardClient {
             val gif = images.optJSONObject("downsized_medium")?.optString("url")?.takeIf { it.isNotEmpty() }
               ?: images.optJSONObject("fixed_height")?.optString("url")?.takeIf { it.isNotEmpty() }
               ?: images.optJSONObject("original")?.optString("url")?.takeIf { it.isNotEmpty() }
+            val fallbackGif = images.optJSONObject("fixed_height_small")?.optString("url")?.takeIf { it.isNotEmpty() && it != gif }
             if (!preview.isNullOrEmpty() && !gif.isNullOrEmpty()) {
-              items.add(KeyboardGifItem(row.optString("id", "$i"), row.optString("title", "GIF"), preview, gif))
+              items.add(KeyboardGifItem(row.optString("id", "$i"), row.optString("title", "GIF"), preview, gif, null, fallbackGif))
             }
           }
         } else if (root.has("results")) {
@@ -300,8 +303,9 @@ internal object DovoKeyboardClient {
               ?: fmts.optJSONObject("gif")?.optString("url")?.takeIf { it.isNotEmpty() }
             val gif = fmts.optJSONObject("gif")?.optString("url")?.takeIf { it.isNotEmpty() }
               ?: fmts.optJSONObject("tinygif")?.optString("url")?.takeIf { it.isNotEmpty() }
+            val fallbackGif = fmts.optJSONObject("tinygif")?.optString("url")?.takeIf { it.isNotEmpty() && it != gif }
             if (!preview.isNullOrEmpty() && !gif.isNullOrEmpty()) {
-              items.add(KeyboardGifItem(row.optString("id", "$i"), row.optString("content_description", "GIF"), preview, gif))
+              items.add(KeyboardGifItem(row.optString("id", "$i"), row.optString("content_description", "GIF"), preview, gif, null, fallbackGif))
             }
           }
         } else {
@@ -319,8 +323,10 @@ internal object DovoKeyboardClient {
             val gif = md?.optJSONObject("gif")?.optString("url")?.takeIf { it.isNotEmpty() }
               ?: sm?.optJSONObject("gif")?.optString("url")?.takeIf { it.isNotEmpty() }
               ?: hd?.optJSONObject("gif")?.optString("url")?.takeIf { it.isNotEmpty() }
+            val fallbackGif = sm?.optJSONObject("gif")?.optString("url")?.takeIf { it.isNotEmpty() && it != gif }
+            val slug = row.optString("slug", "").takeIf { it.isNotEmpty() }
             if (!preview.isNullOrEmpty() && !gif.isNullOrEmpty()) {
-              items.add(KeyboardGifItem(row.optString("id", "$i"), row.optString("title", "GIF"), preview, gif))
+              items.add(KeyboardGifItem(row.optString("id", "$i"), row.optString("title", "GIF"), preview, gif, slug, fallbackGif))
             }
           }
         }
@@ -328,6 +334,62 @@ internal object DovoKeyboardClient {
       }
       mainHandler.post { onResult(result) }
     }
+  }
+
+  fun reportKlipyShare(provider: String, apiKey: String, slug: String?, query: String) {
+    if (provider == "giphy" || slug.isNullOrEmpty() || apiKey.isBlank()) return
+    executor.execute {
+      runCatching {
+        val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
+        val encodedSlug = URLEncoder.encode(slug, "UTF-8")
+        val conn = (URL("https://api.klipy.com/api/v1/$encodedKey/gifs/share/$encodedSlug").openConnection() as HttpURLConnection).apply {
+          requestMethod = "POST"
+          connectTimeout = 6000
+          readTimeout = 6000
+          doOutput = true
+          setRequestProperty("Content-Type", "application/json")
+        }
+        try {
+          val trimmed = query.trim()
+          val payload = if (trimmed.isNotEmpty()) JSONObject().put("q", trimmed).toString() else "{}"
+          conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+          conn.responseCode
+        } finally {
+          conn.disconnect()
+        }
+      }
+    }
+  }
+
+  fun downloadGifBytes(primaryUrl: String, fallbackUrl: String?): ByteArray? {
+    val maxBytes = 12 * 1024 * 1024
+    fun fetchOne(urlStr: String): ByteArray? = runCatching {
+      val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 10000
+        readTimeout = 12000
+      }
+      try {
+        if (conn.responseCode !in 200..299) return@runCatching null
+        val buf = java.io.ByteArrayOutputStream()
+        conn.inputStream.use { input ->
+          val chunk = ByteArray(16384)
+          var total = 0
+          while (true) {
+            val read = input.read(chunk)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) return@runCatching null
+            buf.write(chunk, 0, read)
+          }
+        }
+        buf.toByteArray().takeIf { it.isNotEmpty() }
+      } finally {
+        conn.disconnect()
+      }
+    }.getOrNull()
+
+    return fetchOne(primaryUrl) ?: fallbackUrl?.takeIf { it.isNotEmpty() && it != primaryUrl }?.let { fetchOne(it) }
   }
 
   private val clipboardRandom = SecureRandom()

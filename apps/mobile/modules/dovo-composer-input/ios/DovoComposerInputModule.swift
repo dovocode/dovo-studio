@@ -28,7 +28,7 @@ public class DovoComposerInputModule: Module {
     AsyncFunction("blur") { await MainActor.run { DovoComposerInputView.active?.input.resignFirstResponder() } }
     View(DovoComposerInputView.self) {
       AsyncFunction("readText") { (view: DovoComposerInputView) -> [String: Any] in view.readText() }
-      Events("onTextChange", "onSourceSelection", "onFocus", "onBlur", "onSize", "onLink")
+      Events("onTextChange", "onSourceSelection", "onFocus", "onBlur", "onSize", "onLink", "onRichContentImage")
       Prop("content") { (view: DovoComposerInputView, content: ComposerContentRecord) in view.receive(content) }
       Prop("editable") { (view: DovoComposerInputView, value: Bool) in view.input.isEditable = value }
       Prop("displayOnly") { (view: DovoComposerInputView, value: Bool) in view.setDisplayOnly(value) }
@@ -95,6 +95,14 @@ final class ReferenceAttachment: NSTextAttachment {
 }
 
 final class ComposerTextView: UITextView {
+  var richContentImageReceived: ((String, String, String) -> Void)?
+  private static let pasteImageTypes: [(uti: String, mime: String, ext: String)] = [
+    ("com.compuserve.gif", "image/gif", "gif"),
+    ("org.webmproject.webp", "image/webp", "webp"),
+    ("public.png", "image/png", "png"),
+    ("public.jpeg", "image/jpeg", "jpg"),
+    ("public.heic", "image/heic", "heic"),
+  ]
   override func copy(_ sender: Any?) {
     UIPasteboard.general.string = source(in: selectedRange)
   }
@@ -103,8 +111,31 @@ final class ComposerTextView: UITextView {
     copy(sender)
     replace(range, withText: "")
   }
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    if action == #selector(UIResponderStandardEditActions.paste(_:)), isEditable {
+      let pb = UIPasteboard.general
+      if pb.hasStrings || pb.hasImages || pb.contains(pasteboardTypes: Self.pasteImageTypes.map(\.uti)) {
+        return true
+      }
+    }
+    return super.canPerformAction(action, withSender: sender)
+  }
   override func paste(_ sender: Any?) {
-    guard isEditable, let text = UIPasteboard.general.string, let range = selectedTextRange else { return }
+    guard isEditable else { return }
+    if let handler = richContentImageReceived {
+      let pb = UIPasteboard.general
+      for candidate in Self.pasteImageTypes {
+        if let data = pb.data(forPasteboardType: candidate.uti), !data.isEmpty, data.count <= 12 * 1024 * 1024 {
+          let filename = "pasted-\(UUID().uuidString.prefix(8).lowercased()).\(candidate.ext)"
+          let dest = FileManager.default.temporaryDirectory.appendingPathComponent("dovo-\(UUID().uuidString).\(candidate.ext)")
+          if (try? data.write(to: dest, options: .atomic)) != nil {
+            handler(dest.absoluteString, filename, candidate.mime)
+            return
+          }
+        }
+      }
+    }
+    guard let text = UIPasteboard.general.string, let range = selectedTextRange else { return }
     replace(range, withText: text)
   }
   func source(in range: NSRange? = nil) -> String {
@@ -144,6 +175,25 @@ final class DovoComposerInputView: ExpoView, UITextViewDelegate {
   let onBlur = EventDispatcher()
   let onSize = EventDispatcher()
   let onLink = EventDispatcher()
+  let onRichContentImage = EventDispatcher()
+  private static var gifObserverRegistered = false
+  private static func ensureKeyboardGifObserver() {
+    guard !gifObserverRegistered else { return }
+    gifObserverRegistered = true
+    let center = CFNotificationCenterGetDarwinNotifyCenter()
+    CFNotificationCenterAddObserver(
+      center,
+      nil,
+      { _, _, _, _, _ in
+        DispatchQueue.main.async {
+          DovoComposerInputView.active?.consumePendingKeyboardGif()
+        }
+      },
+      "com.dovo.studio.keyboard.gif" as CFString,
+      nil,
+      .deliverImmediately
+    )
+  }
   private var displayOnly = false
   var foreground = UIColor.label
   var chipColor = UIColor.secondarySystemBackground
@@ -187,6 +237,10 @@ final class DovoComposerInputView: ExpoView, UITextViewDelegate {
     input.smartDashesType = .no
     input.accessibilityLabel = "Message"
     input.accessibilityIdentifier = "Message"
+    input.richContentImageReceived = { [weak self] uri, name, mimeType in
+      self?.onRichContentImage(["uri": uri, "name": name, "mimeType": mimeType])
+    }
+    Self.ensureKeyboardGifObserver()
     placeholder.font = font
     placeholder.isUserInteractionEnabled = false
     addSubview(input); addSubview(placeholder)
@@ -340,7 +394,32 @@ final class DovoComposerInputView: ExpoView, UITextViewDelegate {
   private func selection() {
     onSourceSelection(["start": input.sourceOffset(input.selectedRange.location), "end": input.sourceOffset(NSMaxRange(input.selectedRange))])
   }
-  func textViewDidBeginEditing(_ textView: UITextView) { restoreTypingStyle(); Self.active = self; onFocus([:]) }
+  func textViewDidBeginEditing(_ textView: UITextView) {
+    restoreTypingStyle()
+    Self.active = self
+    onFocus([:])
+  }
+  func consumePendingKeyboardGif() {
+    guard !displayOnly, input.isEditable, input.isFirstResponder,
+      let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.dovo.studio")
+    else { return }
+    let metaFile = container.appendingPathComponent("pending-keyboard-gif.json")
+    let gifFile = container.appendingPathComponent("pending-keyboard-gif.gif")
+    guard let metaData = try? Data(contentsOf: metaFile),
+      let meta = (try? JSONSerialization.jsonObject(with: metaData)) as? [String: Any],
+      let createdAtMs = (meta["createdAtMs"] as? NSNumber)?.int64Value,
+      let gifData = try? Data(contentsOf: gifFile),
+      !gifData.isEmpty, gifData.count <= 12 * 1024 * 1024
+    else { return }
+    try? FileManager.default.removeItem(at: metaFile)
+    try? FileManager.default.removeItem(at: gifFile)
+    let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+    guard abs(nowMs - createdAtMs) <= 5_000 else { return }
+    let name = (meta["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "gif.gif"
+    let dest = FileManager.default.temporaryDirectory.appendingPathComponent("dovo-gif-\(UUID().uuidString).gif")
+    guard (try? gifData.write(to: dest, options: .atomic)) != nil else { return }
+    onRichContentImage(["uri": dest.absoluteString, "name": name, "mimeType": "image/gif"])
+  }
   func textViewDidEndEditing(_ textView: UITextView) { if Self.active === self { Self.active = nil }; onBlur([:]) }
   func textView(_ textView: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange,
     interaction: UITextItemInteraction) -> Bool {

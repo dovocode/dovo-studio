@@ -21,5 +21,10 @@
         <action android:name="android.service.quicksettings.action.QS_TILE" />
       </intent-filter>
     </service>
+    <provider
+      android:name="expo.modules.dovokeyboard.DovoKeyboardGifProvider"
+      android:authorities="${applicationId}.dovo.keyboard.gifs"
+      android:exported="false"
+      android:grantUriPermissions="true" />
   </application>
 </manifest>

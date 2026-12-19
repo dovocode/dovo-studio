@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 
 private enum KeyboardLayer: Equatable {
   case letters
@@ -6270,30 +6271,41 @@ final class KeyboardViewController: UIInputViewController {
 
   private func handleGifCopyTapped(_ item: KeyboardSharedStore.KeyboardGifItem) {
     triggerHaptic()
+    guard hasFullAccess else {
+      gifStatusBanner = "Allow Full Access in iOS Settings to insert GIF images."
+      rebuildOverlay()
+      return
+    }
     store.reportKlipyShare(
       provider: config.gifProvider,
       userKey: config.gifApiKey,
       slug: item.slug,
       query: emojiSearchQuery
     )
-    gifStatusBanner = "Copying GIF…"
+    gifStatusBanner = "Loading GIF image…"
     rebuildOverlay()
-    store.fetchGifData(urlString: item.gifUrl) { [weak self] data in
+    store.fetchGifData(urlString: item.gifUrl, fallbackUrlString: item.fallbackGifUrl) { [weak self] data in
       DispatchQueue.main.async {
         guard let self else { return }
         if let data, !data.isEmpty {
-          UIPasteboard.general.setData(data, forPasteboardType: "com.compuserve.gif")
+          UIPasteboard.general.setItems([[UTType.gif.identifier: data]], options: [:])
           self.lastSeenPasteboardChangeCount = UIPasteboard.general.changeCount
           self.dismissedPasteboardChangeCount = self.lastSeenPasteboardChangeCount
-          self.gifStatusBanner = "Copied GIF — tap Paste in the message field"
+          self.store.stagePendingGifForHostApp(data: data, title: item.title)
+          self.gifStatusBanner = "Copied GIF image — tap Paste to insert"
         } else {
-          self.gifStatusBanner = "Could not load GIF data. Tap URL to paste link."
+          self.gifStatusBanner = "Could not load GIF image. Long-press to insert link."
         }
         if self.activeOverlay == .emoji && self.emojiPanelTab == .gif {
           self.rebuildOverlay()
         }
       }
     }
+  }
+
+  @objc private func handleGifCardLongPress(_ gesture: UILongPressGestureRecognizer) {
+    guard gesture.state == .began, let gifGesture = gesture as? GifCardLongPressRecognizer else { return }
+    handleGifInsertUrlTapped(gifGesture.item)
   }
 
   private func handleGifInsertUrlTapped(_ item: KeyboardSharedStore.KeyboardGifItem) {
@@ -6758,31 +6770,21 @@ final class KeyboardViewController: UIInputViewController {
 
     let tapOverlay = UIButton(type: .custom)
     tapOverlay.translatesAutoresizingMaskIntoConstraints = false
-    tapOverlay.accessibilityLabel = item.title.isEmpty ? "Copy GIF" : "Copy GIF \(item.title)"
+    tapOverlay.accessibilityLabel = item.title.isEmpty ? "Insert GIF" : "Insert GIF \(item.title)"
     tapOverlay.addAction(
       UIAction { [weak self] _ in
         self?.handleGifCopyTapped(item)
       },
       for: .touchUpInside
     )
-    card.addSubview(tapOverlay)
-
-    let urlBtn = UIButton(type: .system)
-    urlBtn.setTitle("URL", for: .normal)
-    urlBtn.titleLabel?.font = .systemFont(ofSize: 10, weight: .bold)
-    urlBtn.setTitleColor(.white, for: .normal)
-    urlBtn.backgroundColor = UIColor.black.withAlphaComponent(0.62)
-    urlBtn.layer.cornerRadius = 6
-    urlBtn.layer.cornerCurve = .continuous
-    urlBtn.contentEdgeInsets = UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6)
-    urlBtn.translatesAutoresizingMaskIntoConstraints = false
-    urlBtn.addAction(
-      UIAction { [weak self] _ in
-        self?.handleGifInsertUrlTapped(item)
-      },
-      for: .touchUpInside
+    let longPress = GifCardLongPressRecognizer(
+      item: item,
+      target: self,
+      action: #selector(handleGifCardLongPress(_:))
     )
-    card.addSubview(urlBtn)
+    longPress.minimumPressDuration = 0.45
+    tapOverlay.addGestureRecognizer(longPress)
+    card.addSubview(tapOverlay)
 
     NSLayoutConstraint.activate([
       imageView.topAnchor.constraint(equalTo: card.topAnchor),
@@ -6793,8 +6795,6 @@ final class KeyboardViewController: UIInputViewController {
       tapOverlay.bottomAnchor.constraint(equalTo: card.bottomAnchor),
       tapOverlay.leadingAnchor.constraint(equalTo: card.leadingAnchor),
       tapOverlay.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-      urlBtn.topAnchor.constraint(equalTo: card.topAnchor, constant: 4),
-      urlBtn.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -4),
     ])
 
     let cacheKey = item.previewUrl as NSString
@@ -6813,6 +6813,15 @@ final class KeyboardViewController: UIInputViewController {
   }
 }
 
+
+private final class GifCardLongPressRecognizer: UILongPressGestureRecognizer {
+  let item: KeyboardSharedStore.KeyboardGifItem
+
+  init(item: KeyboardSharedStore.KeyboardGifItem, target: Any?, action: Selector?) {
+    self.item = item
+    super.init(target: target, action: action)
+  }
+}
 
 private final class EmojiGridCell: UICollectionViewCell {
   static let reuseId = "DovoEmojiGridCell"
