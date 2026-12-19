@@ -90,10 +90,18 @@
         button.disabled = true
         report('start')
         // Request capture in the original click, before a native round trip loses user activation.
-        if (!insertPending) startCapture()
+        if (!insertPending) startCapture(false)
       }
 
-      async function startCapture() {
+      function startFromWake() {
+        if (button.disabled || recording || busy || insertPending) return
+        busy = true
+        button.disabled = true
+        report('start')
+        startCapture(true)
+      }
+
+      async function startCapture(fromWake = false) {
         closedSession = undefined
         const token = ++generation
         try {
@@ -141,6 +149,32 @@
           report('recording')
         } catch (e) {
           if (token !== generation) return
+          if (fromWake) {
+            // iOS WebKit may require a direct tap inside WKWebView for getUserMedia/AudioContext.
+            recording = false
+            busy = false
+            button.disabled = false
+            if (stream) {
+              stream.getTracks().forEach((t) => {
+                t.onended = null
+                t.stop()
+              })
+            }
+            stream = null
+            if (source) source.disconnect()
+            if (worklet) worklet.disconnect()
+            source = null
+            worklet = null
+            const closing = context
+            context = null
+            if (closing && closing.state !== 'closed') {
+              try {
+                await closing.close()
+              } catch (_) {}
+            }
+            report('needTap')
+            return
+          }
           report('error', {
             detail: (e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : String(e)),
           })

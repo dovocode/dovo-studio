@@ -1,5 +1,74 @@
+import type { RuntimeOverview, RuntimeProfile, RuntimeSnapshot, Task } from '@dovo/protocol'
 import { describe, expect, it } from 'vite-plus/test'
+import {
+  keyboardCatalogContentKey,
+  sameKeyboardBridgeRuntime,
+  type selectKeyboardBridgeRuntime,
+} from './keyboard-bridge-selector'
 import { parseKeyboardDeepLink } from './keyboard-links'
+import type { KeyboardRuntimeCatalog } from './keyboard-store'
+
+type Slice = ReturnType<typeof selectKeyboardBridgeRuntime>
+
+function makeSlice(overrides?: {
+  connected?: boolean
+  lastSeen?: string
+  taskStatus?: Task['status']
+  taskUpdatedAt?: string
+  messageText?: string
+  approvalIds?: string[]
+}): Slice {
+  const profile = {
+    id: 'mac-1',
+    name: 'Mac Studio',
+    connection: { address: 'http://mac.local:3000', token: 'tok', runtimeId: 'rt-1' },
+  } as unknown as RuntimeProfile
+  const task = {
+    id: 'task-1',
+    title: 'Fix battery',
+    status: overrides?.taskStatus ?? 'running',
+    repositoryId: 'repo-1',
+    updatedAt: overrides?.taskUpdatedAt ?? '2026-12-19T12:00:00.000Z',
+    messages: [{ id: 'm-1', role: 'assistant', text: overrides?.messageText ?? 'Streaming...' }],
+  } as unknown as Task
+  const snapshot = {
+    runtimeId: 'rt-1',
+    runtimeHost: 'mac-studio',
+    quickAiSupported: true,
+    threadStartSupported: true,
+    runtimeDictationSupported: true,
+    dictationModelSelectionSupported: true,
+    crossRuntimeDictationSupported: true,
+    encryptedClipboardSupported: true,
+    defaults: undefined,
+    acpInstallations: undefined,
+    approvals: (overrides?.approvalIds ?? []).map((id) => ({
+      id,
+      taskId: 'task-1',
+      title: 'Approve',
+      detail: 'Run command',
+    })),
+    questions: [],
+    workspace: {
+      repositories: [],
+      agents: [],
+      tasks: [task],
+    },
+  } as unknown as RuntimeSnapshot
+  const overview = {
+    profile,
+    connected: overrides?.connected ?? true,
+    lastSeen: overrides?.lastSeen ?? '2026-12-19T12:00:00.000Z',
+    snapshot,
+  } as unknown as RuntimeOverview
+  const readRuntime = (() => Promise.resolve(null)) as unknown as Slice['readRuntime']
+  return {
+    profiles: [profile],
+    overviews: [overview],
+    selectedId: 'mac-1',
+    readRuntime,
+  }
+}
 
 describe('parseKeyboardDeepLink', () => {
   it('parses dictate, settings, and thread deep links cleanly', () => {
@@ -17,5 +86,80 @@ describe('parseKeyboardDeepLink', () => {
     expect(parseKeyboardDeepLink('dovo://quick-ai')).toBeNull()
     expect(parseKeyboardDeepLink('dovo://keyboard-thread?runtimeId=mac-1')).toBeNull()
     expect(parseKeyboardDeepLink('')).toBeNull()
+  })
+})
+
+describe('sameKeyboardBridgeRuntime', () => {
+  it('ignores streamed message deltas, task updatedAt, and heartbeat lastSeen churn', () => {
+    const base = makeSlice()
+    const streamed: Slice = {
+      ...base,
+      overviews: [
+        {
+          ...base.overviews[0]!,
+          lastSeen: '2026-12-19T12:00:05.000Z',
+          snapshot: {
+            ...base.overviews[0]!.snapshot!,
+            workspace: {
+              ...base.overviews[0]!.snapshot!.workspace,
+              tasks: [
+                {
+                  ...base.overviews[0]!.snapshot!.workspace.tasks[0]!,
+                  updatedAt: '2026-12-19T12:00:05.000Z',
+                  messages: [
+                    {
+                      id: 'm-1',
+                      role: 'assistant',
+                      text: 'Streaming much more text token by token...',
+                    } as unknown as Task['messages'][number],
+                  ],
+                },
+              ],
+            },
+          },
+        } as unknown as RuntimeOverview,
+      ],
+    }
+    expect(sameKeyboardBridgeRuntime(base, streamed)).toBe(true)
+  })
+
+  it('detects meaningful status, connectivity, and approval changes', () => {
+    const base = makeSlice()
+    const disconnected: Slice = {
+      ...base,
+      overviews: [{ ...base.overviews[0]!, connected: false }],
+    }
+    expect(sameKeyboardBridgeRuntime(base, disconnected)).toBe(false)
+
+    const withApproval: Slice = {
+      ...base,
+      overviews: [
+        {
+          ...base.overviews[0]!,
+          snapshot: {
+            ...base.overviews[0]!.snapshot!,
+            approvals: [
+              { id: 'appr-1', taskId: 'task-1', title: 'Approve', detail: 'Run' },
+            ] as unknown as RuntimeSnapshot['approvals'],
+          },
+        },
+      ],
+    }
+    expect(sameKeyboardBridgeRuntime(base, withApproval)).toBe(false)
+  })
+})
+
+describe('keyboardCatalogContentKey', () => {
+  it('treats catalogs that differ only by updatedAt as identical', () => {
+    const first: KeyboardRuntimeCatalog = {
+      updatedAt: '2026-12-19T12:00:00.000Z',
+      selectedMachineId: 'mac-1',
+      machines: [],
+    }
+    const second: KeyboardRuntimeCatalog = {
+      ...first,
+      updatedAt: '2026-12-19T12:05:00.000Z',
+    }
+    expect(keyboardCatalogContentKey(first)).toBe(keyboardCatalogContentKey(second))
   })
 })

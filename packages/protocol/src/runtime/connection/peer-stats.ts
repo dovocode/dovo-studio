@@ -33,17 +33,24 @@ export function selectedPeerRoute(stats: ReadonlyMap<unknown, unknown>): PeerRou
 
 const STATS_TIMEOUT_MS = 5000
 const STATS_INTERVAL_MS = 5000
+const STABLE_STATS_INTERVAL_MS = 30000
 
 /** A stats read cannot be canceled. Bound the result's lifetime and keep one read in flight. */
 export function monitorPeerRoute(options: {
   getStats: () => Promise<ReadonlyMap<unknown, unknown>>
   onRoute: (route: PeerRoute | undefined) => void
+  intervalMs?: number
+  stableIntervalMs?: number
 }) {
+  const probeIntervalMs = options.intervalMs ?? STATS_INTERVAL_MS
+  const stableIntervalMs = options.stableIntervalMs ?? STABLE_STATS_INTERVAL_MS
   let connected = false
   let stopped = false
   let reading = false
   let timedOut = false
   let revision = 0
+  let lastRoute: PeerRoute | undefined
+  let stableReads = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   const schedule = (callback: () => void, delay: number) => {
     timer = setTimeout(callback, delay)
@@ -81,17 +88,29 @@ export function monitorPeerRoute(options: {
     reading = false
     if (stopped || !connected) return
     if (timedOut || current !== revision) {
+      stableReads = 0
       void refresh()
       return
     }
+    if (route !== undefined && route === lastRoute) {
+      stableReads++
+    } else {
+      lastRoute = route
+      stableReads = 0
+    }
     options.onRoute(route)
-    if (!stopped && connected && !reading) schedule(() => void refresh(), STATS_INTERVAL_MS)
+    if (!stopped && connected && !reading) {
+      const nextDelay = route !== undefined && stableReads >= 1 ? stableIntervalMs : probeIntervalMs
+      schedule(() => void refresh(), nextDelay)
+    }
   }
   return {
     refresh,
     setConnected(value: boolean) {
       revision++
       connected = value
+      lastRoute = undefined
+      stableReads = 0
       if (value) void refresh()
       else if (!reading) clearTimeout(timer)
     },

@@ -1,0 +1,46 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
+import { monitorPeerRoute } from './peer-stats'
+
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => vi.useRealTimers())
+
+function makeDirectStats(): ReadonlyMap<unknown, unknown> {
+  return new Map<unknown, unknown>([
+    ['t1', { type: 'transport', selectedCandidatePairId: 'pair-1' }],
+    [
+      'pair-1',
+      {
+        type: 'candidate-pair',
+        state: 'succeeded',
+        localCandidateId: 'loc-1',
+        remoteCandidateId: 'rem-1',
+      },
+    ],
+    ['loc-1', { candidateType: 'host' }],
+    ['rem-1', { candidateType: 'srflx' }],
+  ])
+}
+
+it('backs off route stats polling to 30s once a peer route stabilizes', async () => {
+  const getStats = vi.fn(async () => makeDirectStats())
+  const onRoute = vi.fn()
+  const monitor = monitorPeerRoute({ getStats, onRoute })
+
+  monitor.setConnected(true)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getStats).toHaveBeenCalledTimes(1)
+  expect(onRoute).toHaveBeenLastCalledWith('direct')
+
+  // First re-check runs after the fast 5s probe interval to confirm stability.
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(getStats).toHaveBeenCalledTimes(2)
+
+  // Once two consecutive reads agree on the route, polling slows to 30s.
+  await vi.advanceTimersByTimeAsync(29999)
+  expect(getStats).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(getStats).toHaveBeenCalledTimes(3)
+
+  monitor.stop()
+  expect(vi.getTimerCount()).toBe(0)
+})

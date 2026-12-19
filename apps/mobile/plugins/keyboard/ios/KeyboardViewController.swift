@@ -1691,6 +1691,9 @@ final class KeyboardViewController: UIInputViewController {
   private let micBackdropView = UIView()
   private let micIconView = UIImageView()
   private let micSpinner = UIActivityIndicatorView(style: .medium)
+  private let micWakeButton = UIButton(type: .custom)
+  private var pendingMicWakeStart = false
+  private var micIdleTeardownWorkItem: DispatchWorkItem?
 
   private let overlayContainer = UIView()
   private var overlayHeightConstraint: NSLayoutConstraint?
@@ -1727,7 +1730,6 @@ final class KeyboardViewController: UIInputViewController {
     super.viewDidLoad()
     config = store.loadConfig()
     loadSupplementaryLexicon()
-    ensureMicrophoneIfEnabled()
     setupHierarchy()
     wireKeyGridCallbacks()
     syncFieldPolicy(applyPreferredLayer: true)
@@ -1737,7 +1739,6 @@ final class KeyboardViewController: UIInputViewController {
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     reloadSharedState()
-    ensureMicrophoneIfEnabled()
     if config.hapticFeedback && config.hapticStrength != "off" {
       if config.hapticStrength == "medium" { hapticMedium.prepare() }
       else { hapticLight.prepare() }
@@ -1806,7 +1807,14 @@ final class KeyboardViewController: UIInputViewController {
     if dictationPhase != .idle {
       cancelDictation()
     }
-    microphone?.setReady(false)
+    teardownMicrophone()
+  }
+
+  override func didReceiveMemoryWarning() {
+    super.didReceiveMemoryWarning()
+    if dictationPhase == .idle {
+      teardownMicrophone()
+    }
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -2074,6 +2082,8 @@ final class KeyboardViewController: UIInputViewController {
 
   private func ensureMicrophoneIfEnabled() {
     guard config.dictationEnabled else { return }
+    micIdleTeardownWorkItem?.cancel()
+    micIdleTeardownWorkItem = nil
     if microphone == nil {
       let mic = KeyboardMicrophone()
       mic.onEvent = { [weak self] event in
@@ -2093,6 +2103,48 @@ final class KeyboardViewController: UIInputViewController {
         webView.trailingAnchor.constraint(equalTo: micButtonContainer.trailingAnchor),
       ])
     }
+    micWakeButton.isHidden = true
+  }
+
+  private func teardownMicrophone() {
+    micIdleTeardownWorkItem?.cancel()
+    micIdleTeardownWorkItem = nil
+    pendingMicWakeStart = false
+    microphone?.teardown()
+    microphone = nil
+    micWakeButton.isHidden = false
+  }
+
+  private func scheduleMicrophoneIdleTeardown() {
+    micIdleTeardownWorkItem?.cancel()
+    guard microphone != nil else { return }
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, self.dictationPhase == .idle else { return }
+      self.teardownMicrophone()
+    }
+    micIdleTeardownWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 25.0, execute: work)
+  }
+
+  private func handleMicWakeButtonTapped() {
+    guard config.dictationEnabled else { return }
+    triggerHaptic()
+    if let pending = pendingDictation {
+      insertDictatedText(pending.text)
+      store.clearPendingDictation()
+      pendingDictation = nil
+      updateTopBarLeftContent()
+      return
+    }
+    guard hasFullAccess else {
+      showDictationError("Enable Full Access in iOS Settings to dictate")
+      return
+    }
+    dictationErrorResetWorkItem?.cancel()
+    pendingMicWakeStart = true
+    dictationPhase = .preparing
+    updateTopBarLeftContent()
+    ensureMicrophoneIfEnabled()
   }
 
   private func syncMicrophoneAvailability() {
@@ -2180,8 +2232,29 @@ final class KeyboardViewController: UIInputViewController {
     switch event {
     case .ready:
       syncMicrophoneAvailability()
+      if pendingMicWakeStart {
+        pendingMicWakeStart = false
+        if hasFullAccess && config.dictationEnabled {
+          microphone?.startFromWake()
+        } else {
+          dictationPhase = .idle
+          updateTopBarLeftContent()
+          teardownMicrophone()
+        }
+      }
+
+    case .needTap:
+      dictationSessionId = nil
+      showDictationError("Mic ready — tap again to record")
+      syncMicrophoneAvailability()
+      scheduleMicrophoneIdleTeardown()
+
+    case .terminated:
+      teardownMicrophone()
 
     case .start(let session):
+      micIdleTeardownWorkItem?.cancel()
+      micIdleTeardownWorkItem = nil
       guard hasFullAccess, config.dictationEnabled else {
         microphone?.abort()
         microphone?.setReady(false)
@@ -2237,6 +2310,7 @@ final class KeyboardViewController: UIInputViewController {
         dictationSessionId = nil
         syncMicrophoneAvailability()
         updateTopBarLeftContent()
+        scheduleMicrophoneIdleTeardown()
         return
       }
       dictationPhase = .transcribing
@@ -2247,6 +2321,7 @@ final class KeyboardViewController: UIInputViewController {
       showDictationError(detail)
       microphone?.abort()
       syncMicrophoneAvailability()
+      scheduleMicrophoneIdleTeardown()
     }
   }
 
@@ -2270,9 +2345,11 @@ final class KeyboardViewController: UIInputViewController {
             self.insertDictatedText(trimmed)
           }
           self.updateTopBarLeftContent()
+          self.scheduleMicrophoneIdleTeardown()
         case .failure(let error):
           self.showDictationError(error.localizedDescription)
           self.syncMicrophoneAvailability()
+          self.scheduleMicrophoneIdleTeardown()
         }
       }
     }
@@ -2315,6 +2392,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private func cancelDictation() {
     dictationErrorResetWorkItem?.cancel()
+    pendingMicWakeStart = false
     dictationSessionId = nil
     dictationSamples.removeAll()
     dictationSeconds = 0
@@ -2322,6 +2400,7 @@ final class KeyboardViewController: UIInputViewController {
     microphone?.abort()
     syncMicrophoneAvailability()
     updateTopBarLeftContent()
+    scheduleMicrophoneIdleTeardown()
   }
 
   private func showDictationError(_ message: String) {
@@ -2763,6 +2842,18 @@ final class KeyboardViewController: UIInputViewController {
     micSpinner.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
     micButtonContainer.addSubview(micSpinner)
 
+    // Lightweight native button handles the first mic tap so WKWebView (and its WebKit helper
+    // processes) is never spawned during normal typing across iOS apps.
+    micWakeButton.translatesAutoresizingMaskIntoConstraints = false
+    micWakeButton.accessibilityLabel = "Start dictation"
+    micWakeButton.addAction(
+      UIAction { [weak self] _ in
+        self?.handleMicWakeButtonTapped()
+      },
+      for: .touchUpInside
+    )
+    micButtonContainer.addSubview(micWakeButton)
+
     NSLayoutConstraint.activate([
       micBackdropView.topAnchor.constraint(equalTo: micButtonContainer.topAnchor),
       micBackdropView.bottomAnchor.constraint(equalTo: micButtonContainer.bottomAnchor),
@@ -2774,6 +2865,11 @@ final class KeyboardViewController: UIInputViewController {
 
       micSpinner.centerXAnchor.constraint(equalTo: micButtonContainer.centerXAnchor),
       micSpinner.centerYAnchor.constraint(equalTo: micButtonContainer.centerYAnchor),
+
+      micWakeButton.topAnchor.constraint(equalTo: micButtonContainer.topAnchor),
+      micWakeButton.bottomAnchor.constraint(equalTo: micButtonContainer.bottomAnchor),
+      micWakeButton.leadingAnchor.constraint(equalTo: micButtonContainer.leadingAnchor),
+      micWakeButton.trailingAnchor.constraint(equalTo: micButtonContainer.trailingAnchor),
     ])
 
     if let webView = microphone?.webView {

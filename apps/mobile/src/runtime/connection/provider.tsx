@@ -1778,12 +1778,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       stopAll()
       return
     }
-    // Keep the active computer plus up to 3 paired computers warm while foregrounded so
-    // switching threads between machines reuses an already-open WebSocket instead of
-    // tearing down and re-handshaking on every switch.
+    // Keep the active computer warm while foregrounded. Extra paired computers only stay warm
+    // in "normal" refresh mode so default "reduced" mode avoids extra idle WebRTC/WebSocket tunnels.
     const targets: RuntimeProfile[] = []
     if (profile) targets.push(profile)
-    if (computerRefresh !== 'manual') {
+    if (computerRefresh === 'normal') {
       for (const owner of registry.profiles) {
         if (targets.length >= 4) break
         if (owner.id === profile?.id) continue

@@ -517,6 +517,9 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
     session.activate()
   }
 
+  private let pushLock = NSLock()
+  private var lastPushedCatalogData: Data?
+
   @objc public func pushCatalogToWatch() {
     guard WCSession.isSupported() else { return }
     let session = WCSession.default
@@ -525,6 +528,11 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
     guard let data = DovoWatchStore.loadCatalogData(),
       let jsonString = String(data: data, encoding: .utf8)
     else { return }
+    pushLock.lock()
+    let unchanged = lastPushedCatalogData == data
+    if !unchanged { lastPushedCatalogData = data }
+    pushLock.unlock()
+    if unchanged { return }
     try? session.updateApplicationContext([
       "catalogJson": jsonString,
       "pushedAt": Date().timeIntervalSince1970,
@@ -564,10 +572,12 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
   ) {
     let action = message["action"] as? String ?? ""
     if action == "syncCatalog" {
-      pushCatalogToWatch()
       if let data = DovoWatchStore.loadCatalogData(),
         let jsonString = String(data: data, encoding: .utf8)
       {
+        pushLock.lock()
+        lastPushedCatalogData = data
+        pushLock.unlock()
         replyHandler(["ok": true, "catalogJson": jsonString])
       } else {
         replyHandler(["ok": false, "error": DovoWatchError.missingCatalog.localizedDescription])

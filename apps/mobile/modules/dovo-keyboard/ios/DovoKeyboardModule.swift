@@ -121,7 +121,6 @@ public class DovoKeyboardModule: Module {
       try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
       if name == "catalog.json" {
         NotificationCenter.default.post(name: Notification.Name("DovoCatalogDidUpdate"), object: nil)
-        self.notifyWatchBridge("syncCatalogNow")
       }
       return true
     }

@@ -8,6 +8,8 @@ import WebKit
 final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
   enum Event {
     case ready
+    case needTap
+    case terminated
     case start(UUID)
     case recording
     case audio(samples: [Float], peak: Float)
@@ -68,6 +70,10 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
     command("ready('\(id)', \(hasPendingDictation))")
   }
 
+  func startFromWake() {
+    command("startFromWake()")
+  }
+
   func finishCapture() {
     command("stopCapture()")
   }
@@ -78,6 +84,19 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
     webView.setMicrophoneCaptureState(.none)
     guard pageReady else { return }
     webView.evaluateJavaScript("abortCapture(); void 0") { _, _ in }
+  }
+
+  /// Fully releases the WKWebView and its out-of-process WebKit helper processes when idle or hidden.
+  func teardown() {
+    abort()
+    pageReady = false
+    captureObservation?.invalidate()
+    captureObservation = nil
+    webView.stopLoading()
+    webView.configuration.userContentController.removeScriptMessageHandler(forName: "capture")
+    webView.uiDelegate = nil
+    webView.navigationDelegate = nil
+    webView.removeFromSuperview()
   }
 
   private func command(_ js: String) {
@@ -119,6 +138,8 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
     }
     guard let captureSession, (body["session"] as? String) == captureSession else { return }
     switch kind {
+    case "needTap":
+      onEvent(.needTap)
     case "start":
       guard let session = UUID(uuidString: captureSession) else { return }
       onEvent(.start(session))
@@ -187,8 +208,13 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     pageReady = false
-    onEvent(.error("Microphone interrupted. Try again."))
-    webView.reload()
+    if captureSession != nil {
+      captureSession = nil
+      waitingForStop = false
+      onEvent(.error("Microphone interrupted. Try again."))
+    } else {
+      onEvent(.terminated)
+    }
   }
 
   private final class WeakHandler: NSObject, WKScriptMessageHandler {
