@@ -58,6 +58,7 @@ jobs:
     env:
       DOVO_MOBILE_BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
       DOVO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      DOVO_KLIPY_API_KEY: ${{ secrets.DOVO_KLIPY_API_KEY }}
       DOVO_ANDROID_STORE_PASSWORD: ${{ secrets.MOBILE_ANDROID_STORE_PASSWORD }}
       DOVO_ANDROID_KEY_ALIAS: ${{ secrets.MOBILE_ANDROID_KEY_ALIAS }}
       DOVO_ANDROID_KEY_PASSWORD: ${{ secrets.MOBILE_ANDROID_KEY_PASSWORD }}
