@@ -224,6 +224,9 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private var fieldPolicy = FieldTypingPolicy.STANDARD
   private var catalog = DovoKeyboardStore.RuntimeCatalog(null, emptyList())
   private var clipboardItems = listOf<DovoKeyboardStore.ClipboardItem>()
+  private var clipboardSyncConfig: DovoKeyboardStore.ClipboardSyncConfig? = null
+  private var clipboardSyncBusy = false
+  private var clipboardSyncStatus: String? = null
   private var snippets = listOf<DovoKeyboardStore.SnippetItem>()
   private var pendingDictation: String? = null
   private var currentSuggestions = listOf<String>()
@@ -263,6 +266,9 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private var emojiSearchQuery = ""
   private var emojiSearchActive = false
   private var recentEmojis = listOf<String>()
+  private var emojiCatalog = listOf<DovoKeyboardStore.BundledEmojiCategory>()
+  private var emojiSkinTones = mutableMapOf<String, String>()
+  private var emojiSkinPopup: PopupWindow? = null
   private var gifResults = listOf<KeyboardGifItem>()
   private var gifBusy = false
   private var gifError: String? = null
@@ -2002,7 +2008,9 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       threadPicker = ThreadPicker.NONE
       when (panel) {
         Overlay.EMOJI -> {
+          ensureEmojiCatalogLoaded()
           recentEmojis = DovoKeyboardStore.loadRecentEmojis(this)
+          emojiSkinTones = DovoKeyboardStore.loadEmojiSkinTones(this)
           if (emojiCategoryIndex == 0 && recentEmojis.isEmpty()) {
             emojiCategoryIndex = 1
           }
@@ -2012,12 +2020,24 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
           }
         }
         Overlay.CLIPBOARD -> {
+          val beforeIds = DovoKeyboardStore.loadClipboard(this).map { it.id }.toSet()
           if (settings.clipboardCaptureEnabled && !fieldPolicy.isSensitive) {
             readClipboardPlainText()?.let {
               clipboardItems = DovoKeyboardStore.recordClipboard(this, it, "local", null)
             }
           }
           clipboardItems = DovoKeyboardStore.loadClipboard(this)
+          clipboardSyncConfig = DovoKeyboardStore.loadClipboardSyncConfig(this)
+          clipboardSyncStatus = null
+          val sync = clipboardSyncConfig
+          if (sync != null && sync.enabled) {
+            val newlyCaptured = if (sync.autoShare) {
+              clipboardItems.filter { it.source == "local" && !beforeIds.contains(it.id) }
+            } else {
+              emptyList()
+            }
+            triggerClipboardSync(newlyCaptured, emptyList(), null)
+          }
         }
         Overlay.SNIPPETS -> snippets = DovoKeyboardStore.loadSnippets(this)
         Overlay.QUICK_AI -> {
@@ -2045,11 +2065,14 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   }
 
   private fun rebuildOverlay() {
+    dismissEmojiSkinPopup()
     val container = overlayContainer ?: return
     container.removeAllViews()
     inlineThreadPromptView = null
     inlineQuickAiPromptView = null
     inlineEmojiSearchView = null
+    val fullHeightEmoji = activeOverlay == Overlay.EMOJI && !emojiSearchActive
+    gridContainer?.visibility = if (fullHeightEmoji) View.GONE else View.VISIBLE
     if (activeOverlay == Overlay.NONE) {
       container.visibility = View.GONE
       return
@@ -2111,14 +2134,62 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     return scroll to inner
   }
 
+  private fun triggerClipboardSync(
+    pushEntries: List<DovoKeyboardStore.ClipboardItem>,
+    removeIds: List<String>,
+    successBanner: String?,
+  ) {
+    val sync = DovoKeyboardStore.loadClipboardSyncConfig(this) ?: return
+    if (!sync.enabled) return
+    clipboardSyncConfig = sync
+    clipboardSyncBusy = true
+    if (activeOverlay == Overlay.CLIPBOARD) rebuildOverlay()
+    DovoKeyboardClient.syncClipboardWithVault(this, pushEntries, removeIds) { res ->
+      clipboardSyncBusy = false
+      clipboardSyncConfig = DovoKeyboardStore.loadClipboardSyncConfig(this)
+      res.onSuccess { updated ->
+        clipboardItems = updated
+        clipboardSyncStatus = successBanner
+        refreshSuggestions()
+      }.onFailure { err ->
+        clipboardSyncStatus = err.message ?: "Sync failed"
+      }
+      if (activeOverlay == Overlay.CLIPBOARD) rebuildOverlay()
+    }
+  }
+
   private fun renderClipboardOverlay(container: LinearLayout) {
     val p = palette()
-    container.addView(makeOverlayHeader("Clipboard history"))
-    val (scroll, list) = makeScrollBox(140f)
+    val sync = clipboardSyncConfig ?: DovoKeyboardStore.loadClipboardSyncConfig(this)
+    val syncEnabled = sync?.enabled == true
+    val headerTitle = if (syncEnabled && !sync?.runtimeName.isNullOrBlank()) {
+      "Clipboard · ${sync?.runtimeName}"
+    } else {
+      "Clipboard history"
+    }
+    val trailing = if (syncEnabled) {
+      makeChip(if (clipboardSyncBusy) "Syncing…" else "Sync", clipboardSyncBusy) {
+        if (!clipboardSyncBusy) triggerClipboardSync(emptyList(), emptyList(), "Synced")
+      }
+    } else {
+      makeChip("Share…", false) { openDeepLink("dovo://settings/keyboard") }
+    }
+    container.addView(makeOverlayHeader(headerTitle, trailing))
+    clipboardSyncStatus?.takeIf { it.isNotEmpty() }?.let { msg ->
+      container.addView(
+        TextView(this).apply {
+          text = msg
+          textSize = 11f
+          setTextColor(if (msg == "Synced" || msg.startsWith("Shared")) p.accentBg else p.textMuted)
+          setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
+        },
+      )
+    }
+    val (scroll, list) = makeScrollBox(148f)
     if (clipboardItems.isEmpty()) {
       list.addView(makeNotice("No clipboard items yet. Copy text in any app or on a paired computer."))
     } else {
-      for (item in clipboardItems.take(25)) {
+      for (item in clipboardItems.take(30)) {
         val row = LinearLayout(this).apply {
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
@@ -2142,6 +2213,26 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
             currentInputConnection?.commitText(item.text, 1)
           }
         }
+        row.addView(tv)
+        if (syncEnabled && item.source != "synced") {
+          row.addView(
+            TextView(this).apply {
+              text = "↑"
+              textSize = 14f
+              typeface = Typeface.DEFAULT_BOLD
+              setTextColor(p.accentBg)
+              setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
+              setOnClickListener {
+                triggerHaptic(it)
+                triggerClipboardSync(
+                  listOf(item),
+                  emptyList(),
+                  "Shared to ${sync?.runtimeName ?: "devices"}",
+                )
+              }
+            },
+          )
+        }
         val pinBtn = TextView(this).apply {
           text = if (item.pinned) "📌" else "📍"
           textSize = 13f
@@ -2158,11 +2249,15 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
           setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
           setOnClickListener {
             triggerHaptic(it)
+            val wasSynced = item.source == "synced"
             clipboardItems = DovoKeyboardStore.deleteClipboard(this@DovoInputMethodService, item.id)
-            rebuildOverlay()
+            if (wasSynced && syncEnabled) {
+              triggerClipboardSync(emptyList(), listOf(item.id), null)
+            } else {
+              rebuildOverlay()
+            }
           }
         }
-        row.addView(tv)
         row.addView(pinBtn)
         row.addView(delBtn)
         list.addView(row)
@@ -2648,7 +2743,86 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     }
   }
 
+  private fun ensureEmojiCatalogLoaded() {
+    if (emojiCatalog.isNotEmpty()) return
+    val loaded = DovoKeyboardStore.loadBundledEmojiCatalog(this)
+    emojiCatalog = if (loaded.size > 1) {
+      loaded
+    } else {
+      listOf(
+        DovoKeyboardStore.BundledEmojiCategory("recent", "🕒", "Frequently Used", emptyList()),
+        DovoKeyboardStore.BundledEmojiCategory(
+          "smileys",
+          "😀",
+          "Smileys & People",
+          listOf(
+            DovoKeyboardStore.BundledEmojiItem("😀", "grin smile happy blij lach", null),
+            DovoKeyboardStore.BundledEmojiItem("😂", "joy laugh lol haha lachen", null),
+            DovoKeyboardStore.BundledEmojiItem("❤️", "heart love rood hart", null),
+            DovoKeyboardStore.BundledEmojiItem("👍", "thumbs up ok duim", "👍\u0001"),
+            DovoKeyboardStore.BundledEmojiItem("🚀", "rocket ship launch raket", null),
+          ),
+        ),
+      )
+    }
+  }
+
+  private fun displayEmoji(item: DovoKeyboardStore.BundledEmojiItem): String =
+    emojiSkinTones[item.emoji]?.takeIf { it.isNotEmpty() } ?: item.emoji
+
+  private fun dismissEmojiSkinPopup() {
+    runCatching { emojiSkinPopup?.dismiss() }
+    emojiSkinPopup = null
+  }
+
+  private fun showEmojiSkinPopup(anchor: View, item: DovoKeyboardStore.BundledEmojiItem) {
+    val variants = item.variants()
+    if (variants.size <= 1) return
+    dismissEmojiSkinPopup()
+    val p = palette()
+    val row = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      background = roundedBg(p.surfaceElevated, 12f, p.accentBg)
+      setPadding(dp(6f), dp(4f), dp(6f), dp(4f))
+    }
+    val selected = displayEmoji(item)
+    for (variant in variants) {
+      row.addView(
+        TextView(this).apply {
+          text = variant
+          textSize = 24f
+          gravity = Gravity.CENTER
+          background = if (variant == selected) roundedBg(p.accentBg, 8f) else null
+          layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(2f) }
+          setOnClickListener {
+            triggerHaptic(it)
+            emojiSkinTones = DovoKeyboardStore.saveEmojiSkinTone(this@DovoInputMethodService, item.emoji, variant)
+            dismissEmojiSkinPopup()
+            currentInputConnection?.commitText(variant, 1)
+            recentEmojis = DovoKeyboardStore.recordRecentEmoji(this@DovoInputMethodService, variant)
+            rebuildOverlay()
+          }
+        },
+      )
+    }
+    val popup = PopupWindow(
+      row,
+      ViewGroup.LayoutParams.WRAP_CONTENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT,
+      false,
+    ).apply {
+      isOutsideTouchable = true
+      elevation = dp(8f).toFloat()
+    }
+    emojiSkinPopup = popup
+    runCatching {
+      popup.showAsDropDown(anchor, -dp(40f), -dp(84f))
+    }
+  }
+
   private fun renderEmojiOverlay(container: LinearLayout) {
+    ensureEmojiCatalogLoaded()
     val p = palette()
     val headerRow = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -2741,20 +2915,78 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     )
     container.addView(headerRow)
 
+    val scrollHeightDp = if (emojiSearchActive) 92f else 208f
     val scroll = ScrollView(this).apply {
-      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(164f)).apply {
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(scrollHeightDp)).apply {
         topMargin = dp(4f)
       }
     }
     val body = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
     scroll.addView(body)
     container.addView(scroll)
 
     if (emojiTab == EmojiTab.EMOJI) {
       renderEmojiTabBody(body)
+      if (!emojiSearchActive) {
+        val dock = LinearLayout(this).apply {
+          orientation = LinearLayout.HORIZONTAL
+          gravity = Gravity.CENTER_VERTICAL
+          layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34f)).apply {
+            topMargin = dp(4f)
+          }
+        }
+        dock.addView(
+          TextView(this).apply {
+            text = "ABC"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(p.textPrimary)
+            background = roundedBg(p.modifierBg, 7f)
+            layoutParams = LinearLayout.LayoutParams(dp(40f), dp(28f)).apply { marginEnd = dp(3f) }
+            setOnClickListener {
+              triggerHaptic(it)
+              toggleOverlay(Overlay.EMOJI)
+            }
+          },
+        )
+        for ((idx, cat) in emojiCatalog.withIndex()) {
+          val active = emojiSearchQuery.isEmpty() && emojiCategoryIndex == idx
+          dock.addView(
+            TextView(this).apply {
+              text = cat.iconLabel
+              textSize = 14f
+              gravity = Gravity.CENTER
+              background = roundedBg(if (active) p.accentBg else Color.TRANSPARENT, 7f)
+              layoutParams = LinearLayout.LayoutParams(0, dp(28f), 1f).apply { marginEnd = dp(2f) }
+              setOnClickListener {
+                triggerHaptic(it)
+                emojiSearchQuery = ""
+                emojiCategoryIndex = idx
+                rebuildOverlay()
+              }
+            },
+          )
+        }
+        dock.addView(
+          TextView(this).apply {
+            text = "⌫"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(p.textPrimary)
+            background = roundedBg(p.modifierBg, 7f)
+            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(28f))
+            setOnClickListener {
+              triggerHaptic(it)
+              deleteBackwardChar(byWord = false)
+            }
+          },
+        )
+        container.addView(dock)
+      }
     } else {
       renderGifTabBody(body)
     }
@@ -2763,48 +2995,42 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private fun renderEmojiTabBody(body: LinearLayout) {
     val p = palette()
     val query = emojiSearchQuery.trim().lowercase(Locale.ROOT)
-    val emojis: List<String> = if (query.isNotEmpty()) {
+    val sectionTitle: String
+    val items: List<DovoKeyboardStore.BundledEmojiItem> = if (query.isNotEmpty()) {
       val terms = query.split(" ").filter { it.isNotEmpty() }
-      ALL_SEARCHABLE_EMOJIS.filter { (ch, kw) ->
-        val hay = "$ch $kw"
-        terms.all { hay.contains(it) }
-      }.map { it.first }
-    } else {
-      val catRow = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(28f)).apply {
-          bottomMargin = dp(4f)
+      val matches = mutableListOf<DovoKeyboardStore.BundledEmojiItem>()
+      for (cat in emojiCatalog.drop(1)) {
+        for (item in cat.items) {
+          val hay = "${item.emoji} ${item.keywords}"
+          if (terms.all { hay.contains(it) }) {
+            matches.add(item)
+            if (matches.size >= 160) break
+          }
         }
+        if (matches.size >= 160) break
       }
-      val catIcons = listOf("🕒", "😀", "👍", "💻", "☕", "⭐")
-      for ((idx, icon) in catIcons.withIndex()) {
-        val active = emojiCategoryIndex == idx
-        catRow.addView(
-          TextView(this).apply {
-            text = icon
-            textSize = 14f
-            gravity = Gravity.CENTER
-            background = roundedBg(if (active) p.accentBg else p.surfaceElevated, 7f)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-              marginEnd = if (idx < catIcons.lastIndex) dp(3f) else 0
-            }
-            setOnClickListener {
-              triggerHaptic(it)
-              emojiCategoryIndex = idx
-              rebuildOverlay()
-            }
-          },
-        )
-      }
-      body.addView(catRow)
-      if (emojiCategoryIndex == 0) {
-        recentEmojis
-      } else {
-        EMOJI_CATEGORIES.getOrNull(emojiCategoryIndex)?.map { it.first } ?: EMOJI_CATEGORIES[1].map { it.first }
-      }
+      sectionTitle = "Search results (${matches.size})"
+      matches
+    } else if (emojiCategoryIndex == 0) {
+      sectionTitle = "Frequently Used"
+      recentEmojis.map { DovoKeyboardStore.BundledEmojiItem(it, "", null) }
+    } else {
+      val cat = emojiCatalog.getOrNull(emojiCategoryIndex) ?: emojiCatalog[1]
+      sectionTitle = cat.title
+      cat.items
     }
 
-    if (emojis.isEmpty()) {
+    body.addView(
+      TextView(this).apply {
+        text = sectionTitle
+        textSize = 10.5f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(p.textMuted)
+        setPadding(dp(4f), 0, dp(4f), dp(3f))
+      },
+    )
+
+    if (items.isEmpty()) {
       val msg = if (query.isNotEmpty()) "No emoji matching “$query”." else "Recently used emojis will appear here."
       body.addView(makeNotice(msg))
       return
@@ -2812,24 +3038,33 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
     val cols = 8
     var i = 0
-    while (i < emojis.size) {
+    while (i < items.size) {
       val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36f))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38f))
       }
       for (c in 0 until cols) {
-        val ch = emojis.getOrNull(i + c)
-        if (ch != null) {
+        val item = items.getOrNull(i + c)
+        if (item != null) {
+          val shown = displayEmoji(item)
           row.addView(
             TextView(this).apply {
-              text = ch
-              textSize = 22f
+              text = shown
+              textSize = 23f
               gravity = Gravity.CENTER
               layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
               setOnClickListener {
                 triggerHaptic(it)
-                currentInputConnection?.commitText(ch, 1)
-                recentEmojis = DovoKeyboardStore.recordRecentEmoji(this@DovoInputMethodService, ch)
+                dismissEmojiSkinPopup()
+                currentInputConnection?.commitText(shown, 1)
+                recentEmojis = DovoKeyboardStore.recordRecentEmoji(this@DovoInputMethodService, shown)
+              }
+              if (item.toneTemplate != null) {
+                setOnLongClickListener { view ->
+                  triggerHaptic(view)
+                  showEmojiSkinPopup(view, item)
+                  true
+                }
               }
             },
           )
@@ -3018,108 +3253,5 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       "met" to listOf("de", "het", "een"),
     )
 
-    private val EMOJI_CATEGORIES: List<List<Pair<String, String>>> = listOf(
-      emptyList(),
-      listOf(
-        "😀" to "grin smile happy blij lach",
-        "😂" to "joy laugh lol haha lachen",
-        "🤣" to "rofl laugh lol haha",
-        "😊" to "blush smile blij lief",
-        "😍" to "heart eyes love liefde",
-        "🥰" to "love adore lief",
-        "😎" to "cool sunglasses baas",
-        "🤩" to "star wow geweldig",
-        "🥳" to "party celebrate feest",
-        "🤔" to "think hmm nadenken",
-        "😅" to "sweat smile phew oeps",
-        "😬" to "grimace awkward oeps",
-        "🤯" to "mind blown wow",
-        "😢" to "cry sad verdrietig",
-        "😭" to "sob cry huilen",
-        "😡" to "angry mad boos",
-        "🙏" to "please thanks dank bedankt",
-        "🤝" to "handshake deal akkoord",
-        "🫡" to "salute yes akkoord",
-        "💀" to "skull dead lol",
-        "🤗" to "hug knuffel",
-        "😴" to "sleep tired moe",
-        "🙄" to "eyeroll zucht",
-        "😈" to "devil cheeky",
-      ),
-      listOf(
-        "👍" to "thumbs up ok yes top goed duim",
-        "👎" to "thumbs down no slecht",
-        "👌" to "ok nice prima",
-        "✌️" to "peace victory",
-        "🤞" to "luck duimen",
-        "👏" to "clap bravo applaus",
-        "🙌" to "hooray hoera",
-        "🫶" to "heart hands love hart",
-        "👋" to "wave hi hello bye hoi doei",
-        "💪" to "strong muscle sterk",
-        "👀" to "eyes look kijken",
-        "🧠" to "brain smart slim",
-        "❤️" to "red heart love liefde hart",
-        "💙" to "blue heart blauw hart",
-        "💚" to "green heart groen hart",
-        "💯" to "100 perfect honderd",
-      ),
-      listOf(
-        "🚀" to "rocket launch ship deploy raket",
-        "🔥" to "fire hot lit vuur",
-        "✨" to "sparkles magic ai nieuw",
-        "⚡" to "zap fast lightning snel",
-        "💻" to "laptop computer code mac",
-        "📱" to "phone mobile telefoon",
-        "⌚" to "watch horloge",
-        "⌨️" to "keyboard toetsenbord",
-        "🐛" to "bug issue fout",
-        "🛠️" to "tools fix repair bouwen",
-        "⚙️" to "gear settings instellingen",
-        "🧪" to "test lab",
-        "📦" to "package build release pakket",
-        "🔒" to "lock secure veilig",
-        "🔑" to "key auth token sleutel",
-        "🤖" to "robot bot agent ai",
-      ),
-      listOf(
-        "☕" to "coffee espresso koffie",
-        "🍵" to "tea matcha thee",
-        "🍺" to "beer bier proost",
-        "🍻" to "cheers proost",
-        "🍷" to "wine wijn",
-        "🍕" to "pizza",
-        "🍔" to "burger",
-        "🍟" to "fries patat friet",
-        "🌮" to "taco",
-        "🍣" to "sushi",
-        "🍜" to "ramen noodles",
-        "🥐" to "croissant",
-        "🍰" to "cake taart",
-        "🍫" to "chocolate chocolade",
-        "🥗" to "salad salade",
-        "🥂" to "champagne cheers proost",
-      ),
-      listOf(
-        "✅" to "check done yes klaar vinkje",
-        "❌" to "cross no fail fout kruis",
-        "⚠️" to "warning alert waarschuwing",
-        "❓" to "question vraag",
-        "⭐" to "star favorite ster",
-        "💡" to "bulb idea idee",
-        "🔔" to "bell notify melding",
-        "📌" to "pin vastzetten",
-        "➡️" to "arrow right pijl",
-        "⬅️" to "arrow left pijl",
-        "🔄" to "refresh sync verversen",
-        "🌍" to "globe world wereld",
-        "☀️" to "sun sunny zon",
-        "🌙" to "moon night maan",
-        "🇳🇱" to "netherlands dutch nl nederland",
-        "🇬🇧" to "uk english gb engels",
-      ),
-    )
-
-    private val ALL_SEARCHABLE_EMOJIS: List<Pair<String, String>> = EMOJI_CATEGORIES.flatten()
   }
 }

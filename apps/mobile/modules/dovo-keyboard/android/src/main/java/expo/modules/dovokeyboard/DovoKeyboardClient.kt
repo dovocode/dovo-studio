@@ -1,7 +1,9 @@
 package expo.modules.dovokeyboard
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -10,8 +12,16 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.Executors
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 internal data class KeyboardGifItem(
   val id: String,
@@ -318,6 +328,188 @@ internal object DovoKeyboardClient {
           }
         }
         items.toList()
+      }
+      mainHandler.post { onResult(result) }
+    }
+  }
+
+  private val clipboardRandom = SecureRandom()
+
+  private fun decodeBase64Flexible(value: String): ByteArray {
+    val clean = value.replace('-', '+').replace('_', '/')
+    val pad = (4 - (clean.length % 4)) % 4
+    return Base64.decode(clean + "=".repeat(pad), Base64.DEFAULT)
+  }
+
+  private fun encodeBase64Url(bytes: ByteArray): String =
+    Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+
+  private fun isUuid(value: String): Boolean =
+    runCatching { UUID.fromString(value); true }.getOrDefault(false)
+
+  private fun parseIsoMs(iso: String): Long {
+    return runCatching {
+      val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+      sdf.timeZone = TimeZone.getTimeZone("UTC")
+      sdf.parse(iso)?.time ?: System.currentTimeMillis()
+    }.getOrElse { System.currentTimeMillis() }
+  }
+
+  private fun formatIsoMs(ms: Long): String {
+    val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+    sdf.timeZone = TimeZone.getTimeZone("UTC")
+    return sdf.format(Date(ms))
+  }
+
+  fun syncClipboardWithVault(
+    context: Context,
+    pushEntries: List<DovoKeyboardStore.ClipboardItem> = emptyList(),
+    removeIds: List<String> = emptyList(),
+    onResult: (Result<List<DovoKeyboardStore.ClipboardItem>>) -> Unit,
+  ) {
+    executor.execute {
+      val result = runCatching {
+        val sync = DovoKeyboardStore.loadClipboardSyncConfig(context)
+        if (sync == null || !sync.enabled || sync.endpoint.isBlank() || sync.token.isBlank() || sync.vault.isBlank()) {
+          return@runCatching DovoKeyboardStore.loadClipboard(context)
+        }
+        val keyBytes = decodeBase64Flexible(sync.keyBase64)
+        if (keyBytes.size != 32) return@runCatching DovoKeyboardStore.loadClipboard(context)
+        val keySpec = SecretKeySpec(keyBytes, "AES")
+        val nowMs = System.currentTimeMillis()
+        val ttlMs = sync.retentionDays.coerceIn(1, 30).toLong() * 86_400_000L
+
+        val combinedRemoves = (sync.pendingRemove + removeIds).filter { isUuid(it) }.distinct().take(200)
+        val envelopes = JSONArray()
+        val pushedMap = mutableMapOf<String, String>()
+        for (entry in pushEntries.take(25)) {
+          val clipId = if (isUuid(entry.id)) entry.id.lowercase(Locale.ROOT) else UUID.randomUUID().toString().lowercase(Locale.ROOT)
+          val expires = nowMs + ttlMs
+          val created = parseIsoMs(entry.createdAt)
+          val payload = JSONObject()
+            .put("text", entry.text.take(8000))
+            .put("source", (entry.sourceLabel ?: sync.deviceLabel).take(256))
+            .put("created", created)
+            .toString()
+          val nonce = ByteArray(12).also { clipboardRandom.nextBytes(it) }
+          val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+          cipher.init(Cipher.ENCRYPT_MODE, keySpec, GCMParameterSpec(128, nonce))
+          cipher.updateAAD("""["${sync.vault}","$clipId",$expires]""".toByteArray(Charsets.UTF_8))
+          val enc = cipher.doFinal(payload.toByteArray(Charsets.UTF_8))
+          val combined = ByteArray(nonce.size + enc.size)
+          System.arraycopy(nonce, 0, combined, 0, nonce.size)
+          System.arraycopy(enc, 0, combined, nonce.size, enc.size)
+          envelopes.put(
+            JSONObject()
+              .put("id", clipId)
+              .put("expires", expires)
+              .put("ciphertext", encodeBase64Url(combined)),
+          )
+          pushedMap[entry.id] = clipId
+        }
+
+        val removeArr = JSONArray()
+        for (id in combinedRemoves) removeArr.put(id)
+        val body = JSONObject()
+          .put("vault", sync.vault)
+          .put("add", envelopes)
+          .put("remove", removeArr)
+        if (!sync.cursor.isNullOrEmpty() && envelopes.length() == 0 && combinedRemoves.isEmpty()) {
+          body.put("cursor", sync.cursor)
+        }
+
+        val base = sync.endpoint.trimEnd('/')
+        val conn = (URL("$base/api/desktop/clipboard").openConnection() as HttpURLConnection).apply {
+          requestMethod = "POST"
+          connectTimeout = 8000
+          readTimeout = 8000
+          setRequestProperty("Authorization", "Bearer ${sync.token}")
+          setRequestProperty("Content-Type", "application/json")
+          doOutput = true
+        }
+        val (status, resp) = try {
+          OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+          val code = conn.responseCode
+          val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+          val text = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() } } ?: ""
+          code to text
+        } finally {
+          conn.disconnect()
+        }
+        if (status !in 200..299) {
+          if (removeIds.isNotEmpty()) {
+            DovoKeyboardStore.saveClipboardSyncConfig(
+              context,
+              sync.copy(pendingRemove = (sync.pendingRemove + removeIds).filter { isUuid(it) }.distinct()),
+            )
+          }
+          throw IllegalStateException(extractError(status, resp))
+        }
+
+        val json = JSONObject(resp)
+        val nextCursor = json.optString("cursor").takeIf { it.isNotEmpty() } ?: sync.cursor
+        DovoKeyboardStore.saveClipboardSyncConfig(
+          context,
+          sync.copy(
+            cursor = nextCursor,
+            pendingRemove = sync.pendingRemove.filterNot { combinedRemoves.contains(it) },
+            lastSyncedAt = DovoKeyboardStore.nowIso(),
+          ),
+        )
+
+        var current = DovoKeyboardStore.loadClipboard(context).map { item ->
+          val newId = pushedMap[item.id]
+          if (newId != null) {
+            item.copy(id = newId, source = "synced", sourceLabel = item.sourceLabel ?: sync.deviceLabel)
+          } else {
+            item
+          }
+        }
+
+        val rawEntries = json.optJSONArray("entries")
+        if (rawEntries != null) {
+          val pinnedTexts = current.filter { it.pinned }.map { it.text }.toSet()
+          val localOnly = current.filter { it.source != "synced" }
+          val syncedList = mutableListOf<DovoKeyboardStore.ClipboardItem>()
+          val seenTexts = mutableSetOf<String>()
+          for (i in 0 until rawEntries.length()) {
+            val row = rawEntries.optJSONObject(i) ?: continue
+            val id = row.optString("id")
+            val ct = row.optString("ciphertext")
+            val expires = row.optLong("expires", 0L)
+            if (id.isEmpty() || ct.isEmpty() || expires <= 0L) continue
+            val opened = runCatching {
+              val combined = decodeBase64Flexible(ct)
+              if (combined.size < 28) return@runCatching null
+              val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+              cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(128, combined.copyOfRange(0, 12)))
+              cipher.updateAAD("""["${sync.vault}","$id",$expires]""".toByteArray(Charsets.UTF_8))
+              JSONObject(String(cipher.doFinal(combined.copyOfRange(12, combined.size)), Charsets.UTF_8))
+            }.getOrNull() ?: continue
+            val text = opened.optString("text").trim()
+            if (text.isEmpty() || !seenTexts.add(text)) continue
+            val source = opened.optString("source").ifBlank { sync.runtimeName }
+            val iso = formatIsoMs(opened.optLong("created", nowMs))
+            syncedList.add(
+              DovoKeyboardStore.ClipboardItem(
+                id = id,
+                text = text,
+                source = "synced",
+                sourceLabel = source,
+                pinned = pinnedTexts.contains(text),
+                createdAt = iso,
+                updatedAt = iso,
+              ),
+            )
+          }
+          val merged = syncedList + localOnly.filterNot { seenTexts.contains(it.text) }
+          DovoKeyboardStore.saveClipboard(context, merged)
+          current = DovoKeyboardStore.loadClipboard(context)
+        } else if (pushedMap.isNotEmpty()) {
+          DovoKeyboardStore.saveClipboard(context, current)
+          current = DovoKeyboardStore.loadClipboard(context)
+        }
+        current
       }
       mainHandler.post { onResult(result) }
     }

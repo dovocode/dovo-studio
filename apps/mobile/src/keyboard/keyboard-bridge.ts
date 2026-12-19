@@ -12,7 +12,12 @@ import { fetchQuickAiOptions } from '../shell/quick-ai-client'
 import { claimLaunchRoute } from '../shell/launch-route'
 import { taskHref } from '../shell/task-route'
 import { createMobileTheme, useTheme } from '../ui/theme'
-import { writeKeyboardCatalog } from './keyboard-native'
+import {
+  readKeyboardClipboardHistory,
+  readKeyboardClipboardSyncState,
+  writeKeyboardCatalog,
+} from './keyboard-native'
+import { exchangeClipboardHistory } from './keyboard-clipboard-sync'
 import {
   buildKeyboardRuntimeCatalog,
   keyboardDiscoveryHarnesses,
@@ -184,6 +189,56 @@ export function useKeyboardBridge(): void {
     preferences.dictationModelId,
     preferences.dictationLanguage,
   ])
+
+  // Periodic background E2E clipboard sync with the selected paired computer when enabled.
+  useEffect(() => {
+    if (Platform.OS === 'web') return
+    let active = true
+    let inFlight = false
+
+    const syncClipboardOnce = async () => {
+      if (!active || inFlight) return
+      const syncState = await readKeyboardClipboardSyncState()
+      if (!active || !syncState?.enabled || !syncState.runtimeId || !syncState.vault) return
+      const matched = profiles.find((profile) => {
+        const overview = overviews.find((item) => item.profile.id === profile.id)
+        const rid = overview?.snapshot?.runtimeId ?? profile.connection.runtimeId
+        return (
+          rid === syncState.runtimeId &&
+          overview?.connected === true &&
+          overview.snapshot?.encryptedClipboardSupported === true
+        )
+      })
+      if (!matched) return
+      inFlight = true
+      try {
+        const current = await readKeyboardClipboardHistory()
+        const pushEntries = syncState.autoShare
+          ? current.filter((item) => item.source === 'local').slice(0, 10)
+          : []
+        await exchangeClipboardHistory({
+          profile: matched,
+          syncState,
+          readRuntime,
+          pushEntries,
+        })
+      } catch {
+        // Keep local clips intact and retry on next cycle or manual sync.
+      } finally {
+        inFlight = false
+      }
+    }
+
+    void syncClipboardOnce()
+    const timer = setInterval(() => {
+      void syncClipboardOnce()
+    }, 30_000)
+
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [profiles, overviews, readRuntime])
 
   useEffect(() => {
     let active = true

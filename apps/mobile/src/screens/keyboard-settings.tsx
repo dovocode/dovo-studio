@@ -22,15 +22,26 @@ import {
   getKeyboardStatus,
   openSystemKeyboardSettings,
   readKeyboardClipboardHistory,
+  readKeyboardClipboardSyncState,
   readKeyboardConfig,
   readKeyboardSnippets,
   showAndroidInputMethodPicker,
   writeKeyboardClipboardHistory,
+  writeKeyboardClipboardSyncState,
   writeKeyboardConfig,
   writeKeyboardSnippets,
   writePendingKeyboardDictation,
+  type KeyboardClipboardSyncState,
   type NativeKeyboardStatus,
 } from '../keyboard/keyboard-native'
+import {
+  disableClipboardSharing,
+  enableClipboardSharing,
+  exchangeClipboardHistory,
+  listClipboardSyncRuntimes,
+} from '../keyboard/keyboard-clipboard-sync'
+import * as runtimeProvider from '../runtime/connection/provider'
+import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
 import { useDictation } from '../tasks/composer/use-dictation'
 import { copyText } from '../ui/content/clipboard'
 import { Text } from '../ui/content/text'
@@ -51,8 +62,24 @@ export default function KeyboardSettingsScreen() {
     fullAccessLikely: Platform.OS === 'android',
     platform: Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web',
   })
+  const { profiles, overviews, readRuntime } = useSelectedRuntime(
+    runtimeProvider,
+    (runtime) => ({
+      profiles: runtime.profiles,
+      overviews: runtime.overviews,
+      readRuntime: runtime.readRuntime,
+    }),
+    sameRuntimeSlice,
+  )
+  const syncRuntimes = listClipboardSyncRuntimes(profiles, overviews)
+  const supportedSyncRuntimes = syncRuntimes.filter((item) => item.supportsEncryptedClipboard)
+
   const [config, setConfig] = useState<KeyboardConfig>(DEFAULT_KEYBOARD_CONFIG)
   const [clipboard, setClipboard] = useState<readonly KeyboardClipboardEntry[]>([])
+  const [clipboardSync, setClipboardSync] = useState<KeyboardClipboardSyncState | null>(null)
+  const [selectedSyncRuntimeId, setSelectedSyncRuntimeId] = useState('')
+  const [clipboardSyncBusy, setClipboardSyncBusy] = useState(false)
+  const [clipboardSyncNotice, setClipboardSyncNotice] = useState('')
   const [snippets, setSnippets] = useState<readonly KeyboardSnippet[]>([])
   const [snippetTitle, setSnippetTitle] = useState('')
   const [snippetShortcut, setSnippetShortcut] = useState('')
@@ -65,16 +92,21 @@ export default function KeyboardSettingsScreen() {
   const dictation = useDictation()
 
   const refreshAll = useCallback(async () => {
-    const [nextStatus, nextConfig, nextClipboard, nextSnippets] = await Promise.all([
+    const [nextStatus, nextConfig, nextClipboard, nextSync, nextSnippets] = await Promise.all([
       getKeyboardStatus(),
       readKeyboardConfig(),
       readKeyboardClipboardHistory(),
+      readKeyboardClipboardSyncState(),
       readKeyboardSnippets(),
     ])
     setStatus(nextStatus)
     setConfig(nextConfig)
     setGifKeyDraft(nextConfig.gifApiKey ?? '')
     setClipboard(nextClipboard)
+    setClipboardSync(nextSync)
+    if (nextSync?.runtimeId) {
+      setSelectedSyncRuntimeId(nextSync.runtimeId)
+    }
     setSnippets(nextSnippets)
   }, [])
 
@@ -113,11 +145,199 @@ export default function KeyboardSettingsScreen() {
 
   const handleDeleteClip = useCallback(
     async (id: string) => {
+      const target = clipboard.find((item) => item.id === id)
       const next = removeClipboardEntry(clipboard, id)
       setClipboard(next)
       await writeKeyboardClipboardHistory(next)
+      if (target?.source === 'synced' && clipboardSync?.enabled) {
+        const host = supportedSyncRuntimes.find(
+          (item) => item.runtimeId === clipboardSync.runtimeId,
+        )
+        if (host?.online) {
+          try {
+            const res = await exchangeClipboardHistory({
+              profile: host.profile,
+              syncState: clipboardSync,
+              readRuntime,
+              removeIds: [id],
+            })
+            setClipboard(res.entries)
+            setClipboardSync(res.syncState)
+          } catch {
+            // Pending deletion is saved for retry on next sync.
+          }
+        }
+      }
     },
-    [clipboard],
+    [clipboard, clipboardSync, supportedSyncRuntimes, readRuntime],
+  )
+
+  const resolveSyncHost = useCallback(
+    (runtimeId?: string) => {
+      const id = runtimeId || selectedSyncRuntimeId || clipboardSync?.runtimeId || ''
+      return (
+        supportedSyncRuntimes.find((item) => item.runtimeId === id) ??
+        supportedSyncRuntimes.find((item) => item.online && item.supportsAutoSync) ??
+        supportedSyncRuntimes[0] ??
+        null
+      )
+    },
+    [selectedSyncRuntimeId, clipboardSync?.runtimeId, supportedSyncRuntimes],
+  )
+
+  const handleToggleClipboardSharing = useCallback(
+    async (enabled: boolean) => {
+      if (clipboardSyncBusy) return
+      setClipboardSyncBusy(true)
+      setClipboardSyncNotice('')
+      try {
+        if (!enabled) {
+          const next = await disableClipboardSharing()
+          setClipboardSync(next)
+          setClipboardSyncNotice(
+            uiText('Stopped sharing clipboard history. Local clips were kept.'),
+          )
+          return
+        }
+        const host = resolveSyncHost()
+        if (!host) {
+          setClipboardSyncNotice(
+            uiText('Pair and update a computer that supports encrypted clipboard sync first.'),
+          )
+          return
+        }
+        if (!host.online) {
+          setClipboardSyncNotice(uiText('Connect to the selected computer before enabling sync.'))
+          return
+        }
+        if (!host.supportsAutoSync) {
+          setClipboardSyncNotice(
+            uiText('Update the selected computer to enable automatic encrypted clipboard sync.'),
+          )
+          return
+        }
+        setSelectedSyncRuntimeId(host.runtimeId)
+        const state = await enableClipboardSharing({
+          profile: host.profile,
+          runtimeId: host.runtimeId,
+          runtimeName: host.name,
+          autoShare: clipboardSync?.autoShare ?? true,
+          readRuntime,
+        })
+        const pushEntries = state.autoShare
+          ? clipboard.filter((item) => item.source === 'local').slice(0, 10)
+          : []
+        const res = await exchangeClipboardHistory({
+          profile: host.profile,
+          syncState: state,
+          readRuntime,
+          pushEntries,
+        })
+        setClipboard(res.entries)
+        setClipboardSync(res.syncState)
+        setClipboardSyncNotice(
+          uiText('Connected to {name} · Vault {vault}', {
+            name: host.name,
+            vault: res.syncState.vault.slice(0, 8),
+          }),
+        )
+      } catch (error) {
+        setClipboardSyncNotice(
+          error instanceof Error ? error.message : uiText('Could not start clipboard sync.'),
+        )
+      } finally {
+        setClipboardSyncBusy(false)
+      }
+    },
+    [clipboardSyncBusy, resolveSyncHost, clipboardSync?.autoShare, readRuntime, clipboard, uiText],
+  )
+
+  const handleToggleAutoShare = useCallback(
+    async (autoShare: boolean) => {
+      if (!clipboardSync) return
+      const next: KeyboardClipboardSyncState = { ...clipboardSync, autoShare }
+      setClipboardSync(next)
+      await writeKeyboardClipboardSyncState(next)
+    },
+    [clipboardSync],
+  )
+
+  const handleSelectSyncHost = useCallback(
+    async (runtimeId: string) => {
+      setSelectedSyncRuntimeId(runtimeId)
+      if (!clipboardSync?.enabled || clipboardSync.runtimeId === runtimeId) return
+      const host = resolveSyncHost(runtimeId)
+      if (!host || !host.online || !host.supportsAutoSync) {
+        setClipboardSyncNotice(uiText('Selected computer must be online to switch sync.'))
+        return
+      }
+      setClipboardSyncBusy(true)
+      setClipboardSyncNotice('')
+      try {
+        const state = await enableClipboardSharing({
+          profile: host.profile,
+          runtimeId: host.runtimeId,
+          runtimeName: host.name,
+          autoShare: clipboardSync.autoShare,
+          readRuntime,
+        })
+        const res = await exchangeClipboardHistory({
+          profile: host.profile,
+          syncState: state,
+          readRuntime,
+        })
+        setClipboard(res.entries)
+        setClipboardSync(res.syncState)
+        setClipboardSyncNotice(
+          uiText('Connected to {name} · Vault {vault}', {
+            name: host.name,
+            vault: res.syncState.vault.slice(0, 8),
+          }),
+        )
+      } catch (error) {
+        setClipboardSyncNotice(
+          error instanceof Error ? error.message : uiText('Could not switch sync computer.'),
+        )
+      } finally {
+        setClipboardSyncBusy(false)
+      }
+    },
+    [clipboardSync, resolveSyncHost, readRuntime, uiText],
+  )
+
+  const handleSyncClipboardNow = useCallback(
+    async (pushEntries: readonly KeyboardClipboardEntry[] = []) => {
+      if (clipboardSyncBusy || !clipboardSync?.enabled) return
+      const host = resolveSyncHost(clipboardSync.runtimeId)
+      if (!host?.online) {
+        setClipboardSyncNotice(uiText('Sync computer is offline.'))
+        return
+      }
+      setClipboardSyncBusy(true)
+      setClipboardSyncNotice('')
+      try {
+        const res = await exchangeClipboardHistory({
+          profile: host.profile,
+          syncState: clipboardSync,
+          readRuntime,
+          pushEntries,
+        })
+        setClipboard(res.entries)
+        setClipboardSync(res.syncState)
+        setClipboardSyncNotice(
+          pushEntries.length > 0
+            ? uiText('Shared clip to {name}.', { name: host.name })
+            : uiText('Synced with {name}.', { name: host.name }),
+        )
+      } catch (error) {
+        setClipboardSyncNotice(
+          error instanceof Error ? error.message : uiText('Clipboard sync failed.'),
+        )
+      } finally {
+        setClipboardSyncBusy(false)
+      }
+    },
+    [clipboardSyncBusy, clipboardSync, resolveSyncHost, readRuntime, uiText],
   )
 
   const handleClearUnpinned = useCallback(async () => {
@@ -466,6 +686,73 @@ export default function KeyboardSettingsScreen() {
           </SettingsGroup>
 
           <SettingsGroup
+            title={uiText('Shared clipboard')}
+            description={uiText(
+              'End-to-end encrypted clipboard sharing with Desktop and your paired computers.',
+            )}
+          >
+            <SettingsSwitchRow
+              first
+              label={uiText('Share clipboard across devices')}
+              value={clipboardSync?.enabled === true}
+              onValueChange={(value) => void handleToggleClipboardSharing(value)}
+              disabled={clipboardSyncBusy}
+            />
+            {clipboardSync?.enabled ? (
+              <SettingsSwitchRow
+                label={uiText('Auto-share copied clips')}
+                value={clipboardSync.autoShare}
+                onValueChange={(value) => void handleToggleAutoShare(value)}
+                disabled={clipboardSyncBusy}
+              />
+            ) : null}
+            <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
+              {supportedSyncRuntimes.length > 0 ? (
+                <SettingsChoice
+                  label={uiText('Sync computer')}
+                  value={
+                    selectedSyncRuntimeId ||
+                    clipboardSync?.runtimeId ||
+                    supportedSyncRuntimes[0]?.runtimeId ||
+                    ''
+                  }
+                  onChange={(value) => void handleSelectSyncHost(value)}
+                  items={supportedSyncRuntimes.map((item) => ({
+                    id: item.runtimeId,
+                    name: item.online ? item.name : `${item.name} (${uiText('Offline')})`,
+                  }))}
+                />
+              ) : (
+                <Text style={styles.muted}>
+                  {uiText(
+                    'Connect to a paired computer that supports encrypted clipboard sync to share clips across devices.',
+                  )}
+                </Text>
+              )}
+              {clipboardSync?.enabled ? (
+                <Text style={styles.muted}>
+                  {uiText('Connected to {name} · Vault {vault}', {
+                    name: clipboardSync.runtimeName || uiText('Paired computer'),
+                    vault: clipboardSync.vault.slice(0, 8),
+                  })}
+                </Text>
+              ) : null}
+              {clipboardSyncNotice ? (
+                <Text style={{ color: colors.accent, fontSize: 13 }}>{clipboardSyncNotice}</Text>
+              ) : null}
+              {clipboardSync?.enabled ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <SettingsAction
+                    label={clipboardSyncBusy ? uiText('Syncing…') : uiText('Sync now')}
+                    onPress={() => void handleSyncClipboardNow()}
+                    disabled={clipboardSyncBusy}
+                  />
+                </View>
+              ) : null}
+            </View>
+          </SettingsGroup>
+
+          <SettingsGroup
             title={uiText('Clipboard history')}
             description={uiText('Pinned items stay at the top and survive cleanup.')}
           >
@@ -489,10 +776,22 @@ export default function KeyboardSettingsScreen() {
                         gap: 6,
                       }}
                     >
+                      <Text style={styles.muted} numberOfLines={1}>
+                        {entry.source === 'synced'
+                          ? `${uiText('Synced')} · ${entry.sourceLabel ?? clipboardSync?.runtimeName ?? uiText('Paired computer')}`
+                          : uiText('This device')}
+                      </Text>
                       <Text style={styles.text} numberOfLines={2}>
                         {entry.text}
                       </Text>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                        {clipboardSync?.enabled && entry.source !== 'synced' ? (
+                          <SettingsAction
+                            label={uiText('Share')}
+                            onPress={() => void handleSyncClipboardNow([entry])}
+                            disabled={clipboardSyncBusy}
+                          />
+                        ) : null}
                         <SettingsAction
                           label={entry.pinned ? uiText('Unpin') : uiText('Pin')}
                           onPress={() => void handleTogglePin(entry.id)}

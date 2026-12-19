@@ -1,3 +1,4 @@
+import CryptoKit
 import ExpoModulesCore
 import Foundation
 import UIKit
@@ -7,12 +8,28 @@ public class DovoKeyboardModule: Module {
   private static let keyboardBundleId = "com.dovo.studio.keyboard"
   private static let allowedFiles: Set<String> = [
     "clipboard-history.json",
+    "clipboard-sync.json",
     "snippets.json",
     "config.json",
     "catalog.json",
     "pending-dictation.json",
     "recent-emojis.json",
+    "emoji-skin-tones.json",
   ]
+
+  private static func decodeBase64Flexible(_ value: String) -> Data? {
+    var s = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    let rem = s.count % 4
+    if rem > 0 { s += String(repeating: "=", count: 4 - rem) }
+    return Data(base64Encoded: s)
+  }
+
+  private static func encodeBase64Url(_ data: Data) -> String {
+    data.base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+  }
 
   private func failure(_ message: String) -> NSError {
     NSError(domain: "DovoKeyboard", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
@@ -126,6 +143,40 @@ public class DovoKeyboardModule: Module {
         UIApplication.shared.open(url, options: [:], completionHandler: nil)
         return true
       }
+    }
+
+    AsyncFunction("sealClipboardClip") {
+      (keyBase64: String, vault: String, id: String, expires: Double, payloadJson: String) -> String in
+      guard let keyData = Self.decodeBase64Flexible(keyBase64), keyData.count == 32 else {
+        throw self.failure("Invalid clipboard vault key.")
+      }
+      guard let plainData = payloadJson.data(using: .utf8) else {
+        throw self.failure("Invalid clipboard payload.")
+      }
+      let aad = Data("[\"\(vault)\",\"\(id)\",\(Int64(expires))]".utf8)
+      let key = SymmetricKey(data: keyData)
+      let nonce = AES.GCM.Nonce()
+      let sealed = try AES.GCM.seal(plainData, using: key, nonce: nonce, authenticating: aad)
+      var combined = Data()
+      combined.append(contentsOf: sealed.nonce)
+      combined.append(sealed.ciphertext)
+      combined.append(sealed.tag)
+      return Self.encodeBase64Url(combined)
+    }
+
+    AsyncFunction("openClipboardClip") {
+      (keyBase64: String, vault: String, id: String, expires: Double, ciphertext: String) -> String in
+      guard let keyData = Self.decodeBase64Flexible(keyBase64), keyData.count == 32 else {
+        throw self.failure("Invalid clipboard vault key.")
+      }
+      guard let combined = Self.decodeBase64Flexible(ciphertext), combined.count >= 28 else {
+        throw self.failure("Malformed clipboard envelope.")
+      }
+      let aad = Data("[\"\(vault)\",\"\(id)\",\(Int64(expires))]".utf8)
+      let key = SymmetricKey(data: keyData)
+      let box = try AES.GCM.SealedBox(combined: combined)
+      let opened = try AES.GCM.open(box, using: key, authenticating: aad)
+      return String(decoding: opened, as: UTF8.self)
     }
   }
 }

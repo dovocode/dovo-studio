@@ -1550,6 +1550,9 @@ final class KeyboardViewController: UIInputViewController {
   private var config = KeyboardConfig.defaultValue
   private var catalog: KeyboardRuntimeCatalog?
   private var clipboardEntries: [KeyboardClipboardEntry] = []
+  private var clipboardSyncConfig: KeyboardClipboardSyncConfig?
+  private var clipboardSyncBusy: Bool = false
+  private var clipboardSyncStatus: String?
   private var snippets: [KeyboardSnippet] = []
   private var pendingDictation: KeyboardPendingDictation?
 
@@ -1643,6 +1646,13 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
   private var recentEmojis: [String] = []
+  private var emojiSkinTones: [String: String] = [:]
+  private var emojiCatalog: [BundledEmojiCategory] = []
+  private var emojiDisplayedItems: [BundledEmojiItem] = []
+  private var emojiCollectionView: UICollectionView?
+  private var emojiSectionLabel: UILabel?
+  private var emojiSkinTonePopup: UIView?
+  private var emojiBackspaceTimer: Timer?
   private var gifResults: [KeyboardSharedStore.KeyboardGifItem] = []
   private var gifBusy: Bool = false
   private var gifError: String?
@@ -1786,6 +1796,8 @@ final class KeyboardViewController: UIInputViewController {
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    stopEmojiBackspaceRepeat()
+    dismissEmojiSkinTonePopup()
     deferredTextChangeWorkItem?.cancel()
     deferredTextChangeWorkItem = nil
     keyGrid.cancelAllTouches()
@@ -2473,7 +2485,7 @@ final class KeyboardViewController: UIInputViewController {
     let stripH: CGFloat = needsInputModeSwitchKey ? 38 : 0
     let stripGap: CGFloat = needsInputModeSwitchKey ? 6 : 0
     let overlayGap: CGFloat = activeOverlay == .none ? 0 : 6
-    let grid: CGFloat = isPickingThreadOption ? 0 : keyGridHeight() + 6
+    let grid: CGFloat = hidesKeyGridForOverlay ? 0 : keyGridHeight() + 6
     return 8 + 38 + grid + stripGap + stripH + overlayGap + overlayHeight()
   }
 
@@ -2481,18 +2493,29 @@ final class KeyboardViewController: UIInputViewController {
     activeOverlay == .quickThread && threadPickerMode != .none
   }
 
+  private var isFullHeightEmojiOverlay: Bool {
+    activeOverlay == .emoji && !emojiSearchActive
+  }
+
+  private var hidesKeyGridForOverlay: Bool {
+    isPickingThreadOption || isFullHeightEmojiOverlay
+  }
+
   private func overlayHeight() -> CGFloat {
     switch activeOverlay {
     case .none:
       return 0
     case .emoji:
-      return isCompactLandscape ? 168 : 196
+      if emojiSearchActive {
+        return isCompactLandscape ? 94 : 114
+      }
+      return keyGridHeight() + 34
     case .quickThread:
       return isPickingThreadOption ? 168 + 6 + keyGridHeight() : 168
     case .quickAI:
       return quickAiCustomMode ? 128 : 194
     case .clipboard, .snippets:
-      return 178
+      return 184
     }
   }
 
@@ -2500,8 +2523,8 @@ final class KeyboardViewController: UIInputViewController {
     let overlayH = overlayHeight()
     overlayContainer.isHidden = activeOverlay == .none
     overlayHeightConstraint?.constant = overlayH
-    if isPickingThreadOption { keyGrid.cancelAllTouches() }
-    keyGrid.isHidden = isPickingThreadOption
+    if hidesKeyGridForOverlay { keyGrid.cancelAllTouches() }
+    keyGrid.isHidden = hidesKeyGridForOverlay
     keyGridHeightConstraint?.constant = keyGridHeight()
     renderedKeyHeight = config.keyHeight
     renderedLandscape = isCompactLandscape
@@ -4178,7 +4201,9 @@ final class KeyboardViewController: UIInputViewController {
       emojiSearchActive = false
       threadPickerMode = .none
       if panel == .emoji {
+        ensureEmojiCatalogLoaded()
         recentEmojis = store.loadRecentEmojis()
+        emojiSkinTones = store.loadEmojiSkinTones()
         if emojiCategoryIndex == 0 && recentEmojis.isEmpty {
           emojiCategoryIndex = 1
         }
@@ -4187,10 +4212,19 @@ final class KeyboardViewController: UIInputViewController {
           runGifSearch(query: emojiSearchQuery, force: false)
         }
       } else if panel == .clipboard {
+        let beforeIds = Set(store.loadClipboardHistory().map(\.id))
         clipboardEntries = store.captureSystemClipboardIfNeeded(
           hasFullAccess: hasFullAccess,
           enabled: config.clipboardCaptureEnabled
         )
+        clipboardSyncConfig = store.loadClipboardSyncConfig()
+        clipboardSyncStatus = nil
+        if hasFullAccess, let sync = clipboardSyncConfig, sync.enabled {
+          let newlyCaptured = sync.autoShare
+            ? clipboardEntries.filter { $0.source == "local" && !beforeIds.contains($0.id) }
+            : []
+          triggerClipboardSync(pushEntries: newlyCaptured, removeIds: [])
+        }
       } else if panel == .snippets {
         snippets = store.loadSnippets()
       } else if panel == .quickThread {
@@ -4225,6 +4259,10 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func rebuildOverlay() {
+    stopEmojiBackspaceRepeat()
+    dismissEmojiSkinTonePopup()
+    emojiCollectionView = nil
+    emojiSectionLabel = nil
     overlayContainer.subviews.forEach { $0.removeFromSuperview() }
     updateHeights()
     guard activeOverlay != .none else { return }
@@ -4787,9 +4825,61 @@ final class KeyboardViewController: UIInputViewController {
 
   // MARK: - Clipboard Overlay
 
+  private func triggerClipboardSync(
+    pushEntries: [KeyboardClipboardEntry],
+    removeIds: [String],
+    successBanner: String? = nil
+  ) {
+    guard hasFullAccess, let sync = store.loadClipboardSyncConfig(), sync.enabled else { return }
+    clipboardSyncConfig = sync
+    clipboardSyncBusy = true
+    if activeOverlay == .clipboard { rebuildOverlay() }
+    store.syncClipboardWithVault(pushEntries: pushEntries, removeIds: removeIds) { [weak self] result in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.clipboardSyncBusy = false
+        self.clipboardSyncConfig = self.store.loadClipboardSyncConfig()
+        switch result {
+        case .success(let updated):
+          self.clipboardEntries = updated
+          self.clipboardSyncStatus = successBanner
+          self.refreshPasteboardQuickSuggestion()
+          self.updateTopBarLeftContent()
+        case .failure(let error):
+          self.clipboardSyncStatus = error.localizedDescription
+        }
+        if self.activeOverlay == .clipboard {
+          self.rebuildOverlay()
+        }
+      }
+    }
+  }
+
   private func buildClipboardOverlay() {
     let p = palette
-    let header = makeOverlayHeader(title: "Clipboard history")
+    let sync = clipboardSyncConfig ?? store.loadClipboardSyncConfig()
+    let syncEnabled = sync?.enabled == true
+    let title = syncEnabled && !(sync?.runtimeName.isEmpty ?? true)
+      ? "Clipboard · \(sync!.runtimeName)"
+      : "Clipboard history"
+    let trailing: UIView
+    if !hasFullAccess {
+      trailing = UIView()
+    } else if syncEnabled {
+      trailing = makePillButton(
+        title: clipboardSyncBusy ? "Syncing…" : "Sync",
+        highlighted: clipboardSyncBusy
+      ) { [weak self] in
+        guard let self, !self.clipboardSyncBusy else { return }
+        self.triggerHaptic()
+        self.triggerClipboardSync(pushEntries: [], removeIds: [], successBanner: "Synced")
+      }
+    } else {
+      trailing = makePillButton(title: "Share…", highlighted: false) { [weak self] in
+        self?.openHostURL("dovo://settings/keyboard")
+      }
+    }
+    let header = makeOverlayHeader(title: title, trailing: hasFullAccess ? trailing : nil)
     let stack = UIStackView()
 
     if !hasFullAccess {
@@ -4805,10 +4895,19 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
 
+    if let status = clipboardSyncStatus, !status.isEmpty {
+      let statusLbl = UILabel()
+      statusLbl.text = status
+      statusLbl.font = .systemFont(ofSize: 11, weight: .medium)
+      statusLbl.textColor = status == "Synced" || status.hasPrefix("Shared") ? p.accentBg : p.textMuted
+      statusLbl.numberOfLines = 1
+      stack.addArrangedSubview(statusLbl)
+    }
+
     if clipboardEntries.isEmpty {
       stack.addArrangedSubview(makeEmptyNotice("No clipboard items yet. Copy text in any app or on a paired computer."))
     } else {
-      for entry in clipboardEntries.prefix(25) {
+      for entry in clipboardEntries.prefix(30) {
         let card = UIView()
         card.backgroundColor = p.surfaceElevated
         card.layer.cornerRadius = 9
@@ -4869,8 +4968,13 @@ final class KeyboardViewController: UIInputViewController {
           UIAction { [weak self] _ in
             guard let self = self else { return }
             self.triggerHaptic()
+            let wasSynced = entry.source == "synced"
             self.clipboardEntries = self.store.deleteClipboardEntry(id: entry.id)
-            self.rebuildOverlay()
+            if wasSynced && syncEnabled {
+              self.triggerClipboardSync(pushEntries: [], removeIds: [entry.id])
+            } else {
+              self.rebuildOverlay()
+            }
           },
           for: .touchUpInside
         )
@@ -4878,23 +4982,61 @@ final class KeyboardViewController: UIInputViewController {
         card.addSubview(textBtn)
         card.addSubview(pinBtn)
         card.addSubview(delBtn)
-        NSLayoutConstraint.activate([
+
+        var constraints: [NSLayoutConstraint] = [
           card.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
           textBtn.topAnchor.constraint(equalTo: card.topAnchor, constant: 4),
           textBtn.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -4),
           textBtn.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
-          textBtn.trailingAnchor.constraint(equalTo: pinBtn.leadingAnchor, constant: -4),
 
           pinBtn.centerYAnchor.constraint(equalTo: card.centerYAnchor),
           pinBtn.trailingAnchor.constraint(equalTo: delBtn.leadingAnchor, constant: -2),
-          pinBtn.widthAnchor.constraint(equalToConstant: 28),
+          pinBtn.widthAnchor.constraint(equalToConstant: 26),
           pinBtn.heightAnchor.constraint(equalToConstant: 28),
 
           delBtn.centerYAnchor.constraint(equalTo: card.centerYAnchor),
           delBtn.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -6),
-          delBtn.widthAnchor.constraint(equalToConstant: 28),
+          delBtn.widthAnchor.constraint(equalToConstant: 26),
           delBtn.heightAnchor.constraint(equalToConstant: 28),
-        ])
+        ]
+
+        if syncEnabled && entry.source != "synced" {
+          let shareBtn = UIButton(type: .system)
+          shareBtn.setImage(
+            UIImage(
+              systemName: "arrow.up.circle",
+              withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+            ),
+            for: .normal
+          )
+          shareBtn.accessibilityLabel = "Share clip to paired computers"
+          shareBtn.tintColor = p.accentBg
+          shareBtn.translatesAutoresizingMaskIntoConstraints = false
+          shareBtn.addAction(
+            UIAction { [weak self] _ in
+              guard let self else { return }
+              self.triggerHaptic()
+              self.triggerClipboardSync(
+                pushEntries: [entry],
+                removeIds: [],
+                successBanner: "Shared to \(sync?.runtimeName ?? "devices")"
+              )
+            },
+            for: .touchUpInside
+          )
+          card.addSubview(shareBtn)
+          constraints.append(contentsOf: [
+            shareBtn.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+            shareBtn.trailingAnchor.constraint(equalTo: pinBtn.leadingAnchor, constant: -2),
+            shareBtn.widthAnchor.constraint(equalToConstant: 26),
+            shareBtn.heightAnchor.constraint(equalToConstant: 28),
+            textBtn.trailingAnchor.constraint(equalTo: shareBtn.leadingAnchor, constant: -4),
+          ])
+        } else {
+          constraints.append(textBtn.trailingAnchor.constraint(equalTo: pinBtn.leadingAnchor, constant: -4))
+        }
+
+        NSLayoutConstraint.activate(constraints)
         stack.addArrangedSubview(card)
       }
     }
@@ -5868,174 +6010,91 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  // MARK: - Emoji Keyboard & GIF Search Overlay
+  // MARK: - Full-Fledged Emoji Keyboard & GIF Search Overlay
 
-  private struct EmojiItem {
-    let emoji: String
-    let keywords: String
-  }
-
-  private struct EmojiCategory {
-    let title: String
-    let icon: String
-    let items: [EmojiItem]
-  }
-
-  private static let emojiCategories: [EmojiCategory] = [
-    EmojiCategory(title: "Recent", icon: "clock", items: []),
-    EmojiCategory(
-      title: "Smileys",
+  private static let fallbackEmojiCategories: [BundledEmojiCategory] = [
+    BundledEmojiCategory(id: "recent", icon: "clock", title: "Frequently Used", items: []),
+    BundledEmojiCategory(
+      id: "smileys",
       icon: "face.smiling",
+      title: "Smileys & People",
       items: [
-        EmojiItem(emoji: "😀", keywords: "grin smile happy blij lach"),
-        EmojiItem(emoji: "😂", keywords: "joy laugh lol haha huilen lachen"),
-        EmojiItem(emoji: "🤣", keywords: "rofl laugh lol haha lachen"),
-        EmojiItem(emoji: "😊", keywords: "blush smile warm lief blij"),
-        EmojiItem(emoji: "😍", keywords: "heart eyes love verliefd liefde"),
-        EmojiItem(emoji: "🥰", keywords: "love hearts adore lief"),
-        EmojiItem(emoji: "😘", keywords: "kiss kus zoen"),
-        EmojiItem(emoji: "😎", keywords: "cool sunglasses baas"),
-        EmojiItem(emoji: "🤩", keywords: "star struck wow geweldig"),
-        EmojiItem(emoji: "🥳", keywords: "party celebrate feest hoera"),
-        EmojiItem(emoji: "😏", keywords: "smirk cheeky"),
-        EmojiItem(emoji: "🤔", keywords: "think hmm nadenken vraag"),
-        EmojiItem(emoji: "🤨", keywords: "eyebrow sus twijfel"),
-        EmojiItem(emoji: "😐", keywords: "neutral meh"),
-        EmojiItem(emoji: "🙄", keywords: "eyeroll zucht"),
-        EmojiItem(emoji: "😬", keywords: "grimace awkward oeps"),
-        EmojiItem(emoji: "😅", keywords: "sweat smile phew oeps"),
-        EmojiItem(emoji: "🫠", keywords: "melt smelten"),
-        EmojiItem(emoji: "🤯", keywords: "mind blown boom wow"),
-        EmojiItem(emoji: "😱", keywords: "scream shock schrik"),
-        EmojiItem(emoji: "😢", keywords: "cry sad verdrietig"),
-        EmojiItem(emoji: "😭", keywords: "sob cry huilen"),
-        EmojiItem(emoji: "😡", keywords: "angry mad boos"),
-        EmojiItem(emoji: "😴", keywords: "sleep tired moe slapen"),
-        EmojiItem(emoji: "🤝", keywords: "handshake deal akkoord"),
-        EmojiItem(emoji: "🙏", keywords: "please thanks dank bedankt"),
-        EmojiItem(emoji: "🫡", keywords: "salute yes sir akkoord"),
-        EmojiItem(emoji: "🤗", keywords: "hug knuffel"),
-        EmojiItem(emoji: "🤭", keywords: "oops giggle oeps"),
-        EmojiItem(emoji: "😈", keywords: "devil cheeky"),
-        EmojiItem(emoji: "👻", keywords: "ghost spook"),
-        EmojiItem(emoji: "💀", keywords: "skull dead lol dood"),
-      ]
-    ),
-    EmojiCategory(
-      title: "Hands",
-      icon: "hand.thumbsup",
-      items: [
-        EmojiItem(emoji: "👍", keywords: "thumbs up ok yes top goed duim"),
-        EmojiItem(emoji: "👎", keywords: "thumbs down no slecht"),
-        EmojiItem(emoji: "👌", keywords: "ok nice prima"),
-        EmojiItem(emoji: "✌️", keywords: "peace victory"),
-        EmojiItem(emoji: "🤞", keywords: "crossed fingers luck duimen"),
-        EmojiItem(emoji: "👏", keywords: "clap bravo applaus"),
-        EmojiItem(emoji: "🙌", keywords: "hooray hands up hoera"),
-        EmojiItem(emoji: "🫶", keywords: "heart hands love hart"),
-        EmojiItem(emoji: "👋", keywords: "wave hi hello bye hoi doei"),
-        EmojiItem(emoji: "💪", keywords: "strong muscle sterk"),
-        EmojiItem(emoji: "☝️", keywords: "point up een"),
-        EmojiItem(emoji: "👉", keywords: "point right rechts"),
-        EmojiItem(emoji: "👈", keywords: "point left links"),
-        EmojiItem(emoji: "👇", keywords: "point down beneden"),
-        EmojiItem(emoji: "👀", keywords: "eyes look kijken zie"),
-        EmojiItem(emoji: "🧠", keywords: "brain smart slim brein"),
-        EmojiItem(emoji: "❤️", keywords: "red heart love liefde hart"),
-        EmojiItem(emoji: "🧡", keywords: "orange heart oranje hart"),
-        EmojiItem(emoji: "💛", keywords: "yellow heart geel hart"),
-        EmojiItem(emoji: "💚", keywords: "green heart groen hart"),
-        EmojiItem(emoji: "💙", keywords: "blue heart blauw hart"),
-        EmojiItem(emoji: "💜", keywords: "purple heart paars hart"),
-        EmojiItem(emoji: "🖤", keywords: "black heart zwart hart"),
-        EmojiItem(emoji: "💯", keywords: "100 perfect honderd"),
-      ]
-    ),
-    EmojiCategory(
-      title: "Dev",
-      icon: "chevron.left.forwardslash.chevron.right",
-      items: [
-        EmojiItem(emoji: "🚀", keywords: "rocket launch ship deploy raket"),
-        EmojiItem(emoji: "🔥", keywords: "fire hot lit vuur"),
-        EmojiItem(emoji: "✨", keywords: "sparkles magic ai nieuw"),
-        EmojiItem(emoji: "⚡", keywords: "zap fast lightning snel"),
-        EmojiItem(emoji: "💻", keywords: "laptop computer code mac"),
-        EmojiItem(emoji: "📱", keywords: "phone iphone mobile telefoon"),
-        EmojiItem(emoji: "⌚", keywords: "watch apple watch horloge"),
-        EmojiItem(emoji: "⌨️", keywords: "keyboard toetsenbord"),
-        EmojiItem(emoji: "🐛", keywords: "bug issue fout"),
-        EmojiItem(emoji: "🛠️", keywords: "tools fix repair bouwen"),
-        EmojiItem(emoji: "🔧", keywords: "wrench fix sleutel"),
-        EmojiItem(emoji: "⚙️", keywords: "gear settings instellingen"),
-        EmojiItem(emoji: "🧪", keywords: "test lab experiment"),
-        EmojiItem(emoji: "📦", keywords: "package build release pakket"),
-        EmojiItem(emoji: "🔒", keywords: "lock secure slot veilig"),
-        EmojiItem(emoji: "🔑", keywords: "key auth token sleutel"),
-        EmojiItem(emoji: "🤖", keywords: "robot bot agent ai"),
-        EmojiItem(emoji: "🎯", keywords: "target goal doel"),
-        EmojiItem(emoji: "📈", keywords: "chart up growth grafiek"),
-        EmojiItem(emoji: "📝", keywords: "memo note draft notitie"),
-        EmojiItem(emoji: "📎", keywords: "paperclip attach bijlage"),
-        EmojiItem(emoji: "🔗", keywords: "link url"),
-        EmojiItem(emoji: "⏱️", keywords: "timer clock tijd"),
-        EmojiItem(emoji: "🎉", keywords: "tada party celebrate feest"),
-      ]
-    ),
-    EmojiCategory(
-      title: "Food",
-      icon: "cup.and.saucer",
-      items: [
-        EmojiItem(emoji: "☕", keywords: "coffee espresso koffie"),
-        EmojiItem(emoji: "🍵", keywords: "tea matcha thee"),
-        EmojiItem(emoji: "🍺", keywords: "beer bier proost"),
-        EmojiItem(emoji: "🍻", keywords: "cheers beers proost"),
-        EmojiItem(emoji: "🍷", keywords: "wine wijn"),
-        EmojiItem(emoji: "🥂", keywords: "champagne cheers proost"),
-        EmojiItem(emoji: "🍕", keywords: "pizza"),
-        EmojiItem(emoji: "🍔", keywords: "burger"),
-        EmojiItem(emoji: "🍟", keywords: "fries patat friet"),
-        EmojiItem(emoji: "🌮", keywords: "taco"),
-        EmojiItem(emoji: "🍣", keywords: "sushi"),
-        EmojiItem(emoji: "🍜", keywords: "ramen noodles"),
-        EmojiItem(emoji: "🥗", keywords: "salad salade"),
-        EmojiItem(emoji: "🥐", keywords: "croissant"),
-        EmojiItem(emoji: "🍰", keywords: "cake taart"),
-        EmojiItem(emoji: "🍫", keywords: "chocolate chocolade"),
-      ]
-    ),
-    EmojiCategory(
-      title: "Symbols",
-      icon: "star",
-      items: [
-        EmojiItem(emoji: "✅", keywords: "check done yes klaar vinkje"),
-        EmojiItem(emoji: "❌", keywords: "cross no fail fout kruis"),
-        EmojiItem(emoji: "⚠️", keywords: "warning alert waarschuwing"),
-        EmojiItem(emoji: "ℹ️", keywords: "info"),
-        EmojiItem(emoji: "❓", keywords: "question vraag"),
-        EmojiItem(emoji: "❗", keywords: "exclamation uitroepteken"),
-        EmojiItem(emoji: "⭐", keywords: "star favorite ster"),
-        EmojiItem(emoji: "🌟", keywords: "glowing star ster"),
-        EmojiItem(emoji: "💡", keywords: "bulb idea idee"),
-        EmojiItem(emoji: "🔔", keywords: "bell notify melding"),
-        EmojiItem(emoji: "📌", keywords: "pin vastzetten"),
-        EmojiItem(emoji: "🏷️", keywords: "tag label"),
-        EmojiItem(emoji: "➡️", keywords: "arrow right pijl"),
-        EmojiItem(emoji: "⬅️", keywords: "arrow left pijl"),
-        EmojiItem(emoji: "⬆️", keywords: "arrow up pijl"),
-        EmojiItem(emoji: "⬇️", keywords: "arrow down pijl"),
-        EmojiItem(emoji: "🔄", keywords: "refresh sync verversen"),
-        EmojiItem(emoji: "🌍", keywords: "globe world wereld"),
-        EmojiItem(emoji: "☀️", keywords: "sun sunny zon"),
-        EmojiItem(emoji: "🌙", keywords: "moon night maan"),
-        EmojiItem(emoji: "🌧️", keywords: "rain regen"),
-        EmojiItem(emoji: "❄️", keywords: "snow cold sneeuw"),
-        EmojiItem(emoji: "🇳🇱", keywords: "netherlands dutch nl nederland"),
-        EmojiItem(emoji: "🇬🇧", keywords: "uk english gb engels"),
+        BundledEmojiItem(emoji: "😀", keywords: "grin smile happy blij lach", toneTemplate: nil),
+        BundledEmojiItem(emoji: "😂", keywords: "joy laugh lol haha lachen", toneTemplate: nil),
+        BundledEmojiItem(emoji: "❤️", keywords: "heart love rood hart liefde", toneTemplate: nil),
+        BundledEmojiItem(emoji: "👍", keywords: "thumbs up ok duim", toneTemplate: "👍\u{0001}"),
+        BundledEmojiItem(emoji: "🙏", keywords: "please thanks dank bedankt", toneTemplate: "🙏\u{0001}"),
+        BundledEmojiItem(emoji: "🔥", keywords: "fire hot vuur", toneTemplate: nil),
+        BundledEmojiItem(emoji: "🚀", keywords: "rocket ship launch raket", toneTemplate: nil),
       ]
     ),
   ]
 
-  private static let allSearchableEmojis: [EmojiItem] = emojiCategories.flatMap(\.items)
+  private func ensureEmojiCatalogLoaded() {
+    guard emojiCatalog.isEmpty else { return }
+    let loaded = store.loadBundledEmojiCatalog()
+    emojiCatalog = loaded.count > 1 ? loaded : Self.fallbackEmojiCategories
+  }
+
+  private func displayEmoji(for item: BundledEmojiItem) -> String {
+    if let saved = emojiSkinTones[item.emoji], !saved.isEmpty {
+      return saved
+    }
+    return item.emoji
+  }
+
+  private func computeDisplayedEmojis() -> (title: String, items: [BundledEmojiItem]) {
+    ensureEmojiCatalogLoaded()
+    let trimmed = emojiSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if !trimmed.isEmpty {
+      let terms = trimmed.split(separator: " ").map(String.init)
+      var matches: [BundledEmojiItem] = []
+      matches.reserveCapacity(64)
+      for cat in emojiCatalog.dropFirst() {
+        for item in cat.items {
+          let hay = "\(item.emoji) \(item.keywords)"
+          if terms.allSatisfy({ hay.contains($0) }) {
+            matches.append(item)
+            if matches.count >= 240 { break }
+          }
+        }
+        if matches.count >= 240 { break }
+      }
+      return ("Search results (\(matches.count))", matches)
+    }
+    if emojiCategoryIndex == 0 {
+      let items = recentEmojis.map { ch in
+        BundledEmojiItem(emoji: ch, keywords: "", toneTemplate: nil)
+      }
+      return ("Frequently Used", items)
+    }
+    let idx = emojiCatalog.indices.contains(emojiCategoryIndex) ? emojiCategoryIndex : 1
+    let cat = emojiCatalog[idx]
+    return (cat.title, cat.items)
+  }
+
+  private func reloadEmojiCollection(scrollToTop: Bool) {
+    let result = computeDisplayedEmojis()
+    emojiDisplayedItems = result.items
+    emojiSectionLabel?.text = result.title
+    if let cv = emojiCollectionView {
+      cv.reloadData()
+      if scrollToTop {
+        cv.setContentOffset(.zero, animated: false)
+      }
+      if let empty = cv.backgroundView as? UILabel {
+        if result.items.isEmpty {
+          let q = emojiSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+          empty.text = q.isEmpty
+            ? "Your recently used emojis will appear here."
+            : "No emoji matching “\(q)”."
+          empty.isHidden = false
+        } else {
+          empty.isHidden = true
+        }
+      }
+    }
+  }
 
   private func handleEmojiSearchChanged() {
     if let lbl = emojiSearchLabel {
@@ -6049,7 +6108,11 @@ final class KeyboardViewController: UIInputViewController {
       }
     }
     if emojiPanelTab == .emoji {
-      rebuildOverlay()
+      if emojiCollectionView != nil {
+        reloadEmojiCollection(scrollToTop: true)
+      } else {
+        rebuildOverlay()
+      }
     } else {
       gifSearchDebounceWorkItem?.cancel()
       let q = emojiSearchQuery
@@ -6104,10 +6167,105 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func insertEmojiFromPicker(_ emoji: String) {
+    dismissEmojiSkinTonePopup()
     triggerHaptic()
     ownEditTimestamp = CACurrentMediaTime()
     textDocumentProxy.insertText(emoji)
     recentEmojis = store.recordRecentEmoji(emoji)
+  }
+
+  private func dismissEmojiSkinTonePopup() {
+    emojiSkinTonePopup?.removeFromSuperview()
+    emojiSkinTonePopup = nil
+  }
+
+  private func stopEmojiBackspaceRepeat() {
+    emojiBackspaceTimer?.invalidate()
+    emojiBackspaceTimer = nil
+  }
+
+  private func startEmojiBackspaceRepeat() {
+    stopEmojiBackspaceRepeat()
+    triggerHaptic()
+    deleteBackwardChar()
+    emojiBackspaceTimer = Timer.scheduledTimer(withTimeInterval: 0.34, repeats: false) { [weak self] _ in
+      guard let self else { return }
+      self.emojiBackspaceTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+        self?.deleteBackwardChar()
+      }
+    }
+  }
+
+  @objc private func handleEmojiGridLongPress(_ gesture: UILongPressGestureRecognizer) {
+    guard gesture.state == .began, let cv = emojiCollectionView else { return }
+    let point = gesture.location(in: cv)
+    guard let indexPath = cv.indexPathForItem(at: point),
+      emojiDisplayedItems.indices.contains(indexPath.item)
+    else { return }
+    let item = emojiDisplayedItems[indexPath.item]
+    let variants = item.variants()
+    guard variants.count > 1 else { return }
+
+    dismissEmojiSkinTonePopup()
+    triggerHaptic()
+
+    let p = palette
+    let popup = UIView()
+    popup.backgroundColor = p.surfaceElevated
+    popup.layer.cornerRadius = 12
+    popup.layer.cornerCurve = .continuous
+    popup.layer.borderWidth = 1
+    popup.layer.borderColor = p.accentBg.withAlphaComponent(0.55).cgColor
+    popup.layer.shadowColor = UIColor.black.cgColor
+    popup.layer.shadowOpacity = 0.28
+    popup.layer.shadowRadius = 10
+    popup.layer.shadowOffset = CGSize(width: 0, height: 3)
+    popup.translatesAutoresizingMaskIntoConstraints = false
+
+    let row = makeRowStack(spacing: 2)
+    row.distribution = .fillEqually
+    let selectedVariant = displayEmoji(for: item)
+    for variant in variants {
+      let btn = UIButton(type: .system)
+      btn.setTitle(variant, for: .normal)
+      btn.titleLabel?.font = .systemFont(ofSize: 27)
+      btn.backgroundColor = variant == selectedVariant ? p.selectionBg : .clear
+      btn.layer.cornerRadius = 8
+      btn.layer.cornerCurve = .continuous
+      btn.translatesAutoresizingMaskIntoConstraints = false
+      btn.widthAnchor.constraint(equalToConstant: 40).isActive = true
+      btn.heightAnchor.constraint(equalToConstant: 40).isActive = true
+      btn.addAction(
+        UIAction { [weak self] _ in
+          guard let self else { return }
+          self.emojiSkinTones = self.store.saveEmojiSkinTone(base: item.emoji, variant: variant)
+          self.insertEmojiFromPicker(variant)
+          self.emojiCollectionView?.reloadItems(at: [indexPath])
+        },
+        for: .touchUpInside
+      )
+      row.addArrangedSubview(btn)
+    }
+    popup.addSubview(row)
+    NSLayoutConstraint.activate([
+      row.topAnchor.constraint(equalTo: popup.topAnchor, constant: 4),
+      row.bottomAnchor.constraint(equalTo: popup.bottomAnchor, constant: -4),
+      row.leadingAnchor.constraint(equalTo: popup.leadingAnchor, constant: 6),
+      row.trailingAnchor.constraint(equalTo: popup.trailingAnchor, constant: -6),
+    ])
+
+    overlayContainer.addSubview(popup)
+    let cellFrame = cv.cellForItem(at: indexPath)?.convert(cv.cellForItem(at: indexPath)?.bounds ?? .zero, to: overlayContainer) ?? .zero
+    let popupWidth: CGFloat = CGFloat(variants.count) * 42 + 12
+    let minX: CGFloat = 6
+    let maxX = max(minX, overlayContainer.bounds.width - popupWidth - 6)
+    let idealX = min(maxX, max(minX, cellFrame.midX - popupWidth / 2))
+    let idealY = max(4, cellFrame.minY - 52)
+    NSLayoutConstraint.activate([
+      popup.leadingAnchor.constraint(equalTo: overlayContainer.leadingAnchor, constant: idealX),
+      popup.topAnchor.constraint(equalTo: overlayContainer.topAnchor, constant: idealY),
+    ])
+    emojiSkinTonePopup = popup
   }
 
   private func handleGifCopyTapped(_ item: KeyboardSharedStore.KeyboardGifItem) {
@@ -6141,6 +6299,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func buildEmojiOverlay() {
+    ensureEmojiCatalogLoaded()
     let p = palette
     let header = UIView()
     header.translatesAutoresizingMaskIntoConstraints = false
@@ -6189,7 +6348,7 @@ final class KeyboardViewController: UIInputViewController {
     headerRow.addArrangedSubview(makeTabBtn("Emoji", .emoji))
     headerRow.addArrangedSubview(makeTabBtn("GIF", .gif))
 
-    // Tappable search box routed to the keyboard grid.
+    // Tappable search box: activates QWERTY underneath for fast EN/NL emoji or GIF search.
     let searchBox = UIControl()
     searchBox.backgroundColor = p.surfaceElevated
     searchBox.layer.cornerRadius = 8
@@ -6294,32 +6453,108 @@ final class KeyboardViewController: UIInputViewController {
     )
     headerRow.addArrangedSubview(closeBtn)
 
-    let contentStack = UIStackView()
-    if emojiPanelTab == .emoji {
-      buildEmojiTabContent(into: contentStack)
-    } else {
+    if emojiPanelTab == .gif {
+      let contentStack = UIStackView()
       buildGifTabContent(into: contentStack)
+      embedScrollList(header: header, contentStack: contentStack)
+      return
     }
-    embedScrollList(header: header, contentStack: contentStack)
-  }
 
-  private func buildEmojiTabContent(into stack: UIStackView) {
-    let p = palette
-    let trimmed = emojiSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    // Full-fledged virtualized Emoji picker inside overlayContainer.
+    let sectionLbl = UILabel()
+    sectionLbl.font = .systemFont(ofSize: 10.5, weight: .semibold)
+    sectionLbl.textColor = p.textMuted
+    sectionLbl.translatesAutoresizingMaskIntoConstraints = false
+    emojiSectionLabel = sectionLbl
 
-    let displayedEmojis: [String]
-    if !trimmed.isEmpty {
-      let terms = trimmed.split(separator: " ").map(String.init)
-      displayedEmojis = Self.allSearchableEmojis.compactMap { item in
-        let hay = "\(item.emoji) \(item.keywords)"
-        return terms.allSatisfy({ hay.contains($0) }) ? item.emoji : nil
-      }
-    } else {
-      // Category strip
-      let catRow = makeRowStack(spacing: 4)
-      catRow.distribution = .fillEqually
-      for (idx, cat) in Self.emojiCategories.enumerated() {
-        let active = emojiCategoryIndex == idx
+    let layout = UICollectionViewFlowLayout()
+    layout.minimumInteritemSpacing = 2
+    layout.minimumLineSpacing = 2
+    layout.sectionInset = UIEdgeInsets(top: 2, left: 6, bottom: 4, right: 6)
+    layout.scrollDirection = emojiSearchActive ? .horizontal : .vertical
+
+    let cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
+    cv.backgroundColor = .clear
+    cv.showsVerticalScrollIndicator = !emojiSearchActive
+    cv.showsHorizontalScrollIndicator = false
+    cv.alwaysBounceVertical = !emojiSearchActive
+    cv.alwaysBounceHorizontal = emojiSearchActive
+    cv.translatesAutoresizingMaskIntoConstraints = false
+    cv.register(EmojiGridCell.self, forCellWithReuseIdentifier: EmojiGridCell.reuseId)
+    cv.dataSource = self
+    cv.delegate = self
+
+    let emptyLabel = UILabel()
+    emptyLabel.font = .systemFont(ofSize: 12, weight: .medium)
+    emptyLabel.textColor = p.textMuted
+    emptyLabel.textAlignment = .center
+    emptyLabel.numberOfLines = 2
+    emptyLabel.isHidden = true
+    cv.backgroundView = emptyLabel
+
+    let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleEmojiGridLongPress(_:)))
+    longPress.minimumPressDuration = 0.28
+    cv.addGestureRecognizer(longPress)
+    emojiCollectionView = cv
+
+    overlayContainer.addSubview(header)
+    overlayContainer.addSubview(sectionLbl)
+    overlayContainer.addSubview(cv)
+
+    var constraints: [NSLayoutConstraint] = [
+      header.topAnchor.constraint(equalTo: overlayContainer.topAnchor),
+      header.leadingAnchor.constraint(equalTo: overlayContainer.leadingAnchor),
+      header.trailingAnchor.constraint(equalTo: overlayContainer.trailingAnchor),
+
+      sectionLbl.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 1),
+      sectionLbl.leadingAnchor.constraint(equalTo: overlayContainer.leadingAnchor, constant: 10),
+      sectionLbl.trailingAnchor.constraint(equalTo: overlayContainer.trailingAnchor, constant: -10),
+      sectionLbl.heightAnchor.constraint(equalToConstant: 14),
+
+      cv.topAnchor.constraint(equalTo: sectionLbl.bottomAnchor, constant: 2),
+      cv.leadingAnchor.constraint(equalTo: overlayContainer.leadingAnchor),
+      cv.trailingAnchor.constraint(equalTo: overlayContainer.trailingAnchor),
+    ]
+
+    if !emojiSearchActive {
+      // Native bottom dock: ABC | 9 Categories | Backspace (hold-to-repeat)
+      let dock = UIView()
+      dock.backgroundColor = p.surfaceBg
+      dock.translatesAutoresizingMaskIntoConstraints = false
+      overlayContainer.addSubview(dock)
+
+      let dockRow = makeRowStack(spacing: 3)
+      dockRow.alignment = .center
+      dock.addSubview(dockRow)
+      NSLayoutConstraint.activate([
+        dockRow.topAnchor.constraint(equalTo: dock.topAnchor, constant: 3),
+        dockRow.bottomAnchor.constraint(equalTo: dock.bottomAnchor, constant: -3),
+        dockRow.leadingAnchor.constraint(equalTo: dock.leadingAnchor, constant: 6),
+        dockRow.trailingAnchor.constraint(equalTo: dock.trailingAnchor, constant: -6),
+      ])
+
+      let abcBtn = UIButton(type: .system)
+      abcBtn.setTitle("ABC", for: .normal)
+      abcBtn.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
+      abcBtn.setTitleColor(p.textPrimary, for: .normal)
+      abcBtn.backgroundColor = p.modifierBg
+      abcBtn.layer.cornerRadius = 7
+      abcBtn.layer.cornerCurve = .continuous
+      abcBtn.translatesAutoresizingMaskIntoConstraints = false
+      abcBtn.widthAnchor.constraint(equalToConstant: 40).isActive = true
+      abcBtn.heightAnchor.constraint(equalToConstant: 28).isActive = true
+      abcBtn.addAction(
+        UIAction { [weak self] _ in
+          self?.toggleOverlay(.emoji)
+        },
+        for: .touchUpInside
+      )
+      dockRow.addArrangedSubview(abcBtn)
+
+      let catStack = makeRowStack(spacing: 2)
+      catStack.distribution = .fillEqually
+      for (idx, cat) in emojiCatalog.enumerated() {
+        let active = emojiSearchQuery.isEmpty && emojiCategoryIndex == idx
         let btn = UIButton(type: .system)
         btn.setImage(
           UIImage(systemName: cat.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .medium)),
@@ -6327,71 +6562,65 @@ final class KeyboardViewController: UIInputViewController {
         )
         btn.accessibilityLabel = cat.title
         btn.tintColor = active ? p.accentBg : p.textMuted
-        btn.backgroundColor = active ? p.selectionBg : p.surfaceElevated
+        btn.backgroundColor = active ? p.selectionBg : .clear
         btn.layer.cornerRadius = 7
         btn.layer.cornerCurve = .continuous
-        btn.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        btn.heightAnchor.constraint(equalToConstant: 28).isActive = true
         btn.addAction(
           UIAction { [weak self] _ in
             guard let self else { return }
             self.triggerHaptic()
+            self.dismissEmojiSkinTonePopup()
+            self.emojiSearchQuery = ""
             self.emojiCategoryIndex = idx
             self.rebuildOverlay()
           },
           for: .touchUpInside
         )
-        catRow.addArrangedSubview(btn)
+        catStack.addArrangedSubview(btn)
       }
-      stack.addArrangedSubview(catRow)
+      dockRow.addArrangedSubview(catStack)
 
-      if emojiCategoryIndex == 0 {
-        displayedEmojis = recentEmojis
-      } else if Self.emojiCategories.indices.contains(emojiCategoryIndex) {
-        displayedEmojis = Self.emojiCategories[emojiCategoryIndex].items.map(\.emoji)
-      } else {
-        displayedEmojis = Self.emojiCategories[1].items.map(\.emoji)
-      }
+      let backBtn = UIButton(type: .system)
+      backBtn.setImage(
+        UIImage(systemName: "delete.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)),
+        for: .normal
+      )
+      backBtn.accessibilityLabel = "Backspace"
+      backBtn.tintColor = p.textPrimary
+      backBtn.backgroundColor = p.modifierBg
+      backBtn.layer.cornerRadius = 7
+      backBtn.layer.cornerCurve = .continuous
+      backBtn.translatesAutoresizingMaskIntoConstraints = false
+      backBtn.widthAnchor.constraint(equalToConstant: 36).isActive = true
+      backBtn.heightAnchor.constraint(equalToConstant: 28).isActive = true
+      backBtn.addAction(
+        UIAction { [weak self] _ in
+          self?.startEmojiBackspaceRepeat()
+        },
+        for: .touchDown
+      )
+      backBtn.addAction(
+        UIAction { [weak self] _ in
+          self?.stopEmojiBackspaceRepeat()
+        },
+        for: [.touchUpInside, .touchUpOutside, .touchCancel]
+      )
+      dockRow.addArrangedSubview(backBtn)
+
+      constraints.append(contentsOf: [
+        dock.leadingAnchor.constraint(equalTo: overlayContainer.leadingAnchor),
+        dock.trailingAnchor.constraint(equalTo: overlayContainer.trailingAnchor),
+        dock.bottomAnchor.constraint(equalTo: overlayContainer.bottomAnchor),
+        dock.heightAnchor.constraint(equalToConstant: 34),
+        cv.bottomAnchor.constraint(equalTo: dock.topAnchor, constant: -2),
+      ])
+    } else {
+      constraints.append(cv.bottomAnchor.constraint(equalTo: overlayContainer.bottomAnchor, constant: -2))
     }
 
-    if displayedEmojis.isEmpty {
-      let emptyText =
-        !trimmed.isEmpty
-        ? "No emoji matching “\(trimmed)”."
-        : "Your recently used emojis will appear here."
-      stack.addArrangedSubview(makeEmptyNotice(emptyText))
-      return
-    }
-
-    let columns = 8
-    var idx = 0
-    while idx < displayedEmojis.count {
-      let row = makeRowStack(spacing: 2)
-      row.distribution = .fillEqually
-      for col in 0..<columns {
-        if idx + col < displayedEmojis.count {
-          let ch = displayedEmojis[idx + col]
-          let btn = UIButton(type: .system)
-          btn.setTitle(ch, for: .normal)
-          btn.titleLabel?.font = .systemFont(ofSize: 25)
-          btn.layer.cornerRadius = 8
-          btn.layer.cornerCurve = .continuous
-          btn.heightAnchor.constraint(equalToConstant: 36).isActive = true
-          btn.addAction(
-            UIAction { [weak self] _ in
-              self?.insertEmojiFromPicker(ch)
-            },
-            for: .touchUpInside
-          )
-          row.addArrangedSubview(btn)
-        } else {
-          let spacer = UIView()
-          spacer.isUserInteractionEnabled = false
-          row.addArrangedSubview(spacer)
-        }
-      }
-      stack.addArrangedSubview(row)
-      idx += columns
-    }
+    NSLayoutConstraint.activate(constraints)
+    reloadEmojiCollection(scrollToTop: true)
   }
 
   private func buildGifTabContent(into stack: UIStackView) {
@@ -6562,5 +6791,108 @@ final class KeyboardViewController: UIInputViewController {
       }
     }
     return card
+  }
+}
+
+
+private final class EmojiGridCell: UICollectionViewCell {
+  static let reuseId = "DovoEmojiGridCell"
+
+  private let label = UILabel()
+  private let toneDot = UIView()
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    contentView.layer.cornerRadius = 8
+    contentView.layer.cornerCurve = .continuous
+
+    label.textAlignment = .center
+    label.font = .systemFont(ofSize: 29)
+    label.translatesAutoresizingMaskIntoConstraints = false
+
+    toneDot.layer.cornerRadius = 2
+    toneDot.isHidden = true
+    toneDot.translatesAutoresizingMaskIntoConstraints = false
+
+    contentView.addSubview(label)
+    contentView.addSubview(toneDot)
+    NSLayoutConstraint.activate([
+      label.topAnchor.constraint(equalTo: contentView.topAnchor),
+      label.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      label.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      label.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      toneDot.widthAnchor.constraint(equalToConstant: 4),
+      toneDot.heightAnchor.constraint(equalToConstant: 4),
+      toneDot.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -3),
+      toneDot.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -3),
+    ])
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  func configure(emoji: String, hasSkinTones: Bool, dotColor: UIColor, highlightColor: UIColor) {
+    label.text = emoji
+    toneDot.isHidden = !hasSkinTones
+    toneDot.backgroundColor = dotColor
+    self.highlightBg = highlightColor
+  }
+
+  private var highlightBg: UIColor = .clear
+
+  override var isHighlighted: Bool {
+    didSet {
+      contentView.backgroundColor = isHighlighted ? highlightBg : .clear
+    }
+  }
+}
+
+extension KeyboardViewController: UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+  func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+    emojiDisplayedItems.count
+  }
+
+  func collectionView(
+    _ collectionView: UICollectionView,
+    cellForItemAt indexPath: IndexPath
+  ) -> UICollectionViewCell {
+    let cell =
+      collectionView.dequeueReusableCell(withReuseIdentifier: EmojiGridCell.reuseId, for: indexPath)
+      as! EmojiGridCell
+    let item = emojiDisplayedItems[indexPath.item]
+    let p = palette
+    cell.configure(
+      emoji: displayEmoji(for: item),
+      hasSkinTones: item.toneTemplate != nil,
+      dotColor: p.textMuted.withAlphaComponent(0.5),
+      highlightColor: p.selectionBg
+    )
+    return cell
+  }
+
+  func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+    guard emojiDisplayedItems.indices.contains(indexPath.item) else { return }
+    let item = emojiDisplayedItems[indexPath.item]
+    insertEmojiFromPicker(displayEmoji(for: item))
+  }
+
+  func collectionView(
+    _ collectionView: UICollectionView,
+    layout collectionViewLayout: UICollectionViewLayout,
+    sizeForItemAt indexPath: IndexPath
+  ) -> CGSize {
+    if emojiSearchActive {
+      let side = max(36, min(44, collectionView.bounds.height - 6))
+      return CGSize(width: side, height: side)
+    }
+    let cols: CGFloat = isCompactLandscape ? 11 : 8
+    let available = max(240, collectionView.bounds.width - 12 - (cols - 1) * 2)
+    let side = floor(available / cols)
+    return CGSize(width: side, height: max(36, min(44, side)))
+  }
+
+  func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    dismissEmojiSkinTonePopup()
   }
 }

@@ -12,22 +12,26 @@ import java.util.UUID
 
 internal object DovoKeyboardStore {
   const val FILE_CLIPBOARD = "clipboard-history.json"
+  const val FILE_CLIPBOARD_SYNC = "clipboard-sync.json"
   const val FILE_SNIPPETS = "snippets.json"
   const val FILE_CONFIG = "config.json"
   const val FILE_CATALOG = "catalog.json"
   const val FILE_PENDING_DICTATION = "pending-dictation.json"
   const val FILE_RECENT_EMOJIS = "recent-emojis.json"
+  const val FILE_EMOJI_SKIN_TONES = "emoji-skin-tones.json"
 
   private const val MAX_CLIPBOARD_ITEMS = 50
   private const val MAX_CLIPBOARD_CHARS = 8000
 
   private val allowedFiles = setOf(
     FILE_CLIPBOARD,
+    FILE_CLIPBOARD_SYNC,
     FILE_SNIPPETS,
     FILE_CONFIG,
     FILE_CATALOG,
     FILE_PENDING_DICTATION,
     FILE_RECENT_EMOJIS,
+    FILE_EMOJI_SKIN_TONES,
   )
 
   // Store tokens and clipboard history in noBackupFilesDir so Android Auto Backup never uploads them.
@@ -446,8 +450,165 @@ internal object DovoKeyboardStore {
     return result
   }
 
+  data class ClipboardSyncConfig(
+    val enabled: Boolean,
+    val autoShare: Boolean,
+    val runtimeId: String,
+    val runtimeName: String,
+    val endpoint: String,
+    val token: String,
+    val vault: String,
+    val keyBase64: String,
+    val cursor: String?,
+    val deviceLabel: String,
+    val retentionDays: Int,
+    val pendingRemove: List<String>,
+    val lastSyncedAt: String?,
+  )
+
+  data class BundledEmojiItem(
+    val emoji: String,
+    val keywords: String,
+    val toneTemplate: String?,
+  ) {
+    fun variants(): List<String> {
+      val tpl = toneTemplate ?: return listOf(emoji)
+      val tones = listOf("\uD83C\uDFFB", "\uD83C\uDFFC", "\uD83C\uDFFD", "\uD83C\uDFFE", "\uD83C\uDFFF")
+      return listOf(emoji) + tones.map { tpl.replace("\u0001", it) }
+    }
+  }
+
+  data class BundledEmojiCategory(
+    val id: String,
+    val iconLabel: String,
+    val title: String,
+    val items: List<BundledEmojiItem>,
+  )
+
+  private var cachedEmojiCatalog: List<BundledEmojiCategory>? = null
+
+  fun loadBundledEmojiCatalog(context: Context): List<BundledEmojiCategory> {
+    cachedEmojiCatalog?.let { return it }
+    val resId = context.resources.getIdentifier("dovo_emojis", "raw", context.packageName)
+    if (resId == 0) return emptyList()
+    val categories = mutableListOf(
+      BundledEmojiCategory("recent", "🕒", "Frequently Used", emptyList()),
+    )
+    val iconById = mapOf(
+      "smileys" to "😀",
+      "nature" to "🐻",
+      "food" to "🍔",
+      "activity" to "⚽",
+      "travel" to "✈️",
+      "objects" to "💡",
+      "symbols" to "❤️",
+      "flags" to "🏁",
+    )
+    runCatching {
+      val raw = context.resources.openRawResource(resId).bufferedReader(Charsets.UTF_8).use { it.readText() }
+      val root = JSONObject(raw)
+      val arr = root.optJSONArray("c") ?: JSONArray()
+      for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val id = obj.optString("id")
+        val title = obj.optString("title")
+        val rawItems = obj.optJSONArray("items") ?: JSONArray()
+        val items = ArrayList<BundledEmojiItem>(rawItems.length())
+        for (j in 0 until rawItems.length()) {
+          val tuple = rawItems.optJSONArray(j) ?: continue
+          if (tuple.length() < 2) continue
+          val emoji = tuple.optString(0)
+          val kws = tuple.optString(1)
+          val tpl = if (tuple.length() >= 3 && !tuple.isNull(2)) tuple.optString(2).takeIf { it.isNotEmpty() } else null
+          if (emoji.isNotEmpty()) {
+            items.add(BundledEmojiItem(emoji, kws, tpl))
+          }
+        }
+        categories.add(BundledEmojiCategory(id, iconById[id] ?: "😀", title, items))
+      }
+    }
+    if (categories.size > 1) {
+      cachedEmojiCatalog = categories
+    }
+    return categories
+  }
+
+  fun loadEmojiSkinTones(context: Context): MutableMap<String, String> {
+    val raw = readText(context, FILE_EMOJI_SKIN_TONES) ?: return mutableMapOf()
+    val map = mutableMapOf<String, String>()
+    runCatching {
+      val obj = JSONObject(raw)
+      val keys = obj.keys()
+      while (keys.hasNext()) {
+        val k = keys.next()
+        val v = obj.optString(k)
+        if (k.isNotEmpty() && v.isNotEmpty()) map[k] = v
+      }
+    }
+    return map
+  }
+
+  fun saveEmojiSkinTone(context: Context, base: String, variant: String): MutableMap<String, String> {
+    val map = loadEmojiSkinTones(context)
+    if (variant == base) map.remove(base) else map[base] = variant
+    val obj = JSONObject()
+    for ((k, v) in map) obj.put(k, v)
+    writeText(context, FILE_EMOJI_SKIN_TONES, obj.toString())
+    return map
+  }
+
+  fun loadClipboardSyncConfig(context: Context): ClipboardSyncConfig? {
+    val raw = readText(context, FILE_CLIPBOARD_SYNC) ?: return null
+    if (raw.isBlank()) return null
+    return runCatching {
+      val obj = JSONObject(raw)
+      val rem = mutableListOf<String>()
+      val remArr = obj.optJSONArray("pendingRemove") ?: JSONArray()
+      for (i in 0 until remArr.length()) {
+        val id = remArr.optString(i).trim()
+        if (id.isNotEmpty()) rem.add(id)
+      }
+      val days = obj.optInt("retentionDays", 7).let { if (it == 1 || it == 30) it else 7 }
+      ClipboardSyncConfig(
+        enabled = obj.optBoolean("enabled", false),
+        autoShare = obj.optBoolean("autoShare", true),
+        runtimeId = obj.optString("runtimeId", ""),
+        runtimeName = obj.optString("runtimeName", ""),
+        endpoint = obj.optString("endpoint", ""),
+        token = obj.optString("token", ""),
+        vault = obj.optString("vault", ""),
+        keyBase64 = obj.optString("keyBase64", ""),
+        cursor = obj.optString("cursor", "").takeIf { it.isNotEmpty() },
+        deviceLabel = obj.optString("deviceLabel", "Android").ifBlank { "Android" },
+        retentionDays = days,
+        pendingRemove = rem,
+        lastSyncedAt = obj.optString("lastSyncedAt", "").takeIf { it.isNotEmpty() },
+      )
+    }.getOrNull()
+  }
+
+  fun saveClipboardSyncConfig(context: Context, cfg: ClipboardSyncConfig) {
+    val remArr = JSONArray()
+    for (id in cfg.pendingRemove) remArr.put(id)
+    val obj = JSONObject()
+      .put("enabled", cfg.enabled)
+      .put("autoShare", cfg.autoShare)
+      .put("runtimeId", cfg.runtimeId)
+      .put("runtimeName", cfg.runtimeName)
+      .put("endpoint", cfg.endpoint)
+      .put("token", cfg.token)
+      .put("vault", cfg.vault)
+      .put("keyBase64", cfg.keyBase64)
+      .put("deviceLabel", cfg.deviceLabel)
+      .put("retentionDays", cfg.retentionDays)
+      .put("pendingRemove", remArr)
+    if (!cfg.cursor.isNullOrEmpty()) obj.put("cursor", cfg.cursor)
+    if (!cfg.lastSyncedAt.isNullOrEmpty()) obj.put("lastSyncedAt", cfg.lastSyncedAt)
+    writeText(context, FILE_CLIPBOARD_SYNC, obj.toString())
+  }
+
   fun recordRecentEmoji(context: Context, emoji: String): List<String> {
-    val next = (listOf(emoji) + loadRecentEmojis(context).filterNot { it == emoji }).take(32)
+    val next = (listOf(emoji) + loadRecentEmojis(context).filterNot { it == emoji }).take(40)
     val array = JSONArray()
     for (item in next) array.put(item)
     writeText(context, FILE_RECENT_EMOJIS, array.toString())

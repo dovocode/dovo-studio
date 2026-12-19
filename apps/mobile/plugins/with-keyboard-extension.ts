@@ -40,7 +40,11 @@ const KEYBOARD_SOURCE_FILES = [
   'KeyboardTranscriber.swift',
   'KeyboardViewController.swift',
 ] as const
-const KEYBOARD_RESOURCE_FILES = ['microphone.html', 'microphone-worklet.js'] as const
+const KEYBOARD_RESOURCE_FILES = [
+  'microphone.html',
+  'microphone-worklet.js',
+  'dovo-emojis.json',
+] as const
 const KEYBOARD_ALL_FILES = [
   'Info.plist',
   'DovoKeyboard.entitlements',

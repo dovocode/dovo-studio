@@ -203,6 +203,7 @@ describe('with-keyboard-extension', () => {
       expect(serialized).toContain('KeyboardTranscriber.swift')
       expect(serialized).toContain('microphone.html')
       expect(serialized).toContain('microphone-worklet.js')
+      expect(serialized).toContain('dovo-emojis.json')
 
       // Re-running must stay idempotent and update buildNumber without duplicating targets.
       const createdAgain = configureKeyboardXcodeTarget(project, {

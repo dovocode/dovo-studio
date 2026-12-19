@@ -1,3 +1,4 @@
+import { createWebCryptoClipboardCipher, type ClipboardCipherBridge } from '@dovo/protocol'
 import { requireOptionalNativeModule } from 'expo'
 import { Linking, Platform } from 'react-native'
 import {
@@ -30,12 +31,43 @@ type DovoKeyboardNativeModule = {
   }>
   openKeyboardSettings(): Promise<boolean>
   showInputMethodPicker?: () => Promise<boolean>
+  sealClipboardClip?: (
+    keyBase64: string,
+    vault: string,
+    id: string,
+    expires: number,
+    payloadJson: string,
+  ) => Promise<string>
+  openClipboardClip?: (
+    keyBase64: string,
+    vault: string,
+    id: string,
+    expires: number,
+    ciphertext: string,
+  ) => Promise<string>
+}
+
+export type KeyboardClipboardSyncState = {
+  readonly enabled: boolean
+  readonly autoShare: boolean
+  readonly runtimeId: string
+  readonly runtimeName: string
+  readonly endpoint: string
+  readonly token: string
+  readonly vault: string
+  readonly keyBase64: string
+  readonly cursor?: string
+  readonly deviceLabel: string
+  readonly retentionDays: 1 | 7 | 30
+  readonly pendingRemove: readonly string[]
+  readonly lastSyncedAt?: string
 }
 
 const nativeKeyboard = requireOptionalNativeModule<DovoKeyboardNativeModule>('DovoKeyboard')
 
 const FILE_NAMES = {
   clipboardHistory: 'clipboard-history.json',
+  clipboardSync: 'clipboard-sync.json',
   snippets: 'snippets.json',
   config: 'config.json',
   catalog: 'catalog.json',
@@ -149,6 +181,64 @@ export async function writePendingKeyboardDictation(
   dictation: KeyboardPendingDictation | null,
 ): Promise<void> {
   await writeStoreFile(FILE_NAMES.pendingDictation, dictation ? JSON.stringify(dictation) : '')
+}
+
+export async function readKeyboardClipboardSyncState(): Promise<KeyboardClipboardSyncState | null> {
+  const raw = await readStoreFile(FILE_NAMES.clipboardSync)
+  if (!raw || !raw.trim()) return null
+  try {
+    const parsed = JSON.parse(raw) as Partial<KeyboardClipboardSyncState>
+    if (!parsed || typeof parsed !== 'object') return null
+    const days =
+      parsed.retentionDays === 1 || parsed.retentionDays === 30 ? parsed.retentionDays : 7
+    return {
+      enabled: parsed.enabled === true,
+      autoShare: parsed.autoShare !== false,
+      runtimeId: typeof parsed.runtimeId === 'string' ? parsed.runtimeId : '',
+      runtimeName: typeof parsed.runtimeName === 'string' ? parsed.runtimeName : '',
+      endpoint: typeof parsed.endpoint === 'string' ? parsed.endpoint : '',
+      token: typeof parsed.token === 'string' ? parsed.token : '',
+      vault: typeof parsed.vault === 'string' ? parsed.vault : '',
+      keyBase64: typeof parsed.keyBase64 === 'string' ? parsed.keyBase64 : '',
+      cursor: typeof parsed.cursor === 'string' && parsed.cursor ? parsed.cursor : undefined,
+      deviceLabel:
+        typeof parsed.deviceLabel === 'string' && parsed.deviceLabel.trim()
+          ? parsed.deviceLabel.trim()
+          : Platform.OS === 'android'
+            ? 'Android'
+            : 'iPhone',
+      retentionDays: days,
+      pendingRemove: Array.isArray(parsed.pendingRemove)
+        ? parsed.pendingRemove.filter((item): item is string => typeof item === 'string')
+        : [],
+      lastSyncedAt:
+        typeof parsed.lastSyncedAt === 'string' && parsed.lastSyncedAt
+          ? parsed.lastSyncedAt
+          : undefined,
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function writeKeyboardClipboardSyncState(
+  state: KeyboardClipboardSyncState | null,
+): Promise<void> {
+  await writeStoreFile(FILE_NAMES.clipboardSync, state ? JSON.stringify(state) : '')
+}
+
+export function createNativeClipboardCipher(): ClipboardCipherBridge | null {
+  if (nativeKeyboard?.sealClipboardClip && nativeKeyboard?.openClipboardClip) {
+    const seal = nativeKeyboard.sealClipboardClip
+    const open = nativeKeyboard.openClipboardClip
+    return {
+      seal: ({ keyBase64, vault, id, expires, payloadJson }) =>
+        seal(keyBase64, vault, id, expires, payloadJson),
+      open: ({ keyBase64, vault, id, expires, ciphertext }) =>
+        open(keyBase64, vault, id, expires, ciphertext),
+    }
+  }
+  return createWebCryptoClipboardCipher()
 }
 
 export function defaultKeyboardConfig(): KeyboardConfig {

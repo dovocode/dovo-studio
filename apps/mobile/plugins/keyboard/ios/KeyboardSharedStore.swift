@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import ImageIO
 import UIKit
@@ -5,11 +6,69 @@ import UIKit
 struct KeyboardClipboardEntry: Codable {
   let id: String
   let text: String
-  let source: String
-  let sourceLabel: String?
+  var source: String
+  var sourceLabel: String?
   var pinned: Bool
   let createdAt: String
   var updatedAt: String
+}
+
+struct KeyboardClipboardSyncConfig: Codable {
+  var enabled: Bool
+  var autoShare: Bool
+  var runtimeId: String
+  var runtimeName: String
+  var endpoint: String
+  var token: String
+  var vault: String
+  var keyBase64: String
+  var cursor: String?
+  var deviceLabel: String
+  var retentionDays: Int
+  var pendingRemove: [String]
+  var lastSyncedAt: String?
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
+    autoShare = (try? c.decodeIfPresent(Bool.self, forKey: .autoShare)) ?? true
+    runtimeId = (try? c.decodeIfPresent(String.self, forKey: .runtimeId)) ?? ""
+    runtimeName = (try? c.decodeIfPresent(String.self, forKey: .runtimeName)) ?? ""
+    endpoint = (try? c.decodeIfPresent(String.self, forKey: .endpoint)) ?? ""
+    token = (try? c.decodeIfPresent(String.self, forKey: .token)) ?? ""
+    vault = (try? c.decodeIfPresent(String.self, forKey: .vault)) ?? ""
+    keyBase64 = (try? c.decodeIfPresent(String.self, forKey: .keyBase64)) ?? ""
+    cursor = try? c.decodeIfPresent(String.self, forKey: .cursor)
+    deviceLabel = (try? c.decodeIfPresent(String.self, forKey: .deviceLabel)) ?? "iPhone"
+    let rawDays = (try? c.decodeIfPresent(Int.self, forKey: .retentionDays)) ?? 7
+    retentionDays = (rawDays == 1 || rawDays == 30) ? rawDays : 7
+    pendingRemove = (try? c.decodeIfPresent([String].self, forKey: .pendingRemove)) ?? []
+    lastSyncedAt = try? c.decodeIfPresent(String.self, forKey: .lastSyncedAt)
+  }
+}
+
+struct BundledEmojiItem {
+  let emoji: String
+  let keywords: String
+  let toneTemplate: String?
+
+  static let skinTones: [String] = ["\u{1F3FB}", "\u{1F3FC}", "\u{1F3FD}", "\u{1F3FE}", "\u{1F3FF}"]
+
+  func variants() -> [String] {
+    guard let tpl = toneTemplate else { return [emoji] }
+    var list = [emoji]
+    for tone in Self.skinTones {
+      list.append(tpl.replacingOccurrences(of: "\u{0001}", with: tone))
+    }
+    return list
+  }
+}
+
+struct BundledEmojiCategory {
+  let id: String
+  let icon: String
+  let title: String
+  let items: [BundledEmojiItem]
 }
 
 struct KeyboardSnippet: Codable {
@@ -385,7 +444,7 @@ final class KeyboardSharedStore {
     } else {
       entries.insert(
         KeyboardClipboardEntry(
-          id: UUID().uuidString,
+          id: UUID().uuidString.lowercased(),
           text: clipped,
           source: "local",
           sourceLabel: nil,
@@ -485,11 +544,313 @@ final class KeyboardSharedStore {
   func recordRecentEmoji(_ emoji: String) -> [String] {
     var list = loadRecentEmojis().filter { $0 != emoji }
     list.insert(emoji, at: 0)
-    if list.count > 32 { list = Array(list.prefix(32)) }
+    if list.count > 40 { list = Array(list.prefix(40)) }
     if let url = fileURL("recent-emojis.json"), let data = try? encoder.encode(list) {
       try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
     return list
+  }
+
+  func loadEmojiSkinTones() -> [String: String] {
+    guard let url = fileURL("emoji-skin-tones.json"),
+      let data = try? Data(contentsOf: url),
+      let map = try? decoder.decode([String: String].self, from: data)
+    else { return [:] }
+    return map
+  }
+
+  @discardableResult
+  func saveEmojiSkinTone(base: String, variant: String) -> [String: String] {
+    var map = loadEmojiSkinTones()
+    if variant == base {
+      map.removeValue(forKey: base)
+    } else {
+      map[base] = variant
+    }
+    if let url = fileURL("emoji-skin-tones.json"), let data = try? encoder.encode(map) {
+      try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+    return map
+  }
+
+  private static var cachedEmojiCatalog: [BundledEmojiCategory]?
+
+  func loadBundledEmojiCatalog() -> [BundledEmojiCategory] {
+    if let cached = Self.cachedEmojiCatalog { return cached }
+    let bundle = Bundle(for: KeyboardSharedStore.self)
+    guard let url = bundle.url(forResource: "dovo-emojis", withExtension: "json"),
+      let data = try? Data(contentsOf: url),
+      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let rawCategories = root["c"] as? [[String: Any]]
+    else {
+      return []
+    }
+    var categories: [BundledEmojiCategory] = [
+      BundledEmojiCategory(id: "recent", icon: "clock", title: "Frequently Used", items: [])
+    ]
+    for raw in rawCategories {
+      guard let id = raw["id"] as? String,
+        let icon = raw["icon"] as? String,
+        let title = raw["title"] as? String,
+        let rawItems = raw["items"] as? [[Any]]
+      else { continue }
+      var items: [BundledEmojiItem] = []
+      items.reserveCapacity(rawItems.count)
+      for tuple in rawItems {
+        guard tuple.count >= 2,
+          let emoji = tuple[0] as? String,
+          let keywords = tuple[1] as? String
+        else { continue }
+        let toneTpl = tuple.count >= 3 ? (tuple[2] as? String) : nil
+        items.append(BundledEmojiItem(emoji: emoji, keywords: keywords, toneTemplate: toneTpl))
+      }
+      categories.append(BundledEmojiCategory(id: id, icon: icon, title: title, items: items))
+    }
+    Self.cachedEmojiCatalog = categories
+    return categories
+  }
+
+  // MARK: - E2E Encrypted Clipboard Sync (dovo.clipboard.v1)
+
+  func loadClipboardSyncConfig() -> KeyboardClipboardSyncConfig? {
+    guard let url = fileURL("clipboard-sync.json"),
+      let data = try? Data(contentsOf: url),
+      !data.isEmpty,
+      let cfg = try? decoder.decode(KeyboardClipboardSyncConfig.self, from: data)
+    else { return nil }
+    return cfg
+  }
+
+  func saveClipboardSyncConfig(_ cfg: KeyboardClipboardSyncConfig) {
+    guard let url = fileURL("clipboard-sync.json"),
+      let data = try? encoder.encode(cfg)
+    else { return }
+    try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  }
+
+  private static func decodeBase64Flexible(_ value: String) -> Data? {
+    var s = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    let rem = s.count % 4
+    if rem > 0 { s += String(repeating: "=", count: 4 - rem) }
+    return Data(base64Encoded: s)
+  }
+
+  private static func encodeBase64Url(_ data: Data) -> String {
+    data.base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+  }
+
+  private static func isValidUUID(_ value: String) -> Bool {
+    UUID(uuidString: value) != nil
+  }
+
+  private func sealClipboardEnvelope(
+    key: SymmetricKey,
+    vault: String,
+    id: String,
+    expires: Int64,
+    text: String,
+    source: String,
+    created: Int64
+  ) -> [String: Any]? {
+    let payload: [String: Any] = [
+      "text": String(text.prefix(Self.maxClipboardChars)),
+      "source": String(source.prefix(256)),
+      "created": created,
+    ]
+    guard let plain = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+    let aad = Data("[\"\(vault)\",\"\(id)\",\(expires)]".utf8)
+    let nonce = AES.GCM.Nonce()
+    guard let sealed = try? AES.GCM.seal(plain, using: key, nonce: nonce, authenticating: aad) else {
+      return nil
+    }
+    var combined = Data()
+    combined.append(contentsOf: sealed.nonce)
+    combined.append(sealed.ciphertext)
+    combined.append(sealed.tag)
+    return [
+      "id": id,
+      "expires": expires,
+      "ciphertext": Self.encodeBase64Url(combined),
+    ]
+  }
+
+  private func openClipboardEnvelope(
+    key: SymmetricKey,
+    vault: String,
+    raw: [String: Any]
+  ) -> (id: String, text: String, source: String, created: Int64)? {
+    guard let id = raw["id"] as? String,
+      let ciphertext = raw["ciphertext"] as? String,
+      let expiresNum = raw["expires"] as? NSNumber,
+      let combined = Self.decodeBase64Flexible(ciphertext),
+      combined.count >= 28
+    else { return nil }
+    let expires = expiresNum.int64Value
+    let aad = Data("[\"\(vault)\",\"\(id)\",\(expires)]".utf8)
+    guard let box = try? AES.GCM.SealedBox(combined: combined),
+      let plain = try? AES.GCM.open(box, using: key, authenticating: aad),
+      let json = try? JSONSerialization.jsonObject(with: plain) as? [String: Any],
+      let text = json["text"] as? String,
+      let source = json["source"] as? String,
+      let createdNum = json["created"] as? NSNumber
+    else { return nil }
+    return (id: id, text: text, source: source, created: createdNum.int64Value)
+  }
+
+  /// Syncs clipboard clips directly with the paired computer's E2E-encrypted `/api/desktop/clipboard` vault.
+  func syncClipboardWithVault(
+    pushEntries: [KeyboardClipboardEntry] = [],
+    removeIds: [String] = [],
+    completion: @escaping (Result<[KeyboardClipboardEntry], Error>) -> Void
+  ) {
+    guard var sync = loadClipboardSyncConfig(),
+      sync.enabled,
+      !sync.endpoint.isEmpty,
+      !sync.token.isEmpty,
+      !sync.vault.isEmpty,
+      let keyData = Self.decodeBase64Flexible(sync.keyBase64),
+      keyData.count == 32
+    else {
+      completion(.success(loadClipboardHistory()))
+      return
+    }
+
+    let key = SymmetricKey(data: keyData)
+    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+    let ttlMs = Int64(max(1, min(30, sync.retentionDays))) * 86_400_000
+
+    let combinedRemoves = Array(Set(sync.pendingRemove + removeIds).filter { Self.isValidUUID($0) }).prefix(200)
+    var envelopes: [[String: Any]] = []
+    var pushedIds: [String: String] = [:] // oldId -> vaultUuid
+    for entry in pushEntries.prefix(25) {
+      let clipId = Self.isValidUUID(entry.id) ? entry.id.lowercased() : UUID().uuidString.lowercased()
+      let createdMs: Int64
+      if let dt = isoFormatter.date(from: entry.createdAt) {
+        createdMs = Int64(dt.timeIntervalSince1970 * 1000.0)
+      } else {
+        createdMs = nowMs
+      }
+      if let env = sealClipboardEnvelope(
+        key: key,
+        vault: sync.vault,
+        id: clipId,
+        expires: nowMs + ttlMs,
+        text: entry.text,
+        source: entry.sourceLabel ?? sync.deviceLabel,
+        created: createdMs
+      ) {
+        envelopes.append(env)
+        pushedIds[entry.id] = clipId
+      }
+    }
+
+    var body: [String: Any] = [
+      "vault": sync.vault,
+      "add": envelopes,
+      "remove": Array(combinedRemoves),
+    ]
+    if let cursor = sync.cursor, !cursor.isEmpty, envelopes.isEmpty, combinedRemoves.isEmpty {
+      body["cursor"] = cursor
+    }
+
+    let base = sync.endpoint.hasSuffix("/") ? String(sync.endpoint.dropLast()) : sync.endpoint
+    guard let url = URL(string: base + "/api/desktop/clipboard"),
+      let bodyData = try? JSONSerialization.data(withJSONObject: body)
+    else {
+      completion(.failure(apiError("Invalid clipboard sync endpoint.")))
+      return
+    }
+    var req = URLRequest(url: url, timeoutInterval: 8)
+    req.httpMethod = "POST"
+    req.setValue("Bearer \(sync.token)", forHTTPHeaderField: "Authorization")
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.httpBody = bodyData
+
+    URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
+      guard let self else { return }
+      if let error = error {
+        if !removeIds.isEmpty {
+          sync.pendingRemove = Array(Set(sync.pendingRemove + removeIds).filter { Self.isValidUUID($0) })
+          self.saveClipboardSyncConfig(sync)
+        }
+        completion(.failure(error))
+        return
+      }
+      let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+      guard (200..<300).contains(status),
+        let data = data,
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      else {
+        completion(.failure(self.extractError(data: data, status: status)))
+        return
+      }
+
+      if let nextCursor = json["cursor"] as? String {
+        sync.cursor = nextCursor
+      }
+      sync.pendingRemove = sync.pendingRemove.filter { !combinedRemoves.contains($0) }
+      sync.lastSyncedAt = self.nowIso()
+      self.saveClipboardSyncConfig(sync)
+
+      var current = self.loadClipboardHistory()
+      // Mark pushed local clips as synced so we don't duplicate them.
+      if !pushedIds.isEmpty {
+        current = current.map { item in
+          if let newId = pushedIds[item.id] {
+            return KeyboardClipboardEntry(
+              id: newId,
+              text: item.text,
+              source: "synced",
+              sourceLabel: item.sourceLabel ?? sync.deviceLabel,
+              pinned: item.pinned,
+              createdAt: item.createdAt,
+              updatedAt: item.updatedAt
+            )
+          }
+          return item
+        }
+      }
+
+      if let rawEntries = json["entries"] as? [[String: Any]] {
+        let pinnedByText = Dictionary(
+          current.filter { $0.pinned }.map { ($0.text, true) },
+          uniquingKeysWith: { a, _ in a }
+        )
+        let localOnly = current.filter { $0.source != "synced" }
+        var syncedList: [KeyboardClipboardEntry] = []
+        var seenTexts = Set<String>()
+        for raw in rawEntries {
+          guard let opened = self.openClipboardEnvelope(key: key, vault: sync.vault, raw: raw) else {
+            continue
+          }
+          let trimmed = opened.text.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !trimmed.isEmpty, !seenTexts.contains(trimmed) else { continue }
+          seenTexts.insert(trimmed)
+          let iso = self.isoFormatter.string(from: Date(timeIntervalSince1970: Double(opened.created) / 1000.0))
+          syncedList.append(
+            KeyboardClipboardEntry(
+              id: opened.id,
+              text: trimmed,
+              source: "synced",
+              sourceLabel: opened.source.isEmpty ? sync.runtimeName : opened.source,
+              pinned: pinnedByText[trimmed] ?? false,
+              createdAt: iso,
+              updatedAt: iso
+            )
+          )
+        }
+        let filteredLocal = localOnly.filter { !seenTexts.contains($0.text) }
+        current = self.trimClipboard(syncedList + filteredLocal)
+        self.saveClipboardHistory(current)
+      } else if !pushedIds.isEmpty {
+        current = self.trimClipboard(current)
+        self.saveClipboardHistory(current)
+      }
+      completion(.success(current))
+    }.resume()
   }
 
   struct KeyboardGifItem {
