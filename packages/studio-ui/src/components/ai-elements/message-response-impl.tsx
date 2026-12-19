@@ -90,16 +90,22 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
 }: MessageResponseProps) {
   const { themePalette, codeTheme, importedCodeThemes } = useAppPreferences(messageCodeThemeKeys)
   const referenced = useMemo(() => {
-    if (!referenceResources) return { text: children, chips: noReferenceChips }
+    const hasStudioToken = children.includes('studio:') || children.includes('runtime:')
+    if (!referenceResources && !hasStudioToken) return { text: children, chips: noReferenceChips }
+    const effectiveResources: ComposerReferenceResources = referenceResources ?? {
+      skills: [],
+      mcpServers: [],
+    }
     const chips = new Map<string, ComposerReference & { source: string }>()
     // Keep authored links separate from the links used only by this render.
     let prefix = 'https://dovo-reference.invalid/'
     while (children.includes(prefix)) prefix += '_/'
     let text = ''
     let offset = 0
-    const found = studioOnly
-      ? studioMessageReferences(children, referenceResources)
-      : messageReferences(children, referenceResources)
+    const found =
+      studioOnly || !referenceResources
+        ? studioMessageReferences(children, effectiveResources)
+        : messageReferences(children, effectiveResources)
     for (const reference of found) {
       const href = `${prefix}${chips.size}`
       chips.set(href, { ...reference, source: children.slice(reference.start, reference.end) })
@@ -141,18 +147,40 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
         if (reference) return <MessageReference reference={reference} />
         const internal = props.href && parseStudioLink(props.href)
         if (internal) {
-          const iconKey = internal.kind === 'settings' ? 'file-config' : 'thread'
-          const pillKind = internal.kind === 'settings' ? 'studio' : 'thread'
+          const iconKey =
+            internal.kind === 'settings'
+              ? 'file-config'
+              : internal.kind === 'browser'
+                ? 'browser'
+                : internal.kind === 'runtime'
+                  ? 'runtime'
+                  : internal.kind === 'studio'
+                    ? 'studio'
+                    : 'thread'
+          const pillKind =
+            internal.kind === 'settings'
+              ? 'studio'
+              : internal.kind === 'browser'
+                ? 'browser'
+                : internal.kind === 'runtime'
+                  ? 'runtime'
+                  : internal.kind === 'studio'
+                    ? 'studio'
+                    : 'thread'
+          const linkTitle =
+            internal.kind === 'settings'
+              ? 'Open settings. No value will change.'
+              : internal.kind === 'browser'
+                ? 'Open referenced browser tab'
+                : internal.kind === 'runtime'
+                  ? 'Switch to referenced computer'
+                  : 'Open referenced thread'
           return (
             <a
               {...props}
               className="dovo-composer-reference dovo-composer-reference-link"
               data-reference-kind={pillKind}
-              title={
-                internal.kind === 'settings'
-                  ? 'Open settings. No value will change.'
-                  : 'Open referenced thread'
-              }
+              title={linkTitle}
             >
               <span
                 className="dovo-composer-reference-icon"
@@ -231,6 +259,46 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
             }
           }
         }
+        if (!('data-block' in codeProps)) {
+          const inlineText = extractCodeText(codeProps.children).trim()
+          const internalCode = inlineText.startsWith('studio:')
+            ? parseStudioLink(inlineText)
+            : undefined
+          const inlineHref = internalCode ? studioNavigationURL(inlineText) : undefined
+          if (internalCode && inlineHref) {
+            const iconKey =
+              internalCode.kind === 'browser'
+                ? 'browser'
+                : internalCode.kind === 'runtime'
+                  ? 'runtime'
+                  : internalCode.kind === 'studio'
+                    ? 'studio'
+                    : 'thread'
+            return (
+              <a
+                href={inlineHref}
+                className="dovo-composer-reference dovo-composer-reference-link"
+                data-reference-kind={
+                  internalCode.kind === 'settings' ? 'studio' : internalCode.kind
+                }
+                title={inlineText}
+              >
+                <span
+                  className="dovo-composer-reference-icon"
+                  data-reference-icon={iconKey}
+                  aria-hidden="true"
+                  style={{
+                    maskImage: `url("${composerIconMasks[iconKey]}")`,
+                    maskSize: 'contain',
+                    maskRepeat: 'no-repeat',
+                    backgroundColor: 'currentColor',
+                  }}
+                />
+                <span className="dovo-composer-reference-label">{inlineText}</span>
+              </a>
+            )
+          }
+        }
         const DefaultCode = defaultComponents.code as (
           p: ComponentProps<'code'> & { 'data-block'?: unknown },
         ) => ReactNode
@@ -274,10 +342,7 @@ function MessageReference({ reference }: { reference: ComposerReference & { sour
       ? reference.avatar
       : undefined
   const icon = !botAvatar && reference.provider ? harnessIconData[reference.provider] : undefined
-  const navHref =
-    reference.kind === 'thread' && reference.reference
-      ? studioNavigationURL(reference.reference)
-      : undefined
+  const navHref = reference.reference ? studioNavigationURL(reference.reference) : undefined
   const content = (
     <>
       {botAvatar ? (

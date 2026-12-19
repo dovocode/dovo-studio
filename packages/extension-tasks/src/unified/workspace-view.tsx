@@ -176,7 +176,11 @@ const sectionOf = (resource: WorkspaceResource): SectionId =>
   resource.pinned ? 'pinned' : resource.status
 const isoTime = (time: number) => new Date(time).toISOString()
 
-export default function UnifiedWorkspace({ entityId }: StudioViewProps) {
+export default function UnifiedWorkspace({
+  entityId,
+  browserTarget,
+  navigationKey,
+}: StudioViewProps) {
   const enabled = useAppPreferences().unifiedWorkspaceEnabled
   const host = useStudioHost()
   if (!enabled)
@@ -188,12 +192,26 @@ export default function UnifiedWorkspace({ entityId }: StudioViewProps) {
         </Button>
       </div>
     )
-  return <WorkspaceContent browserTabId={entityId} />
+  return (
+    <WorkspaceContent
+      browserTabId={entityId}
+      browserTarget={browserTarget}
+      browserTargetKey={navigationKey}
+    />
+  )
 }
 
 const workspaceContentPreferenceKeys = ['threadSectionOrder'] as const
 
-function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
+function WorkspaceContent({
+  browserTabId,
+  browserTarget,
+  browserTargetKey,
+}: {
+  browserTabId?: string
+  browserTarget?: StudioViewProps['browserTarget']
+  browserTargetKey?: number
+}) {
   const uiText = useInterfaceText()
 
   const preferences = useAppPreferences(workspaceContentPreferenceKeys)
@@ -535,6 +553,41 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
     (cause: unknown) => setLifecycleError(cause instanceof Error ? cause.message : String(cause)),
     [],
   )
+  const openBrowserTarget = useCallback(
+    async (target: NonNullable<StudioViewProps['browserTarget']>) => {
+      if (pendingBrowserLink.current) throw new Error('Wait for the current browser link to open.')
+      const id = randomUUID()
+      await new Promise<void>((resolve, reject) => {
+        pendingBrowserLink.current = { id, reject }
+        setBrowserLink({
+          id,
+          url: '',
+          runtimeId: target.runtimeId,
+          browserTargetId: target.browserId,
+          title: target.title,
+          onResult: (result) => {
+            if (pendingBrowserLink.current?.id !== id) return
+            pendingBrowserLink.current = undefined
+            setBrowserLink(null)
+            if ('error' in result) reject(new Error(result.error))
+            else {
+              selectBrowser(result.tabId)
+              resolve()
+            }
+          },
+        })
+      })
+    },
+    [selectBrowser],
+  )
+  const handledBrowserTarget = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!browserTarget) return
+    const key = `${browserTargetKey ?? 0}:${browserTarget.runtimeId}:${browserTarget.browserId}`
+    if (handledBrowserTarget.current === key) return
+    handledBrowserTarget.current = key
+    void openBrowserTarget(browserTarget).catch(reportBrowserError)
+  }, [browserTarget, browserTargetKey, openBrowserTarget, reportBrowserError])
   const routing = useRef({ computers, activeRuntimeId: store.activeRuntimeId })
   useLayoutEffect(() => {
     routing.current = { computers, activeRuntimeId: store.activeRuntimeId }
@@ -570,7 +623,9 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
             return openWorkspaceTab(base, tab)
           })
         } else if (target.viewId === 'browser') {
-          if (target.entityId) void openBrowserLink(target.entityId).catch(reportBrowserError)
+          if (target.browserTarget)
+            void openBrowserTarget(target.browserTarget).catch(reportBrowserError)
+          else if (target.entityId) void openBrowserLink(target.entityId).catch(reportBrowserError)
           else newBrowser()
         } else host.navigate(target, options)
       },

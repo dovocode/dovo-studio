@@ -58,6 +58,7 @@ import {
 import { DeviceHosts, splitDeviceId } from './previews/device-hosts.js'
 import { previewDevices } from './previews/devices.js'
 import { DeviceHostUploads } from './previews/device-host-install.js'
+import { DesktopBrowserStream } from './previews/desktop-browser-stream.js'
 import { Memory } from './memory/memory.js'
 import { RuntimeBackups } from './storage/backups.js'
 import { MutationReceipts } from './storage/mutation-receipts.js'
@@ -1322,6 +1323,7 @@ export function createServices(
       },
     ),
     browserTickets: new SocketTickets(),
+    desktopBrowsers: new DesktopBrowserStream(),
     checkouts,
     projectFiles: new ProjectFiles(git),
     sandboxes,
@@ -1632,6 +1634,7 @@ export interface Services {
   simulators: SimulatorPreviews
   simulatorTickets: SocketTickets
   browsers: RemoteBrowsers
+  desktopBrowsers: DesktopBrowserStream
   browserTickets: SocketTickets
   projectFiles: ProjectFiles
   sandboxes: Sandboxes

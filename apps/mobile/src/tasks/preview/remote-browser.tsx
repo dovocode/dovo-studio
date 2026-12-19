@@ -49,6 +49,7 @@ export type RemoteBrowserControls = { input: (input: RemoteBrowserInput) => void
 type RemoteBrowserProps = {
   taskId: string
   tabId?: string
+  targetId?: string
   profileId?: string
   searchEngine?: BrowserSearchEngine
   searchReady?: boolean
@@ -80,6 +81,7 @@ export function RemoteBrowser(props: RemoteBrowserProps) {
     connection ? createRuntimeClient(connection).url('/') : undefined,
     props.taskId,
     props.tabId,
+    props.targetId,
     props.profileId,
     props.deviceId,
   ])
@@ -96,6 +98,7 @@ function ThreadRemoteBrowser(props: RemoteBrowserProps) {
 function RemoteBrowserContent({
   taskId,
   tabId,
+  targetId,
   profileId = 'default',
   searchEngine,
   searchReady = true,
@@ -277,6 +280,7 @@ function RemoteBrowserContent({
             {
               taskId,
               tabId,
+              ...(targetId ? { targetId } : {}),
               profileId: tabId ? profileId : undefined,
               id: deviceId,
               ...(!deviceId && lastAddress.current ? { url: lastAddress.current } : {}),
@@ -632,6 +636,7 @@ function RemoteBrowserContent({
                   {
                     taskId,
                     tabId,
+                    ...(targetId ? { targetId } : {}),
                     profileId: tabId ? profileId : undefined,
                     id: deviceId,
                   },

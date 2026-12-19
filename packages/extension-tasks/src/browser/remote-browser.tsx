@@ -54,6 +54,7 @@ export function RemoteBrowser({
   initialUrl,
   deviceId,
   tabId,
+  targetId,
   onState,
   onScreenshot,
   onClosed,
@@ -71,6 +72,7 @@ export function RemoteBrowser({
   initialUrl?: string
   deviceId?: string
   tabId?: string
+  targetId?: string
   onState?: (state: Extract<RemoteBrowserMessage, { type: 'state' }>) => void
   onScreenshot?: (image: string) => void
   onClosed?: () => void
@@ -194,7 +196,14 @@ export function RemoteBrowser({
     try {
       const result = await request(
         deviceId ? '/api/previews/simulator/open' : '/api/previews/browser/open',
-        { taskId, id: deviceId, tabId, profileId, url: address.current },
+        {
+          taskId,
+          id: deviceId,
+          tabId,
+          ...(targetId ? { targetId } : {}),
+          profileId,
+          url: address.current,
+        },
         remoteBrowserTicketSchema,
       )
       if (generation !== version.current) return
@@ -224,6 +233,7 @@ export function RemoteBrowser({
     taskId,
     deviceId,
     tabId,
+    targetId,
     profileId,
     post,
     externalNavigation,
@@ -313,7 +323,14 @@ export function RemoteBrowser({
         rememberBrowserSession(sessionKey, undefined)
         void request(
           deviceId ? '/api/previews/simulator/close' : '/api/previews/browser/close',
-          { taskId, id: deviceId, tabId, profileId, url: address.current },
+          {
+            taskId,
+            id: deviceId,
+            tabId,
+            ...(targetId ? { targetId } : {}),
+            profileId,
+            url: address.current,
+          },
           responses.ok,
         ).catch((error) => post({ type: 'error', message: String(error) }))
       }
@@ -322,7 +339,18 @@ export function RemoteBrowser({
     return () => {
       window.removeEventListener('message', receive)
     }
-  }, [connect, request, taskId, deviceId, tabId, profileId, post, screenshots.busy, sessionKey])
+  }, [
+    connect,
+    request,
+    taskId,
+    deviceId,
+    tabId,
+    targetId,
+    profileId,
+    post,
+    screenshots.busy,
+    sessionKey,
+  ])
   useEffect(
     () => () => {
       version.current++

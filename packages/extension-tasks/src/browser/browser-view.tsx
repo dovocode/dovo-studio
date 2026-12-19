@@ -2,7 +2,7 @@ import { STUDIO_BROWSER_SCOPE, isBrowserLocalFileUrl, previewUrl } from '@dovo/p
 import { useCallback } from 'react'
 import { useAppPreferences, useStudioHost, type StudioViewProps } from '@dovo/studio-core'
 import { BrowserPane } from './browser-pane'
-export default function BrowserView({ entityId, navigationKey }: StudioViewProps) {
+export default function BrowserView({ entityId, browserTarget, navigationKey }: StudioViewProps) {
   const { navigate, browserWindowId } = useStudioHost()
   const consumed = useCallback(() => navigate({ viewId: 'browser' }, { replace: true }), [navigate])
   const preferences = useAppPreferences()
@@ -25,6 +25,22 @@ export default function BrowserView({ entityId, navigationKey }: StudioViewProps
         )}
       </div>
     )
+  if (browserTarget) {
+    return (
+      <BrowserPane
+        taskId={STUDIO_BROWSER_SCOPE}
+        shared
+        openLink={{
+          id: `${navigationKey}:studio:${browserTarget.runtimeId}:${browserTarget.browserId}`,
+          url: '',
+          runtimeId: browserTarget.runtimeId,
+          browserTargetId: browserTarget.browserId,
+          title: browserTarget.title,
+        }}
+        onLinkOpened={consumed}
+      />
+    )
+  }
   let url: string | undefined
   try {
     if (entityId) url = isBrowserLocalFileUrl(entityId) ? entityId : previewUrl(entityId)

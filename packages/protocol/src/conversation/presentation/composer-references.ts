@@ -429,6 +429,7 @@ function savedMentionReferences(
         end,
         kind: 'bot',
         label: `@${rawLabel}`,
+        reference: target,
         ...(avatar ? { avatar } : {}),
       })
       continue
@@ -637,6 +638,7 @@ export function studioMessageReferences(text: string, resources: ComposerReferen
   return messageReferences(text, resources).filter(
     (reference) =>
       reference.kind === 'thread' ||
+      reference.kind === 'bot' ||
       reference.kind === 'browser' ||
       reference.kind === 'runtime' ||
       reference.kind === 'studio',

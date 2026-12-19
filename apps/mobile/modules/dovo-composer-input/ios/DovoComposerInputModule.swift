@@ -261,8 +261,12 @@ final class DovoComposerInputView: ExpoView, UITextViewDelegate {
         foreground: foreground, background: chipColor, font: font, icon: reference.icon, iconTemplate: reference.iconTemplate, kind: reference.kind)
       // UIKit inherits attributes from the adjacent attachment when moving the caret.
       // Give the attachment the same base style as text, even though it draws its own image.
+      var attachmentAttributes = textAttributes
+      if displayOnly, let linkUrl = text.attribute(.link, at: range.location, effectiveRange: nil) {
+        attachmentAttributes[.link] = linkUrl
+      }
       let attachment = NSMutableAttributedString(attachment: chip)
-      attachment.addAttributes(textAttributes, range: NSRange(location: 0, length: attachment.length))
+      attachment.addAttributes(attachmentAttributes, range: NSRange(location: 0, length: attachment.length))
       text.replaceCharacters(in: range, with: attachment)
       nextStart = reference.start
     }
@@ -344,6 +348,15 @@ final class DovoComposerInputView: ExpoView, UITextViewDelegate {
     // Route both a tap and the long-press menu through the existing app link chooser.
     onLink(["url": URL.absoluteString])
     return false
+  }
+  func textView(_ textView: UITextView, shouldInteractWith textAttachment: NSTextAttachment,
+    in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool {
+    guard displayOnly, characterRange.location < textView.attributedText.length else { return true }
+    if let url = textView.attributedText.attribute(.link, at: characterRange.location, effectiveRange: nil) as? URL {
+      onLink(["url": url.absoluteString])
+      return false
+    }
+    return true
   }
   private func measure() {
     guard bounds.width > 0 else { return }

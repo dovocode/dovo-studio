@@ -860,6 +860,7 @@ export const snapshotSchema = mutableStruct({
   browserFindSupported: Schema.optional(Schema.Literal(true)),
   browserCertificatesSupported: Schema.optional(Schema.Literal(true)),
   browserIdleCloseSupported: Schema.optional(Schema.Literal(true)),
+  studioBrowserStreamSupported: Schema.optional(Schema.Literal(true)),
   recentHistorySupported: Schema.optional(Schema.Literal(true)),
   localBrowserPreviewSupported: Schema.optional(Schema.Literal(true)),
   linearKeySource: Schema.optional(linearKeySourceSchema),

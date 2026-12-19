@@ -8,6 +8,7 @@ import {
   messageReferences,
   parseBotAvatarSignature,
   parseStudioItemsSignature,
+  parseStudioLink,
   parseUserMessageQuotes,
   resolveScopedAgents,
   runtimeComputerName,
@@ -194,7 +195,14 @@ const ReferencedUserMessageText = memo(function ReferencedUserMessageText({
     let offset = 0
     for (const reference of references) {
       appendLinkParts(text.slice(offset, reference.start), parts)
-      parts.push({ text: text.slice(reference.start, reference.end) })
+      const studioUrl =
+        reference.reference && parseStudioLink(reference.reference)
+          ? reference.reference
+          : undefined
+      parts.push({
+        text: text.slice(reference.start, reference.end),
+        ...(studioUrl ? { url: studioUrl } : {}),
+      })
       offset = reference.end
     }
     appendLinkParts(text.slice(offset), parts)

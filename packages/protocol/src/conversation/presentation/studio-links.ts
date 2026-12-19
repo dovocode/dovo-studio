@@ -14,12 +14,33 @@ export const settingsLinkPages = [
 export type StudioLink =
   | { kind: 'settings'; viewId: string; mobilePath: string; label: string; field?: string }
   | { kind: 'thread'; runtimeId: string; threadId: string }
+  | { kind: 'browser'; runtimeId: string; browserId: string }
+  | { kind: 'runtime'; runtimeId: string }
+  | { kind: 'studio'; runtimeId: string; id: string }
+
+const runtimeSegment = /^[A-Za-z0-9._-]{1,200}$/
+const runtimeToken = /^runtime:([A-Za-z0-9._%-]{1,200})$/
+const browserTargetPrefix = /^(?:desktop|workspace|studio-browser|agent-browser):/i
+
+function validStudioId(value: string | null): value is string {
+  return !!value && value.length <= 200 && !/[\p{C}]/u.test(value)
+}
 
 function navigationUrl(value: string) {
   const reference = parseStudioReference(value)
-  return new URL(
-    reference?.kind === 'thread' ? threadReferenceLink(reference.runtimeId, reference.id) : value,
-  )
+  if (reference) {
+    if (reference.kind === 'thread')
+      return new URL(threadReferenceLink(reference.runtimeId, reference.id))
+    if (reference.kind === 'browser' || browserTargetPrefix.test(reference.id))
+      return new URL(browserReferenceLink(reference.runtimeId, reference.id))
+    return new URL(studioTargetReferenceLink(reference.runtimeId, reference.id))
+  }
+  const runtimeMatch = runtimeToken.exec(value)
+  if (runtimeMatch) {
+    const decoded = decodeURIComponent(runtimeMatch[1]!)
+    return new URL(runtimeReferenceLink(decoded))
+  }
+  return new URL(value)
 }
 
 export function parseStudioLink(value: string): StudioLink | undefined {
@@ -49,14 +70,24 @@ export function parseStudioLink(value: string): StudioLink | undefined {
     if (url.hostname === 'thread' && (!url.pathname || url.pathname === '/')) {
       const runtimeId = url.searchParams.get('runtimeId')
       const threadId = url.searchParams.get('threadId')
-      if (
-        runtimeId &&
-        /^[A-Za-z0-9._-]{1,200}$/.test(runtimeId) &&
-        threadId &&
-        threadId.length <= 200 &&
-        !/[\p{C}]/u.test(threadId)
-      )
+      if (runtimeId && runtimeSegment.test(runtimeId) && validStudioId(threadId))
         return { kind: 'thread', runtimeId, threadId }
+    }
+    if (url.hostname === 'browser' && (!url.pathname || url.pathname === '/')) {
+      const runtimeId = url.searchParams.get('runtimeId')
+      const browserId = url.searchParams.get('browserId')
+      if (runtimeId && runtimeSegment.test(runtimeId) && validStudioId(browserId))
+        return { kind: 'browser', runtimeId, browserId }
+    }
+    if (url.hostname === 'runtime' && (!url.pathname || url.pathname === '/')) {
+      const runtimeId = url.searchParams.get('runtimeId')
+      if (runtimeId && runtimeSegment.test(runtimeId)) return { kind: 'runtime', runtimeId }
+    }
+    if (url.hostname === 'studio' && (!url.pathname || url.pathname === '/')) {
+      const runtimeId = url.searchParams.get('runtimeId')
+      const id = url.searchParams.get('id')
+      if (runtimeId && runtimeSegment.test(runtimeId) && validStudioId(id))
+        return { kind: 'studio', runtimeId, id }
     }
   } catch {
     return
@@ -64,6 +95,15 @@ export function parseStudioLink(value: string): StudioLink | undefined {
 }
 export function threadReferenceLink(runtimeId: string, threadId: string) {
   return `dovo://thread?${new URLSearchParams({ runtimeId, threadId })}`
+}
+export function browserReferenceLink(runtimeId: string, browserId: string) {
+  return `dovo://browser?${new URLSearchParams({ runtimeId, browserId })}`
+}
+export function runtimeReferenceLink(runtimeId: string) {
+  return `dovo://runtime?${new URLSearchParams({ runtimeId })}`
+}
+export function studioTargetReferenceLink(runtimeId: string, id: string) {
+  return `dovo://studio?${new URLSearchParams({ runtimeId, id })}`
 }
 
 /** A safe render URL keeps internal navigation intact through Markdown sanitization. */

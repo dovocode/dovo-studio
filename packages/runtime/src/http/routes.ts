@@ -2683,10 +2683,33 @@ export function route(
         const {
           taskId,
           tabId,
+          targetId,
           profileId = 'default',
           url,
         } = decode(remoteBrowserOpenSchema, yield* serviceResult(body(request)))
         if (taskId !== STUDIO_BROWSER_SCOPE) s.store.taskSummary(taskId)
+        if (targetId) {
+          if (targetId.startsWith('desktop:')) {
+            const info = yield* serviceResult(s.desktopBrowsers.open(targetId))
+            return yield* serviceResult({
+              ticket: s.browserTickets.issue(token, targetId, taskId),
+              tabId,
+              profileId,
+              host: hostname(),
+              ...(info.url ? { url: info.url } : {}),
+              ...(info.title ? { title: info.title } : {}),
+            })
+          }
+          const opened = yield* serviceResult(s.browsers.openStudioTarget(targetId, profileId, url))
+          return yield* serviceResult({
+            ticket: s.browserTickets.issue(token, opened.resourceId, taskId),
+            tabId,
+            profileId,
+            host: hostname(),
+            ...(opened.url ? { url: opened.url } : {}),
+            ...(opened.title ? { title: opened.title } : {}),
+          })
+        }
         if (
           !(taskId === STUDIO_BROWSER_SCOPE && isPrivateBrowserProfile(profileId)) &&
           !s.preferences.get().browserProfiles.some((profile) => profile.id === profileId)
@@ -2756,12 +2779,26 @@ export function route(
         const raw = yield* serviceResult(body(request))
         const search = path.endsWith('/find') ? decode(remoteBrowserFindSchema, raw) : undefined
         const resource = search ?? decode(remoteBrowserCloseSchema, raw)
-        const { taskId, tabId, profileId = 'default' } = resource
+        const { taskId, tabId, targetId, profileId = 'default' } = resource
         const whenIdle = 'whenIdle' in resource ? resource.whenIdle : undefined
         if (taskId !== STUDIO_BROWSER_SCOPE) s.store.taskSummary(taskId)
-        const resourceId = JSON.stringify(
-          profileId === 'default' ? [taskId, tabId ?? null] : [taskId, tabId ?? null, profileId],
-        )
+        if (targetId?.startsWith('desktop:')) {
+          if (path.endsWith('/activity')) return yield* serviceResult({ active: false })
+          if (path.endsWith('/close')) return yield* serviceResult({ ok: true, kept: true })
+          throw new HttpError(409, 'This action is only available for runtime browser tabs.')
+        }
+        const resourceId = targetId
+          ? s.browsers.resolveStudioTarget(targetId)
+          : JSON.stringify(
+              profileId === 'default'
+                ? [taskId, tabId ?? null]
+                : [taskId, tabId ?? null, profileId],
+            )
+        if (!resourceId) {
+          if (path.endsWith('/activity')) return yield* serviceResult({ active: false })
+          if (path.endsWith('/close')) return yield* serviceResult({ ok: true })
+          throw new HttpError(404, 'Browser tab is no longer open on this computer.')
+        }
         if (path.endsWith('/activity')) {
           const active = yield* serviceResult(s.browsers.activeMedia(resourceId))
           return yield* serviceResult({ active })
@@ -2769,7 +2806,9 @@ export function route(
         if (search) return yield* serviceResult(s.browsers.findText(resourceId, search))
         if (path.endsWith('/selection'))
           return yield* serviceResult(s.browsers.selection(resourceId))
-        const closed = yield* serviceResult(s.browsers.close(resourceId, 'requested', whenIdle))
+        const closed = yield* serviceResult(
+          s.browsers.close(resourceId, 'requested', targetId ? true : whenIdle),
+        )
         return yield* serviceResult({
           ok: true,
           ...(closed ? {} : { kept: true }),

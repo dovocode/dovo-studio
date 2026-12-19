@@ -8,6 +8,8 @@ export type BrowserTab = BrowserTabLifecycle & {
   kind: 'web' | 'remote'
   profileId: string
   runtimeId?: string
+  /** Originating remote target ID (`desktop:<id>`, `workspace:<id>`, `studio-browser:...`). */
+  remoteTargetId?: string
   folder?: string
   favicon?: string
   visitedAt?: number
@@ -32,6 +34,7 @@ const tabSchema = Schema.Struct({
   kind: Schema.Literals(['web', 'remote']),
   profileId: Schema.String,
   runtimeId: Schema.optional(Schema.String),
+  remoteTargetId: Schema.optional(Schema.String),
   folder: Schema.optional(Schema.String),
   favicon: Schema.optional(Schema.String),
   visitedAt: Schema.optional(Schema.Number),

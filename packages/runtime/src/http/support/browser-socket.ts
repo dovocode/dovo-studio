@@ -27,11 +27,14 @@ export function attachBrowserSocket(
   metrics = false,
   interactive = false,
 ) {
+  const isDesktopTarget = !simulatorId && browserId.startsWith('desktop:')
   const source = simulatorId
     ? foreignAuthorize
       ? services.hostSimulators
       : services.simulators
-    : services.browsers
+    : isDesktopTarget
+      ? services.desktopBrowsers
+      : services.browsers
   const resourceId = simulatorId ?? browserId
   const encoder = interactive && binary && !simulatorId ? new BrowserFrameEncoder() : undefined
   let encoding = false
@@ -166,7 +169,7 @@ export function attachBrowserSocket(
     inFlight.clear()
     detach?.()
     detach = undefined
-    if (!simulatorId)
+    if (!simulatorId && !isDesktopTarget)
       void services.browsers
         .disconnectUploads(resourceId, authorize)
         .catch((error) => console.error('Could not release disconnected browser upload:', error))
@@ -284,7 +287,10 @@ export function attachBrowserSocket(
       const certificate = !simulatorId && decodeResult(remoteBrowserCertificateRequestSchema, value)
       if (certificate && certificate.success) {
         const { requestId, documentId } = certificate.data
-        void services.browsers.certificate(resourceId, documentId, authorize).then(
+        const certRead = isDesktopTarget
+          ? services.desktopBrowsers.certificate(resourceId, authorize)
+          : services.browsers.certificate(resourceId, documentId, authorize)
+        void certRead.then(
           (result) => send({ type: 'certificate', requestId, result }),
           (error) =>
             send({
@@ -374,14 +380,18 @@ export function attachBrowserSocket(
         if (input.type === 'visibility') {
           visible = input.visible
           if (visible) resumedAt = performance.now()
-          operation = services.browsers.visibility(resourceId, receive, input.visible)
+          operation = isDesktopTarget
+            ? services.desktopBrowsers.visibility(resourceId, receive, input.visible)
+            : services.browsers.visibility(resourceId, receive, input.visible)
         } else {
           navigation =
             input.type === 'navigate' ||
             input.type === 'back' ||
             input.type === 'forward' ||
             input.type === 'reload'
-          operation = services.browsers.input(resourceId, input, authorize)
+          operation = isDesktopTarget
+            ? services.desktopBrowsers.input(resourceId, input, authorize)
+            : services.browsers.input(resourceId, input, authorize)
         }
       }
       void operation.catch((error) => {

@@ -268,6 +268,8 @@ export type BrowserOpenLink = {
   remote?: boolean
   runtimeId?: string | null
   profileId?: string
+  browserTargetId?: string
+  title?: string
   onResult?: (result: { tabId: string } | { error: string }) => void
 }
 const browserTabLimitError = 'Close a tab before opening more than 100 tabs.'
@@ -551,7 +553,7 @@ function BrowserContent({
         studioId: studioReference(
           runtime,
           'browser',
-          tab.kind === 'web' ? `desktop:${tab.id}` : `workspace:${tab.id}`,
+          tab.remoteTargetId ?? (tab.kind === 'web' ? `desktop:${tab.id}` : `workspace:${tab.id}`),
         ),
       }
     } catch {
@@ -1180,6 +1182,7 @@ function BrowserContent({
     runtimeId = (kind === 'web' ? store.localRuntimeId : activeRuntimeId) ?? undefined,
     title = '',
     favicon?: string,
+    remoteTargetId?: string,
   ) => {
     if (atTabLimit()) {
       setError(browserTabLimitError)
@@ -1187,7 +1190,7 @@ function BrowserContent({
     }
     if (isPrivateBrowserProfile(profileId)) profileId = `private-${randomUUID()}`
     const effectiveKind: BrowserTab['kind'] =
-      browser && kind === 'remote' && isLocalRuntimeId(runtimeId) ? 'web' : kind
+      !remoteTargetId && browser && kind === 'remote' && isLocalRuntimeId(runtimeId) ? 'web' : kind
     const tab: BrowserTab = {
       id: randomUUID(),
       url: target,
@@ -1196,7 +1199,8 @@ function BrowserContent({
       kind: effectiveKind,
       profileId,
       runtimeId: effectiveKind === 'web' ? (store.localRuntimeId ?? undefined) : runtimeId,
-      visitedAt: target ? Date.now() : 0,
+      ...(remoteTargetId ? { remoteTargetId } : {}),
+      visitedAt: target || remoteTargetId ? Date.now() : 0,
       lastActiveAt: Date.now(),
     }
     currentTabs.current = [...currentTabs.current, tab]
@@ -1276,6 +1280,63 @@ function BrowserContent({
   useEffect(() => {
     if (!openLink || openedLink.current === openLink.id) return
     openedLink.current = openLink.id
+    if (openLink.browserTargetId) {
+      const targetId = openLink.browserTargetId
+      const targetRuntimeId = openLink.runtimeId ?? activeRuntimeId ?? undefined
+      const bareId = targetId.replace(/^(?:desktop|workspace):/i, '')
+      const isLocalTarget = !!browser && isLocalRuntimeId(targetRuntimeId)
+      const existing = currentTabs.current.find((item) => {
+        if (item.remoteTargetId === targetId && item.runtimeId === targetRuntimeId) return true
+        if (isLocalTarget && (item.id === bareId || item.id === targetId)) return true
+        if (
+          !isLocalTarget &&
+          item.kind === 'remote' &&
+          item.runtimeId === targetRuntimeId &&
+          item.id === bareId
+        )
+          return true
+        return false
+      })
+      if (existing) {
+        selectTab(existing)
+        openLink.onResult?.({ tabId: existing.id })
+        onLinkOpened?.()
+        return
+      }
+      if (isLocalTarget && targetId.startsWith('desktop:')) {
+        const message = 'This desktop browser tab is no longer open.'
+        if (openLink.onResult) openLink.onResult({ error: message })
+        else setError(message)
+        onLinkOpened?.()
+        return
+      }
+      const owner = runtimesRef.current.find((entry) => entry.profile.id === targetRuntimeId)
+      if (owner?.connected && !owner.snapshot?.studioBrowserStreamSupported) {
+        const message = `Update Dovo on ${owner.profile.name} to stream this browser tab remotely.`
+        if (openLink.onResult) openLink.onResult({ error: message })
+        else setError(message)
+        onLinkOpened?.()
+        return
+      }
+      if (atTabLimit()) {
+        if (openLink.onResult) openLink.onResult({ error: browserTabLimitError })
+        else setError(browserTabLimitError)
+        onLinkOpened?.()
+        return
+      }
+      const tab = newTab(
+        '',
+        'remote',
+        openLink.profileId ?? 'default',
+        targetRuntimeId,
+        openLink.title ?? '',
+        undefined,
+        targetId,
+      )
+      if (tab) openLink.onResult?.({ tabId: tab.id })
+      onLinkOpened?.()
+      return
+    }
     if (atTabLimit()) {
       if (openLink.onResult) openLink.onResult({ error: browserTabLimitError })
       else setError(browserTabLimitError)
@@ -2504,7 +2565,13 @@ function BrowserContent({
       return !(
         await call(
           '/api/previews/browser/close',
-          { taskId, tabId: tab.id, profileId: tab.profileId, whenIdle },
+          {
+            taskId,
+            tabId: tab.id,
+            ...(tab.remoteTargetId ? { targetId: tab.remoteTargetId } : {}),
+            profileId: tab.profileId,
+            whenIdle,
+          },
           remoteBrowserCloseResultSchema,
         )
       ).kept
@@ -4768,7 +4835,8 @@ function BrowserContent({
         />
       </section>
     )
-  const hasPage = mode !== 'devices' && !!url && !selectedTab.detached
+  const hasPage =
+    mode !== 'devices' && (!!url || !!selectedTab?.remoteTargetId) && !selectedTab.detached
   const activeThemeColor =
     hasPage && paneVisible ? normalizeBrowserThemeColor(history.themeColor) : null
   const activeThemeTone = activeThemeColor ? browserThemeColorTone(activeThemeColor) : undefined
@@ -5755,14 +5823,14 @@ function BrowserContent({
           <div
             key={tab.id}
             className={
-              mode === 'remote' && activeTab === tab.id && !!url
+              mode === 'remote' && activeTab === tab.id && (!!url || !!tab.remoteTargetId)
                 ? 'flex min-h-0 flex-1 flex-col'
                 : 'hidden'
             }
           >
             <BrowserOwner shared={shared} runtimeId={tab.runtimeId}>
               <RemoteBrowser
-                key={`${tab.id}:${tab.profileId}`}
+                key={`${tab.id}:${tab.profileId}:${tab.remoteTargetId ?? ''}`}
                 taskId={taskId}
                 ref={activeTab === tab.id ? remote : undefined}
                 externalNavigation
@@ -5788,8 +5856,14 @@ function BrowserContent({
                 profileId={tab.profileId}
                 initialUrl={tab.url}
                 tabId={tab.id}
+                targetId={tab.remoteTargetId}
                 // A background pane pauses the remote stream and input; tab state still updates.
-                active={paneVisible && mode === 'remote' && activeTab === tab.id && !!url}
+                active={
+                  paneVisible &&
+                  mode === 'remote' &&
+                  activeTab === tab.id &&
+                  (!!url || !!tab.remoteTargetId)
+                }
                 reloadToken={activeTab === tab.id ? turnReload : undefined}
                 onClosed={() => closeTab(tab)}
                 onState={(state) => {
@@ -5879,7 +5953,7 @@ function BrowserContent({
             </BrowserOwner>
           </div>
         ))}
-      {!url && mode !== 'devices' && (
+      {!url && !selectedTab?.remoteTargetId && mode !== 'devices' && (
         <BrowserStarter
           busy={busy}
           canDropLocalFiles={Boolean(browser && mode === 'web')}

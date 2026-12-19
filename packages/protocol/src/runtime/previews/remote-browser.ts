@@ -37,6 +37,7 @@ export const remoteBrowserViewportSchema = mutableStruct({
 export const remoteBrowserOpenSchema = mutableStruct({
   taskId: maxValue(minValue(Schema.String, 1), 200),
   tabId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  targetId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
   profileId: Schema.optional(browserProfileIdSchema),
   url: Schema.optional(maxValue(Schema.String, 4096)),
 })
@@ -85,6 +86,8 @@ export const remoteBrowserTicketSchema = mutableStruct({
   host: Schema.String,
   tabId: Schema.optional(Schema.String),
   profileId: Schema.optional(browserProfileIdSchema),
+  url: Schema.optional(Schema.String),
+  title: Schema.optional(Schema.String),
   device: Schema.optional(previewDeviceSchema),
   previousEndReason: Schema.optional(browserEndReasonSchema),
 })

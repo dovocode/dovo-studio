@@ -4,20 +4,29 @@ import type { RuntimeOverview, StudioLink } from '@dovo/protocol'
 import type { LinkOrigin } from './link-origin'
 import { taskHref } from '../../shell/task-route'
 
-export function studioThreadHref(
-  target: Extract<StudioLink, { kind: 'thread' }>,
+export function resolveStudioRuntimeOwner(
+  targetRuntimeId: string,
   overviews: readonly RuntimeOverview[],
   localRuntimeId?: string | null,
 ) {
-  const runtimeId = target.runtimeId === 'local' ? localRuntimeId : target.runtimeId
+  const runtimeId = targetRuntimeId === 'local' ? localRuntimeId : targetRuntimeId
   if (!runtimeId) return undefined
-  const owner = overviews.find(
+  return overviews.find(
     ({ profile, snapshot }) =>
       profile.id === runtimeId ||
       snapshot?.runtimeId === runtimeId ||
       profile.connection.runtimeId === runtimeId,
   )
-  return owner ? taskHref(owner.profile.id, target.threadId) : undefined
+}
+
+export function studioThreadHref(
+  target: Extract<StudioLink, { kind: 'thread' }> | Extract<StudioLink, { kind: 'studio' }>,
+  overviews: readonly RuntimeOverview[],
+  localRuntimeId?: string | null,
+) {
+  const owner = resolveStudioRuntimeOwner(target.runtimeId, overviews, localRuntimeId)
+  const threadId = target.kind === 'thread' ? target.threadId : target.id
+  return owner ? taskHref(owner.profile.id, threadId) : undefined
 }
 
 export function linkTargetHref(target: LinkTarget) {

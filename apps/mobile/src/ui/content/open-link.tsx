@@ -1,6 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { linkTargetHref, studioThreadHref } from './app-link-target'
+import { linkTargetHref, resolveStudioRuntimeOwner, studioThreadHref } from './app-link-target'
+import { useBrowserWorkspace } from '../../browser/browser-workspace'
 import {
   resolveLinkTargets,
   linkActions,
@@ -85,6 +86,7 @@ export function LinkBrowser() {
   const { colors } = useTheme()
 
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
+  const { openRemoteTarget } = useBrowserWorkspace()
   const { activeId, readRuntime } = useSelectedRuntime(
     runtimeProvider,
     selectLinkBrowserRuntime,
@@ -154,6 +156,7 @@ export function LinkBrowser() {
     const internal = (value: string, origin?: LinkOrigin) => {
       const target = parseStudioLink(value)
       if (!target) return
+      const localId = origin?.runtimeId ?? activeId
       if (target.kind === 'settings') {
         router.push({
           pathname: '/settings/[section]',
@@ -162,12 +165,25 @@ export function LinkBrowser() {
             ...(target.field ? { setting: target.field } : {}),
           },
         })
-      } else {
-        const href = studioThreadHref(
-          target,
+      } else if (target.kind === 'browser') {
+        const owner = resolveStudioRuntimeOwner(
+          target.runtimeId,
           runtimeRef.current.overviews,
-          origin?.runtimeId ?? activeId,
+          localId,
         )
+        if (!owner) throw new Error('This browser tab’s computer is no longer paired.')
+        openRemoteTarget({ runtimeId: owner.profile.id, browserId: target.browserId })
+        router.navigate('/browser')
+      } else if (target.kind === 'runtime') {
+        const owner = resolveStudioRuntimeOwner(
+          target.runtimeId,
+          runtimeRef.current.overviews,
+          localId,
+        )
+        if (!owner) throw new Error('This computer is no longer paired.')
+        void runtimeRef.current.selectRuntime(owner.profile.id)
+      } else {
+        const href = studioThreadHref(target, runtimeRef.current.overviews, localId)
         if (!href) throw new Error('This thread’s computer is no longer paired.')
         router.push(href)
       }
@@ -178,7 +194,7 @@ export function LinkBrowser() {
       if (showLink === show) showLink = undefined
       if (openInternalLink === internal) openInternalLink = undefined
     }
-  }, [activeId, controller, localPreview, pipeline, uiText])
+  }, [activeId, controller, localPreview, openRemoteTarget, pipeline, uiText])
   useEffect(() => {
     if (pending?.closing) picker.current?.dismiss()
   }, [pending])

@@ -1021,7 +1021,13 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           await runtime.readRuntime(
             profile,
             '/api/previews/browser/close',
-            { taskId: STUDIO_BROWSER_SCOPE, tabId: tab.id, profileId: tab.profileId, whenIdle },
+            {
+              taskId: STUDIO_BROWSER_SCOPE,
+              tabId: tab.id,
+              ...(tab.remoteTargetId ? { targetId: tab.remoteTargetId } : {}),
+              profileId: tab.profileId,
+              whenIdle,
+            },
             remoteBrowserCloseResultSchema,
           )
         ).kept
@@ -2042,67 +2048,78 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         ) : !focused && nativeAvailable && active.kind === 'local' ? null : active.kind ===
           'remote' ? (
           owner?.connected ? (
-            <RuntimeScope runtimeId={active.runtimeId}>
-              <RemoteBrowser
-                key={`${active.id}:${active.profileId}`}
-                taskId={STUDIO_BROWSER_SCOPE}
-                tabId={active.id}
-                profileId={active.profileId}
-                searchEngine={searchProfile?.search}
-                searchReady={profilesOwner === active.runtimeId}
-                initialUrl={active.url}
-                reloadToken={websiteReload}
-                onClosed={() => change((state) => closeTab(state, active.id, randomUUID()))}
-                onState={(page) => {
-                  pageState(active.id, page)
-                  const additions = (page.createdTabs ?? []).filter((child) => {
-                    const key = JSON.stringify([active.runtimeId, child.id])
-                    if (adoptedRemoteTabs.current.has(key)) return false
-                    adoptedRemoteTabs.current.add(key)
-                    return !current.current.tabs.some((tab) => tab.id === child.id)
-                  })
-                  const capacity = Math.max(0, 100 - current.current.tabs.length)
-                  for (const child of additions.slice(capacity)) {
-                    if (owner?.connected)
-                      void runtime
-                        .readRuntime(
-                          owner.profile,
-                          '/api/previews/browser/close',
-                          {
-                            taskId: STUDIO_BROWSER_SCOPE,
-                            tabId: child.id,
-                            profileId: active.profileId,
-                          },
-                          responses.ok,
-                        )
-                        .catch((error) => setError(String(error)))
-                  }
-                  if (additions.length > capacity)
-                    setError(uiText('Close a tab before opening more browser tabs.'))
-                  if (additions.length)
-                    change((state) => {
-                      const tabs = additions
-                        .slice(0, capacity)
-                        .filter((child) => !state.tabs.some((tab) => tab.id === child.id))
-                        .map((child) => ({
-                          ...active,
-                          id: child.id,
-                          url: child.url,
-                          title: '',
-                          pinned: false,
-                          homeUrl: undefined,
-                          visitedAt: Date.now(),
-                          previewOf: active.id,
-                        }))
-                      return {
-                        ...state,
-                        tabs: [...state.tabs, ...tabs],
-                        active: tabs[tabs.length - 1]?.id ?? state.active,
-                      }
+            active.remoteTargetId && !owner.snapshot?.studioBrowserStreamSupported ? (
+              <View style={[styles.content, { backgroundColor: colors.surface, gap: 8 }]}>
+                <Text accessibilityRole="alert" style={styles.text}>
+                  {uiText('Update Dovo on {value0} to stream this browser tab remotely.', {
+                    value0: browserOwner,
+                  })}
+                </Text>
+              </View>
+            ) : (
+              <RuntimeScope runtimeId={active.runtimeId}>
+                <RemoteBrowser
+                  key={`${active.id}:${active.profileId}:${active.remoteTargetId ?? ''}`}
+                  taskId={STUDIO_BROWSER_SCOPE}
+                  tabId={active.id}
+                  targetId={active.remoteTargetId}
+                  profileId={active.profileId}
+                  searchEngine={searchProfile?.search}
+                  searchReady={profilesOwner === active.runtimeId}
+                  initialUrl={active.url}
+                  reloadToken={websiteReload}
+                  onClosed={() => change((state) => closeTab(state, active.id, randomUUID()))}
+                  onState={(page) => {
+                    pageState(active.id, page)
+                    const additions = (page.createdTabs ?? []).filter((child) => {
+                      const key = JSON.stringify([active.runtimeId, child.id])
+                      if (adoptedRemoteTabs.current.has(key)) return false
+                      adoptedRemoteTabs.current.add(key)
+                      return !current.current.tabs.some((tab) => tab.id === child.id)
                     })
-                }}
-              />
-            </RuntimeScope>
+                    const capacity = Math.max(0, 100 - current.current.tabs.length)
+                    for (const child of additions.slice(capacity)) {
+                      if (owner?.connected)
+                        void runtime
+                          .readRuntime(
+                            owner.profile,
+                            '/api/previews/browser/close',
+                            {
+                              taskId: STUDIO_BROWSER_SCOPE,
+                              tabId: child.id,
+                              profileId: active.profileId,
+                            },
+                            responses.ok,
+                          )
+                          .catch((error) => setError(String(error)))
+                    }
+                    if (additions.length > capacity)
+                      setError(uiText('Close a tab before opening more browser tabs.'))
+                    if (additions.length)
+                      change((state) => {
+                        const tabs = additions
+                          .slice(0, capacity)
+                          .filter((child) => !state.tabs.some((tab) => tab.id === child.id))
+                          .map((child) => ({
+                            ...active,
+                            id: child.id,
+                            url: child.url,
+                            title: '',
+                            pinned: false,
+                            homeUrl: undefined,
+                            visitedAt: Date.now(),
+                            previewOf: active.id,
+                          }))
+                        return {
+                          ...state,
+                          tabs: [...state.tabs, ...tabs],
+                          active: tabs[tabs.length - 1]?.id ?? state.active,
+                        }
+                      })
+                  }}
+                />
+              </RuntimeScope>
+            )
           ) : (
             <View style={[styles.content, { backgroundColor: colors.surface, gap: 8 }]}>
               <Text accessibilityRole="alert" style={styles.text}>
@@ -2446,7 +2463,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                     studioReference(
                       owner?.profile.connection.runtimeId ?? active.runtimeId,
                       'browser',
-                      `workspace:${active.id}`,
+                      active.remoteTargetId ?? `workspace:${active.id}`,
                     ),
                   )
                   setNotice(uiText('Studio ID copied.'))

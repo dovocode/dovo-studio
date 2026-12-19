@@ -1302,6 +1302,7 @@
   "Unverified requester: {value0}",
   "Update Dovo Studio to inspect website certificates on this device.",
   "Update Dovo on this computer to configure remote MCP.",
+  "Update Dovo on {value0} to stream this browser tab remotely.",
   "Update a paired computer to manage Studio extensions.",
   "Update available: {value0} → {value1}",
   "Update pins now",

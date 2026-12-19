@@ -928,6 +928,7 @@ export function runtimeSnapshot(
       browserFindSupported: true,
       browserCertificatesSupported: true,
       browserIdleCloseSupported: true,
+      studioBrowserStreamSupported: true,
       recentHistorySupported: true,
       localBrowserPreviewSupported: true,
       linearKeySource,

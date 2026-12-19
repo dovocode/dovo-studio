@@ -101,7 +101,7 @@ it('resolves each link context separately through Streamdown’s shared processo
 })
 
 it.each([false, true])(
-  'keeps internal settings and thread links through sanitization, local files %s',
+  'keeps internal settings, thread, browser, and runtime links through sanitization, local files %s',
   (localFiles) => {
     const html = renderToStaticMarkup(
       createElement(Streamdown, {
@@ -109,10 +109,10 @@ it.each([false, true])(
         linkSafety: { enabled: false },
         rehypePlugins: markdownPluginsForLinks(undefined, undefined, localFiles),
         children:
-          '[Voice pause](dovo://settings/speech?field=Voice%20pause) [Earlier thread](dovo://thread?runtimeId=runtime&threadId=old)',
+          '[Voice pause](dovo://settings/speech?field=Voice%20pause) [Earlier thread](dovo://thread?runtimeId=runtime&threadId=old) [Remote tab](studio:mac-studio:browser:desktop:tab-1) [Mac Studio](runtime:mac-studio)',
       }),
     )
-    expect(html.match(/href="https:\/\/dovo-navigation.invalid\//g)).toHaveLength(2)
+    expect(html.match(/href="https:\/\/dovo-navigation.invalid\//g)).toHaveLength(4)
     expect(html).not.toContain('dovo-local-file.invalid')
   },
 )

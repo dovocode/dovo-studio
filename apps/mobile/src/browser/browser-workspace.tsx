@@ -71,9 +71,60 @@ function useBrowserStore() {
     setStorageError('')
     setWritable(true)
   }, [])
+  const openRemoteTarget = useCallback(
+    (target: { runtimeId: string; browserId: string; title?: string }) => {
+      const bareId = target.browserId.replace(/^(?:desktop|workspace):/i, '')
+      change((previous) => {
+        const existing = previous.tabs.find(
+          (tab) =>
+            tab.kind === 'remote' &&
+            tab.runtimeId === target.runtimeId &&
+            (tab.remoteTargetId === target.browserId || tab.id === bareId),
+        )
+        if (existing) {
+          return {
+            ...previous,
+            active: existing.id,
+            tabs: previous.tabs.map((tab) =>
+              tab.id === existing.id ? { ...tab, visitedAt: Date.now() } : tab,
+            ),
+          }
+        }
+        if (previous.tabs.length >= 100) return previous
+        const id = randomUUID()
+        return {
+          ...previous,
+          active: id,
+          tabs: [
+            ...previous.tabs,
+            {
+              id,
+              kind: 'remote',
+              runtimeId: target.runtimeId,
+              profileId: 'default',
+              remoteTargetId: target.browserId,
+              url: '',
+              title: target.title ?? '',
+              visitedAt: Date.now(),
+            },
+          ],
+        }
+      })
+    },
+    [change],
+  )
   return useMemo(
-    () => ({ state, current, loaded, writable, storageError, change, resetStorage }),
-    [state, loaded, writable, storageError, change, resetStorage],
+    () => ({
+      state,
+      current,
+      loaded,
+      writable,
+      storageError,
+      change,
+      resetStorage,
+      openRemoteTarget,
+    }),
+    [state, loaded, writable, storageError, change, resetStorage, openRemoteTarget],
   )
 }
 const Context = createContext<ReturnType<typeof useBrowserStore> | null>(null)

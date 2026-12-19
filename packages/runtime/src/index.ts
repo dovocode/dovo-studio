@@ -156,6 +156,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         () => services.deviceHostUploads.dispose(),
         () => services.simulators.dispose(),
         () => services.browsers.dispose(),
+        () => services.desktopBrowsers.closeAll(),
         () => services.terminals.dispose(),
         () => services.questions.dispose(),
         () => services.approvals.dispose(),

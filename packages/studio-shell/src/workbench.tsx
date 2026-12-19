@@ -1867,29 +1867,73 @@ function WorkbenchContent({
                 const internal = parseStudioLink(anchor.href)
                 if (internal) {
                   event.preventDefault()
-                  if (internal.kind === 'settings')
+                  if (internal.kind === 'settings') {
                     void navigate({
                       viewId: internal.viewId,
                       entityId: internal.field ? `setting:${internal.field}` : undefined,
                     })
-                  else {
-                    const profile = runtimeRegistry.profiles.find(
-                      (profile) =>
-                        profile.id === internal.runtimeId ||
-                        profile.connection.runtimeId === internal.runtimeId,
-                    )
-                    if (profile)
-                      void navigate({
-                        viewId: 'tasks',
-                        entityId: internal.threadId,
-                        threadConnection: {
-                          runtimeId: profile.id,
-                          threadId: internal.threadId,
-                          title: anchor.textContent ?? 'Thread',
-                        },
-                      })
-                    else setSwitchError('This thread’s computer is no longer paired.')
+                    return
                   }
+                  const findProfile = (targetRuntimeId: string) => {
+                    const live = workspaceRef.current
+                    if (
+                      targetRuntimeId === 'local' ||
+                      (live.snapshot?.runtimeId && live.snapshot.runtimeId === targetRuntimeId)
+                    ) {
+                      return runtimeRegistry.profiles.find(
+                        (profile) => profile.id === runtimeRegistry.activeId,
+                      )
+                    }
+                    const overview = live.runtimes.find(
+                      (entry) =>
+                        entry.profile.id === targetRuntimeId ||
+                        entry.profile.connection.runtimeId === targetRuntimeId ||
+                        entry.snapshot?.runtimeId === targetRuntimeId,
+                    )
+                    if (overview) return overview.profile
+                    return runtimeRegistry.profiles.find(
+                      (profile) =>
+                        profile.id === targetRuntimeId ||
+                        profile.connection.runtimeId === targetRuntimeId,
+                    )
+                  }
+                  const profile = findProfile(internal.runtimeId)
+                  if (internal.kind === 'runtime') {
+                    if (profile) void switchRuntime(profile.id)
+                    else setSwitchError('This computer is no longer paired.')
+                    return
+                  }
+                  if (internal.kind === 'browser') {
+                    if (!profile) {
+                      setSwitchError('This browser tab’s computer is no longer paired.')
+                      return
+                    }
+                    const browserTarget = {
+                      runtimeId: profile.id,
+                      browserId: internal.browserId,
+                      title: anchor.textContent?.trim() || undefined,
+                    }
+                    void navigate(
+                      !browserWindowId &&
+                        !threadWindow &&
+                        !workspaceModeVisible('browser', workspaceModes)
+                        ? { viewId: 'workspace', browserTarget }
+                        : { viewId: 'browser', browserTarget },
+                    )
+                    return
+                  }
+                  const threadId = internal.kind === 'thread' ? internal.threadId : internal.id
+                  if (profile)
+                    void navigate({
+                      viewId: 'tasks',
+                      entityId: threadId,
+                      threadConnection: {
+                        runtimeId: profile.id,
+                        threadId,
+                        title: anchor.textContent ?? 'Thread',
+                      },
+                    })
+                  else setSwitchError('This thread’s computer is no longer paired.')
                   return
                 }
                 if (!/^https?:\/\//i.test(anchor.href)) return
@@ -1946,6 +1990,7 @@ function WorkbenchContent({
                       {ready && View ? (
                         <View
                           entityId={target.entityId}
+                          browserTarget={target.browserTarget}
                           nativeAgentKey={target.nativeAgentKey}
                           threadRequest={target.threadRequest}
                           threadParent={parentThread}

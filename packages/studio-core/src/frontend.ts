@@ -27,9 +27,15 @@ export interface StudioThreadReference {
   /** Read-only provider agent inside this owning Studio thread. */
   nativeAgentKey?: string
 }
+export interface StudioBrowserTarget {
+  runtimeId: string
+  browserId: string
+  title?: string
+}
 export interface StudioNavigation {
   viewId: string
   entityId?: string
+  browserTarget?: StudioBrowserTarget
   pullTarget?: StudioPullTarget
   automationTarget?: StudioAutomationTarget
   /** Scroll this message of the `entityId` thread into view after opening it. */
@@ -65,6 +71,7 @@ export interface StudioViewProps {
   threadParent?: StudioThreadReference
   threadConnection?: StudioThreadReference & { parent?: StudioThreadReference }
   entityId?: string
+  browserTarget?: StudioBrowserTarget
   pullTarget?: StudioPullTarget
   automationTarget?: StudioAutomationTarget
   messageId?: string

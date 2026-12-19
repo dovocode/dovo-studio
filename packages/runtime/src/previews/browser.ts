@@ -2328,16 +2328,54 @@ export class RemoteBrowsers {
       })
     await operation
   }
-  /** Resolve an agent-facing workspace alias (`workspace:<tabId>`) to its session key. */
+  /** Resolve an agent-facing workspace alias (`workspace:<tabId>`) or bare tab ID to its session key. */
   private resolveStudioSession(id: string) {
     if (this.sessions.has(id)) return id
-    if (!id.startsWith('workspace:')) return undefined
-    const tabId = id.slice('workspace:'.length)
+    const tabId = id.startsWith('workspace:') ? id.slice('workspace:'.length) : id
     for (const key of this.sessions.keys()) {
       const identity = studioSessionIdentity(key, this.owners.get(key))
       if (identity.kind === 'workspace' && identity.tabId === tabId) return key
     }
     return undefined
+  }
+  resolveStudioTarget(targetId: string) {
+    const resource = this.resolveStudioSession(targetId)
+    if (!resource) return undefined
+    this.requireAgentAccessible(resource)
+    return resource
+  }
+  async openStudioTarget(targetId: string, profileId = 'default', url?: string) {
+    const existing = this.resolveStudioSession(targetId)
+    if (existing) {
+      this.requireAgentAccessible(existing)
+      const session = await this.sessions.get(existing)
+      if (!session || session.closing || session.page.isClosed()) {
+        throw new HttpError(404, 'Browser tab is no longer open on this computer.')
+      }
+      return {
+        resourceId: existing,
+        url: session.page.url(),
+        title: await session.page.title().catch(() => ''),
+      }
+    }
+    if (targetId.startsWith('workspace:')) {
+      const tabId = targetId.slice('workspace:'.length)
+      if (!tabId) throw new HttpError(400, 'Invalid workspace browser tab ID.')
+      const resourceId = JSON.stringify(
+        profileId === 'default'
+          ? [STUDIO_BROWSER_SCOPE, tabId]
+          : [STUDIO_BROWSER_SCOPE, tabId, profileId],
+      )
+      await this.open(resourceId, STUDIO_BROWSER_SCOPE, profileId, url)
+      const session = await this.sessions.get(resourceId)
+      return {
+        resourceId,
+        url: session && !session.page.isClosed() ? session.page.url() : (url ?? ''),
+        title:
+          session && !session.page.isClosed() ? await session.page.title().catch(() => '') : '',
+      }
+    }
+    throw new HttpError(404, 'Browser tab is no longer open on this computer.')
   }
   private requireAgentAccessible(resource: string) {
     if (studioSessionIdentity(resource, this.owners.get(resource)).private)

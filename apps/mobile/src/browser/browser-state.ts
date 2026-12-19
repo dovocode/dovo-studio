@@ -43,7 +43,13 @@ const tabSchema = Schema.Union([
     kind: Schema.Literal('local'),
     profileId: Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/))),
   }),
-  mutableStruct({ ...common, kind: Schema.Literal('remote'), profileId: short, runtimeId: short }),
+  mutableStruct({
+    ...common,
+    kind: Schema.Literal('remote'),
+    profileId: short,
+    runtimeId: short,
+    remoteTargetId: Schema.optional(short),
+  }),
 ])
 export type BrowserTab = Schema.Schema.Type<typeof tabSchema>
 export function browserTabSite(tab: BrowserTab) {
@@ -127,7 +133,13 @@ export function persistableBrowserState(state: BrowserState, replacementId: stri
   }
 }
 export const pageKey = (tab: BrowserTab) =>
-  JSON.stringify([tab.url, tab.kind, tab.kind === 'remote' ? tab.runtimeId : '', tab.profileId])
+  JSON.stringify([
+    tab.url,
+    tab.kind,
+    tab.kind === 'remote' ? tab.runtimeId : '',
+    tab.profileId,
+    tab.kind === 'remote' ? (tab.remoteTargetId ?? '') : '',
+  ])
 export const recentTabs = (tabs: BrowserTab[]) =>
   tabs
     .filter((tab) => !tab.previewOf)
