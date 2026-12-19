@@ -2714,7 +2714,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
   private fun runGifSearch(query: String, force: Boolean) {
     val trimmed = query.trim()
-    val apiKey = settings.gifApiKey?.trim().orEmpty()
+    val apiKey = DovoKeyboardStore.resolvedGifApiKey(this, settings)
     if (apiKey.isEmpty()) {
       gifBusy = false
       gifResults = emptyList()
@@ -2728,7 +2728,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     gifError = null
     gifLastLoadedQuery = trimmed
     if (activeOverlay == Overlay.EMOJI && emojiTab == EmojiTab.GIF) rebuildOverlay()
-    DovoKeyboardClient.searchGifs(settings.gifProvider, apiKey, trimmed) { result ->
+    DovoKeyboardClient.searchGifs(settings.gifProvider, apiKey, trimmed, activeLanguage) { result ->
       if (gen != gifSearchGeneration) return@searchGifs
       gifBusy = false
       result.onSuccess { items ->
@@ -3079,9 +3079,9 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
   private fun renderGifTabBody(body: LinearLayout) {
     val p = palette()
-    val apiKey = settings.gifApiKey?.trim().orEmpty()
+    val apiKey = DovoKeyboardStore.resolvedGifApiKey(this, settings)
     if (apiKey.isEmpty()) {
-      body.addView(makeNotice("Add a free Klipy, GIPHY, or Tenor API key in Dovo Studio → Settings → Keyboard to search GIFs."))
+      body.addView(makeNotice("Add a free KLIPY or GIPHY API key in Dovo Studio → Settings → Keyboard to search GIFs."))
       body.addView(
         makeChip("Open Keyboard Settings", highlighted = true) {
           val intent = Intent(Intent.ACTION_VIEW, Uri.parse("dovo://settings/keyboard")).apply {
@@ -3205,6 +3205,15 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       body.addView(row)
       idx += 2
     }
+    body.addView(
+      TextView(this).apply {
+        text = if (settings.gifProvider == "giphy") "Powered by GIPHY" else "Powered by KLIPY"
+        textSize = 10f
+        setTextColor(p.textMuted)
+        gravity = Gravity.CENTER
+        setPadding(0, dp(2f), 0, dp(4f))
+      },
+    )
   }
 
   companion object {

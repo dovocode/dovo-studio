@@ -1,6 +1,7 @@
 package expo.modules.dovokeyboard
 
 import android.content.Context
+import android.content.pm.PackageManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -605,6 +606,19 @@ internal object DovoKeyboardStore {
     if (!cfg.cursor.isNullOrEmpty()) obj.put("cursor", cfg.cursor)
     if (!cfg.lastSyncedAt.isNullOrEmpty()) obj.put("lastSyncedAt", cfg.lastSyncedAt)
     writeText(context, FILE_CLIPBOARD_SYNC, obj.toString())
+  }
+
+  fun defaultKlipyApiKey(context: Context): String {
+    return runCatching {
+      val appInfo = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+      appInfo.metaData?.getString("com.dovo.studio.KLIPY_API_KEY")?.trim().orEmpty()
+    }.getOrDefault("")
+  }
+
+  fun resolvedGifApiKey(context: Context, settings: KeyboardSettings): String {
+    val personal = settings.gifApiKey.trim()
+    if (personal.isNotEmpty()) return personal
+    return if (settings.gifProvider != "giphy") defaultKlipyApiKey(context) else ""
   }
 
   fun recordRecentEmoji(context: Context, emoji: String): List<String> {

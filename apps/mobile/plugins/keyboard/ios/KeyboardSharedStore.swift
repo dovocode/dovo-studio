@@ -855,40 +855,53 @@ final class KeyboardSharedStore {
 
   struct KeyboardGifItem {
     let id: String
+    let slug: String?
     let title: String
     let previewUrl: String
     let gifUrl: String
+  }
+
+  func defaultKlipyApiKey() -> String {
+    ((Bundle.main.object(forInfoDictionaryKey: "DovoKlipyApiKey") as? String) ?? "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  func resolvedGifApiKey(provider: String, userKey: String?) -> String {
+    let personal = (userKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if !personal.isEmpty { return personal }
+    if provider != "giphy" {
+      return defaultKlipyApiKey()
+    }
+    return ""
   }
 
   func searchGifs(
     provider: String,
     apiKey: String,
     query: String,
+    locale: String = "en",
     completion: @escaping (Result<[KeyboardGifItem], Error>) -> Void
   ) {
-    let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmedKey = resolvedGifApiKey(provider: provider, userKey: apiKey)
     guard !trimmedKey.isEmpty else {
-      completion(.failure(NSError(domain: "DovoGif", code: 1, userInfo: [NSLocalizedDescriptionKey: "Add a free Klipy, GIPHY, or Tenor API key in Settings → Keyboard."])))
+      completion(.failure(NSError(domain: "DovoGif", code: 1, userInfo: [NSLocalizedDescriptionKey: "Add a free KLIPY or GIPHY API key in Settings → Keyboard."])))
       return
     }
     let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
     let encodedQuery = trimmedQuery.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
     let encodedKey = trimmedKey.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? trimmedKey
+    let lang = locale == "nl" ? "nl" : "en"
 
     let urlString: String
     switch provider {
     case "giphy":
       urlString = trimmedQuery.isEmpty
         ? "https://api.giphy.com/v1/gifs/trending?api_key=\(encodedKey)&limit=16&rating=pg-13"
-        : "https://api.giphy.com/v1/gifs/search?api_key=\(encodedKey)&q=\(encodedQuery)&limit=16&rating=pg-13"
-    case "tenor":
-      urlString = trimmedQuery.isEmpty
-        ? "https://tenor.googleapis.com/v2/featured?key=\(encodedKey)&limit=16&media_filter=tinygif,gif"
-        : "https://tenor.googleapis.com/v2/search?key=\(encodedKey)&q=\(encodedQuery)&limit=16&media_filter=tinygif,gif"
+        : "https://api.giphy.com/v1/gifs/search?api_key=\(encodedKey)&q=\(encodedQuery)&limit=16&rating=pg-13&lang=\(lang)"
     default:
       urlString = trimmedQuery.isEmpty
-        ? "https://api.klipy.com/api/v1/\(encodedKey)/gifs/trending?per_page=16"
-        : "https://api.klipy.com/api/v1/\(encodedKey)/gifs/search?q=\(encodedQuery)&per_page=16"
+        ? "https://api.klipy.com/api/v1/\(encodedKey)/gifs/trending?per_page=16&locale=\(lang)&content_filter=medium"
+        : "https://api.klipy.com/api/v1/\(encodedKey)/gifs/search?q=\(encodedQuery)&per_page=16&locale=\(lang)&content_filter=medium"
     }
     guard let url = URL(string: urlString) else {
       completion(.failure(NSError(domain: "DovoGif", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid GIF search URL."])))
@@ -927,7 +940,7 @@ final class KeyboardSharedStore {
           ?? ((images?["fixed_height"] as? [String: Any])?["url"] as? String)
           ?? ((images?["original"] as? [String: Any])?["url"] as? String)
         if let preview, let gif, !preview.isEmpty, !gif.isEmpty {
-          items.append(KeyboardGifItem(id: id, title: title, previewUrl: preview, gifUrl: gif))
+          items.append(KeyboardGifItem(id: id, slug: nil, title: title, previewUrl: preview, gifUrl: gif))
         }
       }
       return items
@@ -945,19 +958,20 @@ final class KeyboardSharedStore {
         let gif = ((formats?["gif"] as? [String: Any])?["url"] as? String)
           ?? ((formats?["tinygif"] as? [String: Any])?["url"] as? String)
         if let preview, let gif, !preview.isEmpty, !gif.isEmpty {
-          items.append(KeyboardGifItem(id: id, title: title, previewUrl: preview, gifUrl: gif))
+          items.append(KeyboardGifItem(id: id, slug: nil, title: title, previewUrl: preview, gifUrl: gif))
         }
       }
       return items
     }
 
-    // Klipy v1 response: { data: { data: [ { id, title, file: { sm/md/hd: { jpg/gif: { url } } } } ] } }
+    // Klipy v1 response: { data: { data: [ { id, slug, title, file: { sm/md/hd: { jpg/gif: { url } } } } ] } }
     let klipyRows: [[String: Any]]? =
       ((json["data"] as? [String: Any])?["data"] as? [[String: Any]])
       ?? (json["data"] as? [[String: Any]])
     if let klipyRows {
       for row in klipyRows {
         let id = (row["id"].map { "\($0)" }) ?? UUID().uuidString
+        let slug = row["slug"] as? String
         let title = (row["title"] as? String) ?? "GIF"
         let file = row["file"] as? [String: Any]
         let sm = file?["sm"] as? [String: Any]
@@ -971,11 +985,28 @@ final class KeyboardSharedStore {
           ?? ((sm?["gif"] as? [String: Any])?["url"] as? String)
           ?? ((hd?["gif"] as? [String: Any])?["url"] as? String)
         if let preview, let gif, !preview.isEmpty, !gif.isEmpty {
-          items.append(KeyboardGifItem(id: id, title: title, previewUrl: preview, gifUrl: gif))
+          items.append(KeyboardGifItem(id: id, slug: slug, title: title, previewUrl: preview, gifUrl: gif))
         }
       }
     }
     return items
+  }
+
+  func reportKlipyShare(provider: String, userKey: String?, slug: String?, query: String) {
+    guard provider != "giphy", let slug, !slug.isEmpty else { return }
+    let key = resolvedGifApiKey(provider: provider, userKey: userKey)
+    guard !key.isEmpty else { return }
+    let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? key
+    let encodedSlug = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
+    guard let url = URL(string: "https://api.klipy.com/api/v1/\(encodedKey)/gifs/share/\(encodedSlug)") else { return }
+    var req = URLRequest(url: url, timeoutInterval: 6)
+    req.httpMethod = "POST"
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    let trimmedQ = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !trimmedQ.isEmpty, let body = try? JSONSerialization.data(withJSONObject: ["q": trimmedQ]) {
+      req.httpBody = body
+    }
+    URLSession.shared.dataTask(with: req) { _, _, _ in }.resume()
   }
 
   func fetchGifThumbnail(urlString: String, completion: @escaping (UIImage?) -> Void) {

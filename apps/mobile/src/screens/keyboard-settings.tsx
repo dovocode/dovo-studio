@@ -626,21 +626,19 @@ export default function KeyboardSettingsScreen() {
           <SettingsGroup
             title={uiText('Emoji & GIF search')}
             description={uiText(
-              'Emoji search works offline. For GIF search inside the keyboard, add an optional free Klipy, GIPHY, or Tenor API key (stored locally on this device only).',
+              'Emoji search works offline. KLIPY is free for GIF search (built-in when configured at build time, or paste your own KLIPY / GIPHY API key below).',
             )}
           >
             <SettingsChoice
               label={uiText('GIF provider')}
-              value={config.gifProvider ?? 'klipy'}
+              value={config.gifProvider === 'giphy' ? 'giphy' : 'klipy'}
               onChange={(value) => {
-                const gifProvider: KeyboardGifProvider =
-                  value === 'giphy' || value === 'tenor' ? value : 'klipy'
+                const gifProvider: KeyboardGifProvider = value === 'giphy' ? 'giphy' : 'klipy'
                 void updateConfig({ gifProvider })
               }}
               items={[
-                { id: 'klipy', name: uiText('Klipy') },
+                { id: 'klipy', name: uiText('KLIPY (Free)') },
                 { id: 'giphy', name: uiText('GIPHY') },
-                { id: 'tenor', name: uiText('Tenor (v2)') },
               ]}
             />
             <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>

@@ -6126,7 +6126,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private func runGifSearch(query: String, force: Bool) {
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    let apiKey = (config.gifApiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let apiKey = store.resolvedGifApiKey(provider: config.gifProvider, userKey: config.gifApiKey)
     guard hasFullAccess, !apiKey.isEmpty else {
       gifBusy = false
       gifResults = []
@@ -6147,7 +6147,7 @@ final class KeyboardViewController: UIInputViewController {
     if activeOverlay == .emoji && emojiPanelTab == .gif {
       rebuildOverlay()
     }
-    store.searchGifs(provider: config.gifProvider, apiKey: apiKey, query: trimmed) { [weak self] result in
+    store.searchGifs(provider: config.gifProvider, apiKey: apiKey, query: trimmed, locale: activeLanguage) { [weak self] result in
       DispatchQueue.main.async {
         guard let self, self.gifSearchGeneration == gen else { return }
         self.gifBusy = false
@@ -6270,6 +6270,12 @@ final class KeyboardViewController: UIInputViewController {
 
   private func handleGifCopyTapped(_ item: KeyboardSharedStore.KeyboardGifItem) {
     triggerHaptic()
+    store.reportKlipyShare(
+      provider: config.gifProvider,
+      userKey: config.gifApiKey,
+      slug: item.slug,
+      query: emojiSearchQuery
+    )
     gifStatusBanner = "Copying GIF…"
     rebuildOverlay()
     store.fetchGifData(urlString: item.gifUrl) { [weak self] data in
@@ -6292,6 +6298,12 @@ final class KeyboardViewController: UIInputViewController {
 
   private func handleGifInsertUrlTapped(_ item: KeyboardSharedStore.KeyboardGifItem) {
     triggerHaptic()
+    store.reportKlipyShare(
+      provider: config.gifProvider,
+      userKey: config.gifApiKey,
+      slug: item.slug,
+      query: emojiSearchQuery
+    )
     ownEditTimestamp = CACurrentMediaTime()
     textDocumentProxy.insertText(item.gifUrl)
     gifStatusBanner = "Inserted GIF link"
@@ -6625,7 +6637,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private func buildGifTabContent(into stack: UIStackView) {
     let p = palette
-    let apiKey = (config.gifApiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let apiKey = store.resolvedGifApiKey(provider: config.gifProvider, userKey: config.gifApiKey)
 
     if !hasFullAccess {
       stack.addArrangedSubview(
@@ -6642,7 +6654,7 @@ final class KeyboardViewController: UIInputViewController {
     if apiKey.isEmpty {
       stack.addArrangedSubview(
         makeEmptyNotice(
-          "Add a free Klipy, GIPHY, or Tenor API key in Dovo Studio → Settings → Keyboard to search and copy GIFs.",
+          "Add a free KLIPY or GIPHY API key in Dovo Studio → Settings → Keyboard to search and copy GIFs.",
           buttonTitle: "Open Keyboard Settings"
         ) { [weak self] in
           self?.openHostURL("dovo://settings/keyboard")
@@ -6717,6 +6729,13 @@ final class KeyboardViewController: UIInputViewController {
       stack.addArrangedSubview(row)
       idx += columns
     }
+
+    let attrLabel = UILabel()
+    attrLabel.text = config.gifProvider == "giphy" ? "Powered by GIPHY" : "Powered by KLIPY"
+    attrLabel.font = .systemFont(ofSize: 10, weight: .medium)
+    attrLabel.textColor = p.textMuted
+    attrLabel.textAlignment = .center
+    stack.addArrangedSubview(attrLabel)
   }
 
   private func makeGifCard(_ item: KeyboardSharedStore.KeyboardGifItem) -> UIView {

@@ -234,32 +234,29 @@ internal object DovoKeyboardClient {
     provider: String,
     apiKey: String,
     query: String,
+    locale: String = "en",
     onResult: (Result<List<KeyboardGifItem>>) -> Unit,
   ) {
     executor.execute {
       val result = runCatching {
         val key = apiKey.trim()
         if (key.isEmpty()) {
-          throw IllegalStateException("Add a free Klipy, GIPHY, or Tenor API key in Settings → Keyboard.")
+          throw IllegalStateException("Add a free KLIPY or GIPHY API key in Settings → Keyboard.")
         }
         val q = query.trim()
         val encodedQ = URLEncoder.encode(q, "UTF-8")
         val encodedKey = URLEncoder.encode(key, "UTF-8")
+        val lang = if (locale == "nl") "nl" else "en"
         val urlStr = when (provider) {
           "giphy" -> if (q.isEmpty()) {
             "https://api.giphy.com/v1/gifs/trending?api_key=$encodedKey&limit=16&rating=pg-13"
           } else {
-            "https://api.giphy.com/v1/gifs/search?api_key=$encodedKey&q=$encodedQ&limit=16&rating=pg-13"
-          }
-          "tenor" -> if (q.isEmpty()) {
-            "https://tenor.googleapis.com/v2/featured?key=$encodedKey&limit=16&media_filter=tinygif,gif"
-          } else {
-            "https://tenor.googleapis.com/v2/search?key=$encodedKey&q=$encodedQ&limit=16&media_filter=tinygif,gif"
+            "https://api.giphy.com/v1/gifs/search?api_key=$encodedKey&q=$encodedQ&limit=16&rating=pg-13&lang=$lang"
           }
           else -> if (q.isEmpty()) {
-            "https://api.klipy.com/api/v1/$encodedKey/gifs/trending?per_page=16"
+            "https://api.klipy.com/api/v1/$encodedKey/gifs/trending?per_page=16&locale=$lang&content_filter=medium"
           } else {
-            "https://api.klipy.com/api/v1/$encodedKey/gifs/search?q=$encodedQ&per_page=16"
+            "https://api.klipy.com/api/v1/$encodedKey/gifs/search?q=$encodedQ&per_page=16&locale=$lang&content_filter=medium"
           }
         }
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {

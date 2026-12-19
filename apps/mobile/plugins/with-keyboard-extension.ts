@@ -1,11 +1,13 @@
 import {
+  AndroidConfig,
+  withAndroidManifest,
   withDangerousMod,
   withInfoPlist,
   withXcodeProject,
   type ConfigPlugin,
   type XcodeProject,
 } from 'expo/config-plugins'
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // node-xcode reuses relative file paths across groups. Each extension needs its own plist.
@@ -202,10 +204,27 @@ export function configureKeyboardXcodeTarget(
 }
 
 const withKeyboardExtension: ConfigPlugin = (config) => {
+  const klipyApiKey = process.env.DOVO_KLIPY_API_KEY?.trim() || ''
+
   config = withInfoPlist(config, (mod) => {
     mod.modResults.DovoKeyboardAppGroupId = KEYBOARD_APP_GROUP
+    if (klipyApiKey) {
+      mod.modResults.DovoKlipyApiKey = klipyApiKey
+    }
     return mod
   })
+
+  if (klipyApiKey) {
+    config = withAndroidManifest(config, (mod) => {
+      const app = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults)
+      AndroidConfig.Manifest.addMetaDataItemToMainApplication(
+        app,
+        'com.dovo.studio.KLIPY_API_KEY',
+        klipyApiKey,
+      )
+      return mod
+    })
+  }
 
   config = withXcodeProject(config, (mod) => {
     configureKeyboardXcodeTarget(mod.modResults, {
@@ -225,6 +244,24 @@ const withKeyboardExtension: ConfigPlugin = (config) => {
       mkdirSync(targetDir, { recursive: true })
       for (const file of KEYBOARD_ALL_FILES) {
         copyFileSync(join(sourceDir, file), join(targetDir, file))
+      }
+      if (klipyApiKey) {
+        const plistPath = join(targetDir, 'Info.plist')
+        const raw = readFileSync(plistPath, 'utf8')
+        const escaped = klipyApiKey
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+        const updated = raw.includes('<key>DovoKlipyApiKey</key>')
+          ? raw.replace(
+              /<key>DovoKlipyApiKey<\/key>\s*<string>[^<]*<\/string>/,
+              `<key>DovoKlipyApiKey</key>\n\t<string>${escaped}</string>`,
+            )
+          : raw.replace(
+              /<\/dict>\s*<\/plist>/,
+              `\t<key>DovoKlipyApiKey</key>\n\t<string>${escaped}</string>\n</dict>\n</plist>`,
+            )
+        writeFileSync(plistPath, updated, 'utf8')
       }
       return mod
     },
