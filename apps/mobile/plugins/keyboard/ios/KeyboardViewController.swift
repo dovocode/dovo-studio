@@ -6531,7 +6531,7 @@ final class KeyboardViewController: UIInputViewController {
     if !emojiSearchActive {
       // Native bottom dock: ABC | 9 Categories | Backspace (hold-to-repeat)
       let dock = UIView()
-      dock.backgroundColor = p.surfaceBg
+      dock.backgroundColor = p.surface
       dock.translatesAutoresizingMaskIntoConstraints = false
       overlayContainer.addSubview(dock)
 
