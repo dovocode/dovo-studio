@@ -17,6 +17,7 @@ import {
   persistableBrowserState,
   type BrowserState,
 } from './browser-state'
+import { registerRemoteBrowserTargetOpener } from './browser-remote-target'
 
 function useBrowserStore() {
   const [state, setState] = useState(() => initialBrowserState(randomUUID()))
@@ -113,6 +114,7 @@ function useBrowserStore() {
     },
     [change],
   )
+  useEffect(() => registerRemoteBrowserTargetOpener(openRemoteTarget), [openRemoteTarget])
   return useMemo(
     () => ({
       state,

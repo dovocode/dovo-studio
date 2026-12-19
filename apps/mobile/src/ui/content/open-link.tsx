@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { linkTargetHref, resolveStudioRuntimeOwner, studioThreadHref } from './app-link-target'
-import { useBrowserWorkspace } from '../../browser/browser-workspace'
+import { openRemoteBrowserTarget } from '../../browser/browser-remote-target'
 import {
   resolveLinkTargets,
   linkActions,
@@ -86,7 +86,6 @@ export function LinkBrowser() {
   const { colors } = useTheme()
 
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
-  const { openRemoteTarget } = useBrowserWorkspace()
   const { activeId, readRuntime } = useSelectedRuntime(
     runtimeProvider,
     selectLinkBrowserRuntime,
@@ -172,7 +171,7 @@ export function LinkBrowser() {
           localId,
         )
         if (!owner) throw new Error('This browser tab’s computer is no longer paired.')
-        openRemoteTarget({ runtimeId: owner.profile.id, browserId: target.browserId })
+        openRemoteBrowserTarget({ runtimeId: owner.profile.id, browserId: target.browserId })
         router.navigate('/browser')
       } else if (target.kind === 'runtime') {
         const owner = resolveStudioRuntimeOwner(
@@ -194,7 +193,7 @@ export function LinkBrowser() {
       if (showLink === show) showLink = undefined
       if (openInternalLink === internal) openInternalLink = undefined
     }
-  }, [activeId, controller, localPreview, openRemoteTarget, pipeline, uiText])
+  }, [activeId, controller, localPreview, pipeline, uiText])
   useEffect(() => {
     if (pending?.closing) picker.current?.dismiss()
   }, [pending])
