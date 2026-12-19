@@ -204,6 +204,8 @@ describe('with-watch-app', () => {
       expect(serialized).toContain('DovoWatch.app')
       expect(serialized).toContain('DovoWatchApp.swift')
       expect(serialized).toContain('WatchStartThreadView.swift')
+      expect(serialized).toContain('Assets.xcassets in Resources')
+      expect(serialized).toContain('ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon"')
       expect(serialized).toContain('SDKROOT = watchos')
       expect(serialized).toContain('PROVISIONING_PROFILE_SPECIFIER = "Dovo Watch Dev"')
       expect(serialized).toContain('$(CONTENTS_FOLDER_PATH)/Watch')

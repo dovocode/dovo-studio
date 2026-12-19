@@ -5,13 +5,15 @@ import {
   type ConfigPlugin,
   type XcodeProject,
 } from 'expo/config-plugins'
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const WATCH_BRIDGE_FILENAME = 'DovoWatchBridge.swift'
 export const WATCH_TARGET_NAME = 'DovoWatch'
+export const WATCH_ASSETS_CATALOG = 'Assets.xcassets'
 const WATCH_SOURCE_FILES = ['DovoWatchApp.swift', 'WatchStartThreadView.swift'] as const
 const WATCH_ALL_FILES = ['Info.plist', 'DovoWatch.entitlements', ...WATCH_SOURCE_FILES] as const
+const WATCH_GROUP_FILES = [...WATCH_ALL_FILES, WATCH_ASSETS_CATALOG] as const
 
 type PbxProject = {
   hash: XcodeProject['hash']
@@ -116,7 +118,7 @@ export function configureWatchXcodeTarget(
     const target = pbx.addTarget(WATCH_TARGET_NAME, 'application', WATCH_TARGET_NAME, watchBundleId)
     targetUuid = target.uuid
 
-    const group = pbx.addPbxGroup([...WATCH_ALL_FILES], WATCH_TARGET_NAME, WATCH_TARGET_NAME)
+    const group = pbx.addPbxGroup([...WATCH_GROUP_FILES], WATCH_TARGET_NAME, WATCH_TARGET_NAME)
     const mainGroupKey = pbx.getFirstProject().firstProject.mainGroup
     pbx.addToPbxGroup(group.uuid, mainGroupKey)
 
@@ -126,7 +128,12 @@ export function configureWatchXcodeTarget(
       'Sources',
       targetUuid,
     )
-    pbx.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', targetUuid)
+    pbx.addBuildPhase(
+      [`${WATCH_TARGET_NAME}/${WATCH_ASSETS_CATALOG}`],
+      'PBXResourcesBuildPhase',
+      'Resources',
+      targetUuid,
+    )
     pbx.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', targetUuid)
 
     // Embed DovoWatch.app inside DovoStudio.app/Watch and add dependency on main iOS target.
@@ -184,6 +191,8 @@ export function configureWatchXcodeTarget(
       PRODUCT_BUNDLE_IDENTIFIER: `"${watchBundleId}"`,
       INFOPLIST_FILE: `"${WATCH_TARGET_NAME}/Info.plist"`,
       CODE_SIGN_ENTITLEMENTS: `"${WATCH_TARGET_NAME}/DovoWatch.entitlements"`,
+      ASSETCATALOG_COMPILER_APPICON_NAME: '"AppIcon"',
+      ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: 'NO',
       CODE_SIGN_STYLE: manualProfile ? '"Manual"' : '"Automatic"',
       ...(manualProfile
         ? {
@@ -245,6 +254,35 @@ const withWatchApp: ConfigPlugin = (config) => {
         for (const file of WATCH_ALL_FILES) {
           copyFileSync(join(watchSourceDir, file), join(watchDestDir, file))
         }
+        const assetsDir = join(watchDestDir, WATCH_ASSETS_CATALOG)
+        const appIconDir = join(assetsDir, 'AppIcon.appiconset')
+        mkdirSync(appIconDir, { recursive: true })
+        writeFileSync(
+          join(assetsDir, 'Contents.json'),
+          `${JSON.stringify({ info: { author: 'xcode', version: 1 } }, null, 2)}\n`,
+        )
+        writeFileSync(
+          join(appIconDir, 'Contents.json'),
+          `${JSON.stringify(
+            {
+              images: [
+                {
+                  filename: 'AppIcon.png',
+                  idiom: 'universal',
+                  platform: 'watchos',
+                  size: '1024x1024',
+                },
+              ],
+              info: { author: 'xcode', version: 1 },
+            },
+            null,
+            2,
+          )}\n`,
+        )
+        copyFileSync(
+          join(mod.modRequest.projectRoot, 'assets/icon.png'),
+          join(appIconDir, 'AppIcon.png'),
+        )
       }
       return mod
     },
