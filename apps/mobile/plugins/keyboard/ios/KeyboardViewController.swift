@@ -60,6 +60,7 @@ private struct FieldTypingPolicy: Equatable {
   let allowTextReplacements: Bool
   let allowDoubleSpacePeriod: Bool
   let allowSuggestions: Bool
+  let allowDynamicHitTargets: Bool
   let allowQuickAiContext: Bool
   let capitalizationMode: FieldCapMode
   let preferredInitialLayer: KeyboardLayer
@@ -71,6 +72,7 @@ private struct FieldTypingPolicy: Equatable {
     allowTextReplacements: true,
     allowDoubleSpacePeriod: true,
     allowSuggestions: true,
+    allowDynamicHitTargets: true,
     allowQuickAiContext: true,
     capitalizationMode: .sentences,
     preferredInitialLayer: .letters,
@@ -88,11 +90,14 @@ private struct FieldTypingPolicy: Equatable {
       kbType == .numberPad || kbType == .decimalPad || kbType == .phonePad
       || kbType == .numbersAndPunctuation || kbType == .asciiCapableNumberPad
     let noCorrection = proxy.autocorrectionType == .no
-    let noSpellCheck = proxy.spellCheckingType == .no
 
-    let allowAutoCorrect = !isSensitive && !noCorrection && !isUrl && !isEmail && !isNumeric
-    let allowSuggestions = !isSensitive && !noCorrection && !noSpellCheck && !isUrl && !isEmail && !isNumeric
-    let allowDoubleSpacePeriod = !isSensitive && !noCorrection && !isUrl && !isEmail && !isNumeric
+    let allowProseAssist = !isSensitive && !isUrl && !isEmail && !isNumeric
+    // Silent auto-replace on Space respects autocorrectionType == .no (e.g. Dovo chat composer),
+    // while opt-in tap suggestions and dynamic gap hit-targeting stay active for all non-sensitive prose fields.
+    let allowAutoCorrect = allowProseAssist && !noCorrection
+    let allowSuggestions = allowProseAssist
+    let allowDynamicHitTargets = allowProseAssist
+    let allowDoubleSpacePeriod = allowProseAssist
 
     let capMode: FieldCapMode
     if isSensitive || isUrl || isEmail || isNumeric {
@@ -124,9 +129,10 @@ private struct FieldTypingPolicy: Equatable {
     return FieldTypingPolicy(
       isSensitive: isSensitive,
       allowAutoCorrect: allowAutoCorrect,
-      allowTextReplacements: allowAutoCorrect,
+      allowTextReplacements: allowProseAssist,
       allowDoubleSpacePeriod: allowDoubleSpacePeriod,
       allowSuggestions: allowSuggestions,
+      allowDynamicHitTargets: allowDynamicHitTargets,
       allowQuickAiContext: !isSensitive,
       capitalizationMode: capMode,
       preferredInitialLayer: isNumeric ? .numbers : .letters,
@@ -1815,7 +1821,7 @@ final class KeyboardViewController: UIInputViewController {
     if previous.bottomVariant != next.bottomVariant || (applyPreferredLayer && renderedLayerMode != layerMode) {
       rebuildKeyLayer(force: false)
     }
-    if next.isSensitive || !next.allowAutoCorrect {
+    if next.isSensitive || !next.allowDynamicHitTargets {
       keyGrid.expectedNextCharWeights = [:]
     }
     if next.isSensitive {
@@ -1838,7 +1844,10 @@ final class KeyboardViewController: UIInputViewController {
       refreshPasteboardQuickSuggestion()
       updateTopBarLeftContent()
     }
-    scheduleSuggestionsRefresh(immediate: false, updateCapitalization: true)
+    let recentOwnEdit = CACurrentMediaTime() - ownEditTimestamp < 0.14
+    if !recentOwnEdit && suggestionDebounceWorkItem == nil {
+      scheduleSuggestionsRefresh(immediate: false, updateCapitalization: true)
+    }
   }
 
   private func scheduleDeferredTextChange() {
@@ -2508,7 +2517,7 @@ final class KeyboardViewController: UIInputViewController {
 
     leftStatusArea.translatesAutoresizingMaskIntoConstraints = false
     toolbarButtonsStack.axis = .horizontal
-    toolbarButtonsStack.spacing = 3
+    toolbarButtonsStack.spacing = 2
     toolbarButtonsStack.alignment = .center
     toolbarButtonsStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -2520,7 +2529,7 @@ final class KeyboardViewController: UIInputViewController {
       leftStatusArea.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
       leftStatusArea.heightAnchor.constraint(equalToConstant: 32),
 
-      toolbarButtonsStack.leadingAnchor.constraint(equalTo: leftStatusArea.trailingAnchor, constant: 6),
+      toolbarButtonsStack.leadingAnchor.constraint(equalTo: leftStatusArea.trailingAnchor, constant: 5),
       toolbarButtonsStack.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -6),
       toolbarButtonsStack.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
       toolbarButtonsStack.heightAnchor.constraint(equalToConstant: 32),
@@ -2530,7 +2539,7 @@ final class KeyboardViewController: UIInputViewController {
 
     // Reuse three suggestion buttons.
     suggestionsStack.axis = .horizontal
-    suggestionsStack.spacing = 4
+    suggestionsStack.spacing = 3
     suggestionsStack.distribution = .fillEqually
     suggestionsStack.translatesAutoresizingMaskIntoConstraints = false
     leftStatusArea.addSubview(suggestionsStack)
@@ -2545,9 +2554,12 @@ final class KeyboardViewController: UIInputViewController {
       let btn = UIButton(type: .system)
       btn.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
       btn.titleLabel?.lineBreakMode = .byTruncatingTail
+      btn.titleLabel?.adjustsFontSizeToFitWidth = true
+      btn.titleLabel?.minimumScaleFactor = 0.78
+      btn.titleLabel?.numberOfLines = 1
       btn.layer.cornerRadius = 8
       btn.layer.cornerCurve = .continuous
-      btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
+      btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
       btn.isHidden = true
       btn.addAction(
         UIAction { [weak self] _ in
@@ -2684,7 +2696,7 @@ final class KeyboardViewController: UIInputViewController {
       btn.layer.cornerRadius = 9
       btn.layer.cornerCurve = .continuous
       btn.translatesAutoresizingMaskIntoConstraints = false
-      let width = btn.widthAnchor.constraint(equalToConstant: 30)
+      let width = btn.widthAnchor.constraint(equalToConstant: 28)
       width.priority = UILayoutPriority(999)
       width.isActive = true
       btn.heightAnchor.constraint(equalToConstant: 30).isActive = true
@@ -2702,7 +2714,7 @@ final class KeyboardViewController: UIInputViewController {
     micButtonContainer.layer.cornerRadius = 9
     micButtonContainer.layer.cornerCurve = .continuous
     micButtonContainer.clipsToBounds = true
-    let micWidth = micButtonContainer.widthAnchor.constraint(equalToConstant: 30)
+    let micWidth = micButtonContainer.widthAnchor.constraint(equalToConstant: 28)
     micWidth.priority = UILayoutPriority(999)
     micWidth.isActive = true
     micButtonContainer.heightAnchor.constraint(equalToConstant: 30).isActive = true
@@ -3140,6 +3152,8 @@ final class KeyboardViewController: UIInputViewController {
       handleEmojiSearchChanged()
       return
     }
+    deferredTextChangeWorkItem?.cancel()
+    deferredTextChangeWorkItem = nil
     ownEditTimestamp = CACurrentMediaTime()
     textDocumentProxy.insertText(text)
     scheduleSuggestionsRefresh(immediate: false)
@@ -3259,8 +3273,7 @@ final class KeyboardViewController: UIInputViewController {
   ]
 
   private func updateImmediateBigramWeights(after typed: String) {
-    guard fieldPolicy.allowAutoCorrect,
-      config.autoCorrection,
+    guard fieldPolicy.allowDynamicHitTargets,
       layerMode == .letters,
       !isTypingInInlinePrompt,
       let ch = typed.lowercased().last,
@@ -3762,8 +3775,8 @@ final class KeyboardViewController: UIInputViewController {
   /// Bilingual EN/NL spatial QWERTY auto-correction.
   /// Never alters words valid in either English or Dutch, user lexicon entries,
   /// previously undone words, mid-sentence proper nouns, acronyms, or camelCase identifiers.
-  private func bestAutoCorrection(for word: String, before: String) -> String? {
-    guard config.autoCorrection, word.count >= 2, word.count <= 24 else { return nil }
+  private func bestAutoCorrection(for word: String, before: String, requireConfig: Bool = true) -> String? {
+    guard (!requireConfig || config.autoCorrection), word.count >= 2, word.count <= 24 else { return nil }
     guard word.allSatisfy({ $0.isLetter || $0 == "'" }) else { return nil }
     if rejectedAutoCorrections.contains(word.lowercased()) { return nil }
     // Skip all-caps acronyms (API, PR, SSH) and camelCase identifiers (viewDidLoad).
@@ -3839,7 +3852,9 @@ final class KeyboardViewController: UIInputViewController {
   ) {
     var candidates = lexicon
     let autoFix: String?
-    if config.autoCorrection && textDocumentProxy.autocorrectionType != .no {
+    let canSilentAutoReplace =
+      fieldPolicy.allowAutoCorrect && config.autoCorrection && textDocumentProxy.autocorrectionType != .no
+    if canSilentAutoReplace {
       let sentenceStart = Self.isSentenceStartContext(String(before.dropLast(word.count)))
       if let cached = cachedAutoCorrect,
         cached.word == word,
@@ -3874,6 +3889,9 @@ final class KeyboardViewController: UIInputViewController {
       ordered.values.append("“\(word)”")
       keepIndex = 0
       ordered.append(Self.matchCase(of: word, to: autoFix))
+    } else if let tapFix = bestAutoCorrection(for: word, before: before, requireConfig: false), tapFix != word {
+      // Opt-in 1-tap typo fix for fields where silent Space auto-replace is off (e.g. Dovo chat composer).
+      ordered.append(Self.matchCase(of: word, to: tapFix))
     }
     for lex in candidates.values {
       ordered.append(lex)
@@ -3884,7 +3902,7 @@ final class KeyboardViewController: UIInputViewController {
     let secondaryCompletions =
       textChecker.completions(forPartialWordRange: range, in: word, language: secondaryLang) ?? []
 
-    if fieldPolicy.allowAutoCorrect && config.autoCorrection && layerMode == .letters {
+    if fieldPolicy.allowDynamicHitTargets && layerMode == .letters {
       var weights = keyGrid.expectedNextCharWeights
       let prefixLen = word.count
       let mergeCompletions: ([String], Double) -> Void = { list, baseWeight in

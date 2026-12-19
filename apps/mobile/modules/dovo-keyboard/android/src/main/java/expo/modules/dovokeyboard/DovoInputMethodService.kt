@@ -145,8 +145,10 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
         val imeAction = imeOptions and EditorInfo.IME_MASK_ACTION
 
         val isSensitive = isPassword
-        val allowSuggestions = !isSensitive && !noSuggestionsFlag && !noPersonalized && !isUrl && !isEmail && !isNumeric
-        val allowDoubleSpacePeriod = !isSensitive && !noSuggestionsFlag && !isUrl && !isEmail && !isNumeric
+        // Keep opt-in tap suggestions active for non-sensitive prose fields even when a chat/command composer
+        // sets TYPE_TEXT_FLAG_NO_SUGGESTIONS to avoid unwanted automatic rewrites (like Dovo's own composer).
+        val allowSuggestions = !isSensitive && !noPersonalized && !isUrl && !isEmail && !isNumeric
+        val allowDoubleSpacePeriod = !isSensitive && !isUrl && !isEmail && !isNumeric
 
         val capMode = when {
           isSensitive || isUrl || isEmail || isNumeric -> CapMode.NONE
