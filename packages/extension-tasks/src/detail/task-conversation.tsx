@@ -923,70 +923,74 @@ export function TaskConversation({
                   )}
                 </div>
               )}
-              <div className="flex min-h-0 flex-1">
-                {(threadSplitMode === 'user' ||
-                  threadSplitMode === 'split' ||
-                  !userAgentThreadsSupported) && (
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                    <ChatThread
-                      evidenceRef={setEvidenceAction}
-                      conversationArchivedAt={task.bot?.conversationArchivedAt}
-                      lane={userAgentThreadsSupported ? 'user' : undefined}
-                      onInspectAgent={
-                        userAgentThreadsSupported
-                          ? () =>
-                              setThreadSplitMode((current) =>
-                                current === 'user' ? 'split' : current,
-                              )
-                          : undefined
-                      }
-                      agentAnchorLabel={agentAnchorLabel}
-                      emptyState={
-                        welcome ? (
-                          <TaskEmptyState
-                            task={task}
-                            disabled={projectMoving}
-                            onMoving={setProjectMoving}
-                            onSelectRemote={onSelectRemote}
-                            welcome
-                            projectName={project?.kind !== 'scratch' ? project?.name : undefined}
+              {(() => {
+                const showSplitOrAgent =
+                  userAgentThreadsSupported &&
+                  !welcome &&
+                  (threadSplitMode === 'split' || threadSplitMode === 'agent')
+                const chatThread = (
+                  <ChatThread
+                    evidenceRef={setEvidenceAction}
+                    conversationArchivedAt={task.bot?.conversationArchivedAt}
+                    lane={userAgentThreadsSupported ? 'user' : undefined}
+                    onInspectAgent={
+                      userAgentThreadsSupported
+                        ? () =>
+                            setThreadSplitMode((current) =>
+                              current === 'user' ? 'split' : current,
+                            )
+                        : undefined
+                    }
+                    agentAnchorLabel={agentAnchorLabel}
+                    emptyState={
+                      welcome ? (
+                        <TaskEmptyState
+                          task={task}
+                          disabled={projectMoving}
+                          onMoving={setProjectMoving}
+                          onSelectRemote={onSelectRemote}
+                          welcome
+                          projectName={project?.kind !== 'scratch' ? project?.name : undefined}
+                        />
+                      ) : undefined
+                    }
+                    onUseTemplate={useTemplate}
+                    footer={
+                      <>
+                        {!!task.watchCounts?.pipelines && (
+                          <TaskPipelineProgress key={task.id} taskId={task.id} active={visible} />
+                        )}
+                        {!task.example && (
+                          <InlineThreadSuggestions
+                            taskId={task.id}
+                            active={visible}
+                            onUseSuggestion={(text) => {
+                              setTemplateInsert({ id: randomUUID(), text, taskId: task.id })
+                              setComposerCollapsed(false)
+                            }}
                           />
-                        ) : undefined
-                      }
-                      onUseTemplate={useTemplate}
-                      footer={
-                        <>
-                          {!!task.watchCounts?.pipelines && (
-                            <TaskPipelineProgress key={task.id} taskId={task.id} active={visible} />
-                          )}
-                          {!task.example && (
-                            <InlineThreadSuggestions
-                              taskId={task.id}
-                              active={visible}
-                              onUseSuggestion={(text) => {
-                                setTemplateInsert({ id: randomUUID(), text, taskId: task.id })
-                                setComposerCollapsed(false)
-                              }}
-                            />
-                          )}
-                        </>
-                      }
-                      active={visible}
-                      followRequest={followRequest}
-                      onReadingHistory={readingHistory}
-                      onManagePulls={() => setManagePullTask(task.id)}
-                      task={displayedTask}
-                      onTerminal={onTerminal}
-                      onBrowser={onBrowser}
-                      onPullLink={onPullLink}
-                      revealMessage={revealMessage}
-                      onRevealHandled={onRevealHandled}
-                      pending={threadPending.length ? threadPending : undefined}
-                    />
-                  </div>
-                )}
-                {userAgentThreadsSupported &&
-                  (threadSplitMode === 'split' || threadSplitMode === 'agent') && (
+                        )}
+                      </>
+                    }
+                    active={visible}
+                    followRequest={followRequest}
+                    onReadingHistory={readingHistory}
+                    onManagePulls={() => setManagePullTask(task.id)}
+                    task={displayedTask}
+                    onTerminal={onTerminal}
+                    onBrowser={onBrowser}
+                    onPullLink={onPullLink}
+                    revealMessage={revealMessage}
+                    onRevealHandled={onRevealHandled}
+                    pending={threadPending.length ? threadPending : undefined}
+                  />
+                )
+                if (!showSplitOrAgent) return chatThread
+                return (
+                  <div className="flex min-h-0 flex-1">
+                    {threadSplitMode === 'split' && (
+                      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{chatThread}</div>
+                    )}
                     <div
                       className={`flex min-h-0 min-w-0 flex-1 flex-col ${
                         threadSplitMode === 'split' ? 'border-l border-border/70' : ''
@@ -1006,8 +1010,9 @@ export function TaskConversation({
                         onOpenAgents={onOpenAgents}
                       />
                     </div>
-                  )}
-              </div>
+                  </div>
+                )
+              })()}
             </ArtifactOpenContext>
           )}
           {/* Priority-ordered Attention Slot: blocking decisions take sole focus above the composer. */}

@@ -11,7 +11,6 @@ import { Effect } from 'effect'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 import { triggerSelectionHaptic } from '../../../ui/haptics'
-import { sameRuntimeFields, useRuntimeSelector } from '../../../runtime/connection/provider'
 
 function formatEventSummary(event: AgentThreadEvent): { label: string; body: string } {
   switch (event.kind) {
@@ -50,6 +49,8 @@ function formatEventSummary(event: AgentThreadEvent): { label: string; body: str
 export function AgentLaneBar({
   task,
   lane,
+  connected,
+  callEffect,
   activeSubagents,
   needsApproval,
   needsInput,
@@ -57,17 +58,19 @@ export function AgentLaneBar({
 }: {
   task: Task
   lane: ThreadLane
+  connected: boolean
+  callEffect: (
+    path: string,
+    input: unknown,
+    schema: typeof agentThreadPageSchema,
+  ) => Effect.Effect<{ readonly events: readonly AgentThreadEvent[] }, unknown>
   activeSubagents: number
   needsApproval?: boolean
   needsInput?: boolean
   onToggleLane: (next: ThreadLane) => void
 }) {
   const { colors, styles } = useTheme()
-  const { connected, callEffect } = useRuntimeSelector(
-    (runtime) => ({ connected: runtime.connected, callEffect: runtime.callEffect }),
-    sameRuntimeFields,
-  )
-  const [events, setEvents] = useState<AgentThreadEvent[]>([])
+  const [events, setEvents] = useState<readonly AgentThreadEvent[]>([])
   const [expanded, setExpanded] = useState(true)
 
   useEffect(() => {

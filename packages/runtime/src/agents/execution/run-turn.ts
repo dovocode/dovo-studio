@@ -2601,6 +2601,8 @@ export class TaskTurnRunner {
                   ? 'agent'
                   : 'user'
             recordedAgentMessage = finalAudience === 'agent'
+            const needsAudienceUpdate =
+              Boolean(assistantMsg) && (assistantMsg?.audience ?? 'user') !== finalAudience
             return {
               ...t,
               status: 'review',
@@ -2622,9 +2624,15 @@ export class TaskTurnRunner {
                   ...acceptedIds,
                 ]),
               ],
-              messages: t.messages.map((message) =>
-                message.id === assistantId ? { ...message, audience: finalAudience } : message,
-              ),
+              ...(needsAudienceUpdate
+                ? {
+                    messages: t.messages.map((message) =>
+                      message.id === assistantId
+                        ? { ...message, audience: finalAudience }
+                        : message,
+                    ),
+                  }
+                : {}),
               turns: t.turns?.map((turn) =>
                 turn.id === turnId
                   ? {

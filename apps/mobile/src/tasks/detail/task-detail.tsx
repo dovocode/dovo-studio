@@ -2194,6 +2194,8 @@ function TaskDetailContent({
                     <AgentLaneBar
                       task={task}
                       lane={threadLane}
+                      connected={connected}
+                      callEffect={callEffect}
                       activeSubagents={activeSubagentCount}
                       needsApproval={(inputSummary?.approvals ?? 0) > 0}
                       needsInput={
