@@ -268,6 +268,22 @@ export class DailyErgonomicsStore {
     return claimed
   }
 
+  /** Restore a completion watch back to `watching` when delivery failed transiently before admission. */
+  requeueCompletionWatch(watchId: string, targetTaskId: string): boolean {
+    const res = this.db
+      .prepare(
+        `UPDATE thread_completion_watches
+         SET status = 'watching', notified_at = NULL
+         WHERE id = ? AND status = 'notified'`,
+      )
+      .run(watchId)
+    if (res.changes > 0) {
+      this.activeWatchTargets?.add(targetTaskId)
+      return true
+    }
+    return false
+  }
+
   // -------------------------------------------------------------------------
   // 6. Reasoning-Budget Warning Helper
   // -------------------------------------------------------------------------

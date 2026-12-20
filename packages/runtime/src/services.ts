@@ -1427,9 +1427,11 @@ export function createServices(
         approvals.list().some((a) => a.taskId === taskId) ||
         questions.list().some((q) => q.taskId === taskId) ||
         secureInputs.list().some((si) => si.taskId === taskId)
+      const effectiveStatus =
+        found.status !== 'running' && tasks.hasWorkingFamily(found.id) ? 'running' : found.status
       return {
         taskId: found.id,
-        status: found.status,
+        status: effectiveStatus,
         hasPendingHumanInput,
         pullState: found.pullStatus?.state,
         pullChecks: found.pullStatus?.checks,
@@ -1481,7 +1483,7 @@ export function createServices(
         ),
       }))
       if (current.status !== 'running' && !current.queuePaused) {
-        void tasks.start(taskId).catch(() => undefined)
+        tasks.wakeIdleQueuedTask(taskId)
       }
     },
     onChanged: () => {
@@ -1489,23 +1491,47 @@ export function createServices(
     },
   })
   // Auto-deliver opt-in cross-thread completion watches & evaluate Thread Wait Barriers.
+  const deliverCompletionWatch = (
+    watch: { id: string; callerTaskId: string; targetTaskId: string },
+    message: string,
+  ) => {
+    void tasks
+      .send(watch.callerTaskId, `completion-watch:${watch.id}`, message, [], {
+        kind: 'system',
+        label: 'Thread completion',
+      })
+      .then(() => {
+        tasks.clearWakeRetry(`completion-watch:${watch.id}`)
+      })
+      .catch((error: unknown) => {
+        if (
+          tasks.scheduleWakeRetry(`completion-watch:${watch.id}`, error, () =>
+            deliverCompletionWatch(watch, message),
+          )
+        ) {
+          return
+        }
+        dailyErgonomics.requeueCompletionWatch(watch.id, watch.targetTaskId)
+        activity.add('task', watch.callerTaskId, 'Could not deliver thread completion notice', {
+          watchId: watch.id,
+          targetTaskId: watch.targetTaskId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      })
+  }
   store.onCommitted(() => {
     void threadBarriers.evaluateAll()
     if (!dailyErgonomics.hasActiveCompletionWatches()) return
     for (const task of store.get().tasks) {
       if (task.status === 'running' || task.status === 'draft') continue
+      if (tasks.hasWorkingFamily(task.id)) continue
       if (!dailyErgonomics.hasActiveCompletionWatchFor(task.id)) continue
       const summary =
         store.latestAssistantText(task.id) || `Thread "${task.title}" finished (${task.status}).`
       const claimed = dailyErgonomics.claimCompletionWatchesForTarget(task.id, summary)
       for (const watch of claimed) {
         const message = `[Completion Notice] Thread "${task.title}" (${task.id}) finished (${task.status}).\n\n${summary.slice(0, 600)}`
-        void tasks
-          .send(watch.callerTaskId, `completion-watch:${watch.id}`, message, [], {
-            kind: 'system',
-            label: 'Thread completion',
-          })
-          .catch(() => undefined)
+        deliverCompletionWatch(watch, message)
       }
     }
   })

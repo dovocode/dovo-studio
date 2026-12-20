@@ -67,6 +67,11 @@ export class ThreadWaitBarrierStore {
   private rerunRequested = false
   private hasWaitingBarriers?: boolean
   private scheduleTimer?: ReturnType<typeof setTimeout>
+  private dispatchRetries = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; attempts: number }
+  >()
+  private disposed = false
 
   constructor(private readonly db: Database.Database) {
     this.db.exec(`
@@ -116,10 +121,13 @@ export class ThreadWaitBarrierStore {
   }
 
   dispose() {
+    this.disposed = true
     if (this.scheduleTimer) {
       clearTimeout(this.scheduleTimer)
       this.scheduleTimer = undefined
     }
+    for (const entry of this.dispatchRetries.values()) clearTimeout(entry.timer)
+    this.dispatchRetries.clear()
   }
 
   /** Durably persist a scheduled queue release (survives runtime restarts and delays > 24.8 days). */
@@ -408,6 +416,20 @@ export class ThreadWaitBarrierStore {
     return this.dispatchClaimed({ ...barrier, status: 'dispatching', updatedAt: now })
   }
 
+  private clearDispatchRetry(id: string) {
+    const existing = this.dispatchRetries.get(id)
+    if (!existing) return
+    clearTimeout(existing.timer)
+    this.dispatchRetries.delete(id)
+  }
+
+  private isTransientDispatchError(error: unknown): boolean {
+    return (
+      error instanceof HttpError &&
+      (error.status === 409 || error.status === 429 || error.status === 503)
+    )
+  }
+
   private async dispatchClaimed(barrier: ThreadWaitBarrier): Promise<ThreadWaitBarrier> {
     if (!this.hooks) throw new HttpError(503, 'Barrier runtime hooks not initialized.')
     const messageId = `barrier:${barrier.id}`
@@ -425,6 +447,7 @@ export class ThreadWaitBarrierStore {
               prompt: barrier.action.prompt,
               messageId,
             })
+      this.clearDispatchRetry(barrier.id)
       const finishedAt = new Date().toISOString()
       this.db
         .prepare(
@@ -435,6 +458,29 @@ export class ThreadWaitBarrierStore {
         .run(finishedAt, result.taskId, result.messageId, finishedAt, barrier.id)
       this.hooks.onChanged?.()
     } catch (error) {
+      if (!this.disposed && this.isTransientDispatchError(error)) {
+        const delays = [350, 1000, 2500, 5000, 8000]
+        const prev = this.dispatchRetries.get(barrier.id)
+        const attempts = (prev?.attempts ?? 0) + 1
+        if (attempts <= delays.length) {
+          if (prev) clearTimeout(prev.timer)
+          const delay = delays[attempts - 1] ?? 8000
+          const timer = setTimeout(() => {
+            const current = this.dispatchRetries.get(barrier.id)
+            if (!current || current.timer !== timer || this.disposed) return
+            const fresh = this.get(barrier.id)
+            if (fresh && fresh.status === 'dispatching') {
+              void this.dispatchClaimed(fresh)
+            } else {
+              this.dispatchRetries.delete(barrier.id)
+            }
+          }, delay)
+          timer.unref?.()
+          this.dispatchRetries.set(barrier.id, { timer, attempts })
+          return this.get(barrier.id) ?? barrier
+        }
+      }
+      this.clearDispatchRetry(barrier.id)
       const message = error instanceof Error ? error.message : String(error)
       this.db
         .prepare(
