@@ -502,6 +502,39 @@ export function removeSnippet(snippets: readonly KeyboardSnippet[], id: string):
   return snippets.filter((item) => item.id !== id)
 }
 
+/** Merge per-project & default Saved Prompts from connected runtimes into phone keyboard snippets (#31). */
+export function bridgeSavedPromptsToSnippets(
+  existing: readonly KeyboardSnippet[],
+  overviews: readonly RuntimeOverview[],
+): KeyboardSnippet[] {
+  let merged = [...existing]
+  for (const overview of overviews) {
+    const defaultPrompts = overview.snapshot?.defaults?.scopedSettings?.environment?.prompts ?? []
+    const repoPrompts = (overview.snapshot?.workspace.repositories ?? []).flatMap((repo) =>
+      (repo.prompts ?? []).map((p) => ({
+        id: `saved-prompt:${repo.id}:${p.name}`,
+        title: `${repo.name}: #${p.name}`,
+        text: p.text,
+        shortcut: `#${p.name}`,
+      })),
+    )
+    const allPrompts = [
+      ...defaultPrompts.map((p) => ({
+        id: `saved-prompt:default:${p.name}`,
+        title: `#${p.name}`,
+        text: p.text,
+        shortcut: `#${p.name}`,
+      })),
+      ...repoPrompts,
+    ]
+    for (const prompt of allPrompts) {
+      if (!prompt.title.trim() || !prompt.text.trim()) continue
+      merged = upsertSnippet(merged, prompt)
+    }
+  }
+  return merged
+}
+
 export function keyboardHarnessKey(
   harness: Pick<TaskHarness, 'provider' | 'acpInstallationId' | 'endpoint'>,
 ): string {

@@ -11,6 +11,7 @@ import { SettingsChoice as Choice } from './settings-controls'
 import { SettingsField as Field } from './settings-controls'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
+import { shareUsageHistoryExport } from './usage-export'
 const fields = ['input', 'output', 'cacheRead', 'cacheWrite'] as const
 const labels = {
   input: 'Input',
@@ -35,12 +36,42 @@ export function UsagePrices({
   const { styles } = useTheme()
 
   const [open, setOpen] = useState(false),
-    [model, setModel] = useState('')
+    [model, setModel] = useState(''),
+    [exportMessage, setExportMessage] = useState('')
   const selected = rows.find((row) => row.key === model) ?? rows[0]
   if (!selected) return null
   const id = selected.key.split('\u0000')[1]
+  const shareJsonLabel = [uiText('Share'), 'JSON'].join(' ')
+  const shareCsvLabel = [uiText('Share'), 'CSV'].join(' ')
   return (
     <View style={{ gap: 12 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Action
+          label={shareJsonLabel}
+          secondary
+          onPress={() => {
+            setExportMessage('')
+            void shareUsageHistoryExport('json', rows, histories).catch((cause: unknown) =>
+              setExportMessage(cause instanceof Error ? cause.message : String(cause)),
+            )
+          }}
+        />
+        <Action
+          label={shareCsvLabel}
+          secondary
+          onPress={() => {
+            setExportMessage('')
+            void shareUsageHistoryExport('csv', rows, histories).catch((cause: unknown) =>
+              setExportMessage(cause instanceof Error ? cause.message : String(cause)),
+            )
+          }}
+        />
+      </View>
+      {!!exportMessage && (
+        <Text accessibilityRole="alert" style={styles.muted}>
+          {exportMessage}
+        </Text>
+      )}
       <Action
         label={open ? uiText('Hide custom prices') : uiText('Custom API-equivalent prices')}
         onPress={() => setOpen(!open)}

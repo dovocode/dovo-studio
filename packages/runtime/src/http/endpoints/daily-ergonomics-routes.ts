@@ -2,23 +2,32 @@ import { Effect } from 'effect'
 import { copyFile, mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
+  appearanceSyncPayloadSchema,
   canQuickApprovePull,
   createThreadWaitBarrierRequestSchema,
   decode,
+  formatThreadHandoffLinks,
   hunkStageRequestSchema,
+  inboxStateSyncSchema,
   linkSubthreadsRequestSchema,
+  mergeInboxState,
   prQuickApproveRequestSchema,
   promoteSubthreadRequestSchema,
   selectiveCompactApplyRequestSchema,
   selectiveCompactRestoreRequestSchema,
   sharedWorktreeThreadRequestSchema,
   threadCompletionWatchRequestSchema,
+  threadHandoffRequestSchema,
   unlinkSubthreadsRequestSchema,
   viewerPresenceRequestSchema,
   worktreeCherryPickRequestSchema,
   type AcpQuotaPool,
+  type AppearanceSyncPayload,
   type BrowserClipFrame,
+  type InboxStateSync,
+  type ThreadHandoffEvent,
 } from '@dovo/protocol'
+import { randomUUID } from 'node:crypto'
 import {
   linkSubthreadsUnderParent,
   listThreadGroupingTree,
@@ -57,6 +66,9 @@ const DAILY_ERGONOMICS_PREFIXES = [
   '/api/tasks/barriers/',
   '/api/tasks/group-parent/',
   '/api/tasks/promote-subthread',
+  '/api/inbox/state/sync',
+  '/api/tasks/handoff',
+  '/api/preferences/appearance-sync',
 ] as const
 
 export function isDailyErgonomicsRoute(path: string): boolean {
@@ -664,6 +676,57 @@ export function createDailyErgonomicsRoute(s: Services) {
         requireHuman()
         const input = decode(promoteSubthreadRequestSchema, yield* serviceResult(body(request)))
         return promoteSubthreadsToNormal(s, input)
+      }
+
+      // Wave 6: Cross-device Activity Inbox read/dismissed sync (#24)
+      if (path === '/api/inbox/state/sync') {
+        const input = decode(inboxStateSyncSchema, yield* serviceResult(body(request, 256 * 1024)))
+        const merged: InboxStateSync = s.dailyErgonomics.syncInboxState(input, mergeInboxState)
+        return merged
+      }
+
+      // Wave 6: One-tap thread handoff across devices (#26)
+      if (path === '/api/tasks/handoff') {
+        const raw = (yield* serviceResult(body(request, 32 * 1024))) as Record<string, unknown>
+        if (raw && raw.action === 'list') {
+          return { handoffs: s.dailyErgonomics.listThreadHandoffs<ThreadHandoffEvent>() }
+        }
+        const input = decode(threadHandoffRequestSchema, raw)
+        const task = s.store.taskSummary(input.taskId)
+        const runtimeId = s.runtimeId
+        const links = formatThreadHandoffLinks(runtimeId, task.id)
+        const event: ThreadHandoffEvent = {
+          id: randomUUID(),
+          runtimeId,
+          taskId: task.id,
+          title: task.title || task.id,
+          fromDevice: _deviceId || 'paired-device',
+          ...(input.targetDeviceId ? { targetDeviceId: input.targetDeviceId } : {}),
+          ...(input.targetLabel ? { targetLabel: input.targetLabel } : {}),
+          deepLink: links.deepLink,
+          studioLink: links.studioLink,
+          createdAt: new Date().toISOString(),
+        }
+        s.dailyErgonomics.recordThreadHandoff(event)
+        s.activity.add('task', task.id, `Handed off thread “${event.title}”`, {
+          targetLabel: event.targetLabel,
+          deepLink: event.deepLink,
+        })
+        return { handoff: event, ...links }
+      }
+
+      // Wave 6: Opt-in cross-device appearance sync (#29)
+      if (path === '/api/preferences/appearance-sync') {
+        const raw = (yield* serviceResult(body(request, 16 * 1024))) as Record<
+          string,
+          unknown
+        > | null
+        const incoming: AppearanceSyncPayload | undefined =
+          raw && typeof raw === 'object' && 'theme' in raw
+            ? decode(appearanceSyncPayloadSchema, raw)
+            : undefined
+        const appearance = s.dailyErgonomics.syncAppearance<AppearanceSyncPayload>(incoming)
+        return { appearance }
       }
 
       throw new HttpError(404, `Unknown daily-ergonomics route: ${path}`)

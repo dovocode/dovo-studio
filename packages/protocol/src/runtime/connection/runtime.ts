@@ -405,6 +405,9 @@ export const snapshotSchema = mutableStruct({
   remoteDesktopMultiDisplaySupported: Schema.optional(Schema.Boolean),
   desktopPhoneLayoutSupported: Schema.optional(Schema.Boolean),
   terminalExportBufferSupported: Schema.optional(Schema.Boolean),
+  inboxStateSyncSupported: Schema.optional(Schema.Boolean),
+  threadHandoffSupported: Schema.optional(Schema.Boolean),
+  appearanceSyncSupported: Schema.optional(Schema.Boolean),
   /** Computer-wide web approval rule, derived from its persisted preferences. */
   allowWebRequests: Schema.optional(Schema.Boolean),
   studioTools: Schema.optional(studioToolsSchema),

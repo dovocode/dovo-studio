@@ -1,9 +1,16 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { View } from 'react-native'
 import { Text } from '../../ui/content/text'
+import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 
-export function ConnectionHelp({ pairing = false }: { pairing?: boolean }) {
+export function ConnectionHelp({
+  pairing = false,
+  onOpenPairing,
+}: {
+  pairing?: boolean
+  onOpenPairing?: () => void
+}) {
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
@@ -78,6 +85,7 @@ export function ConnectionHelp({ pairing = false }: { pairing?: boolean }) {
               'Your pairing is saved. Try Reconnect before generating another code. If the address changed, choose Update connection address in this computer’s settings.',
             )}
       </Text>
+      {onOpenPairing && <Action label={uiText('Connect your phone')} onPress={onOpenPairing} />}
     </View>
   )
 }

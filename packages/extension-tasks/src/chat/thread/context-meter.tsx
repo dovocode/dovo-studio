@@ -17,6 +17,12 @@ const selectContextMeterWorkspace = (store: WorkspaceContextValue) => ({
   request: store.request,
   connected: store.connected,
   contextCategoriesSupported: Boolean(store.snapshot?.contextCategoriesSupported),
+  threadHandoffSupported: Boolean(store.snapshot?.threadHandoffSupported),
+})
+
+const handoffResponseSchema = mutableStruct({
+  deepLink: Schema.String,
+  studioLink: Schema.String,
 })
 
 const checkModelFitResponseSchema = mutableStruct({
@@ -32,10 +38,10 @@ const selectiveCompactRestoreResponseSchema = mutableStruct({ ok: Schema.Boolean
  * pre-switch model context-fit warning, and reversible selective compaction. */
 export function ContextMeter({ task }: { task: Task }) {
   const { showContextUsage } = useAppPreferences()
-  const { request, connected, contextCategoriesSupported } = useSelectedWorkspace(
-    selectContextMeterWorkspace,
-  )
+  const { request, connected, contextCategoriesSupported, threadHandoffSupported } =
+    useSelectedWorkspace(selectContextMeterWorkspace)
   const [expanded, setExpanded] = useState(false)
+  const [handoffNotice, setHandoffNotice] = useState('')
   const [breakdown, setBreakdown] = useState<ContextCategoryBreakdown | undefined>(undefined)
   const [modelFit, setModelFit] = useState<ModelFitCheck | undefined>(undefined)
   const [loading, setLoading] = useState(false)
@@ -175,6 +181,30 @@ export function ContextMeter({ task }: { task: Task }) {
         )}
         {meter.short}
       </span>
+      {threadHandoffSupported && connected && (
+        <button
+          type="button"
+          title="Send thread to phone or copy handoff link"
+          className="ml-1.5 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          onClick={() => {
+            setHandoffNotice('')
+            void request(
+              '/api/tasks/handoff',
+              { taskId: task.id, targetLabel: 'phone' },
+              handoffResponseSchema,
+            )
+              .then((res) => {
+                void navigator.clipboard?.writeText(res.studioLink).catch(() => {})
+                setHandoffNotice('Sent to phone')
+              })
+              .catch((cause: unknown) =>
+                setHandoffNotice(cause instanceof Error ? cause.message : String(cause)),
+              )
+          }}
+        >
+          {handoffNotice || 'Send to phone'}
+        </button>
+      )}
       {expanded && canBreakdown && (
         <div className="absolute right-0 top-6 z-40 w-80 space-y-2 rounded-lg border bg-popover p-2.5 shadow-lg">
           {loading && !breakdown ? (

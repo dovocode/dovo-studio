@@ -3,10 +3,12 @@ import {
   updateMobilePreferences,
   useMobilePreferences,
 } from '../runtime/preferences/app-preferences'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { FlatList, Pressable, ScrollView, View } from 'react-native'
 import {
+  inboxStateSyncSchema,
+  mergeInboxState,
   needsInboxDecision,
   planAttentionBulkAction,
   projectAttentionInbox,
@@ -15,6 +17,7 @@ import {
   type AttentionKind,
   type AttentionRuntimeSource,
 } from '@dovo/protocol'
+import { useRuntime } from '../runtime/connection/provider'
 import { EmptyState } from '../ui/content/empty-state'
 import { formatShortDate } from '../ui/content/format-date'
 import { Text } from '../ui/content/text'
@@ -68,8 +71,50 @@ export function MobileActivityInbox({
 }) {
   const uiText = useInterfaceText()
   const { colors, styles, highContrast } = useTheme()
+  const { connected, snapshot, call } = useRuntime()
   const [filter, setFilter] = useState<InboxFilter>('all')
   const { inboxReadKeys: readKeys, inboxDismissedKeys: dismissedKeys } = useMobilePreferences()
+  const lastSyncSig = useRef('')
+  useEffect(() => {
+    if (!connected || !snapshot?.inboxStateSyncSupported) return
+    const sig = `${readKeys.length}:${dismissedKeys.length}:${readKeys[readKeys.length - 1] ?? ''}:${dismissedKeys[dismissedKeys.length - 1] ?? ''}`
+    if (sig === lastSyncSig.current) return
+    lastSyncSig.current = sig
+    let active = true
+    void call(
+      '/api/inbox/state/sync',
+      {
+        readKeys: readKeys.slice(-2000),
+        dismissedKeys: dismissedKeys.slice(-2000),
+        updatedAt: new Date().toISOString(),
+      },
+      inboxStateSyncSchema,
+    )
+      .then((remote) => {
+        if (!active) return
+        const merged = mergeInboxState(
+          {
+            readKeys: readMobilePreferences().inboxReadKeys,
+            dismissedKeys: readMobilePreferences().inboxDismissedKeys,
+            updatedAt: new Date().toISOString(),
+          },
+          remote,
+        )
+        if (
+          merged.readKeys.length !== readMobilePreferences().inboxReadKeys.length ||
+          merged.dismissedKeys.length !== readMobilePreferences().inboxDismissedKeys.length
+        ) {
+          updateMobilePreferences({
+            inboxReadKeys: merged.readKeys,
+            inboxDismissedKeys: merged.dismissedKeys,
+          })
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [connected, snapshot?.inboxStateSyncSupported, call, readKeys, dismissedKeys])
   const setReadKeys = (next: (prev: string[]) => string[]) =>
     updateMobilePreferences({
       inboxReadKeys: next(readMobilePreferences().inboxReadKeys).slice(-2000),

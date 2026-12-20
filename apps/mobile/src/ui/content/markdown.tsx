@@ -42,6 +42,8 @@ const MermaidDiagram = lazy(() =>
 const monospace = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
 function createMarkdownStyles({ colors, styles, code, typography, highContrast }: MobileTheme) {
   const monoFont = typography?.monospaceFontFamily ?? monospace
+  const scale = typography?.textScale ?? 1
+  const sz = (base: number) => Math.round(base * scale * 10) / 10
   const heading = {
     color: colors.text,
     fontWeight: '700',
@@ -51,46 +53,46 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
   const markdownStyle: MarkdownStyle = {
     paragraph: {
       color: colors.text,
-      fontSize: 17,
-      lineHeight: 26,
+      fontSize: sz(17),
+      lineHeight: sz(26),
       marginTop: 0,
       marginBottom: 12,
     },
     h1: {
       ...heading,
-      fontSize: 27,
-      lineHeight: 34,
+      fontSize: sz(27),
+      lineHeight: sz(34),
     },
     h2: {
       ...heading,
-      fontSize: 23,
-      lineHeight: 30,
+      fontSize: sz(23),
+      lineHeight: sz(30),
     },
     h3: {
       ...heading,
-      fontSize: 20,
-      lineHeight: 27,
+      fontSize: sz(20),
+      lineHeight: sz(27),
     },
     h4: {
       ...heading,
-      fontSize: 18,
-      lineHeight: 25,
+      fontSize: sz(18),
+      lineHeight: sz(25),
     },
     h5: {
       ...heading,
-      fontSize: 17,
-      lineHeight: 24,
+      fontSize: sz(17),
+      lineHeight: sz(24),
     },
     h6: {
       ...heading,
-      fontSize: 16,
-      lineHeight: 23,
+      fontSize: sz(16),
+      lineHeight: sz(23),
       color: colors.muted,
     },
     list: {
       color: colors.text,
-      fontSize: 17,
-      lineHeight: 26,
+      fontSize: sz(17),
+      lineHeight: sz(26),
       marginTop: 0,
       marginBottom: 12,
       itemSpacing: 5,
@@ -101,8 +103,8 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
     },
     blockquote: {
       color: colors.muted,
-      fontSize: 17,
-      lineHeight: 26,
+      fontSize: sz(17),
+      lineHeight: sz(26),
       backgroundColor: colors.surface,
       borderColor: colors.accent,
       borderWidth: 3,
@@ -114,7 +116,7 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
     },
     code: {
       fontFamily: monoFont,
-      fontSize: 14.5,
+      fontSize: sz(14.5),
       color: colors.text,
       backgroundColor: colors.elevated,
       borderColor: colors.border,
@@ -124,8 +126,8 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
       borderColor: colors.border,
       borderWidth: 1,
       fontFamily: monoFont,
-      fontSize: 13,
-      lineHeight: 20,
+      fontSize: sz(13),
+      lineHeight: sz(20),
       padding: 14,
       borderRadius: 12,
       marginTop: 4,

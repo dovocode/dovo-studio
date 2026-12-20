@@ -102,6 +102,8 @@ function createMobileColors(
   }
 }
 export type MobileColors = ReturnType<typeof createMobileColors>
+export { mobileRadii, mobileTypeScale } from './design-tokens'
+
 export type MobileTypography = {
   fontFamily: string | undefined
   monospaceFontFamily: string

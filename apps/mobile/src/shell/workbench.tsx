@@ -19,6 +19,7 @@ import { issueHref, jiraIssueHref, pipelineHref } from './source-route'
 import { collectionPaths as routes, workbenchRoute, type WorkbenchTab as Tab } from './route-paths'
 import { useCompanionDeepLinks } from './companion-deep-links'
 import { useKeyboardBridge } from '../keyboard/keyboard-bridge'
+import { BiometricLockGate } from '../ui/security/biometric-lock'
 import { useShortcuts } from './shortcuts'
 import { launchRouteClaimed } from './launch-route'
 import { KeyboardCommands, type KeyboardCommand } from './keyboard-commands'
@@ -456,7 +457,9 @@ export function Workbench() {
       // Car mode only has Tasks and Settings, so it always opens on Tasks.
       const tab = carMode ? 'tasks' : launchTab
       if (currentPath.current === '/' && !launchRouteClaimed() && tab !== 'tasks')
-        router.replace(tab === 'jobs' ? '/settings/automations' : `/${tab}`)
+        router.replace(
+          tab === 'jobs' ? '/settings/automations' : tab === 'inbox' ? '/tasks' : `/${tab}`,
+        )
     })
   }, [runtime.ready, runtime.profiles.length])
   // Car mode: Tasks and Settings only.
@@ -850,6 +853,7 @@ export function Workbench() {
                   <LinkBrowser />
                   <QuickOpenSheet />
                 </NavigationContext.Provider>
+                <BiometricLockGate />
               </SceneContext.Provider>
             </TaskListViewProvider>
           </MobileDictationProvider>

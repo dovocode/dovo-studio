@@ -608,4 +608,49 @@ export class DailyErgonomicsStore {
   }): boolean {
     return shouldHoldBotWakeup(input)
   }
+
+  // -------------------------------------------------------------------------
+  // Wave 6 Continuity: Inbox State Sync, Thread Handoffs & Appearance Sync
+  // -------------------------------------------------------------------------
+  syncInboxState(
+    incoming: { readKeys: string[]; dismissedKeys: string[]; updatedAt: string },
+    merge: (
+      local: { readKeys: string[]; dismissedKeys: string[]; updatedAt: string },
+      remote: { readKeys: string[]; dismissedKeys: string[]; updatedAt: string },
+    ) => { readKeys: string[]; dismissedKeys: string[]; updatedAt: string },
+  ) {
+    const existing = this.readKv<{
+      readKeys: string[]
+      dismissedKeys: string[]
+      updatedAt: string
+    }>('continuity:inbox-state', {
+      readKeys: [],
+      dismissedKeys: [],
+      updatedAt: '',
+    })
+    const merged = merge(incoming, existing)
+    this.writeKv('continuity:inbox-state', merged)
+    return merged
+  }
+
+  recordThreadHandoff<T extends { id: string }>(event: T): T[] {
+    const list = this.readKv<T[]>('continuity:thread-handoffs', [])
+    const next = [event, ...list.filter((item) => item.id !== event.id)].slice(0, 20)
+    this.writeKv('continuity:thread-handoffs', next)
+    return next
+  }
+
+  listThreadHandoffs<T>(): T[] {
+    return this.readKv<T[]>('continuity:thread-handoffs', [])
+  }
+
+  syncAppearance<T extends { updatedAt: string }>(incoming?: T): T | null {
+    const existing = this.readKv<T | null>('continuity:appearance', null)
+    if (!incoming) return existing
+    if (!existing || incoming.updatedAt >= existing.updatedAt) {
+      this.writeKv('continuity:appearance', incoming)
+      return incoming
+    }
+    return existing
+  }
 }

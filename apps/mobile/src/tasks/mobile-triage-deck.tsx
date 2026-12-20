@@ -1,10 +1,39 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
 import { Text } from '../ui/content/text'
-import { Schema } from 'effect'
-import { parseVoiceTriageCommand, type TriageDeckItem } from '@dovo/protocol'
-import type { Runtime } from '../runtime/connection/provider'
-import { useTheme } from '../ui/theme'
+import { parseVoiceTriageCommand, type AttentionEntry, type TriageDeckItem } from '@dovo/protocol'
+
+/** Project unified `AttentionEntry` items into triage-deck cards so one attention model drives every surface (#23). */
+export function attentionEntriesToTriageItems(
+  entries: readonly AttentionEntry[],
+): Array<TriageDeckItem & { runtimeId: string }> {
+  return entries
+    .filter((entry) => Boolean(entry.taskId))
+    .map((entry) => ({
+      id: entry.key,
+      taskId: entry.taskId!,
+      runtimeId: entry.runtimeId,
+      kind:
+        entry.kind === 'approval'
+          ? ('approval' as const)
+          : entry.kind === 'bot-item-decision'
+            ? ('bot-suggestion' as const)
+            : ('review-finding' as const),
+      title: entry.title,
+      summary: entry.subtitle || entry.title,
+      severity:
+        entry.kind === 'approval' || entry.kind === 'thread-failure' || entry.kind === 'ci-failure'
+          ? ('high' as const)
+          : entry.kind === 'question' || entry.kind === 'bot-item-decision'
+            ? ('medium' as const)
+            : ('low' as const),
+      actions:
+        entry.kind === 'approval' || entry.kind === 'bot-item-decision'
+          ? (['approve', 'reject', 'defer', 'open'] as const)
+          : (['defer', 'open'] as const),
+      createdAt: entry.updatedAt,
+    }))
+}
 
 /**
  * Walk-and-Ship Mobile Triage Deck: rapid swipe/tap decision cards across all paired
@@ -124,123 +153,6 @@ export function MobileTriageDeck({
           </View>
           {previewLabel ? <Text style={{ fontSize: 11 }}>{previewLabel}</Text> : null}
         </View>
-      )}
-    </View>
-  )
-}
-
-/** Collapsible Walk-and-Ship Triage Deck banner for the Tasks screen (hidden when 0 items). */
-export function MobileTriageDeckBanner({
-  overviews,
-  readRuntime,
-  onOpenTask,
-}: {
-  overviews: Runtime['overviews']
-  readRuntime: Runtime['readRuntime']
-  onOpenTask: (taskId: string, runtimeId: string) => void
-}) {
-  const { colors } = useTheme()
-  const [expanded, setExpanded] = useState(false)
-  const [items, setItems] = useState<Array<TriageDeckItem & { runtimeId: string }>>([])
-  const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set())
-  const [feedback, setFeedback] = useState('')
-
-  const supportedOwners = overviews.filter(
-    (o) => o.connected && o.snapshot?.leapfrogFeaturesSupported,
-  )
-  const ownerKey = supportedOwners
-    .map((o) => `${o.profile.id}:${o.snapshot?.workspace.tasks.length ?? 0}`)
-    .join(',')
-
-  const refresh = useCallback(async () => {
-    if (supportedOwners.length === 0) {
-      setItems([])
-      return
-    }
-    const collected: Array<TriageDeckItem & { runtimeId: string }> = []
-    for (const owner of supportedOwners) {
-      try {
-        const res = (await readRuntime(
-          owner.profile,
-          '/api/leapfrog/triage/deck',
-          {},
-          Schema.Unknown,
-        )) as { items?: TriageDeckItem[] }
-        for (const item of res.items ?? []) {
-          collected.push({ ...item, runtimeId: owner.profile.id })
-        }
-      } catch {
-        // Ignore transient offline runtime
-      }
-    }
-    setItems(collected)
-  }, [ownerKey])
-
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
-
-  const visible = items.filter((item) => !dismissedIds.has(item.id))
-  if (visible.length === 0) return null
-
-  const pillLabel = expanded
-    ? `Triage Deck (${visible.length}) · Hide`
-    : `Triage Deck · ${visible.length} ready for review`
-
-  return (
-    <View style={{ paddingHorizontal: 4, paddingVertical: 4, gap: 6 }}>
-      <Pressable
-        onPress={() => setExpanded((prev) => !prev)}
-        style={{
-          borderWidth: 1,
-          borderColor: colors.border,
-          borderRadius: 10,
-          paddingHorizontal: 12,
-          paddingVertical: 8,
-          backgroundColor: colors.surface,
-        }}
-      >
-        <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>{pillLabel}</Text>
-      </Pressable>
-      {!!feedback && <Text style={{ fontSize: 11, color: colors.muted }}>{feedback}</Text>}
-      {expanded && (
-        <MobileTriageDeck
-          items={visible}
-          onAction={(item, action) => {
-            const withRuntime = item as TriageDeckItem & { runtimeId: string }
-            if (action === 'open') {
-              onOpenTask(item.taskId, withRuntime.runtimeId)
-              return
-            }
-            setDismissedIds((prev) => new Set(prev).add(item.id))
-            const owner = supportedOwners.find((o) => o.profile.id === withRuntime.runtimeId)
-            if (owner && item.kind === 'bot-suggestion' && owner.snapshot?.smartBotsSupported) {
-              const task = owner.snapshot.workspace.tasks.find((t) => t.id === item.taskId)
-              const botId = task?.botJob?.botId
-              if (botId) {
-                void readRuntime(
-                  owner.profile,
-                  '/api/bot-intel/feedback',
-                  {
-                    botId,
-                    outcome: action === 'approve' ? 'accepted' : 'dismissed',
-                    reason: action === 'reject' ? 'too-noisy' : undefined,
-                  },
-                  Schema.Unknown,
-                ).catch(() => {})
-              }
-            }
-            setFeedback(`${action}: ${item.title}`)
-          }}
-          onVoiceIntent={(item, transcript) => {
-            const parsed = parseVoiceTriageCommand(transcript)
-            setFeedback(`Voice (${parsed.action}): ${transcript}`)
-            if (parsed.action === 'follow-up') {
-              const withRuntime = item as TriageDeckItem & { runtimeId: string }
-              onOpenTask(item.taskId, withRuntime.runtimeId)
-            }
-          }}
-        />
       )}
     </View>
   )

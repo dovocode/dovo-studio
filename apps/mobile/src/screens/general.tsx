@@ -118,6 +118,7 @@ function BrowserCleanupMinutes({
 
 const tabs = [
   { id: 'tasks', name: 'Threads' },
+  { id: 'inbox', name: 'Activity' },
   { id: 'issues', name: 'Issues' },
   { id: 'pulls', name: 'PRs' },
   { id: 'jobs', name: 'Automations' },
@@ -195,6 +196,16 @@ export default function GeneralScreen() {
           onChange={(launchTab) =>
             updateMobilePreferences({ launchTab: launchTab as typeof preferences.launchTab })
           }
+        />
+        <SettingsSwitchRow
+          label={uiText('Key haptic feedback')}
+          value={preferences.hapticsEnabled}
+          onValueChange={(hapticsEnabled) => updateMobilePreferences({ hapticsEnabled })}
+        />
+        <SettingsSwitchRow
+          label={uiText('Security')}
+          value={preferences.biometricAppLock}
+          onValueChange={(biometricAppLock) => updateMobilePreferences({ biometricAppLock })}
         />
       </SettingsGroup>
       <SettingsGroup

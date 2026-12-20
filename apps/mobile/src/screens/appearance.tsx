@@ -1,7 +1,17 @@
 import { compiledCharacterSkins } from '@dovo/design'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { botLayouts, isBotLayout, moveNavItem, orderNavItems } from '@dovo/protocol'
+import {
+  THREAD_DENSITY_LABELS,
+  appearanceSyncPayloadSchema,
+  botLayouts,
+  isBotLayout,
+  moveNavItem,
+  mutableStruct,
+  orderNavItems,
+} from '@dovo/protocol'
+import { Schema } from 'effect'
+import { useRuntime } from '../runtime/connection/provider'
 import { SettingsScrollView } from './settings-search'
 import { CircleCheck, CircleX, TriangleAlert } from 'lucide-react-native'
 import { Pressable, View } from 'react-native'
@@ -63,7 +73,26 @@ export default function AppearanceScreen() {
     highContrast,
     colorVision,
     motion,
+    syncAppearanceAcrossDevices,
+    codeTheme,
   } = useMobilePreferences()
+  const { connected, snapshot, call } = useRuntime()
+  const syncAppearanceNow = (enabled: boolean) => {
+    updateMobilePreferences({ syncAppearanceAcrossDevices: enabled })
+    if (enabled && connected && snapshot?.appearanceSyncSupported) {
+      void call(
+        '/api/preferences/appearance-sync',
+        {
+          theme,
+          themePalette,
+          threadDensity,
+          codeTheme,
+          updatedAt: new Date().toISOString(),
+        },
+        mutableStruct({ appearance: Schema.NullOr(appearanceSyncPayloadSchema) }),
+      ).catch(() => {})
+    }
+  }
   const effectiveTerminalSize = terminalCustomFontSize
     ? terminalFontSize
     : Math.max(11, uiTextSize - 3)
@@ -166,14 +195,19 @@ export default function AppearanceScreen() {
             label={uiText('Thread density')}
             value={threadDensity}
             items={[
-              { id: 'minimal', name: uiText('Minimal') },
-              { id: 'compact', name: uiText('Compact') },
-              { id: 'comfortable', name: uiText('Comfortable') },
+              { id: 'minimal', name: uiText(THREAD_DENSITY_LABELS.minimal) },
+              { id: 'compact', name: uiText(THREAD_DENSITY_LABELS.compact) },
+              { id: 'comfortable', name: uiText(THREAD_DENSITY_LABELS.comfortable) },
             ]}
             onChange={(value) => {
               if (value === 'minimal' || value === 'compact' || value === 'comfortable')
                 updateMobilePreferences({ threadDensity: value })
             }}
+          />
+          <SettingsSwitchRow
+            label={uiText('Appearance')}
+            value={syncAppearanceAcrossDevices}
+            onValueChange={syncAppearanceNow}
           />
         </SettingsGroup>
         <SettingsGroup

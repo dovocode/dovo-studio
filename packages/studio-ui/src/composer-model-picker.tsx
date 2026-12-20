@@ -49,7 +49,12 @@ import {
   changeModelSettings,
   selectedCatalogModel,
 } from '@dovo/protocol'
-import { modelPreferenceKey, runtimeDefaultsSchema, type RuntimeDefaults } from '@dovo/protocol'
+import {
+  MODEL_SELECTION_DESCRIPTIONS,
+  modelPreferenceKey,
+  runtimeDefaultsSchema,
+  type RuntimeDefaults,
+} from '@dovo/protocol'
 const modelModeIcons = { inherit: Layers, auto: SlidersHorizontal, smart: WandSparkles }
 const favoritesKey = 'dovo:model-favorites'
 type PickerItem = {
@@ -174,6 +179,44 @@ export function ComposerModelPicker({
   const [storageError, setStorageError] = useApplicationState('')
   const [savedPreferences, setSavedPreferences] =
     useApplicationState<RuntimeDefaults['modelPreferences']>(undefined)
+  const migratedLegacyFavorites = useRef(false)
+  useEffect(() => {
+    if (migratedLegacyFavorites.current || !legacyFavorites.length || !request) return
+    migratedLegacyFavorites.current = true
+    const toMigrate = [...legacyFavorites]
+    void (async () => {
+      const remaining: string[] = []
+      let latest = savedPreferences
+      for (const key of toMigrate) {
+        try {
+          const result = await request(
+            '/api/agents/models/preference',
+            { key, favorite: true },
+            runtimeDefaultsSchema,
+          )
+          latest = result.modelPreferences
+        } catch {
+          remaining.push(key)
+        }
+      }
+      if (latest) setSavedPreferences(latest)
+      setLegacyFavorites(remaining)
+      try {
+        if (remaining.length) localStorage.setItem(favoritesKey, remaining.join('\n'))
+        else localStorage.removeItem(favoritesKey)
+      } catch {
+        // Ignore storage errors.
+      }
+      void refreshRuntimes?.().catch(() => undefined)
+    })()
+  }, [
+    legacyFavorites,
+    refreshRuntimes,
+    request,
+    savedPreferences,
+    setLegacyFavorites,
+    setSavedPreferences,
+  ])
   const [manageModels, setManageModels] = useApplicationState(false)
   const snapshotPreferences = JSON.stringify(modelPreferences ?? {})
   useEffect(() => setSavedPreferences(undefined), [snapshotPreferences])
@@ -934,7 +977,7 @@ export function ComposerModelPicker({
                         <button
                           key={selection}
                           aria-label={label}
-                          title={label}
+                          title={`${label}: ${MODEL_SELECTION_DESCRIPTIONS[selection]}`}
                           disabled={disabled || choosing}
                           type="button"
                           className={cn(

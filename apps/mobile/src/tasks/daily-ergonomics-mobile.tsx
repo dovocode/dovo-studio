@@ -1,5 +1,6 @@
 import { Pressable, ScrollView, View } from 'react-native'
 import { Text } from '../ui/content/text'
+import { Action } from '../ui/controls/action'
 import { useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -14,7 +15,7 @@ import {
   type WorktreeCompareFile,
 } from '@dovo/protocol'
 
-/** 2-tap head-SHA-guarded Pull Request approval button for Mobile PR headers (T3 Code #53235). */
+/** 2-tap head-SHA-guarded Pull Request approval button on shared 44pt Action controls (#33). */
 export function MobileQuickApprovePullButton({
   supported,
   headSha,
@@ -35,54 +36,33 @@ export function MobileQuickApprovePullButton({
   const gate = canQuickApprovePull({ state, draft, headSha })
   if (!supported || !gate.allowed || !headSha) return null
 
-  const confirmLabel = busy ? 'Approving…' : 'Confirm approve?'
-  const approveLabel = 'Approve'
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {armed ? (
         <>
-          <Pressable
+          <Action
+            label={uiText('Confirm')}
             disabled={busy}
             onPress={() => {
               setArmed(false)
               onApprove(headSha)
             }}
-            style={{
-              borderWidth: 1,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 6,
-            }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '700' }}>{confirmLabel}</Text>
-          </Pressable>
-          <Pressable
+          />
+          <Action
+            secondary
+            label={uiText('Cancel')}
             disabled={busy}
             onPress={() => setArmed(false)}
-            style={{ paddingHorizontal: 8, paddingVertical: 6 }}
-          >
-            <Text style={{ fontSize: 12 }}>{uiText('Cancel')}</Text>
-          </Pressable>
+          />
         </>
       ) : (
-        <Pressable
-          disabled={busy}
-          onPress={() => setArmed(true)}
-          style={{
-            borderWidth: 1,
-            borderRadius: 8,
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-          }}
-        >
-          <Text style={{ fontSize: 12, fontWeight: '600' }}>{approveLabel}</Text>
-        </Pressable>
+        <Action label={uiText('Confirm')} disabled={busy} onPress={() => setArmed(true)} />
       )}
     </View>
   )
 }
 
-/** Per-hunk Stage / Unstage controls + Staged-only toggle for Mobile code review. */
+/** Per-hunk Stage / Unstage controls + Staged-only toggle on shared 44pt Action controls (#33). */
 export function MobileHunkStageBar({
   supported,
   hunkCount,
@@ -98,44 +78,41 @@ export function MobileHunkStageBar({
   onStageHunk: (index: number) => void
   onUnstageHunk: (index: number) => void
 }) {
+  const uiText = useInterfaceText()
   if (!supported || hunkCount <= 0) return null
-  const heading = `Hunk staging (${hunkCount})`
-  const commitModeLabel = stagedOnly ? 'Commit: Staged only' : 'Commit: All'
-  const stageLabel = '+'
-  const unstageLabel = '-'
   return (
-    <View style={{ gap: 6, paddingVertical: 6 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Text style={{ fontSize: 12, fontWeight: '600' }}>{heading}</Text>
-        <Pressable
+    <View style={{ gap: 8, paddingVertical: 6 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <Text
+          style={{ fontSize: 13, fontWeight: '600' }}
+        >{`${uiText('Changes')} (${hunkCount})`}</Text>
+        <Action
+          secondary={!stagedOnly}
+          label={stagedOnly ? uiText('Selected') : uiText('All')}
           onPress={() => onToggleStagedOnly(!stagedOnly)}
-          style={{ borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 }}
-        >
-          <Text style={{ fontSize: 11 }}>{commitModeLabel}</Text>
-        </Pressable>
+        />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
           {Array.from({ length: hunkCount }, (_, idx) => (
             <View
               key={idx}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                gap: 4,
-                borderWidth: 1,
-                borderRadius: 8,
-                paddingHorizontal: 6,
-                paddingVertical: 4,
+                gap: 6,
               }}
             >
-              <Text style={{ fontSize: 11 }}>{`#${idx + 1}`}</Text>
-              <Pressable onPress={() => onStageHunk(idx)} style={{ paddingHorizontal: 4 }}>
-                <Text style={{ fontSize: 11, fontWeight: '600' }}>{stageLabel}</Text>
-              </Pressable>
-              <Pressable onPress={() => onUnstageHunk(idx)} style={{ paddingHorizontal: 4 }}>
-                <Text style={{ fontSize: 11 }}>{unstageLabel}</Text>
-              </Pressable>
+              <Text style={{ fontSize: 12, fontWeight: '600' }}>{`#${idx + 1}`}</Text>
+              <Action secondary label={uiText('Add')} onPress={() => onStageHunk(idx)} />
+              <Action secondary label={uiText('Remove')} onPress={() => onUnstageHunk(idx)} />
             </View>
           ))}
         </View>
