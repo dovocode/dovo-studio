@@ -12,6 +12,7 @@ function selectRemoteDesktopWorkspace(store: WorkspaceContextValue) {
     connection: store.connection,
     remoteDesktopEnabled: store.snapshot?.remoteDesktopEnabled,
     remoteDesktopStreamSupported: store.snapshot?.remoteDesktopStreamSupported,
+    remoteDesktopMultiDisplaySupported: store.snapshot?.remoteDesktopMultiDisplaySupported,
   }
 }
 
@@ -28,14 +29,21 @@ export default function RemoteDesktopView({ entityId }: { entityId?: string }) {
   )
 }
 export function RemoteDesktopViewer() {
-  const { request, connected, connection, remoteDesktopEnabled, remoteDesktopStreamSupported } =
-    useSelectedWorkspace(selectRemoteDesktopWorkspace)
+  const {
+    request,
+    connected,
+    connection,
+    remoteDesktopEnabled,
+    remoteDesktopStreamSupported,
+    remoteDesktopMultiDisplaySupported,
+  } = useSelectedWorkspace(selectRemoteDesktopWorkspace)
   if (remoteDesktopEnabled === undefined) return null
   return (
     <DesktopViewer
       request={request}
       connected={connected}
       enabled={remoteDesktopEnabled === true}
+      multiDisplaySupported={remoteDesktopMultiDisplaySupported === true}
       unlockUrl={async (id) => {
         if (!connection) throw new Error('Computer offline')
         const ticket = await request('/api/remote-desktop/unlock-ticket', { id }, responses.ticket)

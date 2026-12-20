@@ -154,7 +154,7 @@ enum DovoWatchStore {
     return raw
   }
 
-  static func loadCatalog() -> WatchRuntimeCatalog? {
+  fileprivate static func loadCatalog() -> WatchRuntimeCatalog? {
     guard let data = loadCatalogData() else { return nil }
     return try? JSONDecoder().decode(WatchRuntimeCatalog.self, from: data)
   }

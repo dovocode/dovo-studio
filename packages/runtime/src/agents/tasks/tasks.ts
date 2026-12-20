@@ -632,29 +632,23 @@ export class Tasks {
     try {
       if (continuation.resume && ready()) {
         const { completion } = await runClientEffect(
-          this.startEffect(
-            id,
-            true,
-            ready,
-            undefined,
-            continuation.requested === true,
-            undefined,
-            'ready',
-            undefined,
-            true,
-          ),
+          this.startEffect(id, true, ready, undefined, continuation.requested === true),
         )
         this.clearWakeRetry(id)
         if (completion !== Effect.void)
           this.activity?.add('task', id, 'Resumed after the reported quota reset')
       }
     } catch (error) {
-      if (this.scheduleWakeRetry(id, error, () => void this.runScheduledTick())) {
+      if (
+        error instanceof HttpError &&
+        error.status === 503 &&
+        this.scheduleWakeRetry(id, error, () => void this.runScheduledTick())
+      ) {
         transientFailure = true
         this.activity?.add(
           'task',
           id,
-          `Quota continuation waiting for transient contention: ${errorMessage(error)}`,
+          `Quota continuation waiting for runtime availability: ${errorMessage(error)}`,
         )
       } else {
         this.activity?.add('task', id, `Quota continuation could not start: ${errorMessage(error)}`)

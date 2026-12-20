@@ -25,6 +25,8 @@ export type DesktopViewerProps = {
   enabled: boolean
   unlockUrl: (id: string) => Promise<string>
   streamUrl?: (id: string) => Promise<string>
+  /** Gate the multi-display switcher on older runtimes without multi-display support. */
+  multiDisplaySupported?: boolean
   /** Automatically reconnect once when mounted after returning to foreground (#100). */
   autoResume?: boolean
 }
@@ -57,6 +59,7 @@ export function DesktopViewer({
   enabled,
   unlockUrl,
   streamUrl,
+  multiDisplaySupported = true,
   autoResume,
 }: DesktopViewerProps) {
   const [id, setId] = useState<string | null>(null)
@@ -1031,7 +1034,7 @@ export function DesktopViewer({
                 </button>
               </span>
             )}
-            {displays.length > 1 && (
+            {multiDisplaySupported && displays.length > 1 && (
               <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span>Display</span>
                 <Select

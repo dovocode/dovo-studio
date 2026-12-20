@@ -102,8 +102,14 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
         connected,
         enabled: snapshot?.remoteDesktopEnabled === true,
         streamSupported: snapshot?.remoteDesktopStreamSupported === true,
+        multiDisplaySupported: snapshot?.remoteDesktopMultiDisplaySupported === true,
       })
-  }, [connected, snapshot?.remoteDesktopEnabled, snapshot?.remoteDesktopStreamSupported])
+  }, [
+    connected,
+    snapshot?.remoteDesktopEnabled,
+    snapshot?.remoteDesktopStreamSupported,
+    snapshot?.remoteDesktopMultiDisplaySupported,
+  ])
   return (
     <SafeModal visible animationType="slide" onRequestClose={onClose}>
       <View
@@ -169,6 +175,7 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
                 connected,
                 enabled: snapshot?.remoteDesktopEnabled === true,
                 streamSupported: snapshot?.remoteDesktopStreamSupported === true,
+                multiDisplaySupported: snapshot?.remoteDesktopMultiDisplaySupported === true,
                 autoResume: shouldResume,
               })
               return

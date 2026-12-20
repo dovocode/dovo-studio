@@ -1995,17 +1995,16 @@ it('resumes an idle parent automatically once transient checkout contention clea
     agentId: 'agent',
     objective: 'Delegate work',
   })
-  const repoPath = s.store.get().repositories.find((repo) => repo.id === 'repo')!.path
-
   try {
     await (
       await s.tasks.start(parent.id)
     ).done
     await childStarted.promise
+    const parentCheckout = await s.checkouts.directory(parent.id)
 
     // Hold a checkout mutation lock on main while the worktree child finishes -> parent wakeup hits real 409.
     const lockEntered = barrier()
-    const lockPromise = s.tasks.withCheckoutMutation(repoPath, async () => {
+    const lockPromise = s.tasks.withCheckoutMutation(parentCheckout, async () => {
       lockEntered.resolve()
       await releaseLock.promise
     })

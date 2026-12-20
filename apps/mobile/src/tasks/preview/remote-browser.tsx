@@ -96,6 +96,7 @@ const selectRemoteBrowserContent = (runtime: Runtime) => ({
   profiles: runtime.profiles,
   readEffect: runtime.readEffect,
   localBrowserPreviewSupported: runtime.snapshot?.localBrowserPreviewSupported === true,
+  desktopPhoneLayoutSupported: runtime.snapshot?.desktopPhoneLayoutSupported === true,
 })
 export function RemoteBrowser(props: RemoteBrowserProps) {
   const connection = useSelectedRuntime(runtimeProvider, selectRemoteBrowserConnection)
@@ -173,8 +174,15 @@ function RemoteBrowserContent({
   const [toolsNotice, setToolsNotice] = useApplicationState('')
   const isDesktopStream = Boolean(targetId?.startsWith('desktop:'))
 
-  const { connected, connection, profile, profiles, readEffect, localBrowserPreviewSupported } =
-    useSelectedRuntime(runtimeProvider, selectRemoteBrowserContent)
+  const {
+    connected,
+    connection,
+    profile,
+    profiles,
+    readEffect,
+    localBrowserPreviewSupported,
+    desktopPhoneLayoutSupported,
+  } = useSelectedRuntime(runtimeProvider, selectRemoteBrowserContent)
   const sessionKey = browserSessionKey(
     connection?.runtimeId ??
       (connection ? JSON.stringify([profile?.id, connection.address]) : undefined),
@@ -715,7 +723,7 @@ function RemoteBrowserContent({
             paddingVertical: 4,
           }}
         >
-          {isDesktopStream && (
+          {isDesktopStream && desktopPhoneLayoutSupported && (
             <Action
               secondary={!browserState?.phoneLayout}
               label={browserState?.phoneLayout ? uiText('Desktop') : uiText('Preview')}

@@ -347,9 +347,9 @@ it.each(['direct', 'relay', 'unknown'] as const)(
     await vi.advanceTimersByTimeAsync(120000)
     expect(tunnel.alive()).toBe(route === 'direct')
     if (route === 'direct') {
-      // If ICE later switches to an expired relay, request fresh credentials.
+      // If ICE later switches to an expired relay, request fresh credentials on the next stable poll.
       f.pc.getStats.mockResolvedValue(stats('relay', 'host'))
-      await vi.advanceTimersByTimeAsync(5000)
+      await vi.advanceTimersByTimeAsync(30000)
     }
     expect(tunnel.alive()).toBe(false)
     expect(vi.getTimerCount()).toBe(0)

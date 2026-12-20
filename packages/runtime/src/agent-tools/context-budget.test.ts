@@ -516,7 +516,8 @@ it.each([false, true])(
           JSON.stringify(withoutDryRun(studioAutomations)).length
         : 0
       expect(dryRunCharacters > 0).toBe(full)
-      expect(dryRunCharacters).toBeLessThanOrEqual(700)
+      // Includes sample input, simulated usage, and pipelineOutcome dry-run simulation schema.
+      expect(dryRunCharacters).toBeLessThanOrEqual(750)
       const automationCharacters = automationTools.reduce(
         (total, tool) => total + JSON.stringify(tool).length + 1,
         0,

@@ -182,7 +182,7 @@ describe('runtime async wakeup resilience', () => {
       objective: 'Initial',
     })
     s.store.updateTask(task.id, (t) => ({ ...t, status: 'review' }))
-    const repoPath = s.store.get().repositories.find((repo) => repo.id === 'repo')!.path
+    const repoPath = await s.checkouts.directory(task.id)
 
     const lockEntered = barrier()
     const releaseLock = barrier()
@@ -302,7 +302,7 @@ describe('runtime async wakeup resilience', () => {
     await waitForRuntime(() => expect(s.store.task(chained.id).scheduledMessages ?? []).toEqual([]))
   })
 
-  it('#7 and #8 keep quotaContinuation and releaseBotHold unpaused on transient 409 and retry', async () => {
+  it('#7 keeps quotaContinuation scheduled on transient 503 runtime availability and retries', async () => {
     const { s } = await setupRuntime()
     const task = s.tasks.create({
       title: 'Quota paused thread',
@@ -338,13 +338,13 @@ describe('runtime async wakeup resilience', () => {
     let startAttempts = 0
     vi.spyOn(s.tasks, 'startEffect').mockImplementation(() => {
       startAttempts += 1
-      if (startAttempts === 1) return Effect.fail(new HttpError(409, 'Checkout busy'))
+      if (startAttempts === 1) return Effect.fail(new HttpError(503, 'Runtime is restarting'))
       return Effect.succeed({ completion: Effect.void })
     })
 
     await s.tasks.runScheduled()
     expect(startAttempts).toBe(1)
-    // Transient 409 must NOT cancel quotaContinuation.
+    // Transient 503 must NOT cancel quotaContinuation.
     expect(s.store.task(task.id).quotaContinuation?.turnId).toBe('turn-q')
 
     await waitForRuntime(() => expect(startAttempts).toBe(2))

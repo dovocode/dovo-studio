@@ -156,7 +156,7 @@ beforeAll(async () => {
             contents:
               path === 'gestures'
                 ? 'export const GestureDetector=({children})=>children;export const Gesture={Pan:()=>({onStart(){return this},onUpdate(){return this},onEnd(){return this}}),Tap:()=>({onEnd(){return this}})};'
-                : 'export const shareBrowserDownload=async()=>{};',
+                : 'export const shareBrowserDownload=async()=>{};export const listSavedBrowserDownloads=async()=>[];export const shareSavedBrowserDownload=async()=>{};',
             loader: 'tsx',
           }))
           b.onResolve({ filter: /.*/ }, (args) => {
