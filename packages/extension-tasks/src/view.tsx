@@ -15,6 +15,7 @@ import {
   stepMruIndex,
 } from '@dovo/protocol'
 import { MruThreadSwitcherOverlay } from './chat/daily-ergonomics-ui'
+import { DelegationRelationBar } from './chat/thread/delegation-relation-bar'
 import { forgePullTarget, pullRepositoryIdentity } from '@dovo/protocol'
 import { FloatingPreview, type PreviewPlacement } from './detail/floating-preview'
 import { ResizableSidebar } from './detail/resizable-sidebar'
@@ -1922,6 +1923,12 @@ export default function TasksView({
               )}
               {!temporary && !sideThreadOf(task) && (
                 <SideThreadAttentionBanner task={task} onAttend={attendSideThread} />
+              )}
+              {!temporary && (
+                <DelegationRelationBar
+                  task={task}
+                  onOpenParent={(parentId) => returnToParent(parentId, task.id)}
+                />
               )}
               {handoffNotice?.threadKey === threadKey && (
                 <div

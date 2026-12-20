@@ -1,4 +1,5 @@
 import { RaceComparison } from './race-comparison'
+import { DelegationRelationBar } from './delegation-relation-bar'
 import { ThreadFindBar } from '../conversation/components/thread-find-bar'
 import { useAppActive } from '../../runtime/state/app-active'
 import { markMobileResume } from '../../runtime/state/resume-timing'
@@ -1929,6 +1930,14 @@ function TaskDetailContent({
                     <QuotaResumeNotice task={task} />
                   )}
                   <SpendPauseNotice task={task} />
+                  {chatVisible && focused && !task.replica && (
+                    <DelegationRelationBar
+                      task={task}
+                      onOpenParent={(parentId) =>
+                        navigate('tasks', parentId, activeId ?? undefined)
+                      }
+                    />
+                  )}
                   {chatVisible && focused && task.messages.length >= 2 && (
                     <ThreadFindBar messages={task.messages} />
                   )}

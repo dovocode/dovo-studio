@@ -673,6 +673,7 @@ export function runtimeSnapshot(
       terminalScreenSupported: true,
       terminalTurnsSupported: true,
       terminalTurnIdsSupported: true,
+      parentChildResumeSupported: true,
       terminalChildrenSupported: true,
       terminalActivityWaitSupported: true,
       ...(s.terminals.supportsLiveRecovery()

@@ -1954,3 +1954,146 @@ it('resets inherited ACP preset reasoning when overriding model and strips Codex
   expect(manualTask.harness?.approvalPolicy).toBe('on-request')
   expect(manualTask.harness?.sandboxMode).toBeUndefined()
 })
+
+it('resumes an idle parent automatically once transient checkout contention clears after child completion', async () => {
+  const s = await setup()
+  const childStarted = barrier()
+  const releaseChild = barrier()
+  const releaseLock = barrier()
+  const parentPrompts: string[] = []
+  let childId = ''
+
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      if (run.agent.provider === 'claude') {
+        childStarted.resolve()
+        await releaseChild.promise
+        run.onText('Contended child finished cleanly')
+        return
+      }
+      parentPrompts.push(run.prompt)
+      if (parentPrompts.length === 1) {
+        childId = s.tasks.subagentSpawn({
+          taskId: taskId(run),
+          key: 'contended-child',
+          name: 'Contended worker',
+          prompt: 'Do work',
+          provider: 'claude',
+          execution: 'worktree',
+        }).id
+        run.onText('Parent waiting for worker')
+        return
+      }
+      run.onText('Parent resumed with contended child result')
+    },
+  })
+
+  const parent = s.tasks.create({
+    title: 'Parent with transient checkout contention',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Delegate work',
+  })
+  const repoPath = s.store.get().repositories.find((repo) => repo.id === 'repo')!.path
+
+  try {
+    await (
+      await s.tasks.start(parent.id)
+    ).done
+    await childStarted.promise
+
+    // Hold a checkout mutation lock on main while the worktree child finishes -> parent wakeup hits real 409.
+    const lockEntered = barrier()
+    const lockPromise = s.tasks.withCheckoutMutation(repoPath, async () => {
+      lockEntered.resolve()
+      await releaseLock.promise
+    })
+    await lockEntered.promise
+
+    releaseChild.resolve()
+    await waitForRuntime(() => expect(s.store.taskSummary(childId).status).toBe('review'))
+    await waitForRuntime(() => expect(s.store.taskSummary(parent.id).subagentInbox).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    // Transient 409 contention must NOT permanently pause the parent queue.
+    expect(s.store.taskSummary(parent.id).queuePaused).not.toBe(true)
+    expect(parentPrompts).toHaveLength(1)
+
+    // Releasing the checkout lock immediately wakes the waiting parent.
+    releaseLock.resolve()
+    await lockPromise
+
+    await waitForRuntime(() => expect(parentPrompts).toHaveLength(2))
+    expect(parentPrompts[1]).toContain('Contended child finished cleanly')
+    await waitForRuntime(() =>
+      expect(s.store.taskSummary(parent.id).subagentInbox ?? []).toEqual([]),
+    )
+  } finally {
+    releaseChild.resolve()
+    releaseLock.resolve()
+  }
+})
+
+it('explicit resumeParent from a finished child unpauses and resumes its paused parent', async () => {
+  const s = await setup()
+  const childStarted = barrier()
+  const releaseChild = barrier()
+  const parentPrompts: string[] = []
+  let childId = ''
+
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      if (run.agent.provider === 'claude') {
+        childStarted.resolve()
+        await releaseChild.promise
+        run.onText('Child output for explicit resume')
+        return
+      }
+      parentPrompts.push(run.prompt)
+      if (parentPrompts.length === 1) {
+        childId = s.tasks.subagentSpawn({
+          taskId: taskId(run),
+          key: 'paused-resume-child',
+          name: 'Paused resume worker',
+          prompt: 'Do work',
+          provider: 'claude',
+        }).id
+        await childStarted.promise
+        s.tasks.queue.change(taskId(run), 'pause')
+        run.onText('Parent paused after spawn')
+        return
+      }
+      run.onText('Parent resumed explicitly')
+    },
+  })
+
+  const parent = s.tasks.create({
+    title: 'Paused parent',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Delegate work',
+  })
+
+  try {
+    await (
+      await s.tasks.start(parent.id)
+    ).done
+    releaseChild.resolve()
+    await waitForRuntime(() => expect(s.store.taskSummary(parent.id).subagentInbox).toHaveLength(1))
+    expect(s.store.taskSummary(parent.id).queuePaused).toBe(true)
+    expect(parentPrompts).toHaveLength(1)
+
+    const result = s.tasks.resumeParent(childId)
+    expect(result.parentTaskId).toBe(parent.id)
+    expect(result.resumed).toBe(true)
+
+    await waitForRuntime(() => expect(parentPrompts).toHaveLength(2))
+    expect(parentPrompts[1]).toContain('Child output for explicit resume')
+    await waitForRuntime(() =>
+      expect(s.store.taskSummary(parent.id).subagentInbox ?? []).toEqual([]),
+    )
+  } finally {
+    releaseChild.resolve()
+  }
+})

@@ -69,6 +69,16 @@ export const subagentAnswerSchema = mutableStruct({
   /** Omit answers to escalate the existing question to the user. */
   answers: Schema.optional(questionAnswersSchema),
 })
+export const resumeParentRequestSchema = mutableStruct({
+  taskId: id,
+})
+export const resumeParentResponseSchema = mutableStruct({
+  parentTaskId: id,
+  resumed: Schema.Boolean,
+  inboxCount: Schema.Number,
+  running: Schema.Boolean,
+  workingChildren: Schema.Number,
+})
 
 /** The main conversation is the human notification destination for a local family. */
 export function taskInputOwner(tasks: readonly Pick<Task, 'id' | 'delegation'>[], id: string) {

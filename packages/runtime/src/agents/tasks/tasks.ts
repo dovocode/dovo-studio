@@ -200,6 +200,10 @@ export class Tasks {
   private sideThreadCreations = new Map<string, Promise<{ id: string }>>()
   private checkoutEdits = new Map<string, number>()
   private running = new Map<string, Running>()
+  private subagentInboxRetries = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; attempts: number }
+  >()
   workerLimit = () => Math.max(2, Math.min(16, Math.floor(totalmem() / (2 * 1024 ** 3))))
   private workerCapacity = new WorkerCapacity(() => {
     const foreground = [...this.running.values()].filter((run) => !run.waitingForCapacity).length
@@ -3182,6 +3186,24 @@ export class Tasks {
                     run.controller.signal.aborted &&
                     !(run.controller.signal.reason instanceof TurnStoreFailure) &&
                     !(run.controller.signal.reason instanceof ToolLoopStop)
+                  if (
+                    !cancelled &&
+                    run.directories === undefined &&
+                    task.runPhase === 'preparing' &&
+                    !direct &&
+                    (task.subagentInbox?.length ?? 0) > 0 &&
+                    this.isTransientSubagentWakeError(error)
+                  ) {
+                    // Transient checkout/capacity 409/429/503 before the turn started: keep the parent
+                    // idle and unpaused so deliverCompletions can retry once the lock clears.
+                    return {
+                      ...task,
+                      status: task.turns?.length ? 'review' : 'draft',
+                      runPhase: undefined,
+                      preparation: undefined,
+                      activity: undefined,
+                    }
+                  }
                   const failure = errorMessage(run.controller.signal.reason ?? error)
                   if (!cancelled && task.delegation) {
                     const failedAgent = resolveTaskAgent(task, this.store.get().agents)
@@ -3354,26 +3376,39 @@ export class Tasks {
                   // Exit, not Result: a defect must stay inside this finalizer too.
                   const resumed = yield* Effect.exit(this.startEffect(id))
                   if (Exit.isSuccess(resumed)) yield* Effect.exit(resumed.value.completion)
-                  else if (!Cause.hasInterruptsOnly(resumed.cause))
-                    yield* Effect.try(() =>
-                      this.store.updateTask(id, (task) =>
-                        task.status === 'running' || !task.queue?.length
-                          ? task
-                          : {
-                              ...task,
-                              queuePaused: true,
-                              restartRecovery: task.restartRecovery ?? {
-                                kind: 'queue',
-                                automatic: !this.stopping,
+                  else if (!Cause.hasInterruptsOnly(resumed.cause)) {
+                    const failure = Cause.squash(resumed.cause)
+                    const current = this.store.taskSummary(id)
+                    if (
+                      current.subagentInbox?.length &&
+                      !current.queue?.length &&
+                      this.scheduleSubagentInboxRetry(id, failure)
+                    ) {
+                      // Transient checkout/capacity contention: retry waking with child results without pausing.
+                    } else {
+                      yield* Effect.try(() =>
+                        this.store.updateTask(id, (task) =>
+                          task.status === 'running' || !hasAgentInput(task)
+                            ? task
+                            : {
+                                ...task,
+                                queuePaused: true,
+                                restartRecovery: task.restartRecovery ?? {
+                                  kind: 'queue',
+                                  automatic: !this.stopping,
+                                },
+                                error: task.subagentInbox?.length
+                                  ? `Child result saved in the subagent inbox. Could not continue: ${errorMessage(failure)}`
+                                  : `Could not start the next queued message. ${errorMessage(failure)}`,
                               },
-                              error: `Could not start the next queued message. ${errorMessage(Cause.squash(resumed.cause))}`,
-                            },
-                      ),
-                    ).pipe(
-                      Effect.catch((error) =>
-                        Effect.logError('Could not record the queued turn failure', error),
-                      ),
-                    )
+                        ),
+                      ).pipe(
+                        Effect.catch((error) =>
+                          Effect.logError('Could not record the queued turn failure', error),
+                        ),
+                      )
+                    }
+                  }
                 }
               }),
             ),
@@ -3460,6 +3495,7 @@ export class Tasks {
       () =>
         Effect.sync(() => {
           this.checkoutMutations.delete(cwd)
+          this.kickPendingSubagentWakeups()
         }),
     )
   }
@@ -3480,6 +3516,7 @@ export class Tasks {
           const remaining = (this.checkoutEdits.get(cwd) ?? 1) - 1
           if (remaining) this.checkoutEdits.set(cwd, remaining)
           else this.checkoutEdits.delete(cwd)
+          if (!remaining) this.kickPendingSubagentWakeups()
         }),
     )
   }
@@ -3516,7 +3553,9 @@ export class Tasks {
       })
     })
     this.running.delete(id)
+    this.clearSubagentInboxRetry(id)
     this.workerCapacity.drain()
+    this.kickPendingSubagentWakeups()
     // A parent that consumed a question but ended without resolving it must not hide it forever.
     const parent = this.store.taskSummary(id)
     for (const question of this.questions.list()) {
@@ -4317,10 +4356,15 @@ export class Tasks {
           const task = this.store.taskSummary(id)
           return !task.queuePaused && !botPaused(task) && hasAgentInput(task)
         }).pipe(
+          Effect.tap(() => Effect.sync(() => this.clearSubagentInboxRetry(id))),
           Effect.catch((error) =>
             Effect.sync(() => {
               // Another sender can win admission while this completion is being dispatched.
-              if (this.running.has(id)) return
+              if (this.running.has(id)) {
+                this.clearSubagentInboxRetry(id)
+                return
+              }
+              if (this.scheduleSubagentInboxRetry(id, error)) return
               this.store.updateTask(id, (task) =>
                 task.subagentInbox?.length
                   ? {
@@ -4334,6 +4378,113 @@ export class Tasks {
           ),
         ),
       )
+    }
+  }
+  private isTransientSubagentWakeError(error: unknown): boolean {
+    return (
+      error instanceof HttpError &&
+      (error.status === 409 || error.status === 429 || error.status === 503)
+    )
+  }
+  private clearSubagentInboxRetry(id: string) {
+    const existing = this.subagentInboxRetries.get(id)
+    if (!existing) return
+    clearTimeout(existing.timer)
+    this.subagentInboxRetries.delete(id)
+  }
+  /** Retry waking an idle parent on transient 409/429 contention (e.g. sibling checkout release) instead of pausing it. */
+  private scheduleSubagentInboxRetry(id: string, error: unknown): boolean {
+    if (this.stopping || !this.isTransientSubagentWakeError(error)) return false
+    const delays = [350, 1000, 2500, 5000, 8000]
+    const prev = this.subagentInboxRetries.get(id)
+    const attempts = (prev?.attempts ?? 0) + 1
+    if (attempts > delays.length) {
+      this.clearSubagentInboxRetry(id)
+      return false
+    }
+    if (prev) clearTimeout(prev.timer)
+    const delay = delays[attempts - 1] ?? 8000
+    const timer = setTimeout(() => {
+      const current = this.subagentInboxRetries.get(id)
+      if (!current || current.timer !== timer) return
+      if (this.stopping) {
+        this.subagentInboxRetries.delete(id)
+        return
+      }
+      this.deliverCompletions()
+    }, delay)
+    timer.unref?.()
+    this.subagentInboxRetries.set(id, { timer, attempts })
+    return true
+  }
+  private kickPendingSubagentWakeups() {
+    if (this.stopping) return
+    const hasPending =
+      this.subagentInboxRetries.size > 0 ||
+      this.store
+        .get()
+        .tasks.some(
+          (task) =>
+            !task.archived &&
+            !task.archivedAt &&
+            task.status !== 'done' &&
+            !task.queuePaused &&
+            !botPaused(task) &&
+            !this.running.has(task.id) &&
+            ((task.subagentInbox?.length ?? 0) > 0 || task.delegation?.completion === 'pending'),
+        )
+    if (!hasPending) return
+    queueMicrotask(() => {
+      if (!this.stopping) this.deliverCompletions()
+    })
+  }
+  /** Explicitly deliver pending child results and resume a parent thread from either parent or child view. */
+  resumeParent(taskId: string) {
+    const source = this.store.taskSummary(taskId)
+    const parentId = source.delegation?.parentTaskId ?? source.id
+    const parent = this.store.taskSummary(parentId)
+    if (parent.archived || parent.archivedAt)
+      throw new HttpError(409, 'Restore the parent thread before resuming it.')
+    this.clearSubagentInboxRetry(parentId)
+    if (
+      parent.queuePaused ||
+      parent.error?.startsWith('Child result saved in the subagent inbox.')
+    ) {
+      this.store.updateTask(parentId, (task) => ({
+        ...task,
+        queuePaused: false,
+        ...(task.error?.startsWith('Child result saved in the subagent inbox.')
+          ? { error: undefined }
+          : {}),
+      }))
+    }
+    const workingChildren = this.store
+      .get()
+      .tasks.filter(
+        (child) =>
+          child.delegation?.parentTaskId === parentId &&
+          (child.status === 'running' || this.running.has(child.id)),
+      ).length
+    const beforeRunning = this.running.has(parentId)
+    const hasPendingChild = this.store
+      .get()
+      .tasks.some(
+        (child) =>
+          child.delegation?.parentTaskId === parentId &&
+          child.delegation.completion === 'pending' &&
+          !this.hasWorkingFamily(child.id),
+      )
+    const afterUnpause = this.store.taskSummary(parentId)
+    const inboxCount = (afterUnpause.subagentInbox?.length ?? 0) + (hasPendingChild ? 1 : 0)
+    const canWake =
+      !beforeRunning && !botPaused(afterUnpause) && (hasAgentInput(afterUnpause) || hasPendingChild)
+    this.deliverCompletions(true)
+    return {
+      parentTaskId: parentId,
+      resumed: canWake,
+      inboxCount,
+      running: beforeRunning || this.running.has(parentId),
+      workingChildren,
     }
   }
   /** Wake an idle parent after a remote child deposited an internal notification. */
@@ -5542,6 +5693,8 @@ export class Tasks {
       yield* runtimeOperation(() => this.memoryProtection.dispose())
       if (this.scheduleTimer) clearInterval(this.scheduleTimer)
       this.scheduleTimer = undefined
+      for (const entry of this.subagentInboxRetries.values()) clearTimeout(entry.timer)
+      this.subagentInboxRetries.clear()
       this.steering.clear()
       const running = [...this.running.values()]
       for (const [id, run] of this.running) {

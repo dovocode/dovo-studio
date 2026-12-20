@@ -583,6 +583,8 @@ export const snapshotSchema = mutableStruct({
   botMoveConversationSupported: Schema.optional(Schema.Literal(true)),
   /** Live guest thread sharing with owner-reviewed proposed messages. */
   guestShareSupported: Schema.optional(Schema.Literal(true)),
+  /** Explicit parent-child resume & unread child inbox delivery (`POST /api/tasks/resume-parent`). */
+  parentChildResumeSupported: Schema.optional(Schema.Literal(true)),
   /** Compact wire ID-table interning for repeated IDs/paths. */
   wireIdTableSupported: Schema.optional(Schema.Literal(true)),
   /** `ghq`-style `<host>/<owner>/<repo>` clone layout. */

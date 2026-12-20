@@ -13,6 +13,7 @@ import {
   mergeInboxState,
   prQuickApproveRequestSchema,
   promoteSubthreadRequestSchema,
+  resumeParentRequestSchema,
   selectiveCompactApplyRequestSchema,
   selectiveCompactRestoreRequestSchema,
   sharedWorktreeThreadRequestSchema,
@@ -67,6 +68,7 @@ const DAILY_ERGONOMICS_PREFIXES = [
   '/api/tasks/promote-subthread',
   '/api/inbox/state/sync',
   '/api/tasks/device-handoff',
+  '/api/tasks/resume-parent',
   '/api/preferences/appearance-sync',
 ] as const
 
@@ -706,6 +708,16 @@ export function createDailyErgonomicsRoute(s: Services) {
           targetLabel: input.targetLabel,
         })
         return { handoff: event, pushedCount, ...links }
+      }
+
+      // Parent-child explicit resume & pending child inbox delivery
+      if (path === '/api/tasks/resume-parent') {
+        requireHuman()
+        const input = decode(
+          resumeParentRequestSchema,
+          yield* serviceResult(body(request, 8 * 1024)),
+        )
+        return s.tasks.resumeParent(input.taskId)
       }
 
       // Wave 6: Opt-in cross-device appearance sync (#29)

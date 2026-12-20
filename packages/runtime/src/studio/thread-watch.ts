@@ -698,6 +698,20 @@ export class ThreadWatch {
           }
         }
       }
+      // Reconcile any idle parent that already has unread subagent results from an earlier tick
+      // when it was momentarily running or contended.
+      const hasIdleInboxParent = this.s.store
+        .get()
+        .tasks.some(
+          (task) =>
+            !task.archived &&
+            !task.archivedAt &&
+            task.status !== 'done' &&
+            task.status !== 'running' &&
+            !task.queuePaused &&
+            (task.subagentInbox?.length ?? 0) > 0,
+        )
+      if (hasIdleInboxParent && !this.stopped) this.s.tasks.resumeSubagentInbox()
     } finally {
       this.busy = false
     }
