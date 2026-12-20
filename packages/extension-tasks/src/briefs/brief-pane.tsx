@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   artifactPreviewHtml,
   briefCommentResponseSchema,
@@ -546,19 +546,25 @@ export function BriefPane({
       await loadList()
     })
 
+  const pendingRunAgentRequestsRef = useRef<Map<string, string>>(new Map())
+
   const handleRunWorkWithAgent = (workItemId: string) =>
     runAction(async () => {
       if (!detail) return
+      const key = `${detail.brief.id}:${workItemId}`
+      const requestId = pendingRunAgentRequestsRef.current.get(key) ?? crypto.randomUUID()
+      pendingRunAgentRequestsRef.current.set(key, requestId)
       const res = await request(
         '/api/briefs/work/run-agent',
         {
           briefId: detail.brief.id,
           workItemId,
-          requestId: crypto.randomUUID(),
+          requestId,
           execution: 'worktree',
         },
         briefWorkItemResponseSchema,
       )
+      pendingRunAgentRequestsRef.current.delete(key)
       await loadDetail(detail.brief.id)
       if (res.taskId) {
         setNotice(`Started agent thread ${res.taskId.slice(0, 8)} in a new worktree.`)

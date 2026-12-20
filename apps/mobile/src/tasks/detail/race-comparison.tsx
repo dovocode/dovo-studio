@@ -1,11 +1,14 @@
+import { useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRaceComparison } from '@dovo/studio-core/race-comparison'
-import { View, Pressable, ScrollView } from 'react-native'
+import { Alert, View, Pressable, ScrollView } from 'react-native'
 import { Text } from '../../ui/content/text'
+import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
-import type { Task } from '@dovo/protocol'
+import { responses, type Task } from '@dovo/protocol'
+import { router } from 'expo-router'
 
 function sameRaceTasks(
   left: readonly Task[] | undefined,
@@ -37,16 +40,18 @@ function sameRaceTasks(
 }
 
 export function RaceComparison({ raceId }: { raceId: string }) {
-  const { connected, snapshot, connection } = useSelectedRuntime(
+  const { connected, snapshot, connection, call } = useSelectedRuntime(
     runtimeProvider,
     (runtime) => ({
       connected: runtime.connected,
       snapshot: runtime.snapshot,
       connection: runtime.connection,
+      call: runtime.call,
     }),
     (left, right) =>
       left.connected === right.connected &&
       left.connection === right.connection &&
+      left.call === right.call &&
       (left.snapshot === right.snapshot ||
         (Boolean(left.snapshot) === Boolean(right.snapshot) &&
           left.snapshot?.modelRaceComparisonSupported ===
@@ -55,8 +60,33 @@ export function RaceComparison({ raceId }: { raceId: string }) {
   )
   const uiText = useInterfaceText()
   const { styles } = useTheme()
+  const [pickingId, setPickingId] = useState<string | null>(null)
+  const [pickError, setPickError] = useState('')
   const comparison = useRaceComparison(connected ? connection : null, snapshot, raceId)
   if (!comparison.available) return null
+
+  const pickWinner = (winnerId: string, label: string) => {
+    if (!connected || pickingId) return
+    Alert.alert(label, 'Keep this competitor and archive the other race threads?', [
+      { text: uiText('Cancel'), style: 'cancel' },
+      {
+        text: uiText('Continue'),
+        onPress: () => {
+          setPickingId(winnerId)
+          setPickError('')
+          void call('/api/tasks/race/pick-winner', { raceId, winnerTaskId: winnerId }, responses.ok)
+            .then(() => {
+              router.replace({ pathname: '/task/[id]', params: { id: winnerId } })
+            })
+            .catch((cause: unknown) =>
+              setPickError(cause instanceof Error ? cause.message : String(cause)),
+            )
+            .finally(() => setPickingId(null))
+        },
+      },
+    ])
+  }
+
   return (
     <View style={{ paddingHorizontal: 16 }}>
       <Pressable
@@ -68,7 +98,7 @@ export function RaceComparison({ raceId }: { raceId: string }) {
         <Text>{comparison.title}</Text>
       </Pressable>
       {comparison.expanded && (
-        <ScrollView nestedScrollEnabled style={{ maxHeight: 260 }}>
+        <ScrollView nestedScrollEnabled style={{ maxHeight: 320 }}>
           <Text style={styles.muted}>{comparison.description}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
             <Pressable
@@ -89,16 +119,27 @@ export function RaceComparison({ raceId }: { raceId: string }) {
             </Pressable>
           </View>
           {comparison.error && <Text accessibilityRole="alert">{comparison.error}</Text>}
+          {!!pickError && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {pickError}
+            </Text>
+          )}
           {comparison.checkedAt && (
             <Text style={styles.muted}>{new Date(comparison.checkedAt).toLocaleString()}</Text>
           )}
           {comparison.recommendation && <Text>{comparison.recommendation}</Text>}
           {comparison.rows.map((row) => (
-            <View key={row.id} style={{ paddingVertical: 4 }}>
+            <View key={row.id} style={{ paddingVertical: 6, gap: 6 }}>
               <Text>
                 {row.label} · {row.revision.slice(0, 8)}
               </Text>
               <Text style={styles.muted}>{row.result}</Text>
+              <Action
+                secondary
+                label={pickingId === row.id ? uiText('Working…') : uiText('Continue')}
+                disabled={!connected || Boolean(pickingId)}
+                onPress={() => pickWinner(row.id, row.label)}
+              />
             </View>
           ))}
         </ScrollView>

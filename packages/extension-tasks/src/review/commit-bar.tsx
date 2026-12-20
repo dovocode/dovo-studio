@@ -3,7 +3,9 @@ import { Schema } from 'effect'
 import { GitCommitHorizontal, Sparkles } from 'lucide-react'
 import {
   containerSandboxEnabled,
+  detectMergeConflictFiles,
   mutableStruct,
+  randomUUID,
   responses,
   taskContainerSandbox,
 } from '@dovo/protocol'
@@ -37,6 +39,28 @@ export function CommitBar({ task }: { task: Task }) {
   const [suggestion, setSuggestion] = useState('')
   const [pushPending, setPushPending] = useState(false)
   const [stagedOnly, setStagedOnly] = useState(false)
+  const [resolvingConflicts, setResolvingConflicts] = useState(false)
+  const conflictedFiles = detectMergeConflictFiles(task.files)
+  const hasMergeConflicts = conflictedFiles.length > 0
+  const resolveConflicts = () => {
+    if (!connected || resolvingConflicts || !hasMergeConflicts) return
+    setResolvingConflicts(true)
+    setStatus('')
+    const fileList = conflictedFiles.slice(0, 12).join(', ')
+    void request(
+      '/api/tasks/message',
+      {
+        id: task.id,
+        messageId: randomUUID(),
+        text: `Resolve the Git merge conflicts in ${fileList}, keep the intended behavior from both sides, and verify with tests.`,
+        attachmentIds: [],
+      },
+      responses.ok,
+    )
+      .then(() => setStatus('Asked the agent to resolve the merge conflicts.'))
+      .catch((cause: unknown) => setStatus(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setResolvingConflicts(false))
+  }
   const canStageOnly = snapshot?.hunkStagingSupported === true
   const canCancelPush = snapshot?.gitPushCancelSupported === true
   const pushing = busy === 'push' || busy === 'commit-push'
@@ -165,6 +189,29 @@ export function CommitBar({ task }: { task: Task }) {
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        {hasMergeConflicts && (
+          <div
+            role="alert"
+            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive"
+          >
+            <span>
+              Merge conflicts detected in {conflictedFiles.length}{' '}
+              {conflictedFiles.length === 1 ? 'file' : 'files'}:{' '}
+              {conflictedFiles.slice(0, 3).join(', ')}
+              {conflictedFiles.length > 3 ? ` (+${conflictedFiles.length - 3} more)` : ''}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-6 px-2 text-[11px]"
+              disabled={!connected || resolvingConflicts || task.status === 'running'}
+              onClick={resolveConflicts}
+            >
+              {resolvingConflicts ? 'Sending…' : 'Ask agent to resolve'}
+            </Button>
+          </div>
+        )}
         {canStageOnly && (
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
             <Checkbox
@@ -179,7 +226,7 @@ export function CommitBar({ task }: { task: Task }) {
           size="sm"
           variant="outline"
           className="h-7 gap-1 text-xs"
-          disabled={!idle || !message.trim() || !task.files.length}
+          disabled={!idle || !message.trim() || !task.files.length || hasMergeConflicts}
           title={
             canStageOnly && stagedOnly
               ? 'Commits only currently staged files and hunks (⌘/Ctrl+Enter)'
@@ -193,7 +240,7 @@ export function CommitBar({ task }: { task: Task }) {
         <Button
           size="sm"
           className="h-7 text-xs"
-          disabled={!idle || !message.trim() || !task.files.length}
+          disabled={!idle || !message.trim() || !task.files.length || hasMergeConflicts}
           title="Stages every change, commits, and pushes (⌘/Ctrl+Shift+Enter)"
           onClick={() => commit(true)}
         >

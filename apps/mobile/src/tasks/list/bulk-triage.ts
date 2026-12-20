@@ -1,4 +1,39 @@
-export type BulkTriageAction = 'settle' | 'snooze' | 'archive'
+export type BulkTriageAction = 'settle' | 'snooze' | 'archive' | 'unpin' | 'wake-now'
+
+export interface BulkTriageExecutionResult {
+  action: BulkTriageAction
+  succeededIds: string[]
+  failed: Array<{ taskId: string; error: string }>
+  summary: string
+}
+
+/** Execute a bulk triage action across selected task IDs, isolating partial failures into a clear summary (#95). */
+export async function executeBulkTriage(
+  action: BulkTriageAction,
+  taskIds: readonly string[],
+  runner: (taskId: string) => Promise<void>,
+): Promise<BulkTriageExecutionResult> {
+  const succeededIds: string[] = []
+  const failed: Array<{ taskId: string; error: string }> = []
+  await Promise.all(
+    taskIds.map(async (taskId) => {
+      try {
+        await runner(taskId)
+        succeededIds.push(taskId)
+      } catch (cause) {
+        failed.push({
+          taskId,
+          error: cause instanceof Error ? cause.message : String(cause),
+        })
+      }
+    }),
+  )
+  const summary =
+    failed.length === 0
+      ? `Updated ${succeededIds.length} ${succeededIds.length === 1 ? 'thread' : 'threads'}.`
+      : `${succeededIds.length} succeeded, ${failed.length} failed (${failed[0]?.error ?? 'unknown error'}).`
+  return { action, succeededIds, failed, summary }
+}
 
 export interface BulkTriageState {
   active: boolean

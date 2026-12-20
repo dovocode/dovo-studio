@@ -555,6 +555,8 @@ export const snapshotSchema = mutableStruct({
   autoStopServersOnSettleSupported: Schema.optional(Schema.Literal(true)),
   /** Per-category context window breakdown, overflow recovery, and model-fit pre-check. */
   contextCategoriesSupported: Schema.optional(Schema.Literal(true)),
+  /** Advertises `@symbol:` LSP/workspace document symbol lookup support. */
+  lspSymbolsSupported: Schema.optional(Schema.Literal(true)),
   /** Visual Git Graph & inline `git blame` APIs. */
   gitGraphSupported: Schema.optional(Schema.Literal(true)),
   /** PR stack auto-merge (`includeStack`). */

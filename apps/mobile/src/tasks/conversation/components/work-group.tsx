@@ -22,6 +22,8 @@ const toolSchema = mutableStruct({
   inputPayload: Schema.optional(Schema.String),
 })
 
+const workGroupDisclosureState = new Map<string, boolean>()
+
 export const ConversationWorkGroup = memo(function ConversationWorkGroup({
   children,
   startIndex,
@@ -46,9 +48,20 @@ export const ConversationWorkGroup = memo(function ConversationWorkGroup({
   const turn = useConversationTurn(id)
   const workStatus =
     turn?.status === 'running' && message.status?.type !== 'running' ? 'interrupted' : turn?.status
-  // Settings → General → Tool activity.
+  // Settings → General → Tool activity. Auto-expand failed tool groups and remember per-turn toggles.
   const { toolActivity } = useMobilePreferences()
-  const [open, setOpen] = useState(toolActivity === 'expanded')
+  const disclosureKey = `${id}:${startIndex}:${endIndex}`
+  const hasFailedEvent =
+    workStatus === 'failed' ||
+    groupEvents.some(
+      (event) =>
+        event.status === 'error' || event.status === 'failed' || /error|failed/i.test(event.status),
+    )
+  const [open, setOpen] = useState(() => {
+    const saved = workGroupDisclosureState.get(disclosureKey)
+    if (saved !== undefined) return saved
+    return toolActivity === 'expanded' || hasFailedEvent
+  })
   const active = !open ? activeToolTitle(groupEvents, workStatus === 'running') : undefined
   const summary = [
     active ? uiText('Working: {value0}', { value0: active }) : activitySummary(groupEvents),
@@ -57,8 +70,13 @@ export const ConversationWorkGroup = memo(function ConversationWorkGroup({
     .filter(Boolean)
     .join(' · ')
   useEffect(() => {
-    setOpen(toolActivity === 'expanded')
-  }, [toolActivity])
+    const saved = workGroupDisclosureState.get(disclosureKey)
+    if (saved !== undefined) {
+      setOpen(saved)
+      return
+    }
+    setOpen(toolActivity === 'expanded' || hasFailedEvent)
+  }, [disclosureKey, toolActivity, hasFailedEvent])
   const now = Date.now()
   const seconds = turn
     ? Math.max(
@@ -92,7 +110,15 @@ export const ConversationWorkGroup = memo(function ConversationWorkGroup({
         accessibilityHint={`${count} ${count === 1 ? uiText('tool call') : uiText('tool calls')}`}
         accessibilityState={{ expanded: open }}
         onPress={() => {
-          setOpen((value) => !value)
+          setOpen((value) => {
+            const next = !value
+            workGroupDisclosureState.set(disclosureKey, next)
+            if (workGroupDisclosureState.size > 400) {
+              const oldest = workGroupDisclosureState.keys().next().value
+              if (oldest !== undefined) workGroupDisclosureState.delete(oldest)
+            }
+            return next
+          })
         }}
         style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}
       >

@@ -481,6 +481,48 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         )
       if (method === 'POST' && path === '/api/agents/skills/import')
         return yield* serviceResult(importSkill(yield* serviceResult(body(request))))
+      if (method === 'POST' && path === '/api/tasks/document-symbols') {
+        const input = decode(
+          mutableStruct({
+            repositoryId: maxValue(minValue(Schema.String, 1), 200),
+            query: Schema.optional(maxValue(Schema.String, 160)),
+            paths: Schema.optional(maxValue(mutableArray(maxValue(Schema.String, 400)), 24)),
+          }),
+          yield* serviceResult(body(request, 32 * 1024)),
+        )
+        const repo = s.store.get().repositories.find((item) => item.id === input.repositoryId)
+        if (!repo) throw new HttpError(404, 'Repository not found.')
+        const query = (input.query ?? '').trim().toLowerCase()
+        const targetPaths = input.paths?.length ? input.paths : []
+        const symbols: Array<{ name: string; kind: string; path: string; line: number }> = []
+        const symbolPattern =
+          /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(function|class|interface|type|const|enum|struct|func|def|trait)\s+([A-Za-z_][A-Za-z0-9_]*)/
+        for (const relPath of targetPaths.slice(0, 24)) {
+          try {
+            const full = yield* serviceResult(safeFile(repo.path, relPath))
+            const content = yield* serviceResult(readFile(full, 'utf8'))
+            const lines = content.split('\n')
+            for (let i = 0; i < lines.length; i++) {
+              const match = symbolPattern.exec(lines[i]!)
+              if (!match) continue
+              const kind = match[1]!
+              const name = match[2]!
+              if (
+                query &&
+                !name.toLowerCase().includes(query) &&
+                !relPath.toLowerCase().includes(query)
+              )
+                continue
+              symbols.push({ name, kind, path: relPath, line: i + 1 })
+              if (symbols.length >= 60) break
+            }
+          } catch {
+            // Skip unreadable or binary files.
+          }
+          if (symbols.length >= 60) break
+        }
+        return { symbols }
+      }
       if (method === 'POST' && path === '/api/agents/skills/preflight') {
         const input = decode(
           mutableStruct({ skills: maxValue(mutableArray(managedSkillSchema), 64) }),

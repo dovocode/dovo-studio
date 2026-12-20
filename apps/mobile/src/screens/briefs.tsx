@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
+import { router } from 'expo-router'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
+  briefCommentResponseSchema,
   briefDecisionSaveResponseSchema,
   briefDetailSchema,
   briefListResponseSchema,
   briefPrototypeResponseSchema,
   briefWorkItemResponseSchema,
   canTransitionBriefWorkStatus,
+  randomUUID,
   type BriefDecision,
   type BriefDetail,
   type BriefSummary,
@@ -16,6 +19,7 @@ import {
 import { useRuntime } from '../runtime/connection/provider'
 import { Action } from '../ui/controls/action'
 import { Choice } from '../ui/controls/choice'
+import { Field } from '../ui/controls/field'
 import { EmptyState } from '../ui/content/empty-state'
 import { Text } from '../ui/content/text'
 import { ScreenHeader } from '../ui/layout/screen-header'
@@ -36,6 +40,8 @@ export default function BriefsScreen() {
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [commentBody, setCommentBody] = useState('')
+  const runAgentRequestIds = useRef<Map<string, string>>(new Map())
 
   const loadList = useCallback(async () => {
     if (!connected || !supported) return
@@ -85,7 +91,10 @@ export default function BriefsScreen() {
     if (selectedId) void loadDetail(selectedId)
   }, [selectedId, loadDetail])
 
-  const acceptDecision = async (decision: BriefDecision) => {
+  const saveDecisionStatus = async (
+    decision: BriefDecision,
+    nextStatus: 'draft' | 'local-accepted',
+  ) => {
     if (!detail) return
     setBusy(true)
     try {
@@ -98,7 +107,7 @@ export default function BriefsScreen() {
           title: decision.title,
           ruling: decision.ruling,
           body: decision.body,
-          status: 'local-accepted',
+          status: nextStatus,
         },
         briefDecisionSaveResponseSchema,
       )
@@ -106,6 +115,53 @@ export default function BriefsScreen() {
       await loadList()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : uiText('Could not accept decision.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runWorkWithAgent = async (workItemId: string) => {
+    if (!detail || !connected) return
+    const key = `${detail.brief.id}:${workItemId}`
+    const requestId = runAgentRequestIds.current.get(key) ?? randomUUID()
+    runAgentRequestIds.current.set(key, requestId)
+    setBusy(true)
+    try {
+      const res = await read(
+        '/api/briefs/work/run-agent',
+        { briefId: detail.brief.id, workItemId, requestId, execution: 'worktree' },
+        briefWorkItemResponseSchema,
+      )
+      runAgentRequestIds.current.delete(key)
+      await loadDetail(detail.brief.id)
+      if (res.taskId) {
+        router.push({ pathname: '/task/[id]', params: { id: res.taskId } })
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : uiText('Could not update work item.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const addBriefComment = async () => {
+    if (!detail || !connected || !commentBody.trim()) return
+    setBusy(true)
+    try {
+      await read(
+        '/api/briefs/comment/add',
+        {
+          briefId: detail.brief.id,
+          targetKind: 'brief',
+          targetId: detail.brief.id,
+          body: commentBody.trim(),
+        },
+        briefCommentResponseSchema,
+      )
+      setCommentBody('')
+      await loadDetail(detail.brief.id)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setBusy(false)
     }
@@ -265,7 +321,14 @@ export default function BriefsScreen() {
                       <Action
                         label={uiText('Accept locally')}
                         disabled={busy}
-                        onPress={() => void acceptDecision(decision)}
+                        onPress={() => void saveDecisionStatus(decision, 'local-accepted')}
+                      />
+                    ) : decision.status === 'local-accepted' && decision.source !== 'git' ? (
+                      <Action
+                        secondary
+                        label={uiText('Reset')}
+                        disabled={busy}
+                        onPress={() => void saveDecisionStatus(decision, 'draft')}
                       />
                     ) : null}
                   </View>
@@ -309,6 +372,11 @@ export default function BriefsScreen() {
                       </Text>
                     ) : null}
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      <Action
+                        label={uiText('Run')}
+                        disabled={busy || !connected}
+                        onPress={() => void runWorkWithAgent(item.id)}
+                      />
                       {(['in_review', 'done', 'ready'] as const)
                         .filter(
                           (next) =>
@@ -364,6 +432,40 @@ export default function BriefsScreen() {
                     ) : null}
                   </View>
                 ))}
+
+              <View
+                style={{
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  borderRadius: 10,
+                  padding: 12,
+                  gap: 8,
+                }}
+              >
+                <Text style={{ fontWeight: '600' }}>
+                  {`${uiText('Comment')} (${detail.comments.length})`}
+                </Text>
+                {detail.comments.map((comment) => (
+                  <View key={comment.id} style={{ gap: 2 }}>
+                    <Text>{comment.body}</Text>
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>
+                      {new Date(comment.createdAt).toLocaleString()}
+                    </Text>
+                  </View>
+                ))}
+                <Field
+                  label={uiText('Comment')}
+                  value={commentBody}
+                  onChangeText={setCommentBody}
+                  multiline
+                />
+                <Action
+                  secondary
+                  label={uiText('Send')}
+                  disabled={busy || !connected || !commentBody.trim()}
+                  onPress={() => void addBriefComment()}
+                />
+              </View>
             </>
           ) : null}
         </ScrollView>

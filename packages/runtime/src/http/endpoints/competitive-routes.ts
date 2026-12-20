@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http'
 import { Effect } from 'effect'
 import {
+  artifactAnnotationsRequestSchema,
   buildHighlightRecordingPlan,
   classifyTerminalPasteRisk,
   computeAdaptiveCiPollIntervalMs,
@@ -255,22 +256,22 @@ export function createCompetitiveRoute(s: Services) {
         return { plugins: extractPluginMentions(input.text ?? '', input.installedPlugins ?? []) }
       }
 
-      // #26 HTML artifact annotations
+      // #26 HTML artifact annotations (#92 strict schema validation)
       if (path === '/api/artifacts/annotations') {
-        const input = (yield* serviceResult(body(request, 32 * 1024))) as {
-          action?: 'list' | 'add'
-          artifactId: string
-          selectedText?: string
-          selectorHint?: string
-          comment?: string
-        }
+        const input = decode(
+          artifactAnnotationsRequestSchema,
+          yield* serviceResult(body(request, 32 * 1024)),
+        )
         if (input.action === 'add') {
+          if (!input.comment?.trim()) {
+            throw new HttpError(400, 'Annotation comment cannot be empty.')
+          }
           return {
             annotation: s.competitive.addArtifactAnnotation({
               artifactId: input.artifactId,
               selectedText: input.selectedText ?? '',
               selectorHint: input.selectorHint,
-              comment: input.comment ?? '',
+              comment: input.comment.trim(),
             }),
           }
         }

@@ -1,4 +1,5 @@
 import { RaceComparison } from './race-comparison'
+import { ThreadFindBar } from '../conversation/components/thread-find-bar'
 import { useAppActive } from '../../runtime/state/app-active'
 import { markMobileResume } from '../../runtime/state/resume-timing'
 import { TaskEvidence } from './task-evidence'
@@ -1928,6 +1929,9 @@ function TaskDetailContent({
                     <QuotaResumeNotice task={task} />
                   )}
                   <SpendPauseNotice task={task} />
+                  {chatVisible && focused && task.messages.length >= 2 && (
+                    <ThreadFindBar messages={task.messages} />
+                  )}
                   {chatVisible &&
                     focused &&
                     !task.replica &&

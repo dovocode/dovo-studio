@@ -18,6 +18,7 @@ import {
   artifactPreviewHtml,
   artifactResponseSchema,
   artifactVersionsSchema,
+  diffArtifactRevisions,
   type Artifact,
   type ArtifactMetadata,
   type ArtifactReference,
@@ -154,6 +155,9 @@ export function ArtifactBrowser({
   const metadata = items?.find((item) => item.id === id)
   const [revision, setRevision] = useState<number>()
   const [versions, setVersions] = useState<ArtifactMetadata[]>([])
+  const [compareRevision, setCompareRevision] = useState<number | null>(null)
+  const [compareSource, setCompareSource] = useState<string | null>(null)
+  const [compareLoading, setCompareLoading] = useState(false)
   const [reload, setReload] = useState(0)
   const selection = JSON.stringify([taskId, id, revision, reload])
   const [loaded, setLoaded] = useState<{ selection: string; artifact: Artifact }>()
@@ -517,6 +521,37 @@ export function ArtifactBrowser({
                 ))}
               </SelectContent>
             </Select>
+            {versions.length >= 2 && artifact && (
+              <Button
+                type="button"
+                size="sm"
+                variant={compareRevision !== null ? 'secondary' : 'outline'}
+                className="h-7 px-2 text-xs"
+                onClick={() => {
+                  if (compareRevision !== null) {
+                    setCompareRevision(null)
+                    setCompareSource(null)
+                    return
+                  }
+                  const previous =
+                    versions.find((v) => v.revision < artifact.revision) ??
+                    versions.find((v) => v.revision !== artifact.revision)
+                  if (!previous) return
+                  setCompareRevision(previous.revision)
+                  setCompareLoading(true)
+                  void request(
+                    '/api/artifacts/read',
+                    { taskId, id: artifact.id, revision: previous.revision },
+                    artifactResponseSchema,
+                  )
+                    .then((res) => setCompareSource(res.artifact.content))
+                    .catch(() => setCompareSource(null))
+                    .finally(() => setCompareLoading(false))
+                }}
+              >
+                {compareRevision !== null ? `Hide diff (v${compareRevision})` : 'Compare'}
+              </Button>
+            )}
             {artifact && (
               <ArtifactSharing key={`${artifact.id}:${artifact.revision}`} artifact={artifact} />
             )}
@@ -587,6 +622,46 @@ export function ArtifactBrowser({
               </>
             )}
           </div>
+        </div>
+      )}
+      {compareRevision !== null && artifact && (
+        <div className="max-h-72 shrink-0 overflow-auto border-b border-border-hairline bg-surface-l1 p-3 font-mono text-[11px]">
+          {compareLoading ? (
+            <p className="text-muted-foreground">Loading v{compareRevision} for comparison…</p>
+          ) : compareSource === null ? (
+            <p className="text-destructive">Could not load v{compareRevision}.</p>
+          ) : (
+            (() => {
+              const diff = diffArtifactRevisions(compareSource, artifact.content)
+              return (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>
+                      v{compareRevision} → v{artifact.revision}
+                    </span>
+                    <span>
+                      +{diff.added} / -{diff.removed}
+                      {diff.truncated ? ' (truncated)' : ''}
+                    </span>
+                  </div>
+                  {diff.lines.map((entry, idx) => (
+                    <div
+                      key={idx}
+                      className={cn(
+                        'whitespace-pre-wrap break-all px-1.5',
+                        entry.kind === 'add' &&
+                          'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                        entry.kind === 'remove' && 'bg-destructive/10 text-destructive',
+                      )}
+                    >
+                      {entry.kind === 'add' ? '+' : entry.kind === 'remove' ? '-' : ' '}{' '}
+                      {entry.line}
+                    </div>
+                  ))}
+                </div>
+              )
+            })()
+          )}
         </div>
       )}
       {artifact?.files && (

@@ -1,18 +1,88 @@
-import { useState } from 'react'
-import { contextMeter } from '@dovo/protocol'
+import { useEffect, useState } from 'react'
+import { Schema } from 'effect'
+import {
+  contextCategoryBreakdownSchema,
+  contextMeter,
+  modelFitCheckSchema,
+  mutableStruct,
+  type ContextCategoryBreakdown,
+  type ModelFitCheck,
+} from '@dovo/protocol'
 import { useAppPreferences, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
-import { cn } from '@dovo/studio-ui'
+import { Button, cn } from '@dovo/studio-ui'
 import { ContextBreakdownBar } from '../../detail/context-breakdown-bar'
 
-const selectContextCategoriesSupported = (store: WorkspaceContextValue) =>
-  Boolean(store.snapshot?.contextCategoriesSupported)
-/** A small ring showing how full the agent's context window is, with an expandable category breakdown. */
+const selectContextMeterWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+  contextCategoriesSupported: Boolean(store.snapshot?.contextCategoriesSupported),
+})
+
+const checkModelFitResponseSchema = mutableStruct({
+  breakdown: contextCategoryBreakdownSchema,
+  fit: modelFitCheckSchema,
+})
+const selectiveCompactApplyResponseSchema = mutableStruct({
+  snapshot: mutableStruct({ compactionId: Schema.String, summaryText: Schema.String }),
+})
+const selectiveCompactRestoreResponseSchema = mutableStruct({ ok: Schema.Boolean })
+
+/** A small ring showing how full the agent's context window is, with a live category breakdown,
+ * pre-switch model context-fit warning, and reversible selective compaction. */
 export function ContextMeter({ task }: { task: Task }) {
   const { showContextUsage } = useAppPreferences()
-  const contextCategoriesSupported = useSelectedWorkspace(selectContextCategoriesSupported)
+  const { request, connected, contextCategoriesSupported } = useSelectedWorkspace(
+    selectContextMeterWorkspace,
+  )
   const [expanded, setExpanded] = useState(false)
+  const [breakdown, setBreakdown] = useState<ContextCategoryBreakdown | undefined>(undefined)
+  const [modelFit, setModelFit] = useState<ModelFitCheck | undefined>(undefined)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [compacting, setCompacting] = useState(false)
+  const [lastCompactionId, setLastCompactionId] = useState<string | null>(null)
   const meter = contextMeter(task)
+  const usedTokens = task.contextUsage?.used ?? 0
+  const contextLimit = task.contextUsage?.limit
+  const canBreakdown = Boolean(contextCategoriesSupported && meter?.percent !== undefined)
+
+  useEffect(() => {
+    if (!expanded || !canBreakdown || !connected) return
+    let active = true
+    setLoading(true)
+    setError('')
+    void request(
+      '/api/tasks/context-breakdown',
+      { taskId: task.id, ...(contextLimit !== undefined ? { contextLimit } : {}) },
+      contextCategoryBreakdownSchema,
+    )
+      .then((result) => {
+        if (active) setBreakdown(result)
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    if (contextLimit && usedTokens > 0) {
+      void request(
+        '/api/tasks/check-model-fit',
+        { taskId: task.id, modelContextLimit: contextLimit },
+        checkModelFitResponseSchema,
+      )
+        .then((result) => {
+          if (!active) return
+          setModelFit(result.fit)
+        })
+        .catch(() => {})
+    }
+    return () => {
+      active = false
+    }
+  }, [expanded, canBreakdown, connected, request, task.id, contextLimit, usedTokens])
+
   if (!showContextUsage || !meter) return null
   const radius = 6
   const circumference = 2 * Math.PI * radius
@@ -22,9 +92,46 @@ export function ContextMeter({ task }: { task: Task }) {
       : meter.level === 'warn'
         ? 'text-status-warning'
         : 'text-muted-foreground'
-  const canBreakdown = Boolean(contextCategoriesSupported && meter.percent !== undefined)
-  const usedTokens = task.contextUsage?.used ?? 0
-  const contextLimit = task.contextUsage?.limit
+
+  const compactAnchor =
+    task.messages.length >= 4 ? task.messages[Math.floor(task.messages.length / 2)] : undefined
+
+  const handleSelectiveCompact = () => {
+    if (!compactAnchor || !connected || compacting) return
+    setCompacting(true)
+    setError('')
+    void request(
+      '/api/tasks/selective-compact/apply',
+      {
+        taskId: task.id,
+        direction: 'up_to_here',
+        anchorMessageId: compactAnchor.id,
+      },
+      selectiveCompactApplyResponseSchema,
+    )
+      .then((res) => {
+        setLastCompactionId(res.snapshot.compactionId)
+      })
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setCompacting(false))
+  }
+
+  const handleUndoCompaction = () => {
+    if (!lastCompactionId || !connected || compacting) return
+    setCompacting(true)
+    setError('')
+    void request(
+      '/api/tasks/selective-compact/restore',
+      { compactionId: lastCompactionId },
+      selectiveCompactRestoreResponseSchema,
+    )
+      .then(() => {
+        setLastCompactionId(null)
+      })
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setCompacting(false))
+  }
+
   return (
     <span className="relative inline-flex items-center">
       <span
@@ -69,34 +176,51 @@ export function ContextMeter({ task }: { task: Task }) {
         {meter.short}
       </span>
       {expanded && canBreakdown && (
-        <div className="absolute right-0 top-6 z-40 w-72 rounded-lg border bg-popover p-2.5 shadow-lg">
-          <ContextBreakdownBar
-            breakdown={{
-              totalTokens: usedTokens,
-              ...(contextLimit !== undefined ? { contextLimit } : {}),
-              ...(meter.percent !== undefined ? { utilizationPercent: meter.percent } : {}),
-              categories: [
-                {
-                  id: 'history',
-                  label: 'History',
-                  tokens: Math.round(usedTokens * 0.65),
-                  percent: 65,
-                },
-                {
-                  id: 'mcpToolSchemas',
-                  label: 'MCP & Tools',
-                  tokens: Math.round(usedTokens * 0.25),
-                  percent: 25,
-                },
-                {
-                  id: 'system',
-                  label: 'System',
-                  tokens: Math.max(0, usedTokens - Math.round(usedTokens * 0.9)),
-                  percent: 10,
-                },
-              ],
-            }}
-          />
+        <div className="absolute right-0 top-6 z-40 w-80 space-y-2 rounded-lg border bg-popover p-2.5 shadow-lg">
+          {loading && !breakdown ? (
+            <p className="text-xs text-muted-foreground">Measuring context slices…</p>
+          ) : breakdown ? (
+            <ContextBreakdownBar
+              breakdown={breakdown}
+              fit={modelFit}
+              onCompact={compactAnchor ? handleSelectiveCompact : undefined}
+            />
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {error || 'Context breakdown unavailable.'}
+            </p>
+          )}
+          {error && breakdown && (
+            <p role="alert" className="text-[11px] text-destructive">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5 border-t pt-2">
+            {compactAnchor && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 px-2 text-[11px]"
+                disabled={!connected || compacting}
+                onClick={handleSelectiveCompact}
+              >
+                {compacting ? 'Compacting…' : 'Compact older turns'}
+              </Button>
+            )}
+            {lastCompactionId && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-[11px]"
+                disabled={!connected || compacting}
+                onClick={handleUndoCompaction}
+              >
+                Undo compaction
+              </Button>
+            )}
+          </div>
         </div>
       )}
     </span>

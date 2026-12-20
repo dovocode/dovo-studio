@@ -44,6 +44,7 @@ import { ArtifactExportEditor } from './artifact-export-editor'
 import { ArtifactExportOptions } from './artifact-export-options'
 import { ArtifactFormatIcon } from './artifact-presentation'
 import { ArtifactSharing } from './artifact-sharing'
+import { ArtifactExtras } from './artifact-extras'
 
 const selectArtifactCardRuntime = (runtime: Runtime) => ({
   activeId: runtime.activeId,
@@ -828,6 +829,14 @@ export function ArtifactBrowser({
                   )}
                 </ScrollView>
               )}
+            {artifact && (
+              <ArtifactExtras
+                artifact={artifact}
+                versions={versions}
+                read={read}
+                connected={connected}
+              />
+            )}
           </View>
         )}
         {editingExport && (

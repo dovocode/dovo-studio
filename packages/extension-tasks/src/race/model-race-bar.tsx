@@ -2,7 +2,7 @@ import { usePickWinner } from './use-pick-winner'
 import { CheckpointComparison } from './checkpoint-comparison'
 import { RaceEvidence, raceLineChanges } from './race-evidence'
 import { useMemo, useState } from 'react'
-import { summarizeModelRace, type Task } from '@dovo/protocol'
+import { randomUUID, responses, summarizeModelRace, type Task } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Toggle, cn } from '@dovo/studio-ui'
 import { CheckCircle2, LoaderCircle, Trophy, XCircle } from 'lucide-react'
@@ -30,6 +30,8 @@ export function ModelRaceBar({
   const [cleanupRace, setCleanupRace] = useState<string>()
   const removeWorktrees = !!task.raceId && cleanupRace === task.raceId
   const [error, setError] = useState('')
+  const [pickedWinnerId, setPickedWinnerId] = useState<string | null>(null)
+  const [postPickNotice, setPostPickNotice] = useState('')
 
   const siblings = useMemo(() => {
     if (!task.raceId) return []
@@ -41,6 +43,81 @@ export function ModelRaceBar({
 
   const rows = useMemo(() => summarizeModelRace(siblings), [siblings])
   const choose = usePickWinner(request, rows, cleanupSupported ? removeWorktrees : undefined)
+  const sendPostPickPrompt = async (kind: 'pr' | 'merge') => {
+    if (!connected || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const prompt =
+        kind === 'pr'
+          ? 'Open a pull request for the winning changes in this branch and summarize the verification results.'
+          : 'Merge the winning changes from this branch cleanly into the base branch, run tests, and report the final commit.'
+      await request(
+        '/api/tasks/message',
+        { id: task.id, messageId: randomUUID(), text: prompt, attachmentIds: [] },
+        responses.ok,
+      )
+      setPostPickNotice(
+        kind === 'pr'
+          ? 'Asked the winning thread to open a pull request.'
+          : 'Asked the winning thread to merge into the base branch.',
+      )
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (pickedWinnerId === task.id && rows.length < 2) {
+    return (
+      <div
+        role="region"
+        aria-label={uiText('Model race winner actions')}
+        className="flex flex-wrap items-center justify-between gap-2 border-b bg-card/60 px-4 py-2 text-xs"
+      >
+        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+          <Trophy aria-hidden="true" className="size-3.5 text-status-success" />
+          Winner kept. {postPickNotice || 'Next step:'}
+        </span>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            disabled={!connected || busy}
+            onClick={() => void sendPostPickPrompt('pr')}
+          >
+            Open PR
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            disabled={!connected || busy}
+            onClick={() => void sendPostPickPrompt('merge')}
+          >
+            Merge into base
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            onClick={() => setPickedWinnerId(null)}
+          >
+            Dismiss
+          </Button>
+        </div>
+        {error && (
+          <p role="alert" className="w-full text-[11px] text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
+    )
+  }
   if (!task.raceId || rows.length < 2 || !siblings.some((t) => t.id === task.id)) return null
 
   const pickWinner = async (winnerId: string) => {
@@ -49,6 +126,8 @@ export function ModelRaceBar({
     setError('')
     try {
       if (!(await choose(winnerId))) return
+      setPickedWinnerId(winnerId)
+      setPostPickNotice('')
       onSelectTask(winnerId)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))

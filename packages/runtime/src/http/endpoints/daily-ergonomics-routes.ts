@@ -9,6 +9,8 @@ import {
   linkSubthreadsRequestSchema,
   prQuickApproveRequestSchema,
   promoteSubthreadRequestSchema,
+  selectiveCompactApplyRequestSchema,
+  selectiveCompactRestoreRequestSchema,
   sharedWorktreeThreadRequestSchema,
   threadCompletionWatchRequestSchema,
   unlinkSubthreadsRequestSchema,
@@ -342,13 +344,10 @@ export function createDailyErgonomicsRoute(s: Services) {
       }
       if (path === '/api/tasks/selective-compact/apply') {
         requireHuman()
-        const input = (yield* serviceResult(body(request))) as {
-          taskId: string
-          direction: 'up_to_here' | 'from_here'
-          anchorMessageId: string
-          instructions?: string
-          stopRunningProcesses?: boolean
-        }
+        const input = decode(
+          selectiveCompactApplyRequestSchema,
+          yield* serviceResult(body(request, 64 * 1024)),
+        )
         const task = s.store.task(input.taskId)
         const idx = task.messages.findIndex((m) => m.id === input.anchorMessageId)
         if (idx === -1) throw new HttpError(404, 'Anchor message not found in thread.')
@@ -362,6 +361,10 @@ export function createDailyErgonomicsRoute(s: Services) {
           input.direction === 'up_to_here'
             ? task.messages.slice(0, idx + 1)
             : task.messages.slice(idx)
+        const kept =
+          input.direction === 'up_to_here'
+            ? task.messages.slice(idx + 1)
+            : task.messages.slice(0, idx)
         const summaryText = `Compacted ${replaced.length} messages (${input.direction.replaceAll('_', ' ')})${input.instructions?.trim() ? ` · Focus: ${input.instructions.trim()}` : ''}`
         const snapshot = s.dailyErgonomics.saveSelectiveCompactionSnapshot({
           taskId: task.id,
@@ -371,6 +374,18 @@ export function createDailyErgonomicsRoute(s: Services) {
           summaryText,
           stoppedRunningProcesses,
         })
+        const summaryMessage = {
+          id: `compact:${snapshot.compactionId}`,
+          role: 'assistant' as const,
+          text: summaryText,
+          createdAt: new Date().toISOString(),
+        }
+        const nextMessages =
+          input.direction === 'up_to_here' ? [summaryMessage, ...kept] : [...kept, summaryMessage]
+        s.store.updateTaskHistory(task.id, (current) => ({
+          ...current,
+          messages: nextMessages,
+        }))
         const record = s.competitive.createSelectiveCompaction({
           taskId: task.id,
           anchorMessageId: input.anchorMessageId,
@@ -383,10 +398,31 @@ export function createDailyErgonomicsRoute(s: Services) {
       }
       if (path === '/api/tasks/selective-compact/restore') {
         requireHuman()
-        const input = (yield* serviceResult(body(request))) as { compactionId: string }
+        const input = decode(
+          selectiveCompactRestoreRequestSchema,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
         const restored = s.dailyErgonomics.restoreSelectiveCompactionSnapshot(input.compactionId)
         if (!restored)
           throw new HttpError(404, 'Compaction snapshot not found or already restored.')
+        const markerId = `compact:${restored.compactionId}`
+        const originalMessages = Array.isArray(restored.originalMessages)
+          ? (restored.originalMessages as ReturnType<typeof s.store.task>['messages'])
+          : []
+        if (originalMessages.length) {
+          s.store.updateTaskHistory(restored.taskId, (current) => {
+            const pos = current.messages.findIndex((m) => m.id === markerId)
+            if (pos === -1) return current
+            return {
+              ...current,
+              messages: [
+                ...current.messages.slice(0, pos),
+                ...originalMessages,
+                ...current.messages.slice(pos + 1),
+              ],
+            }
+          })
+        }
         return { ok: true, restored }
       }
 

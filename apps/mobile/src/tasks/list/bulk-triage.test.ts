@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   clearBulkTriage,
   EMPTY_BULK_TRIAGE,
+  executeBulkTriage,
   pruneBulkTriage,
   selectAllForBulkTriage,
   toggleBulkSelection,
@@ -25,5 +26,18 @@ describe('mobile bulk thread triage selection', () => {
     expect(state.selectedIds).toEqual(['t1', 't3'])
 
     expect(clearBulkTriage()).toEqual(EMPTY_BULK_TRIAGE)
+  })
+
+  it('#95 supports unpin and wake-now bulk actions with partial-failure summary', async () => {
+    const res = await executeBulkTriage('wake-now', ['b1', 'b2'], async (id) => {
+      if (id === 'b2') throw new Error('Bot is paused')
+    })
+    expect(res.succeededIds).toEqual(['b1'])
+    expect(res.failed).toEqual([{ taskId: 'b2', error: 'Bot is paused' }])
+    expect(res.summary).toContain('1 succeeded, 1 failed')
+
+    const unpinned = await executeBulkTriage('unpin', ['t1'], async () => {})
+    expect(unpinned.succeededIds).toEqual(['t1'])
+    expect(unpinned.failed).toEqual([])
   })
 })

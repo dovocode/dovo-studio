@@ -785,6 +785,7 @@ export function runtimeSnapshot(
       oomProtectSupported: true,
       autoStopServersOnSettleSupported: true,
       contextCategoriesSupported: true,
+      lspSymbolsSupported: true,
       gitGraphSupported: true,
       prStackAutoMergeSupported: true,
       dictationVocabularySupported: true,

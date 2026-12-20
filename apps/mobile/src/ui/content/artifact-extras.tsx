@@ -1,0 +1,201 @@
+import { useEffect, useState } from 'react'
+import { ScrollView, View } from 'react-native'
+import {
+  artifactAnnotationAddResponseSchema,
+  artifactAnnotationsListResponseSchema,
+  artifactResponseSchema,
+  diffArtifactRevisions,
+  type Artifact,
+  type ArtifactMetadata,
+} from '@dovo/protocol'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import type { Runtime } from '../../runtime/connection/context'
+import { Action } from '../controls/action'
+import { Field } from '../controls/field'
+import { Text } from './text'
+import { useTheme } from '../theme'
+
+/** Mobile revision diff (#90) and HTML artifact annotations (#91) panel inside ArtifactBrowser. */
+export function ArtifactExtras({
+  artifact,
+  versions,
+  read,
+  connected,
+}: {
+  artifact: Artifact
+  versions: readonly ArtifactMetadata[]
+  read: Runtime['read']
+  connected: boolean
+}) {
+  const uiText = useInterfaceText()
+  const { colors, styles } = useTheme()
+  const [showDiff, setShowDiff] = useState(false)
+  const [prevContent, setPrevContent] = useState<string | null>(null)
+  const [prevRevision, setPrevRevision] = useState<number | null>(null)
+  const [showAnnotations, setShowAnnotations] = useState(false)
+  const [annotations, setAnnotations] = useState<
+    Array<{ id: string; selectedText: string; comment: string; createdAt: string }>
+  >([])
+  const [selectedText, setSelectedText] = useState('')
+  const [comment, setComment] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!showAnnotations || !connected) return
+    let active = true
+    void read(
+      '/api/artifacts/annotations',
+      { action: 'list', artifactId: artifact.id },
+      artifactAnnotationsListResponseSchema,
+    )
+      .then((res) => {
+        if (active) setAnnotations([...res.annotations])
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+      })
+    return () => {
+      active = false
+    }
+  }, [showAnnotations, connected, read, artifact.id])
+
+  const toggleDiff = () => {
+    if (showDiff) {
+      setShowDiff(false)
+      return
+    }
+    const previous =
+      versions.find((v) => v.revision < artifact.revision) ??
+      versions.find((v) => v.revision !== artifact.revision)
+    if (!previous) return
+    setShowDiff(true)
+    setPrevRevision(previous.revision)
+    setError('')
+    void read(
+      '/api/artifacts/read',
+      { taskId: artifact.taskId, id: artifact.id, revision: previous.revision },
+      artifactResponseSchema,
+    )
+      .then((res) => setPrevContent(res.artifact.content))
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+  }
+
+  const addAnnotation = () => {
+    if (!connected || busy || !comment.trim()) return
+    setBusy(true)
+    setError('')
+    void read(
+      '/api/artifacts/annotations',
+      {
+        action: 'add',
+        artifactId: artifact.id,
+        selectedText: selectedText.trim(),
+        comment: comment.trim(),
+      },
+      artifactAnnotationAddResponseSchema,
+    )
+      .then((res) => {
+        setAnnotations((prev) => [...prev, res.annotation])
+        setSelectedText('')
+        setComment('')
+      })
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setBusy(false))
+  }
+
+  const hasDiffOption = versions.length >= 2
+  const isHtml = artifact.format === 'html'
+  if (!hasDiffOption && !isHtml) return null
+
+  const diff =
+    showDiff && prevContent !== null
+      ? diffArtifactRevisions(prevContent, artifact.content, 200)
+      : null
+
+  return (
+    <View
+      style={{
+        borderTopWidth: 0.5,
+        borderColor: colors.border,
+        backgroundColor: colors.surface,
+        padding: 12,
+        gap: 8,
+      }}
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {hasDiffOption && (
+          <Action
+            secondary
+            label={showDiff ? uiText('Hide') : uiText('Changes')}
+            disabled={!connected}
+            onPress={toggleDiff}
+          />
+        )}
+        {isHtml && (
+          <Action
+            secondary
+            label={
+              showAnnotations ? uiText('Hide') : `${uiText('Comment')} (${annotations.length})`
+            }
+            disabled={!connected}
+            onPress={() => setShowAnnotations((v) => !v)}
+          />
+        )}
+      </View>
+      {!!error && <Text style={styles.error}>{error}</Text>}
+      {diff && (
+        <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled>
+          <Text style={[styles.muted, { fontSize: 12, marginBottom: 4 }]}>
+            {`v${prevRevision} → v${artifact.revision} (+${diff.added} / -${diff.removed})`}
+          </Text>
+          {diff.lines.map((entry, idx) => (
+            <Text
+              key={idx}
+              style={{
+                fontFamily: 'monospace',
+                fontSize: 11,
+                color:
+                  entry.kind === 'add'
+                    ? colors.done
+                    : entry.kind === 'remove'
+                      ? colors.error
+                      : colors.muted,
+              }}
+            >
+              {`${entry.kind === 'add' ? '+' : entry.kind === 'remove' ? '-' : ' '} ${entry.line}`}
+            </Text>
+          ))}
+        </ScrollView>
+      )}
+      {showAnnotations && isHtml && (
+        <View style={{ gap: 8 }}>
+          {annotations.map((item) => (
+            <View
+              key={item.id}
+              style={{
+                padding: 8,
+                borderRadius: 8,
+                borderWidth: 0.5,
+                borderColor: colors.border,
+                gap: 2,
+              }}
+            >
+              {!!item.selectedText && (
+                <Text style={[styles.muted, { fontSize: 11 }]}>{`"${item.selectedText}"`}</Text>
+              )}
+              <Text style={styles.text}>{item.comment}</Text>
+            </View>
+          ))}
+          <Field label={uiText('Context')} value={selectedText} onChangeText={setSelectedText} />
+          <Field label={uiText('Comment')} value={comment} onChangeText={setComment} multiline />
+          <Action
+            label={uiText('Send')}
+            disabled={!connected || busy || !comment.trim()}
+            onPress={addAnnotation}
+          />
+        </View>
+      )}
+    </View>
+  )
+}
