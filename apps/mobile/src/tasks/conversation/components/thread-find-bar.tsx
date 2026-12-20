@@ -49,6 +49,7 @@ export function ThreadFindBar({
             label={uiText('Search')}
             value={query}
             placeholder={uiText('Search')}
+            autoFocus
             onChangeText={(value) => {
               setQuery(value)
               setIndex(0)
@@ -57,8 +58,10 @@ export function ThreadFindBar({
             }}
           />
         </View>
-        {hits.length > 0 && (
-          <Text style={[styles.muted, { fontSize: 12 }]}>{`${safeIndex + 1}/${hits.length}`}</Text>
+        {query.trim().length > 0 && (
+          <Text style={[styles.muted, { fontSize: 12 }]}>
+            {hits.length > 0 ? `${safeIndex + 1}/${hits.length}` : '0/0'}
+          </Text>
         )}
         <Pressable
           accessibilityRole="button"

@@ -1,6 +1,7 @@
 import { RaceComparison } from './race-comparison'
 import { DelegationRelationBar } from './delegation-relation-bar'
 import { ThreadFindBar } from '../conversation/components/thread-find-bar'
+import { requestMessageReveal } from '../conversation/message-reveal'
 import { useAppActive } from '../../runtime/state/app-active'
 import { markMobileResume } from '../../runtime/state/resume-timing'
 import { TaskEvidence } from './task-evidence'
@@ -1294,12 +1295,19 @@ function TaskDetailContent({
   const [artifactsOpen, setArtifactsOpen] = useState(false)
   const [sideChanges, setSideChanges] = useState(false)
   const [projectInfo, setProjectInfo] = useState(false)
+  const [findOpen, setFindOpen] = useState(false)
   const [historyBrowsing, setHistoryBrowsing] = useState(false)
   // Navigation keeps screens mounted; thread info belongs only to this view.
   useEffect(() => {
     setProjectInfo(false)
     setSideChanges(false)
   }, [focused, activeId, task.id, pane, native?.parentKey])
+  useEffect(() => {
+    setFindOpen(false)
+  }, [focused, activeId, task.id, native?.parentKey])
+  useEffect(() => {
+    if (pane !== 'chat') setFindOpen(false)
+  }, [pane])
   const [linkedPulls, setLinkedPulls] = useState(false)
   const [linkedPullUrl, setLinkedPullUrl] = useState<string | undefined>(undefined)
   const [threadBehavior, setThreadBehavior] = useState(false)
@@ -1502,6 +1510,22 @@ function TaskDetailContent({
                       onPress: () => {
                         Keyboard.dismiss()
                         setLinkingProjects(true)
+                      },
+                    },
+                    {
+                      label: uiText('Search'),
+                      group: 'Thread',
+                      icon: 'search',
+                      overflow: true,
+                      selected: findOpen,
+                      disabled: task.messages.length === 0,
+                      onPress: () => {
+                        if (pane !== 'chat') {
+                          setPane('chat')
+                          setFindOpen(true)
+                        } else {
+                          setFindOpen((open) => !open)
+                        }
                       },
                     },
                     {
@@ -1877,6 +1901,15 @@ function TaskDetailContent({
               display: chatVisible ? 'flex' : 'none',
             }}
           >
+            {chatVisible && focused && findOpen && (
+              <ThreadFindBar
+                messages={task.messages}
+                onSelectMessage={(hit) => {
+                  if (connection) requestMessageReveal(connection, task.id, hit.messageId)
+                }}
+                onClose={() => setFindOpen(false)}
+              />
+            )}
             <Composer
               onHistoryBrowsingChange={setHistoryBrowsing}
               onStartInBackground={startup?.onStartInBackground}
@@ -1937,9 +1970,6 @@ function TaskDetailContent({
                         navigate('tasks', parentId, activeId ?? undefined)
                       }
                     />
-                  )}
-                  {chatVisible && focused && task.messages.length >= 2 && (
-                    <ThreadFindBar messages={task.messages} />
                   )}
                   {chatVisible &&
                     focused &&
