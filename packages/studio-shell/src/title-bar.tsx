@@ -58,6 +58,10 @@ export function TitleBar({
   section,
   online,
   devices,
+  pendingSavedActions = 0,
+  degradedSyncCount = 0,
+  localOffline = false,
+  onRecoverLocalRuntime,
   onDevices,
   onSearch,
 }: {
@@ -66,9 +70,14 @@ export function TitleBar({
   section?: string
   online: number
   devices: number
+  pendingSavedActions?: number
+  degradedSyncCount?: number
+  localOffline?: boolean
+  onRecoverLocalRuntime?: () => Promise<void>
   onDevices: () => void
   onSearch: () => void
 }) {
+  const [recoveringRuntime, setRecoveringRuntime] = useApplicationState(false)
   const { appInfo } = useStudioHost()
   const { shortcutOverrides, skin, customSkins } = useAppPreferences()
   const previewSkin = useSkinPreviewOverride()
@@ -200,6 +209,63 @@ export function TitleBar({
             <HeaderMainSlot />
           </div>
           <div className="studio-titlebar-actions">
+            {localOffline && onRecoverLocalRuntime && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={recoveringRuntime}
+                    className="studio-titlebar-button h-6 border-status-warning/50 px-2 text-[11px] text-status-warning"
+                    onClick={() => {
+                      setRecoveringRuntime(true)
+                      void onRecoverLocalRuntime().finally(() => setRecoveringRuntime(false))
+                    }}
+                  >
+                    {recoveringRuntime ? 'Restarting…' : 'Restart local runtime'}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  Restart the local Dovo runtime in place without closing Studio
+                </TooltipContent>
+              </Tooltip>
+            )}
+            {pendingSavedActions > 0 && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="studio-titlebar-button h-6 px-1.5 text-[11px] text-status-warning"
+                    onClick={onDevices}
+                  >
+                    {pendingSavedActions} saved
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {pendingSavedActions} offline {pendingSavedActions === 1 ? 'action' : 'actions'}{' '}
+                  waiting to sync
+                </TooltipContent>
+              </Tooltip>
+            )}
+            {degradedSyncCount > 0 && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="studio-titlebar-button h-6 px-1.5 text-[11px] text-muted-foreground"
+                    onClick={onDevices}
+                  >
+                    HTTP sync
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {degradedSyncCount} {degradedSyncCount === 1 ? 'computer is' : 'computers are'}{' '}
+                  using HTTP polling fallback instead of live WebSocket updates
+                </TooltipContent>
+              </Tooltip>
+            )}
             <AppearanceSwitcher />
             <Tooltip>
               <TooltipTrigger asChild>

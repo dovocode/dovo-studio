@@ -1,3 +1,4 @@
+import { freemem, totalmem } from 'node:os'
 import { getSharedBrowserPolicyController } from './browser-policy.js'
 import { pickAndImportChromeProfileFiles } from './browser-profile-import.js'
 import { executeBrowserPaymentFill } from './browser-payment.js'
@@ -367,6 +368,23 @@ const syncMenuShortcuts = (contents: Electron.WebContents, input: Electron.Input
     primaryModifier(input) && ['a', 'c', 'v', 'x', 'z', 'y', 'q'].includes(input.key.toLowerCase())
   contents.setIgnoreMenuShortcuts(!menu)
 }
+/** Adaptive tab eviction thresholds driven by host memory headroom and renderer working set. */
+export function adaptiveBrowserTabEvictionLimits(
+  totalMemBytes: number,
+  freeMemBytes: number,
+  rendererWorkingSetKiB: number,
+): { maxPerWindow: number; maxGlobal: number; idleMs: number } {
+  const freeRatio = totalMemBytes > 0 ? freeMemBytes / totalMemBytes : 1
+  const rendererGiB = rendererWorkingSetKiB / (1024 * 1024)
+  if (freeRatio < 0.08 || rendererGiB >= 4) {
+    return { maxPerWindow: 1, maxGlobal: 2, idleMs: 30_000 }
+  }
+  if (freeRatio < 0.15 || rendererGiB >= 2) {
+    return { maxPerWindow: 2, maxGlobal: 6, idleMs: 90_000 }
+  }
+  return { maxPerWindow: 4, maxGlobal: 12, idleMs: 5 * 60_000 }
+}
+
 export function registerBrowser(
   indexPath: string,
   directory?: string,
@@ -1169,18 +1187,29 @@ export function registerBrowser(
           now - entry.mediaEndedAt >= MEDIA_EVICTION_GRACE_MS),
     )
     inactive.sort((a, b) => a[1].inactiveAt! - b[1].inactiveAt!)
+    const rendererWorkingSetKiB =
+      typeof app.getAppMetrics === 'function'
+        ? app
+            .getAppMetrics()
+            .filter((metric) => metric.type === 'Tab')
+            .reduce((sum, metric) => sum + (metric.memory?.workingSetSize ?? 0), 0)
+        : 0
+    const limits = adaptiveBrowserTabEvictionLimits(totalmem(), freemem(), rendererWorkingSetKiB)
     const counts = new Map<number, number>()
+    let remainingGlobal = inactive.length
     for (const [, entry] of inactive)
       counts.set(entry.windowId, (counts.get(entry.windowId) ?? 0) + 1)
     for (const [key, entry] of inactive) {
       if (
         !entry.sleeping &&
-        (counts.get(entry.windowId) ?? 0) <= 4 &&
-        now - entry.inactiveAt! < 5 * 60_000
+        (counts.get(entry.windowId) ?? 0) <= limits.maxPerWindow &&
+        remainingGlobal <= limits.maxGlobal &&
+        now - entry.inactiveAt! < limits.idleMs
       )
         continue
       releaseView(key, true)
       counts.set(entry.windowId, counts.get(entry.windowId)! - 1)
+      remainingGlobal--
     }
   }
   const reap = setInterval(prune, 30_000)

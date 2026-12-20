@@ -70,14 +70,93 @@ function scoreCommand(
 
 type PaletteScope = NonNullable<StudioCommand['kind']>
 
-function parsePaletteQuery(raw: string): { scope?: PaletteScope; terms: string } {
+const PALETTE_FRECENCY_KEY = 'dovo:palette-frecency:v1'
+
+type FrecencyRecord = { count: number; lastUsedAt: number }
+
+export function readPaletteFrecency(): Record<string, FrecencyRecord> {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(PALETTE_FRECENCY_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, FrecencyRecord> = {}
+    for (const [id, entry] of Object.entries(parsed as Record<string, unknown>)) {
+      if (
+        entry &&
+        typeof entry === 'object' &&
+        typeof (entry as { count?: unknown }).count === 'number' &&
+        typeof (entry as { lastUsedAt?: unknown }).lastUsedAt === 'number'
+      ) {
+        out[id] = {
+          count: (entry as FrecencyRecord).count,
+          lastUsedAt: (entry as FrecencyRecord).lastUsedAt,
+        }
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+export function recordPaletteFrecency(
+  id: string,
+  now = Date.now(),
+): Record<string, FrecencyRecord> {
+  const current = readPaletteFrecency()
+  const prev = current[id]
+  const next: Record<string, FrecencyRecord> = {
+    ...current,
+    [id]: { count: (prev?.count ?? 0) + 1, lastUsedAt: now },
+  }
+  const entries = Object.entries(next)
+    .sort((a, b) => b[1].lastUsedAt - a[1].lastUsedAt)
+    .slice(0, 120)
+  const bounded = Object.fromEntries(entries)
+  try {
+    localStorage.setItem(PALETTE_FRECENCY_KEY, JSON.stringify(bounded))
+  } catch {
+    // Storage quota errors must never block command execution.
+  }
+  return bounded
+}
+
+export function paletteFrecencyBoost(record: FrecencyRecord | undefined, now = Date.now()): number {
+  if (!record || record.count <= 0) return 0
+  const ageHours = Math.max(0, (now - record.lastUsedAt) / 3_600_000)
+  return Math.min(8, Math.log2(record.count + 1) * 2.5 * Math.exp(-ageHours / 72))
+}
+
+function parsePaletteQuery(raw: string): {
+  scope?: PaletteScope
+  statusFilter?: string
+  terms: string
+} {
   const trimmed = raw.trim().toLowerCase()
   const first = trimmed[0]
-  if (first === '>') return { scope: 'command', terms: trimmed.slice(1).trim() }
-  if (first === '#') return { scope: 'thread', terms: trimmed.slice(1).trim() }
-  if (first === '@') return { scope: 'project', terms: trimmed.slice(1).trim() }
-  if (first === '$') return { scope: 'terminal', terms: trimmed.slice(1).trim() }
-  return { terms: trimmed }
+  let scope: PaletteScope | undefined
+  let rest = trimmed
+  if (first === '>') {
+    scope = 'command'
+    rest = trimmed.slice(1).trim()
+  } else if (first === '#') {
+    scope = 'thread'
+    rest = trimmed.slice(1).trim()
+  } else if (first === '@') {
+    scope = 'project'
+    rest = trimmed.slice(1).trim()
+  } else if (first === '$') {
+    scope = 'terminal'
+    rest = trimmed.slice(1).trim()
+  }
+  const statusMatch = rest.match(
+    /\bstatus:(running|review|done|failed|needs-me|waiting|archived)\b/,
+  )
+  const statusFilter = statusMatch?.[1]
+  const terms = statusMatch ? rest.replace(statusMatch[0], ' ').replace(/\s+/g, ' ').trim() : rest
+  return { scope, statusFilter, terms }
 }
 
 const CommandOption = memo(function CommandOption({
@@ -129,10 +208,13 @@ export function CommandPalette({
   commands: readonly StudioCommand[]
 }) {
   const [query, setQuery] = useApplicationState(''),
-    [selected, setSelected] = useApplicationState<string | undefined>(undefined)
+    [selected, setSelected] = useApplicationState<string | undefined>(undefined),
+    [frecency, setFrecency] = useApplicationState<Record<string, FrecencyRecord>>(() =>
+      readPaletteFrecency(),
+    )
   const origin = useRef<HTMLElement | null>(null)
   const executed = useRef(false)
-  const { scope, terms } = parsePaletteQuery(query)
+  const { scope, statusFilter, terms } = parsePaletteQuery(query)
   const items = useMemo(
     () =>
       commands.map((command) => ({
@@ -164,18 +246,36 @@ export function CommandPalette({
           ...(parsedShared.computer ? [parsedShared.computer] : []),
           ...(baseText ? baseText.toLowerCase().split(/\s+/).filter(Boolean) : []),
         ]
-    if (!tokens.length && !parsedShared.status) return scoped.map((item) => item.command)
+    const effectiveStatus = statusFilter ?? parsedShared.status
+    if (!tokens.length && !effectiveStatus) {
+      const now = Date.now()
+      return [...scoped]
+        .sort(
+          (a, b) =>
+            paletteFrecencyBoost(frecency[b.command.id], now) -
+            paletteFrecencyBoost(frecency[a.command.id], now),
+        )
+        .map((item) => item.command)
+    }
+    const now = Date.now()
     const scored: Array<{ command: StudioCommand; score: number }> = []
     for (const { command, title, subtitle, category, aliases } of scoped) {
-      if (parsedShared.status === 'needs-me') {
-        const hay = `${title} ${subtitle} ${category}`
-        if (!/needs you|approval|question|input|inbox/.test(hay)) continue
-      }
-      if (parsedShared.status === 'failed') {
-        const hay = `${title} ${subtitle} ${category}`
+      const hay = `${title} ${subtitle} ${category} ${(aliases ?? []).join(' ')}`
+      if (effectiveStatus === 'needs-me' || effectiveStatus === 'waiting') {
+        if (!/needs you|approval|question|input|inbox|waiting/.test(hay)) continue
+      } else if (effectiveStatus === 'failed') {
         if (!/fail|error|broken/.test(hay)) continue
+      } else if (effectiveStatus === 'running') {
+        if (!/\brunning\b|\bworking\b|\bactive\b/.test(hay)) continue
+      } else if (effectiveStatus === 'review') {
+        if (!/\breview\b|\bready\b/.test(hay)) continue
+      } else if (effectiveStatus === 'done') {
+        if (!/\bdone\b|\bcompleted\b|\bfinished\b/.test(hay)) continue
+      } else if (effectiveStatus === 'archived') {
+        if (!/\barchived\b/.test(hay)) continue
       }
       let score = tokens.length ? scoreCommand(title, subtitle, category, aliases, tokens) : 2
+      if (score > 0) score += paletteFrecencyBoost(frecency[command.id], now)
       if (effectivePrNumber !== undefined && score > 0) {
         if (
           title.includes(`#${effectivePrNumber}`) ||
@@ -191,7 +291,7 @@ export function CommandPalette({
     }
     scored.sort((a, b) => b.score - a.score)
     return scored.map((entry) => entry.command)
-  }, [items, query, scope, terms])
+  }, [items, query, scope, statusFilter, terms, frecency])
   const index = Math.max(
     0,
     filtered.findIndex(({ id }) => id === selected),
@@ -212,11 +312,12 @@ export function CommandPalette({
   const run = useCallback(
     (command: StudioCommand, secondary = false) => {
       executed.current = true
+      setFrecency(recordPaletteFrecency(command.id))
       if (secondary && command.runSecondary) command.runSecondary()
       else command.run()
       onOpenChange(false)
     },
-    [onOpenChange],
+    [onOpenChange, setFrecency],
   )
   const activeCommand = filtered[index]
   return (

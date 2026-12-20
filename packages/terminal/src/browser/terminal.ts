@@ -448,6 +448,10 @@ export class BrowserTerminal {
   scrollToBottom() {
     this.post({ type: 'scroll', lines: Infinity })
   }
+  scrollToLine(line: number) {
+    if (Number.isFinite(line))
+      this.post({ type: 'scrollToLine', line: Math.max(0, Math.floor(line)) })
+  }
   dispose() {
     if (this.disposed) return
     this.post({ type: 'dispose' })

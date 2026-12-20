@@ -845,6 +845,16 @@ async function handle(message: TerminalWorkerRequest) {
         scheduleRender()
       }
       break
+    case 'scrollToLine': {
+      if (!terminal.isAlternateScreen()) {
+        const scrollback = terminal.getScrollbackLength()
+        const targetTop = Math.max(0, message.line - Math.floor(terminal.rows / 3))
+        top = Math.max(0, Math.min(scrollback, targetTop))
+        follow = top === scrollback
+        scheduleRender()
+      }
+      break
+    }
     case 'selectAll':
       selection = {
         start: { x: 0, y: 0 },

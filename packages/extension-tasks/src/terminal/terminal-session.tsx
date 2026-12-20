@@ -404,6 +404,7 @@ export function TerminalSession({
             <TerminalFindBar
               terminalId={id}
               request={request}
+              onActiveMatch={(match) => terminalRef.current?.scrollToLine(match.lineNumber)}
               onClose={() => {
                 setFindOpen(false)
                 terminalRef.current?.focus()

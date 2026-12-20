@@ -111,10 +111,14 @@ export default function RuntimeView({
   )
   return (
     <SettingsPage
-      title="Devices & runtime"
-      description="Connect computers and phones, manage trusted devices and check runtime health."
+      title={uiText('Devices & runtime')}
+      description={uiText(
+        'Connect computers and phones, manage trusted devices and check runtime health.',
+      )}
       storageInfo={
-        <span>Computer settings stay on each computer. Service URLs use Save on this device.</span>
+        <span>
+          {uiText('Computer settings stay on each computer. Service URLs use Save on this device.')}
+        </span>
       }
     >
       {threadConnection && (
@@ -178,14 +182,15 @@ export default function RuntimeView({
       {host && (
         <section className="studio-settings-group flex flex-wrap items-center justify-between gap-3 border-y border-border/50 py-5">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold tracking-tight">Connect your phone</h2>
+            <h2 className="text-sm font-semibold tracking-tight">{uiText('Connect your phone')}</h2>
             <p className="mt-1 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted-foreground">
-              Follow and answer threads from the Dovo iPhone or Android app. Scan a QR code or type
-              an eight-digit code.
+              {uiText(
+                'Follow and answer threads from the Dovo iPhone or Android app. Scan a QR code or type an eight-digit code.',
+              )}
             </p>
           </div>
           <Button variant="outline" onClick={() => setPairingPhone(host.profile)}>
-            Connect your phone
+            {uiText('Connect your phone')}
           </Button>
         </section>
       )}
@@ -238,9 +243,9 @@ export default function RuntimeView({
                   {source.snapshot?.owner && <RuntimeDiagnosticsPanel />}
                   {/* Per-computer settings live on their own pages, like Codex and T3 Code. */}
                   <section className="space-y-3 border-t pt-4">
-                    <h2 className="text-sm font-semibold">Computer settings</h2>
+                    <h2 className="text-sm font-semibold">{uiText('Computer settings')}</h2>
                     <p className="text-xs text-muted-foreground">
-                      Open a page to change settings saved on this computer.
+                      {uiText('Open a page to change settings saved on this computer.')}
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {[...runtimeSettings]

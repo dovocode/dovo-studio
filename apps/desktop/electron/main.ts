@@ -47,6 +47,8 @@ import {
 import {
   startLocalRuntime,
   stopLocalRuntime,
+  restartLocalRuntime,
+  readLocalRuntimeLogTail,
   prepareLocalRuntimeUpdate,
   localRuntimeNetwork,
   setLocalRuntimeNetwork,
@@ -75,7 +77,16 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  Notification as ElectronNotification,
+} from 'electron'
 import { Effect } from 'effect'
 import { ManagedPolicy } from '@dovo/runtime/managed-policy'
 
@@ -323,6 +334,98 @@ ipcMain.handle('window:tooltip-visible', (event, visible: unknown, regions: unkn
 ipcMain.handle('clipboard:read-text', (event) => {
   requireTrustedRenderer(event, rendererPath)
   return clipboard.readText()
+})
+
+function attentionOverlayImage(count: number) {
+  const label = count > 99 ? '99+' : String(count)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15" fill="#e11d48"/><text x="16" y="21" text-anchor="middle" font-family="system-ui,sans-serif" font-size="${label.length > 2 ? 12 : 16}" font-weight="700" fill="#ffffff">${label}</text></svg>`
+  return nativeImage.createFromDataURL(
+    `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`,
+  )
+}
+
+ipcMain.handle('os:set-attention-badge', (event, rawCount: unknown) => {
+  requireTrustedRenderer(event, rendererPath)
+  const count =
+    typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount > 0
+      ? Math.floor(rawCount)
+      : 0
+  if (process.platform === 'darwin') {
+    app.dock?.setBadge(count > 0 ? String(count) : '')
+  }
+  if (typeof app.setBadgeCount === 'function') {
+    app.setBadgeCount(count)
+  }
+  if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setOverlayIcon(
+      count > 0 ? attentionOverlayImage(count) : null,
+      count > 0 ? `${count} waiting for input` : '',
+    )
+  }
+})
+
+ipcMain.handle('os:notify-approval', (event, raw: unknown) => {
+  requireTrustedRenderer(event, rendererPath)
+  if (!ElectronNotification.isSupported() || !raw || typeof raw !== 'object') return false
+  const payload = raw as {
+    title?: unknown
+    body?: unknown
+    runtimeId?: unknown
+    approvalId?: unknown
+    taskId?: unknown
+    silent?: unknown
+  }
+  const title =
+    typeof payload.title === 'string' ? payload.title.slice(0, 200) : 'Needs your approval'
+  const body = typeof payload.body === 'string' ? payload.body.slice(0, 500) : ''
+  const runtimeId = typeof payload.runtimeId === 'string' ? payload.runtimeId : null
+  const approvalId = typeof payload.approvalId === 'string' ? payload.approvalId : ''
+  const taskId = typeof payload.taskId === 'string' ? payload.taskId : ''
+  if (!approvalId) return false
+  const sender = event.sender
+  const notification = new ElectronNotification({
+    title,
+    body,
+    silent: payload.silent === true,
+    ...(process.platform === 'darwin'
+      ? {
+          actions: [
+            { type: 'button', text: 'Allow once' },
+            { type: 'button', text: 'Deny' },
+          ],
+        }
+      : {}),
+  })
+  notification.on('action', (_ev, index) => {
+    if (sender.isDestroyed()) return
+    sender.send('os:approval-action', {
+      runtimeId,
+      approvalId,
+      taskId,
+      decision: index === 0 ? 'approve' : 'deny',
+    })
+  })
+  notification.on('click', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
+    if (!sender.isDestroyed()) {
+      sender.send('os:notification-open', { runtimeId, taskId, approvalId })
+    }
+  })
+  notification.show()
+  return true
+})
+
+ipcMain.handle('runtime:recover', async (event) => {
+  requireTrustedRenderer(event, rendererPath)
+  return restartLocalRuntime(__dirname)
+})
+
+ipcMain.handle('runtime:log-tail', (event) => {
+  requireTrustedRenderer(event, rendererPath)
+  return readLocalRuntimeLogTail()
 })
 
 /** The renderer reports its resolved palette; Windows and Linux paint the caption buttons

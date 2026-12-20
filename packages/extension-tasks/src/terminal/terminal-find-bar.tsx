@@ -31,10 +31,12 @@ export function isTerminalFindShortcut(
 export function TerminalFindBar({
   terminalId,
   request,
+  onActiveMatch,
   onClose,
 }: {
   terminalId: string
   request: WorkspaceContextValue['request']
+  onActiveMatch?: (match: TerminalFindMatch) => void
   onClose: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -87,6 +89,10 @@ export function TerminalFindBar({
   )
 
   const currentMatch = matches[index]
+
+  useEffect(() => {
+    if (currentMatch) onActiveMatch?.(currentMatch)
+  }, [currentMatch, onActiveMatch])
 
   return (
     <div

@@ -913,3 +913,49 @@ export async function setLocalRuntimeNetwork(
   }
   return localRuntimeNetwork(directory, address)
 }
+
+/** Read the last N bytes of the local runtime log for in-place recovery diagnostics. */
+export function readLocalRuntimeLogTail(maxBytes = 8192): { logPath: string; tail: string } {
+  const logPath = ownedRuntimeLogPath()
+  try {
+    const content = readFileSync(logPath, 'utf8')
+    return { logPath, tail: content.length > maxBytes ? content.slice(-maxBytes) : content }
+  } catch {
+    return { logPath, tail: '' }
+  }
+}
+
+/** Restart the local runtime in place without closing or restarting Dovo Studio. */
+export async function restartLocalRuntime(directory: string): Promise<{
+  ok: boolean
+  address?: string
+  error?: string
+  logPath: string
+  logTail: string
+}> {
+  try {
+    await Effect.runPromise(
+      lifecycle.withPermits(1)(
+        Effect.gen(function* () {
+          clearTimeout(relaunchTimer)
+          relaunchTimer = undefined
+          relaunches = 0
+          quitting = true
+          yield* stopOwnedRuntime()
+          quitting = false
+        }),
+      ),
+    )
+    const connection = await startLocalRuntime(directory)
+    const { logPath, tail } = readLocalRuntimeLogTail()
+    return { ok: true, address: connection.address, logPath, logTail: tail }
+  } catch (cause) {
+    const { logPath, tail } = readLocalRuntimeLogTail()
+    return {
+      ok: false,
+      error: cause instanceof Error ? cause.message : String(cause),
+      logPath,
+      logTail: tail,
+    }
+  }
+}

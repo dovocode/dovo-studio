@@ -571,7 +571,7 @@ export function TaskContextMenu({
                 {onSplit && (
                   <Menu.Item
                     className={itemClass}
-                    disabled={blocked || selected || source.runtimeId !== store.activeRuntimeId}
+                    disabled={blocked || selected}
                     onSelect={onSplit}
                   >
                     <Columns2 />

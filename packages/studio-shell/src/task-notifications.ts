@@ -1,5 +1,7 @@
 import {
+  createRuntimeClient,
   hasUnviewedTaskCompletion,
+  responses,
   runtimeComputerName,
   taskInputOwner,
   taskNotificationEvents,
@@ -186,6 +188,81 @@ export function useTaskNotifications(
     () => preview?.onOpenThread((target) => onOpen({ ...target, viewId: 'tasks' })),
     [preview, onOpen],
   )
+  // #16: Keep macOS Dock badge, Windows taskbar overlay, and OS badge count in sync with waiting agents.
+  const waitingAttentionCount = useMemo(() => {
+    if (!enabled) return 0
+    let count = 0
+    for (const entry of runtimes) {
+      const snap = entry.snapshot
+      if (!snap) continue
+      count += snap.approvals.length
+      count += snap.questions.filter((q) => q.routing !== 'parent').length
+      count += snap.secureInputs?.length ?? 0
+    }
+    return count
+  }, [enabled, runtimes])
+  useEffect(() => {
+    const dovo = (window as { dovo?: { setAttentionBadge?: (count: number) => Promise<void> } })
+      .dovo
+    if (!dovo?.setAttentionBadge) return
+    void dovo.setAttentionBadge(waitingAttentionCount).catch(() => {})
+    return () => {
+      void dovo.setAttentionBadge?.(0).catch(() => {})
+    }
+  }, [waitingAttentionCount])
+  // #17: Handle native Electron OS notification Allow once / Deny buttons & click-to-open.
+  const runtimesRef = useRef(runtimes)
+  runtimesRef.current = runtimes
+  useEffect(() => {
+    if (!enabled) return
+    const dovo = (
+      window as {
+        dovo?: {
+          onApprovalAction?: (
+            cb: (action: {
+              runtimeId: string | null
+              approvalId: string
+              taskId: string
+              decision: 'approve' | 'deny'
+            }) => void,
+          ) => () => void
+          onNotificationOpen?: (
+            cb: (target: { runtimeId: string | null; taskId: string; approvalId?: string }) => void,
+          ) => () => void
+        }
+      }
+    ).dovo
+    const offAction = dovo?.onApprovalAction?.((action) => {
+      const entry = runtimesRef.current.find((item) => item.profile.id === action.runtimeId)
+      if (!entry?.connected) return
+      void createRuntimeClient(entry.profile.connection)
+        .request(
+          '/api/approvals',
+          {
+            id: action.approvalId,
+            allow: action.decision === 'approve',
+            decision: action.decision,
+          },
+          responses.ok,
+        )
+        .catch((error: unknown) => console.error('Could not submit notification approval', error))
+    })
+    const offOpen = dovo?.onNotificationOpen?.((target) => {
+      if (!target.runtimeId) return
+      onOpen({
+        runtimeId: target.runtimeId,
+        viewId: 'tasks',
+        entityId: target.taskId,
+        ...(target.approvalId
+          ? { threadRequest: { id: target.taskId, kind: 'approval', requestId: target.approvalId } }
+          : {}),
+      })
+    })
+    return () => {
+      offAction?.()
+      offOpen?.()
+    }
+  }, [enabled, onOpen])
   const previous = useRef<Map<string, TaskState> | null>(null)
   const background = useRef(
     new Map<string, { notification: Notification; input: NonNullable<TaskNotice['input']> }>(),
@@ -243,6 +320,39 @@ export function useTaskNotifications(
       )
         continue
       const subject = event.automation ? 'Automation' : 'Task'
+      const input = taskNoticeInput(event)
+      const dovo = (
+        window as {
+          dovo?: {
+            notifyApproval?: (payload: {
+              title: string
+              body: string
+              runtimeId: string | null
+              approvalId: string
+              taskId: string
+              silent?: boolean
+            }) => Promise<boolean>
+          }
+        }
+      ).dovo
+      if (
+        event.kind === 'input' &&
+        event.target.threadRequest?.kind === 'approval' &&
+        event.target.threadRequest.requestId &&
+        dovo?.notifyApproval
+      ) {
+        void dovo
+          .notifyApproval({
+            title: event.automation ? 'Automation needs approval' : 'Needs your approval',
+            body: event.title,
+            runtimeId: event.target.runtimeId,
+            approvalId: event.target.threadRequest.requestId,
+            taskId: event.target.entityId ?? '',
+            silent: !notifySound,
+          })
+          .catch(() => {})
+        continue
+      }
       const notification = new Notification(
         event.kind === 'checks-passed'
           ? 'Pull request checks passed'
@@ -257,7 +367,6 @@ export function useTaskNotifications(
                 : `${subject} finished`,
         { body: event.title, tag: event.key, silent: !notifySound },
       )
-      const input = taskNoticeInput(event)
       if (input) background.current.set(event.key, { notification, input })
       notification.onclose = () => {
         if (background.current.get(event.key)?.notification === notification)

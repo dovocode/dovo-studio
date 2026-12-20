@@ -142,6 +142,9 @@ export class DesktopPalette {
   }
   private keys = new Map<string, string>()
   private timer?: NodeJS.Timeout
+  private idlePolls = 0
+  private focusWakeAttached = false
+  private lastMaintenanceAt = 0
   private choiceSaveTimer?: NodeJS.Timeout
   private checking = false
   private persistenceError = false
@@ -232,7 +235,10 @@ export class DesktopPalette {
     }
   }
   private schedule() {
-    clearInterval(this.timer)
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = undefined
+    }
     if (
       !this.settings.capture &&
       !this.sync &&
@@ -241,19 +247,38 @@ export class DesktopPalette {
       !this.clips.active
     )
       return
-    let last = 0
-    this.timer = setInterval(
-      () => {
-        if (this.settings.capture) void this.capture()
-        if (Date.now() - last >= 15000) {
-          last = Date.now()
+    if (this.settings.capture && !this.focusWakeAttached && typeof app.on === 'function') {
+      this.focusWakeAttached = true
+      const wake = () => {
+        if (!this.settings.capture) return
+        this.idlePolls = 0
+        void this.capture()
+        this.schedule()
+      }
+      app.on('browser-window-focus', wake)
+      app.on('browser-window-blur', wake)
+    }
+    const nextDelay = !this.settings.capture
+      ? 15_000
+      : this.idlePolls < 10
+        ? 650
+        : this.idlePolls < 20
+          ? 1500
+          : 3000
+    this.timer = setTimeout(() => {
+      this.timer = undefined
+      const now = Date.now()
+      const task = this.settings.capture ? this.capture() : Promise.resolve()
+      void task.finally(() => {
+        if (now - this.lastMaintenanceAt >= 15_000) {
+          this.lastMaintenanceAt = now
           this.prune()
           this.pruneClips()
           void this.exchange()
         }
-      },
-      this.settings.capture ? 650 : 15000,
-    )
+        this.schedule()
+      })
+    }, nextDelay)
     this.timer.unref()
   }
   setTargets(list: { id: string; runtimeId: string; autoSync?: boolean }[]) {
@@ -352,20 +377,38 @@ export class DesktopPalette {
     this.checking = true
     const generation = this.generation
     try {
+      // Skip reading clipboard text when no plain-text format is present (e.g. large images/files).
+      const readFormats = (clipboard as { availableFormats?: () => string[] }).availableFormats
+      if (typeof readFormats === 'function') {
+        const formats = readFormats.call(clipboard)
+        if (
+          formats.length > 0 &&
+          !formats.some((f: string) => f.includes('text/plain') || f.includes('utf8'))
+        ) {
+          this.idlePolls++
+          return
+        }
+      }
       const text = await clipboard.readText()
       if (generation !== this.generation) return
+      // Size-first check avoids hashing or serializing giant clipboard blobs.
+      if (text.length > 8000 || !text.trim()) {
+        this.idlePolls++
+        return
+      }
       const hash = clipboardFingerprint(text)
       const previous = this.previous
       this.previous = hash
       if (
         !previous ||
         hash === previous ||
-        text.length > 8000 ||
-        !text.trim() ||
         (this.settings.skipSensitive !== false && sensitiveCopy(text)) ||
         JSON.stringify(text).length > 30000
-      )
+      ) {
+        this.idlePolls++
         return
+      }
+      this.idlePolls = 0
       const source = await clipboardSource()
       if (
         !allowedSource(source, this.settings.excluded) ||

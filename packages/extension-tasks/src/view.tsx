@@ -95,6 +95,7 @@ import {
   resolveTaskDefaults,
   useStudioHost,
   useWorkspace,
+  WorkspaceScope,
   type StudioViewProps,
 } from '@dovo/studio-core'
 import {
@@ -311,8 +312,9 @@ export default function TasksView({
     editingFile.current = value
   }, [])
 
-  // Split view: a second task from the connected computer, next to the selected one.
+  // Split view: a second task from the connected computer or any paired computer, next to the selected one.
   const [splitId, setSplitId] = useApplicationState('')
+  const [splitRuntimeId, setSplitRuntimeId] = useApplicationState<string | null>(null)
   const [raceOpen, setRaceOpen] = useApplicationState(false)
   const [raceSeed, setRaceSeed] = useState<{ prompt?: string; repositoryId?: string }>({})
   const [spawnSubagentTick, setSpawnSubagentTick] = useState(0)
@@ -320,10 +322,22 @@ export default function TasksView({
   const [labsTab, setLabsTab] = useApplicationState<'experiment' | 'bisect' | 'scorecard'>(
     'experiment',
   )
+  const isCrossComputerSplit = Boolean(
+    splitId && splitRuntimeId && splitRuntimeId !== activeRuntimeId,
+  )
+  const splitRuntimeEntry = isCrossComputerSplit
+    ? store.runtimes.find((entry) => entry.profile.id === splitRuntimeId)
+    : undefined
+  const splitTasksPool = isCrossComputerSplit
+    ? (splitRuntimeEntry?.snapshot?.workspace.tasks ?? [])
+    : localTasks
   const splitSummary =
-    !compact && splitId && splitId !== task?.id
-      ? localTasks.find((item) => item.id === splitId && !item.archivedAt)
+    !compact && splitId && (isCrossComputerSplit || splitId !== task?.id)
+      ? splitTasksPool.find((item) => item.id === splitId && !item.archivedAt)
       : undefined
+  const splitRepositories = isCrossComputerSplit
+    ? (splitRuntimeEntry?.snapshot?.workspace.repositories ?? [])
+    : workspace.repositories
   const {
     task: splitTask,
     loaded: splitHistoryLoaded,
@@ -343,12 +357,24 @@ export default function TasksView({
     const sameRuntime = selectionRuntimeRef.current === activeRuntimeId
     const primaryWatch =
       pendingTarget ?? (deselected ? undefined : sameRuntime ? selectedId || entityId : undefined)
-    const secondaryWatch = sameRuntime ? splitId : undefined
+    const secondaryWatch = !isCrossComputerSplit && sameRuntime ? splitId : undefined
     const stops = [primaryWatch, secondaryWatch]
       .filter((id): id is string => !!id)
       .map((id) => watchRuntimeTask(connection, id))
+    if (isCrossComputerSplit && splitRuntimeEntry?.profile.connection && splitId) {
+      stops.push(watchRuntimeTask(splitRuntimeEntry.profile.connection, splitId))
+    }
     return () => stops.forEach((stop) => stop())
-  }, [store.connection, activeRuntimeId, deselected, selectedId, entityId, splitId])
+  }, [
+    store.connection,
+    activeRuntimeId,
+    deselected,
+    selectedId,
+    entityId,
+    splitId,
+    isCrossComputerSplit,
+    splitRuntimeEntry?.profile.connection,
+  ])
   // A side chat shown beside its parent returns with that parent, and only with it. Other
   // side-by-side threads keep their usual behavior.
   const runtimeIdentity = snapshot?.runtimeId
@@ -388,10 +414,11 @@ export default function TasksView({
       recordSideChatBeside(besideScope(task.id), runtimeIdentity, splitSummary.id)
   }, [task?.id, splitSummary?.id, runtimeIdentity, activeRuntimeId])
   /** Closing, or explicitly replacing, a side-by-side side chat ends its pairing. */
-  const closeSplit = (next = '') => {
+  const closeSplit = (next = '', nextRuntimeId: string | null = activeRuntimeId) => {
     if (task && splitSummary && sideThreadOf(splitSummary)?.parentTaskId === task.id)
       forgetSideChatBeside(besideScope(task.id))
     setSplitId(next)
+    setSplitRuntimeId(next ? nextRuntimeId : null)
   }
   const [listOpen, setListOpen] = useApplicationState(false)
   const [sidebarPreference, setSidebar] = useLeftSidebar(!host.threadWindow)
@@ -1221,8 +1248,11 @@ export default function TasksView({
       setLabsOpen(true)
     }
     const onOpenSplit = (event: Event) => {
-      const detail = (event as CustomEvent<{ taskId?: string }>).detail
-      if (detail?.taskId) setSplitId(detail.taskId)
+      const detail = (event as CustomEvent<{ taskId?: string; runtimeId?: string | null }>).detail
+      if (detail?.taskId) {
+        setSplitId(detail.taskId)
+        setSplitRuntimeId(detail.runtimeId ?? activeRuntimeId)
+      }
     }
     window.addEventListener('dovo:open-checkout-tools', onCheckoutTools)
     window.addEventListener('dovo:open-split-thread', onOpenSplit)
@@ -2676,7 +2706,7 @@ export default function TasksView({
                 onDeselect={deselectTask}
                 onOrderChange={reportOrder}
                 onSplit={(entry) => {
-                  if (entry.source.runtimeId === activeRuntimeId) closeSplit(entry.task.id)
+                  closeSplit(entry.task.id, entry.source.runtimeId)
                 }}
                 onTemplate={(entry, templateId) =>
                   void startTask(entry.projectKey, true, templateId)
@@ -2722,12 +2752,17 @@ export default function TasksView({
                 >
                   <header className="studio-task-thread-header text-xs" data-window-right-edge>
                     <ProjectIcon
-                      repository={workspace.repositories.find(
+                      repository={splitRepositories.find(
                         (repo) => repo.id === splitTask.repositoryId,
                       )}
                       className="size-4"
                     />
                     <span className="min-w-0 flex-1 truncate font-medium" title={splitTask.title}>
+                      {isCrossComputerSplit && splitRuntimeEntry && (
+                        <span className="mr-1.5 rounded border border-border/60 bg-muted/50 px-1 py-0.5 text-[10px] font-normal text-muted-foreground">
+                          {splitRuntimeEntry.profile.name}
+                        </span>
+                      )}
                       {sideThreadOf(splitTask)?.parentTaskId === task?.id && (
                         <span className="mr-1.5 font-normal text-muted-foreground">
                           Side chat ·
@@ -2770,9 +2805,21 @@ export default function TasksView({
                       className="h-6 px-2 text-[0.6875rem]"
                       onClick={() => {
                         const previous = task?.id ?? ''
+                        const previousRuntime = activeRuntimeId
+                        if (isCrossComputerSplit && splitRuntimeId) {
+                          setSplitId(previous)
+                          setSplitRuntimeId(previous ? previousRuntime : null)
+                          void host.openThread?.({
+                            runtimeId: splitRuntimeId,
+                            threadId: splitTask.id,
+                            title: splitTask.title,
+                          })
+                          return
+                        }
                         setSelectedId(splitTask.id)
                         setDeselected(false)
                         setSplitId(previous)
+                        setSplitRuntimeId(previous ? previousRuntime : null)
                         host.navigate({ viewId: 'tasks', entityId: splitTask.id })
                       }}
                     >
@@ -2793,65 +2840,87 @@ export default function TasksView({
                     />
                   )}
                   <div ref={splitPane} className="min-h-0 flex-1">
-                    <TaskConversation
-                      approvalId={
-                        attentionTarget?.kind === 'approval' ? attentionTarget.requestId : undefined
-                      }
-                      questionId={
-                        attentionTarget?.kind === 'input' ? attentionTarget.requestId : undefined
-                      }
-                      questionNavigation={
-                        attentionTarget?.kind === 'input'
-                          ? `attention:${attentionRoute?.serial ?? ''}`
-                          : undefined
-                      }
-                      historyLoaded={splitHistoryLoaded}
-                      historyError={splitHistoryError}
-                      onRetryHistory={retrySplitHistory}
-                      historyRetrying={splitHistoryRetrying}
-                      historyRetryError={splitHistoryRetryError}
-                      historyUnauthorized={splitHistoryUnauthorized}
-                      onPullLink={(url) => openPullPreview(splitTask, url)}
-                      onArtifact={openArtifact}
-                      key={`split:${splitTask.id}`}
-                      task={splitTask}
-                      headerActionsTarget={splitHeaderActions}
-                      onAside={
-                        sideThreadOf(splitTask)
-                          ? undefined
-                          : (childId) => {
-                              const key = taskCollectionKey(activeRuntimeId, splitTask.id)
-                              if (!childId)
-                                setThreadSurfaces((current) => ({
-                                  ...current,
-                                  [key]: 'side-chats',
-                                }))
-                              if (shortcuts.current.selectedKey !== threadKey) return
-                              // The asking thread moves to the main pane, its side chat beside it.
-                              openThread(splitTask.id, childId ?? task?.id ?? '')
+                    {(() => {
+                      const conversation = (
+                        <TaskConversation
+                          approvalId={
+                            attentionTarget?.kind === 'approval'
+                              ? attentionTarget.requestId
+                              : undefined
+                          }
+                          questionId={
+                            attentionTarget?.kind === 'input'
+                              ? attentionTarget.requestId
+                              : undefined
+                          }
+                          questionNavigation={
+                            attentionTarget?.kind === 'input'
+                              ? `attention:${attentionRoute?.serial ?? ''}`
+                              : undefined
+                          }
+                          historyLoaded={isCrossComputerSplit ? true : splitHistoryLoaded}
+                          historyError={isCrossComputerSplit ? '' : splitHistoryError}
+                          onRetryHistory={retrySplitHistory}
+                          historyRetrying={splitHistoryRetrying}
+                          historyRetryError={splitHistoryRetryError}
+                          historyUnauthorized={splitHistoryUnauthorized}
+                          onPullLink={(url) => openPullPreview(splitTask, url)}
+                          onArtifact={openArtifact}
+                          key={`split:${splitRuntimeId ?? activeRuntimeId ?? 'local'}:${splitTask.id}`}
+                          task={splitTask}
+                          headerActionsTarget={splitHeaderActions}
+                          onAside={
+                            isCrossComputerSplit || sideThreadOf(splitTask)
+                              ? undefined
+                              : (childId) => {
+                                  const key = taskCollectionKey(activeRuntimeId, splitTask.id)
+                                  if (!childId)
+                                    setThreadSurfaces((current) => ({
+                                      ...current,
+                                      [key]: 'side-chats',
+                                    }))
+                                  if (shortcuts.current.selectedKey !== threadKey) return
+                                  // The asking thread moves to the main pane, its side chat beside it.
+                                  openThread(splitTask.id, childId ?? task?.id ?? '')
+                                }
+                          }
+                          visible
+                          onBrowser={(url) => {
+                            setBrowserLink({
+                              taskId: splitTask.id,
+                              id: randomUUID(),
+                              url,
+                              runtimeId: isBrowserLoopbackAddress(url)
+                                ? (splitRuntimeId ?? activeRuntimeId)
+                                : undefined,
+                            })
+                            setThreadSurfaces((current) => ({
+                              ...current,
+                              [taskCollectionKey(splitRuntimeId ?? activeRuntimeId, splitTask.id)]:
+                                'browser',
+                            }))
+                            if (!isCrossComputerSplit) {
+                              setSelectedId(splitTask.id)
+                              setSplitId(task?.id ?? '')
                             }
-                      }
-                      visible
-                      onBrowser={(url) => {
-                        setBrowserLink({
-                          taskId: splitTask.id,
-                          id: randomUUID(),
-                          url,
-                          runtimeId: isBrowserLoopbackAddress(url) ? activeRuntimeId : undefined,
-                        })
-                        setThreadSurfaces((current) => ({
-                          ...current,
-                          [taskCollectionKey(activeRuntimeId, splitTask.id)]: 'browser',
-                        }))
-                        setSelectedId(splitTask.id)
-                        setSplitId(task?.id ?? '')
-                      }}
-                      onReview={() => {
-                        setSelectedId(splitTask.id)
-                        setSplitId(task?.id ?? '')
-                        selectSurface('changes')
-                      }}
-                    />
+                          }}
+                          onReview={() => {
+                            if (!isCrossComputerSplit) {
+                              setSelectedId(splitTask.id)
+                              setSplitId(task?.id ?? '')
+                            }
+                            selectSurface('changes')
+                          }}
+                        />
+                      )
+                      return isCrossComputerSplit && splitRuntimeEntry ? (
+                        <WorkspaceScope profile={splitRuntimeEntry.profile}>
+                          {conversation}
+                        </WorkspaceScope>
+                      ) : (
+                        conversation
+                      )
+                    })()}
                   </div>
                 </section>
               </ResizablePanel>

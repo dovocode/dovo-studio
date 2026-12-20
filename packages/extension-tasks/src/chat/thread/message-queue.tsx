@@ -40,6 +40,7 @@ import {
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
 import {
+  Button,
   Dialog,
   DialogContent,
   DialogTitle,
@@ -60,12 +61,14 @@ export function MessageQueue({
   task,
   pending,
   onSteer,
+  onRetryPending,
   embedded = false,
 }: {
   task: Task
   embedded?: boolean
   pending?: readonly PendingMessage[] | null
   onSteer?: () => void
+  onRetryPending?: (message: PendingMessage) => void
 }) {
   const {
     request,
@@ -198,6 +201,31 @@ export function MessageQueue({
     return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
   }
   const queuedPending = pending?.find((item) => item.destination === 'queue')
+  const failedQueuedPending = pending?.find(
+    (item) => item.destination === 'queue' && item.state === 'failed',
+  )
+  const retryFailedQueued = (item: PendingMessage) => {
+    if (onRetryPending) {
+      onRetryPending(item)
+      return
+    }
+    if (!connected || busy) return
+    setError('')
+    setBusy(true)
+    void request(
+      '/api/tasks/message',
+      {
+        id: task.id,
+        messageId: item.message.id,
+        text: item.message.text,
+        attachmentIds: item.message.attachments?.map((file) => file.id) ?? [],
+        ...(item.message.plan ? { plan: true } : {}),
+      },
+      responses.ok,
+    )
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setBusy(false))
+  }
   const startBlocked = !!queuedPending && (!!pausedHead || !!task.queuePaused)
   const act = async (
     action: string,
@@ -399,6 +427,22 @@ export function MessageQueue({
                 queue[0]?.attachments?.map((file) => file.name).join(', ')}
             </span>
           </QueueSectionTrigger>
+        )}
+        {failedQueuedPending && (
+          <div className="flex items-center justify-between gap-2 border-b border-destructive/20 bg-destructive/5 px-2.5 py-1.5 text-xs">
+            <span className="min-w-0 truncate text-destructive">
+              Queued message failed to send.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!connected || busy}
+              onClick={() => retryFailedQueued(failedQueuedPending)}
+            >
+              Retry send
+            </Button>
+          </div>
         )}
         <QueueList
           className="mt-0 max-h-40"

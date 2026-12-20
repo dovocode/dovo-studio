@@ -582,6 +582,46 @@ function PrimaryReviewPane({
           }
           return
         }
+        if (event.key === ']' || event.key === '[') {
+          const hunks = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              '[data-hunk], [data-diff-hunk], .diff-hunk-header, tr[data-hunk-header]',
+            ),
+          )
+          if (hunks.length) {
+            event.preventDefault()
+            const containerRect = event.currentTarget.getBoundingClientRect()
+            const currentIdx = hunks.findIndex(
+              (el) => el.getBoundingClientRect().top >= containerRect.top + 48,
+            )
+            const nextIdx =
+              event.key === ']'
+                ? currentIdx < 0
+                  ? 0
+                  : Math.min(hunks.length - 1, currentIdx + 1)
+                : currentIdx <= 0
+                  ? 0
+                  : currentIdx - 1
+            hunks[nextIdx]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }
+          return
+        }
+        if (event.key === 's' && file && connected && source.kind === 'working' && !task.example) {
+          event.preventDefault()
+          const actionButton = event.currentTarget.querySelector<HTMLButtonElement>(
+            'button[aria-label*="Stage file"], button[aria-label*="Unstage file"]',
+          )
+          if (actionButton && !actionButton.disabled) {
+            actionButton.click()
+          } else {
+            void request(
+              '/api/tasks/stage',
+              { id: task.id, paths: [file.path], staged: true },
+              responses.ok,
+            ).catch(() => {})
+          }
+          return
+        }
         if (event.key === 'v' && review.ready && file && !task.example) {
           const mark = fileState(file)
           if (mark) {

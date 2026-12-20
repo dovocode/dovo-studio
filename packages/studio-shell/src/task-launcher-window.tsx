@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApplicationStateProvider } from '@dovo/studio-core/state'
 import { LauncherWorkspaceProvider } from '@dovo/studio-core'
 import {
@@ -16,7 +16,11 @@ import {
 } from '@dovo/protocol'
 import { useAppearance } from './appearance'
 import { DesktopPaletteView } from './desktop-palette-view'
-import type { AiChat } from './quick-ai-session'
+import {
+  readPersistedQuickAiChats,
+  savePersistedQuickAiChats,
+  type AiChat,
+} from './quick-ai-session'
 import { TaskLauncherForm } from './task-launcher'
 
 function Content({ bridge }: { bridge: TaskLauncherBridge }) {
@@ -27,6 +31,13 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
   const [recent, setRecent] = useState<AiChat[]>([])
   const [revision, setRevision] = useState(0)
   const [registry, setRegistry] = useState<RuntimeRegistry | null>(null)
+  const recentHydrated = useRef(false)
+  useEffect(() => {
+    if (!registry?.profiles.length || recentHydrated.current) return
+    recentHydrated.current = true
+    const restored = readPersistedQuickAiChats(registry.profiles)
+    if (restored.length) setRecent(restored)
+  }, [registry])
   const [error, setError] = useState('')
   const taskActive = typeof target === 'object' && 'prompt' in target
   const paletteActive = Boolean(target && !taskActive)
@@ -145,11 +156,19 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
                     registry={registry}
                     recent={recent}
                     remember={(chat) =>
-                      setRecent((chats) =>
-                        [chat, ...chats.filter((item) => item.id !== chat.id)].slice(0, 5),
-                      )
+                      setRecent((chats) => {
+                        const next = [chat, ...chats.filter((item) => item.id !== chat.id)].slice(
+                          0,
+                          10,
+                        )
+                        savePersistedQuickAiChats(next)
+                        return next
+                      })
                     }
-                    clear={() => setRecent([])}
+                    clear={() => {
+                      savePersistedQuickAiChats([])
+                      setRecent([])
+                    }}
                     prompt={(prompt, runtimeId, delegate) => {
                       setFromPalette(true)
                       setTarget({ prompt, runtimeId, delegate })

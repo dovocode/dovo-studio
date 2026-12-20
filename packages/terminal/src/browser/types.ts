@@ -93,6 +93,7 @@ export type TerminalWorkerRequest =
       alt?: boolean
       ctrl?: boolean
     }
+  | { type: 'scrollToLine'; line: number }
   | { type: 'selectWord'; point: TerminalPoint }
   | { type: 'selectAll' }
   | { type: 'clearSelection' }

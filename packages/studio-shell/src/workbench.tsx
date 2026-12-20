@@ -16,6 +16,7 @@ import {
   resolveTerminalBrowserOpen,
   STUDIO_TERMINAL_SCOPE,
 } from '@dovo/protocol'
+import { runtimeSyncStatus } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { AppInterfaceLanguage } from './interface-language'
 import { PreferenceSaveNotice } from './preference-save-notice'
@@ -415,6 +416,23 @@ function WorkbenchContent({
           ? pinnedPages.map((p) => `${p.extensionId}:${p.pageId}:${p.title}`).join('|')
           : '',
         onlineCount: runtimes.filter((runtime) => runtime.connected).length,
+        pendingSavedActions: runtimes.reduce(
+          (sum, runtime) => sum + store.mutationStatus(runtime.profile).pending,
+          0,
+        ),
+        degradedSyncCount: runtimes.filter(
+          (runtime) =>
+            runtime.connected &&
+            runtimeSyncStatus(runtime.profile.connection) !== undefined &&
+            runtimeSyncStatus(runtime.profile.connection) !== 'live',
+        ).length,
+        localOffline: runtimes.some(
+          (runtime) =>
+            !runtime.connected &&
+            /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/i.test(
+              runtime.profile.connection.address,
+            ),
+        ),
         needsDefaultsSetup: !!snapshot?.defaults && !configuredTaskHarness(snapshot.defaults),
         activeRuntimeIdentity: snapshot?.runtimeId,
         terminalBrowserOpenSupported: snapshot?.terminalBrowserOpenSupported === true,
@@ -462,6 +480,9 @@ function WorkbenchContent({
     studioExtensionMarketplaceSupported,
     pinnedExtensionPagesKey,
     onlineCount,
+    pendingSavedActions,
+    degradedSyncCount,
+    localOffline,
     needsDefaultsSetup,
     activeRuntimeIdentity,
     terminalBrowserOpenSupported,
@@ -1782,6 +1803,44 @@ function WorkbenchContent({
                 section={catalog.views.find((view) => view.id === target.viewId)?.title}
                 online={onlineCount}
                 devices={runtimeRegistry.profiles.length}
+                pendingSavedActions={pendingSavedActions}
+                degradedSyncCount={degradedSyncCount}
+                localOffline={localOffline}
+                onRecoverLocalRuntime={
+                  typeof window !== 'undefined' &&
+                  (
+                    window as {
+                      dovo?: {
+                        localRuntimeRecovery?: {
+                          restart: () => Promise<{ ok: boolean; error?: string }>
+                        }
+                      }
+                    }
+                  ).dovo?.localRuntimeRecovery
+                    ? async () => {
+                        const recovery = (
+                          window as {
+                            dovo?: {
+                              localRuntimeRecovery?: {
+                                restart: () => Promise<{ ok: boolean; error?: string }>
+                              }
+                            }
+                          }
+                        ).dovo?.localRuntimeRecovery
+                        if (!recovery) return
+                        await recovery.restart()
+                        for (const profile of runtimeRegistry.profiles) {
+                          if (
+                            /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/i.test(
+                              profile.connection.address,
+                            )
+                          ) {
+                            void refreshRuntime(profile)
+                          }
+                        }
+                      }
+                    : undefined
+                }
                 onDevices={() =>
                   void navigate({
                     viewId: 'runtime',

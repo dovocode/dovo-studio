@@ -426,6 +426,57 @@ contextBridge.exposeInMainWorld('dovo', {
     label?: string
   }) => ipcRenderer.invoke('port-forwards:start', input),
   stopPortForward: (id: string): Promise<boolean> => ipcRenderer.invoke('port-forwards:stop', id),
+  setAttentionBadge: (count: number): Promise<void> =>
+    ipcRenderer.invoke('os:set-attention-badge', count),
+  notifyApproval: (payload: {
+    title: string
+    body: string
+    runtimeId: string | null
+    approvalId: string
+    taskId: string
+    silent?: boolean
+  }): Promise<boolean> => ipcRenderer.invoke('os:notify-approval', payload),
+  onApprovalAction: (
+    listener: (action: {
+      runtimeId: string | null
+      approvalId: string
+      taskId: string
+      decision: 'approve' | 'deny'
+    }) => void,
+  ) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      action: {
+        runtimeId: string | null
+        approvalId: string
+        taskId: string
+        decision: 'approve' | 'deny'
+      },
+    ) => listener(action)
+    ipcRenderer.on('os:approval-action', handler)
+    return () => ipcRenderer.removeListener('os:approval-action', handler)
+  },
+  onNotificationOpen: (
+    listener: (target: { runtimeId: string | null; taskId: string; approvalId?: string }) => void,
+  ) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      target: { runtimeId: string | null; taskId: string; approvalId?: string },
+    ) => listener(target)
+    ipcRenderer.on('os:notification-open', handler)
+    return () => ipcRenderer.removeListener('os:notification-open', handler)
+  },
+  localRuntimeRecovery: {
+    restart: (): Promise<{
+      ok: boolean
+      address?: string
+      error?: string
+      logPath: string
+      logTail: string
+    }> => ipcRenderer.invoke('runtime:recover'),
+    logTail: (): Promise<{ logPath: string; tail: string }> =>
+      ipcRenderer.invoke('runtime:log-tail'),
+  },
 })
 
 // Ports cross the isolated preload through postMessage, never contextBridge callbacks.

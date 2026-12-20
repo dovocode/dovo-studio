@@ -8,6 +8,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { mkdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Schema } from 'effect'
@@ -58,6 +59,8 @@ const journalEntrySchema = Schema.Union([
 ])
 type JournalEntry = Schema.Schema.Type<typeof journalEntrySchema>
 const isJournalEntry = Schema.is(journalEntrySchema)
+/** Soft idle threshold compacts off the hot path before reaching the synchronous hard cap. */
+const IDLE_COMPACT_ENTRIES = 128
 /** Compaction keeps the journal shorter than the 1,000 visits kept per page, so replay never
  * meets a visit that the snapshot already trimmed. */
 const MAX_JOURNAL_ENTRIES = 1_000
@@ -238,16 +241,61 @@ export function createBrowserHistory(
   let itemsByUrl = new Map<string, Item>()
   let sortedCache: Item[] | null = null
   let journalEntries = 0
+  /** Monotonic mutation generation: guards idle async compaction from dropping newer entries. */
+  let generation = 0
+  let compactTimer: ReturnType<typeof setTimeout> | undefined
+  let compacting = false
+  let disposed = false
   /** The journal's last record has no newline, from a crash or a failed append. */
   let incomplete = false
   /** Write the snapshot, then drop the journal it now contains. */
   const compact = (next: Map<string, Item>) => {
+    if (compactTimer) {
+      clearTimeout(compactTimer)
+      compactTimer = undefined
+    }
     write([...next.values()])
     itemsByUrl = next
     sortedCache = null
     unlinkIfPresent(journal)
     journalEntries = 0
     incomplete = false
+    generation++
+  }
+  /** Off-path idle compaction: writes snapshot asynchronously and only replaces if no mutations arrived mid-write. */
+  const scheduleIdleCompact = () => {
+    if (!persistent || disposed || compactTimer || compacting) return
+    compactTimer = setTimeout(() => {
+      compactTimer = undefined
+      if (disposed || compacting || journalEntries < IDLE_COMPACT_ENTRIES) return
+      compacting = true
+      const capturedGeneration = generation
+      const snapshot = [...itemsByUrl.values()]
+      const temporary = `${path}.${randomUUID()}.tmp`
+      void (async () => {
+        try {
+          await mkdir(directory, { recursive: true })
+          await writeFile(temporary, JSON.stringify(snapshot), { mode: 0o600 })
+          if (disposed || capturedGeneration !== generation) {
+            await unlink(temporary).catch(() => {})
+            return
+          }
+          await rename(temporary, path)
+          if (capturedGeneration === generation) {
+            await unlink(journal).catch(() => {})
+            journalEntries = 0
+            incomplete = false
+          }
+        } catch (error) {
+          await unlink(temporary).catch(() => {})
+          console.error('Could not compact browser history in idle pass.', error)
+        } finally {
+          compacting = false
+          if (!disposed && journalEntries >= IDLE_COMPACT_ENTRIES) scheduleIdleCompact()
+        }
+      })()
+    }, 1500)
+    compactTimer.unref?.()
   }
   /** Append one entry on its own line, after any incomplete record. */
   const append = (entry: JournalEntry) => {
@@ -292,12 +340,16 @@ export function createBrowserHistory(
     if (persistent) append(entry)
     applyEntryToMap(itemsByUrl, entry)
     sortedCache = null
-    if (persistent && journalEntries >= MAX_JOURNAL_ENTRIES)
+    generation++
+    if (persistent && journalEntries >= MAX_JOURNAL_ENTRIES) {
       try {
         compact(itemsByUrl)
       } catch (error) {
         console.error('Could not compact browser history.', error)
       }
+    } else if (persistent && journalEntries >= IDLE_COMPACT_ENTRIES) {
+      scheduleIdleCompact()
+    }
   }
   /**
    * Remove history from disk now. The removal is journaled first: if the process stops after the
@@ -445,6 +497,11 @@ export function createBrowserHistory(
       tracked.get(contents)?.()
     },
     dispose() {
+      disposed = true
+      if (compactTimer) {
+        clearTimeout(compactTimer)
+        compactTimer = undefined
+      }
       for (const detach of tracked.values()) detach()
     },
   }
