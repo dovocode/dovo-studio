@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vite-plus/test'
+import {
+  agentThreadStatusLine,
+  isAgentChannelMessage,
+  parseMidTurnHandoff,
+  projectUserThread,
+} from './agent-thread.js'
+import { conversationPresentation } from './timeline.js'
+import { taskTranscript } from '../tasks/task-transcript.js'
+import { sharedThreadContent } from './encrypted-sharing.js'
+import type { Task, TaskTurn } from '../workspace.js'
+
+const baseTurn = (overrides: Partial<TaskTurn>): TaskTurn => ({
+  id: 'turn-1',
+  assistantId: 'a-1',
+  agentId: 'dovo:claude',
+  provider: 'claude',
+  model: 'claude-fable-5-2',
+  startedAt: '2026-12-20T10:00:00.000Z',
+  status: 'completed',
+  ...overrides,
+})
+
+describe('projectUserThread', () => {
+  it('keeps normal user and settled assistant replies while hiding subagent wakeups and spawn filler', () => {
+    const task: Pick<Task, 'messages' | 'turns'> = {
+      messages: [
+        { id: 'u-1', role: 'user', text: 'Implement offline drafts', turnId: 't-1' },
+        {
+          id: 'a-1',
+          role: 'assistant',
+          text: 'Spawning 2 subagents to audit schema and UI.',
+          turnId: 't-1',
+          audience: 'agent',
+        },
+        {
+          id: 'sub-legacy',
+          role: 'user',
+          text: 'Dovo child result (schema audit)',
+          subagentResultId: 'child-1',
+        },
+        {
+          id: 'a-2',
+          role: 'assistant',
+          text: 'Got schema audit, waiting on UI subagent.',
+          turnId: 't-2',
+        },
+        {
+          id: 'u-2',
+          role: 'user',
+          text: 'Why SQLite instead of MMKV?',
+          forkedMidTurn: true,
+        },
+        {
+          id: 'a-fork',
+          role: 'assistant',
+          text: 'SQLite supports transactional queries for pending queues.',
+          audience: 'user',
+          forkedMidTurn: true,
+        },
+        {
+          id: 'a-3',
+          role: 'assistant',
+          text: 'Offline drafts are implemented across 3 files and tests pass.',
+          turnId: 't-3',
+          audience: 'user',
+        },
+      ],
+      turns: [
+        baseTurn({ id: 't-1', assistantId: 'a-1', trigger: 'user', settled: false }),
+        baseTurn({
+          id: 't-2',
+          assistantId: 'a-2',
+          trigger: 'subagent',
+          settled: false,
+          checkpoint: {
+            before: 'abc',
+            after: 'def',
+            files: [{ path: 'src/db.ts', before: '', after: 'x', viewed: false }],
+            omitted: [],
+          },
+        }),
+        baseTurn({ id: 't-3', assistantId: 'a-3', trigger: 'subagent', settled: true }),
+      ],
+    }
+
+    const projected = projectUserThread(task)
+    expect(projected.task.messages.map((m) => m.id)).toEqual(['u-1', 'u-2', 'a-fork', 'a-3'])
+    expect(projected.hiddenAssistantCount).toBe(2)
+    expect(projected.hiddenFileCount).toBe(1)
+    expect(projected.hiddenTurnIds.has('t-1')).toBe(true)
+    expect(projected.hiddenTurnIds.has('t-2')).toBe(true)
+    expect(projected.hiddenTurnIds.has('t-3')).toBe(false)
+  })
+
+  it('preserves legacy conversations without audience or trigger metadata', () => {
+    const task: Pick<Task, 'messages' | 'turns'> = {
+      messages: [
+        { id: 'u-1', role: 'user', text: 'Hello' },
+        { id: 'a-1', role: 'assistant', text: 'Hi there' },
+      ],
+      turns: [baseTurn({ id: 't-1', assistantId: 'a-1' })],
+    }
+
+    const projected = projectUserThread(task)
+    expect(projected.task).toBe(task)
+    expect(projected.hiddenMessageIds.size).toBe(0)
+  })
+
+  it('excludes agent-lane messages from taskTranscript and sharedThreadContent by default', () => {
+    const messages: Task['messages'] = [
+      { id: 'u-1', role: 'user', text: 'Build feature' },
+      { id: 'a-1', role: 'assistant', text: 'Internal wakeup', audience: 'agent' },
+      { id: 'a-2', role: 'assistant', text: 'Final summary', audience: 'user' },
+    ]
+
+    expect(taskTranscript({ title: 'Demo', messages })).not.toContain('Internal wakeup')
+    expect(taskTranscript({ title: 'Demo', messages })).toContain('Final summary')
+    expect(taskTranscript({ title: 'Demo', messages }, { includeAgentLane: true })).toContain(
+      'Internal wakeup',
+    )
+    expect(sharedThreadContent({ title: 'Demo', messages }).messages.map((m) => m.id)).toEqual([
+      'u-1',
+      'a-2',
+    ])
+  })
+
+  it('treats unsettled subagent-triggered turns as agent-only even without audience tag', () => {
+    expect(
+      isAgentChannelMessage(
+        { role: 'assistant' },
+        { trigger: 'subagent', settled: false, status: 'running' },
+      ),
+    ).toBe(true)
+    expect(
+      isAgentChannelMessage(
+        { role: 'assistant' },
+        { trigger: 'subagent', settled: true, status: 'completed' },
+      ),
+    ).toBe(false)
+  })
+
+  it('formats a single consistent pair status line', () => {
+    expect(agentThreadStatusLine({ working: true, activeSubagents: 3, fileCount: 7 })).toBe(
+      'Working · 3 subagents · 7 files',
+    )
+    expect(
+      agentThreadStatusLine({
+        working: true,
+        activeSubagents: 1,
+        fileCount: 0,
+        needsApproval: true,
+      }),
+    ).toBe('Needs approval')
+    expect(
+      agentThreadStatusLine({ working: false, activeSubagents: 0, fileCount: 4, status: 'review' }),
+    ).toBe('Ready · 4 files')
+  })
+
+  it('keeps mid-turn forked Q&A visible as its own final reply ahead of a later settled turn', () => {
+    const task: Pick<Task, 'messages' | 'turns'> = {
+      turns: [
+        {
+          id: 't-3',
+          runId: 'run-3',
+          assistantId: 'a-final',
+          agentId: 'a',
+          provider: 'claude',
+          model: 'claude-sonnet-4-6',
+          status: 'completed',
+          trigger: 'subagent',
+          settled: true,
+          startedAt: '2026-12-20T10:02:00Z',
+          finishedAt: '2026-12-20T10:03:00Z',
+        },
+      ],
+      messages: [
+        { id: 'u-1', role: 'user', text: 'Redesign coupon row', createdAt: '2026-12-20T10:00:00Z' },
+        {
+          id: 'u-mid',
+          role: 'user',
+          forkedMidTurn: true,
+          text: 'Does this break mobile promo codes?',
+          createdAt: '2026-12-20T10:01:00Z',
+        },
+        {
+          id: 'a-mid',
+          role: 'assistant',
+          forkedMidTurn: true,
+          text: 'No — mobile promo codes stay untouched.',
+          createdAt: '2026-12-20T10:01:05Z',
+        },
+        {
+          id: 'a-final',
+          turnId: 't-3',
+          role: 'assistant',
+          audience: 'user',
+          text: 'Done — coupon row updated.',
+          createdAt: '2026-12-20T10:03:00Z',
+        },
+      ],
+    }
+    const presentation = conversationPresentation(projectUserThread(task).task)
+    expect(presentation.get('a-mid')?.final).toBe(true)
+    expect(presentation.get('a-final')?.final).toBe(true)
+    expect(presentation.get('a-mid')?.groupId).not.toBe(presentation.get('a-final')?.groupId)
+  })
+
+  it('tracks hidden orchestration anchors right after the triggering user prompt', () => {
+    const task: Pick<Task, 'messages' | 'turns'> = {
+      turns: [
+        baseTurn({ id: 't-1', assistantId: 'a-1', trigger: 'user', settled: false }),
+        baseTurn({ id: 't-2', assistantId: 'a-2', trigger: 'subagent', settled: false }),
+        baseTurn({ id: 't-3', assistantId: 'a-3', trigger: 'subagent', settled: true }),
+      ],
+      messages: [
+        { id: 'u-1', turnId: 't-1', role: 'user', text: 'Ship coupon row' },
+        {
+          id: 'a-1',
+          turnId: 't-1',
+          role: 'assistant',
+          audience: 'agent',
+          text: 'Spawned 2 workers',
+        },
+        { id: 'a-2', turnId: 't-2', role: 'assistant', audience: 'agent', text: 'Worker 1 done' },
+        { id: 'a-3', turnId: 't-3', role: 'assistant', audience: 'user', text: 'Done!' },
+      ],
+    }
+    const projection = projectUserThread(task)
+    expect(projection.hiddenAnchors.get('u-1')).toMatchObject({
+      hiddenStepCount: 2,
+      turnIds: ['t-1', 't-2'],
+    })
+  })
+
+  it('extracts and strips [[HANDOFF_TO_AGENT: ...]] directives cleanly during and after streaming', () => {
+    expect(
+      parseMidTurnHandoff(
+        'Got it — I will include the expiry date.\n[[HANDOFF_TO_AGENT: Show expiry date on EXPIRED coupons]]',
+      ),
+    ).toEqual({
+      visibleText: 'Got it — I will include the expiry date.',
+      directive: 'Show expiry date on EXPIRED coupons',
+    })
+    expect(
+      parseMidTurnHandoff('Got it — passing that along.\n[[HANDOFF_TO_AGENT: Show exp'),
+    ).toEqual({
+      visibleText: 'Got it — passing that along.',
+    })
+    expect(parseMidTurnHandoff('No — mobile promo codes stay untouched.')).toEqual({
+      visibleText: 'No — mobile promo codes stay untouched.',
+    })
+  })
+})

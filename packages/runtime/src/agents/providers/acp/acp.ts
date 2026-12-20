@@ -143,7 +143,11 @@ import {
   type SessionConfigOption,
   type ToolCallUpdate,
 } from '@agentclientprotocol/sdk/unstable'
-import type { AgentAdapter, AgentRun } from '../../execution/types.js'
+import {
+  SessionForkUnsupportedError,
+  type AgentAdapter,
+  type AgentRun,
+} from '../../execution/types.js'
 import { executableAvailable } from '../../../process.js'
 import {
   acpControl,
@@ -401,7 +405,7 @@ export function createAcpAdapter(options?: {
       } else if (run.taskId) await v2.beforeV1(run.taskId)
       const previous = run.taskId ? idle.get(run.taskId) : undefined
       if (run.taskId) idle.delete(run.taskId)
-      const reusable = canReuse(previous) ? previous : undefined
+      const reusable = !run.forkSession && canReuse(previous) ? previous : undefined
       if (previous && !reusable) {
         if (previous.native.agents.some(nativeAgentWorking)) {
           if (run.taskId) idle.set(run.taskId, previous)
@@ -1015,8 +1019,16 @@ export function createAcpAdapter(options?: {
           (await initializeAcp(connection, initCapabilities))
         canCloseSession = !!initialization.agentCapabilities?.sessionCapabilities?.close
         canDeleteSession = !!initialization.agentCapabilities?.sessionCapabilities?.delete
+        const canForkSession = !!(
+          initialization.agentCapabilities?.sessionCapabilities as { fork?: unknown } | undefined
+        )?.fork
+        if (run.sessionId && run.forkSession && !canForkSession)
+          throw new SessionForkUnsupportedError(
+            'This ACP agent does not advertise session/fork support.',
+          )
         if (
           run.sessionId &&
+          !run.forkSession &&
           !reusable &&
           !initialization.agentCapabilities?.sessionCapabilities?.resume &&
           !initialization.agentCapabilities?.loadSession
@@ -1088,25 +1100,32 @@ export function createAcpAdapter(options?: {
           try {
             session = await acpControl(
               connection,
-              run.sessionId
-                ? initialization.agentCapabilities?.sessionCapabilities?.resume
-                  ? rpc.request(methods.agent.session.resume, {
-                      sessionId: run.sessionId,
-                      cwd: run.cwd,
-                      mcpServers,
-                      ...sessionOptions,
-                    })
-                  : rpc.request(methods.agent.session.load, {
-                      sessionId: run.sessionId,
-                      cwd: run.cwd,
-                      mcpServers,
-                      ...sessionOptions,
-                    })
-                : rpc.request(methods.agent.session.new, {
+              run.sessionId && run.forkSession
+                ? rpc.request('session/fork' as typeof methods.agent.session.resume, {
+                    sessionId: run.sessionId,
                     cwd: run.cwd,
                     mcpServers,
                     ...sessionOptions,
-                  }),
+                  })
+                : run.sessionId
+                  ? initialization.agentCapabilities?.sessionCapabilities?.resume
+                    ? rpc.request(methods.agent.session.resume, {
+                        sessionId: run.sessionId,
+                        cwd: run.cwd,
+                        mcpServers,
+                        ...sessionOptions,
+                      })
+                    : rpc.request(methods.agent.session.load, {
+                        sessionId: run.sessionId,
+                        cwd: run.cwd,
+                        mcpServers,
+                        ...sessionOptions,
+                      })
+                  : rpc.request(methods.agent.session.new, {
+                      cwd: run.cwd,
+                      mcpServers,
+                      ...sessionOptions,
+                    }),
               'session setup',
             )
           } catch (error) {
@@ -1121,7 +1140,7 @@ export function createAcpAdapter(options?: {
         if (!session) throw new Error('ACP session setup returned no session')
         loading = false
         const id =
-          run.sessionId ??
+          (run.forkSession ? undefined : run.sessionId) ??
           decode(
             mutableStruct({
               sessionId: Schema.String,

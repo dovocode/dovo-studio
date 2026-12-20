@@ -2,6 +2,7 @@ import { RaceComparison } from './race-comparison'
 import { DelegationRelationBar } from './delegation-relation-bar'
 import { ThreadFindBar } from '../conversation/components/thread-find-bar'
 import { requestMessageReveal } from '../conversation/message-reveal'
+import { AgentLaneBar } from '../conversation/components/agent-lane-bar'
 import { useAppActive } from '../../runtime/state/app-active'
 import { markMobileResume } from '../../runtime/state/resume-timing'
 import { TaskEvidence } from './task-evidence'
@@ -44,6 +45,8 @@ import {
   runtimeSnapshotCacheSchema,
   watchRuntimeTask,
   canChangeTaskCheckout,
+  nativeAgentWorking,
+  type ThreadLane,
   REVIEW_PROMPT,
   responses,
   taskFailureVersion,
@@ -807,6 +810,8 @@ function TaskDetailContent({
     taskEvidenceSupported,
     threadParentLinkingSupported,
     subthreadPromotionSupported,
+    userAgentThreadsSupported,
+    activeSubagentCount,
   } = useSelectedRuntime(
     runtimeProvider,
     useCallback(
@@ -857,6 +862,14 @@ function TaskDetailContent({
           taskEvidenceSupported: s?.taskEvidenceSupported === true,
           threadParentLinkingSupported: s?.threadParentLinkingSupported === true,
           subthreadPromotionSupported: s?.subthreadPromotionSupported === true,
+          userAgentThreadsSupported: s?.userAgentThreadsSupported === true,
+          activeSubagentCount:
+            (s?.workspace.tasks.filter(
+              (candidate) =>
+                candidate.delegation?.parentTaskId === task.id && candidate.status === 'running',
+            ).length ?? 0) +
+            (task.subagents?.filter((agent) => agent.source !== 'dovo' && nativeAgentWorking(agent))
+              .length ?? 0),
         }
       },
       [task, nativeThread],
@@ -868,6 +881,17 @@ function TaskDetailContent({
     snapshotRuntimeId ?? profile?.connection.runtimeId,
   )
   const worktreeThread = useAction()
+  const [threadLane, setThreadLane] = useState<ThreadLane>('user')
+  useEffect(() => {
+    setThreadLane('user')
+  }, [task.id])
+  const showAgentLaneBar =
+    userAgentThreadsSupported &&
+    !startup?.temporary &&
+    (task.status === 'running' ||
+      activeSubagentCount > 0 ||
+      (task.agentThreadEventCount ?? 0) > 0 ||
+      threadLane === 'agent')
   const [transferring, setTransferring] = useState(false)
   const [continuing, setContinuing] = useState<'choose' | 'machine' | null>(null)
   const account = useOptionalMobileAccount()
@@ -1859,6 +1883,7 @@ function TaskDetailContent({
         <ConversationProvider
           key={task.id}
           task={task}
+          lane={userAgentThreadsSupported ? threadLane : undefined}
           temporary={startup?.temporary}
           visible={
             focused &&
@@ -2165,6 +2190,18 @@ function TaskDetailContent({
                   />
                   <ReviewFindings task={task} onOpen={() => setPane('diff')} />
                   <ReviewComments task={task} />
+                  {showAgentLaneBar && (
+                    <AgentLaneBar
+                      task={task}
+                      lane={threadLane}
+                      activeSubagents={activeSubagentCount}
+                      needsApproval={(inputSummary?.approvals ?? 0) > 0}
+                      needsInput={
+                        (inputSummary?.questions ?? 0) > 0 || (inputSummary?.otherInputs ?? 0) > 0
+                      }
+                      onToggleLane={setThreadLane}
+                    />
+                  )}
                   {!startup?.temporary && <InlineThreadSuggestions />}
                 </Conversation>
               )}

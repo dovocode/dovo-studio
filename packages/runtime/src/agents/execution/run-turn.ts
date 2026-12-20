@@ -81,6 +81,7 @@ import {
   nativeAgentWorking,
   delegatedResultId,
   automaticChangesFileCount,
+  type AgentThreadEvent,
   type Attachment,
 } from '@dovo/protocol'
 import { hostname } from 'node:os'
@@ -171,6 +172,14 @@ export class TaskTurnRunner {
   }) => void
   setTurnObserver(observer: NonNullable<TaskTurnRunner['turnObserver']>) {
     this.turnObserver = observer
+  }
+  private hasWorkingChildrenCheck?: (taskId: string) => boolean
+  setHasWorkingChildren(check: (taskId: string) => boolean) {
+    this.hasWorkingChildrenCheck = check
+  }
+  private agentThreadObserver?: (event: AgentThreadEvent) => void
+  setAgentThreadObserver(observer: (event: AgentThreadEvent) => void) {
+    this.agentThreadObserver = observer
   }
 
   private sharedSkills: SharedSkillBundles
@@ -947,6 +956,15 @@ export class TaskTurnRunner {
               ...task.runAttempt.subagentInputs.map((message) => message.text),
             ].join('\n\n'),
           )
+        if (task.runAttempt?.midTurnUserContext?.length)
+          extraContext.push(
+            [
+              'User thread exchanges answered while the previous turn ran (incorporated for shared context):',
+              ...task.runAttempt.midTurnUserContext.map(
+                (entry) => `User: ${entry.userText}\nAssistant: ${entry.assistantText}`,
+              ),
+            ].join('\n\n'),
+          )
         if (planTurn && !compact) extraContext.push(PLAN_MODE_INSTRUCTION)
         if (appContext && !compact)
           extraContext.push(
@@ -1016,6 +1034,15 @@ export class TaskTurnRunner {
             mcp: this.mcpApps?.codeBindings(id) ?? [],
           })
         controller.signal.throwIfAborted()
+        const hasSubagentInputs = (task.runAttempt?.subagentInputs?.length ?? 0) > 0
+        const hasDirectUserInput = (task.runAttempt?.inputMessageIds?.length ?? 0) > 0
+        const turnTrigger: 'user' | 'subagent' | 'mixed' = hasSubagentInputs
+          ? hasDirectUserInput
+            ? 'mixed'
+            : 'subagent'
+          : 'user'
+        const initialAudience: 'user' | 'agent' | undefined =
+          turnTrigger === 'subagent' ? 'agent' : undefined
         this.store.updateTaskHistory(
           id,
           (t) => ({
@@ -1041,6 +1068,8 @@ export class TaskTurnRunner {
                 runtimeHost: hostname(),
                 id: turnId,
                 runId: t.runAttempt?.runId ?? turnId,
+                trigger: turnTrigger,
+                ...(turnTrigger === 'subagent' ? { settled: false } : {}),
                 assistantId,
                 checkpoint:
                   captureGit || linkedSnapshots.length
@@ -1076,6 +1105,7 @@ export class TaskTurnRunner {
                 id: assistantId,
                 turnId,
                 role: 'assistant',
+                ...(initialAudience ? { audience: initialAudience } : {}),
                 text: '',
                 createdAt: new Date().toISOString(),
               },
@@ -1182,6 +1212,7 @@ export class TaskTurnRunner {
         let providerOpen = true
         let promptAccepted = false
         let meaningfulEvent = false
+        let steeredByUser = false
         const acceptPrompt = () => {
           if (!acceptsProviderEvents() || promptAccepted) return
           this.store.transaction(() => {
@@ -1778,6 +1809,7 @@ export class TaskTurnRunner {
                     acceptedIds.add(assistantId)
                     const nextAssistantId = randomUUID()
                     acceptedIds.add(nextAssistantId)
+                    steeredByUser = true
                     this.store.updateTaskHistory(
                       id,
                       (t) => ({
@@ -2552,47 +2584,80 @@ export class TaskTurnRunner {
             ],
             { concurrency: 'unbounded' },
           )
-          this.store.updateTaskHistory(id, (t) => ({
-            ...t,
-            status: 'review',
-            runPhase: captured.error || review.error ? 'finalizing' : undefined,
-            runAttempt: undefined,
-            restartRecovery:
-              captured.error || review.error ? { kind: 'turn', automatic: false } : undefined,
-            queuePaused: captured.error || review.error ? true : t.queuePaused,
-            files: review.files
-              ? retainChangedFiles(t.files, review.files, review.metadataOnly)
-              : t.files,
-            error: review.error ?? captured.error ?? t.error,
-            activity: undefined,
-            consumedMessageIds: [
-              ...new Set([
-                ...(t.consumedMessageIds ?? []),
-                ...currentMessages.map((m) => m.id),
-                assistantId,
-                ...acceptedIds,
-              ]),
-            ],
-            turns: t.turns?.map((turn) =>
-              turn.id === turnId
-                ? {
-                    ...turn,
-                    ...tokenField(),
-                    checkpoint:
-                      captureGit || linkedSnapshots.length
-                        ? {
-                            ...captured,
-                            sharedCheckout: sharedCheckout?.()
-                              ? true
-                              : turn.checkpoint?.sharedCheckout,
-                          }
-                        : undefined,
-                    status: 'completed',
-                    finishedAt,
-                  }
-                : turn,
-            ),
-          }))
+          const workingChildren = this.hasWorkingChildrenCheck?.(id) ?? false
+          let recordedAgentMessage = false
+          this.store.updateTaskHistory(id, (t) => {
+            const hasPendingInbox = (t.subagentInbox?.length ?? 0) > 0
+            const settled = !workingChildren && !hasPendingInbox
+            const assistantMsg = t.messages.find((m) => m.id === assistantId)
+            const hasText = Boolean(assistantMsg?.text.trim())
+            const finalAudience: 'user' | 'agent' = steeredByUser
+              ? 'user'
+              : turnTrigger === 'subagent'
+                ? settled && hasText
+                  ? 'user'
+                  : 'agent'
+                : turnTrigger === 'user' && !settled
+                  ? 'agent'
+                  : 'user'
+            recordedAgentMessage = finalAudience === 'agent'
+            return {
+              ...t,
+              status: 'review',
+              runPhase: captured.error || review.error ? 'finalizing' : undefined,
+              runAttempt: undefined,
+              restartRecovery:
+                captured.error || review.error ? { kind: 'turn', automatic: false } : undefined,
+              queuePaused: captured.error || review.error ? true : t.queuePaused,
+              files: review.files
+                ? retainChangedFiles(t.files, review.files, review.metadataOnly)
+                : t.files,
+              error: review.error ?? captured.error ?? t.error,
+              activity: undefined,
+              consumedMessageIds: [
+                ...new Set([
+                  ...(t.consumedMessageIds ?? []),
+                  ...currentMessages.map((m) => m.id),
+                  assistantId,
+                  ...acceptedIds,
+                ]),
+              ],
+              messages: t.messages.map((message) =>
+                message.id === assistantId ? { ...message, audience: finalAudience } : message,
+              ),
+              turns: t.turns?.map((turn) =>
+                turn.id === turnId
+                  ? {
+                      ...turn,
+                      ...tokenField(),
+                      settled,
+                      checkpoint:
+                        captureGit || linkedSnapshots.length
+                          ? {
+                              ...captured,
+                              sharedCheckout: sharedCheckout?.()
+                                ? true
+                                : turn.checkpoint?.sharedCheckout,
+                            }
+                          : undefined,
+                      status: 'completed',
+                      finishedAt,
+                    }
+                  : turn,
+              ),
+            }
+          })
+          if (recordedAgentMessage) {
+            this.agentThreadObserver?.({
+              id: `msg:${assistantId}`,
+              taskId: id,
+              turnId,
+              kind: 'assistant-message',
+              messageId: assistantId,
+              trigger: turnTrigger,
+              createdAt: finishedAt,
+            })
+          }
         }).pipe(
           Effect.catchCause((cause) =>
             Effect.gen({ self: this }, function* () {

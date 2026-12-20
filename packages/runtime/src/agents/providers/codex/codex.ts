@@ -231,20 +231,21 @@ export function createCodexAdapter(
           }
         }
       }
-      const reusable =
-        utilityReusable ??
-        (previous &&
-        previous.sessionId === run.sessionId &&
-        previous.endpoint === endpoint &&
-        previous.launchConfig === launchConfig &&
-        previous.cwd === run.cwd &&
-        previous.container === run.sandbox?.container &&
-        previous.child.exitCode === null &&
-        !previous.transportError &&
-        !previous.closing &&
-        !run.signal.aborted
-          ? previous
-          : undefined)
+      const reusable = run.forkSession
+        ? undefined
+        : (utilityReusable ??
+          (previous &&
+          previous.sessionId === run.sessionId &&
+          previous.endpoint === endpoint &&
+          previous.launchConfig === launchConfig &&
+          previous.cwd === run.cwd &&
+          previous.container === run.sandbox?.container &&
+          previous.child.exitCode === null &&
+          !previous.transportError &&
+          !previous.closing &&
+          !run.signal.aborted
+            ? previous
+            : undefined))
       if (previous && !reusable) {
         if (
           !previous.transportError &&
@@ -861,7 +862,9 @@ export function createCodexAdapter(
           ...(supportsCodexInstantInterrupt(initialized)
             ? { 'features.instant_interrupt': true }
             : {}),
-          ...(supportsCodexNativeAgents(initialized) && run.tools !== 'none'
+          ...(supportsCodexNativeAgents(initialized) &&
+          run.tools !== 'none' &&
+          !run.disableSubagents
             ? { 'features.multi_agent': true }
             : {}),
           ...(run.agent.sandboxMode === 'workspace-write' ||
@@ -880,8 +883,13 @@ export function createCodexAdapter(
                 'features.fast_mode': true,
               }
             : {}),
-          ...(run.isolateSettings || run.tools === 'none'
-            ? { project_doc_max_bytes: 0, 'features.multi_agent': false }
+          ...(run.isolateSettings || run.tools === 'none' || run.disableSubagents
+            ? {
+                ...(run.isolateSettings || run.tools === 'none'
+                  ? { project_doc_max_bytes: 0 }
+                  : {}),
+                'features.multi_agent': false,
+              }
             : {}),
           ...(run.tools === 'none'
             ? {
@@ -898,7 +906,12 @@ export function createCodexAdapter(
         submitted = startsGoal
         awaitingTurn = startsGoal
         run.onStartup?.(run.sessionId ? 'resuming-session' : 'opening-session')
-        const response = await request(run.sessionId ? 'thread/resume' : 'thread/start', {
+        const method = run.sessionId
+          ? run.forkSession
+            ? 'thread/fork'
+            : 'thread/resume'
+          : 'thread/start'
+        const response = await request(method, {
           ...(run.sessionId
             ? {
                 threadId: run.sessionId,

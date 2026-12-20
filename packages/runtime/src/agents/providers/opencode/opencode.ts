@@ -205,6 +205,8 @@ const remoteAdapter = {
           pattern: '*',
           action: 'allow',
         })
+      if (run.disableSubagents)
+        permission.push({ permission: 'task', pattern: '*', action: 'deny' })
       for (const link of run.linkedDirectories ?? []) {
         permission.push({
           permission: 'external_directory',
@@ -233,21 +235,34 @@ const remoteAdapter = {
                 : 'ask',
         })
       const sessionID =
-        run.sessionId ??
-        (
-          await api.session.create(
-            {
-              directory: run.cwd,
-              title: 'Dovo Studio task',
-              permission,
-            },
-            {
-              throwOnError: true,
-              signal: run.signal,
-            },
-          )
-        ).data.id
-      if (run.ephemeral && !run.sessionId) ephemeralSessionId = sessionID
+        run.sessionId && run.forkSession
+          ? (
+              await api.session.fork(
+                {
+                  sessionID: run.sessionId,
+                  directory: run.cwd,
+                },
+                {
+                  throwOnError: true,
+                  signal: run.signal,
+                },
+              )
+            ).data.id
+          : (run.sessionId ??
+            (
+              await api.session.create(
+                {
+                  directory: run.cwd,
+                  title: 'Dovo Studio task',
+                  permission,
+                },
+                {
+                  throwOnError: true,
+                  signal: run.signal,
+                },
+              )
+            ).data.id)
+      if (run.ephemeral && (!run.sessionId || run.forkSession)) ephemeralSessionId = sessionID
       if (run.sessionId)
         await api.session.update(
           {

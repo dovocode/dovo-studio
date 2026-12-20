@@ -155,6 +155,7 @@ function claudeOptions(
     ...(run.sessionId
       ? {
           resume: run.sessionId,
+          ...(run.forkSession ? { forkSession: true } : {}),
         }
       : {}),
     ...(run.agent.model
@@ -283,6 +284,11 @@ function claudeOptions(
       if (!current) return { behavior: 'deny', message: 'This Claude request has no active owner' }
       if (name === 'AskUserQuestion')
         return claudeQuestions(input, current, options.signal, binding.capabilities.unanswered)
+      if (current.disableSubagents && (name === 'Agent' || name === 'Task' || name === 'Subagent'))
+        return {
+          behavior: 'deny',
+          message: 'Subagent delegation is disabled for this read-only User turn',
+        }
       const disposition = claudeToolDisposition(current, name)
       const allowed =
         disposition === 'allow' ||
@@ -594,6 +600,7 @@ export function createClaudeAdapter(): AgentAdapter {
     }
     idle.delete(run.taskId)
     const reusable =
+      !run.forkSession &&
       previous &&
       previous.sessionId === run.sessionId &&
       previous.cwd === run.cwd &&

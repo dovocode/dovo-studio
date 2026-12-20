@@ -65,6 +65,7 @@ import {
   RuntimeRequestError,
 } from '@dovo/protocol'
 import {
+  midTurnAnswerResponseSchema,
   pendingMessageDestination,
   threadStartResultSchema,
   type PendingMessage,
@@ -1455,18 +1456,42 @@ export function Composer({
                   : {}),
               }
             : {}
+        const useMidTurnFork =
+          snapshot?.userAgentThreadsSupported === true &&
+          task.status === 'running' &&
+          task.runPhase !== 'finalizing' &&
+          !task.bot &&
+          encodedRequest.endpoint === '/api/tasks/message' &&
+          mode === 'queue' &&
+          !encodedRequest.queueOnly &&
+          !encodedRequest.sendNow &&
+          !attempt.current.plan &&
+          !attempt.current.turnSettings &&
+          !attachmentIds.length &&
+          text.trim().length > 0 &&
+          !text.trim().startsWith('/')
         const result = await (
-          encodedRequest.endpoint === '/api/tasks/steer'
+          useMidTurnFork
             ? request(
-                '/api/tasks/steer',
-                { ...sharedPayload, runId: attempt.current.runId },
-                threadStartResultSchema,
-              )
-            : request(
-                '/api/tasks/message',
-                { ...sharedPayload, ...messageFlags },
-                threadStartResultSchema,
-              )
+                '/api/tasks/mid-turn-answer',
+                { id: task.id, messageId: attempt.current.id, text },
+                midTurnAnswerResponseSchema,
+              ).then(() => ({
+                pending: false as const,
+                revision: undefined as number | undefined,
+                runtimeInstanceId: undefined as string | undefined,
+              }))
+            : encodedRequest.endpoint === '/api/tasks/steer'
+              ? request(
+                  '/api/tasks/steer',
+                  { ...sharedPayload, runId: attempt.current.runId },
+                  threadStartResultSchema,
+                )
+              : request(
+                  '/api/tasks/message',
+                  { ...sharedPayload, ...messageFlags },
+                  threadStartResultSchema,
+                )
         ).catch((cause: unknown) => {
           const fallback = resolveComposerSendRaceFallback(
             requestedAction,

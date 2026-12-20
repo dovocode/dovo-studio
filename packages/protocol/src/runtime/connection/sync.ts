@@ -230,9 +230,21 @@ const messagesSchema = mutableStruct({
     ]),
   ),
 })
+const snapshotStateFieldsRawSchema = snapshotSchema.mapFields(Struct.omit(['workspace']))
+export type SnapshotStateFields = Schema.Schema.Type<typeof snapshotStateFieldsRawSchema>
+const snapshotStateFieldsSchema: Schema.Codec<SnapshotStateFields, unknown> =
+  snapshotStateFieldsRawSchema
+
+const taskFieldsWithoutMessagesRawSchema = taskSchema.mapFields(Struct.omit(['messages']))
+export type TaskFieldsWithoutMessages = Schema.Schema.Type<
+  typeof taskFieldsWithoutMessagesRawSchema
+>
+const taskFieldsWithoutMessagesSchema: Schema.Codec<TaskFieldsWithoutMessages, unknown> =
+  taskFieldsWithoutMessagesRawSchema
+
 const snapshotDeltaRawSchema = mutableStruct({
   revision: Schema.optional(snapshotSchema.fields.revision),
-  state: Schema.optional(snapshotSchema.mapFields(Struct.omit(['workspace']))),
+  state: Schema.optional(snapshotStateFieldsSchema),
   stateDelta: Schema.optional(stateFieldDeltaSchema),
   stateCollections: Schema.optional(stateCollectionsDeltaSchema),
   workspace: mutableStruct({
@@ -252,7 +264,7 @@ const snapshotDeltaRawSchema = mutableStruct({
           mutableStruct({
             id: Schema.String,
             updatedAt: Schema.optional(Schema.NullOr(Schema.String)),
-            fields: Schema.optional(taskSchema.mapFields(Struct.omit(['messages']))),
+            fields: Schema.optional(taskFieldsWithoutMessagesSchema),
             fieldDelta: Schema.optional(taskFieldDeltaSchema),
             turns: Schema.optional(turnsDeltaSchema),
             files: Schema.optional(filesDeltaSchema),

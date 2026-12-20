@@ -34,6 +34,14 @@ export interface AcpLaunch {
 }
 export type AgentActivityKind = 'status' | 'tool'
 
+/** Thrown when `forkSession: true` is requested on a provider or version without native session fork. */
+export class SessionForkUnsupportedError extends Error {
+  constructor(message = 'This provider session does not support native session forking') {
+    super(message)
+    this.name = 'SessionForkUnsupportedError'
+  }
+}
+
 export interface AgentRun {
   /** New user input, before history and other context are added to the provider prompt. */
   nativeSkillText?: string
@@ -65,6 +73,10 @@ export interface AgentRun {
   /** Execute a user-authored native goal command, without the conversation wrapper. */
   goal?: import('@dovo/protocol').GoalCommand
   sessionId?: string
+  /** Fork from `sessionId` instead of resuming in-place, preserving the parent's cached prefix. */
+  forkSession?: boolean
+  /** Disable provider-native subagent delegation for this run (e.g. read-only User fork). */
+  disableSubagents?: boolean
   signal: AbortSignal
   /** Request a utility turn without tools. Image input remains available where supported. */
   tools?: 'none'

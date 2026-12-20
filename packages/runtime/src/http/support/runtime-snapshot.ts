@@ -1015,6 +1015,7 @@ export function runtimeSnapshot(
       browserNativeFeaturesSupported: true,
       pastedSecretsSupported: true,
       gitPushCancelSupported: true,
+      userAgentThreadsSupported: true,
       ...(agentWidgets.length ? { agentWidgets } : {}),
       ...(terminalBrowserOpens.length ? { terminalBrowserOpens } : {}),
       projectWorktreeTransfersSupported: true,

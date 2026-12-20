@@ -20,6 +20,11 @@ import {
   isPendingMessageReconciledBySnapshot,
   pendingMessageQueue,
   startingConversationMessage,
+  agentThreadStatusLine,
+  projectUserThread,
+  taskFamilyIds,
+  indexTaskSubagents,
+  type ThreadSplitMode,
   type PendingMessage,
   type ArtifactReference,
 } from '@dovo/protocol'
@@ -61,6 +66,7 @@ import { useSelectedWorkspace } from '../workspace-selector'
 import type { CheckpointReviewAction } from './checkpoint-review'
 import type { EvidenceAction } from '../chat/thread/task-evidence'
 import { ChatThread } from '../chat/thread/chat-thread'
+import { AgentThreadPane } from '../chat/thread/agent-thread-pane'
 import { Composer } from '../chat/composer/composer'
 import { MachineHandoffNotice } from './machine-handoff-notice'
 import { SpendPauseNotice } from './spend-pause-notice'
@@ -247,6 +253,7 @@ export function TaskConversation({
   const [linkParentBusy, setLinkParentBusy] = useState(false)
   const [linkParentError, setLinkParentError] = useState('')
   const [splitGridMode, setSplitGridMode] = useState(false)
+  const [threadSplitMode, setThreadSplitMode] = useState<ThreadSplitMode>('user')
   const [dismissedReasoningWarnTurn, setDismissedReasoningWarnTurn] = useState('')
   const viewerClientId = useRef(sharedViewerClientId)
   const [followRequest, setFollowRequest] = useState(0)
@@ -276,6 +283,17 @@ export function TaskConversation({
       const parentLink = removableThreadParent(task)
       const parentLinkId = parentLink?.parentTaskId
       const botJobBotId = task.botJob?.botId
+      const familyIds = taskFamilyIds(tasks, task.id)
+      const familyApprovals = (store.snapshot?.approvals ?? []).filter((item) =>
+        familyIds.has(item.taskId),
+      )
+      const familyQuestions = (store.snapshot?.questions ?? []).filter(
+        (item) => item.routing !== 'parent' && familyIds.has(item.taskId),
+      )
+      const familySecureInputs = (store.snapshot?.secureInputs ?? []).filter((item) =>
+        familyIds.has(item.taskId),
+      )
+      const activeSubagentCount = indexTaskSubagents(tasks)(task, true).length
       return {
         pendingMessages: store.pendingMessages,
         connection: store.connection,
@@ -283,9 +301,11 @@ export function TaskConversation({
           (repository) => repository.id === task.repositoryId,
         ),
         hasBlockingInput:
-          (store.snapshot?.questions ?? []).some((item) => item.taskId === task.id) ||
-          (store.snapshot?.secureInputs ?? []).some((item) => item.taskId === task.id) ||
-          (store.snapshot?.approvals ?? []).some((item) => item.taskId === task.id),
+          familyQuestions.length > 0 || familySecureInputs.length > 0 || familyApprovals.length > 0,
+        familyNeedsApproval: familyApprovals.length > 0,
+        familyNeedsInput: familyQuestions.length > 0 || familySecureInputs.length > 0,
+        activeSubagentCount,
+        userAgentThreadsSupported: store.snapshot?.userAgentThreadsSupported === true,
         detailLoaded:
           !store.snapshot?.detailTaskIds || store.snapshot.detailTaskIds.includes(task.id),
         request: store.request,
@@ -334,6 +354,10 @@ export function TaskConversation({
     connection,
     project,
     hasBlockingInput,
+    familyNeedsApproval,
+    familyNeedsInput,
+    activeSubagentCount,
+    userAgentThreadsSupported,
     detailLoaded,
     request,
     connected,
@@ -405,6 +429,65 @@ export function TaskConversation({
     [pendingScope],
   )
   const { id, messages, queue, turns, status, compactions } = task
+  const userProjection = useMemo(
+    () => (userAgentThreadsSupported ? projectUserThread(task) : null),
+    [userAgentThreadsSupported, task],
+  )
+  const hasAgentLaneActivity =
+    userAgentThreadsSupported &&
+    !temporary &&
+    (status !== 'draft' || messages.length > 0 || (turns?.length ?? 0) > 0) &&
+    (status === 'running' ||
+      activeSubagentCount > 0 ||
+      (task.agentThreadEventCount ?? 0) > 0 ||
+      (userProjection?.hiddenAssistantCount ?? 0) > 0 ||
+      threadSplitMode !== 'user')
+  const agentAnchorLabel = useMemo(() => {
+    const names = (task.subagents ?? []).map((worker) => worker.name).filter(Boolean)
+    if (!names.length) return undefined
+    const shown = names.slice(0, 3).join(', ')
+    const extra = names.length > 3 ? ` +${names.length - 3}` : ''
+    return `${names.length} ${names.length === 1 ? 'subagent' : 'subagents'} · ${shown}${extra}`
+  }, [task.subagents])
+  const pairStatusLine = useMemo(
+    () =>
+      agentThreadStatusLine({
+        working: status === 'running' || activeSubagentCount > 0,
+        activeSubagents: activeSubagentCount,
+        fileCount: task.files?.length ?? 0,
+        needsApproval: familyNeedsApproval,
+        needsInput: familyNeedsInput,
+        status,
+        activity: task.activity,
+      }),
+    [
+      status,
+      activeSubagentCount,
+      task.files?.length,
+      familyNeedsApproval,
+      familyNeedsInput,
+      task.activity,
+    ],
+  )
+  useEffect(() => {
+    if (!visible || !userAgentThreadsSupported || temporary) return
+    const order: readonly ThreadSplitMode[] = ['user', 'split', 'agent']
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || !event.altKey) return
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      event.preventDefault()
+      setThreadSplitMode((current) => {
+        const index = order.indexOf(current)
+        const next =
+          event.key === 'ArrowRight'
+            ? Math.min(order.length - 1, index + 1)
+            : Math.max(0, index - 1)
+        return order[next] ?? current
+      })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [visible, userAgentThreadsSupported, temporary])
 
   // Active-viewer push suppression lease (Tier 1 #3): mute phone pushes while focused on desktop/web.
   // Coalesce unmount clears across immediate thread switches so clicking another thread sends one lease.
@@ -793,51 +876,138 @@ export function TaskConversation({
             />
           ) : (
             <ArtifactOpenContext value={onArtifact}>
-              <ChatThread
-                evidenceRef={setEvidenceAction}
-                conversationArchivedAt={task.bot?.conversationArchivedAt}
-                emptyState={
-                  welcome ? (
-                    <TaskEmptyState
-                      task={task}
-                      disabled={projectMoving}
-                      onMoving={setProjectMoving}
-                      onSelectRemote={onSelectRemote}
-                      welcome
-                      projectName={project?.kind !== 'scratch' ? project?.name : undefined}
+              {hasAgentLaneActivity && (
+                <div
+                  data-user-agent-switcher
+                  className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/80 px-4 py-1.5 text-xs"
+                >
+                  <div
+                    role="tablist"
+                    aria-label="Thread view"
+                    className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5"
+                  >
+                    {(
+                      [
+                        ['user', 'User'],
+                        ['split', 'Split'],
+                        ['agent', 'Agent'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="tab"
+                        aria-selected={threadSplitMode === mode}
+                        onClick={() => setThreadSplitMode(mode)}
+                        className={`h-6 rounded px-2.5 text-[11px] font-medium transition-colors ${
+                          threadSplitMode === mode
+                            ? 'bg-background text-foreground shadow-2xs'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {pairStatusLine && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setThreadSplitMode((current) => (current === 'user' ? 'split' : 'user'))
+                      }
+                      className="min-w-0 truncate font-mono text-[11px] tabular-nums text-muted-foreground hover:text-foreground"
+                      title="Toggle Agent pane beside User thread"
+                    >
+                      {pairStatusLine}
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="flex min-h-0 flex-1">
+                {(threadSplitMode === 'user' ||
+                  threadSplitMode === 'split' ||
+                  !userAgentThreadsSupported) && (
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    <ChatThread
+                      evidenceRef={setEvidenceAction}
+                      conversationArchivedAt={task.bot?.conversationArchivedAt}
+                      lane={userAgentThreadsSupported ? 'user' : undefined}
+                      onInspectAgent={
+                        userAgentThreadsSupported
+                          ? () =>
+                              setThreadSplitMode((current) =>
+                                current === 'user' ? 'split' : current,
+                              )
+                          : undefined
+                      }
+                      agentAnchorLabel={agentAnchorLabel}
+                      emptyState={
+                        welcome ? (
+                          <TaskEmptyState
+                            task={task}
+                            disabled={projectMoving}
+                            onMoving={setProjectMoving}
+                            onSelectRemote={onSelectRemote}
+                            welcome
+                            projectName={project?.kind !== 'scratch' ? project?.name : undefined}
+                          />
+                        ) : undefined
+                      }
+                      onUseTemplate={useTemplate}
+                      footer={
+                        <>
+                          {!!task.watchCounts?.pipelines && (
+                            <TaskPipelineProgress key={task.id} taskId={task.id} active={visible} />
+                          )}
+                          {!task.example && (
+                            <InlineThreadSuggestions
+                              taskId={task.id}
+                              active={visible}
+                              onUseSuggestion={(text) => {
+                                setTemplateInsert({ id: randomUUID(), text, taskId: task.id })
+                                setComposerCollapsed(false)
+                              }}
+                            />
+                          )}
+                        </>
+                      }
+                      active={visible}
+                      followRequest={followRequest}
+                      onReadingHistory={readingHistory}
+                      onManagePulls={() => setManagePullTask(task.id)}
+                      task={displayedTask}
+                      onTerminal={onTerminal}
+                      onBrowser={onBrowser}
+                      onPullLink={onPullLink}
+                      revealMessage={revealMessage}
+                      onRevealHandled={onRevealHandled}
+                      pending={threadPending.length ? threadPending : undefined}
                     />
-                  ) : undefined
-                }
-                onUseTemplate={useTemplate}
-                footer={
-                  <>
-                    {!!task.watchCounts?.pipelines && (
-                      <TaskPipelineProgress key={task.id} taskId={task.id} active={visible} />
-                    )}
-                    {!task.example && (
-                      <InlineThreadSuggestions
-                        taskId={task.id}
+                  </div>
+                )}
+                {userAgentThreadsSupported &&
+                  (threadSplitMode === 'split' || threadSplitMode === 'agent') && (
+                    <div
+                      className={`flex min-h-0 min-w-0 flex-1 flex-col ${
+                        threadSplitMode === 'split' ? 'border-l border-border/70' : ''
+                      }`}
+                    >
+                      <AgentThreadPane
+                        task={displayedTask}
+                        fileCount={task.files?.length ?? 0}
                         active={visible}
-                        onUseSuggestion={(text) => {
-                          setTemplateInsert({ id: randomUUID(), text, taskId: task.id })
-                          setComposerCollapsed(false)
-                        }}
+                        activeSubagents={activeSubagentCount}
+                        needsApproval={familyNeedsApproval}
+                        needsInput={familyNeedsInput}
+                        onTerminal={onTerminal}
+                        onBrowser={onBrowser}
+                        onPullLink={onPullLink}
+                        onManagePulls={() => setManagePullTask(task.id)}
+                        onOpenAgents={onOpenAgents}
                       />
-                    )}
-                  </>
-                }
-                active={visible}
-                followRequest={followRequest}
-                onReadingHistory={readingHistory}
-                onManagePulls={() => setManagePullTask(task.id)}
-                task={displayedTask}
-                onTerminal={onTerminal}
-                onBrowser={onBrowser}
-                onPullLink={onPullLink}
-                revealMessage={revealMessage}
-                onRevealHandled={onRevealHandled}
-                pending={threadPending.length ? threadPending : undefined}
-              />
+                    </div>
+                  )}
+              </div>
             </ArtifactOpenContext>
           )}
           {/* Priority-ordered Attention Slot: blocking decisions take sole focus above the composer. */}

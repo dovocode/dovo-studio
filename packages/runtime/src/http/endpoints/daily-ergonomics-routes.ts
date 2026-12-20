@@ -11,6 +11,7 @@ import {
   inboxStateSyncSchema,
   linkSubthreadsRequestSchema,
   mergeInboxState,
+  midTurnAnswerRequestSchema,
   prQuickApproveRequestSchema,
   promoteSubthreadRequestSchema,
   resumeParentRequestSchema,
@@ -69,6 +70,8 @@ const DAILY_ERGONOMICS_PREFIXES = [
   '/api/inbox/state/sync',
   '/api/tasks/device-handoff',
   '/api/tasks/resume-parent',
+  '/api/tasks/agent-thread',
+  '/api/tasks/mid-turn-answer',
   '/api/preferences/appearance-sync',
 ] as const
 
@@ -718,6 +721,30 @@ export function createDailyErgonomicsRoute(s: Services) {
           yield* serviceResult(body(request, 8 * 1024)),
         )
         return s.tasks.resumeParent(input.taskId)
+      }
+
+      // Paginated Agent-thread coordination event log
+      if (path === '/api/tasks/agent-thread') {
+        const raw = (yield* serviceResult(body(request, 8 * 1024))) as Record<
+          string,
+          unknown
+        > | null
+        const id = typeof raw?.id === 'string' ? raw.id : ''
+        if (!id) throw new HttpError(400, 'Missing task id')
+        s.store.taskSummary(id)
+        const before = typeof raw?.before === 'string' ? raw.before : undefined
+        const limit = typeof raw?.limit === 'number' ? raw.limit : undefined
+        return s.agentThread.page(id, before, limit)
+      }
+
+      // Mid-turn User thread reply via ephemeral cached prefix fork (or direct/queued fallback)
+      if (path === '/api/tasks/mid-turn-answer') {
+        requireHuman()
+        const input = decode(
+          midTurnAnswerRequestSchema,
+          yield* serviceResult(body(request, 256 * 1024)),
+        )
+        return yield* serviceResult(s.tasks.midTurnAnswer(input.id, input.messageId, input.text))
       }
 
       // Wave 6: Opt-in cross-device appearance sync (#29)

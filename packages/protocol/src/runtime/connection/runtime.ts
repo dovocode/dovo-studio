@@ -983,6 +983,8 @@ export const snapshotSchema = mutableStruct({
   pastedSecretsSupported: Schema.optional(Schema.Literal(true)),
   /** Abort in-progress Git push / commit-and-push operations cleanly. */
   gitPushCancelSupported: Schema.optional(Schema.Literal(true)),
+  /** Separate User & Agent thread panes with settled-only User projection and cached mid-turn prefix fork. */
+  userAgentThreadsSupported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),
   projectWorktreeTransfersSupported: Schema.optional(Schema.Boolean),

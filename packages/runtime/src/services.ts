@@ -79,6 +79,7 @@ import { LiveActivities } from './notifications/live-activities.js'
 import { TitleGeneration } from './agents/tasks/title-generation.js'
 import { Attachments } from './storage/attachments.js'
 import { Activity } from './storage/activity.js'
+import { AgentThreadStore } from './storage/agent-thread.js'
 import { PullCache } from './scm/pulls/pull-cache.js'
 import { PipelineWatch } from './scm/tasks/pipeline-watch.js'
 import { PullRequestWatch } from './scm/tasks/pull-request-watch.js'
@@ -189,6 +190,7 @@ export function createServices(
   if (typeof deviceSyncKey !== 'string' || !/^[a-f0-9]{64}$/.test(deviceSyncKey))
     throw new Error('Invalid persisted device sync key')
   const activity = new Activity(db)
+  const agentThread = new AgentThreadStore(db)
   const threadServers = new ThreadServers(runtimeId)
   const commands = new Commands(db)
   const preferences = new RuntimePreferences(
@@ -543,6 +545,7 @@ export function createServices(
   const leapfrog = new LeapfrogStore(db)
   const botIntelligence = new BotIntelligenceStore(db)
   const threadBarriers = new ThreadWaitBarrierStore(db)
+  tasks.setAgentThread(agentThread)
   tasks.setTurnObserver((event) => {
     competitive.otlp.recordSpan({
       name: 'agent.turn',
@@ -1277,6 +1280,7 @@ export function createServices(
     mcpSkillsDiscovery,
     sessionLifecycle,
     activity,
+    agentThread,
     commands,
     pulls,
     pullCache,
@@ -1628,6 +1632,7 @@ export interface Services {
   sessionLifecycle: SessionLifecycleStore
   botAvatars: BotAvatars
   activity: Activity
+  agentThread: AgentThreadStore
   taskReviews: TaskReviews
   fileReviews: FileReviews
   pullCodeReviews: PullCodeReviews

@@ -11,7 +11,11 @@ import {
 } from '@agentclientprotocol/sdk/experimental/v2'
 import { goalCommandText, isImageAttachment } from '@dovo/protocol'
 import { AcpCompactUnsupportedError } from '../../tasks/compaction.js'
-import type { AgentRun, AcpLaunch } from '../../execution/types.js'
+import {
+  SessionForkUnsupportedError,
+  type AgentRun,
+  type AcpLaunch,
+} from '../../execution/types.js'
 import { acpMcpServers } from '../../configuration/mcp-settings.js'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
 import {
@@ -523,26 +527,44 @@ export function createAcpV2Adapter(options?: { prewarm?: boolean | (() => boolea
                 }
               : {}),
           }
+          const canFork = !!(capabilities as { fork?: unknown }).fork
+          if (run.sessionId && run.forkSession && !canFork)
+            throw new SessionForkUnsupportedError(
+              'This ACP v2 agent does not advertise session/fork support.',
+            )
           if (!run.sessionId) sessionUpdates.lastCostUsd = 0
-          state.resuming = !!run.sessionId
-          if (run.sessionId) registerSession(run.sessionId)
+          state.resuming = !!run.sessionId && !run.forkSession
+          if (run.sessionId && !run.forkSession) registerSession(run.sessionId)
           const session = await connection.control(
-            run.sessionId
-              ? connection.rpc.request('session/resume', {
-                  sessionId: run.sessionId,
-                  cwd: run.cwd,
-                  mcpServers,
-                  ...sessionOptions,
-                })
-              : connection.rpc.request('session/new', {
-                  cwd: run.cwd,
-                  mcpServers,
-                  ...sessionOptions,
-                }),
+            run.sessionId && run.forkSession
+              ? (connection.rpc.request as (method: string, params: unknown) => Promise<Session>)(
+                  'session/fork',
+                  {
+                    sessionId: run.sessionId,
+                    cwd: run.cwd,
+                    mcpServers,
+                    ...sessionOptions,
+                  },
+                )
+              : run.sessionId
+                ? connection.rpc.request('session/resume', {
+                    sessionId: run.sessionId,
+                    cwd: run.cwd,
+                    mcpServers,
+                    ...sessionOptions,
+                  })
+                : connection.rpc.request('session/new', {
+                    cwd: run.cwd,
+                    mcpServers,
+                    ...sessionOptions,
+                  }),
             'session setup',
           )
           const returnedId = 'sessionId' in session ? session.sessionId : undefined
-          sessionId = run.sessionId ?? (typeof returnedId === 'string' ? returnedId : undefined)
+          sessionId =
+            (run.forkSession ? undefined : run.sessionId) ??
+            (typeof returnedId === 'string' ? returnedId : undefined)
+          if (run.forkSession && sessionId) registerSession(sessionId)
           if (!sessionId) throw new Error('ACP v2 agent did not return a session id')
           state.compact =
             session.availableCommands?.some((command) => command.name === 'compact') ??

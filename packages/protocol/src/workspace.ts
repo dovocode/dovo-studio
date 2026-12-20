@@ -515,6 +515,12 @@ export function turnSettingsLabel(settings: TurnSettings) {
   const reasoning = settings.reasoning ? reasoningShortLabel(settings.reasoning) : ''
   return reasoning ? `${model} · ${reasoning}` : model
 }
+export const messageAudienceSchema: Schema.Codec<'user' | 'agent', 'user' | 'agent'> =
+  Schema.Literals(['user', 'agent'])
+export const turnTriggerSchema: Schema.Codec<
+  'user' | 'subagent' | 'mixed',
+  'user' | 'subagent' | 'mixed'
+> = Schema.Literals(['user', 'subagent', 'mixed'])
 export const messageSchema = mutableStruct({
   /** Runtime-authored source; client sends cannot choose another sender. */
   source: Schema.optional(messageSourceSchema),
@@ -524,6 +530,12 @@ export const messageSchema = mutableStruct({
   text: Schema.String,
   /** Runtime-generated delegated result, distinct from a user prompt. */
   subagentResultId: Schema.optional(Schema.String),
+  /** Runtime-authored visibility lane. Omitted defaults to `'user'` for backward compatibility. */
+  audience: Schema.optional(messageAudienceSchema),
+  /** Ephemeral mid-turn prefix-fork exchange folded cleanly into the User lane. */
+  forkedMidTurn: Schema.optional(Schema.Boolean),
+  /** True when a mid-turn prefix fork also handed a directive off to the live Agent. */
+  forkedSteered: Schema.optional(Schema.Boolean),
   /** Physical execution owning this input or response; steering retains the same execution. */
   turnId: Schema.optional(Schema.String),
   /** Exact completed provider-message offsets within accumulated assistant text. */
@@ -588,6 +600,21 @@ export type SubagentNotification = {
   subagentResultId?: string
   createdAt: string
 }
+export type MidTurnUserContextEntry = {
+  id: string
+  userText: string
+  assistantText: string
+  createdAt: string
+}
+export const midTurnUserContextEntrySchema: Schema.Codec<
+  MidTurnUserContextEntry,
+  MidTurnUserContextEntry
+> = mutableStruct({
+  id: Schema.String,
+  userText: Schema.String,
+  assistantText: Schema.String,
+  createdAt: Schema.String,
+})
 export const subagentNotificationSchema: Schema.Codec<SubagentNotification, SubagentNotification> =
   mutableStruct({
     id: Schema.String,
@@ -650,6 +677,12 @@ export const turnSchema = mutableStruct({
   providerRetry: Schema.optional(providerRetrySchema),
   /** One user-visible run can contain replacement provider attempts. */
   runId: Schema.optional(Schema.String),
+  /** Runtime-authored turn trigger. Omitted defaults to `'user'`. */
+  trigger: Schema.optional(turnTriggerSchema),
+  /** Whether this turn settled with zero active or pending child work (safe for User lane). */
+  settled: Schema.optional(Schema.Boolean),
+  /** Logical execution group linking a user request and its subagent-triggered continuations. */
+  executionGroupId: Schema.optional(Schema.String),
   usageAccount: Schema.optional(usageAccountSchema),
   runtimeHost: Schema.optional(Schema.String),
   branch: Schema.optional(Schema.String),
@@ -842,6 +875,8 @@ export const taskSchema = mutableStruct({
       inputMessageIds: mutableArray(Schema.String),
       /** Internal child notifications admitted atomically; never user conversation messages. */
       subagentInputs: Schema.optional(mutableArray(subagentNotificationSchema)),
+      /** Completed ephemeral mid-turn User-thread Q&A exchanges appended to the tail of the next Agent prompt. */
+      midTurnUserContext: Schema.optional(mutableArray(midTurnUserContextEntrySchema)),
       turnSettings: Schema.optional(turnSettingsSchema),
       promptAccepted: Schema.Boolean,
       providerStartup: Schema.optional(providerStartupStepSchema),
@@ -1220,6 +1255,11 @@ export const taskSchema = mutableStruct({
   queue: Schema.optional(mutableArray(queuedMessageSchema)),
   /** Durable child notifications, separate from editable user follow-ups. */
   subagentInbox: Schema.optional(mutableArray(subagentNotificationSchema)),
+  /** Durable mid-turn User-thread Q&A exchanges waiting to append to the tail of the next Agent turn. */
+  pendingMidTurnContext: Schema.optional(mutableArray(midTurnUserContextEntrySchema)),
+  /** Runtime-owned coordination event counters for the Agent thread pane. */
+  agentThreadEventCount: Schema.optional(Schema.Number),
+  agentThreadRevision: Schema.optional(Schema.Number),
   queuePaused: Schema.optional(Schema.Boolean),
   restartRecovery: Schema.optional(
     mutableStruct({

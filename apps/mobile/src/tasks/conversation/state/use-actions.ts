@@ -18,6 +18,7 @@ import {
   planModeIssue,
   responses,
   generatedTitleSchema,
+  midTurnAnswerResponseSchema,
   snapshotSchema,
   taskSchema,
   threadStartResultSchema,
@@ -108,6 +109,7 @@ const selectConversationActionRuntime = (runtime: Runtime) => {
     queuePausePreservationSupported: s?.queuePausePreservationSupported === true,
     queueRestoreReceiptsSupported: s?.queueRestoreReceiptsSupported === true,
     queueRestorePlanSupported: s?.queueRestorePlanSupported === true,
+    userAgentThreadsSupported: s?.userAgentThreadsSupported === true,
   }
 }
 
@@ -1016,8 +1018,36 @@ export function useConversationActions(task: Task, visible = true) {
                   : {}),
               }
             : {}
-        const primarySendEffect =
-          encodedRequest.endpoint === '/api/tasks/steer'
+        const useMidTurnFork =
+          connected &&
+          !deferSend &&
+          snapshot?.userAgentThreadsSupported === true &&
+          task.status === 'running' &&
+          task.runPhase !== 'finalizing' &&
+          !task.bot &&
+          encodedRequest.endpoint === '/api/tasks/message' &&
+          mode === 'queue' &&
+          !encodedRequest.queueOnly &&
+          !encodedRequest.sendNow &&
+          !attempt.plan &&
+          !attempt.turnSettings &&
+          !attachmentIds.length &&
+          text.trim().length > 0 &&
+          !text.trim().startsWith('/')
+        const primarySendEffect = useMidTurnFork
+          ? callEffect(
+              '/api/tasks/mid-turn-answer',
+              { id: task.id, messageId: attempt.id, text },
+              midTurnAnswerResponseSchema,
+            ).pipe(
+              Effect.map(() => ({
+                ok: true,
+                pending: false as const,
+                revision: undefined as number | undefined,
+                runtimeInstanceId: undefined as string | undefined,
+              })),
+            )
+          : encodedRequest.endpoint === '/api/tasks/steer'
             ? callEffect(
                 '/api/tasks/steer',
                 { ...sharedPayload, runId: attempt.runId },

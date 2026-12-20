@@ -217,13 +217,17 @@ export function sharedThreadContent(task: {
     text: string
     createdAt?: string
     subagentResultId?: string
+    audience?: 'user' | 'agent'
   }[]
 }): Extract<SharedContent, { kind: 'thread' }> {
   return {
     kind: 'thread',
     title: task.title,
     messages: task.messages
-      .filter((message) => !message.subagentResultId && !!message.text.trim())
+      .filter(
+        (message) =>
+          !message.subagentResultId && message.audience !== 'agent' && !!message.text.trim(),
+      )
       .map(({ id, role, text, createdAt }) => ({ id, role, text, createdAt })),
   }
 }

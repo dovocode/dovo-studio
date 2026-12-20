@@ -234,6 +234,11 @@ function groupConversationTurns(
   const runs = new Map<string, string>()
   let nextRun: string | undefined
   for (const message of [...task.messages].reverse()) {
+    if (message.forkedMidTurn) {
+      // Mid-turn forked Q&A is its own logical exchange; do not let a later Agent run absorb it.
+      nextRun = undefined
+      continue
+    }
     const turn = owners.get(message.id)
     if (turn) nextRun = turn.runId ?? turn.id
     if (message.role === 'user') {
@@ -245,9 +250,21 @@ function groupConversationTurns(
   let currentRun: string | undefined
   for (const message of task.messages) {
     const owner = owners.get(message.id)
-    const run = message.role === 'user' ? runs.get(message.id) : owner?.runId
+    const run = message.forkedMidTurn
+      ? undefined
+      : message.role === 'user'
+        ? runs.get(message.id)
+        : owner?.runId
+    const previousGroup = groups[groups.length - 1]
+    const crossesForkBoundary =
+      Boolean(previousGroup) &&
+      ((message.role === 'assistant' &&
+        !message.forkedMidTurn &&
+        previousGroup!.messages.some((item) => item.forkedMidTurn)) ||
+        (message.role === 'user' && message.forkedMidTurn))
     if (
       !groups.length ||
+      crossesForkBoundary ||
       (message.role === 'user' && (!run || run !== currentRun)) ||
       (message.role === 'assistant' && run && currentRun && run !== currentRun)
     ) {

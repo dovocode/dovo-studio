@@ -181,6 +181,7 @@ export const opencodeV2Adapter = {
         if (link.access === 'read-only')
           permissions.push({ action: 'edit', resource: `${link.path}/**`, effect: 'deny' })
       }
+      if (run.disableSubagents) permissions.push({ action: 'task', resource: '*', effect: 'deny' })
       permissions.push({ action: 'dovo_*', resource: '*', effect: 'deny' })
       for (const name of registered)
         permissions.push({
@@ -210,27 +211,31 @@ export const opencodeV2Adapter = {
       }
       if (model && variant) model.variant = variant
       const sessionID =
-        run.sessionId ??
-        (
-          await api.session.create(
-            {
-              title: 'Dovo Studio task',
-              ...(model ? { model } : {}),
-              location,
-              permissions,
-            },
-            { signal: run.signal },
-          )
-        ).id
-      if (run.ephemeral && !run.sessionId) ephemeralSessionId = sessionID
+        run.sessionId && run.forkSession
+          ? (await api.session.fork({ sessionID: run.sessionId }, { signal: run.signal })).id
+          : (run.sessionId ??
+            (
+              await api.session.create(
+                {
+                  title: 'Dovo Studio task',
+                  ...(model ? { model } : {}),
+                  location,
+                  permissions,
+                },
+                { signal: run.signal },
+              )
+            ).id)
+      if (run.ephemeral && (!run.sessionId || run.forkSession)) ephemeralSessionId = sessionID
       if (run.sessionId) {
-        const active = await api.session.active({ signal: run.signal })
-        if (active[sessionID]) {
-          await api.session.interrupt({ sessionID }, { signal: run.signal })
-          await api.session.wait(
-            { sessionID },
-            { signal: AbortSignal.any([run.signal, AbortSignal.timeout(10000)]) },
-          )
+        if (!run.forkSession) {
+          const active = await api.session.active({ signal: run.signal })
+          if (active[sessionID]) {
+            await api.session.interrupt({ sessionID }, { signal: run.signal })
+            await api.session.wait(
+              { sessionID },
+              { signal: AbortSignal.any([run.signal, AbortSignal.timeout(10000)]) },
+            )
+          }
         }
         await api.session.update({ sessionID, permissions }, { signal: run.signal })
         if (model) await api.session.switchModel({ sessionID, model }, { signal: run.signal })

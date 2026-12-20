@@ -150,6 +150,8 @@ export class TaskQueue {
       unsnooze?: boolean
       clearCompletedTodos?: boolean
       source?: MessageSource
+      /** Optional visibility lane override (e.g. runtime-generated agent handoffs). */
+      audience?: 'user' | 'agent'
       /** One read-only planning turn; it cannot steer a run with broader access. */
       plan?: boolean
     } = {},
@@ -178,6 +180,7 @@ export class TaskQueue {
     // consumes composer state; form answers, review actions and child input leave it intact.
     const humanSubmission =
       (!options.source || options.source.kind === 'user') &&
+      options.audience !== 'agent' &&
       !response &&
       !review &&
       !subagentResultId
@@ -251,6 +254,7 @@ export class TaskQueue {
             id: messageId,
             role: 'user',
             source: options.source ?? { kind: 'user' },
+            ...(options.audience ? { audience: options.audience } : {}),
             ...(options.turnSettings ? { turnSettings: options.turnSettings } : {}),
             text,
             ...(attachments.length ? { attachments } : {}),
@@ -473,8 +477,18 @@ export class TaskQueue {
             ].map((input) => [input.id, input]),
           ).values(),
         ]
+        const pendingMidTurn = [
+          ...new Map(
+            [
+              ...(!t.runAttempt?.promptAccepted ? (t.runAttempt?.midTurnUserContext ?? []) : []),
+              ...(t.pendingMidTurnContext ?? []),
+            ].map((entry) => [entry.id, entry]),
+          ).values(),
+        ]
         // Compaction accepts no normal prompt; keep results for the following agent turn.
-        const subagentInputs = message?.text.trim() === '/compact' ? [] : pendingSubagentInputs
+        const isCompact = message?.text.trim() === '/compact'
+        const subagentInputs = isCompact ? [] : pendingSubagentInputs
+        const midTurnUserContext = isCompact ? [] : pendingMidTurn
         if (t.queue?.length && !message && !subagentInputs.length)
           throw new HttpError(409, 'Resume the first queued message to continue')
         const queue = t.queue?.filter((item) => item.id !== message?.id) ?? []
@@ -503,6 +517,7 @@ export class TaskQueue {
               }
             : {}),
           subagentInbox: subagentInputs.length ? [] : pendingSubagentInputs,
+          pendingMidTurnContext: midTurnUserContext.length ? [] : pendingMidTurn,
           status: 'running',
           runPhase: 'preparing',
           ...(attemptId ? { activeRunId: attemptId } : {}),
@@ -510,6 +525,7 @@ export class TaskQueue {
             runId,
             inputMessageIds: message ? [message.id] : [],
             ...(subagentInputs.length ? { subagentInputs } : {}),
+            ...(midTurnUserContext.length ? { midTurnUserContext } : {}),
             promptAccepted: false,
             ...(message?.turnSettings ? { turnSettings: message.turnSettings } : {}),
           },

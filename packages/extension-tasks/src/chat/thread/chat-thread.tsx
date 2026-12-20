@@ -22,6 +22,9 @@ import {
   taskTranscript,
   readConversationHistory,
   responses,
+  projectUserThread,
+  type HiddenAgentWorkAnchor,
+  type ThreadLane,
 } from '@dovo/protocol'
 import {
   matchesApplicationShortcut,
@@ -115,6 +118,9 @@ export function ChatThread({
   conversationArchivedAt,
   footer,
   emptyState,
+  lane,
+  onInspectAgent,
+  agentAnchorLabel,
 }: {
   task: Pick<
     Task,
@@ -128,6 +134,9 @@ export function ChatThread({
       historyBefore: Task['historyBefore']
       historyRevision: Task['historyRevision']
     }
+  lane?: ThreadLane
+  onInspectAgent?: () => void
+  agentAnchorLabel?: string
   onUseTemplate?: (prompt: string) => void
   /** Shows the terminal after a chat command ran in it. */
   onTerminal?: (terminalId: string) => void
@@ -153,7 +162,12 @@ export function ChatThread({
   const [recentScope, setRecentScope] = useState('')
   const onRecentReady = useCallback(() => setRecentScope(linkScope), [linkScope])
   const history = useConversationHistory(liveTask, recentScope === linkScope)
-  const task = history.task
+  const userProjection = useMemo(
+    () => (lane === 'user' ? projectUserThread(history.task) : null),
+    [lane, history.task],
+  )
+  const task = userProjection ? userProjection.task : history.task
+  const hiddenAnchors = userProjection?.hiddenAnchors
   const turnWindow = useMemo(() => new TurnWindow(), [linkScope])
   const { openLink, openPullLink } = useStudioHost()
   const openLinkDetails = (target: LinkTarget) =>
@@ -566,6 +580,9 @@ export function ChatThread({
       actionTask,
       actionsByMessage,
       actionScope,
+      hiddenAnchors,
+      onInspectAgent,
+      agentAnchorLabel,
     }),
     [
       task.id,
@@ -589,6 +606,9 @@ export function ChatThread({
       actionTask,
       actionsByMessage,
       actionScope,
+      hiddenAnchors,
+      onInspectAgent,
+      agentAnchorLabel,
     ],
   )
   if (emptyDraft && emptyState) return emptyState
@@ -945,6 +965,9 @@ type TurnContent = Pick<
   actionTask?: Task
   actionsByMessage: ReadonlyMap<string, readonly ThreadAction[]>
   actionScope?: number
+  hiddenAnchors?: ReadonlyMap<string, HiddenAgentWorkAnchor>
+  onInspectAgent?: () => void
+  agentAnchorLabel?: string
 }
 
 type ChatTurnSectionProps = {
@@ -981,7 +1004,9 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
     a.pullStatus !== b.pullStatus ||
     a.proofSummary !== b.proofSummary ||
     a.recordedChecks !== b.recordedChecks ||
-    a.actionScope !== b.actionScope
+    a.actionScope !== b.actionScope ||
+    a.onInspectAgent !== b.onInspectAgent ||
+    a.agentAnchorLabel !== b.agentAnchorLabel
   )
     return false
   const groupTurnId = next.group.turn?.id
@@ -1008,6 +1033,7 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
     if (nextTurn && a.activity.byTurn.get(nextTurn.id) !== b.activity.byTurn.get(nextTurn.id))
       return false
     if (a.compactions.get(id) !== b.compactions.get(id)) return false
+    if (a.hiddenAnchors?.get(id) !== b.hiddenAnchors?.get(id)) return false
     if ((a.highlightedMessage === id) !== (b.highlightedMessage === id)) return false
     if (
       (a.pending?.find((item) => item.message.id === id) ?? null) !==
@@ -1056,6 +1082,9 @@ const ChatTurnSection = memo(function ChatTurnSection({
     actionTask,
     actionsByMessage,
     actionScope,
+    hiddenAnchors,
+    onInspectAgent,
+    agentAnchorLabel,
     ...messageProps
   } = content
   return (
@@ -1109,6 +1138,50 @@ const ChatTurnSection = memo(function ChatTurnSection({
                       pending={pending?.find((item) => item.message.id === message.id) ?? null}
                       restoreNotice={restoreNotice}
                     />
+                    {message.role === 'assistant' && message.forkedMidTurn && (
+                      <div
+                        data-midturn-badge={message.forkedSteered ? 'steered' : 'synced'}
+                        className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`size-1.5 rounded-full ${
+                            message.forkedSteered ? 'bg-sky-400' : 'bg-muted-foreground/60'
+                          }`}
+                        />
+                        <span>
+                          {message.forkedSteered
+                            ? 'Passed to Agent · Running turn updated'
+                            : 'Answered while working · Synced to next Agent turn'}
+                        </span>
+                      </div>
+                    )}
+                    {(() => {
+                      const anchor = hiddenAnchors?.get(message.id)
+                      if (!anchor) return null
+                      const summary =
+                        agentAnchorLabel ||
+                        `${anchor.hiddenStepCount} background ${anchor.hiddenStepCount === 1 ? 'step' : 'steps'}`
+                      return (
+                        <button
+                          type="button"
+                          data-agent-work-anchor
+                          onClick={() => onInspectAgent?.()}
+                          className="group inline-flex w-fit max-w-full items-center gap-2 rounded-full border border-border/60 bg-muted/35 px-3 py-1 text-[11px] text-muted-foreground transition-colors hover:border-border hover:bg-muted/60 hover:text-foreground"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`size-1.5 shrink-0 rounded-full ${
+                              content.taskRunning ? 'animate-pulse bg-sky-400' : 'bg-emerald-400/80'
+                            }`}
+                          />
+                          <span className="truncate">{summary}</span>
+                          <span className="shrink-0 font-medium text-foreground/80 group-hover:text-foreground">
+                            Inspect ›
+                          </span>
+                        </button>
+                      )
+                    })()}
                     {actionTask &&
                       actionsByMessage
                         .get(message.id)

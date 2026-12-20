@@ -4,7 +4,12 @@ import { createMessageConnection } from 'vscode-jsonrpc/node'
 import { Schema } from 'effect'
 import { decode, mutableStruct, effectivePermissionPolicy, isImageAttachment } from '@dovo/protocol'
 import { processEnvironment } from '../../../process.js'
-import type { AgentAdapter, AgentInput, AgentRun } from '../../execution/types.js'
+import {
+  SessionForkUnsupportedError,
+  type AgentAdapter,
+  type AgentInput,
+  type AgentRun,
+} from '../../execution/types.js'
 import { stopOwnedChild } from '../../execution/stop-owned-child.js'
 import {
   mcpHeaders,
@@ -315,13 +320,29 @@ export function createVibeAdapter(): AgentAdapter {
         decode(vibeServerInfo, await request('initialize', vibeInitialize))
         await rpc.sendNotification('initialized', {})
         const options = vibeSessionOptions(run)
-        const response = decode(
-          sessionResponse,
-          await request(run.sessionId ? 'session/resume' : 'session/start', {
+        const sessionMethod = run.sessionId
+          ? run.forkSession
+            ? 'session/fork'
+            : 'session/resume'
+          : 'session/start'
+        let rawSessionResponse: unknown
+        try {
+          rawSessionResponse = await request(sessionMethod, {
             ...(run.sessionId ? { sessionId: run.sessionId } : {}),
             agentConfig: options,
-          }),
-        )
+          })
+        } catch (error) {
+          if (
+            run.forkSession &&
+            error instanceof Error &&
+            /method not found|unsupported|unknown method/i.test(error.message)
+          )
+            throw new SessionForkUnsupportedError(
+              'Installed Mistral Vibe server does not support session/fork (requires v3.2+).',
+            )
+          throw error
+        }
+        const response = decode(sessionResponse, rawSessionResponse)
         sessionId = response.state.session.id
         run.onSession(sessionId)
         await request('session/ready/wait', { sessionId })
