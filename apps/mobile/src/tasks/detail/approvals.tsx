@@ -6,6 +6,7 @@ import {
   runtimeComputerName,
   activitySchema,
   approvalActions,
+  formatApprovalCountdown,
   taskFamilyIds,
   taskInputOwner,
   taskInputVisible,
@@ -79,7 +80,7 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
         ? visibleApprovals
             .map(
               (item) =>
-                `${item.id}:${item.taskId}:${item.title}:${item.taskId !== taskId ? (tasks.find((child) => child.id === item.taskId)?.title ?? '') : ''}`,
+                `${item.id}:${item.taskId}:${item.title}:${item.expiresAt ?? ''}:${item.taskId !== taskId ? (tasks.find((child) => child.id === item.taskId)?.title ?? '') : ''}`,
             )
             .join('\0')
         : '',
@@ -178,6 +179,14 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
     remoteInputsKey && snapshot ? snapshot.workspace.tasks.find((t) => t.id === taskId) : undefined
   const remoteInputs = !approvalId && task ? taskRemoteHumanInputs(task) : []
   const pendingCount = approvals.length + remoteInputs.length
+  const hasApprovalCountdown = approvals.some((item) => Boolean(item.expiresAt))
+  const [countdownNow, setCountdownNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!hasApprovalCountdown) return
+    setCountdownNow(Date.now())
+    const timer = setInterval(() => setCountdownNow(Date.now()), 15_000)
+    return () => clearInterval(timer)
+  }, [hasApprovalCountdown])
   return (
     <>
       {pendingCount > 1 && (
@@ -206,6 +215,7 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
       )}
       {approvals.map((item) => {
         const actions = approvalActions(item)
+        const countdown = formatApprovalCountdown(item, countdownNow)
         const immediate = actions.filter(
           ({ decision }) => decision === 'approve' || decision === 'deny',
         )
@@ -246,13 +256,15 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
               <InterfaceText
                 values={{
                   value0: computerName || runtimeComputerName({ profile, snapshot }),
-                  value1:
-                    item.taskId !== taskId &&
-                    uiText(' · For child thread: {value0}', {
-                      value0:
-                        snapshot?.workspace.tasks.find((child) => child.id === item.taskId)
-                          ?.title ?? item.taskId,
-                    }),
+                  value1: `${
+                    item.taskId !== taskId
+                      ? uiText(' · For child thread: {value0}', {
+                          value0:
+                            snapshot?.workspace.tasks.find((child) => child.id === item.taskId)
+                              ?.title ?? item.taskId,
+                        })
+                      : ''
+                  }${countdown ? ` · ${countdown.label}` : ''}`,
                 }}
               >
                 {'Permission request · {value0}{value1}'}

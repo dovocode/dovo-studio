@@ -1,1 +1,5 @@
-export { startReconnecting } from '@dovo/durable-connections'
+export {
+  startReconnecting,
+  isPermanentTerminalError,
+  type ReconnectingOptions,
+} from '@dovo/durable-connections'

@@ -1,7 +1,14 @@
 import { Directory, File, Paths } from 'expo-file-system'
 import { writeAsStringAsync, deleteAsync, makeDirectoryAsync } from 'expo-file-system/legacy'
 import { digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto'
-import { createRuntimeReadCache, type CacheStorage, type RuntimeConnection } from '@dovo/protocol'
+import {
+  boundReadCacheIndex,
+  createRuntimeReadCache,
+  readCacheBytes,
+  readCacheIndex,
+  type CacheStorage,
+  type RuntimeConnection,
+} from '@dovo/protocol'
 const digest = (value: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, value)
 const root = () => new Directory(Paths.document, 'runtime-read-cache')
 async function fileFor(key: string) {
@@ -34,6 +41,36 @@ function isCompleteJson(value: string | null) {
     return false
   }
 }
+
+type PendingIndexPublication = {
+  kept: Array<{ key: string; bytes: number }>
+  evict: string[]
+}
+
+const reconciledPrefixes = new Set<string>()
+
+async function reconcilePendingIndex(prefix: string): Promise<void> {
+  if (reconciledPrefixes.has(prefix)) return
+  reconciledPrefixes.add(prefix)
+  const journalKey = `${prefix}_index.pending`
+  const raw = await storage.getItem(journalKey)
+  if (!raw) return
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingIndexPublication>
+    if (Array.isArray(parsed.kept)) {
+      await storage.setItem(`${prefix}_index`, JSON.stringify(parsed.kept))
+    }
+    if (Array.isArray(parsed.evict)) {
+      for (const oldKey of parsed.evict) {
+        if (typeof oldKey === 'string') await storage.removeItem(prefix + oldKey)
+      }
+    }
+  } catch {
+    // Discard corrupt recovery journal without harming valid entries.
+  }
+  await storage.removeItem(journalKey).catch(() => {})
+}
+
 // Large histories exceed AsyncStorage's Android SQLite limits. Use app-private files.
 const storage: CacheStorage = {
   async getItem(key) {
@@ -74,8 +111,36 @@ const storage: CacheStorage = {
   async removePrefix(prefix) {
     const match = /^dovo\.read-cache\.v1\.([a-f0-9]{64})\.$/.exec(prefix)
     if (!match) throw new Error('Invalid offline cache namespace')
+    for (const key of reconciledPrefixes) if (key.startsWith(prefix)) reconciledPrefixes.delete(key)
     const directory = new Directory(root(), match[1])
     await deleteAsync(directory.uri, { idempotent: true })
+  },
+  async writeIndexedItem(prefix, key, value, limit, maxBytes) {
+    await reconcilePendingIndex(prefix)
+    await storage.setItem(prefix + key, value)
+    const rawIndex = await storage.getItem(`${prefix}_index`)
+    const previous: Array<{ key: string; bytes: number }> = []
+    for (const item of readCacheIndex(rawIndex)) {
+      if (typeof item === 'string') {
+        const existing = await storage.getItem(prefix + item)
+        previous.push({ key: item, bytes: existing === null ? 0 : readCacheBytes(existing) })
+      } else {
+        previous.push(item)
+      }
+    }
+    const entries = [
+      ...previous.filter((item) => item.key !== key),
+      { key, bytes: readCacheBytes(value) },
+    ]
+    const kept = boundReadCacheIndex(entries, limit, maxBytes)
+    const evict = entries.slice(0, entries.length - kept.length).map((old) => old.key)
+    const journalKey = `${prefix}_index.pending`
+    const publication: PendingIndexPublication = { kept, evict }
+    // Persist the publication plan first so an OS termination mid-eviction can finish cleanly on next startup.
+    await storage.setItem(journalKey, JSON.stringify(publication))
+    await storage.setItem(`${prefix}_index`, JSON.stringify(kept))
+    for (const oldKey of evict) await storage.removeItem(prefix + oldKey)
+    await storage.removeItem(journalKey).catch(() => {})
   },
 }
 export const mobileReadCache = (connection: RuntimeConnection) =>

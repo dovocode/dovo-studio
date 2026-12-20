@@ -203,6 +203,7 @@ export { subagentElapsed, subagentMetadata } from '@dovo/protocol'
 export {
   startPolling,
   startReconnecting,
+  isPermanentTerminalError,
   startSocketHeartbeat,
   startMcpAppTools,
   clientTaskScope,

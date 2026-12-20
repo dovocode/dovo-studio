@@ -12,6 +12,7 @@ import {
   type WorkspaceRecovery,
   runtimeComputerName,
   runtimeConnectionMap,
+  summarizeMissingCapabilities,
 } from '@dovo/protocol'
 import { DeviceHostSettings } from './device-host-settings'
 import { ComputerUpdates } from './computer-updates'
@@ -214,6 +215,16 @@ export default function DevicesScreen() {
         {!!overviews.length && (
           <Action label={uiText('Connection map')} secondary onPress={() => setShowMap(true)} />
         )}
+        {overviews.map((entry) => {
+          if (!entry.connected) return null
+          const summary = summarizeMissingCapabilities(entry.snapshot, runtimeComputerName(entry))
+          if (summary.count === 0) return null
+          return (
+            <Text key={`cap:${entry.profile.id}`} style={styles.muted}>
+              {summary.headline}
+            </Text>
+          )
+        })}
         <ServiceUrlSettings />
         <AccountPanel
           onPair={(address) => {

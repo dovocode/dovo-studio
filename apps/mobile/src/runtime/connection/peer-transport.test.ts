@@ -302,26 +302,47 @@ it('retires a Wi-Fi tunnel when the default route changes without an offline eve
   }
 })
 
-it('triggers handover recovery when internet reachability drops and returns on the same network', async () => {
-  const tunnel = {
+it('keeps established direct tunnels alive on transient reachability drops while closing relay tunnels', async () => {
+  const directTunnel = {
     address: 'http://127.0.0.1:12345',
     close: vi.fn<() => void>(),
     alive: () => true,
     route: () => 'direct' as const,
   }
-  native.open.mockResolvedValue(tunnel)
+  native.open.mockResolvedValueOnce(directTunnel)
   setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, isInternetReachable: true })
   await resolvePeerTransport(address, config, signal())
   expect(
     setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, isInternetReachable: false }),
   ).toBe(false)
-  expect(tunnel.close).toHaveBeenCalledOnce()
+  expect(directTunnel.close).not.toHaveBeenCalled()
   expect(
     setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, isInternetReachable: true }),
   ).toBe(true)
   expect(
     setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, isInternetReachable: true }),
   ).toBe(false)
+
+  const relayTunnel = {
+    address: 'http://127.0.0.1:12346',
+    close: vi.fn<() => void>(),
+    alive: () => true,
+    route: () => 'relay' as const,
+  }
+  const relayConfig = { origin: 'https://connect.dovo.studio', secret: 'b'.repeat(64) }
+  const relayAddress = peerAddress(relayConfig)
+  preparePeerConnection(relayConfig)
+  try {
+    native.open.mockResolvedValueOnce(relayTunnel)
+    await resolvePeerTransport(relayAddress, relayConfig, signal())
+    expect(
+      setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, isInternetReachable: false }),
+    ).toBe(false)
+    expect(relayTunnel.close).toHaveBeenCalledOnce()
+    expect(directTunnel.close).not.toHaveBeenCalled()
+  } finally {
+    forgetPeerConnection(relayAddress)
+  }
 })
 
 it('cancels speculative peer negotiation when its last caller aborts, but preserves shared callers', async () => {

@@ -5,6 +5,7 @@ import {
   resolveThreadRuntime,
   approvalActions,
   classifyApprovalActionKind,
+  formatApprovalCountdown,
   taskInputVisible,
   taskRemoteHumanInputs,
   taskFailureVersion,
@@ -14,7 +15,7 @@ import { EditableApprovalArgsForm } from '../competitive-workspace-ui'
 import { randomUUID } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { approvalShortcutKeys, useApprovalShortcuts } from '@dovo/studio-ui/human-input-shortcuts'
 import { responses, useStudioHost, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
@@ -65,7 +66,7 @@ export function RunControls({
         ? visibleApprovals
             .map(
               (a) =>
-                `${a.id}:${a.taskId}:${a.title}:${a.taskId !== task.id ? (tasks.find((c) => c.id === a.taskId)?.title ?? '') : ''}`,
+                `${a.id}:${a.taskId}:${a.title}:${a.expiresAt ?? ''}:${a.taskId !== task.id ? (tasks.find((c) => c.id === a.taskId)?.title ?? '') : ''}`,
             )
             .join('\0')
         : '',
@@ -171,6 +172,14 @@ export function RunControls({
         )
       : []
   const pendingCount = approvals.length + remoteInputs.length
+  const hasApprovalCountdown = approvals.some((approval) => Boolean(approval.expiresAt))
+  const [countdownNow, setCountdownNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!hasApprovalCountdown) return
+    setCountdownNow(Date.now())
+    const timer = setInterval(() => setCountdownNow(Date.now()), 15_000)
+    return () => clearInterval(timer)
+  }, [hasApprovalCountdown])
   const missingApproval = approvalId && !approvals.some((approval) => approval.id === approvalId)
   const controls = useRef<HTMLDivElement>(null)
   useApprovalShortcuts({
@@ -308,6 +317,7 @@ export function RunControls({
                 ? extractEditableFields(approval.detail)
                 : []
               const editingThis = editingApprovalId === approval.id && editableFields.length > 0
+              const countdown = formatApprovalCountdown(approval, countdownNow)
               return (
                 <section
                   key={approval.id}
@@ -342,6 +352,16 @@ export function RunControls({
                         </p>
                         <p className="break-words text-xs text-muted-foreground">
                           {uiText('Permission request')} · {executionHost}
+                          {countdown && (
+                            <span
+                              className={
+                                countdown.urgent ? 'font-medium text-status-warning' : undefined
+                              }
+                            >
+                              {' '}
+                              · {countdown.label}
+                            </span>
+                          )}
                           {approval.taskId !== task.id && (
                             <>
                               {' '}

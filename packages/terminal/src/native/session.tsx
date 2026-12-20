@@ -15,7 +15,7 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { createRuntimeClient, type RuntimeConnection } from '@dovo/protocol'
-import { startReconnecting } from '@dovo/client-runtime'
+import { isPermanentTerminalError, startReconnecting } from '@dovo/client-runtime'
 import {
   fontFallbackNotice,
   nativeFontFamilySupported,
@@ -233,6 +233,13 @@ export function NativeTerminalSession({
         })
       },
       (cause) => setError(`${cause.message} Reconnecting…`),
+      {
+        isPermanentError: isPermanentTerminalError,
+        onParked: (cause) => {
+          setStatus('')
+          setError(`${cause.message} Reconnect when ready.`)
+        },
+      },
     )
     // Cleanup closes the socket and cancels retries on a true background stay, when hidden,
     // or when the id/loader changes. Inactive states (permission prompts) keep the session.

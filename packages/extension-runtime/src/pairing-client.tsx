@@ -19,6 +19,7 @@ import {
   sameRuntimeConnection,
   PAIRING_PROTOCOL_VERSION,
   pairingAddress,
+  summarizeMissingCapabilities,
 } from '@dovo/protocol'
 import { ComputerUpdates } from './computer-updates'
 import { Effect } from 'effect'
@@ -483,7 +484,25 @@ export function PairingClient({
                     </ol>
                   )}
                   {entry.connected ? (
-                    <ConnectionRoutes connection={entry.profile.connection} />
+                    <>
+                      <ConnectionRoutes connection={entry.profile.connection} />
+                      {(() => {
+                        const summary = summarizeMissingCapabilities(
+                          entry.snapshot,
+                          entry.profile.name,
+                        )
+                        return summary.count > 0 ? (
+                          <p className="mt-1 break-words text-xs text-status-warning">
+                            {summary.headline}{' '}
+                            {summary.missing
+                              .slice(0, 3)
+                              .map((item) => item.label)
+                              .join(', ')}
+                            {summary.count > 3 ? ` (+${summary.count - 3} more)` : ''}
+                          </p>
+                        ) : null
+                      })()}
+                    </>
                   ) : (
                     <p className="truncate text-xs text-muted-foreground">
                       {entry.profile.connection.address}

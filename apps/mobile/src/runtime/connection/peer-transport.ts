@@ -113,8 +113,30 @@ export function setPeerConnectionNetwork(state: {
   const reconnected = !online && state.isConnected === true
   online = state.isConnected ?? online
   const changed = changedType || changedRoute
-  if (changed || state.isConnected === false || lostReachability) closePeerConnections()
-  else if (reconnected || becameReachable) publish()
+  if (changed || state.isConnected === false) {
+    closePeerConnections()
+  } else if (lostReachability) {
+    // Keep already-established direct LAN/VPN tunnels alive (their heartbeat probes will detect real drops),
+    // while aborting pending negotiations and closing internet-dependent relay tunnels.
+    generation++
+    const previousAttempts = [...attempts.values()]
+    const previousReplacements = [...replacing.values()]
+    attempts.clear()
+    replacing.clear()
+    pending.clear()
+    for (const attempt of previousAttempts) attempt.abort()
+    for (const replacement of previousReplacements) replacement.abort()
+    for (const [address, tunnel] of tunnels) {
+      if (tunnel.route?.() !== 'direct') {
+        tunnels.delete(address)
+        consumers.delete(address)
+        tunnel.close()
+      }
+    }
+    publish()
+  } else if (reconnected || becameReachable) {
+    publish()
+  }
   return online && (changed || reconnected || becameReachable)
 }
 export function forgetPeerConnection(address: string) {

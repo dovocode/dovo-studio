@@ -11,11 +11,18 @@ export const detailDraftPressureMessage =
 
 /** A key that stays the same after an app restart. It holds no pairing credentials. */
 export type SavedDraftKey = string & { readonly computerDraftKey: unique symbol }
+export type DetailDraftOverflowStorage = {
+  read(key: string): Promise<string | null>
+  write(key: string, value: string): Promise<void>
+  remove(key: string): Promise<void>
+}
 export type DetailDraftStorage = {
   getAllKeys(): Promise<readonly string[]>
   getItem(key: string): Promise<string | null>
   setItem(key: string, value: string): Promise<void>
   removeItem(key: string): Promise<void>
+  /** Optional app-private file backing for oversized (>512 KB) credential-free drafts. */
+  overflow?: DetailDraftOverflowStorage
 }
 type DetailDraftPersistence<A> = {
   /** Stable storage name for this editor type. */
@@ -53,6 +60,13 @@ export type DetailDrafts<A, K extends string = string> = {
 const storagePrefix = 'dovo.detail-drafts.v1.'
 /** Android AsyncStorage cannot read a row larger than about 2 MB. */
 export const detailDraftStorageLimit = 512_000
+/** Maximum size for app-private overflow draft files (16 MB). */
+export const detailDraftOverflowLimit = 16 * 1024 * 1024
+const overflowMarker = JSON.stringify({ __dovoOverflowDraft: 1 })
+
+function isOverflowMarker(raw: string): boolean {
+  return raw === overflowMarker
+}
 // The runtime projects saved MCP credentials as references. Any other value is a typed credential.
 const storedSecretPrefix = 'dovo-stored-secret:'
 function hasLiteralCredential(value: unknown, sensitive = false): boolean {
@@ -94,7 +108,7 @@ export function createDetailDrafts<A>({
   const durable = persist && createDurableEntries(persist, entries, isClean, notify, notifyAll)
   return {
     subscribe(key: string, listener: () => void) {
-      durable?.load(true)
+      durable?.load(true, key)
       const entry = listeners.get(key) ?? new Set<() => void>()
       entry.add(listener)
       listeners.set(key, entry)
@@ -104,7 +118,7 @@ export function createDetailDrafts<A>({
       }
     },
     read(key: string) {
-      durable?.load(false)
+      durable?.load(false, key)
       const value = entries.get(key)
       if (value !== undefined) {
         entries.delete(key)
@@ -160,9 +174,13 @@ function createDurableEntries<A>(
   const decodeEntry = Schema.decodeUnknownResult(schema)
   const encodeEntry = Schema.encodeSync(schema)
   const issues = new Map<string, Exclude<DraftStorageStatus, 'read-failed'>>()
-  /** Fields edited before the saved records load. `all` means the edit replaced the whole draft. */
+  /** Fields edited before the saved record loads. `all` means the edit replaced the whole draft. */
   const editedBeforeLoad = new Map<string, ReadonlySet<keyof A> | 'all'>()
   const dirty = new Set<string>()
+  const knownKeys = new Set<string>()
+  const hydratedKeys = new Set<string>()
+  const hydratingKeys = new Set<string>()
+  const requestedKeys = new Set<string>()
   let state: 'idle' | 'loading' | 'loaded' | 'failed' = 'idle'
   let writing = false
   let saving: string | undefined
@@ -171,7 +189,8 @@ function createDurableEntries<A>(
     state === 'failed' ? 'read-failed' : issues.get(key)
   /** A failed read cannot save anything until a retry. Otherwise a key settles after its save. */
   const isSettled = (key: string) =>
-    state === 'failed' || (state === 'loaded' && !dirty.has(key) && saving !== key)
+    state === 'failed' ||
+    (state === 'loaded' && !hydratingKeys.has(key) && !dirty.has(key) && saving !== key)
   const wake = () => {
     for (const [key, listeners] of waiters)
       if (isSettled(key)) {
@@ -185,38 +204,98 @@ function createDurableEntries<A>(
     else issues.delete(key)
     notify(key)
   }
+  const applyRawRecord = (key: string, raw: string | null) => {
+    const edited = editedBeforeLoad.get(key)
+    editedBeforeLoad.delete(key)
+    if (raw === null || edited === 'all') return
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      parsed = undefined
+    }
+    const result = decodeEntry(parsed)
+    if (Result.isFailure(result)) setIssue(key, 'unreadable')
+    else {
+      const current = entries.get(key)
+      entries.set(
+        key,
+        edited && current !== undefined
+          ? withEdits(current, result.success, edited)
+          : result.success,
+      )
+      notify(key)
+    }
+  }
+  const readRecord = async (key: string): Promise<string | null> => {
+    const raw = await storage.getItem(prefix + key)
+    if (raw === null) return null
+    if (isOverflowMarker(raw)) {
+      if (!storage.overflow) return null
+      return await storage.overflow.read(prefix + key)
+    }
+    return raw
+  }
+  const hydrateKey = async (key: string) => {
+    if (hydratedKeys.has(key) || hydratingKeys.has(key)) return
+    if (!knownKeys.has(key)) {
+      hydratedKeys.add(key)
+      editedBeforeLoad.delete(key)
+      wake()
+      return
+    }
+    hydratingKeys.add(key)
+    try {
+      const raw = await readRecord(key)
+      hydratedKeys.add(key)
+      applyRawRecord(key, raw)
+      if (dirty.has(key)) void flush()
+    } catch (error) {
+      console.warn(`Could not read saved ${name} draft:`, error)
+      state = 'failed'
+      notifyAll()
+    } finally {
+      hydratingKeys.delete(key)
+      wake()
+    }
+  }
   const load = async () => {
     state = 'loading'
     try {
       const keys = (await storage.getAllKeys()).filter((key) => key.startsWith(prefix))
-      const records = await Promise.all(
-        keys.map(async (key) => [key.slice(prefix.length), await storage.getItem(key)] as const),
+      knownKeys.clear()
+      for (const fullKey of keys) knownKeys.add(fullKey.slice(prefix.length))
+      // Phase 1: load requested/dirty keys first so the active editor renders in O(1) I/O.
+      const priority = [...new Set([...requestedKeys, ...dirty])].filter((key) =>
+        knownKeys.has(key),
       )
-      // Apply nothing until every record is read, so a retry starts from the same state.
+      const prioritySet = new Set(priority)
+      const rest = [...knownKeys].filter((key) => !prioritySet.has(key))
+      const records: Array<readonly [string, string | null]> = []
+      for (const key of priority) {
+        records.push([key, await readRecord(key)] as const)
+      }
+      // Phase 2: hydrate remaining keys in small bounded batches (avoiding a giant Promise.all spike).
+      const batchSize = 4
+      for (let i = 0; i < rest.length; i += batchSize) {
+        const chunk = rest.slice(i, i + batchSize)
+        const batch = await Promise.all(
+          chunk.map(async (key) => [key, await readRecord(key)] as const),
+        )
+        records.push(...batch)
+      }
+      // Apply nothing until every record is read, so a failed read retries from a clean state.
       for (const [key, raw] of records) {
-        const edited = editedBeforeLoad.get(key)
-        if (raw === null || edited === 'all') continue
-        let parsed: unknown
-        try {
-          parsed = JSON.parse(raw)
-        } catch {
-          parsed = undefined
-        }
-        const result = decodeEntry(parsed)
-        if (Result.isFailure(result)) setIssue(key, 'unreadable')
-        else {
-          const current = entries.get(key)
-          entries.set(
-            key,
-            edited && current !== undefined
-              ? withEdits(current, result.success, edited)
-              : result.success,
-          )
-          notify(key)
+        hydratedKeys.add(key)
+        applyRawRecord(key, raw)
+      }
+      for (const key of requestedKeys) {
+        if (!knownKeys.has(key)) {
+          hydratedKeys.add(key)
+          editedBeforeLoad.delete(key)
         }
       }
       state = 'loaded'
-      editedBeforeLoad.clear()
       void flush()
     } catch (error) {
       console.warn(`Could not read saved ${name} drafts:`, error)
@@ -230,36 +309,60 @@ function createDurableEntries<A>(
     try {
       if (value === undefined || isClean(value)) {
         await storage.removeItem(prefix + key)
+        await storage.overflow?.remove(prefix + key)
+        knownKeys.delete(key)
         setIssue(key, undefined)
         return
       }
       const encoded = encodeEntry(value)
       const raw = JSON.stringify(encoded)
-      const excluded = hasLiteralCredential(encoded)
-        ? 'credential'
-        : raw.length > detailDraftStorageLimit
-          ? 'too-large'
-          : undefined
-      // An older saved copy must not come back in place of the text kept in memory.
-      if (excluded) await storage.removeItem(prefix + key)
-      else await storage.setItem(prefix + key, raw)
-      setIssue(key, excluded)
+      if (hasLiteralCredential(encoded)) {
+        // An older saved copy must not come back in place of the text kept in memory.
+        await storage.removeItem(prefix + key)
+        await storage.overflow?.remove(prefix + key)
+        knownKeys.delete(key)
+        setIssue(key, 'credential')
+        return
+      }
+      if (raw.length > detailDraftStorageLimit) {
+        if (storage.overflow && raw.length <= detailDraftOverflowLimit) {
+          await storage.overflow.write(prefix + key, raw)
+          await storage.setItem(prefix + key, overflowMarker)
+          knownKeys.add(key)
+          setIssue(key, undefined)
+          return
+        }
+        await storage.removeItem(prefix + key)
+        await storage.overflow?.remove(prefix + key)
+        knownKeys.delete(key)
+        setIssue(key, 'too-large')
+        return
+      }
+      await storage.setItem(prefix + key, raw)
+      await storage.overflow?.remove(prefix + key)
+      knownKeys.add(key)
+      setIssue(key, undefined)
     } catch (error) {
       console.warn(`Could not save a ${name} draft on this device:`, error)
       setIssue(key, 'write-failed')
     }
   }
   const flush = async () => {
-    // Edits wait in memory until every saved record is read. A write before then could replace a
+    // Edits wait in memory until the index is read. A write before then could replace a
     // record that no read has seen, and a read that fails must leave saved records untouched.
     if (writing || state !== 'loaded') return
     writing = true
     try {
       for (let key = dirty.values().next(); !key.done; key = dirty.values().next()) {
-        dirty.delete(key.value)
-        saving = key.value
+        const target = key.value
+        if (knownKeys.has(target) && !hydratedKeys.has(target)) {
+          await hydrateKey(target)
+          if ((state as string) !== 'loaded') return
+        }
+        dirty.delete(target)
+        saving = target
         try {
-          await save(key.value)
+          await save(target)
         } finally {
           saving = undefined
         }
@@ -271,11 +374,17 @@ function createDurableEntries<A>(
   }
   return {
     /** An editor that opens again retries a failed read. A render never does. */
-    load(retryFailed: boolean) {
-      if (state === 'idle' || (retryFailed && state === 'failed')) void load()
+    load(retryFailed: boolean, key?: string) {
+      if (key) requestedKeys.add(key)
+      if (state === 'idle' || (retryFailed && state === 'failed')) {
+        void load()
+      } else if (state === 'loaded' && key && !hydratedKeys.has(key)) {
+        void hydrateKey(key)
+      }
     },
     changed(key: string, fields?: readonly (keyof A)[]) {
-      if (state !== 'loaded') {
+      requestedKeys.add(key)
+      if (!hydratedKeys.has(key)) {
         const edited = editedBeforeLoad.get(key)
         editedBeforeLoad.set(
           key,
@@ -283,25 +392,29 @@ function createDurableEntries<A>(
         )
       }
       dirty.add(key)
-      // A change can come before any editor reads. Its save needs a completed read first.
+      // A change can come before any editor reads. Its save needs a completed index read first.
       if (state === 'idle') void load()
       else void flush()
     },
     initialized(key: string) {
+      requestedKeys.add(key)
       if (state === 'idle') void load()
+      else if (state === 'loaded' && !hydratedKeys.has(key)) void hydrateKey(key)
       // A default is saved with the user's text, never alone. After a read it can join text that
       // loaded or was typed. Before that, a saved draft replaces a default, and an edit made during
       // startup is saved after the read with the default in it. Removing a record for a clean form could delete a saved
       // record that this device could not read.
       const value = entries.get(key)
-      if (state === 'loaded' && value !== undefined && !isClean(value)) {
+      if (state === 'loaded' && hydratedKeys.has(key) && value !== undefined && !isClean(value)) {
         dirty.add(key)
         void flush()
       }
     },
     status,
     settled(key: string) {
+      requestedKeys.add(key)
       if (state === 'idle') void load()
+      else if (state === 'loaded' && !hydratedKeys.has(key)) void hydrateKey(key)
       if (isSettled(key)) return Promise.resolve(status(key))
       return new Promise<DraftStorageStatus | undefined>((resolve) => {
         const listeners = waiters.get(key) ?? new Set()

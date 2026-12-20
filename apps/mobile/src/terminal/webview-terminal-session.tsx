@@ -5,7 +5,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { createRuntimeClient, mutableStruct, decode, responses } from '@dovo/protocol'
 import { useApplicationState } from '../runtime/state/application-state'
 import { useEffect, useRef } from 'react'
-import { startReconnecting } from '@dovo/client-runtime'
+import { isPermanentTerminalError, startReconnecting } from '@dovo/client-runtime'
 import { AppState, KeyboardAvoidingView, Platform, View } from 'react-native'
 import { Text } from '../ui/content/text'
 import { WebView } from 'react-native-webview'
@@ -133,6 +133,13 @@ export function WebViewTerminalSession({
         })
       },
       (error) => setError(uiText('{value0} Reconnecting…', { value0: error.message })),
+      {
+        isPermanentError: isPermanentTerminalError,
+        onParked: (cause) => {
+          setStatus('')
+          setError(cause.message)
+        },
+      },
     )
     // Effect cleanup closes the socket and cancels retries on a true background stay.
     // Inactive permission prompts and Control Center preserve the healthy session.

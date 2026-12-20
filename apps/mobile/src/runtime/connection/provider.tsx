@@ -253,10 +253,29 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         150 + Math.round(Math.random() * 250),
       )
     }
+    const lastRecoveryByOwner = new Map<string, { at: number; route: string }>()
+    const recoverOwner = (owner: RuntimeProfile, route: string, force: boolean) => {
+      if (entryRef.current[owner.id]?.unauthorized) return false
+      const now = Date.now()
+      const previous = lastRecoveryByOwner.get(owner.id)
+      // Coalesce back-to-back foreground resume and network-read attempts for the same route,
+      // while allowing a confirmed route/type handover to supersede immediately.
+      if (!force && previous && previous.route === route && now - previous.at < 1500) {
+        return false
+      }
+      lastRecoveryByOwner.set(owner.id, { at: now, route })
+      if (owner.connection.peer && isPeerAddress(owner.connection.address)) {
+        void preconnectPeerConnection(owner.connection.address).catch(() => {})
+      }
+      retryRuntimeSync(owner.connection)
+      return true
+    }
+    let lastNetworkRouteKey = 'unknown'
     const updateNetwork = (state: Network.NetworkState) => {
       const wasOnline = networkAvailable.current
       networkAvailable.current = state.isConnected ?? networkAvailable.current
       setNetworkConnected(networkAvailable.current)
+      lastNetworkRouteKey = `${state.type ?? 'unknown'}:${String(state.isConnected)}:${String(state.isInternetReachable)}`
       const handover = setPeerConnectionNetwork(state)
       if (handover || (wasOnline && !networkAvailable.current)) resetRuntimeNetworkRoutes()
       if (!handover) return
@@ -265,12 +284,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       // Abort the old sync ticket and reconnect now, rather than refreshing an
       // OPEN socket or waiting for a ticket issued on the previous network.
       for (const owner of current.current.profiles) {
-        if (entryRef.current[owner.id]?.unauthorized) continue
         if (owner.id !== selected?.id && !warmSyncs.current.has(owner.id)) continue
-        if (owner.connection.peer && isPeerAddress(owner.connection.address)) {
-          void preconnectPeerConnection(owner.connection.address).catch(() => {})
-        }
-        retryRuntimeSync(owner.connection)
+        recoverOwner(owner, lastNetworkRouteKey, true)
       }
       if (selected && !entryRef.current[selected.id]?.unauthorized) {
         wakeSelectedLive.current?.()
@@ -309,25 +324,33 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         // while the app is suspended without delivering a background listener event.
         if (suspendedMs >= 10_000) resetRuntimeNetworkRoutes()
         const resumeNetworkSeq = networkEventSeq
+        const resumeSelected = () => {
+          if (disposed) return
+          const selected = current.current.profiles.find(
+            (item) => item.id === current.current.activeId,
+          )
+          if (
+            selected &&
+            networkAvailable.current &&
+            recoverOwner(selected, lastNetworkRouteKey, false)
+          ) {
+            sharedStateSync.current?.retry()
+            mutationRecoveryWorker.current?.refresh()
+          }
+        }
+        // Race the network check briefly (120 ms) so a handover and foreground resume coalesce into one recovery.
+        const resumeFallback = setTimeout(resumeSelected, 120)
         void Network.getNetworkStateAsync().then(
           (currentState) => {
+            clearTimeout(resumeFallback)
             if (!disposed && networkEventSeq === resumeNetworkSeq) updateNetwork(currentState)
+            resumeSelected()
           },
-          () => {},
+          () => {
+            clearTimeout(resumeFallback)
+            resumeSelected()
+          },
         )
-        // Reconnect dropped sockets and refresh pending mutations immediately on foreground
-        // return instead of waiting for background poll backoff or socket timeout.
-        const selected = current.current.profiles.find(
-          (item) => item.id === current.current.activeId,
-        )
-        if (selected && networkAvailable.current && !entryRef.current[selected.id]?.unauthorized) {
-          if (selected.connection.peer && isPeerAddress(selected.connection.address)) {
-            void preconnectPeerConnection(selected.connection.address).catch(() => {})
-          }
-          retryRuntimeSync(selected.connection)
-          sharedStateSync.current?.retry()
-          mutationRecoveryWorker.current?.refresh()
-        }
       } else {
         setPeerConnectionsAppState(state)
       }

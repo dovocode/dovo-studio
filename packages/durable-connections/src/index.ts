@@ -24,7 +24,11 @@ export type {
   StateStorage,
   DurableStateOptions,
 } from './state.js'
-export { startReconnecting } from './reconnecting.js'
+export {
+  startReconnecting,
+  isPermanentTerminalError,
+  type ReconnectingOptions,
+} from './reconnecting.js'
 export { startReplication, type ReplicationOptions } from './replication.js'
 export { jsonStateStorage } from './storage.js'
 export { startPolling } from './polling.js'

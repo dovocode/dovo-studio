@@ -5,6 +5,7 @@ import type { RuntimeConnection } from '../connection/runtime.js'
 import { snapshotSchema } from '../connection/runtime.js'
 export const runtimeSnapshotCacheSchema = mutableStruct({
   cacheId: Schema.optional(Schema.String),
+  offlinePartial: Schema.optional(Schema.Boolean),
   snapshot: snapshotSchema,
   lastSeen: Schema.NullOr(isoDateTime(Schema.String)),
   pulls: Schema.NullOr(
@@ -146,7 +147,93 @@ const instances = new WeakMap<
     }>
   >
 >()
-const writers = new WeakMap<CacheStorage, Semaphore.Semaphore>()
+const writers = new WeakMap<CacheStorage, Map<string, Semaphore.Semaphore>>()
+
+function writerForOrigin(storage: CacheStorage, origin: string): Semaphore.Semaphore {
+  let byOrigin = writers.get(storage)
+  if (!byOrigin) {
+    byOrigin = new Map()
+    writers.set(storage, byOrigin)
+  }
+  let semaphore = byOrigin.get(origin)
+  if (!semaphore) {
+    semaphore = Effect.runSync(Semaphore.make(1))
+    byOrigin.set(origin, semaphore)
+  }
+  return semaphore
+}
+
+/**
+ * Compacts an oversized RuntimeSnapshotCache (>32 MB) into a bounded startup snapshot so
+ * offline startup keeps workspace metadata, recent threads, and pending approvals/questions
+ * instead of deleting the entire offline cache.
+ */
+function compactOversizedSnapshotCache(value: unknown, level: 'light' | 'minimal'): unknown {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  const snapshot = record.snapshot
+  if (!snapshot || typeof snapshot !== 'object') return null
+  const snap = snapshot as Record<string, unknown>
+  const workspace = snap.workspace
+  if (!workspace || typeof workspace !== 'object') return null
+  const ws = workspace as Record<string, unknown>
+  if (!Array.isArray(ws.tasks)) return null
+
+  const rawTasks = ws.tasks as Array<Record<string, unknown>>
+  const sorted = [...rawTasks].sort((a, b) => {
+    const aRunning = a.status === 'running' ? 1 : 0
+    const bRunning = b.status === 'running' ? 1 : 0
+    if (aRunning !== bRunning) return bRunning - aRunning
+    const aTime =
+      typeof a.updatedAt === 'string'
+        ? a.updatedAt
+        : typeof a.createdAt === 'string'
+          ? a.createdAt
+          : ''
+    const bTime =
+      typeof b.updatedAt === 'string'
+        ? b.updatedAt
+        : typeof b.createdAt === 'string'
+          ? b.createdAt
+          : ''
+    return bTime.localeCompare(aTime)
+  })
+  const keptLimit = level === 'light' ? 60 : 25
+  const compactedTasks = sorted.slice(0, keptLimit).map((task) => {
+    const rawMessages = Array.isArray(task.messages)
+      ? (task.messages as Array<Record<string, unknown>>)
+      : []
+    const messages =
+      level === 'light'
+        ? rawMessages.slice(-2).map((msg) => {
+            const text = typeof msg.text === 'string' ? msg.text : ''
+            return {
+              ...msg,
+              text: text.length > 4000 ? `${text.slice(0, 4000)}…` : text,
+              ...(Array.isArray(msg.attachments) ? { attachments: [] } : {}),
+            }
+          })
+        : []
+    return {
+      ...task,
+      messages,
+      files: [],
+      ...(Array.isArray(task.turns) ? { turns: task.turns.slice(-1) } : {}),
+    }
+  })
+
+  return {
+    ...record,
+    offlinePartial: true,
+    snapshot: {
+      ...snap,
+      workspace: {
+        ...ws,
+        tasks: compactedTasks,
+      },
+    },
+  }
+}
 const storageEffect = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => new ReadCacheError({ cause }) })
 const runCache = async <A>(effect: Effect.Effect<A, ReadCacheError>): Promise<A> => {
@@ -208,12 +295,7 @@ export function createRuntimeReadCache(
   const isClosed = () =>
     closed ||
     (captured !== undefined && (!captured.valid || storage.generationCurrent?.(captured) === false))
-  let writer = writers.get(storage)
-  if (!writer) {
-    writer = Effect.runSync(Semaphore.make(1))
-    writers.set(storage, writer)
-  }
-  const sharedWriter = writer
+  const sharedWriter = writerForOrigin(storage, origin)
   const lifecycle = {
     generation: captured,
     invalidate: () => {
@@ -290,15 +372,44 @@ export function createRuntimeReadCache(
           })
           if (key === 'snapshot' || key === 'snapshot-freshness') {
             // Snapshots and their freshness stamps are pinned for offline startup, with a byte ceiling.
-            if (readCacheBytes(encoded) > READ_CACHE_MAX_BYTES) {
-              yield* storageEffect(() => storage.removeItem(prefix + key, generation))
-              if (key === 'snapshot')
-                yield* storageEffect(() =>
-                  storage.removeItem(prefix + 'snapshot-freshness', generation),
-                )
-              return
+            // If a full workspace snapshot exceeds the ceiling, persist a bounded partial startup
+            // snapshot instead of deleting offline access altogether.
+            let finalEncoded = encoded
+            if (readCacheBytes(finalEncoded) > READ_CACHE_MAX_BYTES) {
+              if (key === 'snapshot') {
+                let compacted: string | undefined
+                for (const level of ['light', 'minimal'] as const) {
+                  const candidate = compactOversizedSnapshotCache(value, level)
+                  if (!candidate) break
+                  const serialized = yield* Effect.try({
+                    try: () =>
+                      JSON.stringify({
+                        version: 1,
+                        cachedAt: new Date().toISOString(),
+                        value: candidate,
+                      }),
+                    catch: (cause) => new ReadCacheError({ cause }),
+                  })
+                  if (readCacheBytes(serialized) <= READ_CACHE_MAX_BYTES) {
+                    compacted = serialized
+                    break
+                  }
+                }
+                if (compacted) {
+                  finalEncoded = compacted
+                } else {
+                  yield* storageEffect(() => storage.removeItem(prefix + key, generation))
+                  yield* storageEffect(() =>
+                    storage.removeItem(prefix + 'snapshot-freshness', generation),
+                  )
+                  return
+                }
+              } else {
+                yield* storageEffect(() => storage.removeItem(prefix + key, generation))
+                return
+              }
             }
-            yield* storageEffect(() => storage.setItem(prefix + key, encoded, generation))
+            yield* storageEffect(() => storage.setItem(prefix + key, finalEncoded, generation))
             return
           }
           const writeIndexedItem = storage.writeIndexedItem?.bind(storage)

@@ -1,7 +1,13 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { terminalFileLinks, type TerminalFileLink } from './terminal-file-links'
 import { createRuntimeClient } from '@dovo/protocol'
-import { startReconnecting, useAppPreferences, fontStack, systemMonoFont } from '@dovo/studio-core'
+import {
+  startReconnecting,
+  isPermanentTerminalError,
+  useAppPreferences,
+  fontStack,
+  systemMonoFont,
+} from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import {
@@ -276,9 +282,15 @@ export function TerminalSession({
         }
       },
       (cause) => setError(cause.message),
+      {
+        isPermanentError: isPermanentTerminalError,
+        onParked: (cause) =>
+          setError(`${cause.message} Reconnect paused until the terminal is reopened.`),
+      },
     )
     const wake = () => {
-      if (document.visibilityState === 'visible' && !writable) reconnect.restart()
+      if (document.visibilityState === 'visible' && !writable && !reconnect.isParked())
+        reconnect.restart()
     }
     window.addEventListener('online', wake)
     document.addEventListener('visibilitychange', wake)

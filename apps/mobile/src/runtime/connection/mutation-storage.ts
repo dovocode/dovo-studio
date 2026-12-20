@@ -1,4 +1,4 @@
-import { Effect, Semaphore } from 'effect'
+import { Effect, Result, Schema, Semaphore } from 'effect'
 import { Directory, File, Paths } from 'expo-file-system'
 import { digestStringAsync, CryptoDigestAlgorithm, randomUUID } from 'expo-crypto'
 import {
@@ -8,7 +8,15 @@ import {
   type MutationStorage,
   type MutationOutbox,
   type RuntimeConnection,
+  type WorkspaceRecovery,
 } from '@dovo/protocol'
+
+const decodeSingleRecovery = Schema.decodeUnknownResult(workspaceRecoveriesSchema)
+const corruptRecoveryCounts = new Map<string, number>()
+
+export function lastCorruptRecoveryCount(connection: RuntimeConnection): number {
+  return corruptRecoveryCounts.get(new URL(connection.address).origin) ?? 0
+}
 async function fileFor(connection: RuntimeConnection, suffix = '') {
   const key = await digestStringAsync(
     CryptoDigestAlgorithm.SHA256,
@@ -77,12 +85,34 @@ export const mobileMutationStorage: MutationStorage = {
   workspaceRecoveries(connection) {
     return storageOperation(async () => {
       const directory = await recoveryEntries(connection)
-      if (!directory.exists) return []
+      const origin = new URL(connection.address).origin
+      if (!directory.exists) {
+        corruptRecoveryCounts.delete(origin)
+        return []
+      }
       const files = directory
         .list()
         .filter((entry): entry is File => entry instanceof File && entry.name.endsWith('.json'))
-      const edits = await Promise.all(files.map(async (file) => JSON.parse(await file.text())))
-      return decode(workspaceRecoveriesSchema, { edits }).edits
+      const valid: WorkspaceRecovery[] = []
+      let corrupt = 0
+      for (const file of files) {
+        try {
+          const parsed: unknown = JSON.parse(await file.text())
+          const decoded = decodeSingleRecovery({ edits: [parsed] })
+          if (Result.isSuccess(decoded) && decoded.success.edits[0]) {
+            valid.push(decoded.success.edits[0])
+          } else {
+            corrupt++
+            console.warn(`Skipping malformed workspace recovery file ${file.name}`)
+          }
+        } catch (error) {
+          corrupt++
+          console.warn(`Skipping unreadable workspace recovery file ${file.name}:`, error)
+        }
+      }
+      if (corrupt > 0) corruptRecoveryCounts.set(origin, corrupt)
+      else corruptRecoveryCounts.delete(origin)
+      return valid
     })
   },
   recoverWorkspaceEdit(connection, edit) {

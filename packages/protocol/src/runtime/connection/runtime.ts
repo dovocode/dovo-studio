@@ -83,6 +83,8 @@ export const approvalSchema = mutableStruct({
   /** Null means unsupported; omitted by older runtimes that only remember command rules. */
   rememberRule: Schema.optional(Schema.NullOr(Schema.Literals(['command', 'web']))),
   createdAt: Schema.String,
+  /** Authoritative expiration timestamp emitted by runtimes that publish approval deadlines. */
+  expiresAt: Schema.optional(Schema.String),
 })
 /** Standalone shells share a scope without creating a synthetic thread. */
 export const STUDIO_TERMINAL_SCOPE = 'studio:terminals'
@@ -1157,6 +1159,100 @@ export type WorkspacePatchResult = Schema.Schema.Type<typeof workspacePatchResul
 export type RuntimeSnapshot = Schema.Schema.Type<typeof snapshotSchema>
 export type WorkspacePatch = Schema.Schema.Type<typeof patchSchema>
 export type Approval = Schema.Schema.Type<typeof approvalSchema>
+/** Remaining milliseconds before an approval expires, or undefined when the runtime omits `expiresAt`. */
+export function approvalRemainingMs(
+  approval: Pick<Approval, 'expiresAt'>,
+  nowMs = Date.now(),
+): number | undefined {
+  if (!approval.expiresAt) return undefined
+  const deadline = Date.parse(approval.expiresAt)
+  if (!Number.isFinite(deadline)) return undefined
+  return Math.max(0, deadline - nowMs)
+}
+
+/** Concise human countdown for an approval deadline (returns undefined on older runtimes). */
+export function formatApprovalCountdown(
+  approval: Pick<Approval, 'expiresAt'>,
+  nowMs = Date.now(),
+): { label: string; urgent: boolean; expired: boolean } | undefined {
+  const remaining = approvalRemainingMs(approval, nowMs)
+  if (remaining === undefined) return undefined
+  if (remaining <= 0) return { label: 'Expired', urgent: true, expired: true }
+  const totalSeconds = Math.ceil(remaining / 1000)
+  if (totalSeconds < 60) {
+    return { label: `Expires in ${totalSeconds}s`, urgent: true, expired: false }
+  }
+  const minutes = Math.ceil(totalSeconds / 60)
+  return {
+    label: `Expires in ${minutes}m`,
+    urgent: totalSeconds <= 120,
+    expired: false,
+  }
+}
+
+export type RuntimeCapabilityEntry = {
+  readonly flag: keyof RuntimeSnapshot
+  readonly label: string
+  readonly category: 'threads' | 'review' | 'browser' | 'devices' | 'sync' | 'automation'
+}
+
+/** Curated map of user-facing runtime capability flags for unified "missing features" reporting. */
+export const RUNTIME_CAPABILITY_CATALOG: readonly RuntimeCapabilityEntry[] = [
+  { flag: 'threadStartSupported', label: 'Atomic thread start', category: 'threads' },
+  { flag: 'draftTextSyncSupported', label: 'Cross-device draft sync', category: 'sync' },
+  { flag: 'encryptedClipboardSupported', label: 'Encrypted clipboard sharing', category: 'sync' },
+  {
+    flag: 'studioBrowserStreamSupported',
+    label: 'Remote desktop browser tab streaming',
+    category: 'browser',
+  },
+  {
+    flag: 'terminalScrollbackExportSupported',
+    label: 'Terminal scrollback search & export',
+    category: 'threads',
+  },
+  { flag: 'quickAiSupported', label: 'Quick AI', category: 'threads' },
+  { flag: 'runtimeDictationSupported', label: 'Runtime dictation', category: 'threads' },
+  {
+    flag: 'crossRuntimeDictationSupported',
+    label: 'Cross-computer dictation',
+    category: 'threads',
+  },
+  {
+    flag: 'modelRaceWorktreeCleanupSupported',
+    label: 'Race Mode worktree cleanup',
+    category: 'review',
+  },
+]
+
+export type MissingCapabilitySummary = {
+  readonly missing: readonly RuntimeCapabilityEntry[]
+  readonly count: number
+  readonly headline: string
+}
+
+/** Pure summary of user-facing capabilities missing from an older runtime snapshot. */
+export function missingCapabilities(
+  snapshot: RuntimeSnapshot | null | undefined,
+): readonly RuntimeCapabilityEntry[] {
+  if (!snapshot) return []
+  return RUNTIME_CAPABILITY_CATALOG.filter((entry) => snapshot[entry.flag] !== true)
+}
+
+export function summarizeMissingCapabilities(
+  snapshot: RuntimeSnapshot | null | undefined,
+  computerName?: string,
+): MissingCapabilitySummary {
+  const missing = missingCapabilities(snapshot)
+  const count = missing.length
+  const target = computerName?.trim() || 'This computer'
+  const headline =
+    count === 0
+      ? `${target} supports all current Studio features.`
+      : `${target} is missing ${count} ${count === 1 ? 'feature' : 'features'} available in newer Dovo runtimes.`
+  return { missing, count, headline }
+}
+
 export function approvalRememberLabel(approval: Pick<Approval, 'title' | 'rememberRule'>) {
   if (approval.rememberRule === 'web') return 'Always allow web in this project'
   if (

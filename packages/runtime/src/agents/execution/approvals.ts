@@ -200,6 +200,7 @@ export class Approvals {
         30_000,
         this.timeoutPolicyReader?.().defaultTimeoutMs ?? 10 * 60 * 1000,
       )
+      const createdAtMs = Date.now()
       const timer = setTimeout(() => finish('deny', 'expired'), timeoutMs)
       this.requests.set(id, {
         web,
@@ -210,7 +211,8 @@ export class Approvals {
           taskId,
           title,
           detail,
-          createdAt: new Date().toISOString(),
+          createdAt: new Date(createdAtMs).toISOString(),
+          expiresAt: new Date(createdAtMs + timeoutMs).toISOString(),
           ...(scopes
             ? {
                 scopes: {
