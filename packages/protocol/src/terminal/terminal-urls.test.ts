@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { extractTerminalUrls, terminalUrlAtColumn } from './terminal-urls.js'
 
 describe('terminal URL extraction (#73)', () => {

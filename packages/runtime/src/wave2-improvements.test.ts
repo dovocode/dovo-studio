@@ -48,6 +48,11 @@ describe('Wave 2 runtime & protocol improvements (#51-#65)', () => {
         turns: [
           {
             id: 't1',
+            assistantId: 'a1',
+            agentId: 'agent-1',
+            provider: 'codex',
+            model: 'gpt-5',
+            status: 'completed',
             startedAt: '2026-12-20T10:00:00Z',
             finishedAt: '2026-12-20T10:03:00Z',
             tokens: 600,
@@ -59,6 +64,11 @@ describe('Wave 2 runtime & protocol improvements (#51-#65)', () => {
           turns: [
             {
               id: 'c1',
+              assistantId: 'a2',
+              agentId: 'agent-1',
+              provider: 'codex',
+              model: 'gpt-5',
+              status: 'completed',
               startedAt: '2026-12-20T10:03:00Z',
               finishedAt: '2026-12-20T10:07:00Z',
               tokens: 450,
