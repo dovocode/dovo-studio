@@ -316,10 +316,12 @@ enum DovoWatchStore {
     machineId: String,
     taskId: String,
     questionId: String,
+    fieldId: String,
     answer: String
   ) async throws {
     let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { throw DovoWatchError.emptyPrompt }
+    let resolvedFieldId = fieldId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "0" : fieldId
     guard let catalog = loadCatalog(),
       let machine = catalog.machines.first(where: { $0.id == machineId }),
       !machine.address.isEmpty
@@ -340,6 +342,7 @@ enum DovoWatchStore {
     req.httpBody = try JSONSerialization.data(withJSONObject: [
       "taskId": taskId,
       "id": questionId,
+      "fieldId": resolvedFieldId,
       "value": trimmed,
     ])
     let (_, response) = try await URLSession.shared.data(for: req)
@@ -695,6 +698,7 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
       let machineId = message["machineId"] as? String ?? ""
       let taskId = message["taskId"] as? String ?? ""
       let questionId = message["questionId"] as? String ?? ""
+      let fieldId = message["fieldId"] as? String ?? "0"
       let answer = message["answer"] as? String ?? ""
       Task {
         do {
@@ -702,6 +706,7 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
             machineId: machineId,
             taskId: taskId,
             questionId: questionId,
+            fieldId: fieldId,
             answer: answer
           )
           replyHandler(["ok": true])
@@ -765,12 +770,14 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
       let machineId = userInfo["machineId"] as? String ?? ""
       let taskId = userInfo["taskId"] as? String ?? ""
       let questionId = userInfo["questionId"] as? String ?? ""
+      let fieldId = userInfo["fieldId"] as? String ?? "0"
       let answer = userInfo["answer"] as? String ?? ""
       Task {
         _ = try? await DovoWatchStore.answerQuestion(
           machineId: machineId,
           taskId: taskId,
           questionId: questionId,
+          fieldId: fieldId,
           answer: answer
         )
       }

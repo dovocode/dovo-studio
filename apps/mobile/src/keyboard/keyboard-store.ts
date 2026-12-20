@@ -178,6 +178,7 @@ export type KeyboardAttentionItem = {
   readonly threadTitle: string
   readonly title: string
   readonly detail: string
+  readonly fieldId?: string
 }
 
 export type KeyboardRuntimeCatalog = {
@@ -1144,6 +1145,7 @@ export function buildKeyboardRuntimeCatalog(input: {
         threadTitle: taskTitleById.get(question.taskId) ?? 'Thread',
         title: (question.prompt.title || firstPrompt?.header || 'Question').slice(0, 80),
         detail: (firstPrompt?.question || '').slice(0, 140),
+        ...(firstPrompt?.id ? { fieldId: firstPrompt.id } : {}),
       })
     }
   }

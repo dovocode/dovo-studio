@@ -217,12 +217,65 @@ describe('mobile Expo config wiring', () => {
       ] => Array.isArray(entry) && entry[0] === 'expo-widgets',
     )
     expect(widgets?.[1].widgets.map((widget) => widget.name)).toEqual(['DovoTasks', 'DovoLauncher'])
+    expect(widgets?.[1].widgets[0]?.ios?.supportedFamilies).toEqual([
+      'systemSmall',
+      'systemMedium',
+      'systemLarge',
+      'accessoryCircular',
+      'accessoryInline',
+      'accessoryRectangular',
+    ])
     expect(widgets?.[1].widgets[1]?.ios?.supportedFamilies).toEqual([
       'systemSmall',
       'systemMedium',
       'accessoryCircular',
       'accessoryRectangular',
     ])
+
+    const sceneSwift = readFileSync(join(mobileRoot, 'plugins/SceneDelegate.swift'), 'utf8')
+    expect(sceneSwift).toContain('CSSearchableItemActionType')
+
+    const iosNotif = readFileSync(
+      join(
+        mobileRoot,
+        'modules/dovo-question-notifications/ios/DovoQuestionNotificationsModule.swift',
+      ),
+      'utf8',
+    )
+    expect(iosNotif).toContain('"/api/approvals"')
+    expect(iosNotif).not.toContain('"/api/approvals/respond"')
+
+    const androidNotif = readFileSync(
+      join(
+        mobileRoot,
+        'modules/dovo-question-notifications/android/src/main/java/expo/modules/dovoquestions/DovoQuestionNotificationsModule.kt',
+      ),
+      'utf8',
+    )
+    expect(androidNotif).toContain('"/api/approvals"')
+    expect(androidNotif).not.toContain('"/api/approvals/respond"')
+
+    const watchSwift = readFileSync(
+      join(mobileRoot, 'plugins/watch/watchos/DovoWatchApp.swift'),
+      'utf8',
+    )
+    expect(watchSwift).toContain('"fieldId": item.fieldId ?? "0"')
+    expect(watchSwift).toContain('allow ? "approve" : "deny"')
+
+    const watchComplication = readFileSync(
+      join(mobileRoot, 'plugins/watch/watchos/DovoWatchComplication.swift'),
+      'utf8',
+    )
+    expect(watchComplication).toContain('struct DovoWatchComplicationWidget: Widget')
+
+    const androidWidget = readFileSync(
+      join(
+        mobileRoot,
+        'modules/dovo-keyboard/android/src/main/java/expo/modules/dovokeyboard/DovoTasksWidgetProvider.kt',
+      ),
+      'utf8',
+    )
+    expect(androidWidget).toContain('class DovoTasksWidgetProvider : AppWidgetProvider()')
 
     const appConfig = readFileSync(join(mobileRoot, 'app.config.ts'), 'utf8')
     expect(appConfig).toContain('./plugins/with-app-shortcuts.ts')

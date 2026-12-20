@@ -4,6 +4,7 @@ import Security
 import SwiftUI
 import WatchConnectivity
 import WatchKit
+import WidgetKit
 
 // MARK: - Watch Keychain for Device Tokens
 
@@ -91,6 +92,7 @@ struct DovoWatchAttentionItem: Codable, Identifiable, Equatable {
   let threadTitle: String
   let title: String
   let detail: String
+  let fieldId: String?
 }
 
 struct DovoWatchRecentThread: Codable, Identifiable, Equatable {
@@ -212,6 +214,7 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
       shared.set(waiting, forKey: Self.complicationWaitingKey)
       shared.set(summary, forKey: Self.complicationSummaryKey)
     }
+    WidgetCenter.shared.reloadAllTimelines()
   }
 
   private func applyCatalog(_ next: DovoWatchCatalog) {
@@ -601,7 +604,7 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
             token: token,
             path: "/api/approvals",
             method: "POST",
-            body: ["id": item.id, "allow": allow, "decision": allow ? "once" : "deny"]
+            body: ["id": item.id, "allow": allow, "decision": allow ? "approve" : "deny"]
           )
           dismissedAttentionIds.insert(item.id)
           updateComplicationSummary()
@@ -656,6 +659,7 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
             "machineId": item.runtimeId,
             "taskId": item.taskId,
             "questionId": item.id,
+            "fieldId": item.fieldId ?? "0",
             "answer": trimmed,
           ],
           replyHandler: { continuation.resume(returning: .success($0)) },
@@ -685,7 +689,7 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
             token: token,
             path: "/api/notifications/answer",
             method: "POST",
-            body: ["taskId": item.taskId, "id": item.id, "value": trimmed]
+            body: ["taskId": item.taskId, "id": item.id, "fieldId": item.fieldId ?? "0", "value": trimmed]
           )
           dismissedAttentionIds.insert(item.id)
           updateComplicationSummary()
@@ -708,6 +712,7 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
         "machineId": item.runtimeId,
         "taskId": item.taskId,
         "questionId": item.id,
+        "fieldId": item.fieldId ?? "0",
         "answer": trimmed,
       ])
       dismissedAttentionIds.insert(item.id)

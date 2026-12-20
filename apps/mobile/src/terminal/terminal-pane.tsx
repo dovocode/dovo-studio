@@ -38,10 +38,14 @@ const terminalSearchResponseSchema = mutableStruct({
   ),
 })
 const terminalExportResponseSchema = mutableStruct({
-  terminalId: Schema.String,
-  text: Schema.String,
-  lineCount: Schema.Number,
-  truncated: Schema.Boolean,
+  export: mutableStruct({
+    terminalId: Schema.String,
+    title: Schema.String,
+    lines: Schema.Number,
+    text: Schema.String,
+    truncated: Schema.Boolean,
+    exportedAt: Schema.String,
+  }),
 })
 
 const selectMobileTerminalPane = (runtime: Runtime) => ({
@@ -361,9 +365,9 @@ export function TerminalPane({
                         { terminalId: active.id, maxLines: 2000 },
                         terminalExportResponseSchema,
                       )
-                      yield* nativeEffect(() => copyText(result.text))
+                      yield* nativeEffect(() => copyText(result.export.text))
                       setExportNote(
-                        `${result.lineCount} lines copied${result.truncated ? ' (latest 2000)' : ''}`,
+                        `${result.export.lines} lines copied${result.export.truncated ? ' (latest 2000)' : ''}`,
                       )
                     }),
                   )

@@ -28,6 +28,9 @@ const handoffSchema = mutableStruct({
       mimeType: Schema.optional(Schema.String),
     }),
   ),
+  targetThreadId: Schema.optional(Schema.String),
+  targetRuntimeId: Schema.optional(Schema.String),
+  note: Schema.optional(Schema.String),
   error: Schema.optional(Schema.String),
 })
 export const sharedFileSchema = mutableStruct({

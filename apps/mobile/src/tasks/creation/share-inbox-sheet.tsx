@@ -44,16 +44,36 @@ export function ShareInboxSheet({
   const { colors, styles } = useTheme()
   const runtime = useRuntime()
 
+  const effectivePreferredThread = useMemo<OpenThreadRef | null>(() => {
+    if (initial.targetThreadId) {
+      const runtimeId =
+        initial.targetRuntimeId ||
+        runtime.overviews.find((ov) =>
+          ov.snapshot?.workspace.tasks.some((t) => t.id === initial.targetThreadId),
+        )?.profile.id ||
+        preferredThread?.runtimeId ||
+        ''
+      if (runtimeId) return { runtimeId, taskId: initial.targetThreadId }
+    }
+    return preferredThread
+  }, [initial.targetThreadId, initial.targetRuntimeId, preferredThread, runtime.overviews])
+
   const allCandidates = useMemo(
-    () => selectShareThreads(runtime.overviews, preferredThread, ''),
-    [runtime.overviews, preferredThread],
+    () => selectShareThreads(runtime.overviews, effectivePreferredThread, ''),
+    [runtime.overviews, effectivePreferredThread],
   )
   const [destination, setDestination] = useApplicationState<'existing' | 'new'>(() =>
     allCandidates.length > 0 ? 'existing' : 'new',
   )
   const [query, setQuery] = useApplicationState('')
   const [note, setNote] = useApplicationState(initial.text)
-  const [selectedKey, setSelectedKey] = useApplicationState(() => allCandidates[0]?.key ?? '')
+  const [selectedKey, setSelectedKey] = useApplicationState(() => {
+    if (initial.targetThreadId) {
+      const match = allCandidates.find((c) => c.task.id === initial.targetThreadId)
+      if (match) return match.key
+    }
+    return allCandidates[0]?.key ?? ''
+  })
   const [busyIntent, setBusyIntent] = useApplicationState<ShareSubmitIntent | null>(null)
   const [error, setError] = useApplicationState('')
 
@@ -62,8 +82,8 @@ export function ShareInboxSheet({
   const attemptMessageIds = useRef(new Map<string, string>())
 
   const candidates = useMemo(
-    () => selectShareThreads(runtime.overviews, preferredThread, query),
-    [runtime.overviews, preferredThread, query],
+    () => selectShareThreads(runtime.overviews, effectivePreferredThread, query),
+    [runtime.overviews, effectivePreferredThread, query],
   )
 
   const selected =

@@ -1,4 +1,4 @@
-import { maskFileMentions, mentionQuery } from './file-mentions.js'
+import { maskFileMentions, mentionQuery, symbolMentionQuery } from './file-mentions.js'
 import { resolveScopedSettings } from '../../runtime/connection/scoped-settings.js'
 import type { RuntimeDefaults } from '../../runtime/connection/runtime-setup.js'
 import { mergeResources, type ResourceSettings } from '../../shared/resources.js'
@@ -14,7 +14,7 @@ export type NativeSkill = Schema.Schema.Type<typeof nativeSkillsSchema>[number]
 
 /** @ Bots, agents, models and MCP servers, @file: paths, $ skills (like Codex), : inline-expanded skills,
  * / skills at a line start, and # saved prompts. */
-export type MentionTrigger = '@file:' | '@' | '$' | '/' | '#' | ':'
+export type MentionTrigger = '@file:' | '@symbol:' | '@' | '$' | '/' | '#' | ':'
 export type ComposerMention = { trigger: MentionTrigger; start: number; query: string }
 
 /** The mention being typed at the caret, or undefined. "@" and "$" must start the text or
@@ -22,6 +22,8 @@ export type ComposerMention = { trigger: MentionTrigger; start: number; query: s
 export function composerMention(text: string, caret: number): ComposerMention | undefined {
   const file = mentionQuery(text, caret)
   if (file) return { trigger: '@file:', ...file }
+  const symbol = symbolMentionQuery(text, caret)
+  if (symbol) return { trigger: '@symbol:', ...symbol }
   const before = text.slice(0, caret)
   const at = /(^|\s)@([^\s@]*)$/.exec(before)
   if (at) return { trigger: '@', start: caret - at[2].length - 1, query: at[2] }
@@ -97,7 +99,7 @@ export function resourceSuggestions(
   nativeSkills: readonly NativeSkill[] = [],
 ): ResourceSuggestion[] {
   const needle = query.toLowerCase()
-  if (trigger === '#' || trigger === '@file:') return []
+  if (trigger === '#' || trigger === '@file:' || trigger === '@symbol:') return []
   const items: ResourceSuggestion[] =
     trigger === '@'
       ? resources.mcpServers

@@ -17,6 +17,14 @@ import {
   STUDIO_TERMINAL_SCOPE,
 } from '@dovo/protocol'
 import { runtimeSyncStatus } from '@dovo/protocol'
+import {
+  appearanceSyncPayloadSchema,
+  mutableArray,
+  mutableStruct,
+  threadHandoffEventSchema,
+  type ThreadHandoffEvent,
+} from '@dovo/protocol'
+import { Schema } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { AppInterfaceLanguage } from './interface-language'
 import { PreferenceSaveNotice } from './preference-save-notice'
@@ -343,6 +351,10 @@ function WorkbenchContent({
     skin = 'none',
     skinAudio = false,
     customSkins = [],
+    theme,
+    themePalette,
+    threadDensity,
+    syncAppearanceAcrossDevices,
   } = useAppPreferences()
   const workspaceModes = { unifiedWorkspaceEnabled, unifiedWorkspaceHideNormalModes }
   useAppearance(windowColors)
@@ -435,6 +447,8 @@ function WorkbenchContent({
         ),
         needsDefaultsSetup: !!snapshot?.defaults && !configuredTaskHarness(snapshot.defaults),
         activeRuntimeIdentity: snapshot?.runtimeId,
+        appearanceSyncSupported: snapshot?.appearanceSyncSupported === true,
+        threadHandoffSupported: snapshot?.threadHandoffSupported === true,
         terminalBrowserOpenSupported: snapshot?.terminalBrowserOpenSupported === true,
         terminalBrowserOpensKey: snapshot?.terminalBrowserOpens?.length
           ? snapshot.terminalBrowserOpens.map((item) => item.id).join(',')
@@ -485,12 +499,95 @@ function WorkbenchContent({
     localOffline,
     needsDefaultsSetup,
     activeRuntimeIdentity,
+    appearanceSyncSupported,
+    threadHandoffSupported,
     terminalBrowserOpenSupported,
     terminalBrowserOpensKey,
     targetTaskMeta,
   } = useSelectedWorkspace(selectWorkbenchWorkspace)
   const [switchError, setSwitchError] = useApplicationState('')
   const [switching, setSwitching] = useApplicationState(false)
+  const [incomingHandoff, setIncomingHandoff] = useState<ThreadHandoffEvent | null>(null)
+  const dismissedHandoffIds = useRef(new Set<string>())
+  const lastSyncedAppearance = useRef('')
+
+  // #29: Opt-in Desktop appearance sync with paired runtime.
+  useEffect(() => {
+    if (!syncAppearanceAcrossDevices || !connected || !appearanceSyncSupported) return
+    const key = `${theme}:${themePalette}:${threadDensity}`
+    if (lastSyncedAppearance.current === key) return
+    let cancelled = false
+    const responseSchema = mutableStruct({
+      appearance: Schema.NullOr(appearanceSyncPayloadSchema),
+    })
+    const payload =
+      lastSyncedAppearance.current === ''
+        ? {}
+        : {
+            theme,
+            themePalette,
+            threadDensity,
+            updatedAt: new Date().toISOString(),
+          }
+    void request('/api/preferences/appearance-sync', payload, responseSchema)
+      .then((res) => {
+        if (cancelled) return
+        if (res.appearance && lastSyncedAppearance.current === '') {
+          lastSyncedAppearance.current = `${res.appearance.theme}:${res.appearance.themePalette}:${res.appearance.threadDensity}`
+          if (res.appearance.theme !== theme || res.appearance.threadDensity !== threadDensity) {
+            updateAppPreferences({
+              theme: res.appearance.theme,
+              threadDensity: res.appearance.threadDensity,
+            })
+          }
+        } else {
+          lastSyncedAppearance.current = key
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [
+    syncAppearanceAcrossDevices,
+    connected,
+    appearanceSyncSupported,
+    theme,
+    themePalette,
+    threadDensity,
+    request,
+  ])
+
+  // #26: Surface recent incoming thread handoffs from paired devices.
+  useEffect(() => {
+    if (!connected || !threadHandoffSupported) return
+    let cancelled = false
+    const listSchema = mutableStruct({
+      handoffs: mutableArray(threadHandoffEventSchema),
+    })
+    const check = () => {
+      void request('/api/tasks/device-handoff', { action: 'list' }, listSchema)
+        .then((res) => {
+          if (cancelled) return
+          const cutoff = Date.now() - 5 * 60_000
+          const recent = res.handoffs.find(
+            (item) =>
+              !dismissedHandoffIds.current.has(item.id) &&
+              item.taskId !== target.entityId &&
+              Date.parse(item.createdAt) >= cutoff,
+          )
+          setIncomingHandoff(recent ?? null)
+        })
+        .catch(() => {})
+    }
+    check()
+    const onFocus = () => check()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      cancelled = true
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [connected, threadHandoffSupported, request, target.entityId])
   const [settingsTarget, setSettingsTarget] = useApplicationState<StudioNavigation | null>(
     settingsWindow
       ? {
@@ -1791,6 +1888,40 @@ function WorkbenchContent({
             onOpen={openNotification}
             onDismiss={taskNotice.dismiss}
           />
+          {incomingHandoff && (
+            <div
+              role="status"
+              className="mx-3 mt-2 flex items-center justify-between gap-3 rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs"
+            >
+              <span className="truncate">
+                Handed off from {incomingHandoff.fromDevice}:{' '}
+                <strong>{incomingHandoff.title}</strong>
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const item = incomingHandoff
+                    dismissedHandoffIds.current.add(item.id)
+                    setIncomingHandoff(null)
+                    void navigate({ viewId: 'tasks', entityId: item.taskId })
+                  }}
+                >
+                  Open thread
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    dismissedHandoffIds.current.add(incomingHandoff.id)
+                    setIncomingHandoff(null)
+                  }}
+                >
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          )}
           <HeaderFallback>
             {browserWindowId ? (
               <header className="studio-titlebar" data-platform={desktopPlatform}>

@@ -1,37 +1,32 @@
+import CoreSpotlight
 import CryptoKit
 import ExpoModulesCore
 import Foundation
+import LocalAuthentication
 import Security
 import UIKit
+import UniformTypeIdentifiers
 
 /// Shared Keychain helper moving device tokens out of App Group `catalog.json` (#37).
 private enum DovoSharedTokenKeychain {
   static let service = "com.dovo.studio.keyboard.runtimeTokens"
 
-  static func save(token: String, for machineId: String, accessGroup: String?) {
-    guard !machineId.isEmpty, !token.isEmpty, let data = token.data(using: .utf8) else { return }
-    var baseQuery: [String: Any] = [
+  /// Returns `true` only when the token was persisted in the shared access group so extensions can read it.
+  @discardableResult
+  static func save(token: String, for machineId: String, accessGroup: String?) -> Bool {
+    guard !machineId.isEmpty, !token.isEmpty, let data = token.data(using: .utf8) else { return false }
+    guard let group = accessGroup, !group.isEmpty else { return false }
+    let baseQuery: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
       kSecAttrAccount as String: machineId,
+      kSecAttrAccessGroup as String: group,
     ]
-    if let group = accessGroup, !group.isEmpty {
-      baseQuery[kSecAttrAccessGroup as String] = group
-    }
     SecItemDelete(baseQuery as CFDictionary)
     var add = baseQuery
     add[kSecValueData as String] = data
     add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    let status = SecItemAdd(add as CFDictionary, nil)
-    if status != errSecSuccess && accessGroup != nil {
-      // Fallback without explicit access group when running in dev environments without keychain-sharing entitlement.
-      baseQuery.removeValue(forKey: kSecAttrAccessGroup as String)
-      SecItemDelete(baseQuery as CFDictionary)
-      var fallback = baseQuery
-      fallback[kSecValueData as String] = data
-      fallback[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-      SecItemAdd(fallback as CFDictionary, nil)
-    }
+    return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
   }
 }
 
@@ -45,6 +40,7 @@ public class DovoKeyboardModule: Module {
     "config.json",
     "catalog.json",
     "pending-dictation.json",
+    "pending-live-action.json",
     "recent-emojis.json",
     "emoji-skin-tones.json",
   ]
@@ -157,20 +153,50 @@ public class DovoKeyboardModule: Module {
           (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
           ?? (Bundle.main.object(forInfoDictionaryKey: "ExpoShareIntoAppGroupId") as? String)
           ?? Self.appGroupId
+        var anyStripped = false
         for idx in machines.indices {
           if let id = machines[idx]["id"] as? String,
             let token = machines[idx]["token"] as? String,
             !token.isEmpty
           {
-            DovoSharedTokenKeychain.save(token: token, for: id, accessGroup: groupId)
-            machines[idx]["token"] = ""
+            if DovoSharedTokenKeychain.save(token: token, for: id, accessGroup: groupId) {
+              machines[idx]["token"] = ""
+              anyStripped = true
+            }
           }
         }
-        obj["machines"] = machines
-        if let sanitized = try? JSONSerialization.data(withJSONObject: obj),
-          let sanitizedString = String(data: sanitized, encoding: .utf8)
-        {
-          outgoing = sanitizedString
+        if anyStripped {
+          obj["machines"] = machines
+          if let sanitized = try? JSONSerialization.data(withJSONObject: obj),
+            let sanitizedString = String(data: sanitized, encoding: .utf8)
+          {
+            outgoing = sanitizedString
+          }
+        }
+        // Index recent threads in Spotlight whenever catalog refreshes (#49).
+        if let recent = obj["recentThreads"] as? [[String: Any]] {
+          let items: [CSSearchableItem] = recent.prefix(50).compactMap { entry in
+            guard let id = entry["id"] as? String, !id.isEmpty,
+              let title = entry["title"] as? String, !title.isEmpty
+            else { return nil }
+            let project = (entry["projectName"] as? String) ?? ""
+            let machine = (entry["machineName"] as? String) ?? ""
+            let runtimeId = (entry["runtimeId"] as? String) ?? ""
+            let subtitle = [project, machine].filter { !$0.isEmpty }.joined(separator: " · ")
+            let attrs = CSSearchableItemAttributeSet(contentType: UTType.text)
+            attrs.title = title
+            attrs.contentDescription = subtitle
+            attrs.keywords = ["Dovo", "Thread", title, project, machine].filter { !$0.isEmpty }
+            let uid = runtimeId.isEmpty ? "dovo-thread:\(id)" : "dovo-thread:\(runtimeId):\(id)"
+            return CSSearchableItem(
+              uniqueIdentifier: uid,
+              domainIdentifier: "com.dovo.studio.threads",
+              attributeSet: attrs
+            )
+          }
+          if !items.isEmpty {
+            CSSearchableIndex.default().indexSearchableItems(items, completionHandler: nil)
+          }
         }
       }
       guard let data = outgoing.data(using: .utf8) else {
@@ -181,6 +207,35 @@ public class DovoKeyboardModule: Module {
         NotificationCenter.default.post(name: Notification.Name("DovoCatalogDidUpdate"), object: nil)
       }
       return true
+    }
+
+    AsyncFunction("isBiometricAvailable") { () -> Bool in
+      let context = LAContext()
+      var error: NSError?
+      return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+    }
+
+    AsyncFunction("authenticateBiometric") { (reason: String) -> [String: Any] in
+      let context = LAContext()
+      var error: NSError?
+      guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+        return ["success": false, "error": error?.localizedDescription ?? "Biometrics unavailable."]
+      }
+      return await withCheckedContinuation { continuation in
+        context.evaluatePolicy(
+          .deviceOwnerAuthentication,
+          localizedReason: reason.isEmpty ? "Unlock Dovo Studio" : reason
+        ) { ok, evalError in
+          if ok {
+            continuation.resume(returning: ["success": true])
+          } else {
+            continuation.resume(returning: [
+              "success": false,
+              "error": evalError?.localizedDescription ?? "Authentication cancelled.",
+            ])
+          }
+        }
+      }
     }
 
     AsyncFunction("getStatus") { () -> [String: Any] in

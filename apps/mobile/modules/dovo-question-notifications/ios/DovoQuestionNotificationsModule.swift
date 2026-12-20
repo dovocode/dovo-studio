@@ -163,8 +163,8 @@ private final class QuestionAnswers: NSObject, NotificationDelegate {
       failure(content, response.notification.request.identifier, "Open Dovo to review this approval.")
       return
     }
-    let decision = action == "dovo-approve-deny" ? "deny" : "allow"
-    let scope = action == "dovo-approve-session" ? "session" : "once"
+    let allow = action != "dovo-approve-deny"
+    let decision = action == "dovo-approve-deny" ? "deny" : action == "dovo-approve-session" ? "session" : "approve"
     let key = "approval:" + runtimeId + "\0" + requestId
     guard pending.insert(key).inserted else { return }
     do {
@@ -173,13 +173,13 @@ private final class QuestionAnswers: NSObject, NotificationDelegate {
         var components = URLComponents(string: address), ["http", "https"].contains(components.scheme ?? ""),
         components.host != nil, components.user == nil, components.password == nil
       else { throw QuestionError.invalid }
-      components.path = "/api/approvals/respond"; components.query = nil; components.fragment = nil
+      components.path = "/api/approvals"; components.query = nil; components.fragment = nil
       guard let url = components.url else { throw QuestionError.invalid }
       var request = URLRequest(url: url, timeoutInterval: 12)
       request.httpMethod = "POST"
       request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      request.httpBody = try JSONSerialization.data(withJSONObject: ["id": requestId, "decision": decision, "scope": scope])
+      request.httpBody = try JSONSerialization.data(withJSONObject: ["id": requestId, "allow": allow, "decision": decision])
       let transport = QuestionTransport()
       let session = URLSession(configuration: .ephemeral, delegate: transport, delegateQueue: nil)
       var background: UIBackgroundTaskIdentifier = .invalid

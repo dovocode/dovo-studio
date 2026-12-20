@@ -14,10 +14,20 @@ type NativeAnswers = {
   configure: (json: string) => Promise<void>
   getDraft: (runtimeId: string, id: string) => Promise<unknown>
   clearDraftIfRevision?: (runtimeId: string, id: string, revision: string) => Promise<void>
+  registerQuestionCategory?: (categoryId: string, choiceLabels: string[]) => Promise<void>
 }
 const native = requireOptionalNativeModule<NativeAnswers>('DovoQuestionNotifications')
 export function isNativeAnswerAction(action: string) {
   return action === 'dovo-reply' || /^dovo-choice-[0-2]$/.test(action)
+}
+/** Register real question choice labels for iOS notification actions (#40). */
+export async function registerQuestionNotificationCategory(
+  categoryId: string,
+  choiceLabels: readonly string[],
+) {
+  if (!native?.registerQuestionCategory || !choiceLabels.length) return false
+  await native.registerQuestionCategory(categoryId, choiceLabels.slice(0, 3))
+  return true
 }
 export async function configureNotificationAnswers(profiles: RuntimeProfile[]) {
   if (!native) return false

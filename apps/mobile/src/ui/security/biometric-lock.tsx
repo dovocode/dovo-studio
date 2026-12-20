@@ -17,9 +17,25 @@ interface LocalAuthModule {
   }) => Promise<{ success: boolean; error?: string }>
 }
 
+interface NativeBiometricBridge {
+  isBiometricAvailable?: () => Promise<boolean>
+  authenticateBiometric?: (reason: string) => Promise<{ success: boolean; error?: string }>
+}
+
 function getLocalAuth(): LocalAuthModule | null {
   if (Platform.OS === 'web') return null
-  return requireOptionalNativeModule<LocalAuthModule>('ExpoLocalAuthentication')
+  const expoAuth = requireOptionalNativeModule<LocalAuthModule>('ExpoLocalAuthentication')
+  if (expoAuth?.authenticateAsync) return expoAuth
+  const dovoBridge = requireOptionalNativeModule<NativeBiometricBridge>('DovoKeyboard')
+  if (dovoBridge?.isBiometricAvailable && dovoBridge?.authenticateBiometric) {
+    return {
+      hasHardwareAsync: () => dovoBridge.isBiometricAvailable!(),
+      isEnrolledAsync: () => dovoBridge.isBiometricAvailable!(),
+      authenticateAsync: (opts) =>
+        dovoBridge.authenticateBiometric!(opts?.promptMessage ?? 'Unlock Dovo Studio'),
+    }
+  }
+  return null
 }
 
 export async function isBiometricLockAvailable(): Promise<boolean> {

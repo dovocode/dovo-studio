@@ -18,6 +18,7 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
     }
   }
   if (path === 'dovo://expo-sharing' || path === '/expo-sharing') return '/'
+  if (path.startsWith('dovo://live-action/') || path.startsWith('/live-action/')) return '/'
   if (path.startsWith('dovo://task') || path.startsWith('/task?')) return '/'
   if (path.startsWith('dovo://pair') || path.startsWith('/pair?')) {
     try {

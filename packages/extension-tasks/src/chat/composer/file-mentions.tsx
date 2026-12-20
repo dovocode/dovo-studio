@@ -108,9 +108,20 @@ const filesSchema = mutableStruct({
   // Older runtimes omit this; they also never report a partial file listing.
   truncated: Schema.optional(Schema.Boolean),
 })
+const documentSymbolsSchema = mutableStruct({
+  symbols: mutableArray(
+    mutableStruct({
+      name: Schema.String,
+      kind: Schema.String,
+      path: Schema.String,
+      line: Schema.Number,
+    }),
+  ),
+})
 type Suggestion = {
   kind:
     | 'file'
+    | 'symbol'
     | 'skill'
     | 'mcp'
     | 'command'
@@ -133,6 +144,7 @@ type Suggestion = {
 export type ComposerCommandId = Exclude<ReturnType<typeof commandSuggestions>[number]['id'], 'goal'>
 const icons = {
   file: FileText,
+  symbol: Hash,
   skill: Sparkles,
   mcp: Plug,
   command: SquareSlash,
@@ -214,6 +226,9 @@ export function useFileMentions({
       ? state.snapshot?.antigravitySkillMentionsSupported === true
       : state.snapshot?.nativeSkillMentionsSupported === true,
   )
+  const documentSymbolsSupported = useWorkspaceSelector(
+    (state) => state.snapshot?.lspSymbolsSupported === true,
+  )
   const requestEffect = useWorkspaceSelector((state) => state.requestEffect)
   const [caret, setCaret] = useState(0)
   const [richText, setRichText] = useState('')
@@ -223,6 +238,11 @@ export function useFileMentions({
     files: string[]
     error: string
     truncated?: boolean
+  }>()
+  const [symbolLookup, setSymbolLookup] = useState<{
+    key: string
+    symbols: Array<{ name: string; kind: string; path: string; line: number }>
+    error: string
   }>()
   const [retry, setRetry] = useState(0)
   const list = useRef<HTMLDivElement>(null)
@@ -455,10 +475,23 @@ export function useFileMentions({
     retry,
   ])
   const files = lookup?.key === lookupKey ? lookup.files : []
-  const lookupError = lookup?.key === lookupKey ? lookup.error : ''
+  const symbols = symbolLookup?.key === lookupKey ? symbolLookup.symbols : []
+  const lookupError =
+    trigger === '@symbol:'
+      ? symbolLookup?.key === lookupKey
+        ? symbolLookup.error
+        : ''
+      : lookup?.key === lookupKey
+        ? lookup.error
+        : ''
   const lookupTruncated = lookup?.key === lookupKey && lookup.truncated === true
   const modelError = modelMentions.error
-  const searching = trigger === '@file:' && connected && lookup?.key !== lookupKey
+  const searching =
+    (trigger === '@file:' && connected && lookup?.key !== lookupKey) ||
+    (trigger === '@symbol:' &&
+      connected &&
+      documentSymbolsSupported &&
+      symbolLookup?.key !== lookupKey)
   const searchingModels = modelMentions.loading && modelMentions.models.length === 0
   const suggestions: Suggestion[] = [
     ...agents.map((agent) => ({
@@ -487,6 +520,14 @@ export function useFileMentions({
     ...commandItems,
     ...resourceItems,
     ...(trigger === '@file:' ? files.map((path) => ({ kind: 'file' as const, value: path })) : []),
+    ...(trigger === '@symbol:'
+      ? symbols.map((sym) => ({
+          kind: 'symbol' as const,
+          name: sym.name,
+          value: `${sym.name}@${sym.path}:${sym.line}`,
+          detail: `${sym.kind} · ${sym.path}:${sym.line}`,
+        }))
+      : []),
   ]
   const itemKey = (item: Suggestion) => `${item.kind}:${item.value}`
   const active = Math.max(
@@ -537,6 +578,37 @@ export function useFileMentions({
       clearTimeout(timer)
     }
   }, [trigger, query, taskId, connected, request, lookupKey])
+  useEffect(() => {
+    if (trigger !== '@symbol:' || query === undefined || !connected || !documentSymbolsSupported) {
+      setSymbolLookup(undefined)
+      return
+    }
+    let disposed = false
+    const timer = setTimeout(() => {
+      void request(
+        '/api/tasks/document-symbols',
+        { id: taskId, query },
+        documentSymbolsSchema,
+      ).then(
+        (result) => {
+          if (disposed) return
+          setSymbolLookup({ key: lookupKey, symbols: result.symbols, error: '' })
+        },
+        (cause: unknown) => {
+          if (!disposed)
+            setSymbolLookup({
+              key: lookupKey,
+              symbols: [],
+              error: cause instanceof Error ? cause.message : String(cause),
+            })
+        },
+      )
+    }, 120)
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+    }
+  }, [trigger, query, taskId, connected, documentSymbolsSupported, request, lookupKey])
   useEffect(() => setActiveKey(''), [trigger, query])
   useEffect(() => {
     if (open)
@@ -683,11 +755,13 @@ export function useFileMentions({
           ? 'Bots, agents, models and MCP servers'
           : trigger === '@file:'
             ? 'Files'
-            : trigger === '/'
-              ? 'Commands and skills'
-              : trigger === '#'
-                ? 'Saved prompts'
-                : 'Skills'
+            : trigger === '@symbol:'
+              ? 'Symbols'
+              : trigger === '/'
+                ? 'Commands and skills'
+                : trigger === '#'
+                  ? 'Saved prompts'
+                  : 'Skills'
       }
       className="absolute bottom-full left-2 right-2 z-20 mb-1 max-h-64 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
     >
@@ -701,7 +775,8 @@ export function useFileMentions({
                 item.kind === 'bot' ||
                 item.kind === 'thread' ||
                 item.kind === 'agent' ||
-                item.kind === 'runtime'
+                item.kind === 'runtime' ||
+                item.kind === 'symbol'
               ? item.name
               : item.kind === 'command'
                 ? `/${item.value}`

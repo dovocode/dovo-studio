@@ -43,6 +43,9 @@ export const liveTaskPropsSchema = mutableStruct({
       Schema.check(Schema.isGreaterThanOrEqualTo(0)),
     ),
   ),
+  runtimeId: Schema.optional(maxValue(Schema.String, 200)),
+  taskId: Schema.optional(maxValue(Schema.String, 200)),
+  approvalId: Schema.optional(maxValue(Schema.String, 200)),
 })
 export type LiveTaskProps = Schema.Schema.Type<typeof liveTaskPropsSchema>
 const activityLabels: Record<string, string> = {
@@ -70,6 +73,7 @@ export function liveTaskProps(
   needsInput: boolean,
   activeThreads = 1,
   inputPrompt?: string,
+  actionTarget?: { runtimeId?: string; approvalId?: string },
 ): LiveTaskProps {
   const turn = latestTaskTurn(task)
   const reported = task.activity?.trim()
@@ -107,6 +111,9 @@ export function liveTaskProps(
             ? 'Stopped'
             : 'Done',
     startedAt: Date.parse(turn?.startedAt ?? task.createdAt) || 0,
+    ...(actionTarget?.runtimeId ? { runtimeId: actionTarget.runtimeId.slice(0, 200) } : {}),
+    taskId: task.id.slice(0, 200),
+    ...(actionTarget?.approvalId ? { approvalId: actionTarget.approvalId.slice(0, 200) } : {}),
   }
 }
 

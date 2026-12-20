@@ -10,6 +10,7 @@ import { join } from 'node:path'
 
 export const WATCH_BRIDGE_FILENAME = 'DovoWatchBridge.swift'
 export const WATCH_TARGET_NAME = 'DovoWatch'
+export const WATCH_WIDGET_TARGET_NAME = 'DovoWatchWidget'
 export const WATCH_ASSETS_CATALOG = 'Assets.xcassets'
 const WATCH_SOURCE_FILES = ['DovoWatchApp.swift', 'WatchStartThreadView.swift'] as const
 const WATCH_ALL_FILES = ['Info.plist', 'DovoWatch.entitlements', ...WATCH_SOURCE_FILES] as const
@@ -224,6 +225,93 @@ export function isWatchCompanionEnabled(): boolean {
   )
 }
 
+export function isWatchComplicationEnabled(): boolean {
+  return (
+    isWatchCompanionEnabled() &&
+    (process.env.DOVO_WATCH_WIDGET_ENABLED === '1' ||
+      Boolean(process.env.DOVO_WATCH_WIDGET_PROVISIONING_PROFILE?.trim()))
+  )
+}
+
+export function configureWatchWidgetXcodeTarget(
+  project: XcodeProject,
+  options: {
+    readonly bundleIdentifier: string
+    readonly version: string
+    readonly buildNumber: string
+    readonly appleTeamId?: string
+    readonly provisioningProfile?: string
+  },
+): boolean {
+  const pbx = project as PbxProject
+  const existing = findWatchTargetKey(project, WATCH_WIDGET_TARGET_NAME)
+  const widgetBundleId = `${options.bundleIdentifier}.watchkitapp.widget`
+  let targetUuid = existing
+  if (!targetUuid) {
+    const target = pbx.addTarget(
+      WATCH_WIDGET_TARGET_NAME,
+      'app_extension',
+      WATCH_WIDGET_TARGET_NAME,
+      widgetBundleId,
+    )
+    targetUuid = target.uuid
+    const group = pbx.addPbxGroup(
+      ['Info.plist', 'DovoWatchWidget.entitlements', 'DovoWatchComplication.swift'],
+      WATCH_WIDGET_TARGET_NAME,
+      WATCH_WIDGET_TARGET_NAME,
+    )
+    pbx.addToPbxGroup(group.uuid, pbx.getFirstProject().firstProject.mainGroup)
+    pbx.addBuildPhase(
+      ['DovoWatchComplication.swift'],
+      'PBXSourcesBuildPhase',
+      'Sources',
+      targetUuid,
+    )
+    const watchTargetKey = findWatchTargetKey(project, WATCH_TARGET_NAME)
+    if (watchTargetKey) {
+      pbx.addTargetDependency(watchTargetKey, [targetUuid])
+    }
+  }
+  const manualProfile = options.provisioningProfile?.trim() || ''
+  const configs = pbx.pbxXCBuildConfigurationSection()
+  const nativeTarget = pbx.pbxNativeTargetSection()[targetUuid]
+  const listKey =
+    typeof nativeTarget === 'object' ? nativeTarget?.buildConfigurationList : undefined
+  const configList = listKey
+    ? project.hash.project.objects.XCConfigurationList?.[listKey]
+    : undefined
+  const buildConfigs: Array<{ value: string }> = configList?.buildConfigurations ?? []
+  for (const ref of buildConfigs) {
+    const entry = configs[ref.value]
+    if (!entry || typeof entry !== 'object' || !('buildSettings' in entry)) continue
+    Object.assign(entry.buildSettings, {
+      SDKROOT: 'watchos',
+      SUPPORTED_PLATFORMS: '"watchos watchsimulator"',
+      TARGETED_DEVICE_FAMILY: '"4"',
+      WATCHOS_DEPLOYMENT_TARGET: '10.0',
+      SWIFT_VERSION: '5.9',
+      PRODUCT_NAME: `"${WATCH_WIDGET_TARGET_NAME}"`,
+      PRODUCT_BUNDLE_IDENTIFIER: `"${widgetBundleId}"`,
+      INFOPLIST_FILE: `"${WATCH_WIDGET_TARGET_NAME}/Info.plist"`,
+      CODE_SIGN_ENTITLEMENTS: `"${WATCH_WIDGET_TARGET_NAME}/DovoWatchWidget.entitlements"`,
+      CODE_SIGN_STYLE: manualProfile ? '"Manual"' : '"Automatic"',
+      ...(manualProfile
+        ? {
+            PROVISIONING_PROFILE_SPECIFIER: `"${manualProfile}"`,
+            CODE_SIGN_IDENTITY: '"Apple Development"',
+          }
+        : {}),
+      GENERATE_INFOPLIST_FILE: 'NO',
+      SKIP_INSTALL: 'YES',
+      APPLICATION_EXTENSION_API_ONLY: 'YES',
+      MARKETING_VERSION: `"${options.version}"`,
+      CURRENT_PROJECT_VERSION: `"${options.buildNumber}"`,
+      ...(options.appleTeamId ? { DEVELOPMENT_TEAM: options.appleTeamId } : {}),
+    })
+  }
+  return !existing
+}
+
 /**
  * Wires Apple Watch thread-starting support:
  * 1. Always registers `DovoWatchBridge.swift` in the main iOS target (headless Watch App Intent
@@ -233,6 +321,7 @@ export function isWatchCompanionEnabled(): boolean {
  */
 const withWatchApp: ConfigPlugin = (config) => {
   const includeWatchTarget = isWatchCompanionEnabled()
+  const includeWatchWidget = isWatchComplicationEnabled()
 
   config = withDangerousMod(config, [
     'ios',
@@ -283,6 +372,51 @@ const withWatchApp: ConfigPlugin = (config) => {
           join(mod.modRequest.projectRoot, 'assets/icon.png'),
           join(appIconDir, 'AppIcon.png'),
         )
+        if (includeWatchWidget) {
+          const widgetDestDir = join(mod.modRequest.platformProjectRoot, WATCH_WIDGET_TARGET_NAME)
+          mkdirSync(widgetDestDir, { recursive: true })
+          copyFileSync(
+            join(watchSourceDir, 'DovoWatchComplication.swift'),
+            join(widgetDestDir, 'DovoWatchComplication.swift'),
+          )
+          copyFileSync(
+            join(watchSourceDir, 'DovoWatch.entitlements'),
+            join(widgetDestDir, 'DovoWatchWidget.entitlements'),
+          )
+          writeFileSync(
+            join(widgetDestDir, 'Info.plist'),
+            `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>$(DEVELOPMENT_LANGUAGE)</string>
+  <key>CFBundleDisplayName</key>
+  <string>Dovo Attention</string>
+  <key>CFBundleExecutable</key>
+  <string>$(EXECUTABLE_NAME)</string>
+  <key>CFBundleIdentifier</key>
+  <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>$(PRODUCT_NAME)</string>
+  <key>CFBundlePackageType</key>
+  <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$(MARKETING_VERSION)</string>
+  <key>CFBundleVersion</key>
+  <string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionPointIdentifier</key>
+    <string>com.apple.widgetkit-extension</string>
+  </dict>
+</dict>
+</plist>
+`,
+          )
+        }
       }
       return mod
     },
@@ -300,6 +434,15 @@ const withWatchApp: ConfigPlugin = (config) => {
         appleTeamId: mod.ios?.appleTeamId,
         provisioningProfile: process.env.DOVO_WATCH_PROVISIONING_PROFILE,
       })
+      if (includeWatchWidget) {
+        configureWatchWidgetXcodeTarget(mod.modResults, {
+          bundleIdentifier: mod.ios?.bundleIdentifier ?? 'com.dovo.studio',
+          version: mod.version ?? '0.0.1',
+          buildNumber: mod.ios?.buildNumber ?? '1',
+          appleTeamId: mod.ios?.appleTeamId,
+          provisioningProfile: process.env.DOVO_WATCH_WIDGET_PROVISIONING_PROFILE,
+        })
+      }
     }
     return mod
   })

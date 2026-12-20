@@ -22,11 +22,15 @@
         },
         "UIFileSharingEnabled": false,
         "LSSupportsOpeningDocumentsInPlace": false,
-        "NSSupportsLiveActivities": true
+        "NSSupportsLiveActivities": true,
+        "NSFaceIDUsageDescription": "Use Face ID or Touch ID to unlock Dovo Studio."
       },
       "entitlements": {
         "application-identifier": "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)",
-        "keychain-access-groups": ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"]
+        "keychain-access-groups": [
+          "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)",
+          "$(AppIdentifierPrefix)group.com.dovo.studio"
+        ]
       }
     },
     "android": {
@@ -115,7 +119,14 @@
               "description": "Tasks working and waiting for you",
               "ios": {
                 "initialLayout": "./src/widgets/tasks-widget.tsx",
-                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge",
+                  "accessoryCircular",
+                  "accessoryInline",
+                  "accessoryRectangular"
+                ]
               }
             },
             {

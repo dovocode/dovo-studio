@@ -2,7 +2,13 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import Constants from 'expo-constants'
 import { useMobileAccount } from '../runtime/connection/account-provider'
 import type { ActivityDelivery } from './controller'
-import { liveTaskProps, runtimeComputerName, ACCOUNT_DIRECTORY_URL } from '@dovo/protocol'
+import {
+  liveTaskProps,
+  runtimeComputerName,
+  ACCOUNT_DIRECTORY_URL,
+  createRuntimeClient,
+  responses,
+} from '@dovo/protocol'
 import { useAppActive } from '../runtime/state/app-active'
 import { nativeEffect } from '../runtime/state/native-effect'
 import { Effect } from 'effect'
@@ -17,7 +23,7 @@ import {
   useMemo,
   type ReactNode,
 } from 'react'
-import { AppState, Platform } from 'react-native'
+import { AppState, Linking, Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRuntimeSelector } from '../runtime/connection/provider'
@@ -120,6 +126,84 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
     delivery,
     ready,
   }
+
+  // #46: Execute Live Activity Allow/Deny/Stop actions from `dovo://live-action/*` deep links
+  // and from `pending-live-action.json` written by `DovoLiveActivityActionIntent`.
+  useEffect(() => {
+    const executeLiveAction = async (
+      action: string,
+      runtimeId: string,
+      taskId: string,
+      targetId: string,
+    ) => {
+      if (!runtimeId || (!taskId && !targetId)) return
+      const entry = latest.current.overviews.find((item) => item.profile.id === runtimeId)
+      if (!entry) return
+      const client = createRuntimeClient(entry.profile.connection)
+      try {
+        if (action === 'allow' || action === 'deny') {
+          const id = targetId || taskId
+          await client.request(
+            '/api/approvals',
+            { id, allow: action === 'allow', decision: action === 'allow' ? 'approve' : 'deny' },
+            responses.ok,
+          )
+        } else if (action === 'stop') {
+          await client.request('/api/tasks/cancel', { id: taskId || targetId }, responses.ok)
+        }
+      } catch {
+        // Leave state intact; next snapshot reconciles.
+      }
+    }
+
+    const handleUrl = (rawUrl: string | null | undefined) => {
+      if (!rawUrl || !rawUrl.startsWith('dovo://live-action/')) return
+      try {
+        const parsed = new URL(rawUrl)
+        const action = parsed.pathname.replace(/^\/+/, '').split('/')[0] ?? ''
+        const runtimeId = parsed.searchParams.get('runtimeId') ?? ''
+        const taskId = parsed.searchParams.get('taskId') ?? ''
+        const targetId = parsed.searchParams.get('targetId') ?? ''
+        void executeLiveAction(action, runtimeId, taskId, targetId)
+      } catch {
+        // Ignore malformed deep link.
+      }
+    }
+
+    const drainPendingFile = async () => {
+      const keyboard = requireOptionalNativeModule<{
+        readFile?: (name: string) => Promise<string | null>
+        writeFile?: (name: string, content: string) => Promise<boolean>
+      }>('DovoKeyboard')
+      if (!keyboard?.readFile || !keyboard.writeFile) return
+      try {
+        const raw = await keyboard.readFile('pending-live-action.json')
+        if (!raw || raw.trim() === '{}' || raw.trim() === '') return
+        const parsed = JSON.parse(raw) as {
+          runtimeId?: string
+          targetId?: string
+          action?: string
+        }
+        await keyboard.writeFile('pending-live-action.json', '{}')
+        if (parsed.action && parsed.runtimeId && parsed.targetId) {
+          await executeLiveAction(parsed.action, parsed.runtimeId, parsed.targetId, parsed.targetId)
+        }
+      } catch {
+        // Non-fatal if file does not exist yet.
+      }
+    }
+
+    void Linking.getInitialURL().then(handleUrl)
+    void drainPendingFile()
+    const urlSub = Linking.addEventListener('url', ({ url }) => handleUrl(url))
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void drainPendingFile()
+    })
+    return () => {
+      urlSub.remove()
+      appSub.remove()
+    }
+  }, [])
   useEffect(() => {
     // Coalesce streamed workspace updates while reacting promptly to status and input changes.
     if (!active || refreshTimer.current) return

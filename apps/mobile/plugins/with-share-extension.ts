@@ -1,11 +1,13 @@
 import {
+  AndroidConfig,
+  withAndroidManifest,
   withDangerousMod,
   withXcodeProject,
   withMainActivity,
   type ConfigPlugin,
   type XcodeProject,
 } from 'expo/config-plugins'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // node-xcode reuses relative file paths across groups. Each extension needs its own plist.
@@ -80,6 +82,40 @@ const withShareExtension: ConfigPlugin = (config) => {
     }
     return config
   })
+  // #50: Declare Android Direct Share target categories via res/xml/shortcuts.xml.
+  config = withAndroidManifest(config, (mod) => {
+    const activity = AndroidConfig.Manifest.getMainActivityOrThrow(mod.modResults) as {
+      'meta-data'?: Array<{ $?: Record<string, string> }>
+    }
+    const meta = (activity['meta-data'] ??= [])
+    if (!meta.some((entry) => entry.$?.['android:name'] === 'android.app.shortcuts')) {
+      meta.push({
+        $: {
+          'android:name': 'android.app.shortcuts',
+          'android:resource': '@xml/shortcuts',
+        },
+      })
+    }
+    return mod
+  })
+  config = withDangerousMod(config, [
+    'android',
+    (mod) => {
+      const xmlDir = join(mod.modRequest.platformProjectRoot, 'app/src/main/res/xml')
+      mkdirSync(xmlDir, { recursive: true })
+      const pkg = mod.android?.package ?? 'com.dovo.studio'
+      const shortcutsXml = `<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <share-target android:targetClass="${pkg}.MainActivity">
+    <data android:mimeType="*/*" />
+    <category android:name="com.dovo.studio.category.SHARE_TARGET" />
+  </share-target>
+</shortcuts>
+`
+      writeFileSync(join(xmlDir, 'shortcuts.xml'), shortcutsXml, 'utf8')
+      return mod
+    },
+  ])
   config = withXcodeProject(config, (config) => {
     separateExtensionPlists(config.modResults)
     const configurations = config.modResults.pbxXCBuildConfigurationSection()

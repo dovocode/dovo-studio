@@ -336,13 +336,67 @@ ipcMain.handle('clipboard:read-text', (event) => {
   return clipboard.readText()
 })
 
-function attentionOverlayImage(count: number) {
-  const label = count > 99 ? '99+' : String(count)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15" fill="#e11d48"/><text x="16" y="21" text-anchor="middle" font-family="system-ui,sans-serif" font-size="${label.length > 2 ? 12 : 16}" font-weight="700" fill="#ffffff">${label}</text></svg>`
-  return nativeImage.createFromDataURL(
-    `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`,
-  )
+const BADGE_GLYPHS: Record<string, readonly string[]> = {
+  '0': ['111', '101', '101', '101', '111'],
+  '1': ['010', '110', '010', '010', '111'],
+  '2': ['111', '001', '111', '100', '111'],
+  '3': ['111', '001', '111', '001', '111'],
+  '4': ['101', '101', '111', '001', '001'],
+  '5': ['111', '100', '111', '001', '111'],
+  '6': ['111', '100', '111', '101', '111'],
+  '7': ['111', '001', '001', '010', '010'],
+  '8': ['111', '101', '111', '101', '111'],
+  '9': ['111', '101', '111', '001', '111'],
+  '+': ['000', '010', '111', '010', '000'],
 }
+
+/** Rasterize a 16x16 BGRA taskbar overlay badge without SVG (Electron Windows ignores SVG data URLs) (#16). */
+function attentionOverlayImage(count: number) {
+  const size = 16
+  const buf = Buffer.alloc(size * size * 4)
+  const center = 7.5
+  const radius = 7.3
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = x - center
+      const dy = y - center
+      if (dx * dx + dy * dy <= radius * radius) {
+        const off = (y * size + x) * 4
+        // BGRA for #e11d48
+        buf[off] = 0x48
+        buf[off + 1] = 0x1d
+        buf[off + 2] = 0xe1
+        buf[off + 3] = 0xff
+      }
+    }
+  }
+  const label = count > 9 ? '9+' : String(count)
+  const chars = [...label].map((ch) => BADGE_GLYPHS[ch] ?? BADGE_GLYPHS['9']!)
+  const totalWidth = chars.length * 3 + Math.max(0, chars.length - 1)
+  const startX = Math.floor((size - totalWidth) / 2)
+  const startY = Math.floor((size - 5) / 2)
+  chars.forEach((glyph, idx) => {
+    const gx = startX + idx * 4
+    for (let gy = 0; gy < 5; gy += 1) {
+      const row = glyph[gy]!
+      for (let rx = 0; rx < 3; rx += 1) {
+        if (row[rx] !== '1') continue
+        const px = gx + rx
+        const py = startY + gy
+        if (px < 0 || px >= size || py < 0 || py >= size) continue
+        const off = (py * size + px) * 4
+        buf[off] = 0xff
+        buf[off + 1] = 0xff
+        buf[off + 2] = 0xff
+        buf[off + 3] = 0xff
+      }
+    }
+  })
+  return nativeImage.createFromBitmap(buf, { width: size, height: size })
+}
+
+/** Retain active OS notifications until closed so Electron cannot GC action handlers (#17). */
+const activeApprovalNotifications = new Set<ElectronNotification>()
 
 ipcMain.handle('os:set-attention-badge', (event, rawCount: unknown) => {
   requireTrustedRenderer(event, rendererPath)
@@ -396,7 +450,14 @@ ipcMain.handle('os:notify-approval', (event, raw: unknown) => {
         }
       : {}),
   })
+  activeApprovalNotifications.add(notification)
+  const release = () => {
+    activeApprovalNotifications.delete(notification)
+  }
+  notification.on('close', release)
+  notification.on('failed', release)
   notification.on('action', (_ev, index) => {
+    release()
     if (sender.isDestroyed()) return
     sender.send('os:approval-action', {
       runtimeId,
@@ -406,6 +467,7 @@ ipcMain.handle('os:notify-approval', (event, raw: unknown) => {
     })
   })
   notification.on('click', () => {
+    release()
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.focus()

@@ -189,7 +189,7 @@ export function ContextMeter({ task }: { task: Task }) {
           onClick={() => {
             setHandoffNotice('')
             void request(
-              '/api/tasks/handoff',
+              '/api/tasks/device-handoff',
               { taskId: task.id, targetLabel: 'phone' },
               handoffResponseSchema,
             )

@@ -503,7 +503,7 @@ export class RemoteDesktop {
     session.inputs.add(requestId)
     if (session.inputs.size > 4096)
       throw new HttpError(409, 'Start a new desktop session to continue.')
-    const target = { kind: 'desktop', display_id: 'primary' }
+    const target = { kind: 'desktop', display_id: session.displayId ?? 'primary' }
     const args: Record<string, unknown> = { session: session.id, target }
     let tool: Tool
     if (action.type === 'click') {

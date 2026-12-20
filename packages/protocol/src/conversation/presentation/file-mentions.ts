@@ -7,6 +7,13 @@ export function mentionQuery(text: string, caret: number) {
   return { start: match.index + match[1].length, query: match[2] ?? '' }
 }
 
+/** Symbol picker trigger at the caret, including the bare @symbol shortcut (#86). */
+export function symbolMentionQuery(text: string, caret: number) {
+  const match = /(^|\s)@symbol(?::([^\s]*))?$/.exec(text.slice(0, caret))
+  if (!match) return undefined
+  return { start: match.index + match[1].length, query: match[2] ?? '' }
+}
+
 /** Match one complete explicit file token. The first group holds its leading boundary. */
 const fileTokens = /(^|\s)@file:("(?:\\.|[^"\\])*"|[^\s"][^\s]*)(?=\s|$)/g
 

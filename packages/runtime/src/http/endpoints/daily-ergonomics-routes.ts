@@ -52,7 +52,6 @@ const DAILY_ERGONOMICS_PREFIXES = [
   '/api/tasks/spawn-shared-worktree',
   '/api/terminals/command-blocks',
   '/api/terminals/search',
-  '/api/terminals/export-buffer',
   '/api/previews/smart-clip/plan',
   '/api/mcp/import-server-json',
   '/api/mcp/disable-server',
@@ -67,7 +66,7 @@ const DAILY_ERGONOMICS_PREFIXES = [
   '/api/tasks/group-parent/',
   '/api/tasks/promote-subthread',
   '/api/inbox/state/sync',
-  '/api/tasks/handoff',
+  '/api/tasks/device-handoff',
   '/api/preferences/appearance-sync',
 ] as const
 
@@ -237,23 +236,6 @@ export function createDailyErgonomicsRoute(s: Services) {
             fallbackText,
             Boolean(input.caseSensitive),
           ),
-        }
-      }
-
-      if (path === '/api/terminals/export-buffer') {
-        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
-          terminalId: string
-          maxLines?: number
-        }
-        if (!input.terminalId) throw new HttpError(400, 'terminalId is required.')
-        const maxLines = Math.min(5000, Math.max(50, Math.round(input.maxLines ?? 2000)))
-        const snap = yield* serviceResult(s.terminals.screen(input.terminalId, maxLines))
-        const lines = snap.text.split('\n')
-        return {
-          terminalId: input.terminalId,
-          text: snap.text,
-          lineCount: lines.length,
-          truncated: lines.length >= maxLines,
         }
       }
 
@@ -686,7 +668,7 @@ export function createDailyErgonomicsRoute(s: Services) {
       }
 
       // Wave 6: One-tap thread handoff across devices (#26)
-      if (path === '/api/tasks/handoff') {
+      if (path === '/api/tasks/device-handoff') {
         const raw = (yield* serviceResult(body(request, 32 * 1024))) as Record<string, unknown>
         if (raw && raw.action === 'list') {
           return { handoffs: s.dailyErgonomics.listThreadHandoffs<ThreadHandoffEvent>() }
@@ -712,7 +694,18 @@ export function createDailyErgonomicsRoute(s: Services) {
           targetLabel: event.targetLabel,
           deepLink: event.deepLink,
         })
-        return { handoff: event, ...links }
+        const project = s.store
+          .get()
+          .repositories.find((repo) => repo.id === task.repositoryId)?.name
+        const pushedCount = s.pushNotifications.enqueueThreadHandoff({
+          taskId: task.id,
+          title: event.title,
+          project,
+          fromDeviceId: _deviceId || undefined,
+          targetDeviceId: input.targetDeviceId,
+          targetLabel: input.targetLabel,
+        })
+        return { handoff: event, pushedCount, ...links }
       }
 
       // Wave 6: Opt-in cross-device appearance sync (#29)

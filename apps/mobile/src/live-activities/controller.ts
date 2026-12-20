@@ -221,6 +221,9 @@ export function createActivityController(onError: (message: string) => void) {
             for (const task of tasks) {
               const turnId = task.turns!.at(-1)!.id
               const key = JSON.stringify([source.profile.id, task.id, turnId])
+              const pendingApproval = snapshot.approvals.find((item) => item.taskId === task.id)
+              const pendingQuestion = snapshot.questions.find((item) => item.taskId === task.id)
+              const inputPrompt = pendingApproval?.title || pendingQuestion?.prompt.title
               const props = liveTaskProps(
                 task,
                 runtimeComputerName(source),
@@ -228,6 +231,11 @@ export function createActivityController(onError: (message: string) => void) {
                   ?.name ?? '',
                 needsInput.has(task.id),
                 tasks.length,
+                inputPrompt,
+                {
+                  runtimeId: source.profile.id,
+                  approvalId: pendingApproval?.id,
+                },
               )
               let record = records.get(key)
               let instance = record ? instances.get(record.id) : undefined

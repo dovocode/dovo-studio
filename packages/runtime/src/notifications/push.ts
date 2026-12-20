@@ -659,6 +659,80 @@ export class PushNotifications {
       this.db.prepare('DELETE FROM push_outbox WHERE expires<=?').run(now)
     })()
   }
+  private activeRegistrations(): Array<{ deviceId: string; value: PushRegistration }> {
+    const trusted = new Set(
+      this.devices
+        .list()
+        .filter((device) => !device.revokedAt)
+        .map((device) => device.id),
+    )
+    const registrations: Array<{ deviceId: string; value: PushRegistration }> = []
+    for (const raw of this.db
+      .prepare('SELECT device_id AS deviceId,value FROM push_devices')
+      .all()) {
+      const entry = decode(record, raw)
+      if (!trusted.has(entry.deviceId)) continue
+      try {
+        registrations.push({
+          deviceId: entry.deviceId,
+          value: decode(pushRegistrationSchema, JSON.parse(entry.value)),
+        })
+      } catch {
+        // Preserve unreadable rows; capture() surfaces the error once.
+      }
+    }
+    return registrations
+  }
+  /** Queue a direct thread handoff push notification to registered mobile devices (#26). */
+  enqueueThreadHandoff(input: {
+    taskId: string
+    title: string
+    project?: string
+    fromDeviceId?: string
+    targetDeviceId?: string
+    targetLabel?: string
+  }): number {
+    if (this.stopped) return 0
+    const registrations = this.activeRegistrations().filter((reg) => {
+      if (input.targetDeviceId) return reg.deviceId === input.targetDeviceId
+      if (input.fromDeviceId && reg.deviceId === input.fromDeviceId) return false
+      return true
+    })
+    if (!registrations.length) return 0
+    const now = Date.now()
+    const insertOutbox = this.db.prepare(
+      'INSERT OR IGNORE INTO push_outbox (id,device_id,value,expires) VALUES (?,?,?,?)',
+    )
+    let queued = 0
+    for (const registration of registrations) {
+      const id = createHash('sha256')
+        .update(JSON.stringify(['handoff', registration.deviceId, input.taskId, now, randomUUID()]))
+        .digest('hex')
+      const message: RelayNotification = {
+        platform: registration.value.platform,
+        token: registration.value.token,
+        environment: registration.value.environment,
+        id,
+        title: clipText(`Continue thread · ${input.title || 'Dovo task'}`, 160),
+        body: clipText(
+          input.targetLabel
+            ? `Sent to ${input.targetLabel}. Tap to open this thread.`
+            : 'Sent from your other Dovo device. Tap to open this thread.',
+          600,
+        ),
+        data: {
+          runtimeId: registration.value.runtimeId,
+          taskId: input.taskId,
+          kind: 'done',
+          project: input.project === undefined ? undefined : clipText(input.project, 200),
+        },
+      }
+      insertOutbox.run(id, registration.deviceId, JSON.stringify(message), now + 900_000)
+      queued += 1
+    }
+    if (queued > 0) void this.flush()
+    return queued
+  }
   flush() {
     if (this.stopped) return Promise.resolve()
     if (this.pending) return this.pending

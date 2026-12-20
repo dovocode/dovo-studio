@@ -20,7 +20,7 @@ import {
   useSelectedRuntime,
 } from '../runtime/connection/selector'
 import { useApplicationState } from '../runtime/state/application-state'
-import { configureNotificationAnswers } from './answers'
+import { configureNotificationAnswers, registerQuestionNotificationCategory } from './answers'
 import { createNotificationResponseConsumer } from './response-consumer'
 import { foregroundNotificationPresentation } from './visibility'
 import { deliverInAppNotification } from './in-app-delivery'
@@ -280,6 +280,21 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
                   )
                 : [],
             )
+            if (questionActions && Platform.OS === 'ios') {
+              for (const entry of latest.current.overviews) {
+                for (const question of entry.snapshot?.questions ?? []) {
+                  const first = question.prompt.questions[0]
+                  if (!first?.options?.length || first.options.length > 3) continue
+                  const labels = first.options.map((opt) => opt.label).filter(Boolean)
+                  if (labels.length > 0) {
+                    await registerQuestionNotificationCategory(
+                      `dovo-question-choice-${labels.length}`,
+                      labels,
+                    )
+                  }
+                }
+              }
+            }
           } catch {
             errors.push('Could not enable background answers. Open Dovo to answer questions.')
           }

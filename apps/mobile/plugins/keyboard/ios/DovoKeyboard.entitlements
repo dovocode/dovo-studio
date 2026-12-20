@@ -6,5 +6,9 @@
 	<array>
 		<string>group.com.dovo.studio</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)group.com.dovo.studio</string>
+	</array>
 </dict>
 </plist>

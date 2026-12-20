@@ -39,6 +39,8 @@ import {
 } from 'lucide-react'
 import {
   IMPLEMENT_PLAN_PROMPT,
+  inboxStateSyncSchema,
+  mergeInboxState,
   planAttentionBulkAction,
   type AttentionBulkAction,
   type Task,
@@ -182,7 +184,8 @@ export function UnifiedActivityInbox({
 }) {
   const uiText = useInterfaceText()
   const host = useStudioHost()
-  const { switchRuntime, activeRuntimeId } = useWorkspace()
+  const { switchRuntime, activeRuntimeId, connected, request, snapshot } = useWorkspace()
+  const inboxStateSyncSupported = snapshot?.inboxStateSyncSupported === true
   const [filter, setFilter] = useState<InboxFilter>('all')
   const [search, setSearch] = useState('')
   const [computerFilter, setComputerFilter] = useState('')
@@ -208,6 +211,44 @@ export function UnifiedActivityInbox({
   useEffect(() => {
     saveStoredKeys(DISMISSED_STORAGE_KEY, dismissedKeys)
   }, [dismissedKeys])
+
+  // #24: Sync Desktop Activity Inbox read/dismissed keys with the active runtime.
+  useEffect(() => {
+    if (!connected || !inboxStateSyncSupported) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void request(
+        '/api/inbox/state/sync',
+        {
+          readKeys,
+          dismissedKeys,
+          updatedAt: new Date().toISOString(),
+        },
+        inboxStateSyncSchema,
+      )
+        .then((remote) => {
+          if (cancelled) return
+          const merged = mergeInboxState({ readKeys, dismissedKeys, updatedAt: '' }, remote)
+          if (
+            merged.readKeys.length !== readKeys.length ||
+            merged.readKeys.some((k, i) => k !== readKeys[i])
+          ) {
+            setReadKeys(merged.readKeys)
+          }
+          if (
+            merged.dismissedKeys.length !== dismissedKeys.length ||
+            merged.dismissedKeys.some((k, i) => k !== dismissedKeys[i])
+          ) {
+            setDismissedKeys(merged.dismissedKeys)
+          }
+        })
+        .catch(() => {})
+    }, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [connected, inboxStateSyncSupported, request, readKeys, dismissedKeys])
 
   const computers = useMemo(() => {
     const map = new Map<string, { id: string; name: string; offline: boolean }>()

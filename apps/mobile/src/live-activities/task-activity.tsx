@@ -46,23 +46,29 @@ export default createLiveActivity('DovoTask', (props: LiveTaskProps) => {
       <Text modifiers={[font({ size: 12 }), foregroundStyle('#a3a3a3'), lineLimit(1)]}>
         {props.project ? `${props.project} · ${props.device}` : props.device}
       </Text>
-      {props.status === 'Needs input' && (
+      {props.status === 'Needs input' && props.approvalId && (
         <HStack spacing={10}>
-          <Link destination="dovo://live-action/allow">
+          <Link
+            destination={`dovo://live-action/allow?runtimeId=${encodeURIComponent(props.runtimeId ?? '')}&taskId=${encodeURIComponent(props.taskId ?? '')}&targetId=${encodeURIComponent(props.approvalId)}`}
+          >
             <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#4ade80')]}>
               Allow once
             </Text>
           </Link>
-          <Link destination="dovo://live-action/deny">
+          <Link
+            destination={`dovo://live-action/deny?runtimeId=${encodeURIComponent(props.runtimeId ?? '')}&taskId=${encodeURIComponent(props.taskId ?? '')}&targetId=${encodeURIComponent(props.approvalId)}`}
+          >
             <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#f87171')]}>
               Deny
             </Text>
           </Link>
         </HStack>
       )}
-      {working && (
+      {working && props.taskId && (
         <HStack spacing={10}>
-          <Link destination="dovo://live-action/stop">
+          <Link
+            destination={`dovo://live-action/stop?runtimeId=${encodeURIComponent(props.runtimeId ?? '')}&taskId=${encodeURIComponent(props.taskId)}&targetId=${encodeURIComponent(props.taskId)}`}
+          >
             <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#fbbf24')]}>
               Stop
             </Text>

@@ -31,6 +31,16 @@ it('detects the mention being typed for each trigger', () => {
       start: 4,
       query,
     })
+  for (const [token, query] of [
+    ['@symbol', ''],
+    ['@symbol:', ''],
+    ['@symbol:buildCatalog', 'buildCatalog'],
+  ])
+    expect(composerMention('see ' + token, 4 + token.length)).toEqual({
+      trigger: '@symbol:',
+      start: 4,
+      query,
+    })
   for (const token of ['@@file', 'email@file:path'])
     expect(composerMention(token, token.length)).toBeUndefined()
   expect(composerMention('Use $rev', 8)).toEqual({ trigger: '$', start: 4, query: 'rev' })

@@ -104,6 +104,7 @@ export default function AppearanceSettings() {
     textSize,
     motion,
     highContrast,
+    syncAppearanceAcrossDevices,
     colorVision,
     chatWidth,
     appFontFamily,
@@ -331,6 +332,16 @@ export default function AppearanceSettings() {
                 ['spacious', 'Spacious'],
               ]}
               onChange={(density) => updateAppPreferences({ density })}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Sync appearance across devices"
+            description="Opt in to sync color scheme and density with your paired phone and computers."
+          >
+            <Toggle
+              label="Sync appearance across devices"
+              checked={syncAppearanceAcrossDevices}
+              onChange={(checked) => updateAppPreferences({ syncAppearanceAcrossDevices: checked })}
             />
           </SettingRow>
           <SettingRow

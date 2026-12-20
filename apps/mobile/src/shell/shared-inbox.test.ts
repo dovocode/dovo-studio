@@ -288,3 +288,23 @@ it('makes oversized text and unreadable files discardable without blocking later
   expect(remaining).toHaveLength(2)
   expect(acknowledged).toEqual([valid.id, unreadable.id])
 })
+
+it('preserves share-sheet targetThreadId, targetRuntimeId, and note on ingested drafts', async () => {
+  const targeted = {
+    ...handoff,
+    id: '2a7e0a8d-7d5c-44b0-9f7e-3c1a2a89c3b1',
+    targetThreadId: 'task-99',
+    targetRuntimeId: 'mac-studio',
+    note: 'Please check this',
+  }
+  const [draft] = await ingestSharedHandoffs<SharedDraft>([], [targeted], {
+    ownFiles: async () => [file],
+    save: async () => undefined,
+    acknowledge: async () => undefined,
+  })
+  expect(draft).toMatchObject({
+    targetThreadId: 'task-99',
+    targetRuntimeId: 'mac-studio',
+    text: 'Please check this\n\nReview this screenshot',
+  })
+})

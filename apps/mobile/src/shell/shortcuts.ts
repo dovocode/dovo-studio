@@ -30,6 +30,8 @@ const item = mutableStruct({
   agentId: Schema.String,
   source: Schema.optional(Schema.Literal('share')),
   files: Schema.optional(sharedFilesSchema),
+  targetThreadId: Schema.optional(Schema.String),
+  targetRuntimeId: Schema.optional(Schema.String),
   shareError: Schema.optional(Schema.String),
   shareRetryable: Schema.optional(Schema.Boolean),
 })

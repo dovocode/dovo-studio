@@ -280,11 +280,24 @@ export function createCompetitiveRoute(s: Services) {
 
       // #25 Terminal buffer export & #28 CR paste risk check
       if (path === '/api/terminals/export-buffer') {
-        const input = (yield* serviceResult(body(request, 8 * 1024))) as { terminalId: string }
+        const input = (yield* serviceResult(body(request, 8 * 1024))) as {
+          terminalId: string
+          maxLines?: number
+        }
         const snap = s.round34.ptyReplay.getReplayBuffer(input.terminalId)
-        const text = snap.replayBase64
+        let text = snap.replayBase64
           ? Buffer.from(snap.replayBase64, 'base64').toString('utf8')
           : (s.terminals.readTranscript(input.terminalId) ?? '')
+        const allLines = text ? text.split(/\r\n|\r|\n/) : []
+        const maxLines =
+          typeof input.maxLines === 'number' && Number.isFinite(input.maxLines)
+            ? Math.min(5000, Math.max(50, Math.round(input.maxLines)))
+            : undefined
+        let truncated = snap.truncated
+        if (maxLines && allLines.length > maxLines) {
+          text = allLines.slice(-maxLines).join('\n')
+          truncated = true
+        }
         const lines = text ? text.split(/\r\n|\r|\n/).length : 0
         const info = s.terminals.list().find((item) => item.id === input.terminalId)
         return {
@@ -293,7 +306,7 @@ export function createCompetitiveRoute(s: Services) {
             title: info?.customTitle || info?.title || `Terminal ${input.terminalId}`,
             lines,
             text,
-            truncated: snap.truncated,
+            truncated,
             exportedAt: new Date().toISOString(),
           },
         }

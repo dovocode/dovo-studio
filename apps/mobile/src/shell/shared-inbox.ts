@@ -6,6 +6,9 @@ export type SharedFile = { id: string; uri: string; name: string; mimeType?: str
 export type SharedHandoff = {
   id: string
   payloads: (SharePayload & { name?: string })[]
+  targetThreadId?: string
+  targetRuntimeId?: string
+  note?: string
   error?: string
 }
 export type SharedDraft = {
@@ -16,6 +19,8 @@ export type SharedDraft = {
   agentId: string
   source: 'share'
   files: SharedFile[]
+  targetThreadId?: string
+  targetRuntimeId?: string
   shareError?: string
   shareRetryable?: boolean
 }
@@ -59,7 +64,9 @@ export async function ingestSharedHandoffs<
       let shareRetryable = false
       if (!shareError) {
         try {
-          text = sharedMessage(handoff.payloads)
+          const baseText = sharedMessage(handoff.payloads)
+          const note = handoff.note?.trim()
+          text = note ? (baseText ? `${note}\n\n${baseText}` : note) : baseText
           try {
             files = await ports.ownFiles(handoff)
           } catch (error) {
@@ -77,6 +84,8 @@ export async function ingestSharedHandoffs<
         repositoryId: '',
         agentId: '',
         source: 'share',
+        ...(handoff.targetThreadId ? { targetThreadId: handoff.targetThreadId } : {}),
+        ...(handoff.targetRuntimeId ? { targetRuntimeId: handoff.targetRuntimeId } : {}),
         ...entry,
         files,
         shareError: shareError?.slice(0, 2000),

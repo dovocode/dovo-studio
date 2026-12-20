@@ -123,7 +123,7 @@ class QuestionMessagingService : ExpoFirebaseMessagingService() {
       } catch (_: Exception) {
         QuestionNotification.showApproval(this, data, "Open Dovo to review this approval.")
       }
-    } else if (kind == "finished") {
+    } else if (kind in listOf("done", "finished", "failed", "checks-passed", "checks-failed")) {
       QuestionNotification.showFinished(this, data)
     } else super.onMessageReceived(remoteMessage)
   }
@@ -248,8 +248,12 @@ class QuestionAnswerReceiver : BroadcastReceiver() {
       if (runtimeId.isBlank() || requestId.isBlank()) return
       val key = "approval:$runtimeId\u0000$requestId"
       if (!pending.add(key)) return
-      val decision = if (act == "dovo-approve-deny") "deny" else "allow"
-      val scope = if (act == "dovo-approve-session") "session" else "once"
+      val allow = act != "dovo-approve-deny"
+      val decision = when (act) {
+        "dovo-approve-deny" -> "deny"
+        "dovo-approve-session" -> "session"
+        else -> "approve"
+      }
       val result = goAsync()
       thread(name = "dovo-approval-respond") {
         try {
@@ -257,7 +261,7 @@ class QuestionAnswerReceiver : BroadcastReceiver() {
           val config = QuestionVault.read(context, "connections").getJSONObject(runtimeId)
           val base = URI(config.getString("address"))
           check(base.scheme in listOf("http", "https") && base.host != null && base.userInfo == null)
-          val connection = base.resolve("/api/approvals/respond").toURL().openConnection() as HttpURLConnection
+          val connection = base.resolve("/api/approvals").toURL().openConnection() as HttpURLConnection
           try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 4000
@@ -266,7 +270,7 @@ class QuestionAnswerReceiver : BroadcastReceiver() {
             connection.setRequestProperty("Authorization", "Bearer " + config.getString("token"))
             connection.setRequestProperty("Content-Type", "application/json")
             connection.doOutput = true
-            val payload = JSONObject().put("id", requestId).put("decision", decision).put("scope", scope)
+            val payload = JSONObject().put("id", requestId).put("allow", allow).put("decision", decision)
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             if (connection.responseCode in 200..299) {
               val tag = data.optString("notificationId", "approval:$runtimeId:$requestId")
