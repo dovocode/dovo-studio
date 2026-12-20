@@ -1767,6 +1767,7 @@ final class KeyboardViewController: UIInputViewController {
     gifThumbCache.removeAllObjects()
     if dictationPhase == .idle {
       dictationSamples.removeAll(keepingCapacity: false)
+      teardownMicrophone()
     }
   }
 
@@ -1808,13 +1809,6 @@ final class KeyboardViewController: UIInputViewController {
       cancelDictation()
     }
     teardownMicrophone()
-  }
-
-  override func didReceiveMemoryWarning() {
-    super.didReceiveMemoryWarning()
-    if dictationPhase == .idle {
-      teardownMicrophone()
-    }
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
