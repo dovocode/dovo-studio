@@ -348,7 +348,7 @@ it.each(['queue', 'head', 'empty'] as const)(
       expect(run.mock.calls[0]?.[0].prompt).not.toContain('Held second request')
       expect(run.mock.calls[0]?.[0].agent.model).toBe('large')
       expect(s.store.task(s.task.id).queue).toEqual(held)
-      expect(s.store.task(s.task.id).queuePaused).toBe(true)
+      expect(s.store.task(s.task.id).queuePaused).toBe(pause !== 'empty')
       // A lost-response replay is acknowledged even while that turn is active.
       expect((await s.post('message', input)).status).toBe(200)
       // A different direct send cannot join or start another active turn.
@@ -360,7 +360,7 @@ it.each(['queue', 'head', 'empty'] as const)(
         expect(s.store.task(s.task.id).status).toBe('review')
       })
       expect(s.store.task(s.task.id).queue).toEqual(held)
-      expect(s.store.task(s.task.id).queuePaused).toBe(true)
+      expect(s.store.task(s.task.id).queuePaused).toBe(pause !== 'empty')
       expect((await s.post('message', input)).status).toBe(200)
       expect(run).toHaveBeenCalledTimes(1)
       expect(
