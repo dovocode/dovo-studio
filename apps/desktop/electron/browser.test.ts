@@ -294,7 +294,11 @@ vi.mock('electron', () => ({
     }),
   },
 }))
-import { registerBrowser } from './browser'
+import {
+  adaptiveBrowserTabEvictionLimits,
+  readHostMemoryHeadroom,
+  registerBrowser,
+} from './browser'
 afterEach(async () => {
   for (const registration of registrations.splice(0)) await registration.dispose()
   vi.unstubAllEnvs()
@@ -5096,4 +5100,72 @@ it('offers OTP fill/copy and sends links and images to a thread from the context
   )
   const passwordItems = mocks.menu.mock.calls.at(-1)?.[0] ?? []
   expect(passwordItems.some((entry) => entry.label?.startsWith('Fill OTP'))).toBe(false)
+})
+
+it('computes host memory headroom using reclaimable macOS/Linux memory instead of raw os.freemem', () => {
+  const totalKiB = 32 * 1024 * 1024
+  // Healthy macOS: low free KiB, plenty of reclaimable fileBacked + purgeable memory.
+  const macHealthy = readHostMemoryHeadroom({
+    platform: 'darwin',
+    getSystemMemoryInfo: () => ({
+      total: totalKiB,
+      free: Math.round(totalKiB * 0.02),
+      fileBacked: Math.round(totalKiB * 0.3),
+      purgeable: Math.round(totalKiB * 0.08),
+    }),
+  })
+  expect(
+    adaptiveBrowserTabEvictionLimits(macHealthy.totalBytes, macHealthy.availableBytes, 0),
+  ).toEqual({
+    maxPerWindow: 4,
+    maxGlobal: 12,
+    idleMs: 5 * 60_000,
+  })
+
+  // Pressured macOS: free + fileBacked + purgeable drops below 8%.
+  const macCritical = readHostMemoryHeadroom({
+    platform: 'darwin',
+    getSystemMemoryInfo: () => ({
+      total: totalKiB,
+      free: Math.round(totalKiB * 0.02),
+      fileBacked: Math.round(totalKiB * 0.03),
+      purgeable: Math.round(totalKiB * 0.01),
+    }),
+  })
+  expect(
+    adaptiveBrowserTabEvictionLimits(macCritical.totalBytes, macCritical.availableBytes, 0),
+  ).toEqual({
+    maxPerWindow: 1,
+    maxGlobal: 2,
+    idleMs: 30_000,
+  })
+
+  // macOS outside Electron (e.g. unit tests) must not mistake low os.freemem() for pressure.
+  const macNoElectron = readHostMemoryHeadroom({
+    platform: 'darwin',
+    totalMem: () => 16 * 1024 ** 3,
+    freeMem: () => 256 * 1024 ** 2,
+  })
+  expect(
+    adaptiveBrowserTabEvictionLimits(macNoElectron.totalBytes, macNoElectron.availableBytes, 0),
+  ).toEqual({
+    maxPerWindow: 4,
+    maxGlobal: 12,
+    idleMs: 5 * 60_000,
+  })
+
+  // Linux fallback reads /proc/meminfo MemAvailable instead of raw os.freemem().
+  const linuxProc = readHostMemoryHeadroom({
+    platform: 'linux',
+    totalMem: () => 16 * 1024 ** 3,
+    freeMem: () => 256 * 1024 ** 2,
+    readLinuxMeminfo: () => 'MemTotal:       16777216 kB\nMemAvailable:    2097152 kB\n',
+  })
+  expect(
+    adaptiveBrowserTabEvictionLimits(linuxProc.totalBytes, linuxProc.availableBytes, 0),
+  ).toEqual({
+    maxPerWindow: 2,
+    maxGlobal: 6,
+    idleMs: 90_000,
+  })
 })

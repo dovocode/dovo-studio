@@ -44,7 +44,12 @@ const root=createRoot(document.getElementById('app'));window.render=()=>root.ren
     {
       importer: root + 'apps/mobile',
       path: '../ui/controls/field',
-      contents: `export const Field=({label,value,onChangeText,maxLength,autoFocus,editable,onSubmitEditing})=><input aria-label={label} value={value} onChange={e=>onChangeText(e.target.value)} maxLength={maxLength} autoFocus={autoFocus} disabled={editable===false} onKeyDown={e=>{if(e.key==='Enter')onSubmitEditing?.()}}/>;`,
+      contents: `export const Field=({label,value,onChangeText,maxLength,autoFocus,editable,onSubmitEditing})=><input aria-label={label} value={value} onChange={e=>onChangeText(e.target.value)} maxLength={maxLength} autoFocus={autoFocus} disabled={editable===false} onKeyDown={e=>{if(e.key==='Enter')onSubmitEditing?.()}}/>;export const SearchField=Field;`,
+    },
+    {
+      importer: root + 'apps/mobile',
+      path: '../ui/content/clipboard',
+      contents: `export const copyText=async()=>{};`,
     },
     {
       importer: root + 'apps/mobile',

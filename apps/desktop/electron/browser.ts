@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { freemem, totalmem } from 'node:os'
 import { getSharedBrowserPolicyController } from './browser-policy.js'
 import { pickAndImportChromeProfileFiles } from './browser-profile-import.js'
@@ -368,6 +369,84 @@ const syncMenuShortcuts = (contents: Electron.WebContents, input: Electron.Input
     primaryModifier(input) && ['a', 'c', 'v', 'x', 'z', 'y', 'q'].includes(input.key.toLowerCase())
   contents.setIgnoreMenuShortcuts(!menu)
 }
+type SystemMemoryInfoLike = {
+  total: number
+  free: number
+  available?: number
+  fileBacked?: number
+  purgeable?: number
+}
+
+/**
+ * Resolve host total and reclaimable-available memory in bytes without spawning subprocesses.
+ * Uses Electron's `process.getSystemMemoryInfo()` when available (Linux `MemAvailable`,
+ * macOS `free + fileBacked + purgeable`, Windows `free`), then falls back to Linux
+ * `/proc/meminfo`. On macOS outside Electron, raw `os.freemem()` excludes file cache and
+ * purgeable pages and routinely reports <5% on healthy machines, so host pressure stays
+ * unconstrained and eviction relies on renderer working-set size.
+ */
+export function readHostMemoryHeadroom(options?: {
+  platform?: NodeJS.Platform
+  getSystemMemoryInfo?: () => SystemMemoryInfoLike
+  readLinuxMeminfo?: () => string
+  totalMem?: () => number
+  freeMem?: () => number
+}): { totalBytes: number; availableBytes: number } {
+  const platform = options?.platform ?? process.platform
+  const getSystemMemoryInfo =
+    options?.getSystemMemoryInfo ??
+    (typeof process.getSystemMemoryInfo === 'function'
+      ? () => process.getSystemMemoryInfo()
+      : undefined)
+
+  if (getSystemMemoryInfo) {
+    try {
+      const info = getSystemMemoryInfo()
+      if (info && info.total > 0) {
+        const totalBytes = info.total * 1024
+        let availableKiB: number
+        if (platform === 'linux' && typeof info.available === 'number' && info.available > 0) {
+          availableKiB = info.available
+        } else if (platform === 'darwin') {
+          const reclaimable =
+            (typeof info.fileBacked === 'number' ? info.fileBacked : 0) +
+            (typeof info.purgeable === 'number' ? info.purgeable : 0)
+          availableKiB = Math.min(info.total, Math.max(0, info.free) + Math.max(0, reclaimable))
+        } else {
+          availableKiB = Math.max(0, info.free)
+        }
+        return {
+          totalBytes,
+          availableBytes: Math.min(totalBytes, availableKiB * 1024),
+        }
+      }
+    } catch {
+      // Fall through to OS fallback when process.getSystemMemoryInfo() is unavailable.
+    }
+  }
+
+  const totalBytes = Math.max(0, (options?.totalMem ?? totalmem)())
+  if (platform === 'linux') {
+    try {
+      const meminfo = (options?.readLinuxMeminfo ?? (() => readFileSync('/proc/meminfo', 'utf8')))()
+      const match = /^MemAvailable:\s+(\d+)\s+kB$/m.exec(meminfo)
+      if (match) {
+        const availableBytes = Number(match[1]) * 1024
+        if (Number.isFinite(availableBytes) && availableBytes >= 0) {
+          return { totalBytes, availableBytes: Math.min(totalBytes, availableBytes) }
+        }
+      }
+    } catch {
+      // Fall back to os.freemem() when /proc/meminfo cannot be read.
+    }
+  }
+  if (platform === 'darwin') {
+    return { totalBytes, availableBytes: totalBytes }
+  }
+  const freeBytes = Math.max(0, (options?.freeMem ?? freemem)())
+  return { totalBytes, availableBytes: Math.min(totalBytes, freeBytes) }
+}
+
 /** Adaptive tab eviction thresholds driven by host memory headroom and renderer working set. */
 export function adaptiveBrowserTabEvictionLimits(
   totalMemBytes: number,
@@ -1194,7 +1273,12 @@ export function registerBrowser(
             .filter((metric) => metric.type === 'Tab')
             .reduce((sum, metric) => sum + (metric.memory?.workingSetSize ?? 0), 0)
         : 0
-    const limits = adaptiveBrowserTabEvictionLimits(totalmem(), freemem(), rendererWorkingSetKiB)
+    const { totalBytes, availableBytes } = readHostMemoryHeadroom()
+    const limits = adaptiveBrowserTabEvictionLimits(
+      totalBytes,
+      availableBytes,
+      rendererWorkingSetKiB,
+    )
     const counts = new Map<number, number>()
     let remainingGlobal = inactive.length
     for (const [, entry] of inactive)
