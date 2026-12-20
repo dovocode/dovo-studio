@@ -75,8 +75,8 @@ const PALETTE_FRECENCY_KEY = 'dovo:palette-frecency:v1'
 type FrecencyRecord = { count: number; lastUsedAt: number }
 
 export function readPaletteFrecency(): Record<string, FrecencyRecord> {
-  if (typeof localStorage === 'undefined') return {}
   try {
+    if (typeof localStorage === 'undefined') return {}
     const raw = localStorage.getItem(PALETTE_FRECENCY_KEY)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as unknown
@@ -248,14 +248,7 @@ export function CommandPalette({
         ]
     const effectiveStatus = statusFilter ?? parsedShared.status
     if (!tokens.length && !effectiveStatus) {
-      const now = Date.now()
-      return [...scoped]
-        .sort(
-          (a, b) =>
-            paletteFrecencyBoost(frecency[b.command.id], now) -
-            paletteFrecencyBoost(frecency[a.command.id], now),
-        )
-        .map((item) => item.command)
+      return scoped.map((item) => item.command)
     }
     const now = Date.now()
     const scored: Array<{ command: StudioCommand; score: number }> = []

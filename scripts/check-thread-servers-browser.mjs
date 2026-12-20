@@ -78,6 +78,11 @@ function App(){const[config,setConfig]=useState({owner:'alpha',taskId:'one',conn
               contents: 'export const useAppActive=()=>window.foreground;',
             },
             {
+              path: '../preview/local-browser-preview',
+              importer: directory,
+              contents: 'export const LocalBrowserPreview=()=>null;',
+            },
+            {
               path: 'react-native',
               contents:
                 'export const View=({children,accessibilityLabel})=><section aria-label={accessibilityLabel}>{children}</section>;',

@@ -60,11 +60,12 @@ const mocks = {
       return <input ref={field} aria-label={accessibilityLabel} type={secureTextEntry?'password':'text'} disabled={!editable} onChange={event=>onChangeText?.(event.target.value)} onBlur={event=>onEndEditing?.({nativeEvent:{text:event.target.value}})} onKeyDown={event=>{if(event.key==='Enter')onSubmitEditing?.({nativeEvent:{text:field.current.value}})}}/>;
     }
     export const Image=({source,accessibilityLabel})=><img src={source.uri} alt={accessibilityLabel}/>;
-    export const StyleSheet={hairlineWidth:1};
+    export const StyleSheet={create:s=>s,flatten:s=>Array.isArray(s)?Object.assign({},...s):s||{},hairlineWidth:1};
     export const FlatList=({data,renderItem,keyExtractor,ListHeaderComponent,ListFooterComponent})=><div>{ListHeaderComponent}{data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>)}{ListFooterComponent}</div>;
     export const Pressable=({children,onPress,disabled,accessibilityRole,accessibilityLabel})=><button role={accessibilityRole} aria-label={accessibilityLabel} onClick={onPress} disabled={disabled}>{children}</button>;
     export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={Array.isArray(style)?Object.assign({},...style):style}>{children}</div>;
     export const ScrollView=({children})=><div>{children}</div>;
+    export const Text=({children,accessibilityLabel,accessibilityRole})=><span role={accessibilityRole} aria-label={accessibilityLabel}>{children}</span>;
     export const ActivityIndicator=()=> <span>Loading</span>;
     export const Keyboard={dismiss:()=>{}};
     export const Platform={get OS(){return window.os??'ios'}};
@@ -99,7 +100,7 @@ const mocks = {
     };
   `,
   '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
-  '../../runtime/preferences/app-preferences': `export const useCarMode=()=>!!window.carMode;`,
+  '../../runtime/preferences/app-preferences': `export const useCarMode=()=>!!window.carMode;export const carZoom=v=>v;`,
   '../../shell/navigation': `import {createContext,useContext} from 'react';export const FocusContext=createContext(true);export const useNavigation=()=>({focused:useContext(FocusContext),navigate:()=>{}});`,
   '../../ui/content/text': `export const Text=({children,accessibilityLabel,accessibilityRole})=><span role={accessibilityRole} aria-label={accessibilityLabel}>{children}</span>;`,
   '../../ui/controls/action': `export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,

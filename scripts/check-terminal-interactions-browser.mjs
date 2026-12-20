@@ -63,6 +63,7 @@ export const request=async(path,input)=>{
   }
   throw new Error(path);
 };
+export const isPermanentTerminalError=()=>false;
 export const startReconnecting=run=>{const controller=new AbortController();void run(controller.signal,()=>{}).catch(()=>{});return {stop:async()=>controller.abort(),restart:()=>{}}};
 export const systemMonoFont='monospace';export const fontStack=()=>systemMonoFont;
 export const useAppPreferences=()=>({terminalFontFamily:'',terminalFontSize:12});

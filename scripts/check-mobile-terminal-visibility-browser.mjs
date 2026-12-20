@@ -13,7 +13,7 @@ const mocks = {
   '../runtime/preferences/app-preferences': `export const useMobilePreferences=()=>({terminalFontFamily:'',terminalFontSize:14});`,
   '../ui/theme': `export const useTheme=()=>({styles:{},colors:{surface:"#222"}});`,
   '../ui/content/text': `export const Text=()=>null;`,
-  '@dovo/client-runtime': `export const startReconnecting=(run,onError)=>{const controller=new AbortController();void run(controller.signal,()=>{}).catch(onError);return {stop:async()=>controller.abort()}};`,
+  '@dovo/client-runtime': `export const isPermanentTerminalError=()=>false;export const startReconnecting=(run,onError)=>{const controller=new AbortController();void run(controller.signal,()=>{}).catch(onError);return {stop:async()=>controller.abort()}};`,
 }
 const built = await build({
   stdin: {

@@ -5,7 +5,7 @@ import { chromium } from './browser/harness.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '')
 async function bundle(mobile) {
-  const controls = `export const View=({children})=><div>{children}</div>;export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={e=>onValueChange(e.target.checked)}/>;export const SettingsAction=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;export const SettingsField=({label,value,onChangeText,editable})=><label>{label}<input aria-label={label} value={value} disabled={!editable} onChange={e=>onChangeText(e.target.value)}/></label>;export const SettingsChoice=({label,value,items,onChange,disabled})=><select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select>;`
+  const controls = `export const Alert={alert:()=>{}};export const View=({children})=><div>{children}</div>;export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={e=>onValueChange(e.target.checked)}/>;export const SettingsAction=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;export const SettingsField=({label,value,onChangeText,editable})=><label>{label}<input aria-label={label} value={value} disabled={!editable} onChange={e=>onChangeText(e.target.value)}/></label>;export const SettingsChoice=({label,value,items,onChange,disabled})=><select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select>;`
   const mocks = {
     '@dovo/studio-core': `export * from '@dovo/protocol';export const useWorkspace=()=>({});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
     '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
@@ -17,6 +17,7 @@ async function bundle(mobile) {
     '../ui/content/text': controls,
     '../ui/controls/switch': controls,
     '../runtime/preferences/setting-source': `export const SettingSource=()=>null;`,
+    '../runtime/connection/context': `export const useRuntime=()=>({connected:false,call:async()=>({ok:true,sampleTarget:'',output:''})});`,
     'react-native': controls,
     '@dovo/studio-ui/resource-editors': `export {resourceError} from '${root}/packages/studio-ui/src/resources/error.ts';export const McpPresetPicker=()=>null;export const McpEditor=()=>null;export const SkillEditor=()=>null;`,
     './catalog-picker': `export const CatalogPicker=()=>null;`,

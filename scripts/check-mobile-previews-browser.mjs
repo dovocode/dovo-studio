@@ -27,7 +27,7 @@ const stubs = [
   {
     path: './browser-download',
     importer: mobile + '/src/tasks/preview/remote-browser.tsx',
-    contents: `export const shareBrowserDownload=async()=>{throw new Error('Unexpected native download in mobile preview fixture')};`,
+    contents: `export const shareBrowserDownload=async()=>{throw new Error('Unexpected native download in mobile preview fixture')};export const listSavedBrowserDownloads=async()=>[];export const shareSavedBrowserDownload=async()=>{};`,
   },
   {
     path: './screenshot-attachment',

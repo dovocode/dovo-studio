@@ -429,7 +429,7 @@ function WorkbenchContent({
           : '',
         onlineCount: runtimes.filter((runtime) => runtime.connected).length,
         pendingSavedActions: runtimes.reduce(
-          (sum, runtime) => sum + store.mutationStatus(runtime.profile).pending,
+          (sum, runtime) => sum + (store.mutationStatus?.(runtime.profile)?.pending ?? 0),
           0,
         ),
         degradedSyncCount: runtimes.filter(

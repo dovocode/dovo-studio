@@ -23,6 +23,7 @@ export const ChoicePicker=({value,children,onValueChange,disabled})=><select dis
 export const Choice=({value,items,onChange,disabled})=><select disabled={disabled} value={value} onChange={event=>onChange(event.target.value)}>{items.map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select>
 export const useDictation=()=>({available:true,start:({onFinish})=>onFinish(window.speech||'on phone')})
 
+export const Alert={alert:(_title,_msg,buttons)=>buttons?.find(b=>b.style!=='cancel')?.onPress?.()}
 export const View=({children})=><div>{children}</div>
 export const ScrollView=View
 export const Text=({children})=><span>{children}</span>
@@ -110,6 +111,7 @@ const built = await bundleBrowser(
      export const ArtifactWebView=({content})=><iframe sandbox="allow-scripts" srcDoc={artifactPreviewHtml(content)}/>`,
     },
     { path: 'react-native', contents: controls },
+    { path: 'expo-router', contents: 'export const router={replace(){},push(){}}' },
     { path: '../../ui/content/text', importer: root + 'apps/mobile/src/', contents: controls },
     { path: '../../ui/theme', importer: root + 'apps/mobile/src/', contents: controls },
     {

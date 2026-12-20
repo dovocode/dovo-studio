@@ -93,7 +93,7 @@ const built = await build({
             : undefined,
         )
         b.onLoad({ filter: /.*/, namespace: 'native-download-fixture' }, () => ({
-          contents: `export const shareBrowserDownload=async()=>{throw new Error('Unexpected native download in shared browser fixture')};`,
+          contents: `export const shareBrowserDownload=async()=>{throw new Error('Unexpected native download in shared browser fixture')};export const listSavedBrowserDownloads=async()=>[];export const shareSavedBrowserDownload=async()=>{};`,
         }))
         b.onResolve({ filter: /^react-native-gesture-handler$/ }, () => ({
           path: 'gestures',

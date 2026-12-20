@@ -93,6 +93,7 @@ export const useResolvedTheme=()=> 'dark';
 export const systemMonoFont='monospace'; export const fontStack=()=> 'monospace';
 export const terminalInputFrames=data=>[{type:'input',data}];
 export const startSocketHeartbeat=()=>({stop(){},receive(){}});
+export const isPermanentTerminalError=()=>false;
 export const startReconnecting=(connect,onError)=>{const controller=new AbortController();connect(controller.signal,()=>{}).catch(onError);return {stop:()=>controller.abort(),restart(){}}};`,
     },
     {

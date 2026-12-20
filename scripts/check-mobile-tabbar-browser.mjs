@@ -52,6 +52,11 @@ export const addEventListener=(_name,listener)=>{window.receiveLink=listener;ret
     contents: 'export const useKeyboardBridge=()=>{};',
   },
   {
+    path: '../ui/security/biometric-lock',
+    importer: workbench,
+    contents: 'export const BiometricLockGate=()=>null;',
+  },
+  {
     path: '../tasks/creation/share-inbox-sheet',
     importer: workbench,
     contents: 'export const ShareInboxSheet=()=>null;',

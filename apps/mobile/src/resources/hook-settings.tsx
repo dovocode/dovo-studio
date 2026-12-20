@@ -11,7 +11,7 @@ import {
   type ResourceSettings,
   type SettingsScope,
 } from '@dovo/protocol'
-import { useRuntime } from '../runtime/connection/provider'
+import { useRuntime } from '../runtime/connection/context'
 import { useApplicationState } from '../runtime/state/application-state'
 import { SettingSource } from '../runtime/preferences/setting-source'
 import { Switch } from '../ui/controls/switch'

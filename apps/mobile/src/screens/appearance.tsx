@@ -11,7 +11,7 @@ import {
   orderNavItems,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
-import { useRuntime } from '../runtime/connection/provider'
+import { useRuntime } from '../runtime/connection/context'
 import { SettingsScrollView } from './settings-search'
 import { CircleCheck, CircleX, TriangleAlert } from 'lucide-react-native'
 import { Pressable, View } from 'react-native'
