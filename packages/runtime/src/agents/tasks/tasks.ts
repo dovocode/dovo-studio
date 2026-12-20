@@ -2108,6 +2108,7 @@ export class Tasks {
                     resume &&
                     !this.running.has(id) &&
                     !!current.queue?.some(({ id }) => id === messageId),
+                  pauseQueue: (current.queue?.length ?? 0) > 1,
                   autoRunChildIds: [] as string[],
                 }
               if (resumeStoppedChild !== undefined && !resume)
@@ -2123,6 +2124,7 @@ export class Tasks {
             const parent = targets.length ? this.store.task(id) : undefined
             if (parent && parent.repositoryId !== repositoryId)
               throw new HttpError(409, 'The source project changed. Send the message again.')
+            const hasHeldQueue = Boolean(this.store.taskSummary(id).queue?.length)
             const added = this.queue.add(
               id,
               messageId,
@@ -2130,7 +2132,11 @@ export class Tasks {
               attachments,
               undefined,
               review,
-              resumePaused && !direct && !preserveQueuePause && !queueOnly && !this.running.has(id),
+              resumePaused &&
+                !preserveQueuePause &&
+                !queueOnly &&
+                !this.running.has(id) &&
+                (!direct || !hasHeldQueue),
               undefined,
               {
                 turnSettings,
@@ -2179,6 +2185,7 @@ export class Tasks {
                 task.queue?.some((message) => message.id === messageId) &&
                 !this.running.has(id) &&
                 (direct || (!task.queuePaused && (!preserveQueuePause || !task.queue[0]?.paused))),
+              pauseQueue: direct && hasHeldQueue,
               autoRunChildIds,
             }
           }),
@@ -2205,11 +2212,11 @@ export class Tasks {
           }
         }),
       ),
-      Effect.flatMap(({ start }) =>
+      Effect.flatMap(({ start, pauseQueue }) =>
         start
           ? this.startEffect(
               id,
-              direct,
+              pauseQueue,
               preserveQueuePause
                 ? () => {
                     const task = this.store.taskSummary(id)
@@ -2362,15 +2369,21 @@ export class Tasks {
       }
       if (!runId && (current || task.status === 'running'))
         throw new HttpError(409, 'A turn started. Review the current turn before sending.')
-      return true
+      return { start: true, hasOtherQueued: (task.queue?.length ?? 0) > 1 }
     }).pipe(
-      Effect.flatMap((start) => {
-        if (!start) return Effect.void
+      Effect.flatMap((result) => {
+        if (!result) return Effect.void
         if (runId)
           return this.steerQueuedEffect(id, messageId, runId, expectedVersion).pipe(Effect.asVoid)
-        return this.startEffect(id, true, undefined, undefined, false, direct, 'accepted').pipe(
-          Effect.asVoid,
-        )
+        return this.startEffect(
+          id,
+          result.hasOtherQueued,
+          undefined,
+          undefined,
+          false,
+          direct,
+          'accepted',
+        ).pipe(Effect.asVoid)
       }),
     )
   }
@@ -2972,7 +2985,10 @@ export class Tasks {
               runPhase: task.runPhase === 'finalizing' ? 'finalizing' : 'preparing',
               runAttempt: recoveringTurn ? task.runAttempt : undefined,
               restartRecovery: undefined,
-              queuePaused: retryFailed || pauseQueue,
+              queuePaused:
+                (retryFailed &&
+                  Boolean(task.queue?.some((message) => message.id !== directMessageId))) ||
+                pauseQueue,
               error: undefined,
               preparation:
                 task.runPhase === 'finalizing' || task.execution === 'worktree'

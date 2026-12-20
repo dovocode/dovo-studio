@@ -1513,22 +1513,6 @@ function TaskDetailContent({
                       },
                     },
                     {
-                      label: uiText('Search'),
-                      group: 'Thread',
-                      icon: 'search',
-                      overflow: true,
-                      selected: findOpen,
-                      disabled: task.messages.length === 0,
-                      onPress: () => {
-                        if (pane !== 'chat') {
-                          setPane('chat')
-                          setFindOpen(true)
-                        } else {
-                          setFindOpen((open) => !open)
-                        }
-                      },
-                    },
-                    {
                       label: task.bot ? uiText('Rename Bot') : uiText('Rename thread'),
                       group: 'Thread',
                       icon: 'edit',
@@ -1549,6 +1533,22 @@ function TaskDetailContent({
                       overflow: true,
                       disabled: !lifecycle.enabled || lifecycle.busy,
                       onPress: lifecycle.togglePinned,
+                    },
+                    {
+                      label: uiText('Search'),
+                      group: 'Thread',
+                      icon: 'search',
+                      overflow: true,
+                      selected: findOpen,
+                      disabled: task.messages.length === 0,
+                      onPress: () => {
+                        if (pane !== 'chat') {
+                          setPane('chat')
+                          setFindOpen(true)
+                        } else {
+                          setFindOpen((open) => !open)
+                        }
+                      },
                     },
                     ...(copyStudioId ? [{ ...copyStudioId, group: 'Thread', overflow: true }] : []),
                     {

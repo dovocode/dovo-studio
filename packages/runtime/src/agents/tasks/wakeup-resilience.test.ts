@@ -349,4 +349,114 @@ describe('runtime async wakeup resilience', () => {
 
     await waitForRuntime(() => expect(startAttempts).toBe(2))
   })
+
+  it('clears phantom queuePaused when sendNow or sendQueuedNow drains an empty queue so child completions auto-wake the parent', async () => {
+    const { s } = await setupRuntime()
+    const parent = s.tasks.create({
+      title: 'Parent thread',
+      repositoryId: 'repo',
+      agentId: 'agent',
+      objective: 'Initial',
+    })
+    const parentPrompts: string[] = []
+    const childGate = barrier()
+    let childId = ''
+
+    vi.spyOn(s.agents, 'get').mockResolvedValue({
+      probe: vi.fn<AgentAdapter['probe']>(),
+      run: async (input) => {
+        if (input.taskId === childId) {
+          await childGate.promise
+          input.onText('Child build ready')
+          return
+        }
+        parentPrompts.push(input.prompt)
+        if (parentPrompts.length === 1) {
+          const spawned = s.tasks.subagentSpawn({
+            taskId: parent.id,
+            parentRunId: s.store.taskSummary(parent.id).activeRunId,
+            key: 'deploy-child',
+            name: 'Deploy child',
+            prompt: 'Run build',
+          })
+          childId = spawned.id
+          input.onText('Spawned child and waiting')
+          return
+        }
+        input.onText('Handled child result')
+      },
+    })
+
+    // Simulate a prior stop or restart that left queuePaused=true with an empty queue.
+    s.store.updateTask(parent.id, (t) => ({
+      ...t,
+      status: 'review',
+      queue: [],
+      queuePaused: true,
+    }))
+
+    // Client composer sends sendNow=true on idle_paused_queue with queueCount=0.
+    await Effect.runPromise(
+      s.tasks.sendEffect(
+        parent.id,
+        'direct-empty-1',
+        'Push to my iphone',
+        [],
+        false,
+        true, // resumePaused
+        undefined,
+        { kind: 'user' },
+        false,
+        false,
+        false,
+        true, // sendNow (direct)
+      ),
+    )
+    await waitForRuntime(() => {
+      expect(parentPrompts).toHaveLength(1)
+      expect(s.store.taskSummary(parent.id).activeRunId).toBeUndefined()
+    })
+    // Queue was empty, so queuePaused must be cleared rather than staying phantom-paused.
+    expect(s.store.taskSummary(parent.id).queuePaused).not.toBe(true)
+
+    // When the child finishes, the parent must auto-resume without getting stuck in (parent paused).
+    childGate.resolve()
+    await waitForRuntime(() => {
+      expect(parentPrompts).toHaveLength(2)
+      expect(s.store.taskSummary(parent.id).activeRunId).toBeUndefined()
+    })
+    expect(parentPrompts[1]).toContain('Child build ready')
+    expect(s.store.taskSummary(parent.id).subagentInbox ?? []).toEqual([])
+
+    // Contrast: sendQueuedNow with 2 items keeps queuePaused=true for the remaining item,
+    // and draining the final queued item clears queuePaused.
+    s.tasks.queue.add(parent.id, 'held-a', 'Held A', [], undefined, false, false, undefined, {
+      queueOnly: true,
+    })
+    s.tasks.queue.add(parent.id, 'held-b', 'Held B', [], undefined, false, false, undefined, {
+      queueOnly: true,
+    })
+    const { queuedMessageVersion } = await import('@dovo/protocol')
+    const msgA = s.store.taskSummary(parent.id).queue!.find((m) => m.id === 'held-a')!
+    await Effect.runPromise(
+      s.tasks.sendQueuedNowEffect(parent.id, 'held-a', queuedMessageVersion(msgA)),
+    )
+    await waitForRuntime(() => {
+      expect(parentPrompts).toHaveLength(3)
+      expect(s.store.taskSummary(parent.id).activeRunId).toBeUndefined()
+    })
+    expect(s.store.taskSummary(parent.id).queuePaused).toBe(true)
+    expect(s.store.taskSummary(parent.id).queue?.map((m) => m.id)).toEqual(['held-b'])
+
+    const msgB = s.store.taskSummary(parent.id).queue!.find((m) => m.id === 'held-b')!
+    await Effect.runPromise(
+      s.tasks.sendQueuedNowEffect(parent.id, 'held-b', queuedMessageVersion(msgB)),
+    )
+    await waitForRuntime(() => {
+      expect(parentPrompts).toHaveLength(4)
+      expect(s.store.taskSummary(parent.id).activeRunId).toBeUndefined()
+    })
+    expect(s.store.taskSummary(parent.id).queue ?? []).toEqual([])
+    expect(s.store.taskSummary(parent.id).queuePaused).not.toBe(true)
+  })
 })
