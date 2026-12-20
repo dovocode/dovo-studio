@@ -109,22 +109,92 @@ private object QuestionVault {
 class QuestionMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     val data = JSONObject(remoteMessage.data)
-    if (data.optString("kind") == "input" && data.optString("inputType") == "question" && data.has("question")) {
+    val kind = data.optString("kind")
+    val inputType = data.optString("inputType")
+    if (kind == "input" && inputType == "question" && data.has("question")) {
       try {
         if (QuestionVault.read(this, "connections").has(data.getString("runtimeId"))) QuestionNotification.show(this, data)
       } catch (_: Exception) {
         QuestionNotification.show(this, data, "Open Dovo to answer this question.")
       }
+    } else if (kind == "input" && inputType == "approval") {
+      try {
+        if (QuestionVault.read(this, "connections").has(data.getString("runtimeId"))) QuestionNotification.showApproval(this, data)
+      } catch (_: Exception) {
+        QuestionNotification.showApproval(this, data, "Open Dovo to review this approval.")
+      }
+    } else if (kind == "finished") {
+      QuestionNotification.showFinished(this, data)
     } else super.onMessageReceived(remoteMessage)
   }
 }
 
 private object QuestionNotification {
-  private const val channel = "dovo-tasks"
+  private const val channelNeedsYou = "dovo-needs-you"
+  private const val channelFinished = "dovo-finished"
+
+  private fun ensureChannels(context: Context): NotificationManager {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannel(NotificationChannel(channelNeedsYou, "Needs you", NotificationManager.IMPORTANCE_HIGH))
+    manager.createNotificationChannel(NotificationChannel(channelFinished, "Finished", NotificationManager.IMPORTANCE_DEFAULT))
+    return manager
+  }
+
+  private fun smallIconRes(context: Context): Int {
+    val named = context.resources.getIdentifier("notification_icon", "drawable", context.packageName)
+    if (named != 0) return named
+    val appIcon = context.applicationInfo.icon
+    return if (appIcon != 0) appIcon else android.R.drawable.stat_notify_chat
+  }
+
+  fun showFinished(context: Context, data: JSONObject) {
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    val manager = ensureChannels(context)
+    val runtimeId = data.optString("runtimeId")
+    val taskId = data.optString("taskId")
+    val uri = Uri.Builder().scheme("dovo").authority("thread").appendPath(runtimeId).appendPath(taskId).build()
+    val launch = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName)).apply {
+      action = Intent.ACTION_VIEW; this.data = uri; addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    }
+    val open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    val builder = NotificationCompat.Builder(context, channelFinished)
+      .setSmallIcon(smallIconRes(context))
+      .setContentTitle(data.optString("title", "Dovo · Finished"))
+      .setContentText(data.optString("message", "Thread finished."))
+      .setContentIntent(open).setAutoCancel(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+    manager.notify(data.optString("notificationId", "done:$runtimeId:$taskId"), 0, builder.build())
+  }
+
+  fun showApproval(context: Context, data: JSONObject, failure: String? = null) {
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    val manager = ensureChannels(context)
+    val runtimeId = data.optString("runtimeId")
+    val id = data.optString("inputId", data.optString("requestId"))
+    val tag = data.optString("notificationId", "approval:$runtimeId:$id")
+    val uri = Uri.Builder().scheme("dovo").authority("thread").appendPath(runtimeId).appendPath(data.optString("taskId")).build()
+    val launch = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName)).apply {
+      action = Intent.ACTION_VIEW; this.data = uri; addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    }
+    val open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    val body = failure ?: data.optString("message", "Approval required.")
+    val builder = NotificationCompat.Builder(context, channelNeedsYou)
+      .setSmallIcon(smallIconRes(context))
+      .setContentTitle(data.optString("title", "Dovo · Approval needed"))
+      .setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
+      .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+    if (failure == null) {
+      builder.addAction(action(context, data, "dovo-approve-once", "Allow once", false))
+      builder.addAction(action(context, data, "dovo-approve-session", "Allow for this thread", false))
+      builder.addAction(action(context, data, "dovo-approve-deny", "Deny", false))
+    }
+    manager.notify(tag, 0, builder.build())
+  }
+
   fun show(context: Context, data: JSONObject, failure: String? = null, sending: Boolean = false) {
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-    val manager = context.getSystemService(NotificationManager::class.java)
-    manager.createNotificationChannel(NotificationChannel(channel, "Dovo tasks", NotificationManager.IMPORTANCE_HIGH))
+    val manager = ensureChannels(context)
     val runtimeId = data.optString("runtimeId")
     val id = data.optString("inputId")
     val tag = data.optString("notificationId", "$runtimeId:$id")
@@ -134,8 +204,8 @@ private object QuestionNotification {
     }
     val open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val body = failure ?: if (sending) "Sending answer…" else data.optString("message")
-    val builder = NotificationCompat.Builder(context, channel)
-      .setSmallIcon(android.R.drawable.stat_notify_chat)
+    val builder = NotificationCompat.Builder(context, channelNeedsYou)
+      .setSmallIcon(smallIconRes(context))
       .setContentTitle(if (failure != null) "Dovo · Answer needs attention" else data.optString("title", "Dovo question"))
       .setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
@@ -171,6 +241,46 @@ class QuestionAnswerReceiver : BroadcastReceiver() {
   companion object { private val pending = ConcurrentHashMap.newKeySet<String>() }
   override fun onReceive(context: Context, intent: Intent) {
     val data = try { JSONObject(intent.getStringExtra("notification") ?: return) } catch (_: Exception) { return }
+    val act = intent.action
+    if (act == "dovo-approve-once" || act == "dovo-approve-session" || act == "dovo-approve-deny") {
+      val runtimeId = data.optString("runtimeId")
+      val requestId = data.optString("inputId", data.optString("requestId"))
+      if (runtimeId.isBlank() || requestId.isBlank()) return
+      val key = "approval:$runtimeId\u0000$requestId"
+      if (!pending.add(key)) return
+      val decision = if (act == "dovo-approve-deny") "deny" else "allow"
+      val scope = if (act == "dovo-approve-session") "session" else "once"
+      val result = goAsync()
+      thread(name = "dovo-approval-respond") {
+        try {
+          check(!context.getSystemService(KeyguardManager::class.java).isDeviceLocked) { "Unlock Dovo to approve" }
+          val config = QuestionVault.read(context, "connections").getJSONObject(runtimeId)
+          val base = URI(config.getString("address"))
+          check(base.scheme in listOf("http", "https") && base.host != null && base.userInfo == null)
+          val connection = base.resolve("/api/approvals/respond").toURL().openConnection() as HttpURLConnection
+          try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 4000
+            connection.readTimeout = 6000
+            connection.requestMethod = "POST"
+            connection.setRequestProperty("Authorization", "Bearer " + config.getString("token"))
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.doOutput = true
+            val payload = JSONObject().put("id", requestId).put("decision", decision).put("scope", scope)
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            if (connection.responseCode in 200..299) {
+              val tag = data.optString("notificationId", "approval:$runtimeId:$requestId")
+              context.getSystemService(NotificationManager::class.java).cancel(tag, 0)
+            } else {
+              QuestionNotification.showApproval(context, data, "Approval not confirmed. Open Dovo to review.")
+            }
+          } finally { connection.disconnect() }
+        } catch (_: Exception) {
+          QuestionNotification.showApproval(context, data, "Approval not sent. Open Dovo to check your connection.")
+        } finally { pending.remove(key); result.finish() }
+      }
+      return
+    }
     val question = try { JSONObject(data.getString("question")) } catch (_: Exception) { return }
     val value = if (intent.action == "dovo-reply" && question.optString("mode") == "text") {
       RemoteInput.getResultsFromIntent(intent)?.getCharSequence("answer")?.toString()

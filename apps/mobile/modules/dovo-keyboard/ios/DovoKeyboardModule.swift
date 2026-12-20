@@ -1,7 +1,39 @@
 import CryptoKit
 import ExpoModulesCore
 import Foundation
+import Security
 import UIKit
+
+/// Shared Keychain helper moving device tokens out of App Group `catalog.json` (#37).
+private enum DovoSharedTokenKeychain {
+  static let service = "com.dovo.studio.keyboard.runtimeTokens"
+
+  static func save(token: String, for machineId: String, accessGroup: String?) {
+    guard !machineId.isEmpty, !token.isEmpty, let data = token.data(using: .utf8) else { return }
+    var baseQuery: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: machineId,
+    ]
+    if let group = accessGroup, !group.isEmpty {
+      baseQuery[kSecAttrAccessGroup as String] = group
+    }
+    SecItemDelete(baseQuery as CFDictionary)
+    var add = baseQuery
+    add[kSecValueData as String] = data
+    add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    let status = SecItemAdd(add as CFDictionary, nil)
+    if status != errSecSuccess && accessGroup != nil {
+      // Fallback without explicit access group when running in dev environments without keychain-sharing entitlement.
+      baseQuery.removeValue(forKey: kSecAttrAccessGroup as String)
+      SecItemDelete(baseQuery as CFDictionary)
+      var fallback = baseQuery
+      fallback[kSecValueData as String] = data
+      fallback[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      SecItemAdd(fallback as CFDictionary, nil)
+    }
+  }
+}
 
 public class DovoKeyboardModule: Module {
   private static let appGroupId = "group.com.dovo.studio"
@@ -115,7 +147,33 @@ public class DovoKeyboardModule: Module {
 
     AsyncFunction("writeFile") { (name: String, content: String) -> Bool in
       let url = try self.validatedFileURL(name)
-      guard let data = content.data(using: .utf8) else {
+      var outgoing = content
+      if name == "catalog.json",
+        let rawData = content.data(using: .utf8),
+        var obj = try? JSONSerialization.jsonObject(with: rawData) as? [String: Any],
+        var machines = obj["machines"] as? [[String: Any]]
+      {
+        let groupId =
+          (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
+          ?? (Bundle.main.object(forInfoDictionaryKey: "ExpoShareIntoAppGroupId") as? String)
+          ?? Self.appGroupId
+        for idx in machines.indices {
+          if let id = machines[idx]["id"] as? String,
+            let token = machines[idx]["token"] as? String,
+            !token.isEmpty
+          {
+            DovoSharedTokenKeychain.save(token: token, for: id, accessGroup: groupId)
+            machines[idx]["token"] = ""
+          }
+        }
+        obj["machines"] = machines
+        if let sanitized = try? JSONSerialization.data(withJSONObject: obj),
+          let sanitizedString = String(data: sanitized, encoding: .utf8)
+        {
+          outgoing = sanitizedString
+        }
+      }
+      guard let data = outgoing.data(using: .utf8) else {
         throw self.failure("Could not encode keyboard file as UTF-8.")
       }
       try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

@@ -15,11 +15,18 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
   const [supported] = useApplicationState(
     () => Platform.OS === 'ios' && !!requireOptionalNativeModule('ExpoWidgets'),
   )
+  const [androidShareInbox] = useApplicationState(() =>
+    Platform.OS === 'android'
+      ? requireOptionalNativeModule<{
+          publishShortcuts?: (targetsJson: string, waitingCount: number) => Promise<boolean>
+        }>('DovoShareInbox')
+      : null,
+  )
   const written = useRef('')
   const latest = useRef<{
     running: number
     waiting: number
-    items: { title: string; status: string; url: string }[]
+    items: { title: string; status: string; url: string; project?: string; computer?: string }[]
     launcher: { online: number; total: number }
   }>({
     running: 0,
@@ -56,6 +63,8 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
       title: row.task.title,
       status: row.needsInput ? 'Needs input' : 'Working',
       url: `dovo://thread/${encodeURIComponent(row.runtimeId)}/${encodeURIComponent(row.task.id)}`,
+      project: row.projectName,
+      computer: row.runtimeName,
     })),
     launcher: {
       online: overviews.filter((entry) => entry.connected).length,
@@ -63,6 +72,16 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
     },
   }
   const fingerprint = JSON.stringify(latest.current)
+  useEffect(() => {
+    if (!active || !androidShareInbox?.publishShortcuts) return
+    const targets = rows.slice(0, 4).map((row) => ({
+      id: row.task.id,
+      title: row.task.title,
+    }))
+    const waitingCount = rows.filter((row) => row.needsInput).length
+    void androidShareInbox.publishShortcuts(JSON.stringify(targets), waitingCount).catch(() => {})
+  }, [active, androidShareInbox, rows])
+
   useEffect(() => {
     if (!active || !supported || !widgetUpdates) return
     if (written.current === fingerprint) return

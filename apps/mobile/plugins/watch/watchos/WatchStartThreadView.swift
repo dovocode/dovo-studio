@@ -105,7 +105,7 @@ struct WatchStartThreadView: View {
                   }
                   if item.kind == "approval" {
                     HStack(spacing: 6) {
-                      Button("Allow") {
+                      Button("Allow once") {
                         Task { await manager.respondToApproval(item, allow: true) }
                       }
                       .buttonStyle(.borderedProminent)
@@ -119,6 +119,27 @@ struct WatchStartThreadView: View {
                       .disabled(manager.busyAttentionId != nil)
                     }
                     .padding(.top, 2)
+                  } else if item.kind == "question" {
+                    HStack(spacing: 6) {
+                      Button("Yes") {
+                        Task { await manager.answerQuestion(item, answer: "Yes") }
+                      }
+                      .buttonStyle(.borderedProminent)
+                      .disabled(manager.busyAttentionId != nil)
+                      Button("Continue") {
+                        Task { await manager.answerQuestion(item, answer: "Continue") }
+                      }
+                      .buttonStyle(.bordered)
+                      .disabled(manager.busyAttentionId != nil)
+                    }
+                    .padding(.top, 2)
+                    TextFieldLink(prompt: Text("Dictate reply…")) {
+                      Label("Dictate reply", systemImage: "mic.fill")
+                        .font(.caption2)
+                    } onSubmit: { spoken in
+                      Task { await manager.answerQuestion(item, answer: spoken) }
+                    }
+                    .disabled(manager.busyAttentionId != nil)
                   }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

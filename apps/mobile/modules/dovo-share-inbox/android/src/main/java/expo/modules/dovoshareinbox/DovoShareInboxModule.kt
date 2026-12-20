@@ -2,7 +2,11 @@ package expo.modules.dovoshareinbox
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import expo.modules.kotlin.modules.Module
@@ -134,6 +138,57 @@ object DovoShareInbox {
     val directory = File(root(context), id)
     check(!directory.exists() || directory.deleteRecursively()) { "Could not clear incoming share." }
   }
+  /** Publish Android Direct Share targets (#50) and launcher actions (#48). */
+  @JvmStatic fun publishAndroidShortcuts(context: Context, targetsJson: String, waitingCount: Int) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+    val manager = context.getSystemService(ShortcutManager::class.java) ?: return
+    val iconRes = context.applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_menu_send
+    val icon = Icon.createWithResource(context, iconRes)
+    val shortcuts = mutableListOf<ShortcutInfo>()
+
+    val newThreadIntent = Intent(Intent.ACTION_VIEW, Uri.parse("dovo://new")).setPackage(context.packageName)
+    shortcuts.add(
+      ShortcutInfo.Builder(context, "dovo-action-new")
+        .setShortLabel("New thread")
+        .setLongLabel("Start a new Dovo thread")
+        .setIcon(icon)
+        .setIntent(newThreadIntent)
+        .build()
+    )
+    val attentionIntent = Intent(Intent.ACTION_VIEW, Uri.parse("dovo://agents")).setPackage(context.packageName)
+    shortcuts.add(
+      ShortcutInfo.Builder(context, "dovo-action-attention")
+        .setShortLabel(if (waitingCount > 0) "$waitingCount need you" else "Check agents")
+        .setLongLabel(if (waitingCount > 0) "$waitingCount agents need you" else "Check active Dovo agents")
+        .setIcon(icon)
+        .setIntent(attentionIntent)
+        .build()
+    )
+
+    val parsed = runCatching { JSONArray(targetsJson) }.getOrNull()
+    if (parsed != null) {
+      val shareCategories = setOf("com.dovo.studio.category.SHARE_TARGET")
+      for (i in 0 until minOf(parsed.length(), 4)) {
+        val item = parsed.optJSONObject(i) ?: continue
+        val id = item.optString("id").trim()
+        val title = item.optString("title").trim().take(36)
+        if (id.isEmpty() || title.isEmpty()) continue
+        val shareIntent = Intent(Intent.ACTION_VIEW, Uri.parse("dovo://thread?id=${Uri.encode(id)}"))
+          .setPackage(context.packageName)
+        val builder = ShortcutInfo.Builder(context, "dovo-thread-$id")
+          .setShortLabel(title)
+          .setLongLabel(title)
+          .setIcon(icon)
+          .setCategories(shareCategories)
+          .setIntent(shareIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          builder.setLongLived(true)
+        }
+        shortcuts.add(builder.build())
+      }
+    }
+    runCatching { manager.dynamicShortcuts = shortcuts.take(manager.maxShortcutCountPerActivity) }
+  }
 }
 
 class DovoShareInboxModule : Module() {
@@ -141,5 +196,9 @@ class DovoShareInboxModule : Module() {
     Name("DovoShareInbox")
     AsyncFunction("pending") { DovoShareInbox.pending(appContext.reactContext!!) }
     AsyncFunction("acknowledge") { id: String -> DovoShareInbox.acknowledge(appContext.reactContext!!, id) }
+    AsyncFunction("publishShortcuts") { targetsJson: String, waitingCount: Int ->
+      DovoShareInbox.publishAndroidShortcuts(appContext.reactContext!!, targetsJson, waitingCount)
+      true
+    }
   }
 }

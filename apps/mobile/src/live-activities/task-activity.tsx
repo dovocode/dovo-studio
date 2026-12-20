@@ -1,4 +1,4 @@
-import { Image, Text, VStack, HStack, Spacer } from '@expo/ui/swift-ui'
+import { Image, Link, Text, VStack, HStack, Spacer } from '@expo/ui/swift-ui'
 import { font, foregroundStyle, padding, lineLimit } from '@expo/ui/swift-ui/modifiers'
 import { createLiveActivity } from 'expo-widgets'
 import type { LiveTaskProps } from '@dovo/protocol'
@@ -46,6 +46,29 @@ export default createLiveActivity('DovoTask', (props: LiveTaskProps) => {
       <Text modifiers={[font({ size: 12 }), foregroundStyle('#a3a3a3'), lineLimit(1)]}>
         {props.project ? `${props.project} · ${props.device}` : props.device}
       </Text>
+      {props.status === 'Needs input' && (
+        <HStack spacing={10}>
+          <Link destination="dovo://live-action/allow">
+            <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#4ade80')]}>
+              Allow once
+            </Text>
+          </Link>
+          <Link destination="dovo://live-action/deny">
+            <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#f87171')]}>
+              Deny
+            </Text>
+          </Link>
+        </HStack>
+      )}
+      {working && (
+        <HStack spacing={10}>
+          <Link destination="dovo://live-action/stop">
+            <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#fbbf24')]}>
+              Stop
+            </Text>
+          </Link>
+        </HStack>
+      )}
     </VStack>
   )
   return {

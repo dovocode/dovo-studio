@@ -101,7 +101,10 @@ describe('iOS App Shortcuts and SceneDelegate', () => {
 
     // Every Apple AppShortcut phrase must include \(.applicationName).
     const phraseBlocks = [...swift.matchAll(/phrases:\s*\[([\s\S]*?)\]/g)]
-    expect(phraseBlocks).toHaveLength(6)
+    expect(phraseBlocks).toHaveLength(7)
+    expect(swift).toContain('struct CheckAgentsHeadlessIntent')
+    expect(swift).toContain('enum DovoSpotlightIndexer')
+    expect(swift).toContain('struct DovoLiveActivityActionIntent: LiveActivityIntent')
     for (const block of phraseBlocks) {
       const phrases = [...block[1]!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!)
       expect(phrases.length).toBeGreaterThanOrEqual(2)

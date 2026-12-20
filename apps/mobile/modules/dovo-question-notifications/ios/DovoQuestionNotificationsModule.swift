@@ -32,6 +32,11 @@ public class DovoQuestionNotificationsModule: Module {
     AsyncFunction("clearDraftIfRevision") { (runtimeId: String, id: String, revision: String) in
       try QuestionVault.saveDraft(runtimeId, id, nil, matchingRevision: revision)
     }
+    /// Register real question choice labels on iOS notification categories (#40).
+    AsyncFunction("registerQuestionCategory") { (categoryId: String, choiceLabels: [String]) in
+      guard categoryId.hasPrefix("dovo-question-choice-") else { return }
+      QuestionAnswers.registerDynamicChoiceCategory(categoryId: categoryId, labels: choiceLabels)
+    }
   }
 }
 
@@ -95,7 +100,13 @@ private final class QuestionAnswers: NSObject, NotificationDelegate {
   static func registerCategories() {
     let open = UNNotificationAction(identifier: "answer-question", title: "Open question", options: [.foreground])
     let reply = UNTextInputNotificationAction(identifier: "dovo-reply", title: "Reply", options: [.authenticationRequired], textInputButtonTitle: "Send", textInputPlaceholder: "Your answer")
-    var categories: Set<UNNotificationCategory> = [UNNotificationCategory(identifier: "dovo-question-text", actions: [reply, open], intentIdentifiers: [])]
+    let allowOnce = UNNotificationAction(identifier: "dovo-approve-once", title: "Allow once", options: [.authenticationRequired])
+    let allowSession = UNNotificationAction(identifier: "dovo-approve-session", title: "Allow for this thread", options: [.authenticationRequired])
+    let deny = UNNotificationAction(identifier: "dovo-approve-deny", title: "Deny", options: [.authenticationRequired, .destructive])
+    var categories: Set<UNNotificationCategory> = [
+      UNNotificationCategory(identifier: "dovo-question-text", actions: [reply, open], intentIdentifiers: []),
+      UNNotificationCategory(identifier: "dovo-approval", actions: [allowOnce, allowSession, deny], intentIdentifiers: []),
+    ]
     for count in 1...3 {
       let choices = (0..<count).map { index in
         UNNotificationAction(identifier: "dovo-choice-\(index)", title: "Option \(index + 1)", options: [.authenticationRequired])
@@ -104,17 +115,94 @@ private final class QuestionAnswers: NSObject, NotificationDelegate {
     }
     let installed = categories
     UNUserNotificationCenter.current().getNotificationCategories { existing in
-      UNUserNotificationCenter.current().setNotificationCategories(existing.filter { !$0.identifier.hasPrefix("dovo-question-") }.union(installed))
+      UNUserNotificationCenter.current().setNotificationCategories(
+        existing.filter { !$0.identifier.hasPrefix("dovo-question-") && $0.identifier != "dovo-approval" }.union(installed)
+      )
+    }
+  }
+
+  /// Dynamically register a question category with real choice labels (#40).
+  static func registerDynamicChoiceCategory(categoryId: String, labels: [String]) {
+    let open = UNNotificationAction(identifier: "answer-question", title: "Open question", options: [.foreground])
+    let actions = labels.prefix(3).enumerated().map { idx, label in
+      UNNotificationAction(
+        identifier: "dovo-choice-\(idx)",
+        title: String(label.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48)),
+        options: [.authenticationRequired]
+      )
+    }
+    let category = UNNotificationCategory(identifier: categoryId, actions: actions + [open], intentIdentifiers: [])
+    UNUserNotificationCenter.current().getNotificationCategories { existing in
+      UNUserNotificationCenter.current().setNotificationCategories(
+        existing.filter { $0.identifier != categoryId }.union([category])
+      )
     }
   }
 
   func didReceive(_ response: UNNotificationResponse, completionHandler: @escaping () -> Void) -> Bool {
     let action = response.actionIdentifier
+    if action == "dovo-approve-once" || action == "dovo-approve-session" || action == "dovo-approve-deny" {
+      if Thread.isMainThread { respondApproval(response, action: action) }
+      else { DispatchQueue.main.sync { self.respondApproval(response, action: action) } }
+      return true
+    }
     guard action == "dovo-reply" || action.hasPrefix("dovo-choice-") else { return false }
     if Thread.isMainThread { answer(response) }
     else { DispatchQueue.main.sync { self.answer(response) } }
     // Expo owns the completion callback. A UIKit background task keeps the request alive.
     return true
+  }
+
+  /// Cold-launch native approval resolution directly over HTTP(S) using Keychain credentials (#39).
+  private func respondApproval(_ response: UNNotificationResponse, action: String) {
+    let content = response.notification.request.content
+    let data = content.userInfo
+    guard let runtimeId = data["runtimeId"] as? String,
+      let requestId = (data["inputId"] as? String) ?? (data["requestId"] as? String)
+    else {
+      failure(content, response.notification.request.identifier, "Open Dovo to review this approval.")
+      return
+    }
+    let decision = action == "dovo-approve-deny" ? "deny" : "allow"
+    let scope = action == "dovo-approve-session" ? "session" : "once"
+    let key = "approval:" + runtimeId + "\0" + requestId
+    guard pending.insert(key).inserted else { return }
+    do {
+      guard let connection = try QuestionVault.read("connections")[runtimeId] as? [String: String],
+        let address = connection["address"], let token = connection["token"], !token.isEmpty,
+        var components = URLComponents(string: address), ["http", "https"].contains(components.scheme ?? ""),
+        components.host != nil, components.user == nil, components.password == nil
+      else { throw QuestionError.invalid }
+      components.path = "/api/approvals/respond"; components.query = nil; components.fragment = nil
+      guard let url = components.url else { throw QuestionError.invalid }
+      var request = URLRequest(url: url, timeoutInterval: 12)
+      request.httpMethod = "POST"
+      request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = try JSONSerialization.data(withJSONObject: ["id": requestId, "decision": decision, "scope": scope])
+      let transport = QuestionTransport()
+      let session = URLSession(configuration: .ephemeral, delegate: transport, delegateQueue: nil)
+      var background: UIBackgroundTaskIdentifier = .invalid
+      background = UIApplication.shared.beginBackgroundTask(withName: "Resolve Dovo approval") { session.invalidateAndCancel() }
+      session.dataTask(with: request) { _, result, error in
+        DispatchQueue.main.async {
+          defer {
+            self.pending.remove(key)
+            session.finishTasksAndInvalidate()
+            if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+          }
+          let status = (result as? HTTPURLResponse)?.statusCode
+          if error == nil, let status, (200..<300).contains(status) {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [response.notification.request.identifier])
+          } else {
+            self.failure(content, response.notification.request.identifier, "Approval not confirmed. Open Dovo to review.")
+          }
+        }
+      }.resume()
+    } catch {
+      pending.remove(key)
+      failure(content, response.notification.request.identifier, "Approval not sent. Open Dovo to check your connection.")
+    }
   }
 
   private func answer(_ response: UNNotificationResponse) {

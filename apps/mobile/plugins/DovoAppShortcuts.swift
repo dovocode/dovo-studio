@@ -1,7 +1,10 @@
 import AppIntents
+import CoreSpotlight
 internal import Expo
 import Foundation
+import Security
 import UIKit
+import UniformTypeIdentifiers
 
 @available(iOS 16.4, *)
 private enum DovoShortcutURLRouter {
@@ -263,22 +266,117 @@ private struct ShortcutCatalogFile: Decodable {
     let projectName: String
     let machineName: String
   }
+  struct ProjectItem: Decodable {
+    let id: String
+    let name: String
+  }
+  struct MachineItem: Decodable {
+    let id: String
+    let name: String
+    let address: String
+    let token: String
+    let online: Bool
+    let projects: [ProjectItem]
+  }
+  struct AttentionItem: Decodable {
+    let id: String
+    let title: String
+  }
   let recentThreads: [ThreadItem]?
+  let machines: [MachineItem]?
+  let attentionItems: [AttentionItem]?
+}
+
+@available(iOS 16.4, *)
+enum DovoSpotlightIndexer {
+  static let domainIdentifier = "com.dovo.studio.threads"
+
+  /// Index recent threads into iOS Spotlight (`CSSearchableIndex`) (#49).
+  static func indexRecentThreads() {
+    let threads = DovoShortcutThreadCache.loadRecentThreads()
+    guard !threads.isEmpty else { return }
+    let items: [CSSearchableItem] = threads.prefix(50).map { thread in
+      let attrs = CSSearchableItemAttributeSet(contentType: UTType.text)
+      attrs.title = thread.title
+      attrs.contentDescription = thread.subtitle
+      attrs.keywords = ["Dovo", "Thread", thread.title, thread.subtitle]
+      return CSSearchableItem(
+        uniqueIdentifier: "dovo-thread:\(thread.id)",
+        domainIdentifier: domainIdentifier,
+        attributeSet: attrs
+      )
+    }
+    CSSearchableIndex.default().indexSearchableItems(items, completionHandler: nil)
+  }
+}
+
+@available(iOS 16.4, *)
+struct DovoProjectEntity: AppEntity, Identifiable {
+  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Project"
+  static var defaultQuery = DovoProjectQuery()
+
+  let id: String
+  let name: String
+  let machineName: String
+
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(name)", subtitle: "\(machineName)")
+  }
+}
+
+@available(iOS 16.4, *)
+struct DovoProjectQuery: EntityQuery, EntityStringQuery {
+  private func loadAll() -> [DovoProjectEntity] {
+    guard let catalog = DovoShortcutThreadCache.loadCatalog() else { return [] }
+    return (catalog.machines ?? []).flatMap { machine in
+      machine.projects.map { DovoProjectEntity(id: $0.id, name: $0.name, machineName: machine.name) }
+    }
+  }
+  func entities(for identifiers: [String]) async throws -> [DovoProjectEntity] {
+    loadAll().filter { identifiers.contains($0.id) }
+  }
+  func entities(matching string: String) async throws -> [DovoProjectEntity] {
+    let q = string.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return q.isEmpty ? loadAll() : loadAll().filter { $0.name.lowercased().contains(q) }
+  }
+  func suggestedEntities() async throws -> [DovoProjectEntity] { loadAll() }
+}
+
+@available(iOS 16.4, *)
+struct CheckAgentsHeadlessIntent: AppIntent {
+  static var title: LocalizedStringResource = "Agent Status (Headless)"
+  static var description = IntentDescription("Report how many coding agents need input without opening Dovo Studio.")
+  static var openAppWhenRun: Bool = false
+
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    DovoSpotlightIndexer.indexRecentThreads()
+    let catalog = DovoShortcutThreadCache.loadCatalog()
+    let waiting = catalog?.attentionItems?.count ?? 0
+    let online = (catalog?.machines ?? []).filter { $0.online }.count
+    let dialog =
+      waiting > 0
+      ? "\(waiting) agent \(waiting == 1 ? "item needs" : "items need") you across \(online) online \(online == 1 ? "computer" : "computers")."
+      : "All clear across \(online) online \(online == 1 ? "computer" : "computers")."
+    return .result(dialog: IntentDialog(stringLiteral: dialog))
+  }
 }
 
 @available(iOS 16.4, *)
 private enum DovoShortcutThreadCache {
-  static func loadRecentThreads() -> [DovoThreadEntity] {
+  static func loadCatalog() -> ShortcutCatalogFile? {
     let groupId =
       (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
       ?? "group.com.dovo.studio"
     guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupId) else {
-      return []
+      return nil
     }
     let url = container.appendingPathComponent("dovo-keyboard/catalog.json")
-    guard let data = try? Data(contentsOf: url),
-      let parsed = try? JSONDecoder().decode(ShortcutCatalogFile.self, from: data)
-    else { return [] }
+    guard let data = try? Data(contentsOf: url) else { return nil }
+    return try? JSONDecoder().decode(ShortcutCatalogFile.self, from: data)
+  }
+
+  static func loadRecentThreads() -> [DovoThreadEntity] {
+    guard let parsed = loadCatalog() else { return [] }
     return (parsed.recentThreads ?? []).map {
       DovoThreadEntity(
         id: $0.id,
@@ -368,6 +466,72 @@ struct CheckAgentsIntent: AppIntent {
   }
 }
 
+@available(iOS 17.0, *)
+struct DovoLiveActivityActionIntent: LiveActivityIntent {
+  static var title: LocalizedStringResource = "Dovo Live Activity Action"
+  static var description = IntentDescription("Allow, deny, or stop a running Dovo agent from the Live Activity.")
+  static var openAppWhenRun: Bool = false
+
+  @Parameter(title: "Runtime ID")
+  var runtimeId: String
+
+  @Parameter(title: "Target ID")
+  var targetId: String
+
+  @Parameter(title: "Action")
+  var action: String
+
+  init() {
+    self.runtimeId = ""
+    self.targetId = ""
+    self.action = "allow"
+  }
+
+  init(runtimeId: String, targetId: String, action: String) {
+    self.runtimeId = runtimeId
+    self.targetId = targetId
+    self.action = action
+  }
+
+  func perform() async throws -> some IntentResult {
+    guard !runtimeId.isEmpty, !targetId.isEmpty else { return .result() }
+    let normalized = action == "deny" ? "deny" : action == "stop" ? "stop" : "allow"
+    if normalized != "stop" {
+      try? await DovoWatchStore.respondToApproval(
+        machineId: runtimeId,
+        requestId: targetId,
+        allow: normalized == "allow"
+      )
+      return .result()
+    }
+    let groupId =
+      (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
+      ?? "group.com.dovo.studio"
+    if let container = FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: groupId
+    ) {
+      let dir = container.appendingPathComponent("dovo-keyboard", isDirectory: true)
+      try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      let file = dir.appendingPathComponent("pending-live-action.json")
+      let record: [String: Any] = [
+        "runtimeId": runtimeId,
+        "targetId": targetId,
+        "action": normalized,
+        "createdAt": ISO8601DateFormatter().string(from: Date()),
+      ]
+      if let data = try? JSONSerialization.data(withJSONObject: record) {
+        try? data.write(to: file, options: [.atomic])
+      }
+    }
+    NotificationCenter.default.post(
+      name: Notification.Name("DovoLiveActivityAction"),
+      object: nil,
+      userInfo: ["runtimeId": runtimeId, "targetId": targetId, "action": normalized]
+    )
+    return .result()
+  }
+}
+
 @available(iOS 16.4, *)
 struct DovoAppShortcuts: AppShortcutsProvider {
   static var shortcutTileColor: ShortcutTileColor = .navy
@@ -422,6 +586,15 @@ struct DovoAppShortcuts: AppShortcutsProvider {
       ],
       shortTitle: "Start Chat",
       systemImageName: "plus.bubble"
+    )
+    AppShortcut(
+      intent: CheckAgentsHeadlessIntent(),
+      phrases: [
+        "Who needs me in \(.applicationName)",
+        "Agent status in \(.applicationName)",
+      ],
+      shortTitle: "Agent Status",
+      systemImageName: "bell.badge"
     )
     AppShortcut(
       intent: OpenRecentThreadIntent(),

@@ -3,14 +3,76 @@ import UIKit
 import Social
 import UniformTypeIdentifiers
 
+private struct ShareDestinationOption {
+  let id: String
+  let runtimeId: String?
+  let title: String
+}
+
 // Each extension invocation owns its directory. Identical intentional shares remain distinct.
 class ShareIntoViewController: SLComposeServiceViewController {
   private var started = false
   private let handoffId = UUID().uuidString
   private var remaining: Int64 = 50 * 1024 * 1024
   private var directory: URL!
+  private var destinations: [ShareDestinationOption] = []
+  private var selectedDestinationIndex = 0
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    placeholder = "Add a note for Dovo Studio (optional)"
+    destinations = loadShareDestinations()
+  }
+
+  override func isContentValid() -> Bool { true }
+
+  /// In-sheet destination picker letting users target a recent thread or start a new thread (#50).
+  override func configurationItems() -> [Any]! {
+    if destinations.isEmpty {
+      destinations = loadShareDestinations()
+    }
+    guard let item = SLComposeSheetConfigurationItem() else { return [] }
+    let current = destinations.indices.contains(selectedDestinationIndex)
+      ? destinations[selectedDestinationIndex]
+      : ShareDestinationOption(id: "", runtimeId: nil, title: "New thread")
+    item.title = "Destination"
+    item.value = current.title
+    item.tapHandler = { [weak self] in
+      guard let self, !self.destinations.isEmpty else { return }
+      self.selectedDestinationIndex = (self.selectedDestinationIndex + 1) % self.destinations.count
+      self.reloadConfigurationItems()
+    }
+    return [item]
+  }
+
+  private func loadShareDestinations() -> [ShareDestinationOption] {
+    var list = [ShareDestinationOption(id: "", runtimeId: nil, title: "New thread")]
+    let group = (Bundle.main.object(forInfoDictionaryKey: "AppGroupId") as? String) ?? "group.com.dovo.studio"
+    guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+      return list
+    }
+    let catalogUrl = container.appendingPathComponent("dovo-keyboard/catalog.json")
+    guard let data = try? Data(contentsOf: catalogUrl),
+      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let recent = obj["recentThreads"] as? [[String: Any]]
+    else { return list }
+    for entry in recent.prefix(8) {
+      if let id = entry["id"] as? String, !id.isEmpty,
+        let title = entry["title"] as? String, !title.isEmpty
+      {
+        list.append(
+          ShareDestinationOption(
+            id: id,
+            runtimeId: entry["runtimeId"] as? String,
+            title: String(title.prefix(48))
+          )
+        )
+      }
+    }
+    return list
+  }
+
   override func didSelectPost() { receive() }
-  override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); receive() }
   private func receive() {
     guard !started else { return }
     started = true
@@ -59,6 +121,19 @@ class ShareIntoViewController: SLComposeServiceViewController {
           }
         } catch { issue = error.localizedDescription; payloads = [] }
         var manifest: [String: Any] = ["id": handoffId, "payloads": payloads]
+        let chosen = destinations.indices.contains(selectedDestinationIndex)
+          ? destinations[selectedDestinationIndex]
+          : nil
+        if let chosen, !chosen.id.isEmpty {
+          manifest["targetThreadId"] = chosen.id
+          if let runtimeId = chosen.runtimeId, !runtimeId.isEmpty {
+            manifest["targetRuntimeId"] = runtimeId
+          }
+        }
+        let note = contentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !note.isEmpty {
+          manifest["note"] = String(note.prefix(4000))
+        }
         if let issue {
           manifest["error"] = issue
           for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {

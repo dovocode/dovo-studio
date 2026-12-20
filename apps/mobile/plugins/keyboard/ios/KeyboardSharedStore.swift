@@ -1,7 +1,58 @@
 import CryptoKit
 import Foundation
 import ImageIO
+import Security
 import UIKit
+
+private enum KeyboardTokenKeychain {
+  static let service = "com.dovo.studio.keyboard.runtimeTokens"
+
+  static func save(token: String, for machineId: String, accessGroup: String?) {
+    guard !machineId.isEmpty, !token.isEmpty, let data = token.data(using: .utf8) else { return }
+    var query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: machineId,
+    ]
+    if let group = accessGroup, !group.isEmpty { query[kSecAttrAccessGroup as String] = group }
+    SecItemDelete(query as CFDictionary)
+    var add = query
+    add[kSecValueData as String] = data
+    add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    if SecItemAdd(add as CFDictionary, nil) != errSecSuccess && accessGroup != nil {
+      query.removeValue(forKey: kSecAttrAccessGroup as String)
+      SecItemDelete(query as CFDictionary)
+      var fallback = query
+      fallback[kSecValueData as String] = data
+      fallback[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      SecItemAdd(fallback as CFDictionary, nil)
+    }
+  }
+
+  static func load(for machineId: String, accessGroup: String?) -> String? {
+    guard !machineId.isEmpty else { return nil }
+    let attempts: [String?] = accessGroup != nil ? [accessGroup, nil] : [nil]
+    for group in attempts {
+      var query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccount as String: machineId,
+        kSecReturnData as String: true,
+        kSecMatchLimit as String: kSecMatchLimitOne,
+      ]
+      if let g = group, !g.isEmpty { query[kSecAttrAccessGroup as String] = g }
+      var result: AnyObject?
+      if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+        let data = result as? Data,
+        let token = String(data: data, encoding: .utf8),
+        !token.isEmpty
+      {
+        return token
+      }
+    }
+    return nil
+  }
+}
 
 struct KeyboardClipboardEntry: Codable {
   let id: String
@@ -512,7 +563,35 @@ final class KeyboardSharedStore {
     else {
       return nil
     }
+    let groupId =
+      (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
+      ?? "group.com.dovo.studio"
+    var migratedLegacy = false
+    for machine in catalog.machines where !machine.token.isEmpty {
+      KeyboardTokenKeychain.save(token: machine.token, for: machine.id, accessGroup: groupId)
+      migratedLegacy = true
+    }
+    if migratedLegacy,
+      var rawObj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      var rawMachines = rawObj["machines"] as? [[String: Any]]
+    {
+      for idx in rawMachines.indices {
+        rawMachines[idx]["token"] = ""
+      }
+      rawObj["machines"] = rawMachines
+      if let cleanData = try? JSONSerialization.data(withJSONObject: rawObj) {
+        try? cleanData.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      }
+    }
     return catalog
+  }
+
+  func resolveMachineToken(_ machine: KeyboardMachineItem) -> String {
+    if !machine.token.isEmpty { return machine.token }
+    let groupId =
+      (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
+      ?? "group.com.dovo.studio"
+    return KeyboardTokenKeychain.load(for: machine.id, accessGroup: groupId) ?? ""
   }
 
   func peekPendingDictation() -> KeyboardPendingDictation? {
@@ -1209,7 +1288,8 @@ final class KeyboardSharedStore {
     guard let url = URL(string: "\(base)\(path)") else { return nil }
     var request = URLRequest(url: url, timeoutInterval: timeout)
     request.httpMethod = method
-    request.setValue("Bearer \(machine.token)", forHTTPHeaderField: "Authorization")
+    let resolvedToken = resolveMachineToken(machine)
+    request.setValue("Bearer \(resolvedToken)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     if let bodyObject = bodyObject {
       request.httpBody = try? JSONSerialization.data(withJSONObject: bodyObject)

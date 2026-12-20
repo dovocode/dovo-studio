@@ -8,17 +8,69 @@ import {
 } from '@expo/ui/swift-ui/modifiers'
 import { createWidget, type WidgetEnvironment } from 'expo-widgets'
 
-type Item = { title: string; status: string; url: string }
+type Item = {
+  title: string
+  status: string
+  url: string
+  project?: string
+  computer?: string
+}
 type Props = { running: number; waiting: number; updatedLabel?: string; items: Item[] }
 export default createWidget<Props>(
   'DovoTasks',
   (props: Props, environment: WidgetEnvironment) => {
     'widget'
-    const small = environment.widgetFamily === 'systemSmall'
-    const rows = props.items.slice(
-      0,
-      small ? 1 : environment.widgetFamily === 'systemLarge' ? 5 : 2,
-    )
+    const family = environment.widgetFamily
+    // Lock Screen accessory widgets showing waiting count (#47).
+    if (family === 'accessoryCircular') {
+      return (
+        <VStack
+          alignment="center"
+          spacing={1}
+          modifiers={[widgetURL('dovo://agents'), foregroundStyle('#f5f5f5')]}
+        >
+          <Text modifiers={[font({ weight: 'bold', size: 18 })]}>
+            {props.waiting > 0 ? String(props.waiting) : String(props.running)}
+          </Text>
+          <Text modifiers={[font({ size: 9 })]}>{props.waiting > 0 ? 'need you' : 'working'}</Text>
+        </VStack>
+      )
+    }
+    if (family === 'accessoryInline') {
+      return (
+        <Text modifiers={[widgetURL('dovo://agents')]}>
+          {props.waiting > 0
+            ? `Dovo · ${props.waiting} need you`
+            : props.running > 0
+              ? `Dovo · ${props.running} working`
+              : 'Dovo · All clear'}
+        </Text>
+      )
+    }
+    if (family === 'accessoryRectangular') {
+      const top = props.items[0]
+      return (
+        <VStack
+          alignment="leading"
+          spacing={2}
+          modifiers={[widgetURL(top?.url ?? 'dovo://agents'), foregroundStyle('#f5f5f5')]}
+        >
+          <Text modifiers={[font({ weight: 'bold', size: 12 })]}>
+            {props.waiting > 0 ? `${props.waiting} need you` : `${props.running} working`}
+          </Text>
+          <Text modifiers={[font({ size: 12 }), lineLimit(1)]}>
+            {top ? top.title : 'Open Dovo Studio'}
+          </Text>
+          {top && (top.project || top.computer) && (
+            <Text modifiers={[font({ size: 10 }), lineLimit(1)]}>
+              {[top.project, top.computer].filter(Boolean).join(' · ')}
+            </Text>
+          )}
+        </VStack>
+      )
+    }
+    const small = family === 'systemSmall'
+    const rows = props.items.slice(0, small ? 1 : family === 'systemLarge' ? 5 : 2)
     return (
       <VStack
         alignment="leading"
@@ -65,8 +117,8 @@ export default createWidget<Props>(
               <Text modifiers={[font({ weight: 'semibold', size: 13 }), lineLimit(1)]}>
                 {item.title}
               </Text>
-              <Text modifiers={[font({ size: 11 }), foregroundStyle('#a3a3a3')]}>
-                {item.status}
+              <Text modifiers={[font({ size: 11 }), foregroundStyle('#a3a3a3'), lineLimit(1)]}>
+                {[item.status, item.project, item.computer].filter(Boolean).join(' · ')}
               </Text>
             </VStack>
           </Link>

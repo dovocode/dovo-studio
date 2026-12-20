@@ -1,7 +1,36 @@
 import AppIntents
 import Foundation
+import Security
 import UIKit
 import WatchConnectivity
+
+private enum DovoBridgeTokenKeychain {
+  static let service = "com.dovo.studio.keyboard.runtimeTokens"
+
+  static func load(for machineId: String, accessGroup: String?) -> String? {
+    guard !machineId.isEmpty else { return nil }
+    let attempts: [String?] = accessGroup != nil ? [accessGroup, nil] : [nil]
+    for group in attempts {
+      var query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccount as String: machineId,
+        kSecReturnData as String: true,
+        kSecMatchLimit as String: kSecMatchLimitOne,
+      ]
+      if let g = group, !g.isEmpty { query[kSecAttrAccessGroup as String] = g }
+      var item: AnyObject?
+      if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+        let data = item as? Data,
+        let token = String(data: data, encoding: .utf8),
+        !token.isEmpty
+      {
+        return token
+      }
+    }
+    return nil
+  }
+}
 
 // MARK: - Shared Catalog Models (reads group.com.dovo.studio/dovo-keyboard/catalog.json)
 
@@ -83,7 +112,7 @@ struct DovoWatchStartResult {
   let projectName: String
 }
 
-private enum DovoWatchStore {
+enum DovoWatchStore {
   static let appGroupId = "group.com.dovo.studio"
 
   static func catalogURL() -> URL? {
@@ -97,8 +126,32 @@ private enum DovoWatchStore {
   }
 
   static func loadCatalogData() -> Data? {
-    guard let url = catalogURL() else { return nil }
-    return try? Data(contentsOf: url)
+    guard let url = catalogURL(), let raw = try? Data(contentsOf: url) else { return nil }
+    // Hydrate Keychain-backed tokens into Watch sync payload in memory only (#37).
+    guard var obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+      var machines = obj["machines"] as? [[String: Any]]
+    else { return raw }
+    let groupId =
+      (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
+      ?? (Bundle.main.object(forInfoDictionaryKey: "ExpoShareIntoAppGroupId") as? String)
+      ?? appGroupId
+    var hydrated = false
+    for idx in machines.indices {
+      let existing = (machines[idx]["token"] as? String) ?? ""
+      if existing.isEmpty, let id = machines[idx]["id"] as? String,
+        let token = DovoBridgeTokenKeychain.load(for: id, accessGroup: groupId)
+      {
+        machines[idx]["token"] = token
+        hydrated = true
+      }
+    }
+    if hydrated {
+      obj["machines"] = machines
+      if let reencoded = try? JSONSerialization.data(withJSONObject: obj) {
+        return reencoded
+      }
+    }
+    return raw
   }
 
   static func loadCatalog() -> WatchRuntimeCatalog? {
@@ -257,6 +310,42 @@ private enum DovoWatchStore {
       machineName: machine.name,
       projectName: projectDisplay
     )
+  }
+
+  static func answerQuestion(
+    machineId: String,
+    taskId: String,
+    questionId: String,
+    answer: String
+  ) async throws {
+    let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { throw DovoWatchError.emptyPrompt }
+    guard let catalog = loadCatalog(),
+      let machine = catalog.machines.first(where: { $0.id == machineId }),
+      !machine.address.isEmpty
+    else {
+      throw DovoWatchError.noOnlineMachine
+    }
+    if machine.address.hasPrefix("dovo-peer://") {
+      throw DovoWatchError.peerOnlyMachine(machine.name)
+    }
+    let base = machine.address.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    guard let url = URL(string: "\(base)/api/notifications/answer") else {
+      throw DovoWatchError.invalidAddress
+    }
+    var req = URLRequest(url: url, timeoutInterval: 12)
+    req.httpMethod = "POST"
+    req.setValue("Bearer \(machine.token)", forHTTPHeaderField: "Authorization")
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.httpBody = try JSONSerialization.data(withJSONObject: [
+      "taskId": taskId,
+      "id": questionId,
+      "value": trimmed,
+    ])
+    let (_, response) = try await URLSession.shared.data(for: req)
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+      throw DovoWatchError.server("Could not send question reply.")
+    }
   }
 
   static func respondToApproval(
@@ -602,6 +691,26 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
       }
       return
     }
+    if action == "answerQuestion" {
+      let machineId = message["machineId"] as? String ?? ""
+      let taskId = message["taskId"] as? String ?? ""
+      let questionId = message["questionId"] as? String ?? ""
+      let answer = message["answer"] as? String ?? ""
+      Task {
+        do {
+          try await DovoWatchStore.answerQuestion(
+            machineId: machineId,
+            taskId: taskId,
+            questionId: questionId,
+            answer: answer
+          )
+          replyHandler(["ok": true])
+        } catch {
+          replyHandler(["ok": false, "error": error.localizedDescription])
+        }
+      }
+      return
+    }
     guard action == "startThread" else {
       replyHandler(["ok": false, "error": "Unsupported Watch action."])
       return
@@ -648,6 +757,21 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
           machineId: machineId,
           requestId: requestId,
           allow: allow
+        )
+      }
+      return
+    }
+    if action == "answerQuestion" {
+      let machineId = userInfo["machineId"] as? String ?? ""
+      let taskId = userInfo["taskId"] as? String ?? ""
+      let questionId = userInfo["questionId"] as? String ?? ""
+      let answer = userInfo["answer"] as? String ?? ""
+      Task {
+        _ = try? await DovoWatchStore.answerQuestion(
+          machineId: machineId,
+          taskId: taskId,
+          questionId: questionId,
+          answer: answer
         )
       }
       return
