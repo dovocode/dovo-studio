@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { formatDateTime, useStudioHost, useWorkspace } from '@dovo/studio-core'
 import {
@@ -330,14 +330,23 @@ export function BotRoutines({ taskId }: { taskId: string }) {
     }, `Restored "${item.label}".`)
   }
 
-  const triggerWakeup = (wakeupId?: string) =>
-    void runAction(async () => {
+  const pendingWakeupRequestsRef = useRef<Map<string, string>>(new Map())
+
+  const triggerWakeup = (wakeupId?: string) => {
+    const key = wakeupId ?? '__manual__'
+    const requestId =
+      pendingWakeupRequestsRef.current.get(key) ??
+      `${taskId}:${key}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`
+    pendingWakeupRequestsRef.current.set(key, requestId)
+    return void runAction(async () => {
       await request(
         '/api/bots/wakeup/trigger',
-        { id: taskId, ...(wakeupId ? { wakeupId } : {}) },
+        { id: taskId, ...(wakeupId ? { wakeupId } : {}), requestId },
         botResultSchema,
       )
+      pendingWakeupRequestsRef.current.delete(key)
     }, 'Wake-up sent to Bot.')
+  }
 
   const inbox = task
     ? botWorkInbox(

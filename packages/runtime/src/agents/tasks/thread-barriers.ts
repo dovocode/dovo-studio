@@ -99,6 +99,20 @@ export class ThreadWaitBarrierStore {
   attachHooks(hooks: ThreadBarrierRuntimeHooks) {
     this.hooks = hooks
     this.sweepScheduledQueueReleases()
+    void this.recoverInterruptedDispatches()
+  }
+
+  /** Recover barriers that crashed mid-dispatch (`status = 'dispatching'`) on a previous process.
+   * Because dispatch uses the deterministic `barrier:<id>` messageId, replaying is idempotent. */
+  async recoverInterruptedDispatches(): Promise<number> {
+    if (!this.hooks) return 0
+    const stuck = this.db
+      .prepare(`SELECT * FROM thread_wait_barriers WHERE status = 'dispatching'`)
+      .all() as BarrierRow[]
+    for (const row of stuck) {
+      await this.dispatchClaimed(this.rowToBarrier(row))
+    }
+    return stuck.length
   }
 
   dispose() {
@@ -383,15 +397,19 @@ export class ThreadWaitBarrierStore {
     const claim = this.db
       .prepare(
         `UPDATE thread_wait_barriers
-         SET status = 'triggered', targets_json = ?, triggered_at = ?, updated_at = ?
+         SET status = 'dispatching', targets_json = ?, updated_at = ?
          WHERE id = ? AND status = 'waiting'`,
       )
-      .run(JSON.stringify(barrier.targets), now, now, barrier.id)
+      .run(JSON.stringify(barrier.targets), now, barrier.id)
     if (claim.changes === 0) {
       return this.get(barrier.id) ?? barrier
     }
     this.hasWaitingBarriers = undefined
-    this.hooks?.onChanged?.()
+    return this.dispatchClaimed({ ...barrier, status: 'dispatching', updatedAt: now })
+  }
+
+  private async dispatchClaimed(barrier: ThreadWaitBarrier): Promise<ThreadWaitBarrier> {
+    if (!this.hooks) throw new HttpError(503, 'Barrier runtime hooks not initialized.')
     const messageId = `barrier:${barrier.id}`
     try {
       const result =
@@ -407,22 +425,25 @@ export class ThreadWaitBarrierStore {
               prompt: barrier.action.prompt,
               messageId,
             })
+      const finishedAt = new Date().toISOString()
       this.db
         .prepare(
           `UPDATE thread_wait_barriers
-           SET result_task_id = ?, result_message_id = ?, updated_at = ?
-           WHERE id = ?`,
+           SET status = 'triggered', triggered_at = COALESCE(triggered_at, ?), result_task_id = ?, result_message_id = ?, error = NULL, updated_at = ?
+           WHERE id = ? AND status = 'dispatching'`,
         )
-        .run(result.taskId, result.messageId, new Date().toISOString(), barrier.id)
+        .run(finishedAt, result.taskId, result.messageId, finishedAt, barrier.id)
+      this.hooks.onChanged?.()
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       this.db
         .prepare(
           `UPDATE thread_wait_barriers
            SET status = 'failed', error = ?, updated_at = ?
-           WHERE id = ?`,
+           WHERE id = ? AND status = 'dispatching'`,
         )
         .run(message.slice(0, 1000), new Date().toISOString(), barrier.id)
+      this.hooks.onChanged?.()
     }
     return this.get(barrier.id) ?? barrier
   }

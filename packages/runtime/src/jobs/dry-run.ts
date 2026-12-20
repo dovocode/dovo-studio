@@ -147,11 +147,27 @@ export function dryRunAutomation(
     else if (nodeKind === 'pipeline-wait' && node.data.pipelineWait) {
       const config = node.data.pipelineWait
       const sample = config.resultStepId ? samples.get(config.resultStepId) : undefined
+      const ciOutcome = input.pipelineOutcome ?? (stop ? 'failure' : 'success')
+      const ciStopped = ciOutcome !== 'success'
+      if (ciStopped) result.outcome = 'stopped'
+      const ciOutput =
+        ciOutcome === 'timed_out'
+          ? `Simulated CI timeout after ${config.timeoutMinutes} minutes. The run stops here.`
+          : ciOutcome === 'cancelled'
+            ? 'Simulated CI cancellation. The run stops here.'
+            : ciOutcome === 'unavailable'
+              ? 'Simulated CI unavailable (GitHub Actions unreachable or unconfigured). The run stops here.'
+              : ciOutcome === 'failure'
+                ? 'Simulated CI failure. The run stops here.'
+                : 'Simulated CI success.'
       const step: DryRunStep = {
         ...unreached(node),
         status: 'simulated',
-        output: stop ? 'Simulated CI failure. The run stops here.' : 'Simulated CI success.',
-        inputs: [{ name: 'Timeout', value: `${config.timeoutMinutes} minutes` }],
+        output: ciOutput,
+        inputs: [
+          { name: 'Timeout', value: `${config.timeoutMinutes} minutes` },
+          { name: 'Simulated CI outcome', value: ciOutcome },
+        ],
       }
       if (config.resultStepId && sample === undefined) {
         step.inputs.push({ name: 'Attempt source', value: config.resultStepId })
@@ -171,6 +187,11 @@ export function dryRunAutomation(
         }
       }
       result.steps.push(step)
+      if (!ciStopped) {
+        result.unexercised.push(
+          `CI failure, timeout, cancellation, or unavailable at "${node.data.label}".`,
+        )
+      }
     } else if (nodeKind === 'review')
       result.steps.push({
         nodeId: node.id,
@@ -194,16 +215,57 @@ export function dryRunAutomation(
       result.unexercised.push(
         stop ? `Approval at "${node.data.label}".` : `Rejection at "${node.data.label}".`,
       )
-    else if (!stop && result.outcome === 'completed')
+    else if (nodeKind !== 'pipeline-wait' && !stop && result.outcome === 'completed')
       result.unexercised.push(`Failure of "${node.data.label}".`)
+  }
+  const hasLimits = Boolean(flow.policy?.minutes || flow.policy?.tokens || flow.policy?.costUsd)
+  if (hasLimits && input.simulatedUsage) {
+    const breaches: string[] = []
+    const policyInputs: DryRunStep['inputs'] = []
+    if (flow.policy?.minutes !== undefined) {
+      const used = input.simulatedUsage.minutes ?? 0
+      policyInputs.push({ name: 'Minutes', value: `${used} / ${flow.policy.minutes}` })
+      if (used > flow.policy.minutes)
+        breaches.push(`Minutes limit exceeded (${used}m > ${flow.policy.minutes}m).`)
+    }
+    if (flow.policy?.tokens !== undefined) {
+      const used = input.simulatedUsage.tokens ?? 0
+      policyInputs.push({ name: 'Tokens', value: `${used} / ${flow.policy.tokens}` })
+      if (used > flow.policy.tokens)
+        breaches.push(`Token limit exceeded (${used} > ${flow.policy.tokens}).`)
+    }
+    if (flow.policy?.costUsd !== undefined) {
+      const used = input.simulatedUsage.costUsd ?? 0
+      policyInputs.push({
+        name: 'Cost (USD)',
+        value: `$${used.toFixed(2)} / $${flow.policy.costUsd.toFixed(2)}`,
+      })
+      if (used > flow.policy.costUsd)
+        breaches.push(
+          `Cost limit exceeded ($${used.toFixed(2)} > $${flow.policy.costUsd.toFixed(2)}).`,
+        )
+    }
+    if (breaches.length && result.outcome === 'completed') result.outcome = 'stopped'
+    result.steps.push({
+      nodeId: `${trigger.id}:policy`,
+      label: 'Spending limits',
+      kind: 'policy',
+      status: 'ran',
+      inputs: policyInputs,
+      output: breaches.length
+        ? `Simulated spending limit reached. ${breaches.join(' ')}`
+        : 'Within routine spending limits.',
+    })
   }
   for (const node of flow.nodes)
     if (!done.has(node.id)) {
       result.steps.push(unreached(node))
       result.unexercised.push(`"${node.data.label}" was not reached.`)
     }
-  if (flow.policy?.minutes || flow.policy?.tokens || flow.policy?.costUsd)
-    result.unexercised.push('Routine limits for time, tokens and cost. They need real usage.')
+  if (hasLimits && !input.simulatedUsage)
+    result.unexercised.push(
+      'Routine limits for time, tokens and cost. Provide simulatedUsage to test them in a dry run.',
+    )
   if (flow.policy?.quietHours)
     result.unexercised.push(
       'Quiet hours. During them, a real run delays successful Bot reports and sends no push notification for successful work.',

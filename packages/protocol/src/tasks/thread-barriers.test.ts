@@ -15,8 +15,14 @@ describe('thread-barriers protocol evaluator', () => {
       true,
     )
     expect(evaluateBarrierTargetState(['done'], { taskId: 'a', status: 'review' }).satisfied).toBe(
-      true,
+      false,
     )
+    expect(
+      evaluateBarrierTargetState(['done-or-review'], { taskId: 'a', status: 'review' }).satisfied,
+    ).toBe(true)
+    expect(
+      evaluateBarrierTargetState(['done-or-review'], { taskId: 'a', status: 'done' }).satisfied,
+    ).toBe(true)
     expect(evaluateBarrierTargetState(['review'], { taskId: 'a', status: 'done' }).satisfied).toBe(
       false,
     )
@@ -81,7 +87,7 @@ describe('thread-barriers protocol evaluator', () => {
 
     // Even if t1 later starts running again, its latched satisfaction holds while t2 finishes
     snapshots.set('t1', { taskId: 't1', status: 'running' })
-    snapshots.set('t2', { taskId: 't2', status: 'review' })
+    snapshots.set('t2', { taskId: 't2', status: 'done' })
     const allEval2 = evaluateThreadWaitBarrier(
       {
         mode: 'all',
@@ -92,6 +98,30 @@ describe('thread-barriers protocol evaluator', () => {
     )
     expect(allEval2.ready).toBe(true)
     expect(allEval2.satisfiedCount).toBe(2)
+
+    // In live `all-ready-now` mode, t1 running again un-satisfies it until both are ready together.
+    const liveEval1 = evaluateThreadWaitBarrier(
+      {
+        mode: 'all-ready-now',
+        targets: allEval1.targets,
+      },
+      (id) => snapshots.get(id),
+      '2026-12-11T19:05:00Z',
+    )
+    expect(liveEval1.ready).toBe(false)
+    expect(liveEval1.satisfiedCount).toBe(1)
+
+    snapshots.set('t1', { taskId: 't1', status: 'done' })
+    const liveEval2 = evaluateThreadWaitBarrier(
+      {
+        mode: 'all-ready-now',
+        targets: liveEval1.targets,
+      },
+      (id) => snapshots.get(id),
+      '2026-12-11T19:06:00Z',
+    )
+    expect(liveEval2.ready).toBe(true)
+    expect(liveEval2.satisfiedCount).toBe(2)
   })
 
   it('formats concise barrier summaries for composer and sidebar chips', () => {
@@ -103,6 +133,14 @@ describe('thread-barriers protocol evaluator', () => {
       ],
       'all',
     )
-    expect(summary).toBe('Wait for all (3): Auth API → Done, UI Polish → Ready for review +1 more')
+    expect(summary).toBe(
+      'Wait for all (3): Auth API → Done only, UI Polish → Ready for review +1 more',
+    )
+    expect(
+      formatThreadBarrierSummary(
+        [{ taskId: 't1', title: 'Auth API', desiredStates: ['done-or-review'] }],
+        'all-ready-now',
+      ),
+    ).toBe('Wait until all ready together (1): Auth API → Done or ready for review')
   })
 })

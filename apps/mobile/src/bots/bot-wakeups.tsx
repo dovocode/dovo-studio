@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import { formatDateTime } from '../ui/content/format-date'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -301,17 +301,29 @@ export function BotWakeupsSection({ task }: { task: Task }) {
     })
   }
 
+  const pendingTriggerRef = useRef<Map<string, string>>(new Map())
+
   const trigger = (wakeupId?: string) => {
     setNotice('')
+    const key = wakeupId ?? '__manual__'
+    const requestId =
+      pendingTriggerRef.current.get(key) ??
+      `${task.id}:${key}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`
+    pendingTriggerRef.current.set(key, requestId)
     act(async () => {
-      await runClientEffect(
-        callEffect(
-          '/api/bots/wakeup/trigger',
-          { id: task.id, ...(wakeupId ? { wakeupId } : {}) },
-          botResultSchema,
-        ),
-      )
-      setNotice(uiText('Wake-up sent to Bot.'))
+      try {
+        await runClientEffect(
+          callEffect(
+            '/api/bots/wakeup/trigger',
+            { id: task.id, ...(wakeupId ? { wakeupId } : {}), requestId },
+            botResultSchema,
+          ),
+        )
+        pendingTriggerRef.current.delete(key)
+        setNotice(uiText('Wake-up sent to Bot.'))
+      } catch (error) {
+        throw error
+      }
     })
   }
 

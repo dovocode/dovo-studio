@@ -1930,8 +1930,11 @@ export class Jobs {
           if (this.stopping || this.runs.get(id) !== afterGate) return
           if (Exit.isFailure(precheckExit)) return yield* Effect.failCause(precheckExit.cause)
           const outcome = precheckExit.value
-          if (outcome.timedOut) {
-            return yield* Effect.fail(new Error('Automation shell precheck timed out.'))
+          if (outcome.timedOut || outcome.broken) {
+            const detail = outcome.stderr.trim() ? ` ${outcome.stderr.trim().slice(0, 300)}` : ''
+            return yield* Effect.fail(
+              new Error(`${outcome.errorReason ?? 'Automation shell precheck failed.'}${detail}`),
+            )
           }
           precheckStdout = outcome.stdout
           if (!outcome.shouldRunModel && automatic) {

@@ -4,6 +4,7 @@ import { maxValue, minValue, mutableArray, mutableStruct } from '../shared/schem
 /** States a watched thread can reach to satisfy a wait barrier target. */
 export const threadDesiredStateSchema = Schema.Literals([
   'done',
+  'done-or-review',
   'review',
   'settled',
   'failed',
@@ -14,7 +15,8 @@ export const threadDesiredStateSchema = Schema.Literals([
 export type ThreadDesiredState = typeof threadDesiredStateSchema.Type
 
 export const THREAD_DESIRED_STATE_LABELS: Record<ThreadDesiredState, string> = {
-  done: 'Done',
+  done: 'Done only',
+  'done-or-review': 'Done or ready for review',
   review: 'Ready for review',
   settled: 'Settled (any end)',
   failed: 'Failed',
@@ -23,14 +25,14 @@ export const THREAD_DESIRED_STATE_LABELS: Record<ThreadDesiredState, string> = {
   'checks-passed': 'Checks passed',
 }
 
-export const threadBarrierModeSchema = Schema.Literals(['all', 'any'])
+export const threadBarrierModeSchema = Schema.Literals(['all', 'any', 'all-ready-now'])
 export type ThreadBarrierMode = typeof threadBarrierModeSchema.Type
 
 export const threadBarrierTargetInputSchema = mutableStruct({
   taskId: maxValue(minValue(Schema.String, 1), 200),
   runtimeId: Schema.optional(maxValue(Schema.String, 200)),
   title: Schema.optional(maxValue(Schema.String, 240)),
-  desiredStates: maxValue(mutableArray(threadDesiredStateSchema), 7),
+  desiredStates: maxValue(mutableArray(threadDesiredStateSchema), 8),
 })
 export type ThreadBarrierTargetInput = typeof threadBarrierTargetInputSchema.Type
 
@@ -62,7 +64,7 @@ export type ThreadBarrierAction = typeof threadBarrierActionSchema.Type
 
 export const threadWaitBarrierSchema = mutableStruct({
   id: Schema.String,
-  status: Schema.Literals(['waiting', 'triggered', 'cancelled', 'failed']),
+  status: Schema.Literals(['waiting', 'dispatching', 'triggered', 'cancelled', 'failed']),
   mode: threadBarrierModeSchema,
   targets: mutableArray(threadBarrierTargetStatusSchema),
   action: threadBarrierActionSchema,
@@ -105,7 +107,9 @@ export const threadWaitBarrierToolInputSchema = mutableStruct({
   destinationTaskId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
   repositoryId: Schema.optional(maxValue(Schema.String, 200)),
   title: Schema.optional(maxValue(Schema.String, 240)),
-  status: Schema.optional(Schema.Literals(['waiting', 'triggered', 'cancelled', 'failed'])),
+  status: Schema.optional(
+    Schema.Literals(['waiting', 'dispatching', 'triggered', 'cancelled', 'failed']),
+  ),
 })
 export type ThreadWaitBarrierToolInput = typeof threadWaitBarrierToolInputSchema.Type
 
@@ -135,7 +139,13 @@ export function evaluateBarrierTargetState(
         : snapshot.status
 
   for (const desired of states) {
-    if (desired === 'done' && (snapshot.status === 'done' || snapshot.status === 'review')) {
+    if (desired === 'done' && snapshot.status === 'done') {
+      return { satisfied: true, observedState: 'done' }
+    }
+    if (
+      desired === 'done-or-review' &&
+      (snapshot.status === 'done' || snapshot.status === 'review')
+    ) {
       return { satisfied: true, observedState: snapshot.status }
     }
     if (desired === 'review' && snapshot.status === 'review') {
@@ -176,13 +186,14 @@ export function evaluateThreadWaitBarrier(
   targets: ThreadBarrierTargetStatus[]
   satisfiedCount: number
 } {
+  const latchSatisfied = barrier.mode !== 'all-ready-now'
   const nextTargets: ThreadBarrierTargetStatus[] = barrier.targets.map((target) => {
     const check = evaluateBarrierTargetState(
       target.desiredStates,
       lookup(target.taskId, target.runtimeId),
     )
-    if (target.satisfied) {
-      // Once satisfied, latch the satisfied state so a later follow-up doesn't un-trigger a completed target.
+    if (latchSatisfied && target.satisfied) {
+      // In latched modes (`all` / `any`), keep the satisfied state once reached so a later follow-up doesn't un-trigger a completed target.
       return {
         ...target,
         observedState: check.observedState,
@@ -192,7 +203,9 @@ export function evaluateThreadWaitBarrier(
       ...target,
       satisfied: check.satisfied,
       observedState: check.observedState,
-      ...(check.satisfied ? { satisfiedAt: nowIso } : {}),
+      ...(check.satisfied
+        ? { satisfiedAt: target.satisfiedAt ?? nowIso }
+        : { satisfiedAt: undefined }),
     }
   })
 
@@ -210,7 +223,12 @@ export function formatThreadBarrierSummary(
   mode: ThreadBarrierMode = 'all',
 ): string {
   if (targets.length === 0) return ''
-  const lead = mode === 'any' ? 'Wait for any' : 'Wait for all'
+  const lead =
+    mode === 'any'
+      ? 'Wait for any'
+      : mode === 'all-ready-now'
+        ? 'Wait until all ready together'
+        : 'Wait for all'
   const parts = targets.slice(0, 2).map((t) => {
     const label = t.title?.trim() || t.taskId.slice(0, 8)
     const state =

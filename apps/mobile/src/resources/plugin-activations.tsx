@@ -32,19 +32,38 @@ export function PluginActivations({
   const uiText = useInterfaceText()
   const supported = snapshot?.harnessPluginsSupported === true
   const [installed, setInstalled] = useState<InstalledHarnessPlugin[]>()
+  const [discoveryState, setDiscoveryState] = useState<'loading' | 'loaded' | 'failed'>('loading')
+  const [discoveryError, setDiscoveryError] = useState('')
+  const [retryNonce, setRetryNonce] = useState(0)
   useEffect(() => {
     if (!supported || !connected) return
+    let active = true
+    setDiscoveryState('loading')
+    setDiscoveryError('')
     void call('/api/agents/plugins', { action: 'list' }, harnessPluginStateSchema).then(
-      (state) => setInstalled(state.plugins),
-      () => {},
+      (state) => {
+        if (!active) return
+        setInstalled(state.plugins)
+        setDiscoveryState('loaded')
+      },
+      (cause: unknown) => {
+        if (!active) return
+        setDiscoveryState('failed')
+        setDiscoveryError(cause instanceof Error ? cause.message : String(cause))
+      },
     )
-  }, [supported, connected, call])
+    return () => {
+      active = false
+    }
+  }, [supported, connected, call, retryNonce])
   if (!supported) return null
   const here = new Map((resources.plugins ?? []).map((plugin) => [plugin.name, plugin.enabled]))
   const above = new Map((inherited?.plugins ?? []).map((plugin) => [plugin.name, plugin.enabled]))
-  const missing = [...here.keys()].filter(
-    (name) => !installed?.some((plugin) => plugin.id === name),
-  )
+  // Never flag saved choices as missing until plugin discovery succeeds.
+  const missing =
+    discoveryState === 'loaded' && installed
+      ? [...here.keys()].filter((name) => !installed.some((plugin) => plugin.id === name))
+      : []
   const choose = (name: string, choice: string) =>
     void save((value) => ({
       ...value,
@@ -65,7 +84,20 @@ export function PluginActivations({
           { value0: scopeLabel },
         )}
       </Text>
-      {installed && !installed.length && !missing.length && (
+      {discoveryState === 'failed' && (
+        <View style={{ gap: 6 }}>
+          <Text accessibilityRole="alert" style={styles.error}>
+            {discoveryError}
+          </Text>
+          <Action
+            secondary
+            label={uiText('Retry')}
+            disabled={!connected}
+            onPress={() => setRetryNonce((count) => count + 1)}
+          />
+        </View>
+      )}
+      {discoveryState === 'loaded' && installed && !installed.length && !missing.length && (
         <Text style={styles.muted}>{uiText('No plugins installed on this computer.')}</Text>
       )}
       {installed?.map((plugin) => {

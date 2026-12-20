@@ -25,3 +25,30 @@ export function taskBudgetUsage(
     timeExceeded: task.budget?.minutes !== undefined && minutes >= task.budget.minutes,
   }
 }
+
+/** Shared spending budget usage across a parent task and all of its delegated subagents. */
+export function taskFamilyBudgetUsage(
+  parent: Pick<Task, 'turns' | 'budget' | 'historyTotals'>,
+  children: readonly Pick<Task, 'turns' | 'budget' | 'historyTotals'>[],
+  now = Date.now(),
+) {
+  const parentUsage = taskBudgetUsage(parent, now)
+  let totalMinutes = parentUsage.minutes
+  let knownTokens = parentUsage.tokens !== undefined
+  let totalTokens = parentUsage.tokens ?? 0
+  for (const child of children) {
+    const childUsage = taskBudgetUsage(child, now)
+    totalMinutes += childUsage.minutes
+    if (childUsage.tokens !== undefined) {
+      knownTokens = true
+      totalTokens += childUsage.tokens
+    }
+  }
+  return {
+    tokens: knownTokens ? totalTokens : undefined,
+    minutes: totalMinutes,
+    tokenExceeded:
+      parent.budget?.tokens !== undefined && knownTokens && totalTokens >= parent.budget.tokens,
+    timeExceeded: parent.budget?.minutes !== undefined && totalMinutes >= parent.budget.minutes,
+  }
+}

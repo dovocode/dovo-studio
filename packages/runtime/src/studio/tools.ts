@@ -397,9 +397,31 @@ export async function studioTool(
       const agent = agents.find((agent) => agent.id === agentId)
       if (!agent) throw new HttpError(404, 'Configured agent not found')
       const adapter = await s.agents.get(agent.provider)
-      const catalog = adapter.models ? await adapter.models(agent) : { models: [] }
-      check()
-      return { agentId, catalog }
+      const fetchedAt = new Date().toISOString()
+      try {
+        const catalog = adapter.models ? await adapter.models(agent) : { models: [] }
+        check()
+        const visible = catalog.models.filter((entry) => !entry.hidden && entry.id)
+        return {
+          agentId,
+          catalog,
+          total: visible.length,
+          truncated: false,
+          freshness: 'live' as const,
+          fetchedAt,
+        }
+      } catch (error) {
+        check()
+        return {
+          agentId,
+          catalog: { models: [] },
+          total: 0,
+          truncated: false,
+          freshness: 'error' as const,
+          fetchedAt,
+          error: error instanceof Error ? error.message : String(error),
+        }
+      }
     }
     const wants = (section: 'computers' | 'projects' | 'agents' | 'capabilities') =>
       !include?.length || include.includes(section)

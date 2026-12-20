@@ -128,6 +128,8 @@ export const botWakeupTriggerSchema = strictStruct({
   id,
   wakeupId: Schema.optional(uuidSchema),
   prompt: Schema.optional(botWakeupPromptSchema),
+  /** Optional caller-generated idempotency key so retries or double-taps trigger at most once. */
+  requestId: Schema.optional(maxValue(minValue(Schema.String, 1), 160)),
 })
 export type BotWakeupTrigger = Schema.Schema.Type<typeof botWakeupTriggerSchema>
 

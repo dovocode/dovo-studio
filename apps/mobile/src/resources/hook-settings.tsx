@@ -1,13 +1,17 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { View } from 'react-native'
+import { Alert, View } from 'react-native'
+import { useState } from 'react'
 import {
+  agentHookDryTestResponseSchema,
   agentHookSchema,
   agentHookEventChoices,
   decode,
+  previewHookMatcher,
   type AgentHook,
   type ResourceSettings,
   type SettingsScope,
 } from '@dovo/protocol'
+import { useRuntime } from '../runtime/connection/provider'
 import { useApplicationState } from '../runtime/state/application-state'
 import { SettingSource } from '../runtime/preferences/setting-source'
 import { Switch } from '../ui/controls/switch'
@@ -38,7 +42,9 @@ export function HookSettings({
   const uiText = useInterfaceText()
 
   const { styles } = useSettingsTheme()
+  const { call, connected } = useRuntime()
   const { act, busy, error, fieldError, validationAttempt } = useAction()
+  const [testResult, setTestResult] = useState('')
   const [editing, setEditing] = useApplicationState<{
     value: AgentHook
     previousName?: string
@@ -191,6 +197,17 @@ export function HookSettings({
               }
             </InterfaceText>
           </Text>
+          {(() => {
+            const preview = previewHookMatcher(editing.value.matcher)
+            const summary = !preview.valid
+              ? `Invalid matcher: ${preview.error}`
+              : preview.matchesAll
+                ? `Matches all (${preview.matches.slice(0, 4).join(', ')}, …)`
+                : preview.matches.length
+                  ? `Matches: ${preview.matches.join(', ')}`
+                  : 'Matches none of the standard tool or approval samples.'
+            return <Text style={preview.valid ? styles.muted : styles.error}>{summary}</Text>
+          })()}
           <Field
             label={uiText('Hook command')}
             value={editing.value.command}
@@ -216,6 +233,36 @@ export function HookSettings({
               {error}
             </Text>
           )}
+          {!!testResult && <Text style={styles.muted}>{testResult}</Text>}
+          <Action
+            secondary
+            label={uiText('Dry run')}
+            disabled={blocked || !connected || !editing.value.command.trim()}
+            onPress={() => {
+              Alert.alert(
+                editing.value.name || 'Hook dry test',
+                `Run "${editing.value.command}" with sample event context on this computer?`,
+                [
+                  { text: uiText('Cancel'), style: 'cancel' },
+                  {
+                    text: uiText('Dry run'),
+                    onPress: () =>
+                      void act(async () => {
+                        const value = decode(agentHookSchema, editing.value)
+                        const res = await call(
+                          '/api/agents/hooks/test',
+                          { hook: value, confirmed: true },
+                          agentHookDryTestResponseSchema,
+                        )
+                        setTestResult(
+                          `${res.ok ? 'Passed' : 'Failed'} (${res.sampleTarget}): ${res.output}`,
+                        )
+                      }),
+                  },
+                ],
+              )
+            }}
+          />
           <Action
             label={uiText('Save hook')}
             disabled={blocked}

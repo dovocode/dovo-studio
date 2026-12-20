@@ -321,7 +321,10 @@ export class BotWakeups {
     })
   }
 
-  async trigger(botId: string, options: { wakeupId?: string; prompt?: string } = {}) {
+  async trigger(
+    botId: string,
+    options: { wakeupId?: string; prompt?: string; requestId?: string } = {},
+  ) {
     const task = this.deps.store.get().tasks.find((item) => item.id === botId)
     if (!task?.bot || task.archivedAt) throw new HttpError(404, 'Bot not found')
     if (botPaused(task)) throw new HttpError(409, botPausedMessage)
@@ -329,10 +332,23 @@ export class BotWakeups {
       ? (task.bot.wakeups ?? []).find((item) => item.id === options.wakeupId)
       : undefined
     if (options.wakeupId && !wakeup) throw new HttpError(404, 'Wake-up not found')
+    const normalizedRequestId = options.requestId?.trim()
+    const messageId = normalizedRequestId
+      ? `wakeup:manual:${normalizedRequestId}`
+      : `wakeup:manual:${randomUUID()}`
+    if (normalizedRequestId) {
+      const fullTask = this.deps.store.task(botId)
+      const alreadySent =
+        fullTask.messages.some((message) => message.id === messageId) ||
+        (fullTask.queue ?? []).some((entry) => entry.id === messageId) ||
+        (wakeup?.recentRuns ?? []).some((run) => run.messageId === messageId)
+      if (alreadySent) {
+        return { messageId, deduplicated: true as const }
+      }
+    }
     const text = wakeup
       ? this.formatWakeupText(botId, wakeup.label, wakeup.prompt)
       : this.formatWakeupText(botId, 'Manual wake-up', options.prompt)
-    const messageId = `wakeup:manual:${randomUUID()}`
     await this.deps.tasks.send(botId, messageId, text, [], {
       kind: 'system',
       label: wakeup ? `Wake-up: ${wakeup.label}` : 'Wake-up',

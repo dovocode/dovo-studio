@@ -165,6 +165,71 @@ export const agentHookSchema = superRefine(
   },
 )
 export type AgentHook = Schema.Schema.Type<typeof agentHookSchema>
+
+/** Representative sample targets used for live lifecycle-hook matcher previews. */
+export const AGENT_HOOK_MATCHER_SAMPLES: readonly string[] = [
+  'command',
+  'bash',
+  'edit',
+  'read',
+  'web',
+  'mcp:github/create_issue',
+  'subagent:reviewer',
+  'approval:Run shell command',
+]
+
+/** Preview which representative tool/approval/subagent targets a hook matcher matches. */
+export function previewHookMatcher(
+  matcher: string | undefined,
+  samples: readonly string[] = AGENT_HOOK_MATCHER_SAMPLES,
+): { valid: boolean; error?: string; matches: string[]; matchesAll: boolean } {
+  const trimmed = matcher?.trim() ?? ''
+  if (!trimmed || trimmed === '*') {
+    return { valid: true, matches: [...samples], matchesAll: true }
+  }
+  try {
+    const regex = new RegExp(trimmed)
+    return {
+      valid: true,
+      matches: samples.filter((sample) => regex.test(sample)),
+      matchesAll: false,
+    }
+  } catch (error) {
+    return {
+      valid: false,
+      error: error instanceof Error ? error.message : 'Enter a valid regular expression',
+      matches: [],
+      matchesAll: false,
+    }
+  }
+}
+
+export const sharedSkillPreflightItemSchema = mutableStruct({
+  name: Schema.String,
+  status: Schema.Literals(['local', 'cached', 'needs-download', 'missing-path', 'error']),
+  detail: Schema.String,
+})
+export const sharedSkillPreflightResponseSchema = mutableStruct({
+  ready: Schema.Boolean,
+  items: mutableArray(sharedSkillPreflightItemSchema),
+})
+export type SharedSkillPreflightResponse = Schema.Schema.Type<
+  typeof sharedSkillPreflightResponseSchema
+>
+
+export const agentHookDryTestRequestSchema = mutableStruct({
+  hook: agentHookSchema,
+  confirmed: Schema.Boolean,
+  repositoryId: Schema.optional(Schema.String),
+  sampleTarget: Schema.optional(maxValue(Schema.String, 200)),
+})
+export const agentHookDryTestResponseSchema = mutableStruct({
+  ok: Schema.Boolean,
+  matched: Schema.Boolean,
+  output: Schema.String,
+  sampleTarget: Schema.String,
+})
+export type AgentHookDryTestResponse = Schema.Schema.Type<typeof agentHookDryTestResponseSchema>
 /** An installed plugin on this computer: `plugin@gh-<marketplace>:<harness>`. */
 export const pluginActivationNamePattern =
   /^[a-z0-9][a-z0-9._-]{0,63}@gh-[a-f0-9]{12}:(claude|codex)$/i

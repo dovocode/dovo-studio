@@ -12,10 +12,87 @@ import { redact } from '../storage/activity.js'
 import type { StoredRun } from './run-state.js'
 import { dryRunAutomation } from './dry-run.js'
 
+const REPLAY_STEP_RESULTS_LIMIT = 16384
+
+function compactValueForReplay(value: unknown, maxStringChars: number, depth = 0): unknown {
+  if (typeof value === 'string') {
+    if (value.length <= maxStringChars) return value
+    return `${value.slice(0, maxStringChars)}…[truncated ${value.length - maxStringChars} chars]`
+  }
+  if (Array.isArray(value)) {
+    const maxItems = depth === 0 ? 12 : 4
+    const sliced = value
+      .slice(0, maxItems)
+      .map((item) => compactValueForReplay(item, maxStringChars, depth + 1))
+    if (value.length > maxItems) sliced.push(`[+${value.length - maxItems} more items]`)
+    return sliced
+  }
+  if (value && typeof value === 'object') {
+    if (depth >= 4) return '[object]'
+    const entries = Object.entries(value as Record<string, unknown>)
+    const maxKeys = depth === 0 ? 32 : 12
+    const projected: Record<string, unknown> = {}
+    for (const [key, entry] of entries.slice(0, maxKeys)) {
+      projected[key] = compactValueForReplay(entry, maxStringChars, depth + 1)
+    }
+    if (entries.length > maxKeys) {
+      projected._truncatedKeys = entries.length - maxKeys
+    }
+    return projected
+  }
+  return value
+}
+
+/** Keep recorded step results replayable even when individual outputs exceed 16 KB by applying
+ * caller overrides first and projecting oversized values down to fit the replay budget. */
+export function projectStepResultsForReplay(
+  entries: ReadonlyArray<readonly [string, unknown]>,
+  stepOverrides?: Record<string, unknown>,
+  maxBytes = REPLAY_STEP_RESULTS_LIMIT,
+): { stepResults: string; projected: boolean } {
+  const merged = new Map<string, unknown>(entries)
+  if (stepOverrides) {
+    for (const [id, value] of Object.entries(stepOverrides)) {
+      if (merged.has(id) || value !== undefined) merged.set(id, redact(value))
+    }
+  }
+  const raw = JSON.stringify(Object.fromEntries(merged))
+  if (raw.length <= maxBytes) return { stepResults: raw, projected: false }
+
+  for (const limit of [2048, 512, 160, 48]) {
+    const compacted: Record<string, unknown> = {}
+    for (const [id, value] of merged) {
+      compacted[id] = compactValueForReplay(value, limit, 0)
+    }
+    const serialized = JSON.stringify(compacted)
+    if (serialized.length <= maxBytes) return { stepResults: serialized, projected: true }
+  }
+
+  // Last resort: keep only scalar/ID metadata per step so downstream pointers remain inspectable.
+  const minimal: Record<string, unknown> = {}
+  for (const [id, value] of merged) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const scalars: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (typeof v === 'number' || typeof v === 'boolean' || v === null) scalars[k] = v
+        else if (typeof v === 'string') scalars[k] = v.slice(0, 64)
+        if (Object.keys(scalars).length >= 8) break
+      }
+      minimal[id] = scalars
+    } else {
+      minimal[id] = typeof value === 'string' ? value.slice(0, 64) : value
+    }
+  }
+  const serialized = JSON.stringify(minimal)
+  if (serialized.length <= maxBytes) return { stepResults: serialized, projected: true }
+  return { stepResults: '{}', projected: true }
+}
+
 export function replayAutomation(
   run: StoredRun,
   current: Automation | undefined,
   context: Parameters<typeof dryRunAutomation>[1],
+  options?: { stepOverrides?: Record<string, unknown> },
 ) {
   if (run.status === 'running' || run.status === 'waiting')
     throw new HttpError(409, 'Wait for this run to finish before replaying it.')
@@ -53,9 +130,12 @@ export function replayAutomation(
       }
       return [[id, redact(output.result)] as const]
     })
-    const stepResults = JSON.stringify(Object.fromEntries(results))
-    if (stepResults.length > 16384)
-      throw new HttpError(413, 'The recorded step results exceed the replay limit.')
+    const { stepResults, projected } = projectStepResultsForReplay(results, options?.stepOverrides)
+    if (projected) {
+      limitations.add(
+        'Recorded step results exceeded 16 KB and were projected to fit the replay budget; pass step overrides to test exact large payloads.',
+      )
+    }
     const input: AutomationDryRunInput = {
       payload: redact(run.triggerPayload),
       scheduledFor: run.scheduledFor,

@@ -7,6 +7,7 @@ import { HttpError, errorMessage } from '../errors.js'
 
 const stateSchema = z.object({
   signature: z.string(),
+  streamKey: z.string().optional(),
   since: z.iso.datetime(),
   startedAt: z.iso.datetime(),
   pending: z.array(githubDeliverySchema),
@@ -14,6 +15,27 @@ const stateSchema = z.object({
 })
 type State = z.infer<typeof stateSchema>
 const rowSchema = z.object({ value: z.string() })
+
+function githubStreamKey(config: Pick<GithubTrigger, 'host' | 'repository' | 'event'>): string {
+  return JSON.stringify({ host: config.host, repository: config.repository, event: config.event })
+}
+
+function storedStreamKey(state: State): string | undefined {
+  if (state.streamKey) return state.streamKey
+  try {
+    const parsed = JSON.parse(state.signature) as Partial<GithubTrigger>
+    if (parsed.host && parsed.repository && parsed.event) {
+      return githubStreamKey({
+        host: parsed.host,
+        repository: parsed.repository,
+        event: parsed.event,
+      })
+    }
+  } catch {
+    // Older malformed signature falls back to reset.
+  }
+  return undefined
+}
 
 /** Durable polling progress and deliveries, independent of the lifetime of a client. */
 export class GithubTriggers {
@@ -123,13 +145,36 @@ export class GithubTriggers {
           continue
         try {
           let state = cached ?? this.load(flow.id)
-          if (!state || state.signature !== signature) {
+          const streamKey = githubStreamKey(config)
+          if (!state) {
             state = {
               signature,
+              streamKey,
               since: new Date(now).toISOString(),
               startedAt: new Date(now).toISOString(),
               pending: [],
               heads: {},
+            }
+            this.save(flow.id, state)
+            if (this.pollingSeed) this.next.set(flow.id, this.nextPoll(flow.id, now))
+          } else if (state.signature !== signature) {
+            if (storedStreamKey(state) === streamKey) {
+              // Compatible filter/metadata edit on the same repository + event stream:
+              // preserve pending deliveries, cursor, and branch heads so nothing is dropped.
+              state = {
+                ...state,
+                signature,
+                streamKey,
+              }
+            } else {
+              state = {
+                signature,
+                streamKey,
+                since: new Date(now).toISOString(),
+                startedAt: new Date(now).toISOString(),
+                pending: [],
+                heads: {},
+              }
             }
             this.save(flow.id, state)
             if (this.pollingSeed) this.next.set(flow.id, this.nextPoll(flow.id, now))

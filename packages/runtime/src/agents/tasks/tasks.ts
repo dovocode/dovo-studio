@@ -5085,6 +5085,7 @@ export class Tasks {
       agentId: preset?.id ?? '',
       objective: input.prompt,
       harness,
+      ...(parent.budget ? { budget: parent.budget } : {}),
       origin: 'dovo-subagent',
       messageSource: {
         kind: 'thread',
@@ -5309,6 +5310,7 @@ export class Tasks {
       agentId: preset?.id ?? '',
       objective: input.prompt.trim(),
       harness,
+      ...(parent.budget ? { budget: parent.budget } : {}),
       origin: 'dovo-subagent',
       messageSource: { kind: 'user' },
       clearSetupDefaults: true,
@@ -5597,6 +5599,7 @@ export class Tasks {
       objective: string
       briefId?: Task['briefId']
       harness?: Task['harness']
+      budget?: Task['budget']
       modelSelection?: Task['modelSelection']
       modelSelectionDifficulty?: Task['modelSelectionDifficulty']
       agentOverrides?: Task['agentOverrides']

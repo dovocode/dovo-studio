@@ -9,7 +9,14 @@ import {
   type AutomationDryRunInput,
 } from './dry-run-input.js'
 
-export { automationDryRunInputSchema, type AutomationDryRunInput } from './dry-run-input.js'
+export {
+  automationDryRunInputSchema,
+  dryRunPipelineOutcomeSchema,
+  dryRunSimulatedUsageSchema,
+  type AutomationDryRunInput,
+  type DryRunPipelineOutcome,
+  type DryRunSimulatedUsage,
+} from './dry-run-input.js'
 
 export const automationDryRunRequestSchema = mutableStruct({
   /** The flow to test. It can be an unsaved draft; the runtime does not save it. */

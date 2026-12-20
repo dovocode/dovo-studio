@@ -44,6 +44,8 @@ export function McpOAuthSection(
   )
   const [status, setStatus] = useState<McpOAuthStatus>()
   const [flow, setFlow] = useState<McpOAuthFlow>()
+  const [flowStartedAt, setFlowStartedAt] = useState(0)
+  const [pollStalled, setPollStalled] = useState(false)
   const [callback, setCallback] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -67,31 +69,50 @@ export function McpOAuthSection(
     void refresh().catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!ready, server?.oauth !== undefined, target?.name, target?.url])
+  const checkFlowStatus = async (activeFlow: McpOAuthFlow) => {
+    const state = await call(
+      '/api/agents/mcp/oauth',
+      { action: 'flow', flowId: activeFlow.flowId },
+      mcpOAuthFlowStateSchema,
+    )
+    if (state.state === 'pending') {
+      if (flowStartedAt > 0 && Date.now() - flowStartedAt > 60_000) {
+        setPollStalled(true)
+      }
+      return
+    }
+    setFlow(undefined)
+    setFlowStartedAt(0)
+    setPollStalled(false)
+    setCallback('')
+    setMessage(
+      state.state === 'connected'
+        ? uiText('Signed in.')
+        : (state.error ?? uiText('Sign-in {value0}.', { value0: state.state })),
+    )
+    if (state.state === 'connected') thread?.onConnected()
+    await refresh()
+  }
+
   useEffect(() => {
     if (!flow) return
+    let failures = 0
     const timer = setInterval(() => {
-      void call(
-        '/api/agents/mcp/oauth',
-        { action: 'flow', flowId: flow.flowId },
-        mcpOAuthFlowStateSchema,
-      )
-        .then((state) => {
-          if (state.state === 'pending') return
-          setFlow(undefined)
-          setCallback('')
-          setMessage(
-            state.state === 'connected'
-              ? uiText('Signed in.')
-              : (state.error ?? uiText('Sign-in {value0}.', { value0: state.state })),
-          )
-          if (state.state === 'connected') thread?.onConnected()
-          void refresh()
+      void checkFlowStatus(flow)
+        .then(() => {
+          failures = 0
         })
-        .catch(() => {})
+        .catch((cause: unknown) => {
+          failures += 1
+          if (failures >= 3) {
+            setPollStalled(true)
+            setMessage(cause instanceof Error ? cause.message : String(cause))
+          }
+        })
     }, 2000)
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flow?.flowId])
+  }, [flow?.flowId, flowStartedAt])
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
     setMessage('')
@@ -200,6 +221,8 @@ export function McpOAuthSection(
                     )
                     if (state.state === 'pending') return
                     setFlow(undefined)
+                    setFlowStartedAt(0)
+                    setPollStalled(false)
                     setCallback('')
                     setMessage(
                       state.state === 'connected'
@@ -211,6 +234,14 @@ export function McpOAuthSection(
                   })
                 }
               />
+              {pollStalled && (
+                <Action
+                  secondary
+                  label={uiText('Retry')}
+                  disabled={busy}
+                  onPress={() => void run(() => checkFlowStatus(flow))}
+                />
+              )}
               <Action
                 secondary
                 label={uiText('Cancel sign-in')}
@@ -222,6 +253,8 @@ export function McpOAuthSection(
                       mcpOAuthFlowStateSchema,
                     )
                     setFlow(undefined)
+                    setFlowStartedAt(0)
+                    setPollStalled(false)
                     setCallback('')
                   })
                 }
@@ -250,6 +283,8 @@ export function McpOAuthSection(
                         mcpOAuthFlowSchema,
                       )
                       setFlow(started)
+                      setFlowStartedAt(Date.now())
+                      setPollStalled(false)
                       await Linking.openURL(started.authorizationUrl)
                     })
                   }

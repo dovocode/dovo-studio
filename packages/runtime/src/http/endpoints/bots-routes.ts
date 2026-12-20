@@ -555,7 +555,11 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
       if (path === '/api/bots/wakeup/trigger') {
         const input = decode(botWakeupTriggerSchema, value)
         yield* serviceResult(
-          s.botWakeups.trigger(input.id, { wakeupId: input.wakeupId, prompt: input.prompt }),
+          s.botWakeups.trigger(input.id, {
+            wakeupId: input.wakeupId,
+            prompt: input.prompt,
+            requestId: input.requestId,
+          }),
         )
         return yield* runtimeOperation(() => result(s, input.id))
       }

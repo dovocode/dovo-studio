@@ -16,6 +16,8 @@ import {
   subagentSendSchema,
   subagentWaitSchema,
   subagentAnswerSchema,
+  taskBudgetUsage,
+  taskFamilyBudgetUsage,
   taskHarnessSchema,
   threadWatchSnapshotSchema,
   type SubagentSpawn,
@@ -94,6 +96,25 @@ function targetResult(
   }
 }
 function admit(s: Services, taskId: string) {
+  const parent = s.store.taskSummary(taskId)
+  if (parent.budget) {
+    const familyChildren = s.store
+      .get()
+      .tasks.filter((child) => child.delegation?.parentTaskId === taskId)
+    const familyUsage = taskFamilyBudgetUsage(parent, familyChildren)
+    if (familyUsage.tokenExceeded) {
+      throw new HttpError(
+        409,
+        `Shared parent token budget reached (${familyUsage.tokens ?? 0} / ${parent.budget.tokens}). Raise the budget or finish existing work before spawning another subagent.`,
+      )
+    }
+    if (familyUsage.timeExceeded) {
+      throw new HttpError(
+        409,
+        `Shared parent time budget reached (${Math.round(familyUsage.minutes)}m / ${parent.budget.minutes}m). Raise the budget or finish existing work before spawning another subagent.`,
+      )
+    }
+  }
   const uncertain = s.mutations.uncertainCount(`subagent-target:${taskId}`)
   const activeLocal = s.tasks.subagentList(taskId).filter((child) => child.running)
   const activeTargeted = s.threadWatch
@@ -400,17 +421,30 @@ export async function listChildren(
         const { catalogs } = agentDiscoveryCache(s.db, s.agents)
         return s.store.agentsFor(parent.repositoryId).map((agent) => {
           let models: Array<{ id: string; reasoning?: string[] }> | undefined
+          let modelsTotal = 0
+          let modelsTruncated = false
+          let modelsFreshness: 'fresh' | 'cached' | 'empty' | 'error' = 'empty'
+          let modelsUpdatedAt: string | undefined
+          let modelsError: string | undefined
           try {
-            const cached = catalogs.peek(configuredModelCatalogKey(agent, s.agents, installations))
+            const meta = catalogs.peekWithMeta(
+              configuredModelCatalogKey(agent, s.agents, installations),
+            )
+            const cached = meta?.catalog ?? null
             const visible = cached?.models.filter((entry) => !entry.hidden && entry.id) ?? []
+            modelsTotal = visible.length
             if (visible.length) {
+              modelsTruncated = visible.length > 16
+              modelsFreshness = meta?.fresh ? 'fresh' : 'cached'
+              modelsUpdatedAt = meta?.updatedAt
               models = visible.slice(0, 16).map((entry) => {
                 const levels = modelReasoningLevels(cached, entry.id).map((level) => level.id)
                 return levels.length ? { id: entry.id, reasoning: levels } : { id: entry.id }
               })
             }
-          } catch {
-            // Optional catalog hint: keep configuration listing resilient if a custom launch is incomplete.
+          } catch (error) {
+            modelsFreshness = 'error'
+            modelsError = error instanceof Error ? error.message : String(error)
           }
           return {
             id: agent.id,
@@ -419,6 +453,11 @@ export async function listChildren(
             model: agent.model,
             permission: agent.permission,
             ...(models ? { models } : {}),
+            modelsTotal,
+            modelsTruncated,
+            modelsFreshness,
+            ...(modelsUpdatedAt ? { modelsUpdatedAt } : {}),
+            ...(modelsError ? { modelsError } : {}),
           }
         })
       })(),

@@ -38,6 +38,9 @@ export function McpOAuthPanel(
   })
   const [status, setStatus] = useState<McpOAuthStatus | undefined>()
   const [flow, setFlow] = useState<McpOAuthFlow | undefined>()
+  const [flowStartedAt, setFlowStartedAt] = useState<number>(0)
+  const [pollFailures, setPollFailures] = useState(0)
+  const [pollStalled, setPollStalled] = useState(false)
   const [callback, setCallback] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -66,29 +69,49 @@ export function McpOAuthPanel(
   }, [!!ready, draft?.oauth !== undefined, target?.name, target?.url])
 
   // The loopback page on the computer finishes the sign-in; poll until it reports a result.
+  const checkFlowStatus = async (activeFlow: McpOAuthFlow) => {
+    const state = await request(
+      '/api/agents/mcp/oauth',
+      { action: 'flow', flowId: activeFlow.flowId },
+      mcpOAuthFlowStateSchema,
+    )
+    setPollFailures(0)
+    if (state.state === 'pending') {
+      if (flowStartedAt > 0 && Date.now() - flowStartedAt > 60_000) {
+        setPollStalled(true)
+      }
+      return
+    }
+    setFlow(undefined)
+    setFlowStartedAt(0)
+    setPollStalled(false)
+    setCallback('')
+    if (state.state === 'connected') {
+      setNotice('Signed in.')
+      thread?.onConnected()
+    } else setError(state.error ?? `Sign-in ${state.state}.`)
+    await refresh()
+  }
+
   useEffect(() => {
     if (!flow) return
     const timer = setInterval(() => {
-      void request(
-        '/api/agents/mcp/oauth',
-        { action: 'flow', flowId: flow.flowId },
-        mcpOAuthFlowStateSchema,
-      )
-        .then((state) => {
-          if (state.state === 'pending') return
-          setFlow(undefined)
-          setCallback('')
-          if (state.state === 'connected') {
-            setNotice('Signed in.')
-            thread?.onConnected()
-          } else setError(state.error ?? `Sign-in ${state.state}.`)
-          void refresh()
+      void checkFlowStatus(flow).catch((cause: unknown) => {
+        setPollFailures((count) => {
+          const next = count + 1
+          if (next >= 3) {
+            setPollStalled(true)
+            setError(
+              `Sign-in check failed (${resourceError(cause)}). Select Check status or Restart sign-in.`,
+            )
+          }
+          return next
         })
-        .catch(() => {})
+      })
     }, 1500)
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flow?.flowId])
+  }, [flow?.flowId, flowStartedAt])
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
@@ -112,6 +135,9 @@ export function McpOAuthPanel(
         mcpOAuthFlowSchema,
       )
       setFlow(started)
+      setFlowStartedAt(Date.now())
+      setPollFailures(0)
+      setPollStalled(false)
       window.open(started.authorizationUrl, '_blank', 'noopener,noreferrer')
     })
   const complete = () =>
@@ -140,6 +166,9 @@ export function McpOAuthPanel(
           mcpOAuthFlowStateSchema,
         )
       setFlow(undefined)
+      setFlowStartedAt(0)
+      setPollFailures(0)
+      setPollStalled(false)
       setCallback('')
     })
   const disconnect = () =>
@@ -243,6 +272,13 @@ export function McpOAuthPanel(
                 disabled={busy}
                 onChange={(event) => setCallback(event.target.value)}
               />
+              {pollStalled && (
+                <p role="status" className="text-amber-700 dark:text-amber-300">
+                  {pollFailures >= 3
+                    ? 'Could not reach the computer to check sign-in progress.'
+                    : 'Still waiting for browser sign-in. Paste the callback address below, check status, or restart sign-in.'}
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
@@ -252,6 +288,24 @@ export function McpOAuthPanel(
                   onClick={() => void complete()}
                 >
                   Finish sign-in
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void run(() => checkFlowStatus(flow))}
+                >
+                  Check status
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void connect()}
+                >
+                  Restart sign-in
                 </Button>
                 <Button type="button" size="sm" variant="ghost" onClick={() => void cancel()}>
                   Cancel sign-in

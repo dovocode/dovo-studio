@@ -1,10 +1,15 @@
 import {
+  agentHookDryTestRequestSchema,
   harnessPluginCommandSchema,
+  managedSkillSchema,
   mcpOAuthCommandSchema,
+  previewHookMatcher,
   providerSchema,
   agentSchema,
   executionSchema,
 } from '@dovo/protocol'
+import { SharedSkillBundles } from '../../agents/configuration/shared-skill-bundles.js'
+import { executeHook } from '../../agents/execution/agent-hooks.js'
 import type { Agent } from '@dovo/protocol'
 import { claudeAutoDisabledBy } from '../../agents/configuration/claude-settings.js'
 import { agentSecretReferenceSchema } from '@dovo/protocol'
@@ -476,6 +481,64 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         )
       if (method === 'POST' && path === '/api/agents/skills/import')
         return yield* serviceResult(importSkill(yield* serviceResult(body(request))))
+      if (method === 'POST' && path === '/api/agents/skills/preflight') {
+        const input = decode(
+          mutableStruct({ skills: maxValue(mutableArray(managedSkillSchema), 64) }),
+          yield* serviceResult(body(request, 256 * 1024)),
+        )
+        const skillRoot =
+          s.db.name === ':memory:'
+            ? join(tmpdir(), 'dovo-catalog-skills')
+            : join(dirname(resolve(s.db.name)), 'skills')
+        return yield* serviceResult(new SharedSkillBundles(skillRoot).preflight(input.skills))
+      }
+      if (method === 'POST' && path === '/api/agents/hooks/test') {
+        const input = decode(
+          agentHookDryTestRequestSchema,
+          yield* serviceResult(body(request, 32 * 1024)),
+        )
+        if (!input.confirmed) {
+          throw new HttpError(400, 'Confirm before running a hook dry test.')
+        }
+        const sampleTarget = input.sampleTarget?.trim() || 'command'
+        const preview = previewHookMatcher(input.hook.matcher, [sampleTarget])
+        if (!preview.valid) {
+          throw new HttpError(400, preview.error ?? 'Invalid hook matcher.')
+        }
+        const matched = preview.matches.length > 0
+        if (!matched) {
+          return {
+            ok: true,
+            matched: false,
+            output: `Matcher did not match sample target "${sampleTarget}"; command was not executed.`,
+            sampleTarget,
+          }
+        }
+        const repo = input.repositoryId
+          ? s.store.get().repositories.find((item) => item.id === input.repositoryId)
+          : undefined
+        const cwd = repo?.path || process.cwd()
+        const controller = new AbortController()
+        const cappedHook = {
+          ...input.hook,
+          timeoutSeconds: Math.min(input.hook.timeoutSeconds, 10),
+        }
+        const result = yield* serviceResult(
+          executeHook(cappedHook, cwd, controller.signal, {
+            version: 1,
+            event: input.hook.event,
+            cwd,
+            harness: 'codex',
+            tool: { id: 'dry-test', kind: 'command', name: sampleTarget, status: 'completed' },
+          }),
+        )
+        return {
+          ok: result.ok,
+          matched: true,
+          output: result.output.trim() || (result.ok ? 'Exit 0 (no output).' : 'Non-zero exit.'),
+          sampleTarget,
+        }
+      }
       if (method === 'POST' && path === '/api/agents/mcp/test')
         return yield* serviceResult(
           testMcpServer(

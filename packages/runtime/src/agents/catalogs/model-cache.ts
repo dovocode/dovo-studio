@@ -120,6 +120,38 @@ export class ModelCatalogCache {
       .run(limit)
   }
 
+  /** Presentation-only endpoint with freshness metadata for delegated model discovery. */
+  peekWithMeta(key: string): {
+    catalog: ModelCatalog
+    fresh: boolean
+    updatedAt?: string
+  } | null {
+    const live = this.entries.get(key)
+    if (live && live.expires > Date.now()) {
+      return {
+        catalog: modelCatalogPresentation(live.value),
+        fresh: true,
+        updatedAt: new Date(live.expires - ttl).toISOString(),
+      }
+    }
+    const catalog = this.peek(key)
+    if (!catalog) return null
+    let updatedAt: string | undefined
+    if (this.durable) {
+      try {
+        const row = this.db
+          .prepare('SELECT updated FROM model_catalog_cache WHERE key=?')
+          .get(key) as { updated?: number } | undefined
+        if (typeof row?.updated === 'number' && Number.isFinite(row.updated)) {
+          updatedAt = new Date(row.updated).toISOString()
+        }
+      } catch {
+        // Metadata lookup is best-effort.
+      }
+    }
+    return { catalog, fresh: false, ...(updatedAt ? { updatedAt } : {}) }
+  }
+
   /** Presentation-only endpoint: no provider lookup or launch, including after restart. */
   peek(key: string): ModelCatalog | null {
     const cached = this.presentations.get(key)
