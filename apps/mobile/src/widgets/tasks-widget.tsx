@@ -21,14 +21,16 @@ export default createWidget<Props>(
   (props: Props, environment: WidgetEnvironment) => {
     'widget'
     const family = environment.widgetFamily
+    const top = props.items[0]
+    const rootModifiers = [
+      widgetURL(top?.url ?? 'dovo://launch'),
+      foregroundStyle('#f5f5f5'),
+      containerBackground('#171717', 'widget'),
+    ]
     // Lock Screen accessory widgets showing waiting count (#47).
     if (family === 'accessoryCircular') {
       return (
-        <VStack
-          alignment="center"
-          spacing={1}
-          modifiers={[widgetURL('dovo://agents'), foregroundStyle('#f5f5f5')]}
-        >
+        <VStack alignment="center" spacing={1} modifiers={rootModifiers}>
           <Text modifiers={[font({ weight: 'bold', size: 18 })]}>
             {props.waiting > 0 ? String(props.waiting) : String(props.running)}
           </Text>
@@ -38,7 +40,7 @@ export default createWidget<Props>(
     }
     if (family === 'accessoryInline') {
       return (
-        <Text modifiers={[widgetURL('dovo://agents')]}>
+        <Text modifiers={rootModifiers}>
           {props.waiting > 0
             ? `Dovo · ${props.waiting} need you`
             : props.running > 0
@@ -48,13 +50,8 @@ export default createWidget<Props>(
       )
     }
     if (family === 'accessoryRectangular') {
-      const top = props.items[0]
       return (
-        <VStack
-          alignment="leading"
-          spacing={2}
-          modifiers={[widgetURL(top?.url ?? 'dovo://agents'), foregroundStyle('#f5f5f5')]}
-        >
+        <VStack alignment="leading" spacing={2} modifiers={rootModifiers}>
           <Text modifiers={[font({ weight: 'bold', size: 12 })]}>
             {props.waiting > 0 ? `${props.waiting} need you` : `${props.running} working`}
           </Text>
@@ -72,15 +69,7 @@ export default createWidget<Props>(
     const small = family === 'systemSmall'
     const rows = props.items.slice(0, small ? 1 : family === 'systemLarge' ? 5 : 2)
     return (
-      <VStack
-        alignment="leading"
-        spacing={7}
-        modifiers={[
-          widgetURL(rows[0]?.url ?? 'dovo://launch'),
-          foregroundStyle('#f5f5f5'),
-          containerBackground('#171717', 'widget'),
-        ]}
-      >
+      <VStack alignment="leading" spacing={7} modifiers={rootModifiers}>
         <HStack spacing={6}>
           <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
           {!!props.updatedLabel && (
