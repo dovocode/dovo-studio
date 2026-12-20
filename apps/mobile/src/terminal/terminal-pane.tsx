@@ -3,13 +3,18 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Sheet } from '../ui/layout/sheet'
 import { Choice } from '../ui/controls/choice'
 import {
+  mutableArray,
+  mutableStruct,
   runtimeComputerName,
   terminalGroups,
   terminalViewChange,
   splitTerminal,
   type TerminalGroup,
 } from '@dovo/protocol'
-import { mobileWorkflow } from '../runtime/state/native-effect'
+import { Schema } from 'effect'
+import { copyText } from '../ui/content/clipboard'
+import { SearchField } from '../ui/controls/field'
+import { mobileWorkflow, nativeEffect } from '../runtime/state/native-effect'
 import { useApplicationState } from '../runtime/state/application-state'
 import { useEffect, useRef } from 'react'
 import { ScrollView, View } from 'react-native'
@@ -24,9 +29,25 @@ import { useTheme } from '../ui/theme'
 import { useAction } from '../ui/controls/use-action'
 import { TerminalSession } from './terminal-session'
 import { TerminalRename } from './terminal-rename'
+const terminalSearchResponseSchema = mutableStruct({
+  matches: mutableArray(
+    mutableStruct({
+      line: Schema.Number,
+      preview: Schema.String,
+    }),
+  ),
+})
+const terminalExportResponseSchema = mutableStruct({
+  terminalId: Schema.String,
+  text: Schema.String,
+  lineCount: Schema.Number,
+  truncated: Schema.Boolean,
+})
+
 const selectMobileTerminalPane = (runtime: Runtime) => ({
   allTerminals: runtime.snapshot?.terminals,
   terminalTurnsSupported: runtime.snapshot?.terminalTurnsSupported,
+  terminalExportBufferSupported: runtime.snapshot?.terminalExportBufferSupported === true,
   repositories: runtime.snapshot?.workspace?.repositories,
   computerName: runtimeComputerName({ profile: runtime.profile, snapshot: runtime.snapshot }),
   connected: runtime.connected,
@@ -52,6 +73,7 @@ export function TerminalPane({
   const {
       allTerminals,
       terminalTurnsSupported,
+      terminalExportBufferSupported,
       repositories,
       computerName,
       connected,
@@ -59,6 +81,12 @@ export function TerminalPane({
       connection,
     } = useSelectedRuntime(runtimeProvider, selectMobileTerminalPane),
     { busy, error, act } = useAction()
+  const [searchOpen, setSearchOpen] = useApplicationState(false)
+  const [searchQuery, setSearchQuery] = useApplicationState('')
+  const [searchMatches, setSearchMatches] = useApplicationState<
+    Array<{ line: number; preview: string }>
+  >([])
+  const [exportNote, setExportNote] = useApplicationState('')
   const [savedGroups, setGroups] = useApplicationState<TerminalGroup[]>([])
   const scope = JSON.stringify([
     connection?.runtimeId,
@@ -313,8 +341,82 @@ export function TerminalPane({
               disabled={!connected || busy || !shellReady}
               onPress={() => openShell('rows')}
             />
+            <Action
+              secondary
+              label={searchOpen ? uiText('Hide') : uiText('Search')}
+              disabled={!connected || busy}
+              onPress={() => setSearchOpen((open) => !open)}
+            />
+            {terminalExportBufferSupported && (
+              <Action
+                secondary
+                label={uiText('Copy')}
+                disabled={!connected || busy}
+                onPress={() =>
+                  act(() =>
+                    mobileWorkflow(function* () {
+                      setExportNote('')
+                      const result = yield* callEffect(
+                        '/api/terminals/export-buffer',
+                        { terminalId: active.id, maxLines: 2000 },
+                        terminalExportResponseSchema,
+                      )
+                      yield* nativeEffect(() => copyText(result.text))
+                      setExportNote(
+                        `${result.lineCount} lines copied${result.truncated ? ' (latest 2000)' : ''}`,
+                      )
+                    }),
+                  )
+                }
+              />
+            )}
           </View>
         )}
+        {active && searchOpen && (
+          <View style={{ gap: 6 }}>
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <SearchField
+                  label={uiText('Search')}
+                  value={searchQuery}
+                  placeholder={uiText('Search')}
+                  onChangeText={setSearchQuery}
+                />
+              </View>
+              <Action
+                secondary
+                label={uiText('Search')}
+                disabled={!connected || busy || !searchQuery.trim()}
+                onPress={() =>
+                  act(() =>
+                    mobileWorkflow(function* () {
+                      const result = yield* callEffect(
+                        '/api/terminals/search',
+                        { terminalId: active.id, query: searchQuery.trim() },
+                        terminalSearchResponseSchema,
+                      )
+                      setSearchMatches(result.matches)
+                    }),
+                  )
+                }
+              />
+            </View>
+            {searchMatches.length > 0 && (
+              <ScrollView style={{ maxHeight: 110 }} contentContainerStyle={{ gap: 4 }}>
+                {searchMatches.slice(0, 20).map((hit, idx) => (
+                  <Text
+                    key={`${hit.line}-${idx}`}
+                    numberOfLines={1}
+                    style={[styles.muted, { fontSize: 12 }]}
+                  >
+                    {`L${hit.line}: ${hit.preview}`}
+                  </Text>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        )}
+        {!!exportNote && <Text style={styles.muted}>{exportNote}</Text>}
         {!!error && <Text style={styles.error}>{error}</Text>}
       </View>
       {active ? (

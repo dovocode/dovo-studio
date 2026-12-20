@@ -52,6 +52,7 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
   const ready = useRef(false)
   const epoch = useRef(0)
   const live = useRef({ active: true, id: null as string | null })
+  const resumeOnForeground = useRef(false)
   const post = (value: object) =>
     web.current?.injectJavaScript(
       `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify({ channel: 'dovo-desktop', ...value }).replace(/</g, '\\u003c')}}));true;`,
@@ -78,9 +79,12 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
       if (state === 'inactive') return
       live.current.active = state === 'active'
       if (state === 'background') {
+        resumeOnForeground.current = Boolean(live.current.id)
         ready.current = false
         epoch.current++
         void stopCurrent.current()
+      } else if (state === 'active' && resumeOnForeground.current) {
+        setGeneration((value) => value + 1)
       }
       setForeground(state === 'active')
     })
@@ -158,11 +162,14 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
             const message = parsed.data
             if (message.type === 'ready') {
               ready.current = true
+              const shouldResume = resumeOnForeground.current
+              resumeOnForeground.current = false
               post({
                 type: 'configure',
                 connected,
                 enabled: snapshot?.remoteDesktopEnabled === true,
                 streamSupported: snapshot?.remoteDesktopStreamSupported === true,
+                autoResume: shouldResume,
               })
               return
             }

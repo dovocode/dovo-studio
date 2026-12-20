@@ -41,6 +41,15 @@ export const remoteDesktopWindowSchema = mutableStruct({
 })
 export type RemoteDesktopWindow = typeof remoteDesktopWindowSchema.Type
 
+export const remoteDesktopDisplaySchema = mutableStruct({
+  id: maxValue(minValue(Schema.String, 1), 120),
+  name: maxValue(Schema.String, 200),
+  width: positiveInt,
+  height: positiveInt,
+  primary: Schema.Boolean,
+})
+export type RemoteDesktopDisplay = typeof remoteDesktopDisplaySchema.Type
+
 export const remoteDesktopAppSchema = mutableStruct({
   name: Schema.String,
   running: Schema.Boolean,
@@ -89,6 +98,18 @@ export const remoteDesktopInputSchema = Schema.Union([
     direction: Schema.Literals(['up', 'down', 'left', 'right']),
     x: Schema.optional(coordinate),
     y: Schema.optional(coordinate),
+    deltaX: Schema.optional(
+      Schema.Number.pipe(
+        Schema.check(Schema.isFinite()),
+        Schema.check(Schema.isBetween({ minimum: -4000, maximum: 4000 })),
+      ),
+    ),
+    deltaY: Schema.optional(
+      Schema.Number.pipe(
+        Schema.check(Schema.isFinite()),
+        Schema.check(Schema.isBetween({ minimum: -4000, maximum: 4000 })),
+      ),
+    ),
     amount: Schema.Number.pipe(
       Schema.check(Schema.isInt()),
       Schema.check(Schema.isBetween({ minimum: 1, maximum: 20 })),
@@ -101,6 +122,7 @@ export const remoteDesktopRequestSchema = Schema.Union([
     id: uuidSchema,
     quality: Schema.optional(remoteDesktopQualitySchema),
     format: Schema.optional(Schema.Literals(['webp', 'jpeg'])),
+    displayId: Schema.optional(maxValue(minValue(Schema.String, 1), 120)),
   }),
   mutableStruct({
     action: Schema.Literal('frame'),
@@ -108,6 +130,7 @@ export const remoteDesktopRequestSchema = Schema.Union([
     knownFrameId: Schema.optional(uuidSchema),
     quality: Schema.optional(remoteDesktopQualitySchema),
     format: Schema.optional(Schema.Literals(['webp', 'jpeg'])),
+    displayId: Schema.optional(maxValue(minValue(Schema.String, 1), 120)),
   }),
   mutableStruct({ action: Schema.Literal('stop'), id: uuidSchema }),
   mutableStruct({ action: Schema.Literal('control'), id: uuidSchema, enabled: Schema.Boolean }),
@@ -152,6 +175,8 @@ export const remoteDesktopSessionSchema = mutableStruct({
   unlockSupported: Schema.optional(Schema.Boolean),
   capabilities: Schema.optional(remoteDesktopCapabilitiesSchema),
   quality: Schema.optional(remoteDesktopQualitySchema),
+  displayId: Schema.optional(maxValue(minValue(Schema.String, 1), 120)),
+  displays: Schema.optional(mutableArray(remoteDesktopDisplaySchema)),
 })
 export const remoteDesktopUnlockSchema = mutableStruct({ id: uuidSchema })
 export const remoteDesktopStreamTicketSchema = mutableStruct({ id: uuidSchema })

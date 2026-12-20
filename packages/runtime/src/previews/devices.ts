@@ -15,6 +15,7 @@ import { emulatorEndpoint } from './simulator-native.js'
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { Schema } from 'effect'
 import {
+  defaultDeviceSupportedActions,
   deviceDeepLink,
   previewUrl,
   type PreviewDevice,
@@ -418,6 +419,11 @@ export async function previewDevices(deviceId?: string) {
       a.name.localeCompare(b.name),
   )
   diagnostics.push(...launchErrors.values())
+  for (const device of devices) {
+    if (!device.supportedActions?.length) {
+      device.supportedActions = defaultDeviceSupportedActions(device)
+    }
+  }
   return {
     host: hostname(),
     devices,

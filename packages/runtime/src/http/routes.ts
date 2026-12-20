@@ -2774,7 +2774,8 @@ export function route(
         (path === '/api/previews/browser/close' ||
           path === '/api/previews/browser/selection' ||
           path === '/api/previews/browser/find' ||
-          path === '/api/previews/browser/activity')
+          path === '/api/previews/browser/activity' ||
+          path === '/api/previews/browser/diagnostics')
       ) {
         const raw = yield* serviceResult(body(request))
         const search = path.endsWith('/find') ? decode(remoteBrowserFindSchema, raw) : undefined
@@ -2784,6 +2785,8 @@ export function route(
         if (taskId !== STUDIO_BROWSER_SCOPE) s.store.taskSummary(taskId)
         if (targetId?.startsWith('desktop:')) {
           if (path.endsWith('/activity')) return yield* serviceResult({ active: false })
+          if (path.endsWith('/diagnostics'))
+            return yield* serviceResult({ logs: [], failedRequests: [] })
           if (path.endsWith('/close')) return yield* serviceResult({ ok: true, kept: true })
           throw new HttpError(409, 'This action is only available for runtime browser tabs.')
         }
@@ -2796,8 +2799,13 @@ export function route(
             )
         if (!resourceId) {
           if (path.endsWith('/activity')) return yield* serviceResult({ active: false })
+          if (path.endsWith('/diagnostics'))
+            return yield* serviceResult({ logs: [], failedRequests: [] })
           if (path.endsWith('/close')) return yield* serviceResult({ ok: true })
           throw new HttpError(404, 'Browser tab is no longer open on this computer.')
+        }
+        if (path.endsWith('/diagnostics')) {
+          return yield* serviceResult(s.browsers.diagnostics(resourceId))
         }
         if (path.endsWith('/activity')) {
           const active = yield* serviceResult(s.browsers.activeMedia(resourceId))

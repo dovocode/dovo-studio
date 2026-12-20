@@ -12,6 +12,7 @@ import {
   mutableStruct,
   type RemoteDesktopApp,
   type RemoteDesktopCapabilities,
+  type RemoteDesktopDisplay,
   type RemoteDesktopFrame,
   type RemoteDesktopInput,
   type RemoteDesktopQuality,
@@ -60,6 +61,7 @@ const OPTIONAL_TOOL_ARGS = new Set([
   'bundle_id',
   'launch_path',
   'cursor_motion',
+  'display_id',
 ])
 
 async function connectDesktopDriver(command: string): Promise<DesktopDriver> {
@@ -149,6 +151,8 @@ type Session = {
   locked: boolean
   seen: number
   quality: RemoteDesktopQuality
+  displayId?: string
+  displays: RemoteDesktopDisplay[]
   capabilities?: RemoteDesktopCapabilities
   driver?: Promise<DesktopDriver>
   sessionPrepared: boolean
@@ -338,6 +342,8 @@ export class RemoteDesktop {
           ...(session.unlock ? { unlocking: true } : {}),
           ...(session.capabilities ? { capabilities: session.capabilities } : {}),
           quality: session.quality,
+          ...(session.displayId ? { displayId: session.displayId } : {}),
+          ...(session.displays.length ? { displays: session.displays } : {}),
         }
       : null
   }
@@ -561,6 +567,48 @@ export class RemoteDesktop {
       args.y = action.y ?? frame.value.height / 2
       if (Number(args.x) >= frame.value.width || Number(args.y) >= frame.value.height)
         throw new HttpError(400, 'Scroll is outside the desktop image.')
+      // Two-axis scroll (#77): when both deltaX and deltaY are supplied, issue secondary axis too.
+      if (
+        action.deltaX !== undefined &&
+        action.deltaY !== undefined &&
+        Math.abs(action.deltaX) >= 1 &&
+        Math.abs(action.deltaY) >= 1
+      ) {
+        const secondaryDirection =
+          action.direction === 'up' || action.direction === 'down'
+            ? action.deltaX > 0
+              ? 'right'
+              : 'left'
+            : action.deltaY > 0
+              ? 'down'
+              : 'up'
+        const secondaryAmount = Math.min(
+          20,
+          Math.max(
+            1,
+            Math.round(
+              Math.abs(
+                action.direction === 'up' || action.direction === 'down'
+                  ? action.deltaX
+                  : action.deltaY,
+              ) / 40,
+            ),
+          ),
+        )
+        session.frame = undefined
+        this.assert(session, authorize)
+        await this.call(driver, tool, args)
+        this.assert(session, authorize)
+        await this.call(driver, 'scroll', {
+          session: session.id,
+          direction: secondaryDirection,
+          amount: secondaryAmount,
+          x: args.x,
+          y: args.y,
+        })
+        this.assert(session, authorize)
+        return
+      }
     }
     session.frame = undefined
     this.assert(session, authorize)
@@ -583,6 +631,7 @@ export class RemoteDesktop {
     const result = await this.call(driver, 'get_desktop_state', {
       session: session.id,
       max_image_dimension: enc.maxDimension,
+      ...(session.displayId ? { display_id: session.displayId } : {}),
     })
     this.assert(session, authorize)
     const image = result.content.find(
@@ -593,6 +642,31 @@ export class RemoteDesktop {
         'Cua Driver returned no usable desktop screenshot. Check host permissions and driver version.',
       )
     const capture = decode(captureSchema, result.structuredContent)
+    const rawDisplays =
+      result.structuredContent &&
+      typeof result.structuredContent === 'object' &&
+      'displays' in result.structuredContent &&
+      Array.isArray((result.structuredContent as { displays?: unknown }).displays)
+        ? ((result.structuredContent as { displays: unknown[] }).displays as Array<
+            Record<string, unknown>
+          >)
+        : undefined
+    if (rawDisplays?.length) {
+      const parsed: RemoteDesktopDisplay[] = []
+      for (const item of rawDisplays) {
+        if (!item || typeof item !== 'object') continue
+        const id = String(item.id ?? item.display_id ?? '').trim()
+        if (!id) continue
+        parsed.push({
+          id: id.slice(0, 120),
+          name: String(item.name ?? `Display ${parsed.length + 1}`).slice(0, 200),
+          width: Math.max(1, Math.round(Number(item.width) || 1)),
+          height: Math.max(1, Math.round(Number(item.height) || 1)),
+          primary: item.primary === true || parsed.length === 0,
+        })
+      }
+      if (parsed.length) session.displays = parsed
+    }
     const source = Buffer.from(image.data, 'base64')
     const pngHash = createHash('sha256').update(source).digest('hex')
     const encodeKey = `${format}:${enc.maxDimension}:${format === 'webp' ? enc.webpQuality : enc.jpegQuality}`
@@ -626,6 +700,17 @@ export class RemoteDesktop {
       image: `data:${mimeType};base64,${binary.toString('base64')}`,
       width: metadata.width,
       height: metadata.height,
+    }
+    if (!session.displays.length) {
+      session.displays = [
+        {
+          id: session.displayId ?? 'primary',
+          name: 'Primary display',
+          width: metadata.width,
+          height: metadata.height,
+          primary: true,
+        },
+      ]
     }
     const stored: StoredFrame = {
       value,
@@ -833,6 +918,8 @@ export class RemoteDesktop {
         locked: false,
         seen: Date.now(),
         quality: input.quality ?? 'auto',
+        displayId: input.displayId,
+        displays: [],
         sessionPrepared: false,
         busy: false,
         pending: Promise.resolve(),
@@ -849,6 +936,10 @@ export class RemoteDesktop {
     this.assert(session, authorize)
     session.seen = Date.now()
     if ('quality' in input && input.quality) session.quality = input.quality
+    if ('displayId' in input && input.displayId && input.displayId !== session.displayId) {
+      session.displayId = input.displayId
+      session.frame = undefined
+    }
     let failedStart = false
     try {
       return await this.withSessionLock(session, authorize, false, async () => {

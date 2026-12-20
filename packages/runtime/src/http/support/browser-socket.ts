@@ -265,6 +265,11 @@ export function attachBrowserSocket(
             }
           }
         }
+        if (isDesktopTarget) {
+          services.desktopBrowsers.ackViewerFrame(resourceId)
+          if (transportMs !== undefined)
+            services.desktopBrowsers.observeDelivery(resourceId, transportMs)
+        }
         // Frame delivery takes priority over optional diagnostic messages.
         drain()
         if (

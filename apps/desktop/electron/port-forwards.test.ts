@@ -217,3 +217,44 @@ it('cancels the request for a ticket when stopped while the runtime is still res
     runtime.close()
   }
 })
+
+it('prefers the matching local port and records a fallback note when occupied (#74)', async () => {
+  const occupied = createServer()
+  occupied.listen(0, '127.0.0.1')
+  await once(occupied, 'listening')
+  const occupiedAddr = occupied.address()
+  if (!occupiedAddr || typeof occupiedAddr === 'string') throw new Error('Missing occupied port')
+
+  const freeProbe = createServer()
+  freeProbe.listen(0, '127.0.0.1')
+  await once(freeProbe, 'listening')
+  const freeAddr = freeProbe.address()
+  if (!freeAddr || typeof freeAddr === 'string') throw new Error('Missing free port')
+  const freePort = freeAddr.port
+  await new Promise<void>((resolve) => freeProbe.close(() => resolve()))
+
+  const forwarder = new LoopbackPortForwarder()
+  try {
+    const matched = await forwarder.start({
+      runtimeId: 'mac',
+      address: 'http://mac.local:8790',
+      token: 'tok',
+      remotePort: freePort,
+    })
+    expect(matched.localPort).toBe(freePort)
+    expect(matched.fallbackReason).toBeUndefined()
+
+    const fallback = await forwarder.start({
+      runtimeId: 'mac',
+      address: 'http://mac.local:8790',
+      token: 'tok',
+      remotePort: occupiedAddr.port,
+    })
+    expect(fallback.localPort).not.toBe(occupiedAddr.port)
+    expect(fallback.preferredLocalPort).toBe(occupiedAddr.port)
+    expect(fallback.fallbackReason).toContain(String(occupiedAddr.port))
+  } finally {
+    await forwarder.dispose()
+    occupied.close()
+  }
+})

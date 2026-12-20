@@ -10,6 +10,41 @@ const maxExports = 10
 const maxExportBytes = 100 * 1024 * 1024
 const maxActive = 2
 
+export interface SavedBrowserDownload {
+  uri: string
+  name: string
+  size: number
+  savedAt: number
+}
+
+/** List recently downloaded browser files retained in app cache for re-sharing or attaching (#98). */
+export function listSavedBrowserDownloads(): SavedBrowserDownload[] {
+  const root = new Directory(Paths.cache, 'browser-download-exports')
+  if (!root.exists) return []
+  const items: SavedBrowserDownload[] = []
+  for (const dir of root.list()) {
+    if (!(dir instanceof Directory)) continue
+    for (const child of dir.list()) {
+      if (!(child instanceof File) || !child.exists) continue
+      const info = child.info()
+      items.push({
+        uri: child.uri,
+        name: child.name,
+        size: info.size ?? child.size ?? 0,
+        savedAt: info.modificationTime ?? Date.now(),
+      })
+    }
+  }
+  return items.sort((a, b) => b.savedAt - a.savedAt).slice(0, maxExports)
+}
+
+/** Re-open the native share sheet for a previously saved browser download (#98). */
+export async function shareSavedBrowserDownload(uri: string) {
+  if (!(await Sharing.isAvailableAsync()))
+    throw new Error('File sharing is unavailable on this device.')
+  await Sharing.shareAsync(uri)
+}
+
 export async function shareBrowserDownload(options: {
   url: string
   origin: string

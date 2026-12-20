@@ -5,12 +5,14 @@ import { threadServersSchema, responses, type ThreadServer } from '@dovo/protoco
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { Button, IconButton } from '@dovo/studio-ui'
+import { BrowserPortForward } from '../browser/port-forward'
 import { startLiveRefresh } from './live-refresh'
 
 const selectThreadServers = (store: WorkspaceContextValue) => ({
   request: store.request,
   connection: store.connection,
   connected: store.connected,
+  runtimeId: store.connection?.runtimeId ?? 'local',
   threadServersSupported: store.snapshot?.threadServersSupported,
 })
 
@@ -23,7 +25,7 @@ export function ThreadServers({
 }) {
   const uiText = useInterfaceText()
 
-  const { request, connection, connected, threadServersSupported } =
+  const { request, connection, connected, runtimeId, threadServersSupported } =
     useSelectedWorkspace(selectThreadServers)
   const scope = JSON.stringify([taskId, connection?.address, connection?.token])
   const [listing, setListing] = useState<{ scope: string; servers: ThreadServer[] }>({
@@ -108,33 +110,40 @@ export function ThreadServers({
         Running servers
       </h3>
       {servers.map((server) => (
-        <div
-          key={`${server.pid}:${server.port}:${server.started}`}
-          className="flex min-w-0 items-center gap-1"
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            className="studio-project-row min-w-0 flex-1"
-            disabled={!connected || !server.url}
-            title={`${server.source === 'agent' ? 'Agent' : 'Terminal'} · ${server.name}`}
-            onClick={() => server.url && onOpen(server.url)}
-          >
-            <Globe className="size-4 shrink-0" />
-            <span className="truncate">localhost:{server.port}</span>
-            <span className="ml-auto truncate text-[10px] text-muted-foreground">
-              {server.source === 'agent' ? 'Agent' : 'Terminal'}
-              {!server.url && ' · TCP'}
-            </span>
-          </Button>
-          <IconButton
-            className="size-8 shrink-0"
-            label={`Stop localhost:${server.port}`}
-            disabled={!connected || stopping !== null}
-            onClick={() => void stopServer(server)}
-          >
-            <Square className="size-3" />
-          </IconButton>
+        <div key={`${server.pid}:${server.port}:${server.started}`} className="space-y-1">
+          <div className="flex min-w-0 items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="studio-project-row min-w-0 flex-1"
+              disabled={!connected || !server.url}
+              title={`${server.source === 'agent' ? 'Agent' : 'Terminal'} · ${server.name}`}
+              onClick={() => server.url && onOpen(server.url)}
+            >
+              <Globe className="size-4 shrink-0" />
+              <span className="truncate">localhost:{server.port}</span>
+              <span className="ml-auto truncate text-[10px] text-muted-foreground">
+                {server.source === 'agent' ? 'Agent' : 'Terminal'}
+                {!server.url && ' · TCP'}
+              </span>
+            </Button>
+            <IconButton
+              className="size-8 shrink-0"
+              label={`Stop localhost:${server.port}`}
+              disabled={!connected || stopping !== null}
+              onClick={() => void stopServer(server)}
+            >
+              <Square className="size-3" />
+            </IconButton>
+          </div>
+          {connected && connection && runtimeId && (
+            <BrowserPortForward
+              page={server.url ?? `http://127.0.0.1:${server.port}`}
+              runtimeId={runtimeId}
+              connection={connection}
+              owner={server.name || `localhost:${server.port}`}
+            />
+          )}
         </div>
       ))}
       {error && (

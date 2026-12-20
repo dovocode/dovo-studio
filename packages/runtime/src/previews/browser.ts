@@ -1751,6 +1751,21 @@ export class RemoteBrowsers {
       throw new HttpError(409, 'The page changed. Search again.')
     return findRemoteText(session.cdp, request)
   }
+  async diagnostics(resourceId: string) {
+    const pending = this.sessions.get(resourceId)
+    if (!pending) return { logs: [], failedRequests: [] }
+    const session = await pending
+    const failedRequests = (session.network ?? [])
+      .filter(
+        (entry) => Boolean(entry.error) || (entry.status !== undefined && entry.status >= 400),
+      )
+      .slice(-30)
+    return {
+      logs: session.logs.slice(-50),
+      failedRequests,
+    }
+  }
+
   async selection(resourceId: string) {
     const session = await this.sessions.get(resourceId)
     if (!session || session.page.isClosed()) throw new HttpError(404, 'Browser tab is unavailable.')

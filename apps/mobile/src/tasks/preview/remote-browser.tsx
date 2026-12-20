@@ -23,7 +23,7 @@ import { mobileWorkflow, nativeEffect } from '../../runtime/state/native-effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { type ComponentRef, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
-import { type TextInput, Alert, AppState, Platform, View } from 'react-native'
+import { type TextInput, Alert, AppState, Platform, ScrollView, View } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { Schema, Effect } from 'effect'
 import { remoteBrowserHtml } from '@dovo/protocol/browser-viewer'
@@ -38,7 +38,31 @@ import { browserAddress } from '../../browser/browser-state'
 import { useOpenAppLink } from '../../ui/content/open-link'
 import { Action } from '../../ui/controls/action'
 import { copyText, readClipboardText } from '../../ui/content/clipboard'
-import { shareBrowserDownload } from './browser-download'
+import {
+  listSavedBrowserDownloads,
+  shareBrowserDownload,
+  shareSavedBrowserDownload,
+  type SavedBrowserDownload,
+} from './browser-download'
+import { mutableArray } from '@dovo/protocol'
+
+const browserDiagnosticsSchema = mutableStruct({
+  logs: mutableArray(
+    mutableStruct({
+      time: Schema.String,
+      kind: Schema.String,
+      message: Schema.String,
+    }),
+  ),
+  failedRequests: mutableArray(
+    mutableStruct({
+      url: Schema.String,
+      method: Schema.String,
+      status: Schema.optional(Schema.Number),
+      error: Schema.optional(Schema.String),
+    }),
+  ),
+})
 const localPreviewTicket = mutableStruct({ ticket: Schema.String })
 const bridgeSchema = mutableStruct({
   channel: Schema.Literal('dovo-browser'),
@@ -138,6 +162,16 @@ function RemoteBrowserContent({
   const addressField = useRef<ComponentRef<typeof TextInput>>(null)
   const [preset, setPreset] = useApplicationState('fill')
   const [landscape, setLandscape] = useApplicationState(false)
+  const [toolsPanel, setToolsPanel] = useApplicationState<'none' | 'logs' | 'downloads'>('none')
+  const [diagLogs, setDiagLogs] = useApplicationState<
+    Array<{ time: string; kind: string; message: string }>
+  >([])
+  const [diagFailed, setDiagFailed] = useApplicationState<
+    Array<{ url: string; method: string; status?: number; error?: string }>
+  >([])
+  const [savedDownloads, setSavedDownloads] = useApplicationState<SavedBrowserDownload[]>([])
+  const [toolsNotice, setToolsNotice] = useApplicationState('')
+  const isDesktopStream = Boolean(targetId?.startsWith('desktop:'))
 
   const { connected, connection, profile, profiles, readEffect, localBrowserPreviewSupported } =
     useSelectedRuntime(runtimeProvider, selectRemoteBrowserContent)
@@ -669,6 +703,209 @@ function RemoteBrowserContent({
           ticket={localTicket}
           onClose={() => setLocalPreview('')}
         />
+      )}
+      {!deviceId && !expanded && (
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+          }}
+        >
+          {isDesktopStream && (
+            <Action
+              secondary={!browserState?.phoneLayout}
+              label={browserState?.phoneLayout ? uiText('Desktop') : uiText('Preview')}
+              disabled={!online}
+              onPress={() =>
+                post({
+                  type: 'input',
+                  input: {
+                    type: 'phoneLayout',
+                    enabled: !browserState?.phoneLayout,
+                    width: 390,
+                    height: 844,
+                  },
+                })
+              }
+            />
+          )}
+          <Action
+            secondary={toolsPanel !== 'logs'}
+            label={uiText('Activity')}
+            disabled={!connected}
+            onPress={() => {
+              const next = toolsPanel === 'logs' ? 'none' : 'logs'
+              setToolsPanel(next)
+              setToolsNotice('')
+              if (next === 'logs') {
+                void runClientEffect(
+                  readEffect(
+                    '/api/previews/browser/diagnostics',
+                    {
+                      taskId,
+                      tabId,
+                      ...(targetId ? { targetId } : {}),
+                      profileId: tabId ? profileId : undefined,
+                    },
+                    browserDiagnosticsSchema,
+                  ),
+                )
+                  .then((res) => {
+                    setDiagLogs(res.logs)
+                    setDiagFailed(res.failedRequests)
+                  })
+                  .catch((cause: unknown) =>
+                    setToolsNotice(cause instanceof Error ? cause.message : String(cause)),
+                  )
+              }
+            }}
+          />
+          <Action
+            secondary={toolsPanel !== 'downloads'}
+            label={uiText('Files')}
+            onPress={() => {
+              const next = toolsPanel === 'downloads' ? 'none' : 'downloads'
+              setToolsPanel(next)
+              setToolsNotice('')
+              if (next === 'downloads') {
+                try {
+                  setSavedDownloads(listSavedBrowserDownloads())
+                } catch (cause) {
+                  setToolsNotice(cause instanceof Error ? cause.message : String(cause))
+                }
+              }
+            }}
+          />
+        </View>
+      )}
+      {!deviceId && !expanded && toolsPanel === 'logs' && (
+        <View style={[styles.card, { marginHorizontal: 10, marginBottom: 6, gap: 6 }]}>
+          <View
+            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+          >
+            <Text style={styles.muted}>
+              {`${diagLogs.length} console · ${diagFailed.length} failed requests`}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <Action
+                secondary
+                label={uiText('Copy')}
+                disabled={!diagLogs.length && !diagFailed.length}
+                onPress={() => {
+                  const summary = [
+                    `Browser diagnostics (${browserState?.url ?? address})`,
+                    ...diagFailed.map(
+                      (r) => `[NET] ${r.method} ${r.url} (${r.status ?? r.error ?? 'failed'})`,
+                    ),
+                    ...diagLogs.slice(-20).map((l) => `[${l.kind}] ${l.message}`),
+                  ].join('\n')
+                  void copyText(summary).then(
+                    () => setToolsNotice('Copied diagnostics for thread'),
+                    (cause) =>
+                      setToolsNotice(cause instanceof Error ? cause.message : String(cause)),
+                  )
+                }}
+              />
+              {taskId && taskId !== 'studio-browser' && (
+                <Action
+                  label={uiText('Send')}
+                  disabled={!connected || (!diagLogs.length && !diagFailed.length)}
+                  onPress={() => {
+                    const summary = [
+                      `Browser diagnostics (${browserState?.url ?? address}):`,
+                      ...diagFailed
+                        .slice(-10)
+                        .map((r) => `- ${r.method} ${r.url} (${r.status ?? r.error ?? 'failed'})`),
+                      ...diagLogs.slice(-15).map((l) => `- [${l.kind}] ${l.message}`),
+                    ].join('\n')
+                    void runClientEffect(
+                      readEffect('/api/tasks/draft', { taskId, draft: summary }, responses.ok),
+                    )
+                      .then(() => setToolsNotice('Attached diagnostics to thread draft'))
+                      .catch((cause: unknown) =>
+                        setToolsNotice(cause instanceof Error ? cause.message : String(cause)),
+                      )
+                  }}
+                />
+              )}
+            </View>
+          </View>
+          {!!toolsNotice && <Text style={styles.muted}>{toolsNotice}</Text>}
+          <ScrollView style={{ maxHeight: 140 }} contentContainerStyle={{ gap: 4 }}>
+            {diagFailed.map((req, idx) => (
+              <Text key={`net-${idx}`} style={[styles.error, { fontSize: 12 }]}>
+                {`${req.method} ${req.url} · ${req.status ?? req.error ?? 'failed'}`}
+              </Text>
+            ))}
+            {diagLogs.slice(-20).map((entry, idx) => (
+              <Text key={`log-${idx}`} style={[styles.muted, { fontSize: 12 }]}>
+                {`[${entry.kind}] ${entry.message}`}
+              </Text>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+      {!deviceId && !expanded && toolsPanel === 'downloads' && (
+        <View style={[styles.card, { marginHorizontal: 10, marginBottom: 6, gap: 6 }]}>
+          <Text style={styles.muted}>
+            {savedDownloads.length
+              ? `${savedDownloads.length} saved`
+              : 'No saved browser downloads yet.'}
+          </Text>
+          {!!toolsNotice && <Text style={styles.muted}>{toolsNotice}</Text>}
+          <ScrollView style={{ maxHeight: 140 }} contentContainerStyle={{ gap: 6 }}>
+            {savedDownloads.map((item) => (
+              <View
+                key={item.uri}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <Text numberOfLines={1} style={[styles.text, { flex: 1, fontSize: 13 }]}>
+                  {`${item.name} (${Math.max(1, Math.round(item.size / 1024))} KB)`}
+                </Text>
+                <Action
+                  secondary
+                  label={uiText('Share')}
+                  onPress={() => {
+                    void shareSavedBrowserDownload(item.uri).catch((cause: unknown) =>
+                      setToolsNotice(cause instanceof Error ? cause.message : String(cause)),
+                    )
+                  }}
+                />
+                {taskId && taskId !== 'studio-browser' && (
+                  <Action
+                    secondary
+                    label={uiText('Send')}
+                    onPress={() => {
+                      void runClientEffect(
+                        readEffect(
+                          '/api/tasks/draft',
+                          {
+                            taskId,
+                            draft: `Downloaded file: ${item.name} (${Math.max(1, Math.round(item.size / 1024))} KB)`,
+                          },
+                          responses.ok,
+                        ),
+                      )
+                        .then(() => setToolsNotice(`Referenced ${item.name} in thread draft`))
+                        .catch((cause: unknown) =>
+                          setToolsNotice(cause instanceof Error ? cause.message : String(cause)),
+                        )
+                    }}
+                  />
+                )}
+              </View>
+            ))}
+          </ScrollView>
+        </View>
       )}
       {!deviceId && !expanded && (
         <BrowserToolbar

@@ -7,14 +7,16 @@ import type { ComponentType } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import {
   AppState,
+  Linking,
   Platform,
   Pressable,
+  ScrollView,
   Text,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native'
-import { createRuntimeClient, type RuntimeConnection } from '@dovo/protocol'
+import { createRuntimeClient, extractTerminalUrls, type RuntimeConnection } from '@dovo/protocol'
 import { isPermanentTerminalError, startReconnecting } from '@dovo/client-runtime'
 import {
   fontFallbackNotice,
@@ -152,6 +154,10 @@ export function NativeTerminalSession({
   const [readyKey, setReadyKey] = useState('')
   const [keyboardVisible, setKeyboardVisible] = useState(false)
   const [clipboardNotice, setClipboardNotice] = useState('')
+  const [showKeyBar, setShowKeyBar] = useState(true)
+  const [ctrlSticky, setCtrlSticky] = useState(false)
+  const [altSticky, setAltSticky] = useState(false)
+  const [recentUrls, setRecentUrls] = useState<string[]>([])
   const ready = readyKey === viewKey
   const terminal = useRef<TerminalViewRef>(null)
   const size = useRef<{ key: string; value: TerminalGridSize } | null>(null)
@@ -219,6 +225,26 @@ export function NativeTerminalSession({
             write: (output) => {
               const view = terminal.current
               if (!view) return Promise.reject(new Error('The terminal view is not ready.'))
+              try {
+                const decoded =
+                  typeof output === 'string'
+                    ? output
+                    : new TextDecoder('utf-8', { fatal: false }).decode(output)
+                const found = extractTerminalUrls(decoded.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, ''))
+                if (found.length) {
+                  setRecentUrls((prev) => {
+                    const next = [...prev]
+                    for (const hit of found) {
+                      const existing = next.indexOf(hit.url)
+                      if (existing !== -1) next.splice(existing, 1)
+                      next.unshift(hit.url)
+                    }
+                    return next.slice(0, 4)
+                  })
+                }
+              } catch {
+                // URL scanning must never block terminal rendering.
+              }
               return typeof output === 'string'
                 ? view.writeText(output)
                 : view.write(bytesToBase64(output))
@@ -364,8 +390,21 @@ export function NativeTerminalSession({
         onInput={({ nativeEvent }) => {
           // The stream must still receive its replay barrier reply in read-only mode.
           const current = stream.current
-          if (visible && current && (!readOnly || !current.inputReady))
-            current.input(nativeEvent.text)
+          if (!visible || !current) return
+          if (readOnly && current.inputReady) return
+          let payload = nativeEvent.text
+          if (current.inputReady && payload.length === 1 && (ctrlSticky || altSticky)) {
+            if (ctrlSticky) {
+              const code = payload.toUpperCase().charCodeAt(0)
+              if (code >= 64 && code <= 95) payload = String.fromCharCode(code - 64)
+              setCtrlSticky(false)
+            }
+            if (altSticky) {
+              payload = `\x1b${payload}`
+              setAltSticky(false)
+            }
+          }
+          current.input(payload)
         }}
         onResize={({ nativeEvent }) => {
           const value = terminalGridSize(nativeEvent.cols, nativeEvent.rows)
@@ -375,6 +414,152 @@ export function NativeTerminalSession({
           stream.current?.resize(value)
         }}
       />
+      {recentUrls.length > 0 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{
+            flexGrow: 0,
+            borderTopWidth: 0.5,
+            borderColor: 'rgba(255,255,255,0.14)',
+          }}
+          contentContainerStyle={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+          }}
+        >
+          {recentUrls.map((url) => (
+            <Pressable
+              key={url}
+              accessibilityRole="link"
+              accessibilityLabel={`Open ${url}`}
+              onPress={() => void Linking.openURL(url).catch(() => {})}
+              style={{
+                minHeight: 32,
+                paddingHorizontal: 10,
+                borderRadius: 6,
+                justifyContent: 'center',
+                backgroundColor: 'rgba(56,189,248,0.16)',
+              }}
+            >
+              <Text numberOfLines={1} style={{ color: '#7dd3fc', fontSize: 12, maxWidth: 240 }}>
+                {url}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+      {!readOnly && (
+        <View
+          style={{
+            borderTopWidth: 0.5,
+            borderColor: 'rgba(255,255,255,0.14)',
+            paddingVertical: 4,
+            paddingHorizontal: 6,
+          }}
+        >
+          {showKeyBar ? (
+            <ScrollView
+              horizontal
+              keyboardShouldPersistTaps="always"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+            >
+              {[
+                { label: 'Esc', seq: '\x1b' },
+                { label: 'Tab', seq: '\t' },
+                { label: 'Ctrl', toggle: 'ctrl' as const },
+                { label: 'Alt', toggle: 'alt' as const },
+                { label: '↑', seq: '\x1b[A' },
+                { label: '↓', seq: '\x1b[B' },
+                { label: '←', seq: '\x1b[D' },
+                { label: '→', seq: '\x1b[C' },
+                { label: '^C', seq: '\x03' },
+                { label: '^D', seq: '\x04' },
+              ].map((item) => {
+                const activeToggle =
+                  (item.toggle === 'ctrl' && ctrlSticky) || (item.toggle === 'alt' && altSticky)
+                return (
+                  <Pressable
+                    key={item.label}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Terminal key ${item.label}`}
+                    accessibilityState={item.toggle ? { selected: activeToggle } : undefined}
+                    disabled={!inputReady}
+                    onPress={() => {
+                      if (!inputReady) return
+                      if (item.toggle === 'ctrl') {
+                        setCtrlSticky((v) => !v)
+                        return
+                      }
+                      if (item.toggle === 'alt') {
+                        setAltSticky((v) => !v)
+                        return
+                      }
+                      if (item.seq) stream.current?.input(item.seq)
+                    }}
+                    style={{
+                      minHeight: 36,
+                      minWidth: 38,
+                      paddingHorizontal: 10,
+                      borderRadius: 6,
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      backgroundColor: activeToggle
+                        ? 'rgba(56,189,248,0.35)'
+                        : 'rgba(255,255,255,0.1)',
+                      opacity: inputReady ? 1 : 0.45,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: theme.foreground ?? '#ededee',
+                        fontSize: 12,
+                        fontWeight: activeToggle ? '700' : '500',
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Hide terminal key bar"
+                onPress={() => setShowKeyBar(false)}
+                style={{
+                  minHeight: 36,
+                  paddingHorizontal: 8,
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ color: theme.foreground ?? '#ededee', opacity: 0.7, fontSize: 12 }}>
+                  Hide
+                </Text>
+              </Pressable>
+            </ScrollView>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Show terminal key bar"
+              onPress={() => setShowKeyBar(true)}
+              style={{
+                alignSelf: 'flex-start',
+                minHeight: 32,
+                paddingHorizontal: 8,
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: theme.foreground ?? '#ededee', opacity: 0.75, fontSize: 12 }}>
+                Keys (Esc / Tab / Ctrl / Arrows)
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
     </View>
   )
 }

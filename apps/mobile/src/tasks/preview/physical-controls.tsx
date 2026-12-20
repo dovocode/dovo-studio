@@ -3,7 +3,12 @@ import { mobileWorkflow } from '../../runtime/state/native-effect'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { useEffect } from 'react'
 import { View } from 'react-native'
-import { previewResultSchema, previewUrl, type PreviewDevice } from '@dovo/protocol'
+import {
+  defaultDeviceSupportedActions,
+  previewResultSchema,
+  previewUrl,
+  type PreviewDevice,
+} from '@dovo/protocol'
 import { useRuntime } from '../../runtime/connection/provider'
 import { Sheet } from '../../ui/layout/sheet'
 import { Action } from '../../ui/controls/action'
@@ -171,10 +176,10 @@ export function PhysicalControls({
             gap: 8,
           }}
         >
-          {(['portrait', 'landscape', 'light', 'dark'] as const).map((action) => (
+          {defaultDeviceSupportedActions(device).map((action) => (
             <Action
               key={action}
-              label={action[0].toUpperCase() + action.slice(1)}
+              label={action[0]!.toUpperCase() + action.slice(1)}
               secondary
               disabled={disabled}
               onPress={() => command(action)}

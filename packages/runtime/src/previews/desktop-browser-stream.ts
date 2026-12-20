@@ -45,6 +45,27 @@ type DesktopStreamSession = {
   capturingSharpFrame: boolean
   queue: Promise<void>
   queued: number
+  /** Adaptive screencast tier & deferred viewer-receipt CDP ack (#66). */
+  screencastTier: 'high' | 'medium' | 'low'
+  lastTierChangeAt: number
+  pendingCdpAck?: number
+  pendingCdpAckTimer?: ReturnType<typeof setTimeout>
+  /** Emulated phone viewport & page zoom state, cleared on disconnect (#67, #68). */
+  phoneLayout: boolean
+  zoomFactor: number
+  muted: boolean
+}
+
+const SCREENCAST_TIERS = {
+  high: { quality: 72, everyNthFrame: 1, maxWidth: undefined as number | undefined },
+  medium: { quality: 52, everyNthFrame: 2, maxWidth: 1280 as number | undefined },
+  low: { quality: 38, everyNthFrame: 3, maxWidth: 960 as number | undefined },
+} as const
+
+function chooseScreencastTier(transportMs: number): 'high' | 'medium' | 'low' {
+  if (transportMs > 220) return 'low'
+  if (transportMs > 80) return 'medium'
+  return 'high'
 }
 
 const primaryModifier = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -167,6 +188,11 @@ export class DesktopBrowserStream {
       capturingSharpFrame: false,
       queue: Promise.resolve(),
       queued: 0,
+      screencastTier: 'high',
+      lastTierChangeAt: 0,
+      phoneLayout: false,
+      zoomFactor: 1,
+      muted: false,
     }
     session.state.sessionId = session.id
 
@@ -208,9 +234,6 @@ export class DesktopBrowserStream {
         const metadata = message.params.metadata as
           | { deviceWidth?: unknown; deviceHeight?: unknown }
           | undefined
-        if (sessionId !== undefined) {
-          void this.send(session, 'Page.screencastFrameAck', { sessionId }).catch(() => {})
-        }
         if (
           typeof metadata?.deviceWidth === 'number' &&
           metadata.deviceWidth > 0 &&
@@ -227,8 +250,32 @@ export class DesktopBrowserStream {
             width: session.width,
             height: session.height,
           }
+          if (sessionId !== undefined) {
+            this.flushPendingCdpAck(session)
+            session.pendingCdpAck = sessionId
+            session.pendingCdpAckTimer = setTimeout(() => {
+              this.flushPendingCdpAck(session)
+            }, 450)
+          }
           this.emit(session, session.frame)
+        } else if (sessionId !== undefined) {
+          void this.send(session, 'Page.screencastFrameAck', { sessionId }).catch(() => {})
         }
+        return
+      }
+      if (message.method === 'Page.javascriptDialogOpening' && message.params) {
+        const rawType = typeof message.params.type === 'string' ? message.params.type : 'alert'
+        const kind =
+          rawType === 'confirm' || rawType === 'prompt' || rawType === 'beforeunload'
+            ? rawType
+            : 'alert'
+        this.emit(session, {
+          type: 'dialog',
+          kind,
+          message: typeof message.params.message === 'string' ? message.params.message : '',
+          defaultValue:
+            typeof message.params.defaultPrompt === 'string' ? message.params.defaultPrompt : '',
+        })
         return
       }
       if (
@@ -323,20 +370,66 @@ export class DesktopBrowserStream {
     }
   }
 
+  private flushPendingCdpAck(session: DesktopStreamSession) {
+    if (session.pendingCdpAckTimer) {
+      clearTimeout(session.pendingCdpAckTimer)
+      session.pendingCdpAckTimer = undefined
+    }
+    const ackId = session.pendingCdpAck
+    if (ackId === undefined) return
+    session.pendingCdpAck = undefined
+    if (!session.closed && session.socket.readyState === WebSocket.OPEN) {
+      void this.send(session, 'Page.screencastFrameAck', { sessionId: ackId }).catch(() => {})
+    }
+  }
+
+  /** Acknowledge the latest CDP screencast frame when a viewer finishes receiving/decoding it (#66). */
+  ackViewerFrame(resourceId: string) {
+    const pending = this.sessions.get(resourceId)
+    if (!pending) return
+    void pending.then((session) => this.flushPendingCdpAck(session)).catch(() => {})
+  }
+
+  /** Adapt screencast quality, frame skip, and max width based on measured transport RTT (#66). */
+  observeDelivery(resourceId: string, transportMs: number) {
+    const pending = this.sessions.get(resourceId)
+    if (!pending || !Number.isFinite(transportMs)) return
+    void pending
+      .then((session) => {
+        if (session.closed || !session.streaming) return
+        const nextTier = chooseScreencastTier(transportMs)
+        const now = Date.now()
+        if (nextTier === session.screencastTier || now - session.lastTierChangeAt < 2000) return
+        session.screencastTier = nextTier
+        session.lastTierChangeAt = now
+        const profile = SCREENCAST_TIERS[nextTier]
+        void this.send(session, 'Page.startScreencast', {
+          format: 'jpeg',
+          quality: profile.quality,
+          everyNthFrame: profile.everyNthFrame,
+          ...(profile.maxWidth ? { maxWidth: profile.maxWidth } : {}),
+        }).catch(() => {})
+      })
+      .catch(() => {})
+  }
+
   private async syncStream(session: DesktopStreamSession) {
     if (session.closed) return
     const wantStream = session.visibleListeners.size > 0
     if (wantStream === session.streaming) return
     session.streaming = wantStream
     if (wantStream) {
+      const profile = SCREENCAST_TIERS[session.screencastTier]
       await this.send(session, 'Page.startScreencast', {
         format: 'jpeg',
-        quality: 65,
-        everyNthFrame: 1,
+        quality: profile.quality,
+        everyNthFrame: profile.everyNthFrame,
+        ...(profile.maxWidth ? { maxWidth: profile.maxWidth } : {}),
       }).catch(() => {
         session.streaming = false
       })
     } else {
+      this.flushPendingCdpAck(session)
       await this.send(session, 'Page.stopScreencast').catch(() => {})
     }
   }
@@ -432,6 +525,9 @@ export class DesktopBrowserStream {
         loading: session.loading,
         touch: true,
         primaryModifier,
+        zoomFactor: session.zoomFactor,
+        phoneLayout: session.phoneLayout,
+        muted: session.muted,
       }
       this.emit(session, session.state)
     } finally {
@@ -480,6 +576,16 @@ export class DesktopBrowserStream {
           touchPoints: [],
         }).catch(() => {})
       }
+      if (session.phoneLayout) {
+        session.phoneLayout = false
+        await this.send(session, 'Emulation.clearDeviceMetricsOverride').catch(() => {})
+      }
+      if (session.zoomFactor !== 1) {
+        session.zoomFactor = 1
+        await this.send(session, 'Emulation.setPageScaleFactor', { pageScaleFactor: 1 }).catch(
+          () => {},
+        )
+      }
     } finally {
       if (!session.listeners.size) this.teardown(session, false)
     }
@@ -490,6 +596,8 @@ export class DesktopBrowserStream {
     session.closed = true
     clearTimeout(session.stateTimer)
     clearTimeout(session.sharpTimer)
+    clearTimeout(session.pendingCdpAckTimer)
+    session.pendingCdpAck = undefined
     for (const pending of session.pending.values()) {
       pending.reject(new HttpError(503, 'Desktop browser disconnected.'))
     }
@@ -733,9 +841,80 @@ export class DesktopBrowserStream {
         })
         return
       }
-      default:
-        // Unsupported runtime-only actions (e.g. Playwright download/cert bypass) are safely ignored.
+      case 'phoneLayout': {
+        if (input.enabled) {
+          const width = input.width ?? 390
+          const height = input.height ?? 844
+          await this.send(session, 'Emulation.setDeviceMetricsOverride', {
+            width,
+            height,
+            deviceScaleFactor: 2,
+            mobile: true,
+          })
+          session.phoneLayout = true
+          session.width = width
+          session.height = height
+        } else {
+          await this.send(session, 'Emulation.clearDeviceMetricsOverride')
+          session.phoneLayout = false
+          await this.refreshDimensions(session).catch(() => {})
+        }
+        await this.publishState(session)
+        this.scheduleSharpFrame(session, 0)
         return
+      }
+      case 'zoom': {
+        const next =
+          input.direction === 'reset'
+            ? 1
+            : input.direction === 'in'
+              ? Math.min(2.5, Math.round((session.zoomFactor + 0.15) * 100) / 100)
+              : Math.max(0.5, Math.round((session.zoomFactor - 0.15) * 100) / 100)
+        session.zoomFactor = next
+        await this.send(session, 'Emulation.setPageScaleFactor', { pageScaleFactor: next }).catch(
+          async () => {
+            await browserScript(
+              this.cdpAdapter(session),
+              `document.documentElement.style.zoom = ${JSON.stringify(next === 1 ? '' : String(next))}`,
+            ).catch(() => {})
+          },
+        )
+        await this.publishState(session)
+        this.scheduleSharpFrame(session, 0)
+        return
+      }
+      case 'dialog': {
+        await this.send(session, 'Page.handleJavaScriptDialog', {
+          accept: input.accept,
+          ...(input.text !== undefined ? { promptText: input.text } : {}),
+        })
+        return
+      }
+      case 'mute': {
+        session.muted = input.muted
+        await browserScript(
+          this.cdpAdapter(session),
+          `(() => { for (const el of document.querySelectorAll('audio,video')) { el.muted = ${JSON.stringify(input.muted)}; } })()`,
+        ).catch(() => {})
+        await this.publishState(session)
+        return
+      }
+      default: {
+        const actionLabels: Record<string, string> = {
+          printPdf: 'Print to PDF',
+          auth: 'HTTP authentication',
+          fileDrop: 'File drop',
+          siteSettings: 'Site settings override',
+          certBypass: 'TLS certificate bypass',
+          openTab: 'Open new tab',
+        }
+        const label = actionLabels[input.type] ?? input.type
+        this.emit(session, {
+          type: 'notice',
+          message: `${label} is not supported on streamed desktop tabs; perform it directly in the desktop Browser window.`,
+        })
+        return
+      }
     }
   }
 

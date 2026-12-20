@@ -172,6 +172,16 @@ export const remoteBrowserInputSchema = Schema.Union([
     direction: Schema.Literals(['in', 'out', 'reset']),
   }),
   mutableStruct({
+    type: Schema.Literal('phoneLayout'),
+    enabled: Schema.Boolean,
+    width: Schema.optional(
+      maxValue(minValue(Schema.Number.pipe(Schema.check(Schema.isInt())), 240), 1200),
+    ),
+    height: Schema.optional(
+      maxValue(minValue(Schema.Number.pipe(Schema.check(Schema.isInt())), 320), 2000),
+    ),
+  }),
+  mutableStruct({
     type: Schema.Literal('printPdf'),
     requestId: uuidSchema,
   }),
@@ -441,6 +451,7 @@ export const remoteBrowserMessageSchema = Schema.Union([
     zoomFactor: Schema.optional(
       maxValue(minValue(Schema.Number.pipe(Schema.check(Schema.isFinite())), 0.25), 3),
     ),
+    phoneLayout: Schema.optional(Schema.Boolean),
     muted: Schema.optional(Schema.Boolean),
     colorScheme: Schema.optional(Schema.Literals(['no-preference', 'light', 'dark'])),
     userAgent: Schema.optional(maxValue(Schema.String, 512)),
@@ -482,6 +493,10 @@ export const remoteBrowserMessageSchema = Schema.Union([
     message: Schema.String,
     /** Older hosts omit this and the viewer shows their error as supplied. */
     operation: Schema.optional(Schema.Literal('navigation')),
+  }),
+  mutableStruct({
+    type: Schema.Literal('notice'),
+    message: maxValue(Schema.String, 500),
   }),
   mutableStruct({
     type: Schema.Literal('closed'),

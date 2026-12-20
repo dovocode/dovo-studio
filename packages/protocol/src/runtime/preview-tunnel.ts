@@ -38,6 +38,8 @@ export const portForwardEntrySchema = mutableStruct({
   remotePort: previewTunnelPortSchema,
   remoteHost: previewTunnelHostSchema,
   localPort: previewTunnelPortSchema,
+  preferredLocalPort: Schema.optional(previewTunnelPortSchema),
+  fallbackReason: Schema.optional(maxValue(Schema.String, 240)),
   label: Schema.optional(maxValue(Schema.String, 160)),
   status: portForwardStatusSchema,
   error: Schema.optional(maxValue(Schema.String, 400)),

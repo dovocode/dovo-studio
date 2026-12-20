@@ -68,6 +68,7 @@ function App() {
     connected: false,
     enabled: false,
     streamSupported: false,
+    autoResume: false,
   })
   useEffect(() => {
     const receive = (event: MessageEvent) => {
@@ -77,6 +78,7 @@ function App() {
         connected: Schema.Boolean,
         enabled: Schema.Boolean,
         streamSupported: Schema.optional(Schema.Boolean),
+        autoResume: Schema.optional(Schema.Boolean),
       })
       const result = Schema.decodeUnknownOption(configuration)(event.data)
       if (result._tag === 'Some')
@@ -84,6 +86,7 @@ function App() {
           connected: result.value.connected,
           enabled: result.value.enabled,
           streamSupported: result.value.streamSupported === true,
+          autoResume: result.value.autoResume === true,
         })
     }
     window.addEventListener('message', receive)
@@ -97,6 +100,7 @@ function App() {
       enabled={configuration.enabled}
       unlockUrl={unlockUrl}
       streamUrl={configuration.streamSupported ? streamUrl : undefined}
+      autoResume={configuration.autoResume}
     />
   )
 }

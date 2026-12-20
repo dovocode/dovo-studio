@@ -7,10 +7,17 @@ import {
   deviceHostInstallSchema,
   deviceHostForwardSchema,
   deviceHostForwardResultSchema,
+  mutableArray,
+  mutableStruct,
   previewResultSchema,
   responses,
   type PreviewDevice,
 } from '@dovo/protocol'
+import { Schema } from 'effect'
+
+const taskFilesQuickSchema = mutableStruct({
+  files: Schema.optional(mutableArray(Schema.String)),
+})
 import { useApplicationState } from '../../runtime/state/application-state'
 import { useRuntime } from '../../runtime/connection/provider'
 import { SettingsSheet } from '../../screens/settings-theme'
@@ -49,6 +56,24 @@ export function DeviceActions({
   const [remotePort, setRemotePort] = useApplicationState('3000')
   const [duration, setDuration] = useApplicationState('600')
   const [message, setMessage] = useApplicationState('')
+  const [discoveredArtifacts, setDiscoveredArtifacts] = useApplicationState<string[]>([])
+  useEffect(() => {
+    if (!connected || !taskId) return
+    let active = true
+    const exts = device.platform === 'android' ? ['.apk', '.aab'] : ['.app', '.ipa']
+    void call('/api/tasks/files', { taskId }, taskFilesQuickSchema)
+      .then((res) => {
+        if (!active) return
+        const found = (res.files ?? [])
+          .filter((file) => exts.some((ext) => file.toLowerCase().endsWith(ext)))
+          .slice(0, 8)
+        setDiscoveredArtifacts(found)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [connected, taskId, device.platform, call])
   useEffect(() => {
     if (!forward) return
     const remaining = new Date(forward.expiresAt).getTime() - Date.now()
@@ -88,6 +113,19 @@ export function DeviceActions({
         <Text style={styles.text}>
           <InterfaceText>{'Install app'}</InterfaceText>
         </Text>
+        {discoveredArtifacts.length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {discoveredArtifacts.map((path) => (
+              <Action
+                key={path}
+                secondary={artifactPath !== path}
+                label={path.split('/').pop() ?? path}
+                disabled={disabled}
+                onPress={() => setArtifactPath(path)}
+              />
+            ))}
+          </View>
+        )}
         <Field
           label={uiText('Build artifact path in task checkout')}
           value={artifactPath}

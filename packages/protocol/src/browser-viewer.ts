@@ -210,6 +210,9 @@ const certErrorProceed = element('certErrorProceed', HTMLButtonElement)
 const contextMenu = element('contextMenu', HTMLDivElement)
 
 let currentMuted = false
+let currentZoomFactor = 1
+let lastTwoFingerTapAt = 0
+let twoFingerZoomed = false
 let currentServiceWorkers: 'allow' | 'block' = 'block'
 let currentCertErrorHost = ''
 let pendingContextMenuPoint: { requestId: string; clientX: number; clientY: number } | undefined
@@ -814,6 +817,7 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
         editableFocus(message.editable)
         document.title = message.title || 'Host browser'
         if (message.zoomFactor !== undefined) {
+          currentZoomFactor = message.zoomFactor
           zoomResetBtn.textContent = `${Math.round(message.zoomFactor * 100)}%`
         }
         if (message.muted !== undefined) {
@@ -853,6 +857,8 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
             JSON.stringify({ channel: 'dovo-browser', ...message }),
           )
         else window.parent.postMessage({ channel: 'dovo-browser', ...message }, '*')
+      } else if (message.type === 'notice') {
+        notice(message.message)
       } else if (message.type === 'error' || message.type === 'closed') {
         if (message.type === 'closed') {
           if (browserSessionId && message.sessionId && browserSessionId !== message.sessionId)
@@ -1468,10 +1474,11 @@ canvas.onpointerdown = (event) => {
     multiTouch.set(event.pointerId, { x: event.clientX, y: event.clientY })
     if (multiTouch.size === 2) {
       cancelLongPress()
+      twoFingerZoomed = false
       const [a, b] = [...multiTouch.values()]
       twoFingerStart = {
         cx: (a!.x + b!.x) / 2,
-        dist: Math.hypot(a!.x - b!.x, a!.y - b!.y),
+        dist: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)),
       }
       return
     }
@@ -1535,6 +1542,24 @@ canvas.onpointerdown = (event) => {
     })
 }
 function movePointer(event: PointerEvent) {
+  if (event.pointerType === 'touch' && !simulator && multiTouch.has(event.pointerId)) {
+    multiTouch.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (multiTouch.size === 2 && twoFingerStart) {
+      const [a, b] = [...multiTouch.values()]
+      const dist = Math.hypot(a!.x - b!.x, a!.y - b!.y)
+      const ratio = dist / Math.max(1, twoFingerStart.dist)
+      if (ratio >= 1.15) {
+        send({ type: 'zoom', direction: 'in' })
+        twoFingerStart = { cx: (a!.x + b!.x) / 2, dist: Math.max(1, dist) }
+        twoFingerZoomed = true
+      } else if (ratio <= 0.87) {
+        send({ type: 'zoom', direction: 'out' })
+        twoFingerStart = { cx: (a!.x + b!.x) / 2, dist: Math.max(1, dist) }
+        twoFingerZoomed = true
+      }
+      return
+    }
+  }
   if (!online || (activePointer !== undefined && activePointer !== event.pointerId)) return
   if ((simulator || event.pointerType === 'touch') && activePointer === undefined) return
   if (
@@ -1585,16 +1610,21 @@ canvas.onpointerup = (event) => {
       const dist = Math.hypot(a!.x - b!.x, a!.y - b!.y)
       const dx = cx - twoFingerStart.cx
       const dDist = dist - twoFingerStart.dist
-      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dDist)) {
+      if (!twoFingerZoomed && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dDist)) {
         send({ type: dx > 0 ? 'back' : 'forward' })
-      } else if (Math.abs(dDist) > 45) {
-        const idx = previewPresets.findIndex((item) => item.id === preset.value)
-        const nextIdx = (idx + (dDist > 0 ? 1 : previewPresets.length - 1)) % previewPresets.length
-        presetChosen = true
-        preset.value = previewPresets[nextIdx]!.id
-        fit()
+      } else if (!twoFingerZoomed && Math.abs(dDist) > 36) {
+        send({ type: 'zoom', direction: dDist > 0 ? 'in' : 'out' })
+      } else if (!twoFingerZoomed && Math.abs(dx) <= 24 && Math.abs(dDist) <= 24) {
+        const now = performance.now()
+        if (now - lastTwoFingerTapAt < 450) {
+          send({ type: 'zoom', direction: 'reset' })
+          lastTwoFingerTapAt = 0
+        } else {
+          lastTwoFingerTapAt = now
+        }
       }
       twoFingerStart = null
+      twoFingerZoomed = false
     }
     multiTouch.delete(event.pointerId)
   }
@@ -1621,6 +1651,9 @@ canvas.onpointerup = (event) => {
   pointerPosition = undefined
   flushMovement()
   if (event.pointerType === 'touch' && !simulator && !movedDuringTouch) {
+    if (clickCount === 2 && Math.abs(currentZoomFactor - 1) > 0.01) {
+      send({ type: 'zoom', direction: 'reset' })
+    }
     keyboardGestureUntil = performance.now() + 2000
     if (keyboardOpen && !keyboardManual) pendingTapBlurCheck = true
   }

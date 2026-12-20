@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { terminalFileLinks, type TerminalFileLink } from './terminal-file-links'
-import { createRuntimeClient } from '@dovo/protocol'
+import { createRuntimeClient, terminalUrlAtColumn } from '@dovo/protocol'
 import {
   startReconnecting,
   isPermanentTerminalError,
@@ -213,8 +213,6 @@ export function TerminalSession({
       })
     }
     terminal.onActivate = (point, viewport) => {
-      const handler = fileHandler.current
-      if (!handler) return
       let first = point.y,
         last = point.y
       while (first > 0 && viewport.lines[first - 1]?.wrapped && point.y - first < 16) first--
@@ -236,6 +234,17 @@ export function TerminalSession({
         }
         text += line.text
       }
+      const url = terminalUrlAtColumn(text, offset)
+      if (url) {
+        const desktop = (
+          window as unknown as { dovo?: { openExternal?: (target: string) => Promise<void> } }
+        ).dovo
+        if (desktop?.openExternal) void desktop.openExternal(url)
+        else window.open(url, '_blank', 'noopener,noreferrer')
+        return
+      }
+      const handler = fileHandler.current
+      if (!handler) return
       const file = terminalFileLinks(text).find((file) => offset >= file.start && offset < file.end)
       if (!file) return
       const scope = actionScope.current

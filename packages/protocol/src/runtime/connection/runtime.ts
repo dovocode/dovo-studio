@@ -402,6 +402,9 @@ export const snapshotSchema = mutableStruct({
   remoteDesktopEnabled: Schema.optional(Schema.Boolean),
   remoteDesktopSession: Schema.optional(Schema.NullOr(remoteDesktopSessionSchema)),
   remoteDesktopStreamSupported: Schema.optional(Schema.Literal(true)),
+  remoteDesktopMultiDisplaySupported: Schema.optional(Schema.Boolean),
+  desktopPhoneLayoutSupported: Schema.optional(Schema.Boolean),
+  terminalExportBufferSupported: Schema.optional(Schema.Boolean),
   /** Computer-wide web approval rule, derived from its persisted preferences. */
   allowWebRequests: Schema.optional(Schema.Boolean),
   studioTools: Schema.optional(studioToolsSchema),

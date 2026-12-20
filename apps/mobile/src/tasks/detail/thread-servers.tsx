@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { Effect } from 'effect'
 import { startPolling, runClientEffect } from '@dovo/client-runtime'
-import { threadServersSchema, responses, type ThreadServer } from '@dovo/protocol'
+import { mutableStruct, responses, threadServersSchema, type ThreadServer } from '@dovo/protocol'
+import { Schema } from 'effect'
+import { LocalBrowserPreview } from '../preview/local-browser-preview'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
@@ -12,12 +14,15 @@ import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 
+const localPreviewTicketSchema = mutableStruct({ ticket: Schema.String })
+
 const selectMobileThreadServers = (runtime: Runtime) => ({
   connected: runtime.connected,
   profile: runtime.profile,
   readEffect: runtime.readEffect,
   callEffect: runtime.callEffect,
   threadServersSupported: runtime.snapshot?.threadServersSupported,
+  localBrowserPreviewSupported: runtime.snapshot?.localBrowserPreviewSupported === true,
 })
 
 export function ThreadServers({
@@ -29,10 +34,15 @@ export function ThreadServers({
 }) {
   const uiText = useInterfaceText()
 
-  const { connected, profile, readEffect, callEffect, threadServersSupported } = useSelectedRuntime(
-    runtimeProvider,
-    selectMobileThreadServers,
-  )
+  const {
+    connected,
+    profile,
+    readEffect,
+    callEffect,
+    threadServersSupported,
+    localBrowserPreviewSupported,
+  } = useSelectedRuntime(runtimeProvider, selectMobileThreadServers)
+  const [phonePreviewUrl, setPhonePreviewUrl] = useState('')
   const foreground = useAppActive()
   const { styles } = useTheme()
   const scope = JSON.stringify([
@@ -133,6 +143,14 @@ export function ThreadServers({
               disabled={!connected || !server.url}
               onPress={() => server.url && onOpen(server.url)}
             />
+            {localBrowserPreviewSupported && server.url && (
+              <Action
+                secondary
+                label={uiText('Open preview on this phone')}
+                disabled={!connected}
+                onPress={() => setPhonePreviewUrl(server.url!)}
+              />
+            )}
             <Action
               label={uiText('Stop localhost:{value0}', { value0: server.port })}
               disabled={!connected || busy}
@@ -141,6 +159,21 @@ export function ThreadServers({
           </View>
         </View>
       ))}
+      {!!phonePreviewUrl && (
+        <LocalBrowserPreview
+          page={phonePreviewUrl}
+          ticket={() =>
+            runClientEffect(
+              readEffect(
+                '/api/previews/browser/local-preview/ticket',
+                { taskId, url: phonePreviewUrl },
+                localPreviewTicketSchema,
+              ),
+            ).then((res) => res.ticket)
+          }
+          onClose={() => setPhonePreviewUrl('')}
+        />
+      )}
       {error && (
         <>
           <Text style={styles.error}>

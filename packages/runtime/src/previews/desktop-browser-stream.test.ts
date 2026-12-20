@@ -147,6 +147,9 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
 
   await expect.poll(() => messages.some((m) => m.type === 'state')).toBe(true)
   await expect.poll(() => messages.some((m) => m.type === 'frame')).toBe(true)
+  // Acknowledge the frame on viewer receipt and test adaptive latency tiering (#66).
+  stream.ackViewerFrame('desktop:tab-mac-1')
+  stream.observeDelivery('desktop:tab-mac-1', 260)
   expect(messages.find((m) => m.type === 'state')).toMatchObject({
     url: 'https://partner.klipy.com/',
     title: 'KLIPY Partner',
@@ -157,7 +160,7 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
     height: 900,
   })
 
-  // Resize must never mutate the desktop window's device metrics.
+  // Plain resize must never mutate the desktop window's device metrics.
   await stream.input('desktop:tab-mac-1', { type: 'resize', width: 390, height: 700 }, () => {})
   await stream.input(
     'desktop:tab-mac-1',
@@ -181,9 +184,29 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
     linkUrl: 'https://partner.klipy.com/keys',
   })
 
-  // Detaching the last viewer stops screencasting and disconnects without calling Page.close.
+  // Explicit phone layout (#67), zoom (#68), dialog/mute & unsupported-action notices (#69).
+  await stream.input(
+    'desktop:tab-mac-1',
+    { type: 'phoneLayout', enabled: true, width: 390, height: 844 },
+    () => {},
+  )
+  await stream.input('desktop:tab-mac-1', { type: 'zoom', direction: 'in' }, () => {})
+  await stream.input('desktop:tab-mac-1', { type: 'mute', muted: true }, () => {})
+  await stream.input('desktop:tab-mac-1', { type: 'dialog', accept: true }, () => {})
+  await stream.input(
+    'desktop:tab-mac-1',
+    { type: 'printPdf', requestId: '00000000-0000-4000-8000-000000000001' },
+    () => {},
+  )
+  expect(receivedMethods).toContain('Emulation.setDeviceMetricsOverride')
+  expect(receivedMethods).toContain('Emulation.setPageScaleFactor')
+  expect(receivedMethods).toContain('Page.handleJavaScriptDialog')
+  expect(messages.some((m) => m.type === 'notice' && /Print to PDF/i.test(m.message))).toBe(true)
+
+  // Detaching the last viewer clears phone layout/zoom, stops screencasting, and never closes the tab.
   detach()
   await expect.poll(() => activeClient?.readyState === WebSocket.CLOSED).toBe(true)
+  expect(receivedMethods).toContain('Emulation.clearDeviceMetricsOverride')
   expect(receivedMethods).toContain('Page.stopScreencast')
   expect(receivedMethods).not.toContain('Page.close')
 })

@@ -88,12 +88,15 @@ export class LoopbackPortForwarder {
     const remotePort = parsePreviewTunnelPort(input.remotePort)
     if (!remotePort) throw new Error('Expected a remote port between 1 and 65535.')
     const remoteHost = decode(previewTunnelHostSchema, input.remoteHost ?? '127.0.0.1')
-    const requestedLocalPort =
+    const explicitLocalPort =
       input.localPort === undefined || input.localPort === 0
-        ? 0
+        ? undefined
         : parsePreviewTunnelPort(input.localPort)
-    if (requestedLocalPort === undefined)
+    if (input.localPort !== undefined && input.localPort !== 0 && explicitLocalPort === undefined)
       throw new Error('Expected a local port between 1 and 65535.')
+    const requestedLocalPort = explicitLocalPort ?? 0
+    const preferredLocalPort =
+      explicitLocalPort === undefined && remotePort >= 1024 ? remotePort : undefined
 
     for (const active of this.forwards.values()) {
       if (active.entry.runtimeId !== input.runtimeId) continue
@@ -167,21 +170,43 @@ export class LoopbackPortForwarder {
       token: input.token,
     }
 
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject)
-      server.listen(requestedLocalPort, '127.0.0.1', () => {
-        server.off('error', reject)
-        const addr = server.address() as AddressInfo | null
-        if (!addr) {
-          server.close()
-          reject(new Error('Could not bind local loopback port.'))
-          return
+    const listenOn = (port: number) =>
+      new Promise<AddressInfo>((resolve, reject) => {
+        const onError = (error: NodeJS.ErrnoException) => {
+          server.off('listening', onListening)
+          reject(error)
         }
-        entry.localPort = addr.port
-        entry.status = 'listening'
-        resolve()
+        const onListening = () => {
+          server.off('error', onError)
+          const addr = server.address() as AddressInfo | null
+          if (!addr) {
+            server.close()
+            reject(new Error('Could not bind local loopback port.'))
+            return
+          }
+          resolve(addr)
+        }
+        server.once('error', onError)
+        server.once('listening', onListening)
+        server.listen(port, '127.0.0.1')
       })
-    })
+
+    let addr: AddressInfo
+    if (preferredLocalPort !== undefined) {
+      try {
+        addr = await listenOn(preferredLocalPort)
+      } catch (cause) {
+        const code = (cause as NodeJS.ErrnoException | undefined)?.code
+        if (code !== 'EADDRINUSE' && code !== 'EACCES') throw cause
+        addr = await listenOn(0)
+        entry.preferredLocalPort = preferredLocalPort
+        entry.fallbackReason = `Port ${preferredLocalPort} is already in use locally; bound 127.0.0.1:${addr.port} instead.`
+      }
+    } else {
+      addr = await listenOn(requestedLocalPort)
+    }
+    entry.localPort = addr.port
+    entry.status = 'listening'
 
     server.on('error', (err) => {
       entry.status = 'error'

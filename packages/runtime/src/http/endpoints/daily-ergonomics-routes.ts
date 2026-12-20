@@ -43,6 +43,7 @@ const DAILY_ERGONOMICS_PREFIXES = [
   '/api/tasks/spawn-shared-worktree',
   '/api/terminals/command-blocks',
   '/api/terminals/search',
+  '/api/terminals/export-buffer',
   '/api/previews/smart-clip/plan',
   '/api/mcp/import-server-json',
   '/api/mcp/disable-server',
@@ -224,6 +225,23 @@ export function createDailyErgonomicsRoute(s: Services) {
             fallbackText,
             Boolean(input.caseSensitive),
           ),
+        }
+      }
+
+      if (path === '/api/terminals/export-buffer') {
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          terminalId: string
+          maxLines?: number
+        }
+        if (!input.terminalId) throw new HttpError(400, 'terminalId is required.')
+        const maxLines = Math.min(5000, Math.max(50, Math.round(input.maxLines ?? 2000)))
+        const snap = yield* serviceResult(s.terminals.screen(input.terminalId, maxLines))
+        const lines = snap.text.split('\n')
+        return {
+          terminalId: input.terminalId,
+          text: snap.text,
+          lineCount: lines.length,
+          truncated: lines.length >= maxLines,
         }
       }
 

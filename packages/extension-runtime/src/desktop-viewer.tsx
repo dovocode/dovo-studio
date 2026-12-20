@@ -7,6 +7,7 @@ import {
   remoteDesktopStreamServerMessageSchema,
   type RemoteDesktopApp,
   type RemoteDesktopCapabilities,
+  type RemoteDesktopDisplay,
   type RemoteDesktopFrame,
   type RemoteDesktopInput,
   type RemoteDesktopQuality,
@@ -24,6 +25,8 @@ export type DesktopViewerProps = {
   enabled: boolean
   unlockUrl: (id: string) => Promise<string>
   streamUrl?: (id: string) => Promise<string>
+  /** Automatically reconnect once when mounted after returning to foreground (#100). */
+  autoResume?: boolean
 }
 
 type StreamStats = {
@@ -54,14 +57,23 @@ export function DesktopViewer({
   enabled,
   unlockUrl,
   streamUrl,
+  autoResume,
 }: DesktopViewerProps) {
   const [id, setId] = useState<string | null>(null)
   const [control, setControl] = useState(false)
   const [frame, setFrame] = useState<RemoteDesktopFrame | null>(null)
   const [capabilities, setCapabilities] = useState<RemoteDesktopCapabilities | null>(null)
   const [quality, setQuality] = useState<RemoteDesktopQuality>('auto')
+  const [displays, setDisplays] = useState<RemoteDesktopDisplay[]>([])
+  const [displayId, setDisplayId] = useState<string | undefined>(undefined)
   const [streaming, setStreaming] = useState(false)
+  const [pollingFallback, setPollingFallback] = useState(false)
+  const [streamRetryCount, setStreamRetryCount] = useState(0)
   const [stats, setStats] = useState<StreamStats | null>(null)
+  const [liveTyping, setLiveTyping] = useState(false)
+  const [stickyMods, setStickyMods] = useState<Array<'cmd' | 'ctrl' | 'alt' | 'shift'>>([])
+  const streamRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autoResumed = useRef(false)
   const [locked, setLocked] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
   const [unlockUsername, setUnlockUsername] = useState<string | undefined>()
@@ -132,9 +144,15 @@ export function DesktopViewer({
   const pinchState = useRef<{ distance: number; baseZoom: number } | null>(null)
 
   const closeStream = () => {
+    if (streamRetryTimer.current) {
+      clearTimeout(streamRetryTimer.current)
+      streamRetryTimer.current = null
+    }
     const ws = socketRef.current
     socketRef.current = null
     setStreaming(false)
+    setPollingFallback(false)
+    setStreamRetryCount(0)
     setStats(null)
     for (const [key, item] of pendingWs.current) {
       clearTimeout(item.timer)
@@ -161,6 +179,8 @@ export function DesktopViewer({
           unlockSupported?: boolean
           capabilities?: RemoteDesktopCapabilities
           quality?: RemoteDesktopQuality
+          displayId?: string
+          displays?: RemoteDesktopDisplay[]
         }
       | null
       | undefined,
@@ -172,6 +192,8 @@ export function DesktopViewer({
     setUnlockUsername(session?.unlockUsername)
     setUnlockSupported(session?.unlockSupported !== false)
     if (session?.capabilities) setCapabilities(session.capabilities)
+    if (session?.displays?.length) setDisplays(session.displays)
+    if (session?.displayId) setDisplayId(session.displayId)
     if (session?.quality) {
       state.quality = session.quality
       setQuality(session.quality)
@@ -247,6 +269,8 @@ export function DesktopViewer({
           return
         }
         setStreaming(true)
+        setPollingFallback(false)
+        setStreamRetryCount(0)
         ws.send(JSON.stringify({ type: 'visibility', visible: !document.hidden }))
         if (live.current.quality !== 'auto')
           ws.send(JSON.stringify({ type: 'quality', quality: live.current.quality }))
@@ -371,6 +395,19 @@ export function DesktopViewer({
           socketRef.current = null
           setStreaming(false)
           setStats(null)
+          if (live.current.id && currentStreamUrl.current) {
+            setPollingFallback(true)
+            setStreamRetryCount((count) => {
+              const next = count + 1
+              const delayMs = Math.min(30_000, 2000 * 2 ** Math.min(4, count))
+              if (streamRetryTimer.current) clearTimeout(streamRetryTimer.current)
+              streamRetryTimer.current = setTimeout(() => {
+                if (live.current.id && !socketRef.current)
+                  void openStream(live.current.id, live.current.generation)
+              }, delayMs)
+              return next
+            })
+          }
         }
       })
       ws.addEventListener('error', () => {
@@ -378,11 +415,25 @@ export function DesktopViewer({
           socketRef.current = null
           setStreaming(false)
           setStats(null)
+          if (live.current.id && currentStreamUrl.current) setPollingFallback(true)
         }
       })
     } catch {
-      // Fall back transparently to HTTP polling if stream ticket or socket fails.
+      // Fall back visibly to HTTP polling with exponential backoff stream retry (#76).
       setStreaming(false)
+      if (live.current.id && currentStreamUrl.current) {
+        setPollingFallback(true)
+        setStreamRetryCount((count) => {
+          const next = count + 1
+          const delayMs = Math.min(30_000, 2000 * 2 ** Math.min(4, count))
+          if (streamRetryTimer.current) clearTimeout(streamRetryTimer.current)
+          streamRetryTimer.current = setTimeout(() => {
+            if (live.current.id && !socketRef.current)
+              void openStream(live.current.id, live.current.generation)
+          }, delayMs)
+          return next
+        })
+      }
     }
   }
 
@@ -860,6 +911,8 @@ export function DesktopViewer({
           : event.deltaY > 0
             ? 'down'
             : 'up',
+      deltaX: Math.max(-4000, Math.min(4000, Math.round(event.deltaX))),
+      deltaY: Math.max(-4000, Math.min(4000, Math.round(event.deltaY))),
       amount: Math.max(
         1,
         Math.min(10, Math.ceil(Math.max(Math.abs(event.deltaX), Math.abs(event.deltaY)) / 60)),
@@ -881,8 +934,19 @@ export function DesktopViewer({
     setId(next)
     setError('')
     setNotice('')
-    void send({ action: 'start', id: next, quality: live.current.quality })
+    void send({
+      action: 'start',
+      id: next,
+      quality: live.current.quality,
+      ...(displayId ? { displayId } : {}),
+    })
   }
+
+  useEffect(() => {
+    if (!autoResume || autoResumed.current || !connected || !enabled || id || busy) return
+    autoResumed.current = true
+    start()
+  }, [autoResume, connected, enabled, id, busy])
 
   const hostIsMac = capabilities?.platform === 'darwin'
   const primaryMod = hostIsMac ? 'cmd' : 'ctrl'
@@ -946,6 +1010,59 @@ export function DesktopViewer({
                 Live · {stats.codec.toUpperCase()} · {stats.fps} fps · {stats.transportMs} ms ·{' '}
                 {formatBytes(stats.frameBytes)}
               </span>
+            )}
+            {!streaming && pollingFallback && (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300"
+              >
+                Polling fallback{streamRetryCount > 0 ? ` (retry ${streamRetryCount})` : ''}
+                <button
+                  type="button"
+                  className="underline hover:no-underline"
+                  onClick={() => {
+                    if (live.current.id) {
+                      setPollingFallback(false)
+                      void openStream(live.current.id, live.current.generation)
+                    }
+                  }}
+                >
+                  Retry live stream
+                </button>
+              </span>
+            )}
+            {displays.length > 1 && (
+              <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span>Display</span>
+                <Select
+                  value={displayId ?? displays[0]!.id}
+                  onValueChange={(nextDisplayId) => {
+                    setDisplayId(nextDisplayId)
+                    if (live.current.id) {
+                      void send({
+                        action: 'frame',
+                        id: live.current.id,
+                        quality: live.current.quality,
+                        displayId: nextDisplayId,
+                      })
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Display selector"
+                    className="h-7 w-auto gap-1.5 px-2 text-xs"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {displays.map((d) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        {d.name} ({d.width}×{d.height})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             )}
             <Button
               variant="outline"
@@ -1317,8 +1434,9 @@ export function DesktopViewer({
                   })
                   return
                 }
-                if (pointer.current || !control || Date.now() - moveAt.current < 160) return
+                if (!control || Date.now() - moveAt.current < 120) return
                 moveAt.current = Date.now()
+                // Stream continuous cursor updates even during press-move-release drags (#77).
                 input({ type: 'move', ...point(event) })
               }}
               onPointerUp={(event) => {
@@ -1477,6 +1595,38 @@ export function DesktopViewer({
             >
               Scroll down
             </Button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['cmd', 'ctrl', 'alt', 'shift'] as const).map((mod) => {
+                const active = stickyMods.includes(mod)
+                return (
+                  <Button
+                    key={mod}
+                    type="button"
+                    size="sm"
+                    variant={active ? 'default' : 'outline'}
+                    aria-pressed={active}
+                    disabled={busy || !!error || !connected}
+                    onClick={() =>
+                      setStickyMods((prev) =>
+                        prev.includes(mod) ? prev.filter((item) => item !== mod) : [...prev, mod],
+                      )
+                    }
+                  >
+                    {mod === 'cmd' ? '⌘' : mod.toUpperCase()}
+                  </Button>
+                )
+              })}
+              <Button
+                type="button"
+                size="sm"
+                variant={liveTyping ? 'default' : 'outline'}
+                aria-pressed={liveTyping}
+                disabled={busy || !!error || !connected}
+                onClick={() => setLiveTyping((value) => !value)}
+              >
+                {liveTyping ? 'Live typing: On' : 'Live typing: Off'}
+              </Button>
+            </div>
             <label className="flex min-w-40 flex-1 items-center gap-2 text-xs">
               Text
               <input
@@ -1484,12 +1634,49 @@ export function DesktopViewer({
                 className="min-w-0 flex-1 rounded border bg-background px-2 py-1.5"
                 value={text}
                 maxLength={4000}
-                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (!liveTyping) return
+                  if (event.key === 'Backspace') {
+                    event.preventDefault()
+                    input({ type: 'key', key: 'backspace', modifiers: stickyMods })
+                    if (stickyMods.length) setStickyMods([])
+                  } else if (event.key === 'Enter') {
+                    event.preventDefault()
+                    input({ type: 'key', key: 'return', modifiers: stickyMods })
+                    if (stickyMods.length) setStickyMods([])
+                  } else if (event.key === 'Tab') {
+                    event.preventDefault()
+                    input({ type: 'key', key: 'tab', modifiers: stickyMods })
+                    if (stickyMods.length) setStickyMods([])
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault()
+                    input({ type: 'key', key: 'escape', modifiers: stickyMods })
+                    if (stickyMods.length) setStickyMods([])
+                  }
+                }}
+                onChange={(event) => {
+                  const next = event.target.value
+                  if (liveTyping && next.length > text.length) {
+                    const added = next.slice(text.length)
+                    if (stickyMods.length && added.length === 1) {
+                      input({ type: 'key', key: added.toLowerCase(), modifiers: stickyMods })
+                      setStickyMods([])
+                    } else {
+                      input({ type: 'text', text: added })
+                    }
+                    setText('')
+                    return
+                  }
+                  setText(next)
+                }}
               />
             </label>
             <Button
               disabled={!text || busy || !!error || !connected}
-              onClick={() => input({ type: 'text', text })}
+              onClick={() => {
+                input({ type: 'text', text })
+                setText('')
+              }}
             >
               Type text
             </Button>

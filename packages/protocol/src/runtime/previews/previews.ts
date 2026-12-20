@@ -351,11 +351,27 @@ export const previewDeviceSchema = mutableStruct({
   connection: Schema.optional(Schema.String),
   liveSupported: Schema.optional(Schema.Boolean),
   iosDeploySupported: Schema.optional(Schema.Boolean),
+  supportedActions: Schema.optional(mutableArray(Schema.String)),
   platform: Schema.Literals(['ios', 'android']),
   state: Schema.Literals(['booted', 'stopped', 'starting']),
   runtime: Schema.String,
 })
 export type PreviewDevice = Schema.Schema.Type<typeof previewDeviceSchema>
+
+/** Default hardware controls advertised for a device when an older runtime omits `supportedActions` (#80). */
+export function defaultDeviceSupportedActions(
+  device: Pick<PreviewDevice, 'platform' | 'kind' | 'supportedActions'>,
+): string[] {
+  if (device.supportedActions?.length) return [...device.supportedActions]
+  if (device.kind === 'physical') {
+    return device.platform === 'android'
+      ? ['home', 'back', 'portrait', 'landscape', 'light', 'dark', 'screenshot']
+      : ['portrait', 'landscape', 'light', 'dark']
+  }
+  return device.platform === 'android'
+    ? ['home', 'back', 'portrait', 'landscape', 'light', 'dark', 'screenshot']
+    : ['home', 'shake', 'portrait', 'landscape', 'light', 'dark', 'screenshot']
+}
 
 export function deviceCanAttemptInstall(device: PreviewDevice) {
   return (

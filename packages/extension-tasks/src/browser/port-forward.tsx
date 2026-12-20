@@ -27,6 +27,69 @@ function desktopApi() {
 }
 
 const changed = 'dovo-port-forwards-changed'
+const SAVED_FORWARDS_KEY = 'dovo:saved-port-forwards:v1'
+
+interface SavedPortForward {
+  runtimeId: string
+  remoteHost: PreviewTunnelHost
+  remotePort: number
+  label?: string
+}
+
+function loadSavedForwards(): SavedPortForward[] {
+  try {
+    const raw = localStorage.getItem(SAVED_FORWARDS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter(
+        (item): item is SavedPortForward =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as SavedPortForward).runtimeId === 'string' &&
+          typeof (item as SavedPortForward).remotePort === 'number',
+      )
+      .slice(0, 32)
+  } catch {
+    return []
+  }
+}
+
+function persistSavedForwards(items: SavedPortForward[]) {
+  try {
+    localStorage.setItem(SAVED_FORWARDS_KEY, JSON.stringify(items.slice(0, 32)))
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+export function rememberPortForward(item: SavedPortForward) {
+  const existing = loadSavedForwards().filter(
+    (entry) =>
+      !(
+        entry.runtimeId === item.runtimeId &&
+        entry.remoteHost === item.remoteHost &&
+        entry.remotePort === item.remotePort
+      ),
+  )
+  persistSavedForwards([item, ...existing])
+}
+
+export function forgetPortForward(
+  item: Pick<SavedPortForward, 'runtimeId' | 'remoteHost' | 'remotePort'>,
+) {
+  persistSavedForwards(
+    loadSavedForwards().filter(
+      (entry) =>
+        !(
+          entry.runtimeId === item.runtimeId &&
+          entry.remoteHost === item.remoteHost &&
+          entry.remotePort === item.remotePort
+        ),
+    ),
+  )
+}
 function useForwards(pairing?: Pairing) {
   const [result, setResult] = useState<{ pairing?: Pairing; entries: PortForwardEntry[] }>()
   const [listError, setListError] = useState('')
@@ -104,6 +167,9 @@ function ForwardStatus({ entry }: { entry: PortForwardEntry }) {
     <span role="status" className="block text-xs">
       {message}
       {attempt && ' · ' + new Date(attempt.at).toLocaleTimeString()}
+      {entry.fallbackReason && (
+        <span className="block text-amber-600 dark:text-amber-400">{entry.fallbackReason}</span>
+      )}
     </span>
   )
 }
@@ -198,6 +264,30 @@ export function PortForwardToggle({
   const pairing = useMemo(() => ({ runtimeId, address, token }), [runtimeId, address, token])
   const { entries, error, busy, act, report } = useForwards(pairing)
   const [copied, setCopied] = useState('')
+  // Auto-restore persisted forward for this remote host/port on mount (#75).
+  useEffect(() => {
+    if (!supported || !api || !entries) return
+    const alreadyActive = entries.some(
+      (item) =>
+        item.runtimeId === runtimeId &&
+        item.remoteHost === remoteHost &&
+        item.remotePort === remotePort &&
+        item.status === 'listening',
+    )
+    if (alreadyActive) return
+    const saved = loadSavedForwards().some(
+      (item) =>
+        item.runtimeId === runtimeId &&
+        item.remoteHost === remoteHost &&
+        item.remotePort === remotePort,
+    )
+    if (saved) {
+      void api.start({ ...pairing, remotePort, remoteHost, label }).then(
+        () => window.dispatchEvent(new Event(changed)),
+        () => {},
+      )
+    }
+  }, [api, entries, label, pairing, remoteHost, remotePort, runtimeId, supported])
   if (!supported || !api) return null
   const entry = entries?.find(
     (item) =>
@@ -235,9 +325,15 @@ export function PortForwardToggle({
         }
         disabled={busy || (!entries && !error)}
         onClick={() =>
-          void act(() =>
-            entry ? api.stop(entry.id) : api.start({ ...pairing, remotePort, remoteHost, label }),
-          )
+          void act(async () => {
+            if (entry) {
+              await api.stop(entry.id)
+              forgetPortForward({ runtimeId, remoteHost, remotePort })
+            } else {
+              await api.start({ ...pairing, remotePort, remoteHost, label })
+              rememberPortForward({ runtimeId, remoteHost, remotePort, label })
+            }
+          })
         }
       >
         {entry ? 'Stop forwarding' : `Forward :${remotePort} locally`}
