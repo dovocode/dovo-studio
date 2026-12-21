@@ -3737,7 +3737,7 @@ it('accepts one-use PiP tickets only from the owning main frame and protects the
     overrideBrowserWindowOptions: {
       alwaysOnTop: true,
       frame: false,
-      show: false,
+      ...(process.platform === 'linux' ? {} : { show: false }),
       width: 420,
       height: 316,
       webPreferences: { sandbox: true, nodeIntegration: false },
@@ -3761,10 +3761,18 @@ it('accepts one-use PiP tickets only from the owning main frame and protects the
         ? [[true]]
         : [],
   )
-  expect(popup.showInactive).toHaveBeenCalledTimes(1)
+  expect(popup.showInactive).toHaveBeenCalledTimes(process.platform === 'linux' ? 0 : 1)
   popup.setAlwaysOnTop.mockClear()
+  popup.setVisibleOnAllWorkspaces.mockClear()
   popup.on.mock.calls.find(([name]) => name === 'restore')?.[1]()
   expect(popup.setAlwaysOnTop).toHaveBeenCalledWith(true, 'floating')
+  expect(popup.setVisibleOnAllWorkspaces.mock.calls).toEqual(
+    process.platform === 'darwin'
+      ? [[true, { visibleOnFullScreen: true }]]
+      : process.platform === 'linux'
+        ? [[true]]
+        : [],
+  )
   expect(await call(event, { action: 'tab-activity', key: 'activity' })).toHaveProperty(
     'protectedKeys',
     ['shared'],

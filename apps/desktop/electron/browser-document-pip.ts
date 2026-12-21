@@ -73,8 +73,11 @@ export function documentPipWindowOptions(
   }
   return {
     frame: false,
-    show: false,
-    ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
+    ...(process.platform === 'darwin'
+      ? { show: false, type: 'panel' as const }
+      : process.platform === 'win32'
+        ? { show: false }
+        : {}),
     alwaysOnTop: true,
     useContentSize: true,
     autoHideMenuBar: true,

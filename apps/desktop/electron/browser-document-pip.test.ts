@@ -154,7 +154,7 @@ afterEach(() => {
 })
 
 describe('documentPipWindowOptions', () => {
-  it('creates PiP windows hidden so trackPopup can configure workspaces and showInactive', () => {
+  it('configures native PiP window options per platform so workspaces and fullscreen stay intact', () => {
     const options = documentPipWindowOptions(
       {
         url: 'about:blank',
@@ -167,11 +167,11 @@ describe('documentPipWindowOptions', () => {
     )
     expect(options).toMatchObject({
       frame: false,
-      show: false,
       alwaysOnTop: true,
       width: 420,
       height: 316,
     })
+    expect(options?.show).toBe(process.platform === 'linux' ? undefined : false)
     expect(options?.type).toBe(process.platform === 'darwin' ? 'panel' : undefined)
   })
 })

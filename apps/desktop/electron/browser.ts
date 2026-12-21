@@ -2395,15 +2395,16 @@ export function registerBrowser(
         contents.on('audio-state-changed', () => syncMediaActivity(created))
         contents.setAudioMuted(view.webContents.isAudioMuted())
         const keepOnTop = () => {
-          if (!popup.isDestroyed()) popup.setAlwaysOnTop(true, 'floating')
+          if (popup.isDestroyed()) return
+          popup.setAlwaysOnTop(true, 'floating')
+          if (process.platform === 'darwin')
+            popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+          else if (process.platform === 'linux') popup.setVisibleOnAllWorkspaces(true)
         }
         keepOnTop()
         popup.on('show', keepOnTop)
         popup.on('restore', keepOnTop)
-        if (process.platform === 'darwin')
-          popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-        else if (process.platform === 'linux') popup.setVisibleOnAllWorkspaces(true)
-        if (!popup.isDestroyed()) popup.showInactive()
+        if (process.platform !== 'linux' && !popup.isDestroyed()) popup.showInactive()
         view.webContents.setBackgroundThrottling(false)
         // A PiP document must never navigate away from its inherited origin.
         contents.on('will-navigate', (event) => event.preventDefault())
