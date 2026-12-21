@@ -203,6 +203,7 @@ function MobileFileRefPill({
 
 function MobileFindingCard({ node }: { node: MdxUiFindingNode }) {
   const { colors, highContrast } = useTheme()
+  const uiText = useInterfaceText()
   const borderWidth = highContrast ? 1 : 0.5
   const color = severityColor(colors, node.severity)
   return (
@@ -258,7 +259,7 @@ function MobileFindingCard({ node }: { node: MdxUiFindingNode }) {
           }}
         >
           <Text style={{ fontSize: 12, color: colors.text }}>
-            <Text style={{ fontWeight: '700', color: colors.success }}>Fix: </Text>
+            <Text style={{ fontWeight: '700', color: colors.success }}>{uiText('Fix:')} </Text>
             <Text style={{ fontFamily: monoFont, fontSize: 11.5 }}>{node.fix}</Text>
           </Text>
         </View>
@@ -829,6 +830,7 @@ function MobileDetailsNode({ node }: { node: Extract<MdxUiNode, { kind: 'details
 
 function MobileMdxNode({ node }: { node: MdxUiNode }) {
   const { colors, highContrast } = useTheme()
+  const uiText = useInterfaceText()
   const borderWidth = highContrast ? 1 : 0.5
 
   switch (node.kind) {
@@ -1321,7 +1323,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                     { color: node.exitCode === 0 ? colors.success : colors.error },
                   ]}
                 >
-                  exit {node.exitCode}
+                  {uiText('exit {code}', { code: node.exitCode })}
                 </Text>
               </View>
             ) : null}
