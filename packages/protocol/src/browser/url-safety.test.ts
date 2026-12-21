@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { isLocalOrLanHostname, stripOAuthSensitiveParams, validateBrowserUrl } from './url-safety.js'
+import {
+  isLocalOrLanHostname,
+  stripOAuthSensitiveParams,
+  validateBrowserUrl,
+} from './url-safety.js'
 
 describe('validateBrowserUrl (UrlSource provenance)', () => {
   it('preserves HTTP for LAN, loopback, Tailscale, and NetBird addresses without upgrading to HTTPS', () => {

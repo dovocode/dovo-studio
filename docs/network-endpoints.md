@@ -1,15 +1,17 @@
 # Outbound Network Endpoints Inventory (Zero Phone-Home Guarantee)
 
-Dovo Studio ships **zero analytics, zero telemetry, zero crash-reporting phone-home, and zero mandatory account servers**.
-At idle startup, Dovo Studio sends **0 non-loopback bytes** (verified dynamically by `scripts/benchmarks/desktop/byte-ledger.mjs`).
+Dovo Studio ships **zero analytics, zero telemetry, zero crash-reporting phone-home, and zero
+mandatory account servers**. At idle startup, Dovo Studio sends **0 non-loopback bytes** (verified
+dynamically by `scripts/benchmarks/desktop/byte-ledger.mjs`).
 
 Every non-loopback hostname referenced in shipped source code is audited automatically by
-`scripts/security/privacy-endpoints.test.mjs`. Adding a new outbound host requires documenting
-its purpose and trigger below.
+`scripts/security/privacy-endpoints.test.mjs`. Adding a new outbound host requires documenting its
+purpose and trigger below.
 
 ## Documented Hosts
 
 ### User-Initiated Integrations & Forges
+
 - `api.github.com` — GitHub PR/issue/release operations and opt-in release update checks
 - `github.com` — GitHub OAuth, repository links, and release downloads
 - `raw.githubusercontent.com` — Opt-in runtime release manifests
@@ -29,6 +31,7 @@ its purpose and trigger below.
 - `catalog.atlassian.net` — Mobile catalog preview mock Jira URL
 
 ### User-Configured AI Providers, Agent CLIs & Registries
+
 - `api.openai.com` — User-configured OpenAI API / account integration
 - `api.anthropic.com` — User-configured Anthropic API / Claude usage integration
 - `chatgpt.com` — User-configured ChatGPT usage/account link
@@ -53,6 +56,7 @@ its purpose and trigger below.
 - `play.google.com` — User-initiated Android app update link
 
 ### User-Initiated MCP Presets & Tool Setup Docs
+
 - `api.githubcopilot.com` — Opt-in GitHub Copilot MCP preset endpoint
 - `mcp.atlassian.com` — Opt-in Atlassian MCP preset endpoint
 - `mcp.linear.app` — Opt-in Linear MCP preset endpoint
@@ -63,6 +67,7 @@ its purpose and trigger below.
 - `cua.ai` — Documentation link for desktop automation helpers
 
 ### User-Chosen Browser Search Engines & Optional Browser Features
+
 - `duckduckgo.com` — User-selectable search engine
 - `kagi.com` — User-selectable search engine
 - `www.google.com` — User-selectable search engine
@@ -73,11 +78,14 @@ its purpose and trigger below.
 - `api.frankfurter.dev` — User-triggered launcher currency conversion query
 
 ### Optional Peer Relay (Disabled by Default; Direct LAN/VPN HTTP Always Supported)
+
 - `connect.dovo.studio` — Opt-in peer relay URL when the user explicitly enables relay connectivity
 
 ### Static Attribution, Theme Credits, XML/Schema Namespace URIs & Placeholders (Never Contacted at Runtime)
+
 - `www.w3.org` — SVG / XML namespace URI (`http://www.w3.org/2000/svg`)
-- `www.apple.com` — macOS LaunchAgent plist DTD URI (`http://www.apple.com/DTDs/PropertyList-1.0.dtd`)
+- `www.apple.com` — macOS LaunchAgent plist DTD URI
+  (`http://www.apple.com/DTDs/PropertyList-1.0.dtd`)
 - `schemas.openxmlformats.org` — Office Open XML schema namespace URI for document preview parsing
 - `purl.oclc.org` — EPUB OPF/container XML namespace URI for document preview parsing
 - `json-schema.org` — JSON Schema `$schema` URI

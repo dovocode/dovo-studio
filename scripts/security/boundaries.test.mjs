@@ -2,11 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import {
-  DEFAULT_BOUNDARY_DIRS,
-  detectTrustBoundaries,
-  listTsFiles,
-} from './boundary-detectors.mjs'
+import { DEFAULT_BOUNDARY_DIRS, detectTrustBoundaries, listTsFiles } from './boundary-detectors.mjs'
 
 const repoRoot = process.cwd()
 

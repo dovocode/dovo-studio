@@ -16,7 +16,10 @@ function indexOfChar(ch: string): number {
 }
 
 /** Generate a key strictly between `a` (exclusive) and `b` (exclusive), where `a < b`. */
-export function orderKeyBetween(a: string | null | undefined, b: string | null | undefined): string {
+export function orderKeyBetween(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): string {
   const left = a ?? ''
   const right = b ?? ''
   if (left && right && left >= right) {

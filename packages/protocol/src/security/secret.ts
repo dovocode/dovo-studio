@@ -46,10 +46,7 @@ export function isSecret(value: unknown): value is Secret<string> {
 }
 
 /** Replace any embedded occurrences of wrapped secrets inside a log/diagnostic string. */
-export function redactSecretsInText(
-  text: string,
-  secrets: readonly Secret<string>[],
-): string {
+export function redactSecretsInText(text: string, secrets: readonly Secret<string>[]): string {
   let out = text
   for (const secret of secrets) {
     const raw = secretValues.get(secret as unknown as object)

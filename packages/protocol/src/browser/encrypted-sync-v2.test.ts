@@ -25,9 +25,9 @@ describe('Hybrid Logical Clock & fractional ordering', () => {
     expect(compareHlc(t2, t3)).toBe(-1)
     expect(parseHlc(formatHlc(t3))).toEqual(t3)
 
-    expect(() =>
-      clockA.receive({ wallMs: now + 300_000, counter: 0, nodeId: 'badClock' }),
-    ).toThrow(/future/i)
+    expect(() => clockA.receive({ wallMs: now + 300_000, counter: 0, nodeId: 'badClock' })).toThrow(
+      /future/i,
+    )
   })
 
   it('generates strictly ordered fractional keys across dense insertions', () => {
@@ -99,7 +99,9 @@ describe('Encrypted Sync v2 (zero account, zero server)', () => {
     await expect(openSyncRecord(keys, { ...sealed, kind: 'tombstone' })).rejects.toThrow()
 
     const wrongKeys = await deriveSyncKeyHierarchy(
-      asSecret('abandon ability able about above absent absorb abstract absurd abuse access accident'),
+      asSecret(
+        'abandon ability able about above absent absorb abstract absurd abuse access accident',
+      ),
       fastOpts,
     )
     await expect(openSyncRecord(wrongKeys, sealed)).rejects.toThrow()

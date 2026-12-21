@@ -1,8 +1,14 @@
 import { inspect } from 'node:util'
 import { describe, expect, it } from 'vite-plus/test'
 import { HOSTILE_INPUTS, POSITIVE_CONTROLS } from '../../../../scripts/security/hostile-inputs.mjs'
-import { isAllowedLoopbackHost, parseCdpCommand } from '../../../../apps/desktop/electron/browser-cdp.js'
-import { signInternalDeepLink, verifyInternalDeepLink } from '../../../../apps/mobile/src/browser/signed-deep-link.js'
+import {
+  isAllowedLoopbackHost,
+  parseCdpCommand,
+} from '../../../../apps/desktop/electron/browser-cdp.js'
+import {
+  signInternalDeepLink,
+  verifyInternalDeepLink,
+} from '../../../../apps/mobile/src/browser/signed-deep-link.js'
 import { asSecret, isSecret, redactSecretsInText, reveal } from './secret.js'
 import { stripOAuthSensitiveParams, validateBrowserUrl } from '../browser/url-safety.js'
 import { terminalTextSchema } from '../runtime/connection/runtime.js'
@@ -15,7 +21,10 @@ describe('hostile-input corpus asserted at real Dovo sinks with positive control
       ...HOSTILE_INPUTS.controlAndBidi,
       ...HOSTILE_INPUTS.loneSurrogates,
     ]) {
-      expect(decodeResult(terminalTextSchema, bad).success, `terminalTextSchema: ${JSON.stringify(bad)}`).toBe(false)
+      expect(
+        decodeResult(terminalTextSchema, bad).success,
+        `terminalTextSchema: ${JSON.stringify(bad)}`,
+      ).toBe(false)
       expect(validateBrowserUrl(`https://example.com/${bad}`, 'link').ok).toBe(false)
     }
 
@@ -31,10 +40,15 @@ describe('hostile-input corpus asserted at real Dovo sinks with positive control
     // Positive controls: valid URLs (including LAN/VPN HTTP) and plain titles MUST pass.
     for (const goodUrl of POSITIVE_CONTROLS.urls) {
       expect(validateBrowserUrl(goodUrl, 'omnibox').ok, `positive URL: ${goodUrl}`).toBe(true)
-      expect(validateBrowserUrl(goodUrl, 'external').ok, `positive external URL: ${goodUrl}`).toBe(true)
+      expect(validateBrowserUrl(goodUrl, 'external').ok, `positive external URL: ${goodUrl}`).toBe(
+        true,
+      )
     }
     for (const goodTitle of POSITIVE_CONTROLS.plainTitles) {
-      expect(decodeResult(terminalTextSchema, goodTitle).success, `positive title: ${goodTitle}`).toBe(true)
+      expect(
+        decodeResult(terminalTextSchema, goodTitle).success,
+        `positive title: ${goodTitle}`,
+      ).toBe(true)
     }
   })
 
@@ -49,7 +63,9 @@ describe('hostile-input corpus asserted at real Dovo sinks with positive control
     // Positive controls
     expect(isAllowedLoopbackHost('127.0.0.1:9222', 9222)).toBe(true)
     expect(isAllowedLoopbackHost('localhost:9222', 9222)).toBe(true)
-    expect(parseCdpCommand('{"id":1,"method":"Runtime.evaluate","params":{"expression":"1+1"}}')).toMatchObject({
+    expect(
+      parseCdpCommand('{"id":1,"method":"Runtime.evaluate","params":{"expression":"1+1"}}'),
+    ).toMatchObject({
       id: 1,
       method: 'Runtime.evaluate',
     })
@@ -64,17 +80,29 @@ describe('hostile-input corpus asserted at real Dovo sinks with positive control
     expect(JSON.stringify({ token: secret })).toBe('{"token":"[REDACTED]"}')
     expect(inspect(secret)).not.toContain(canary)
     expect(reveal(secret)).toBe(canary)
-    expect(redactSecretsInText(`Bearer ${canary} failed`, [secret])).toBe('Bearer [REDACTED] failed')
+    expect(redactSecretsInText(`Bearer ${canary} failed`, [secret])).toBe(
+      'Bearer [REDACTED] failed',
+    )
 
     const oauthCallback = `https://studio.example/callback?code=${canary}&access_token=${canary}#id_token=${canary}`
     expect(stripOAuthSensitiveParams(oauthCallback)).not.toContain(canary)
 
-    const signingKey = asSecret('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'hmac')
-    const validLink = await signInternalDeepLink({ action: 'focus-tab', tabId: 'tab-1', now: 1000 }, signingKey)
+    const signingKey = asSecret(
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      'hmac',
+    )
+    const validLink = await signInternalDeepLink(
+      { action: 'focus-tab', tabId: 'tab-1', now: 1000 },
+      signingKey,
+    )
     expect((await verifyInternalDeepLink(validLink, signingKey, { now: 2000 })).ok).toBe(true)
     for (const traversal of HOSTILE_INPUTS.pathTraversals) {
       expect(
-        (await verifyInternalDeepLink(`dovo-internal://browser/${traversal}`, signingKey, { now: 2000 })).ok,
+        (
+          await verifyInternalDeepLink(`dovo-internal://browser/${traversal}`, signingKey, {
+            now: 2000,
+          })
+        ).ok,
       ).toBe(false)
     }
   })

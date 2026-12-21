@@ -97,8 +97,20 @@ test('dynamic startup byte-ledger allows loopback runtime traffic and fails on a
   assert.equal(isLoopbackAddress('telemetry.example.com'), false)
 
   const clean = createByteLedger()
-  clean.record({ host: '127.0.0.1', port: 43123, bytesSent: 512, bytesReceived: 1024, reason: 'local-runtime' })
-  clean.record({ host: 'localhost', port: 9222, bytesSent: 128, bytesReceived: 256, reason: 'local-cdp' })
+  clean.record({
+    host: '127.0.0.1',
+    port: 43123,
+    bytesSent: 512,
+    bytesReceived: 1024,
+    reason: 'local-runtime',
+  })
+  clean.record({
+    host: 'localhost',
+    port: 9222,
+    bytesSent: 128,
+    bytesReceived: 256,
+    reason: 'local-cdp',
+  })
   const summary = clean.assertZeroPhoneHome()
   assert.equal(summary.zeroPhoneHome, true)
   assert.equal(summary.loopbackBytesSent, 640)

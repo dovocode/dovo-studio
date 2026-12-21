@@ -11,7 +11,10 @@ import { fileURLToPath } from 'node:url'
 
 export function isLoopbackAddress(host) {
   if (!host || typeof host !== 'string') return false
-  const cleaned = host.trim().toLowerCase().replace(/^\[|\]$/g, '')
+  const cleaned = host
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
   return (
     cleaned === 'localhost' ||
     cleaned === '127.0.0.1' ||
@@ -24,7 +27,14 @@ export function isLoopbackAddress(host) {
 export function createByteLedger() {
   const entries = []
   return {
-    record({ host, port, bytesSent = 0, bytesReceived = 0, reason = 'observed', timestamp = Date.now() }) {
+    record({
+      host,
+      port,
+      bytesSent = 0,
+      bytesReceived = 0,
+      reason = 'observed',
+      timestamp = Date.now(),
+    }) {
       const loopback = isLoopbackAddress(host)
       entries.push({
         host,
@@ -59,7 +69,10 @@ export function createByteLedger() {
         nonLoopbackBytesSent,
         nonLoopbackBytesReceived,
         nonLoopbackHosts: [...nonLoopbackHosts].sort(),
-        zeroPhoneHome: nonLoopbackBytesSent === 0 && nonLoopbackBytesReceived === 0 && nonLoopbackHosts.size === 0,
+        zeroPhoneHome:
+          nonLoopbackBytesSent === 0 &&
+          nonLoopbackBytesReceived === 0 &&
+          nonLoopbackHosts.size === 0,
       }
     },
     assertZeroPhoneHome() {
@@ -120,7 +133,13 @@ export async function runIdleStartupByteLedger({
       bodyBytes += chunk.length
     })
     req.on('end', () => {
-      ledger.record({ host, port, bytesSent: bodyBytes, bytesReceived: 0, reason: `http:${req.method}` })
+      ledger.record({
+        host,
+        port,
+        bytesSent: bodyBytes,
+        bytesReceived: 0,
+        reason: `http:${req.method}`,
+      })
       res.writeHead(403, { 'content-type': 'text/plain' })
       res.end('Blocked by Dovo zero-phone-home startup byte-ledger')
     })
@@ -205,7 +224,9 @@ if (isMain) {
   const idleMs = idleIdx >= 0 ? Number(flagArgs[idleIdx + 1]) || 3_000 : 3_000
   const passProxyArg = flagArgs.includes('--electron')
   if (!cmdArgs.length) {
-    console.error('Usage: node scripts/benchmarks/desktop/byte-ledger.mjs [--idle-ms 5000] [--electron] -- <command> [args...]')
+    console.error(
+      'Usage: node scripts/benchmarks/desktop/byte-ledger.mjs [--idle-ms 5000] [--electron] -- <command> [args...]',
+    )
     process.exit(2)
   }
   const ledger = await runIdleStartupByteLedger({

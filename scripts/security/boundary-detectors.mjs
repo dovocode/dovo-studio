@@ -55,7 +55,11 @@ export function parseTsAst(source, filename) {
 function stringLiteralText(node) {
   if (!node) return null
   if (node.type === 'StringLiteral') return node.value
-  if (node.type === 'TemplateLiteral' && node.expressions.length === 0 && node.quasis.length === 1) {
+  if (
+    node.type === 'TemplateLiteral' &&
+    node.expressions.length === 0 &&
+    node.quasis.length === 1
+  ) {
     return node.quasis[0].value.cooked ?? node.quasis[0].value.raw
   }
   return null
@@ -273,7 +277,13 @@ export function detectTrustBoundaries({ rootDir, files, virtualFiles }) {
           : scope
 
       for (const [key, value] of Object.entries(node)) {
-        if (key === 'loc' || key === 'start' || key === 'end' || key === 'tokens' || key === 'comments')
+        if (
+          key === 'loc' ||
+          key === 'start' ||
+          key === 'end' ||
+          key === 'tokens' ||
+          key === 'comments'
+        )
           continue
         if (Array.isArray(value)) {
           for (const item of value) {

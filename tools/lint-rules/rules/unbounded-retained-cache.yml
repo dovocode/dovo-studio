@@ -9,7 +9,7 @@ rule:
     all:
       - has:
           field: name
-          regex: "(?i)(cache|history|entries|buffer|ring|pool)"
+          regex: '(?i)(cache|history|entries|buffer|ring|pool)'
       - has:
           field: value
           any:

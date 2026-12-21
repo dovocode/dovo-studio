@@ -3,7 +3,7 @@ language: TypeScript
 severity: warning
 message: Emit structured diagnostic objects rather than free-text console.log in diagnostics modules.
 files:
-  - "**/diagnostics*.ts"
-  - "**/doctor*.ts"
+  - '**/diagnostics*.ts'
+  - '**/doctor*.ts'
 rule:
   pattern: console.log($$$)

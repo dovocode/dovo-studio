@@ -7,7 +7,7 @@ rule:
   all:
     - has:
         kind: property_identifier
-        regex: "^className$"
+        regex: '^className$'
     - has:
         kind: string
         regex: "\\bflex-1\\b.*\\btruncate\\b|\\btruncate\\b.*\\bflex-1\\b"
