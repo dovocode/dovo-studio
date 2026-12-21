@@ -46,6 +46,8 @@ export function createDocumentPipWindow(
   guest.setBackgroundThrottling(false)
   const page = new WebContentsView({ webContents: guest, webPreferences: options.webPreferences })
   const popup = new BrowserWindow({
+    show: false,
+    ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
     ...chromeOptions,
     webPreferences: {
       preload,

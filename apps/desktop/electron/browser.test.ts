@@ -1947,7 +1947,9 @@ function popupWindow() {
     getParentWindow: () => mocks.window,
     setParentWindow: vi.fn<(window: unknown) => void>(),
     setAlwaysOnTop: vi.fn<(flag: boolean, level: string) => void>(),
-    setVisibleOnAllWorkspaces: vi.fn<(flag: boolean) => void>(),
+    setVisibleOnAllWorkspaces:
+      vi.fn<(flag: boolean, options?: Electron.VisibleOnAllWorkspacesOptions) => void>(),
+    showInactive: vi.fn<() => void>(),
     on: vi.fn<(event: string, callback: () => void) => void>(),
     isDestroyed: () => false,
     once: vi.fn<(event: string, callback: () => void) => void>(),
@@ -3735,6 +3737,7 @@ it('accepts one-use PiP tickets only from the owning main frame and protects the
     overrideBrowserWindowOptions: {
       alwaysOnTop: true,
       frame: false,
+      show: false,
       width: 420,
       height: 316,
       webPreferences: { sandbox: true, nodeIntegration: false },
@@ -3752,8 +3755,13 @@ it('accepts one-use PiP tickets only from the owning main frame and protects the
   )
   expect(popup.setAlwaysOnTop).toHaveBeenCalledWith(true, 'floating')
   expect(popup.setVisibleOnAllWorkspaces.mock.calls).toEqual(
-    process.platform === 'linux' ? [[true]] : [],
+    process.platform === 'darwin'
+      ? [[true, { visibleOnFullScreen: true }]]
+      : process.platform === 'linux'
+        ? [[true]]
+        : [],
   )
+  expect(popup.showInactive).toHaveBeenCalledTimes(1)
   popup.setAlwaysOnTop.mockClear()
   popup.on.mock.calls.find(([name]) => name === 'restore')?.[1]()
   expect(popup.setAlwaysOnTop).toHaveBeenCalledWith(true, 'floating')

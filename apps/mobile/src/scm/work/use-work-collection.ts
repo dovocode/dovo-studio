@@ -311,24 +311,40 @@ export function useWorkCollection(
         liveFinished = true
         liveLoaded = true
         const unchanged = !cursor && !force && page.liveFirstPage === data && !page.error
+        const cleanSwrRevalidation =
+          !cursor &&
+          !force &&
+          !!data.stale &&
+          !data.refreshError &&
+          !page.stale &&
+          !page.error &&
+          page.liveFirstPage !== undefined &&
+          page.liveFirstPage.next === data.next &&
+          page.liveFirstPage.cachedAt === data.cachedAt &&
+          JSON.stringify(page.liveFirstPage.items) === JSON.stringify(data.items)
         const retaining = !cursor && !force && page.paginated && page.firstPageIds && data.next
         const next: WorkPage = {
           source,
           options,
           optionsFetchedAt,
           liveFirstPage: cursor ? page.liveFirstPage : data,
-          items: unchanged
-            ? page.items
-            : cursor
-              ? [...new Map([...page.items, ...data.items].map((item) => [item.id, item])).values()]
-              : retaining
-                ? refreshFirstPage(
-                    page.items,
-                    page.firstPageIds ?? [],
-                    data.items,
-                    (item) => item.id,
-                  )
-                : data.items,
+          items:
+            unchanged || cleanSwrRevalidation
+              ? page.items
+              : cursor
+                ? [
+                    ...new Map(
+                      [...page.items, ...data.items].map((item) => [item.id, item]),
+                    ).values(),
+                  ]
+                : retaining
+                  ? refreshFirstPage(
+                      page.items,
+                      page.firstPageIds ?? [],
+                      data.items,
+                      (item) => item.id,
+                    )
+                  : data.items,
           searched: mode === 'issues' && !!query && !!(jira || options?.issueSearch),
           firstPageIds: cursor ? page.firstPageIds : data.items.map((item) => item.id),
           paginated: !!cursor || !!retaining,
@@ -338,11 +354,12 @@ export function useWorkCollection(
               ? (page.loadedPages ?? 2)
               : 1,
           next: retaining ? page.next : data.next,
-          stale:
-            !!data.stale ||
-            !!data.refreshError ||
-            (!!retaining && !unchanged) ||
-            (!!cursor && page.stale),
+          stale: cleanSwrRevalidation
+            ? false
+            : !!data.stale ||
+              !!data.refreshError ||
+              (!!retaining && !unchanged) ||
+              (!!cursor && page.stale),
           error: data.refreshError || (cursor ? page.error : undefined),
         }
         if (publish) update(source.key, next)
@@ -579,16 +596,12 @@ export function useWorkCollection(
       )
     }).pipe(Effect.ensuring(done))
     const polling = startPolling(semaphore.withPermits(1)(poll), {
-      interval: () =>
-        Object.values(pageRef.current).some(
-          (page) => page.source.kind === 'jira' && (page.error || page.optionsError),
-        )
-          ? 60_000
-          : Object.values(pageRef.current).some(
-                (page) => page.source.kind === 'jira' && page.liveFirstPage?.stale,
-              )
-            ? 2_000
-            : 30_000,
+      interval: () => {
+        const activePages = Object.values(pageRef.current).filter((page) => page.source.connected)
+        if (activePages.some((page) => page.error || page.optionsError)) return 60_000
+        if (activePages.some((page) => page.stale || page.liveFirstPage?.stale)) return 2_000
+        return 30_000
+      },
       onError: () => {},
     })
     moreRef.current = (key) =>

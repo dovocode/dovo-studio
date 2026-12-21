@@ -654,3 +654,104 @@ it('retains existing pipeline items when a background poll returns equal fresh p
     clock.mockRestore()
   }
 })
+
+it('keeps already-fresh pipeline pages live during clean SWR revalidation while flagging liveFirstPage.stale', async () => {
+  const pipelineOptions = decode(forgeWorkOptionsSchema, {
+    provider: 'github',
+    issues: true,
+    pipelines: true,
+    pipelineActions: ['run'],
+    issueSearch: false,
+  })
+  const calls: { path: string; input: unknown }[] = []
+  const identity = { readerIdentity: 'gh-account', destination: 'github.com/team/app' }
+  const profile = runtimeProfile(
+    { address: 'http://mac.local:51464', token: 'paired-fixture-token' },
+    'Mac',
+  )
+  let responseMode: 'fresh' | 'swr' | 'failed' = 'fresh'
+  const requestEffect: WorkSource['requestEffect'] = (path, input, schema) =>
+    Effect.try({
+      try: () => {
+        calls.push({ path, input })
+        if (path === '/api/scm/source/identity') return decode(schema, identity)
+        if (path.endsWith('/options')) return decode(schema, pipelineOptions)
+        const cursor = (input as { cursor?: string }).cursor
+        return decode(schema, {
+          items: [
+            {
+              id: cursor ? 'run-2' : 'run-1',
+              number: cursor ? '2' : '1',
+              title: cursor ? 'Older run' : 'Latest run',
+              status: 'in_progress',
+              ref: 'main',
+              sha: 'a'.repeat(40),
+              actor: 'dev',
+              url: `https://github.com/team/app/actions/runs/${cursor ? 2 : 1}`,
+              createdAt: '2026-10-04T11:55:00.000Z',
+              updatedAt: '2026-10-04T12:00:00.000Z',
+            },
+          ],
+          next: cursor ? undefined : 'page-2',
+          cachedAt: '2026-10-04T12:00:00.000Z',
+          ...(responseMode === 'swr' ? { stale: true } : {}),
+          ...(responseMode === 'failed'
+            ? { stale: true, refreshError: 'GitHub rate limit exceeded' }
+            : {}),
+        })
+      },
+      catch: (error) => (error instanceof Error ? error : new Error(String(error))),
+    })
+  const baseSource = {
+    key: 'mac-gh-repo-swr',
+    scope: `mac-gh-repo-swr-v1-${++fixtures}`,
+    name: 'app',
+    runtimeId: profile.id,
+    runtimeName: 'Mac',
+    profile,
+    connected: true,
+    input: { repositoryId: 'repo-1' },
+    repository: { id: 'repo-1', name: 'app', path: '/app', branch: 'main' },
+    readCache: cache,
+    requestEffect,
+    request: (path, input, schema) => Effect.runPromise(requestEffect(path, input, schema)),
+  } satisfies WorkSource
+  const source = { ...baseSource, reader: baseSource }
+  const first = await Effect.runPromise(
+    loadWorkSourcePage(source, 'pipelines', '', 'all', false, {
+      source,
+      reader: source.reader,
+      items: [],
+      loadedPages: 2,
+    }),
+  )
+  expect(first.stale).toBeFalsy()
+  expect(calls.filter((call) => call.path.endsWith('/pipelines/list'))).toHaveLength(2)
+
+  // At 30s, runtime SWR returns the same cached payload with stale: true while revalidating.
+  responseMode = 'swr'
+  const revalidating = await Effect.runPromise(
+    loadWorkSourcePage(source, 'pipelines', '', 'all', false, {
+      ...first,
+      source,
+      reader: source.reader,
+    }),
+  )
+  expect(revalidating.items).toBe(first.items)
+  expect(revalidating.stale).toBeFalsy()
+  expect(revalidating.error).toBeUndefined()
+  expect(revalidating.liveFirstPage?.stale).toBe(true)
+  expect(calls.filter((call) => call.path.endsWith('/pipelines/list'))).toHaveLength(3)
+
+  // If the background refresh actually fails, stale and error surface immediately.
+  responseMode = 'failed'
+  const failed = await Effect.runPromise(
+    loadWorkSourcePage(source, 'pipelines', '', 'all', false, {
+      ...revalidating,
+      source,
+      reader: source.reader,
+    }),
+  )
+  expect(failed.stale).toBe(true)
+  expect(failed.error).toBe('GitHub rate limit exceeded')
+})

@@ -2400,7 +2400,10 @@ export function registerBrowser(
         keepOnTop()
         popup.on('show', keepOnTop)
         popup.on('restore', keepOnTop)
-        if (process.platform === 'linux') popup.setVisibleOnAllWorkspaces(true)
+        if (process.platform === 'darwin')
+          popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+        else if (process.platform === 'linux') popup.setVisibleOnAllWorkspaces(true)
+        if (!popup.isDestroyed()) popup.showInactive()
         view.webContents.setBackgroundThrottling(false)
         // A PiP document must never navigate away from its inherited origin.
         contents.on('will-navigate', (event) => event.preventDefault())

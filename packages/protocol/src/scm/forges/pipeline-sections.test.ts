@@ -1,8 +1,10 @@
 import { expect, it } from 'vite-plus/test'
 import {
   combinePipelineSections,
+  combinePipelineSectionsForDisplay,
   matchingPipelineSection,
   pipelineRevision,
+  samePipelineRun,
   type ForgePipelineDetail,
 } from './forge-work'
 
@@ -70,4 +72,37 @@ it('pins GitHub attempts while using update time for providers without attempts'
   expect(pipelineRevision({ ...overview.run, attempt: undefined })).not.toBe(
     pipelineRevision({ ...overview.run, attempt: undefined, updatedAt: 'later' }),
   )
+})
+it('retains same-run jobs and graph for display across attempt-less updatedAt ticks only', () => {
+  const attemptlessOverview: ForgePipelineDetail = {
+    ...overview,
+    run: { ...overview.run, attempt: undefined, updatedAt: '2026-10-15T10:00:30Z' },
+  }
+  const previousJobs: ForgePipelineDetail = {
+    ...overview,
+    run: { ...overview.run, attempt: undefined, updatedAt: '2026-10-15T10:00:00Z' },
+    jobs: [job],
+    next: '2',
+  }
+  const previousGraph: ForgePipelineDetail = {
+    ...overview,
+    run: { ...overview.run, attempt: undefined, updatedAt: '2026-10-15T10:00:00Z' },
+    graph: [{ id: 'build', name: 'Build', needs: [], jobIds: ['1'] }],
+  }
+  expect(matchingPipelineSection(attemptlessOverview, previousJobs)).toBe(false)
+  expect(samePipelineRun(attemptlessOverview, previousJobs)).toBe(true)
+  expect(
+    combinePipelineSectionsForDisplay(attemptlessOverview, previousJobs, previousGraph),
+  ).toMatchObject({
+    run: attemptlessOverview.run,
+    jobs: [job],
+    next: undefined,
+    graph: previousGraph.graph,
+  })
+  // Never retain across a different attempt, SHA, run, URL, or destination.
+  const nextAttempt = { ...overview, run: { ...overview.run, attempt: 3 } }
+  expect(samePipelineRun(nextAttempt, { ...overview, jobs: [job] })).toBe(false)
+  expect(
+    combinePipelineSectionsForDisplay(nextAttempt, { ...overview, jobs: [job] }, undefined),
+  ).toEqual(nextAttempt)
 })

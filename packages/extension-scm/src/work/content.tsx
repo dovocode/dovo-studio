@@ -147,12 +147,22 @@ export function WorkContent({
   const [issueOverview, setIssue, issueRef] = useApplicationState<ForgeIssueDetail | undefined>(
     () =>
       initialIssue && initialSelected === initialIssue.id
-        ? { issue: initialIssue, comments: [], stale: true }
+        ? {
+            issue: initialIssue,
+            destination: initialIssue.destination,
+            comments: [],
+            stale: true,
+          }
         : undefined,
   )
   const [pipelineOverview, setPipeline] = useApplicationState<PipelineDetail | undefined>(() =>
     initialPipeline && initialSelected === initialPipeline.id
-      ? { run: initialPipeline, jobs: [], stale: true }
+      ? {
+          run: initialPipeline,
+          destination: initialPipeline.destination,
+          jobs: [],
+          stale: true,
+        }
       : undefined,
   )
   const pipelineRef = useRef<PipelineDetail | undefined>(pipelineOverview)
@@ -502,14 +512,24 @@ export function WorkContent({
       if (sameSource && value?.issue.id === selected) return value
       if (memoryCached?.issue?.issue.id === selected) return memoryCached.issue
       if (initialIssue && selected === initialIssue.id)
-        return { issue: initialIssue, comments: [], stale: true }
+        return {
+          issue: initialIssue,
+          destination: initialIssue.destination,
+          comments: [],
+          stale: true,
+        }
       return undefined
     })
     setPipeline((value) => {
       if (sameSource && value?.run.id === selected) return value
       if (memoryCached?.pipeline?.run.id === selected) return memoryCached.pipeline
       if (initialPipeline && selected === initialPipeline.id)
-        return { run: initialPipeline, jobs: [], stale: true }
+        return {
+          run: initialPipeline,
+          destination: initialPipeline.destination,
+          jobs: [],
+          stale: true,
+        }
       return undefined
     })
     if (!sameSource) {
@@ -519,6 +539,9 @@ export function WorkContent({
     }
     let lastIssue: ForgeIssueDetail | undefined
     let savedIssue: ForgeIssueDetail | undefined
+    let swrPending = false
+    let hadFreshList = false
+    let lastListRows: Array<ForgeIssue | ForgePipeline> | undefined
     // Saved content can appear first, but it never holds the live request.
     void (async () => {
       if (selected && readCache && (revision === 0 || !sameSource)) {
@@ -591,6 +614,7 @@ export function WorkContent({
           if (reader && reader.key !== originKey)
             data = { ...data, destination, run: { ...data.run, destination } }
           liveDetail = true
+          swrPending = !!data.stale && !data.refreshError
           const existing = pipelineRef.current
           const keepFresh =
             !refresh &&
@@ -711,6 +735,7 @@ export function WorkContent({
               if (reader && reader.key !== originKey)
                 data = { ...data, destination, issue: { ...data.issue, destination } }
               liveDetail = true
+              swrPending = !!data.stale && !data.refreshError
               setIssue(data)
               rememberWorkDetail(readCache, detailKey, { issue: data })
               setStale(!!data.stale || !!data.refreshError)
@@ -741,16 +766,25 @@ export function WorkContent({
                   forgePipelinePageSchema,
                 )
           if (current()) {
+            swrPending = !!data.stale && !data.refreshError
+            const sameItems =
+              lastListRows !== undefined &&
+              JSON.stringify(lastListRows) === JSON.stringify(data.items)
+            const keepFreshList =
+              !refresh && !!data.stale && !data.refreshError && hadFreshList && sameItems
+            if (!data.stale && !data.refreshError) hadFreshList = true
+            lastListRows = data.items
             setRows((previous) =>
               JSON.stringify(previous) === JSON.stringify(data.items) ? previous : data.items,
             )
             setNext(data.next)
-            setStale(!!data.stale || !!data.refreshError)
+            setStale(keepFreshList ? false : !!data.stale || !!data.refreshError)
             setError(data.refreshError ?? '')
           }
         }
         if (selected) await save(optionsKey, opts)
       } catch (error) {
+        swrPending = false
         const { reader } = latestReader.current
         if (reader) void Effect.runPromise(recheckSourceReader(reader, error))
         if (current()) {
@@ -768,14 +802,16 @@ export function WorkContent({
         catch: (error) => (error instanceof Error ? error : new Error(String(error))),
       }),
       {
-        interval: () =>
-          jiraSourceId
-            ? errorRef.current || issueRef.current?.refreshError
-              ? 60_000
-              : issueRef.current?.stale
-                ? 2_000
-                : 30_000
-            : 30_000,
+        interval: () => {
+          if (
+            errorRef.current ||
+            issueRef.current?.refreshError ||
+            pipelineRef.current?.refreshError
+          )
+            return 60_000
+          if (jiraSourceId) return issueRef.current?.stale ? 2_000 : 30_000
+          return swrPending ? 2_000 : 30_000
+        },
         onError: (error) => {
           if (!stopped) setError(error.message)
         },

@@ -89,9 +89,10 @@ export function usePullPipelineRuns({
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
   const [notice, setNotice] = useApplicationState('')
-  const [fresh, setFresh] = useApplicationState(false)
+  const [fresh, setFresh, freshRef] = useApplicationState(false)
   const generation = useRef(0)
   const pending = useRef(false)
+  const swrPending = useRef(false)
   const stored = useRef<ForgePipeline[]>(initialSaved?.items ?? [])
   const lastSignature = useRef('')
   const depth = useRef(initialSaved?.loadedPages ?? 1)
@@ -204,7 +205,15 @@ export function usePullPipelineRuns({
           ).values(),
         ]
         const nextDepth = cursor ? Math.min(500, depth.current + 1) : pages
-        const nextFresh = !page.stale && !page.refreshError
+        swrPending.current = !!page.stale && !page.refreshError
+        const keepFresh =
+          !refresh &&
+          !cursor &&
+          !!page.stale &&
+          !page.refreshError &&
+          freshRef.current &&
+          JSON.stringify(stored.current) === JSON.stringify(items)
+        const nextFresh = keepFresh || (!page.stale && !page.refreshError)
         const nextError = page.refreshError ?? ''
         const signature = JSON.stringify({
           items,
@@ -240,6 +249,7 @@ export function usePullPipelineRuns({
           }
         }
       } catch (cause) {
+        swrPending.current = false
         if (current === generation.current) {
           setFresh(false)
           setError(cause instanceof Error ? cause.message : String(cause))
@@ -261,6 +271,7 @@ export function usePullPipelineRuns({
     const samePr = prev.prRunsIdentity === prRunsIdentity && prev.readCache === readCache
     mountedRunsRef.current = { cacheKey, prRunsIdentity, readCache }
     pending.current = false
+    swrPending.current = false
     setBusy(false)
     const retained =
       (readCache ? retainedPrRuns.get(readCache)?.get(cacheKey) : undefined) ??
@@ -303,9 +314,11 @@ export function usePullPipelineRuns({
       ),
       {
         interval: () =>
-          stored.current.some((run) => pipelineSignal(run.status).phase === 'active')
-            ? 10_000
-            : 30_000,
+          swrPending.current
+            ? 2_000
+            : stored.current.some((run) => pipelineSignal(run.status).phase === 'active')
+              ? 10_000
+              : 30_000,
         enabled: () => document.visibilityState === 'visible',
         onError: () => {},
       },

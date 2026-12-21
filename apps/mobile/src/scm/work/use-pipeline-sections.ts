@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { Effect, Schema } from 'effect'
 import {
-  combinePipelineSections,
+  combinePipelineSectionsForDisplay,
   matchingPipelineSection,
   pipelineRevision,
+  samePipelineRun,
   forgePipelineDetailSchema,
   mutableStruct,
   type ForgePipelineDetail,
@@ -38,9 +39,39 @@ const cachedSchema = mutableStruct({
     ),
   ),
 })
+const MAX_RETAINED_PIPELINE_SECTIONS = 64
+const retainedPipelineSections = new WeakMap<object, Map<string, ForgePipelineDetail>>()
+function rememberPipelineSection(
+  owner: object | null | undefined,
+  key: string,
+  value: ForgePipelineDetail,
+) {
+  if (!owner) return
+  let map = retainedPipelineSections.get(owner)
+  if (!map) {
+    map = new Map()
+    retainedPipelineSections.set(owner, map)
+  }
+  map.delete(key)
+  map.set(key, value)
+  while (map.size > MAX_RETAINED_PIPELINE_SECTIONS) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
+
 function useSection(input: Input, section: Section) {
   const { overview, cacheKey, readCache, enabled, refreshToken, load } = input
   const revision = overview ? pipelineRevision(overview.run) : ''
+  const identityKey = JSON.stringify([
+    cacheKey,
+    'section',
+    section,
+    overview?.run.attempt,
+    overview?.run.sha,
+    overview?.destination,
+    overview?.run.url,
+  ])
   const key = JSON.stringify([
     cacheKey,
     'section',
@@ -51,18 +82,27 @@ function useSection(input: Input, section: Section) {
   ])
   const [state, setState] = useApplicationState<{
     scope: string
+    identity: string
     value?: ForgePipelineDetail
+    retained: boolean
     error: string
     cacheError: string
     busy: boolean
     tick: number
-  }>({
-    scope: key,
-    value: undefined,
-    error: '',
-    cacheError: '',
-    busy: false,
-    tick: 0,
+  }>(() => {
+    const initial =
+      (readCache ? retainedPipelineSections.get(readCache)?.get(key) : undefined) ??
+      (readCache ? retainedPipelineSections.get(readCache)?.get(identityKey) : undefined)
+    return {
+      scope: key,
+      identity: identityKey,
+      value: initial ? { ...initial, stale: true } : undefined,
+      retained: !!initial,
+      error: '',
+      cacheError: '',
+      busy: false,
+      tick: 0,
+    }
   })
   const forceNext = useRef(false)
   const moreNext = useRef<string | undefined>(undefined)
@@ -70,29 +110,43 @@ function useSection(input: Input, section: Section) {
   const token = useRef(refreshToken)
   const loadRef = useRef(load)
   loadRef.current = load
-  const currentValue = state.scope === key ? state.value : undefined
+  const currentValue =
+    state.scope === key || state.identity === identityKey ? state.value : undefined
   const latestValue = useRef<ForgePipelineDetail | undefined>(currentValue)
   latestValue.current = currentValue
-  const mountedScope = useRef({ key, readCache })
+  const mountedScope = useRef({ key, identityKey, readCache })
   useEffect(() => {
-    if (mountedScope.current.key === key && mountedScope.current.readCache === readCache) return
-    mountedScope.current = { key, readCache }
-    depth.current = 1
+    const prev = mountedScope.current
+    if (prev.key === key && prev.readCache === readCache) return
+    const sameRun = prev.identityKey === identityKey && prev.readCache === readCache
+    mountedScope.current = { key, identityKey, readCache }
+    if (!sameRun) depth.current = 1
     moreNext.current = undefined
-    latestValue.current = undefined
+    const retained =
+      (readCache ? retainedPipelineSections.get(readCache)?.get(key) : undefined) ??
+      (sameRun && latestValue.current
+        ? latestValue.current
+        : readCache
+          ? retainedPipelineSections.get(readCache)?.get(identityKey)
+          : undefined)
+    const seeded = retained ? (sameRun ? retained : { ...retained, stale: true }) : undefined
+    latestValue.current = seeded
     setState((current) => ({
       ...current,
       scope: key,
-      value: undefined,
+      identity: identityKey,
+      value: seeded,
+      retained: !!seeded,
       error: '',
       cacheError: '',
       busy: false,
     }))
-  }, [key, readCache])
+  }, [key, identityKey, readCache])
   useEffect(() => {
     let stopped = false
     let hydrated = false
     let hydrationError = ''
+    let swrPending = false
     setState((current) => (current.cacheError ? { ...current, cacheError: '' } : current))
     const invalidated = token.current !== refreshToken
     if (invalidated) {
@@ -112,9 +166,24 @@ function useSection(input: Input, section: Section) {
     const loadSection = async () => {
       const publish = async (value: ForgePipelineDetail, pages: number) => {
         if (stopped) return
-        latestValue.current = value
-        setState((current) => ({ ...current, value, error: value.refreshError ?? '' }))
-        if (matchingPipelineSection(overview, value)) {
+        const unchanged =
+          latestValue.current !== undefined &&
+          depth.current === pages &&
+          JSON.stringify(latestValue.current) === JSON.stringify(value)
+        latestValue.current = unchanged ? latestValue.current : value
+        if (!unchanged) {
+          rememberPipelineSection(readCache, key, value)
+          rememberPipelineSection(readCache, identityKey, value)
+          setState((current) => ({
+            ...current,
+            value,
+            retained: false,
+            error: value.refreshError ?? '',
+          }))
+        } else {
+          setState((current) => (current.retained ? { ...current, retained: false } : current))
+        }
+        if (!unchanged && matchingPipelineSection(overview, value)) {
           depth.current = pages
           try {
             await readCache?.write(key, { ...value, loadedPages: pages })
@@ -171,11 +240,15 @@ function useSection(input: Input, section: Section) {
         const alreadyFresh =
           matchingPipelineSection(overview, existing) && !existing?.stale && !existing?.refreshError
         // Workflow dependency graphs for a commit SHA do not change once loaded cleanly.
-        if (section === 'graph' && alreadyFresh && !refresh && !nextCursor) return
-        const showBusy = !matchingPipelineSection(overview, existing) || refresh || !!nextCursor
+        if (section === 'graph' && alreadyFresh && !refresh && !nextCursor) {
+          swrPending = false
+          return
+        }
+        const showBusy = !samePipelineRun(overview, existing) || refresh || !!nextCursor
         if (showBusy) setState((current) => ({ ...current, busy: true }))
         let value = await loadRef.current(section, nextCursor, refresh, revision)
         if (stopped) return
+        swrPending = !!value.stale && !value.refreshError
         if (
           !refresh &&
           !nextCursor &&
@@ -218,10 +291,12 @@ function useSection(input: Input, section: Section) {
               stale: value.stale || next.stale,
               refreshError: value.refreshError ?? next.refreshError,
             }
+            swrPending = !!value.stale && !value.refreshError
             await publish(value, ++pages)
           }
         }
       } catch (error) {
+        swrPending = false
         if (!stopped)
           setState((current) => ({
             ...current,
@@ -238,7 +313,7 @@ function useSection(input: Input, section: Section) {
         catch: (error) => (error instanceof Error ? error : new Error(String(error))),
       }),
       {
-        interval: 30000,
+        interval: () => (swrPending ? 2_000 : 30_000),
         onError: (error) => {
           if (!stopped) setState((current) => ({ ...current, error: error.message }))
         },
@@ -255,7 +330,9 @@ function useSection(input: Input, section: Section) {
   }, [key, cacheKey, readCache, enabled, refreshToken, state.tick])
   return {
     detail: currentValue,
-    ready: matchingPipelineSection(overview, currentValue),
+    retained: state.retained,
+    ready:
+      matchingPipelineSection(overview, currentValue) || samePipelineRun(overview, currentValue),
     busy: state.scope === key && state.busy,
     error:
       (state.scope === key ? state.error || state.cacheError : '') ||
@@ -283,9 +360,14 @@ export function usePipelineSections(input: Input) {
   const graph = useSection(input, 'graph')
   const refresh = useRef(input.refreshOverview)
   refresh.current = input.refreshOverview
-  const discovered = [jobs.detail, graph.detail].find(
-    (value) => value && input.overview && !matchingPipelineSection(input.overview, value),
-  )
+  const discovered = [jobs, graph].find(
+    (section) =>
+      !section.retained &&
+      section.detail &&
+      !section.detail.stale &&
+      input.overview &&
+      !matchingPipelineSection(input.overview, section.detail),
+  )?.detail
   const discoveredKey = discovered
     ? JSON.stringify([
         input.cacheKey,
@@ -312,5 +394,9 @@ export function usePipelineSections(input: Input) {
     if (driftOnly) lastDriftRefresh.current = now
     refresh.current()
   }, [discoveredKey, driftOnly])
-  return { jobs, graph, detail: combinePipelineSections(input.overview, jobs.detail, graph.detail) }
+  return {
+    jobs,
+    graph,
+    detail: combinePipelineSectionsForDisplay(input.overview, jobs.detail, graph.detail),
+  }
 }

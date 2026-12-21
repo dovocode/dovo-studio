@@ -28,6 +28,7 @@ import {
   forgeIssueDetailSchema,
   forgePipelineDetailSchema,
   forgePipelineComparisonSchema,
+  matchingPipelineSection,
   pipelineRevision,
   pipelineSignal,
   forgeWorkResultSchema,
@@ -400,6 +401,7 @@ function WorkItemContent({
         }
       }),
     )
+    let swrPending = false
     const load = Effect.suspend(() => {
       if (
         pending.current ||
@@ -435,10 +437,30 @@ function WorkItemContent({
           if (!valid()) return
           assertWorkSource(mode, data.run.url, expectedURL)
           liveDetail = true
-          setPipeline(data)
-          setStale(!!data.stale || !!data.refreshError)
-          setError(data.refreshError ?? '')
-          yield* readCache?.writeEffect(detailKey, { ...data, overviewOnly: true }) ?? Effect.void
+          swrPending = !!data.stale && !data.refreshError
+          const existing = pipelineRef.current
+          const keepFresh =
+            !refresh &&
+            data.stale &&
+            !data.refreshError &&
+            existing &&
+            !existing.stale &&
+            !existing.refreshError &&
+            matchingPipelineSection(existing, data)
+          if (!keepFresh) {
+            const samePipeline =
+              existing !== undefined && JSON.stringify(existing) === JSON.stringify(data)
+            if (!samePipeline) setPipeline(data)
+            setStale(!!data.stale || !!data.refreshError)
+            setError(data.refreshError ?? '')
+            if (!samePipeline)
+              yield* (
+                readCache?.writeEffect(detailKey, { ...data, overviewOnly: true }) ?? Effect.void
+              )
+          } else {
+            setStale(false)
+            setError(data.refreshError ?? '')
+          }
           return
         }
         if (jiraSourceId && mode === 'issues') {
@@ -534,6 +556,7 @@ function WorkItemContent({
       }).pipe(
         Effect.catch((cause) =>
           nativeEffect(() => {
+            swrPending = false
             if (!stopped) {
               setStale(true)
               setError(cause instanceof Error ? cause.message : String(cause))
@@ -551,14 +574,12 @@ function WorkItemContent({
       )
     })
     const polling = startPolling(semaphore.withPermits(1)(load), {
-      interval: () =>
-        jiraSourceId
-          ? errorRef.current || issueRef.current?.refreshError
-            ? 60_000
-            : issueRef.current?.stale
-              ? 2_000
-              : 30_000
-          : 30_000,
+      interval: () => {
+        if (errorRef.current || issueRef.current?.refreshError || pipelineRef.current?.refreshError)
+          return 60_000
+        if (jiraSourceId) return issueRef.current?.stale ? 2_000 : 30_000
+        return swrPending ? 2_000 : 30_000
+      },
       onError: () => {},
     })
     const subscription = AppState.addEventListener('change', (state) => {

@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { Effect, Schema } from 'effect'
 import {
-  combinePipelineSections,
+  combinePipelineSectionsForDisplay,
   matchingPipelineSection,
   pipelineRevision,
+  samePipelineRun,
   forgePipelineDetailSchema,
   mutableStruct,
   type ForgePipelineDetail,
@@ -83,6 +84,7 @@ function useSection(input: Input, section: Section) {
     scope: string
     identity: string
     value?: ForgePipelineDetail
+    retained: boolean
     error: string
     cacheError: string
     busy: boolean
@@ -95,6 +97,7 @@ function useSection(input: Input, section: Section) {
       scope: key,
       identity: identityKey,
       value: initial ? { ...initial, stale: true } : undefined,
+      retained: !!initial,
       error: '',
       cacheError: '',
       busy: false,
@@ -126,15 +129,16 @@ function useSection(input: Input, section: Section) {
         : readCache
           ? retainedPipelineSections.get(readCache)?.get(identityKey)
           : undefined)
-    const seeded = retained ? { ...retained, stale: true } : undefined
+    // Preserve live freshness across same-run updatedAt ticks so active runs keep rendering
+    // their jobs and workflow without flashing "Loading..." or "showing cached data."
+    const seeded = retained ? (sameRun ? retained : { ...retained, stale: true }) : undefined
     latestValue.current = seeded
     setState((current) => ({
       ...current,
       scope: key,
       identity: identityKey,
-      // Keep the previous jobs/graph visible as stale across running pipeline updatedAt
-      // changes so active runs do not flash blank on every overview poll.
       value: seeded,
+      retained: !!seeded,
       error: '',
       cacheError: '',
       busy: false,
@@ -144,6 +148,7 @@ function useSection(input: Input, section: Section) {
     let stopped = false
     let hydrated = false
     let hydrationError = ''
+    let swrPending = false
     setState((current) => (current.cacheError ? { ...current, cacheError: '' } : current))
     const invalidated = token.current !== refreshToken
     if (invalidated) {
@@ -171,7 +176,14 @@ function useSection(input: Input, section: Section) {
         if (!unchanged) {
           rememberPipelineSection(readCache, key, value)
           rememberPipelineSection(readCache, identityKey, value)
-          setState((current) => ({ ...current, value, error: value.refreshError ?? '' }))
+          setState((current) => ({
+            ...current,
+            value,
+            retained: false,
+            error: value.refreshError ?? '',
+          }))
+        } else {
+          setState((current) => (current.retained ? { ...current, retained: false } : current))
         }
         if (!unchanged && matchingPipelineSection(overview, value)) {
           depth.current = pages
@@ -230,11 +242,15 @@ function useSection(input: Input, section: Section) {
         const alreadyFresh =
           matchingPipelineSection(overview, existing) && !existing?.stale && !existing?.refreshError
         // Workflow dependency graphs for a commit SHA do not change once loaded cleanly.
-        if (section === 'graph' && alreadyFresh && !refresh && !nextCursor) return
-        const showBusy = !matchingPipelineSection(overview, existing) || refresh || !!nextCursor
+        if (section === 'graph' && alreadyFresh && !refresh && !nextCursor) {
+          swrPending = false
+          return
+        }
+        const showBusy = !samePipelineRun(overview, existing) || refresh || !!nextCursor
         if (showBusy) setState((current) => ({ ...current, busy: true }))
         let value = await loadRef.current(section, nextCursor, refresh, revision)
         if (stopped) return
+        swrPending = !!value.stale && !value.refreshError
         if (
           !refresh &&
           !nextCursor &&
@@ -277,10 +293,12 @@ function useSection(input: Input, section: Section) {
               stale: value.stale || next.stale,
               refreshError: value.refreshError ?? next.refreshError,
             }
+            swrPending = !!value.stale && !value.refreshError
             await publish(value, ++pages)
           }
         }
       } catch (error) {
+        swrPending = false
         if (!stopped)
           setState((current) => ({
             ...current,
@@ -297,7 +315,7 @@ function useSection(input: Input, section: Section) {
         catch: (error) => (error instanceof Error ? error : new Error(String(error))),
       }),
       {
-        interval: 30000,
+        interval: () => (swrPending ? 2_000 : 30_000),
         onError: (error) => {
           if (!stopped) setState((current) => ({ ...current, error: error.message }))
         },
@@ -312,7 +330,9 @@ function useSection(input: Input, section: Section) {
   }, [key, cacheKey, readCache, enabled, refreshToken, state.tick])
   return {
     detail: currentValue,
-    ready: matchingPipelineSection(overview, currentValue),
+    retained: state.retained,
+    ready:
+      matchingPipelineSection(overview, currentValue) || samePipelineRun(overview, currentValue),
     busy: state.scope === key && state.busy,
     error:
       (state.scope === key ? state.error || state.cacheError : '') ||
@@ -340,10 +360,14 @@ export function usePipelineSections(input: Input) {
   const graph = useSection(input, 'graph')
   const refresh = useRef(input.refreshOverview)
   refresh.current = input.refreshOverview
-  const discovered = [jobs.detail, graph.detail].find(
-    (value) =>
-      value && !value.stale && input.overview && !matchingPipelineSection(input.overview, value),
-  )
+  const discovered = [jobs, graph].find(
+    (section) =>
+      !section.retained &&
+      section.detail &&
+      !section.detail.stale &&
+      input.overview &&
+      !matchingPipelineSection(input.overview, section.detail),
+  )?.detail
   const discoveredKey = discovered
     ? JSON.stringify([
         input.cacheKey,
@@ -370,5 +394,9 @@ export function usePipelineSections(input: Input) {
     if (driftOnly) lastDriftRefresh.current = now
     refresh.current()
   }, [discoveredKey, driftOnly])
-  return { jobs, graph, detail: combinePipelineSections(input.overview, jobs.detail, graph.detail) }
+  return {
+    jobs,
+    graph,
+    detail: combinePipelineSectionsForDisplay(input.overview, jobs.detail, graph.detail),
+  }
 }

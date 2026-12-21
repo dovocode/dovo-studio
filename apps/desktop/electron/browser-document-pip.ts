@@ -73,6 +73,8 @@ export function documentPipWindowOptions(
   }
   return {
     frame: false,
+    show: false,
+    ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
     alwaysOnTop: true,
     useContentSize: true,
     autoHideMenuBar: true,
@@ -119,6 +121,8 @@ export function installDocumentPictureInPicture(
   const open = window.open.bind(window)
   const close = window.close
   const apply = Reflect.apply
+  const setTimer = window.setTimeout.bind(window)
+  const clearTimer = window.clearTimeout.bind(window)
   // Bind Function.call to each captured native method; receivers are supplied explicitly below.
   const dispatch = EventTarget.prototype.dispatchEvent.call.bind(
     EventTarget.prototype.dispatchEvent,
@@ -126,11 +130,45 @@ export function installDocumentPictureInPicture(
   const add = EventTarget.prototype.addEventListener.call.bind(
     EventTarget.prototype.addEventListener,
   )
+  const AUTOMATIC_ACTIVATION_MS = 5000
+  const HANDLER_FALLBACK_DELAY_MS = 350
   let current: Window | null = null
   let visibilityRevision = 0
   let automaticRevision: number | undefined
+  let automaticActivationTimer: number | undefined
+  let automaticFallbackTimer: number | undefined
+  let pendingAutomaticRequests = 0
   let automaticWindow: Window | null = null
   let automaticVideo: HTMLVideoElement | null = null
+  const clearAutomaticFallback = () => {
+    if (automaticFallbackTimer !== undefined) {
+      clearTimer(automaticFallbackTimer)
+      automaticFallbackTimer = undefined
+    }
+  }
+  const clearAutomaticActivation = () => {
+    automaticRevision = undefined
+    if (automaticActivationTimer !== undefined) {
+      clearTimer(automaticActivationTimer)
+      automaticActivationTimer = undefined
+    }
+    clearAutomaticFallback()
+  }
+  const grantAutomaticActivation = (revision: number) => {
+    clearAutomaticActivation()
+    automaticRevision = revision
+    automaticActivationTimer = setTimer(() => {
+      automaticActivationTimer = undefined
+      if (automaticRevision === revision) automaticRevision = undefined
+    }, AUTOMATIC_ACTIVATION_MS)
+  }
+  const exitAutomaticVideo = () => {
+    if (automaticVideo && document.pictureInPictureElement === automaticVideo)
+      void document
+        .exitPictureInPicture()
+        .catch((error) => console.warn('Could not return automatic PiP to the tab.', error))
+    automaticVideo = null
+  }
   const automaticActive = () =>
     automaticRevision !== undefined && automaticRevision === visibilityRevision && document.hidden
   let enterHandler: ((event: Event) => void) | null = null
@@ -156,8 +194,8 @@ export function installDocumentPictureInPicture(
           'Opening a PiP window from a PiP window is not allowed.',
           'NotAllowedError',
         )
-      const revision = automaticRevision
-      if (!navigator.userActivation.isActive && !automaticActive())
+      const revision = automaticActive() ? automaticRevision : undefined
+      if (!navigator.userActivation.isActive && revision === undefined)
         throw new DOMException('Document PiP requires a user gesture.', 'NotAllowedError')
       const width = Number(options.width ?? 0)
       const height = Number(options.height ?? 0)
@@ -165,7 +203,16 @@ export function installDocumentPictureInPicture(
         throw new TypeError('PiP dimensions must be finite non-negative numbers.')
       if (width > 0 !== height > 0)
         throw new RangeError('Provide both a width and a height, or neither.')
-      const name = await authorize(revision !== undefined)
+      if (revision !== undefined) {
+        clearAutomaticFallback()
+        pendingAutomaticRequests++
+      }
+      let name: string | null
+      try {
+        name = await authorize(revision !== undefined)
+      } finally {
+        if (revision !== undefined) pendingAutomaticRequests--
+      }
       if (revision !== undefined && (revision !== visibilityRevision || !document.hidden))
         throw new DOMException('The tab became visible before PiP could open.', 'AbortError')
       if (!name)
@@ -182,7 +229,11 @@ export function installDocumentPictureInPicture(
       )
       if (!child) throw new DOMException('The PiP window could not open.', 'NotAllowedError')
       current = child
-      if (revision !== undefined) automaticWindow = child
+      if (revision !== undefined) {
+        clearAutomaticActivation()
+        exitAutomaticVideo()
+        automaticWindow = child
+      }
       // Relative links and assets retain the opener's base, just as in Document PiP.
       const base = child.document.createElement('base')
       base.href = document.baseURI
@@ -237,13 +288,6 @@ export function installDocumentPictureInPicture(
   }
   let entering = false
   let wasHidden = document.hidden
-  const exitAutomaticVideo = () => {
-    if (automaticVideo && document.pictureInPictureElement === automaticVideo)
-      void document
-        .exitPictureInPicture()
-        .catch((error) => console.warn('Could not return automatic PiP to the tab.', error))
-    automaticVideo = null
-  }
   add(
     document,
     'enterpictureinpicture',
@@ -273,7 +317,7 @@ export function installDocumentPictureInPicture(
         api.window
       )
         return
-      automaticRevision = revision
+      grantAutomaticActivation(revision)
       if (handler) {
         try {
           await handler({ reason: 'contentoccluded' })
@@ -283,13 +327,42 @@ export function installDocumentPictureInPicture(
           if (!(error instanceof DOMException) || error.name !== 'NotAllowedError') throw error
           if (api.window || !(await enterVideo())) throw error
         }
+        if (
+          automaticActive() &&
+          !pendingAutomaticRequests &&
+          !api.window &&
+          !document.pictureInPictureElement
+        ) {
+          // Sites like Teams may dispatch requestWindow() asynchronously after returning
+          // from the MediaSession action handler. Give them a brief grace window before
+          // falling back to native video PiP while keeping transient activation alive.
+          clearAutomaticFallback()
+          automaticFallbackTimer = setTimer(() => {
+            automaticFallbackTimer = undefined
+            if (
+              !automaticActive() ||
+              pendingAutomaticRequests ||
+              api.window ||
+              document.pictureInPictureElement
+            )
+              return
+            void enterVideo().catch((error) => {
+              if (revision === visibilityRevision && document.hidden)
+                console.warn('Could not enter automatic picture-in-picture.', error)
+            })
+          }, HANDLER_FALLBACK_DELAY_MS)
+        }
+        return
       }
-      if (automaticActive() && !api.window && !document.pictureInPictureElement) await enterVideo()
+      if (automaticActive() && !api.window && !document.pictureInPictureElement) {
+        await enterVideo()
+        clearAutomaticActivation()
+      }
     } catch (error) {
+      clearAutomaticActivation()
       if (revision === visibilityRevision && document.hidden)
         console.warn('Could not enter automatic picture-in-picture.', error)
     } finally {
-      automaticRevision = undefined
       entering = false
       // A newer leave may have arrived while the previous authorization/handler was pending.
       if (document.hidden && revision !== visibilityRevision)
@@ -302,8 +375,13 @@ export function installDocumentPictureInPicture(
     wasHidden = hidden
     visibilityRevision++
     if (!hidden) {
-      if (automaticWindow && !automaticWindow.closed) apply(close, automaticWindow, [])
-      automaticWindow = null
+      clearAutomaticActivation()
+      if (automaticWindow) {
+        const closing = automaticWindow
+        automaticWindow = null
+        if (current === closing) current = null
+        if (!closing.closed) apply(close, closing, [])
+      }
       exitAutomaticVideo()
       return
     }

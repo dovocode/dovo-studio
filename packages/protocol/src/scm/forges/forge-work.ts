@@ -289,7 +289,8 @@ export type ForgePipelineComparison = typeof forgePipelineComparisonSchema.Type
 export function pipelineRevision(run: ForgePipeline) {
   return JSON.stringify([run.sha, run.attempt ?? run.updatedAt])
 }
-export function matchingPipelineSection(
+/** Same pipeline run and attempt on the same destination, allowing updatedAt progression. */
+export function samePipelineRun(
   overview: ForgePipelineDetail | undefined,
   section: ForgePipelineDetail | undefined,
 ) {
@@ -299,6 +300,18 @@ export function matchingPipelineSection(
     overview.run.id === section.run.id &&
     overview.run.url === section.run.url &&
     overview.destination === section.destination &&
+    overview.run.sha === section.run.sha &&
+    overview.run.attempt === section.run.attempt
+  )
+}
+export function matchingPipelineSection(
+  overview: ForgePipelineDetail | undefined,
+  section: ForgePipelineDetail | undefined,
+) {
+  return (
+    samePipelineRun(overview, section) &&
+    !!overview &&
+    !!section &&
     pipelineRevision(overview.run) === pipelineRevision(section.run)
   )
 }
@@ -316,6 +329,25 @@ export function combinePipelineSections(
     next: currentJobs?.next,
     graph: currentGraph?.graph,
     graphNotice: currentGraph?.graphNotice,
+  }
+}
+/** Retain same-run jobs and graph while a newer updatedAt revision loads on attempt-less providers. */
+export function combinePipelineSectionsForDisplay(
+  overview: ForgePipelineDetail | undefined,
+  jobs: ForgePipelineDetail | undefined,
+  graph: ForgePipelineDetail | undefined,
+): ForgePipelineDetail | undefined {
+  if (!overview) return undefined
+  const exactJobs = matchingPipelineSection(overview, jobs)
+  const displayJobs = exactJobs || samePipelineRun(overview, jobs) ? jobs : undefined
+  const displayGraph =
+    matchingPipelineSection(overview, graph) || samePipelineRun(overview, graph) ? graph : undefined
+  return {
+    ...overview,
+    jobs: displayJobs?.jobs ?? [],
+    next: exactJobs ? jobs?.next : undefined,
+    graph: displayGraph?.graph,
+    graphNotice: displayGraph?.graphNotice,
   }
 }
 export const forgeDefinitionsSchema = mutableStruct({

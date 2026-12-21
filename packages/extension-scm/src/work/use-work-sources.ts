@@ -229,6 +229,7 @@ export function useWorkSources(
     })
     lastCollection.current = collection
     const liveSources = new Set<string>()
+    const revalidatingSources = new Set<string>()
     const hydrated = Effect.runSync(
       Effect.cached(
         Effect.forEach(
@@ -314,6 +315,8 @@ export function useWorkSources(
               },
             )
             liveSources.add(source.key)
+            if (page.liveFirstPage?.stale && !page.error) revalidatingSources.add(source.key)
+            else revalidatingSources.delete(source.key)
             update(source, page)
             yield* Effect.gen(function* () {
               if (
@@ -346,14 +349,15 @@ export function useWorkSources(
             )
           }).pipe(
             Effect.catch((error) =>
-              Effect.sync(() =>
+              Effect.sync(() => {
+                revalidatingSources.delete(source.key)
                 update(source, {
                   ...(pagesRef.current[source.key] ?? { items: [] }),
                   stale: true,
                   optionsFetchedAt: undefined,
                   error: error.message,
-                }),
-              ),
+                })
+              }),
             ),
           ),
         { concurrency: 3, discard: true },
@@ -378,14 +382,18 @@ export function useWorkSources(
         .withPermits(1)(load)
         .pipe(Effect.ensuring(Effect.sync(drainPendingMore))),
       {
-        interval: () =>
-          sourceKind !== 'jira'
-            ? 30_000
-            : Object.values(pagesRef.current).some((page) => page.error || page.optionsError)
-              ? 60_000
-              : Object.values(pagesRef.current).some((page) => page.stale)
-                ? 2_000
-                : 30_000,
+        interval: () => {
+          const activePages = Object.values(pagesRef.current).filter(
+            (page) => page.reader.connected,
+          )
+          if (activePages.some((page) => page.error || page.optionsError)) return 60_000
+          if (
+            revalidatingSources.size > 0 ||
+            activePages.some((page) => page.stale || page.liveFirstPage?.stale)
+          )
+            return 2_000
+          return 30_000
+        },
         onError: () => {},
       },
     )

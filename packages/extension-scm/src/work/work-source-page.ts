@@ -126,6 +126,19 @@ export function reusableOptions<T>(
     : undefined
 }
 
+export function sameWorkPageContent(
+  left: WorkItemsPage | undefined,
+  right: WorkItemsPage | undefined,
+) {
+  return (
+    left !== undefined &&
+    right !== undefined &&
+    left.next === right.next &&
+    left.cachedAt === right.cachedAt &&
+    JSON.stringify(left.items) === JSON.stringify(right.items)
+  )
+}
+
 export function appendWorkPage(previous: WorkItemsPage, incoming: WorkItemsPage): WorkItemsPage {
   return {
     ...incoming,
@@ -243,15 +256,27 @@ export function loadWorkSourcePage(
             previous?.liveFirstPage === next ||
             (previous?.liveFirstPage !== undefined &&
               JSON.stringify(previous.liveFirstPage) === JSON.stringify(next))
-          if (
+          // Runtime SWR returns the cached payload with stale:true while refreshing in the
+          // background. Keep already-fresh rows and actions enabled until the follow-up poll lands.
+          const cleanSwrRevalidation =
             !refresh &&
-            !next.stale &&
+            !!next.stale &&
             !next.refreshError &&
-            sameFirstPage &&
+            previous !== undefined &&
             previous.reader.scope === reader.scope &&
             !previous.stale &&
             !previous.error &&
-            Date.now() - (previous.prefixCheckedAt ?? 0) < 120_000
+            sameWorkPageContent(previous.liveFirstPage, next)
+          if (
+            cleanSwrRevalidation ||
+            (!refresh &&
+              !next.stale &&
+              !next.refreshError &&
+              sameFirstPage &&
+              previous.reader.scope === reader.scope &&
+              !previous.stale &&
+              !previous.error &&
+              Date.now() - (previous.prefixCheckedAt ?? 0) < 120_000)
           ) {
             response = previous
             loadedPages = previous.loadedPages ?? 1
