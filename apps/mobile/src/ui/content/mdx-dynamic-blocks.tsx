@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Platform, Pressable, TextInput, View } from 'react-native'
+import * as ReactNative from 'react-native'
+import { Platform, Pressable, View, type TextInputProps } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { MdxUiDynamicNode, MdxUiNode, MdxUiTone } from '@dovo/protocol'
 import { Text } from './text'
@@ -9,6 +10,12 @@ import { MobileMdxSignalsContext } from './mdx-ui-blocks'
 const monoFont = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
 const SIZE_POINTS: Record<string, number> = { xs: 1, s: 2, m: 4, l: 8, xl: 13 }
 const SIZES = ['xs', 's', 'm', 'l', 'xl'] as const
+
+function MdxTextInput(props: TextInputProps) {
+  const NativeTextInput = ReactNative.TextInput
+  if (!NativeTextInput) return null
+  return <NativeTextInput {...props} />
+}
 
 function toneColor(colors: MobileTheme['colors'], tone: MdxUiTone): string {
   switch (tone) {
@@ -856,7 +863,7 @@ function MobileFilterableList({
       meta={`${filtered.length}/${node.items.length}`}
     >
       <View style={{ padding: 10, gap: 6 }}>
-        <TextInput
+        <MdxTextInput
           value={query}
           onChangeText={setQuery}
           placeholder={node.placeholder ?? uiText('Filter items…')}
@@ -957,7 +964,7 @@ function MobileSearchableGlossary({
   return (
     <CardShell title={node.title ?? uiText('Glossary')}>
       <View style={{ padding: 10, gap: 6 }}>
-        <TextInput
+        <MdxTextInput
           value={q}
           onChangeText={setQ}
           placeholder={uiText('Search terms…')}
@@ -1718,7 +1725,7 @@ function MobileQuickForm({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'qu
                 </Text>
               </Pressable>
             ) : (
-              <TextInput
+              <MdxTextInput
                 value={values[field.name] ?? ''}
                 onChangeText={(text) => setValues((v) => ({ ...v, [field.name]: text }))}
                 placeholder={field.placeholder}
