@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { MdxUiDynamicNode, MdxUiNode, MdxUiTone } from '@dovo/protocol'
 import { cn } from '../../lib/utils'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { MdxSignalsContext } from './mdx-ui-blocks'
 
 export type MdxChildrenRenderer = (nodes: readonly MdxUiNode[]) => ReactNode
@@ -2237,50 +2238,63 @@ function QuickFormView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'quic
       }
     >
       <form onSubmit={handleSubmit} className="space-y-2.5 p-3.5 text-xs">
-        {node.fields.map((field) => (
-          <label key={field.name} className="block space-y-1">
-            <span className="font-medium text-ink-secondary">{field.label}</span>
-            {field.kind === 'select' ? (
-              <select
-                value={values[field.name] ?? ''}
-                onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
-                className="w-full rounded-lg border border-border-hairline bg-surface-l2/50 px-2.5 py-1.5 text-ink-primary"
+        {node.fields.map((field) =>
+          field.kind === 'select' ? (
+            <div key={field.name} className="block space-y-1">
+              <span className="block font-medium text-ink-secondary">{field.label}</span>
+              <Select
+                value={values[field.name] || undefined}
+                onValueChange={(nextValue) => setValues((v) => ({ ...v, [field.name]: nextValue }))}
               >
-                {field.options.map((o) => (
-                  <option key={o} value={o}>
-                    {o}
-                  </option>
-                ))}
-              </select>
-            ) : field.kind === 'toggle' ? (
-              <div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setValues((v) => ({
-                      ...v,
-                      [field.name]: v[field.name] === 'true' ? 'false' : 'true',
-                    }))
-                  }
-                  className={cn(
-                    'rounded-full border px-2.5 py-0.5 font-medium',
-                    values[field.name] === 'true' ? toneBadgeClass.success : toneBadgeClass.neutral,
-                  )}
-                >
-                  {values[field.name] === 'true' ? 'Enabled' : 'Disabled'}
-                </button>
-              </div>
-            ) : (
-              <input
-                type="text"
-                value={values[field.name] ?? ''}
-                placeholder={field.placeholder}
-                onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
-                className="w-full rounded-lg border border-border-hairline bg-surface-l2/50 px-2.5 py-1.5 text-ink-primary"
-              />
-            )}
-          </label>
-        ))}
+                <SelectTrigger className="w-full rounded-lg border border-border-hairline bg-surface-l2/50 px-2.5 py-1.5 text-xs text-ink-primary">
+                  <SelectValue placeholder={field.placeholder ?? 'Select…'} />
+                </SelectTrigger>
+                <SelectContent>
+                  {field.options
+                    .filter((o) => o.length > 0)
+                    .map((o) => (
+                      <SelectItem key={o} value={o}>
+                        {o}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : (
+            <label key={field.name} className="block space-y-1">
+              <span className="font-medium text-ink-secondary">{field.label}</span>
+              {field.kind === 'toggle' ? (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setValues((v) => ({
+                        ...v,
+                        [field.name]: v[field.name] === 'true' ? 'false' : 'true',
+                      }))
+                    }
+                    className={cn(
+                      'rounded-full border px-2.5 py-0.5 font-medium',
+                      values[field.name] === 'true'
+                        ? toneBadgeClass.success
+                        : toneBadgeClass.neutral,
+                    )}
+                  >
+                    {values[field.name] === 'true' ? 'Enabled' : 'Disabled'}
+                  </button>
+                </div>
+              ) : (
+                <input
+                  type="text"
+                  value={values[field.name] ?? ''}
+                  placeholder={field.placeholder}
+                  onChange={(e) => setValues((v) => ({ ...v, [field.name]: e.target.value }))}
+                  className="w-full rounded-lg border border-border-hairline bg-surface-l2/50 px-2.5 py-1.5 text-ink-primary"
+                />
+              )}
+            </label>
+          ),
+        )}
         <button
           type="submit"
           className={cn('rounded-lg border px-3 py-1 font-semibold', toneBadgeClass.info)}
