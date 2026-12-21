@@ -578,6 +578,7 @@ export function runtimeSnapshot(
     const hostResources = markImmutableSnapshotValue(s.hostResources.sample())
     const threadGroups = markImmutableSnapshotValue(s.threadGroups.list())
     const agentWidgets = markImmutableSnapshotValue(s.agentWidgets.list())
+    const mdxSignals = markImmutableSnapshotValue(s.mdxSignals.listAll())
     const terminalBrowserOpens = markImmutableSnapshotValue(s.terminalBrowserOpen.list())
     const activeSessionGrants = markImmutableSnapshotValue(s.sessionGrants.list())
     let publicDefaults = publicDefaultsCache.get(currentDefaults)
@@ -1013,6 +1014,7 @@ export function runtimeSnapshot(
       bundledCuaSupported: true,
       cuaPerceptionSupported: true,
       mdxArtifactsSupported: true,
+      mdxSignalsSupported: true,
       agentPrepareProposalsSupported: true,
       briefsSupported: true,
       browserNativeFeaturesSupported: true,
@@ -1023,6 +1025,7 @@ export function runtimeSnapshot(
       gitPushCancelSupported: true,
       userAgentThreadsSupported: true,
       ...(agentWidgets.length ? { agentWidgets } : {}),
+      ...(mdxSignals.length ? { mdxSignals } : {}),
       ...(terminalBrowserOpens.length ? { terminalBrowserOpens } : {}),
       projectWorktreeTransfersSupported: true,
       threadHandoffsSupported: true,

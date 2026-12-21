@@ -1,10 +1,13 @@
-import { createContext, lazy, Suspense, useContext, useState } from 'react'
+import { createContext, lazy, Suspense, useContext, useMemo, useState } from 'react'
 import * as ReactNative from 'react-native'
 import { Platform, Pressable, ScrollView, View, type TextStyle, type ViewStyle } from 'react-native'
 import Svg, { Circle, Path, Polygon, Polyline } from 'react-native-svg'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import type {
-  MdxUiBlock,
+import {
+  resolveMdxUiBlock,
+  type MdxSignalDispatchResponse,
+  type MdxSignalEntry,
+  type MdxUiBlock,
   MdxUiCalloutVariant,
   MdxUiChangeType,
   MdxUiChecklistStatus,
@@ -27,7 +30,19 @@ import { openAppLink } from './open-link'
 import { Text } from './text'
 import { useTheme, type MobileTheme } from '../theme'
 
+export interface MobileMdxSignalsRuntime {
+  readonly signals: ReadonlyMap<string, MdxSignalEntry>
+  readonly supported: boolean
+  readonly dispatch?: (request: {
+    key: string
+    event: string
+    payload?: unknown
+    confirmed?: boolean
+  }) => Promise<MdxSignalDispatchResponse>
+}
+
 const MobileOpenFileContext = createContext<((path: string) => void) | undefined>(undefined)
+const MobileMdxSignalsContext = createContext<MobileMdxSignalsRuntime | undefined>(undefined)
 
 const MermaidDiagram = lazy(() =>
   import('./mermaid-diagram').then((module) => ({ default: module.MermaidDiagram })),
@@ -4206,7 +4221,160 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           ))}
         </View>
       )
+
+    case 'slot': {
+      const hasLiveNodes = Boolean(node.resolvedChildren && node.resolvedChildren.length > 0)
+      return (
+        <View style={{ gap: 8 }}>
+          {hasLiveNodes ? (
+            <MobileChildren nodes={node.resolvedChildren!} />
+          ) : node.resolvedText !== undefined ? (
+            <Text style={[styles.bodyText, { color: colors.text }]}>{node.resolvedText}</Text>
+          ) : node.children.length > 0 ? (
+            <MobileChildren nodes={node.children} />
+          ) : node.fallback ? (
+            <Text style={[styles.captionText, { color: colors.muted }]}>{node.fallback}</Text>
+          ) : null}
+        </View>
+      )
+    }
+
+    case 'signal-action':
+      return <MobileSignalActionNode node={node} />
   }
+}
+
+function MobileSignalActionNode({ node }: { node: Extract<MdxUiNode, { kind: 'signal-action' }> }) {
+  const uiText = useInterfaceText()
+  const { colors } = useTheme()
+  const runtime = useContext(MobileMdxSignalsContext)
+  const [busy, setBusy] = useState(false)
+  const [pendingConfirm, setPendingConfirm] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
+    null,
+  )
+  const accent = toneColor(colors, node.tone)
+  const disabled = busy || !runtime?.supported || !runtime?.dispatch
+
+  const run = async (confirmed: boolean) => {
+    if (!runtime?.dispatch) return
+    setBusy(true)
+    setFeedback(null)
+    try {
+      const res = await runtime.dispatch({
+        key: node.signal,
+        event: node.event,
+        payload: node.payload,
+        confirmed,
+      })
+      if (res.requiresConfirmation) {
+        setPendingConfirm(res.summary ?? uiText('Confirm {label}?', { label: node.label }))
+        return
+      }
+      setPendingConfirm(null)
+      setFeedback({ tone: 'success', text: uiText('Done') })
+    } catch (error) {
+      setPendingConfirm(null)
+      setFeedback({
+        tone: 'danger',
+        text: error instanceof Error ? error.message : uiText('Action failed'),
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handlePress = () => {
+    if (disabled) return
+    if (node.confirm && !pendingConfirm) {
+      setPendingConfirm(uiText('Confirm {label}?', { label: node.label }))
+      return
+    }
+    void run(false)
+  }
+
+  return (
+    <View style={{ gap: 6, alignSelf: 'flex-start' }}>
+      {pendingConfirm ? (
+        <View
+          style={{
+            borderRadius: 10,
+            borderWidth: 0.5,
+            borderColor: colors.warning,
+            backgroundColor: colors.surface,
+            padding: 10,
+            gap: 8,
+          }}
+        >
+          <Text style={{ fontSize: 12.5, color: colors.text }}>{pendingConfirm}</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => void run(true)}
+              style={{
+                borderRadius: 8,
+                backgroundColor: colors.accent,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                opacity: busy ? 0.5 : 1,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.background }}>
+                {busy ? uiText('Running…') : uiText('Confirm')}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => setPendingConfirm(null)}
+              style={{
+                borderRadius: 8,
+                borderWidth: 0.5,
+                borderColor: colors.border,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.muted }}>
+                {uiText('Cancel')}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          disabled={disabled}
+          onPress={handlePress}
+          style={{
+            borderRadius: 8,
+            borderWidth: 0.5,
+            borderColor: accent,
+            backgroundColor: colors.surface,
+            paddingHorizontal: 12,
+            paddingVertical: 7,
+            opacity: disabled ? 0.5 : 1,
+          }}
+        >
+          <Text style={{ fontSize: 12.5, fontWeight: '600', color: accent }}>
+            {busy ? uiText('Running…') : node.label}
+          </Text>
+        </Pressable>
+      )}
+      {feedback ? (
+        <Text
+          style={{
+            fontSize: 11.5,
+            fontWeight: '600',
+            color: feedback.tone === 'success' ? colors.success : colors.error,
+          }}
+        >
+          {feedback.text}
+        </Text>
+      ) : null}
+    </View>
+  )
 }
 
 function MobileAccordionCard({ node }: { node: Extract<MdxUiNode, { kind: 'accordion' }> }) {
@@ -4281,14 +4449,20 @@ export function MobileMdxUiBlock({
   block,
   source,
   onOpenFile,
+  mdxSignals,
 }: {
   block: MdxUiBlock
   source: string
   onOpenFile?: (path: string) => void
+  mdxSignals?: MobileMdxSignalsRuntime
 }) {
   const uiText = useInterfaceText()
   const { colors } = useTheme()
   const [showSource, setShowSource] = useState(false)
+  const resolvedBlock = useMemo(
+    () => resolveMdxUiBlock(block, mdxSignals?.signals),
+    [block, mdxSignals?.signals],
+  )
 
   return (
     <View style={styles.root}>
@@ -4318,13 +4492,15 @@ export function MobileMdxUiBlock({
           </Text>
         </View>
       ) : (
-        <MobileOpenFileContext.Provider value={onOpenFile}>
-          <View style={{ gap: 10 }}>
-            {block.nodes.map((node, index) => (
-              <MobileMdxNode key={index} node={node} />
-            ))}
-          </View>
-        </MobileOpenFileContext.Provider>
+        <MobileMdxSignalsContext.Provider value={mdxSignals}>
+          <MobileOpenFileContext.Provider value={onOpenFile}>
+            <View style={{ gap: 10 }}>
+              {resolvedBlock.nodes.map((node, index) => (
+                <MobileMdxNode key={index} node={node} />
+              ))}
+            </View>
+          </MobileOpenFileContext.Provider>
+        </MobileMdxSignalsContext.Provider>
       )}
     </View>
   )

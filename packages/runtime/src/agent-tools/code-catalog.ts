@@ -755,6 +755,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'thread_wait_barrier',
       'thread_grouping',
       'agent_widgets',
+      'mdx_signals',
       'mcp_events',
     ],
   },

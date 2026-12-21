@@ -105,13 +105,24 @@ export class McpEventSubscriptions {
     }
   >()
 
-  constructor(private db: Database.Database) {
+  constructor(
+    private db: Database.Database,
+    private onEvents?: (taskId: string, subscriptionId: string, events: McpOccurrence[]) => void,
+  ) {
     db.exec(`CREATE TABLE IF NOT EXISTS mcp_event_subscriptions (
       task_id TEXT NOT NULL,
       id TEXT NOT NULL,
       value TEXT NOT NULL,
       PRIMARY KEY (task_id, id)
     )`)
+  }
+
+  setOnEvents(
+    listener:
+      | ((taskId: string, subscriptionId: string, events: McpOccurrence[]) => void)
+      | undefined,
+  ) {
+    this.onEvents = listener
   }
 
   private load(taskId: string, id: string) {
@@ -232,8 +243,9 @@ export class McpEventSubscriptions {
     return new McpEventsClient(source.server, entry.connection)
   }
 
-  private apply(sub: Subscription, batch: McpEventBatch) {
+  private apply(sub: Subscription, batch: McpEventBatch): McpOccurrence[] | null {
     const queued: Item[] = []
+    const accepted: McpOccurrence[] = []
     const recent = new Set(sub.recent)
     let offset = sub.offset
     if (batch.truncated) queued.push({ offset: ++offset, gap: true })
@@ -245,6 +257,7 @@ export class McpEventSubscriptions {
           'MCP event exceeds the supported payload size. The cursor did not advance.',
         )
       queued.push({ offset: ++offset, event })
+      accepted.push(event)
       recent.add(event.eventId)
     }
     const inbox = [...sub.inbox, ...queued]
@@ -252,7 +265,7 @@ export class McpEventSubscriptions {
       inbox.length > MAX_INBOX_ITEMS ||
       Buffer.byteLength(JSON.stringify(inbox)) > MAX_INBOX_BYTES
     )
-      return false
+      return null
     sub.inbox = inbox
     sub.offset = offset
     sub.recent = [...recent].slice(-2048)
@@ -260,7 +273,7 @@ export class McpEventSubscriptions {
     sub.nextPollAt = batch.hasMore
       ? 0
       : Date.now() + Math.max(1000, Math.min(batch.nextPollMs, 2 ** 31 - 1))
-    return true
+    return accepted
   }
 
   private params(sub: Subscription) {
@@ -276,11 +289,13 @@ export class McpEventSubscriptions {
     const batch = await client.poll(sub.event, this.params(sub), scope.signal)
     scope.authorize()
     this.source(scope, sub)
-    if (!this.apply(sub, batch))
+    const accepted = this.apply(sub, batch)
+    if (!accepted)
       throw new HttpError(
         413,
         'MCP event batch exceeds the inbox limit. The cursor did not advance.',
       )
+    if (accepted.length > 0) this.onEvents?.(scope.taskId, sub.id, accepted)
   }
 
   private startStream(scope: Scope, sub: Subscription, client: McpEventsClient) {
@@ -312,10 +327,11 @@ export class McpEventSubscriptions {
             if (!current || this.streams.get(key) !== stream) return false
             this.source(scope, current)
             const reconnectGap = !stream.active && current.streamStarted && current.cursor === null
-            full = !this.apply(current, {
+            const accepted = this.apply(current, {
               ...batch,
               truncated: batch.truncated || reconnectGap === true,
             })
+            full = !accepted
             if (full) {
               this.streamProblems.set(
                 key,
@@ -325,6 +341,7 @@ export class McpEventSubscriptions {
             }
             current.streamStarted = true
             this.save(scope.taskId, current)
+            if (accepted && accepted.length > 0) this.onEvents?.(scope.taskId, current.id, accepted)
             this.streamProblems.delete(key)
             stream.active = true
             retryMs = 1000

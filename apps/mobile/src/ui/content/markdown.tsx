@@ -23,8 +23,11 @@ import { EnrichedMarkdownText, type MarkdownStyle } from 'react-native-enriched-
 import {
   composerReferenceStudioItems,
   composerStudioItemsSignature,
+  createRuntimeClient,
+  indexTaskMdxSignals,
   localMarkdownPath,
   markdownFileName,
+  mdxSignalDispatchResponseSchema,
   parseStudioItemsSignature,
   resolveMarkdownLink,
   runtimeComputerName,
@@ -373,10 +376,38 @@ export const Markdown = memo(function Markdown({
   const uiText = useInterfaceText()
 
   const hasStudioReference = text.includes('studio:') || text.includes('runtime:')
+  const hasMdxMarkup = text.includes('<') || text.includes('$signal:') || text.includes('{{signal:')
   const { connection, connected, studioItemsSig } = useRuntimeSelector(
     (value) => selectMarkdownConnection(value, hasStudioReference),
     sameRuntimeFields,
   )
+  const mdxSignalSnapshot = useRuntimeSelector(
+    (value) =>
+      hasMdxMarkup
+        ? {
+            supported: Boolean(value.snapshot?.mdxSignalsSupported),
+            entries: value.snapshot?.mdxSignals,
+          }
+        : undefined,
+    sameRuntimeFields,
+  )
+  const mdxSignals = useMemo(() => {
+    if (!hasMdxMarkup || !mdxSignalSnapshot || !taskId) return undefined
+    const signals = indexTaskMdxSignals(mdxSignalSnapshot.entries, taskId)
+    return {
+      signals,
+      supported: mdxSignalSnapshot.supported && connected && Boolean(connection),
+      dispatch:
+        mdxSignalSnapshot.supported && connected && connection
+          ? (req: { key: string; event: string; payload?: unknown; confirmed?: boolean }) =>
+              createRuntimeClient(connection).request(
+                '/api/mdx-signals/dispatch',
+                { taskId, ...req },
+                mdxSignalDispatchResponseSchema,
+              )
+          : undefined,
+    }
+  }, [hasMdxMarkup, mdxSignalSnapshot, taskId, connected, connection])
   const studioItems = useMemo(() => parseStudioItemsSignature(studioItemsSig), [studioItemsSig])
   const origin = useLinkOrigin(taskId)
   const navigateAfterSheet = useSheetNavigation()
@@ -533,6 +564,7 @@ export const Markdown = memo(function Markdown({
             block={part.block}
             source={part.text}
             onOpenFile={taskId ? (path) => void previewFile(path) : undefined}
+            mdxSignals={mdxSignals}
           />
         ) : part.kind === 'flow' ? (
           <MobileFlowDiagram key={part.offset} diagram={part.diagram} source={part.text} />

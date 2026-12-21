@@ -5,11 +5,16 @@ import {
   agentWidgetInteractionSchema,
   decode,
   maxValue,
+  MDX_SIGNAL_MAX_BYTES,
+  mdxSignalActionHandlerSchema,
+  mdxSignalDispatchRequestSchema,
+  mdxSignalKeySchema,
   minValue,
   mutableArray,
   mutableStruct,
   prStackMemberSchema,
   prStackMergeMethodSchema,
+  resolveMdxSignalPointer,
   upsertAgentWidgetRequestSchema,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
@@ -25,6 +30,14 @@ const T3_FEATURE_PATHS = [
   '/api/widgets/upsert',
   '/api/widgets/delete',
   '/api/widgets/interact',
+  '/api/mdx-signals/list',
+  '/api/mdx-signals/set',
+  '/api/mdx-signals/patch',
+  '/api/mdx-signals/delete',
+  '/api/mdx-signals/bind-mcp-event',
+  '/api/mdx-signals/unbind-mcp-event',
+  '/api/mdx-signals/read-events',
+  '/api/mdx-signals/dispatch',
   '/api/scm/pulls/merge-stack',
   '/api/mcp/oauth/refresh-status',
   '/api/tasks/background-compaction/status',
@@ -46,6 +59,71 @@ const terminalBrowserOpenAckReq = mutableStruct({
 
 const deleteWidgetReq = mutableStruct({
   id: maxValue(minValue(Schema.String, 1), 120),
+})
+
+const mdxSignalTaskReq = mutableStruct({
+  taskId: maxValue(minValue(Schema.String, 1), 200),
+})
+
+const mdxSignalSetReq = mutableStruct({
+  taskId: maxValue(minValue(Schema.String, 1), 200),
+  key: mdxSignalKeySchema,
+  value: Schema.optional(Schema.Unknown),
+  mdx: Schema.optional(maxValue(Schema.String, MDX_SIGNAL_MAX_BYTES)),
+  actions: Schema.optional(Schema.Record(Schema.String, mdxSignalActionHandlerSchema)),
+  expectedRevision: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isGreaterThanOrEqualTo(1)),
+    ),
+  ),
+  source: Schema.optional(maxValue(Schema.String, 160)),
+})
+
+const mdxSignalPatchReq = mutableStruct({
+  taskId: maxValue(minValue(Schema.String, 1), 200),
+  key: mdxSignalKeySchema,
+  patch: Schema.Record(Schema.String, Schema.Unknown),
+  mdx: Schema.optional(maxValue(Schema.String, MDX_SIGNAL_MAX_BYTES)),
+  actions: Schema.optional(Schema.Record(Schema.String, mdxSignalActionHandlerSchema)),
+  expectedRevision: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isGreaterThanOrEqualTo(1)),
+    ),
+  ),
+  source: Schema.optional(maxValue(Schema.String, 160)),
+})
+
+const mdxSignalDeleteReq = mutableStruct({
+  taskId: maxValue(minValue(Schema.String, 1), 200),
+  key: mdxSignalKeySchema,
+})
+
+const mdxSignalBindReq = mutableStruct({
+  taskId: maxValue(minValue(Schema.String, 1), 200),
+  subscriptionId: maxValue(minValue(Schema.String, 1), 128),
+  signalKey: mdxSignalKeySchema,
+  pointer: Schema.optional(maxValue(Schema.String, 512)),
+  mdxPointer: Schema.optional(maxValue(Schema.String, 512)),
+  merge: Schema.optional(Schema.Boolean),
+})
+
+const mdxSignalUnbindReq = mutableStruct({
+  taskId: maxValue(minValue(Schema.String, 1), 200),
+  subscriptionId: maxValue(minValue(Schema.String, 1), 128),
+  signalKey: Schema.optional(mdxSignalKeySchema),
+})
+
+const mdxSignalReadEventsReq = mutableStruct({
+  taskId: maxValue(minValue(Schema.String, 1), 200),
+  key: Schema.optional(mdxSignalKeySchema),
+  afterSeq: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+    ),
+  ),
 })
 
 const mergeStackReq = mutableStruct({
@@ -152,6 +230,170 @@ export function createT3FeaturesRoute(s: Services) {
           }
         }
         return { outcome: result.outcome, widget: result.widget }
+      }
+
+      if (path === '/api/mdx-signals/list') {
+        const input = decode(mdxSignalTaskReq, raw)
+        return {
+          signals: s.mdxSignals.list(input.taskId),
+          bindings: s.mdxSignals.listBindings(input.taskId),
+        }
+      }
+
+      if (path === '/api/mdx-signals/set') {
+        const input = decode(mdxSignalSetReq, raw)
+        const signal = s.mdxSignals.set({
+          ...input,
+          source: input.source ?? (agentDeviceAccess ? 'agent' : 'ui'),
+        })
+        return { signal }
+      }
+
+      if (path === '/api/mdx-signals/patch') {
+        const input = decode(mdxSignalPatchReq, raw)
+        const signal = s.mdxSignals.patch({
+          ...input,
+          source: input.source ?? (agentDeviceAccess ? 'agent' : 'ui'),
+        })
+        return { signal }
+      }
+
+      if (path === '/api/mdx-signals/delete') {
+        const input = decode(mdxSignalDeleteReq, raw)
+        const removed = s.mdxSignals.remove(input.taskId, input.key)
+        return { removed }
+      }
+
+      if (path === '/api/mdx-signals/bind-mcp-event') {
+        const input = decode(mdxSignalBindReq, raw)
+        const binding = s.mdxSignals.bindSubscription(input)
+        return { binding }
+      }
+
+      if (path === '/api/mdx-signals/unbind-mcp-event') {
+        const input = decode(mdxSignalUnbindReq, raw)
+        const removed = s.mdxSignals.unbindSubscription(
+          input.taskId,
+          input.subscriptionId,
+          input.signalKey,
+        )
+        return { removed }
+      }
+
+      if (path === '/api/mdx-signals/read-events') {
+        const input = decode(mdxSignalReadEventsReq, raw)
+        const events = s.mdxSignals.readEvents(input.taskId, {
+          key: input.key,
+          afterSeq: input.afterSeq,
+        })
+        return { events }
+      }
+
+      if (path === '/api/mdx-signals/dispatch') {
+        const input = decode(mdxSignalDispatchRequestSchema, raw)
+        const signal = s.mdxSignals.get(input.taskId, input.key)
+        if (!signal) {
+          throw new HttpError(404, `Signal "${input.key}" was not found.`)
+        }
+        const handler = signal.actions?.[input.event]
+        if (!handler) {
+          throw new HttpError(
+            403,
+            `Action "${input.event}" is not registered on signal "${input.key}".`,
+          )
+        }
+        const requiresConfirm =
+          handler.confirm ?? (handler.kind === 'mcp-tool' || handler.kind === 'send-prompt')
+        if (requiresConfirm && !input.confirmed) {
+          const summary =
+            handler.kind === 'mcp-tool'
+              ? `Run MCP tool ${handler.server}.${handler.tool}`
+              : handler.kind === 'send-prompt'
+                ? `Send prompt to thread: "${handler.prompt.slice(0, 100)}"`
+                : handler.kind === 'update-signal'
+                  ? `Update signal ${handler.targetKey ?? input.key}`
+                  : `Emit event ${handler.name ?? input.event}`
+          return {
+            ok: false,
+            requiresConfirmation: true,
+            handlerKind: handler.kind,
+            summary,
+          }
+        }
+        if (handler.kind === 'update-signal') {
+          const targetKey = handler.targetKey ?? input.key
+          const updated = handler.patch
+            ? s.mdxSignals.patch({
+                taskId: input.taskId,
+                key: targetKey,
+                patch: handler.patch,
+                ...(handler.mdx !== undefined ? { mdx: handler.mdx } : {}),
+                source: 'ui-action',
+              })
+            : s.mdxSignals.set({
+                taskId: input.taskId,
+                key: targetKey,
+                value: signal.value,
+                mdx: handler.mdx ?? signal.mdx,
+                source: 'ui-action',
+              })
+          return { ok: true, handlerKind: handler.kind, signal: updated }
+        }
+        if (handler.kind === 'emit-event') {
+          const recorded = s.mdxSignals.recordEvent(
+            input.taskId,
+            input.key,
+            handler.name ?? input.event,
+            input.payload,
+          )
+          return { ok: true, handlerKind: handler.kind, eventId: recorded.id }
+        }
+        if (agentDeviceAccess) {
+          throw new HttpError(403, 'Dispatching this signal action requires a paired device.')
+        }
+        if (handler.kind === 'send-prompt') {
+          const taskExists = s.store.get().tasks.some((t) => t.id === input.taskId && !t.archivedAt)
+          if (!taskExists) throw new HttpError(404, 'Thread is no longer active.')
+          yield* serviceResult(s.tasks.send(input.taskId, randomUUID(), handler.prompt))
+          return { ok: true, handlerKind: handler.kind }
+        }
+        // handler.kind === 'mcp-tool'
+        const mergedArgs: Record<string, unknown> = {
+          ...(handler.arguments ?? {}),
+          ...(input.payload && typeof input.payload === 'object' && !Array.isArray(input.payload)
+            ? (input.payload as Record<string, unknown>)
+            : {}),
+        }
+        const toolResult = yield* serviceResult(
+          s.mcpApps.callSignalTool(input.taskId, handler.server, handler.tool, mergedArgs, () => {
+            const task = s.store.taskSummary(input.taskId)
+            if (task.archived || task.archivedAt) {
+              throw new HttpError(409, 'Thread was archived.')
+            }
+          }),
+        )
+        let updatedSignal = signal
+        if (handler.resultSignal) {
+          const nextValue = handler.resultPointer
+            ? resolveMdxSignalPointer(toolResult, handler.resultPointer)
+            : toolResult
+          const rawMdx = handler.resultMdxPointer
+            ? resolveMdxSignalPointer(toolResult, handler.resultMdxPointer)
+            : undefined
+          updatedSignal = s.mdxSignals.set({
+            taskId: input.taskId,
+            key: handler.resultSignal,
+            value: nextValue,
+            ...(typeof rawMdx === 'string' && rawMdx.trim() ? { mdx: rawMdx } : {}),
+            source: `mcp:${handler.server}`,
+          })
+        }
+        return {
+          ok: true,
+          handlerKind: handler.kind,
+          result: toolResult,
+          ...(handler.resultSignal ? { signal: updatedSignal } : {}),
+        }
       }
 
       if (path === '/api/scm/pulls/merge-stack') {

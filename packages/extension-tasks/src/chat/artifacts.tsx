@@ -66,6 +66,10 @@ import { InlineArtifact } from './inline-artifact'
 import { useArtifactPreviewTheme } from './preview-theme'
 import { ArtifactOpenContext } from './artifact-open-context'
 import { ArtifactSharing } from './artifact-sharing'
+import {
+  ArtifactSignalConfirmationBanner,
+  useArtifactSignalBridge,
+} from './artifact-signals-bridge'
 import { PromoteToBriefDialog } from '../briefs/promote-to-brief-dialog'
 
 type WorkspaceValue = ReturnType<typeof useWorkspace>
@@ -190,6 +194,8 @@ export function ArtifactBrowser({
   const draftHtml = exportDraft?.key === exportKey ? exportDraft.content : undefined
   const [downloading, setDownloading] = useState(false)
   const exportingRequest = useRef(false)
+  const iframeRef = useRef<HTMLIFrameElement>(null)
+  const signalBridge = useArtifactSignalBridge(taskId, iframeRef)
   useEffect(() => {
     if (!copied) return
     const timer = setTimeout(() => setCopied(false), 2000)
@@ -903,12 +909,14 @@ export function ArtifactBrowser({
                 </div>
               ) : artifact.format !== 'code' ? (
                 <iframe
+                  ref={iframeRef}
                   key={`${id}:${artifact.revision}`}
                   title={artifact.title}
                   className="h-full min-h-80 w-full border-0 bg-background"
                   sandbox="allow-scripts allow-downloads"
                   referrerPolicy="no-referrer"
                   srcDoc={artifactPreviewHtml(artifact.content, previewTheme)}
+                  onLoad={signalBridge.onIframeLoad}
                 />
               ) : null}
             </div>
@@ -940,6 +948,12 @@ export function ArtifactBrowser({
           </>
         )}
       </div>
+      <ArtifactSignalConfirmationBanner
+        pendingAction={signalBridge.pendingAction}
+        confirmBusy={signalBridge.confirmBusy}
+        onConfirm={signalBridge.confirmPendingAction}
+        onCancel={signalBridge.cancelPendingAction}
+      />
       {artifact && (
         <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border-hairline bg-surface-l2/60 px-4 py-1.5 text-[11px] text-ink-tertiary">
           <span className="flex min-w-0 items-center gap-1.5">

@@ -582,6 +582,25 @@ export type MdxUiNode =
       readonly title?: string
       readonly shortcuts: readonly MdxUiShortcutItem[]
     }
+  | {
+      readonly kind: 'slot'
+      readonly name: string
+      readonly pointer?: string
+      readonly fallback?: string
+      readonly liveRevision?: number
+      readonly resolvedText?: string
+      readonly resolvedChildren?: readonly MdxUiNode[]
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'signal-action'
+      readonly signal: string
+      readonly event: string
+      readonly label: string
+      readonly tone: MdxUiTone
+      readonly payload?: unknown
+      readonly confirm: boolean
+    }
 
 export type MdxUiFindingNode = Extract<MdxUiNode, { readonly kind: 'finding' }>
 
@@ -977,6 +996,8 @@ const TOP_LEVEL_TAGS = new Set([
   'PricingTable',
   'ApiParamList',
   'KeyboardShortcuts',
+  'Slot',
+  'SignalAction',
 ])
 
 const ALL_ALLOWED_TAGS = new Set([
@@ -1039,7 +1060,7 @@ const RAW_TEXT_TAGS = new Set([
 ])
 
 const TOP_LEVEL_TAG_HINT =
-  /<(?:Callout|Card|Metric|Badge|Progress|Grid|Stack|Row|Tabs|Details|Steps|KeyValue|BarChart|Mermaid|Diff|CodeBlock|Terminal|Timeline|FileTree|Compare|Table|ReviewList|Finding|Checklist|Http|Endpoint|Log|Sparkline|DonutChart|Command|FileRef|Kbd|StatusDot|TagList|Rating|Avatar|LinkCard|Banner|Accordion|Quote|Divider|ProsCons|DefinitionList|TestResults|EnvVars|Schema|Changelog|GitCommit|Gauge|Heatmap|Roadmap|Pill|CopyText|Timestamp|Breadcrumb|ColorSwatch|Pipeline|ServiceStatus|AlertRule|DependencyList|PermissionMatrix|Benchmark|Trace|SqlQuery|Vulnerability|Migration|StatRow|StackedBar|Funnel|Scorecard|Matrix|Kanban|DecisionRecord|ReleaseNotes|IssueCard|PullRequest|EmptyState|FeatureGrid|PricingTable|ApiParamList|KeyboardShortcuts)(?=[\s/>])/
+  /<(?:Callout|Card|Metric|Badge|Progress|Grid|Stack|Row|Tabs|Details|Steps|KeyValue|BarChart|Mermaid|Diff|CodeBlock|Terminal|Timeline|FileTree|Compare|Table|ReviewList|Finding|Checklist|Http|Endpoint|Log|Sparkline|DonutChart|Command|FileRef|Kbd|StatusDot|TagList|Rating|Avatar|LinkCard|Banner|Accordion|Quote|Divider|ProsCons|DefinitionList|TestResults|EnvVars|Schema|Changelog|GitCommit|Gauge|Heatmap|Roadmap|Pill|CopyText|Timestamp|Breadcrumb|ColorSwatch|Pipeline|ServiceStatus|AlertRule|DependencyList|PermissionMatrix|Benchmark|Trace|SqlQuery|Vulnerability|Migration|StatRow|StackedBar|Funnel|Scorecard|Matrix|Kanban|DecisionRecord|ReleaseNotes|IssueCard|PullRequest|EmptyState|FeatureGrid|PricingTable|ApiParamList|KeyboardShortcuts|Slot|SignalAction)(?=[\s/>])/
 
 const STATUS_DOT_KINDS = new Set<MdxUiStatusDotKind>([
   'online',
@@ -3244,6 +3265,56 @@ function convertElement(el: RawElement): MdxUiNode | null {
       }
       if (shortcuts.length === 0) return null
       return { kind: 'keyboard-shortcuts', title: asString(el.attrs.title), shortcuts }
+    }
+    case 'Slot': {
+      const name = asString(el.attrs.name ?? el.attrs.signal)?.trim()
+      if (!name || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(name)) return null
+      const children = convertChildren(el.children)
+      if (!children) return null
+      return {
+        kind: 'slot',
+        name,
+        pointer: asString(el.attrs.pointer),
+        fallback: asString(el.attrs.fallback),
+        children,
+      }
+    }
+    case 'SignalAction': {
+      const signal = asString(el.attrs.signal ?? el.attrs.target)?.trim()
+      const event = asString(el.attrs.event ?? el.attrs.action)?.trim()
+      const label = asString(el.attrs.label) ?? plainTextOf(el.children)
+      if (
+        !signal ||
+        !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(signal) ||
+        !event ||
+        !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(event) ||
+        !label
+      ) {
+        return null
+      }
+      let payload: unknown = el.attrs.payload
+      if (typeof payload === 'string') {
+        const trimmedPayload = payload.trim()
+        if (
+          (trimmedPayload.startsWith('{') && trimmedPayload.endsWith('}')) ||
+          (trimmedPayload.startsWith('[') && trimmedPayload.endsWith(']'))
+        ) {
+          try {
+            payload = JSON.parse(trimmedPayload)
+          } catch {
+            // Keep literal string payload when it is not valid JSON.
+          }
+        }
+      }
+      return {
+        kind: 'signal-action',
+        signal,
+        event,
+        label,
+        tone: asTone(el.attrs.tone),
+        ...(payload !== undefined ? { payload } : {}),
+        confirm: asBoolean(el.attrs.confirm, false),
+      }
     }
     default:
       return null

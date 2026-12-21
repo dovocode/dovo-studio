@@ -161,4 +161,60 @@ describe('MdxUiBlockView and backtick MDX rendering', () => {
     expect(inlineHtml).toContain('eu-west-1')
     expect(inlineHtml).toContain('#3B82F6')
   })
+
+  it('renders live <Slot> swaps, $signal: prop bindings, and <SignalAction> with older-runtime fallback', () => {
+    const source = `
+<Slot name="deploy-card" fallback="Waiting for deploy" />
+<Metric label="Latency" value="$signal:perf/p95|pending" tone="success" />
+<SignalAction signal="deploy-card" event="retry" label="Retry deploy" tone="warning" />
+`
+    const block = parseMdxUiBlock(source)!
+    const signals = new Map([
+      [
+        'deploy-card',
+        {
+          taskId: 'task-1',
+          key: 'deploy-card',
+          revision: 1,
+          updatedAt: '2026-12-21T12:00:00.000Z',
+          source: 'agent' as const,
+          mdx: '<Badge label="Live Ready" tone="success" />',
+        },
+      ],
+      [
+        'perf',
+        {
+          taskId: 'task-1',
+          key: 'perf',
+          revision: 1,
+          updatedAt: '2026-12-21T12:00:00.000Z',
+          source: 'mcp-event' as const,
+          value: { p95: '14ms' },
+        },
+      ],
+    ])
+
+    const liveHtml = renderToStaticMarkup(
+      createElement(MdxUiBlockView, {
+        block,
+        source,
+        mdxSignals: { signals, supported: true },
+      }),
+    )
+    expect(liveHtml).toContain('Live Ready')
+    expect(liveHtml).not.toContain('Waiting for deploy')
+    expect(liveHtml).toContain('14ms')
+    expect(liveHtml).toContain('Retry deploy')
+
+    const fallbackHtml = renderToStaticMarkup(
+      createElement(MdxUiBlockView, {
+        block,
+        source,
+        mdxSignals: { signals: new Map(), supported: false },
+      }),
+    )
+    expect(fallbackHtml).toContain('Waiting for deploy')
+    expect(fallbackHtml).toContain('pending')
+    expect(fallbackHtml).toContain('disabled=""')
+  })
 })

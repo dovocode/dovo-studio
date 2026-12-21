@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useState, type ReactNode } from 'react'
+import { createContext, useContext, useId, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
@@ -28,8 +28,11 @@ import {
   Terminal as TerminalIcon,
   XCircle,
 } from 'lucide-react'
-import type {
-  MdxUiBlock,
+import {
+  resolveMdxUiBlock,
+  type MdxSignalDispatchResponse,
+  type MdxSignalEntry,
+  type MdxUiBlock,
   MdxUiCalloutVariant,
   MdxUiChangeType,
   MdxUiChecklistStatus,
@@ -50,7 +53,19 @@ import type {
 import { cn } from '../../lib/utils'
 import { FileTypeIcon } from '../../file-tree'
 
+export interface MdxSignalsRuntime {
+  readonly signals: ReadonlyMap<string, MdxSignalEntry>
+  readonly supported: boolean
+  readonly dispatch?: (request: {
+    key: string
+    event: string
+    payload?: unknown
+    confirmed?: boolean
+  }) => Promise<MdxSignalDispatchResponse>
+}
+
 const MdxUiOpenFileContext = createContext<((path: string) => void) | undefined>(undefined)
+const MdxSignalsContext = createContext<MdxSignalsRuntime | undefined>(undefined)
 
 const toneTextClass: Record<MdxUiTone, string> = {
   neutral: 'text-ink-primary',
@@ -3694,7 +3709,140 @@ function MdxNodeView({
           </div>
         </section>
       )
+
+    case 'slot': {
+      const hasLiveNodes = Boolean(node.resolvedChildren && node.resolvedChildren.length > 0)
+      return (
+        <div
+          data-mdx-slot={node.name}
+          data-mdx-slot-rev={node.liveRevision}
+          className="min-w-0 space-y-2"
+        >
+          {hasLiveNodes ? (
+            <MdxChildren nodes={node.resolvedChildren!} renderMarkdown={renderMarkdown} />
+          ) : node.resolvedText !== undefined ? (
+            <span className="text-[13.5px] leading-relaxed text-ink-primary">
+              {node.resolvedText}
+            </span>
+          ) : node.children.length > 0 ? (
+            <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+          ) : node.fallback ? (
+            <span className="text-xs text-ink-secondary">{node.fallback}</span>
+          ) : null}
+        </div>
+      )
+    }
+
+    case 'signal-action':
+      return <MdxSignalActionNode node={node} />
   }
+}
+
+function MdxSignalActionNode({ node }: { node: Extract<MdxUiNode, { kind: 'signal-action' }> }) {
+  const runtime = useContext(MdxSignalsContext)
+  const [busy, setBusy] = useState(false)
+  const [pendingConfirm, setPendingConfirm] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
+    null,
+  )
+
+  const disabled = busy || !runtime?.supported || !runtime?.dispatch
+
+  const run = async (confirmed: boolean) => {
+    if (!runtime?.dispatch) return
+    setBusy(true)
+    setFeedback(null)
+    try {
+      const res = await runtime.dispatch({
+        key: node.signal,
+        event: node.event,
+        payload: node.payload,
+        confirmed,
+      })
+      if (res.requiresConfirmation) {
+        setPendingConfirm(res.summary ?? `Run "${node.event}" on ${node.signal}?`)
+        return
+      }
+      setPendingConfirm(null)
+      setFeedback({ tone: 'success', text: 'Done' })
+      window.setTimeout(() => setFeedback(null), 2000)
+    } catch (error) {
+      setPendingConfirm(null)
+      setFeedback({
+        tone: 'danger',
+        text: error instanceof Error ? error.message : 'Action failed',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handlePress = () => {
+    if (disabled) return
+    if (node.confirm && !pendingConfirm) {
+      setPendingConfirm(`Confirm "${node.label}"?`)
+      return
+    }
+    void run(false)
+  }
+
+  return (
+    <span
+      data-mdx-signal-action={`${node.signal}:${node.event}`}
+      className="inline-flex flex-wrap items-center gap-1.5 align-middle"
+    >
+      {pendingConfirm ? (
+        <span className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-status-warning/35 bg-status-warning/10 px-2.5 py-1 text-xs text-ink-primary">
+          <span className="max-w-64 truncate">{pendingConfirm}</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(true)}
+            className="rounded bg-ink-primary px-2 py-0.5 text-[11px] font-medium text-surface-l1 hover:opacity-90 disabled:opacity-50"
+          >
+            {busy ? 'Running…' : 'Confirm'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setPendingConfirm(null)}
+            className="rounded border border-border-hairline px-2 py-0.5 text-[11px] font-medium text-ink-secondary hover:bg-control-hover"
+          >
+            Cancel
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          disabled={disabled}
+          title={
+            !runtime?.supported
+              ? 'Live MDX signals require a newer runtime'
+              : `${node.signal} → ${node.event}`
+          }
+          onClick={handlePress}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium motion-safe:transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+            toneBadgeClass[node.tone],
+            'hover:brightness-105',
+          )}
+        >
+          <span>{busy ? 'Running…' : node.label}</span>
+        </button>
+      )}
+      {feedback && (
+        <span
+          role="status"
+          className={cn(
+            'text-[11px] font-medium',
+            feedback.tone === 'success' ? 'text-status-success' : 'text-status-danger',
+          )}
+        >
+          {feedback.text}
+        </span>
+      )}
+    </span>
+  )
 }
 
 function MdxCopyTextNode({ node }: { node: Extract<MdxUiNode, { kind: 'copy-text' }> }) {
@@ -3807,6 +3955,7 @@ const INLINE_FRIENDLY_NODE_KINDS = new Set<MdxUiNode['kind']>([
   'timestamp',
   'color-swatch',
   'breadcrumb',
+  'signal-action',
 ])
 
 export function MdxUiBlockView({
@@ -3814,6 +3963,7 @@ export function MdxUiBlockView({
   source,
   renderMarkdown,
   onOpenFile,
+  mdxSignals,
   className,
   inline = false,
 }: {
@@ -3821,9 +3971,16 @@ export function MdxUiBlockView({
   source: string
   renderMarkdown?: (text: string) => ReactNode
   onOpenFile?: (path: string) => void
+  mdxSignals?: MdxSignalsRuntime
   className?: string
   inline?: boolean
 }) {
+  const inheritedSignals = useContext(MdxSignalsContext)
+  const effectiveSignals = mdxSignals ?? inheritedSignals
+  const resolvedBlock = useMemo(
+    () => resolveMdxUiBlock(block, effectiveSignals?.signals),
+    [block, effectiveSignals?.signals],
+  )
   const [showSource, setShowSource] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -3835,25 +3992,29 @@ export function MdxUiBlockView({
   }
 
   if (inline) {
-    const isPhrasingOnly = block.nodes.every((node) => INLINE_FRIENDLY_NODE_KINDS.has(node.kind))
+    const isPhrasingOnly = resolvedBlock.nodes.every((node) =>
+      INLINE_FRIENDLY_NODE_KINDS.has(node.kind),
+    )
     return (
-      <MdxUiOpenFileContext.Provider value={onOpenFile}>
-        <span
-          data-mdx-ui-block
-          data-mdx-ui-inline
-          className={cn(
-            'not-prose',
-            isPhrasingOnly
-              ? 'inline-flex max-w-full flex-wrap items-center gap-1.5 align-middle'
-              : 'my-2 block w-full min-w-0 space-y-2',
-            className,
-          )}
-        >
-          {block.nodes.map((node, index) => (
-            <MdxNodeView key={index} node={node} renderMarkdown={renderMarkdown} />
-          ))}
-        </span>
-      </MdxUiOpenFileContext.Provider>
+      <MdxSignalsContext.Provider value={effectiveSignals}>
+        <MdxUiOpenFileContext.Provider value={onOpenFile}>
+          <span
+            data-mdx-ui-block
+            data-mdx-ui-inline
+            className={cn(
+              'not-prose',
+              isPhrasingOnly
+                ? 'inline-flex max-w-full flex-wrap items-center gap-1.5 align-middle'
+                : 'my-2 block w-full min-w-0 space-y-2',
+              className,
+            )}
+          >
+            {resolvedBlock.nodes.map((node, index) => (
+              <MdxNodeView key={index} node={node} renderMarkdown={renderMarkdown} />
+            ))}
+          </span>
+        </MdxUiOpenFileContext.Provider>
+      </MdxSignalsContext.Provider>
     )
   }
 
@@ -3902,13 +4063,15 @@ export function MdxUiBlockView({
           <code>{source}</code>
         </pre>
       ) : (
-        <MdxUiOpenFileContext.Provider value={onOpenFile}>
-          <div className="space-y-3">
-            {block.nodes.map((node, index) => (
-              <MdxNodeView key={index} node={node} renderMarkdown={renderMarkdown} />
-            ))}
-          </div>
-        </MdxUiOpenFileContext.Provider>
+        <MdxSignalsContext.Provider value={effectiveSignals}>
+          <MdxUiOpenFileContext.Provider value={onOpenFile}>
+            <div className="space-y-3">
+              {resolvedBlock.nodes.map((node, index) => (
+                <MdxNodeView key={index} node={node} renderMarkdown={renderMarkdown} />
+              ))}
+            </div>
+          </MdxUiOpenFileContext.Provider>
+        </MdxSignalsContext.Provider>
       )}
     </div>
   )

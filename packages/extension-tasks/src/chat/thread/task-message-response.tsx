@@ -9,6 +9,8 @@ import { selectConversationConnection } from './workspace-selection'
 import { useRepositoryOpen } from '@dovo/studio-core/repository-open'
 import {
   createRuntimeClient,
+  indexTaskMdxSignals,
+  mdxSignalDispatchResponseSchema,
   taskFileShareSchema,
   localMarkdownLine,
   taskImageReadSchema,
@@ -361,6 +363,38 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
     [taskId, openFile],
   )
   const openRepository = useRepositoryOpen()
+  const hasMdxMarkup =
+    children.includes('<') || children.includes('$signal:') || children.includes('{{signal:')
+  const mdxSignalSnapshot = useWorkspaceSelector(
+    useCallback(
+      (value: ReturnType<typeof useWorkspace>) => {
+        if (!hasMdxMarkup) return { supported: false, entries: undefined }
+        return {
+          supported: Boolean(value.snapshot?.mdxSignalsSupported),
+          entries: value.snapshot?.mdxSignals,
+        }
+      },
+      [hasMdxMarkup],
+    ),
+    sameWorkspaceFields,
+  )
+  const mdxSignals = useMemo(() => {
+    if (!hasMdxMarkup || !mdxSignalSnapshot) return undefined
+    const signals = indexTaskMdxSignals(mdxSignalSnapshot.entries, taskId)
+    return {
+      signals,
+      supported: mdxSignalSnapshot.supported && connected,
+      dispatch:
+        mdxSignalSnapshot.supported && connected
+          ? (req: { key: string; event: string; payload?: unknown; confirmed?: boolean }) =>
+              request(
+                '/api/mdx-signals/dispatch',
+                { taskId, ...req },
+                mdxSignalDispatchResponseSchema,
+              )
+          : undefined,
+    }
+  }, [hasMdxMarkup, mdxSignalSnapshot, taskId, connected, request])
   const parts = useMemo(
     () => markdownParts(children, true, props.isStreaming),
     [children, props.isStreaming],
@@ -439,6 +473,7 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
               previewLink={previewLink}
               referenceResources={referenceResources}
               studioOnly={!userMessage}
+              mdxSignals={mdxSignals}
             >
               {markdownWithReferencePrefix(part.text, part.referencePrefix)}
             </MessageResponse>

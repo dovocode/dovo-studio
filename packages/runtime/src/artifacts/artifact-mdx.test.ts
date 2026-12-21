@@ -83,6 +83,35 @@ export function SummaryBadge({ count }: { count: number }) {
     expect(html).toContain('custom-accent')
   })
 
+  it('compiles MDX artifacts using live signal hooks (useSignal, useSignals, emitSignal) and <Slot>/<SignalAction>', async () => {
+    const source = `
+import { useSignal, useSignals, emitSignal } from 'dovo/ui'
+
+export function LiveDeployPanel() {
+  const status = useSignal('deploy/status', 'idle')
+  const { supported } = useSignals()
+  return (
+    <Card title="Live Deploy" badge={status}>
+      <Slot name="deploy" fallback="Waiting for signal" />
+      <SignalAction signal="deploy" event="retry" label="Retry deploy" tone="warning" />
+      <Button disabled={!supported} onClick={() => void emitSignal('deploy', 'ping', { source: 'artifact' })}>
+        Ping
+      </Button>
+    </Card>
+  )
+}
+
+# Dynamic Artifact
+
+<LiveDeployPanel />
+`
+    const html = await compileMdxArtifact({ source })
+    expect(html).toContain('dovo:signals-ready')
+    expect(html).toContain('dovo:signal-action')
+    expect(html).toContain('Live Deploy')
+    expect(html).toContain('Retry deploy')
+  })
+
   it('rejects disallowed bare package imports and host filesystem imports', async () => {
     await expect(
       compileMdxArtifact({

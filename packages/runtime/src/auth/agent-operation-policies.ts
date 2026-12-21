@@ -227,6 +227,14 @@ export const AGENT_ENDPOINT_POLICIES: readonly AgentOperationPolicy[] = [
     readOnlyActions: ['list'],
   },
   {
+    endpoint: '/api/agent/mdx-signals',
+    tool: 'mdx_signals',
+    access: 'mixed',
+    scope: 'task',
+    approval: 'none',
+    readOnlyActions: ['list', 'get', 'read_events'],
+  },
+  {
     endpoint: '/api/agent/pr-stack-merge',
     tool: 'pr_stack_merge',
     access: 'external',

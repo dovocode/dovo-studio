@@ -94,6 +94,7 @@ export { compactBrowserSnapshot } from './tasks/mcp-efficiency-helpers.js'
 export { threadWaitBarrierToolInputSchema } from './tasks/thread-barriers.js'
 export { threadGroupingToolInputSchema } from './tasks/thread-groups.js'
 export { agentWidgetsToolInputSchema } from './tasks/agent-widgets.js'
+export { mdxSignalsToolInputSchema } from './conversation/presentation/mdx-signals.js'
 export { prStackMergeToolInputSchema } from './scm/pr-stack-merge.js'
 export {
   operationToolInputSchema,

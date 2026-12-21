@@ -91,6 +91,7 @@ import { Commands } from './storage/commands.js'
 import { isStandbyWorktreePath } from './scm/tasks/standby-worktrees.js'
 import { TaskCheckout } from './scm/tasks/task-checkout.js'
 import { AgentWidgetStore } from './storage/agent-widgets.js'
+import { MdxSignalStore } from './storage/mdx-signals.js'
 import { BackgroundCompactionCoordinator } from './agents/tasks/background-compaction.js'
 import { TerminalBrowserOpenService } from './terminal/browser-open.js'
 import type Database from 'better-sqlite3'
@@ -501,6 +502,10 @@ export function createServices(
   )
   const threadGroups = new ThreadGroupStore(db)
   const agentWidgets = new AgentWidgetStore(db)
+  const mdxSignals = new MdxSignalStore(db, () => store.bumpRevision())
+  mcpApps.setOnMcpEvents((taskId, subscriptionId, events) => {
+    mdxSignals.applyMcpEvents(taskId, subscriptionId, events)
+  })
   const backgroundCompaction = new BackgroundCompactionCoordinator()
   tasks.setBackgroundCompaction(backgroundCompaction)
   const terminalBrowserOpen = new TerminalBrowserOpenService(
@@ -955,9 +960,11 @@ export function createServices(
   // Older runtimes retained watches on settled threads; do not resume those after an upgrade.
   pullRequestWatch.reconcile(store.get().tasks)
   pipelineWatch.reconcile(store.get().tasks)
+  mdxSignals.reconcile(new Set(store.get().tasks.map((task) => task.id)), { notify: false })
   store.setTaskWatchLifecycle((entries, agents) => {
     const pulls = pullRequestWatch.reconcile(entries)
     const pipelines = pipelineWatch.reconcile(entries)
+    mdxSignals.reconcile(new Set(entries.map((task) => task.id)), { notify: false })
     const settings = preferences.get()
     const remote = threadWatch.reconcile(entries, agents)
     const pipelineCounts = pipelineWatch.countsByTask(),
@@ -1249,6 +1256,7 @@ export function createServices(
     hostResources,
     threadGroups,
     agentWidgets,
+    mdxSignals,
     backgroundCompaction,
     terminalBrowserOpen,
     sessionGrants,
@@ -1600,6 +1608,7 @@ export interface Services {
   hostResources: HostResourceMonitor
   threadGroups: ThreadGroupStore
   agentWidgets: AgentWidgetStore
+  mdxSignals: MdxSignalStore
   backgroundCompaction: BackgroundCompactionCoordinator
   terminalBrowserOpen: TerminalBrowserOpenService
   sessionGrants: SessionGrantStore

@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { Effect, Schema } from 'effect'
 import {
   agentWidgetsToolInputSchema,
+  mdxSignalsToolInputSchema,
   decode,
   prStackMergeToolInputSchema,
   type SandboxMode,
@@ -81,6 +82,7 @@ const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/thread-wait-barrier',
   '/api/agent/thread-grouping',
   '/api/agent/widgets',
+  '/api/agent/mdx-signals',
   '/api/agent/pr-stack-merge',
   '/api/agent/diff-hunks',
   '/api/agent/second-model-review',
@@ -259,6 +261,104 @@ export function agentToolsRoute(
         )
         s.store.bumpRevision()
         return { widget }
+      }
+      if (path === '/api/agent/mdx-signals') {
+        if (!run) throw new HttpError(403, 'MDX signals require an active agent run.')
+        const payload = yield* serviceResult(body(request, 128 * 1024))
+        const wrapper = decode(
+          Schema.Struct({
+            taskId: Schema.String,
+            parentRunId: Schema.optional(Schema.String),
+            command: mdxSignalsToolInputSchema,
+          }),
+          payload,
+        )
+        const command = wrapper.command
+        if (command.action === 'list') {
+          return {
+            signals: s.mdxSignals.list(run.taskId),
+            bindings: s.mdxSignals.listBindings(run.taskId),
+          }
+        }
+        if (command.action === 'get') {
+          if (!command.key) throw new HttpError(400, 'key is required for action="get".')
+          return { signal: s.mdxSignals.get(run.taskId, command.key) ?? null }
+        }
+        if (command.action === 'read_events') {
+          return {
+            events: s.mdxSignals.readEvents(run.taskId, {
+              key: command.key,
+              afterSeq: command.afterSeq,
+            }),
+          }
+        }
+        if (run.readOnly) {
+          throw new HttpError(
+            403,
+            '[READ_ONLY] MDX signal mutations are disabled in read-only sessions.',
+          )
+        }
+        if (command.action === 'delete') {
+          if (!command.key) throw new HttpError(400, 'key is required for action="delete".')
+          return { removed: s.mdxSignals.remove(run.taskId, command.key) }
+        }
+        if (command.action === 'set') {
+          if (!command.key) throw new HttpError(400, 'key is required for action="set".')
+          const signal = s.mdxSignals.set({
+            taskId: run.taskId,
+            key: command.key,
+            value: command.value,
+            mdx: command.mdx,
+            actions: command.actions,
+            expectedRevision: command.expectedRevision,
+            source: 'agent',
+          })
+          return { signal }
+        }
+        if (command.action === 'patch') {
+          if (!command.key || !command.patch) {
+            throw new HttpError(400, 'key and patch are required for action="patch".')
+          }
+          const signal = s.mdxSignals.patch({
+            taskId: run.taskId,
+            key: command.key,
+            patch: command.patch,
+            mdx: command.mdx,
+            actions: command.actions,
+            expectedRevision: command.expectedRevision,
+            source: 'agent',
+          })
+          return { signal }
+        }
+        if (command.action === 'bind_mcp_event') {
+          if (!command.subscriptionId || !command.key) {
+            throw new HttpError(
+              400,
+              'subscriptionId and key are required for action="bind_mcp_event".',
+            )
+          }
+          const binding = s.mdxSignals.bindSubscription({
+            taskId: run.taskId,
+            subscriptionId: command.subscriptionId,
+            signalKey: command.key,
+            pointer: command.pointer,
+            mdxPointer: command.mdxPointer,
+            merge: command.merge,
+          })
+          return { binding }
+        }
+        if (command.action === 'unbind_mcp_event') {
+          if (!command.subscriptionId) {
+            throw new HttpError(400, 'subscriptionId is required for action="unbind_mcp_event".')
+          }
+          const removed = s.mdxSignals.unbindSubscription(
+            run.taskId,
+            command.subscriptionId,
+            command.key,
+          )
+          return { removed }
+        }
+        throw new HttpError(400, 'Unsupported mdx_signals action.')
       }
       if (path === '/api/agent/pr-stack-merge') {
         if (!run) throw new HttpError(403, 'PR stack merge requires an active agent run.')

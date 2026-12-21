@@ -22,7 +22,33 @@ Dovo Studio supports MDX in two places:
   verbatim content up to their closing tag so TypeScript generics, JSX, diff hunks, JSON, and
   Mermaid arrows work without escaping.
 
-## Inline component reference (49 components)
+## Inline component reference (81 components)
+
+### Dynamic live signals (MCP & runtime-backed)
+
+Threads support runtime-persisted **live signals** (gated behind the snapshot capability flag
+`mdxSignalsSupported`, with automatic static fallbacks on older runtimes). Agents and MCP servers
+can mutate signals at any time without rewriting past messages, and live `mcp_events` subscriptions
+can be bound directly to a signal so external events update MDX UI automatically.
+
+- `<Slot name="deploy-card" fallback="Waiting for deploy…" />` — Renders the live declarative MDX
+  stored on signal `deploy-card` (strictly parsed with zero JS execution and cycle protection up to
+  depth 4). Falls back to children or `fallback` when the signal is absent or on older runtimes.
+- **Live prop bindings** — Any string prop on any declarative MDX component accepts
+  `$signal:key/json/pointer|fallback` or inline `{{signal:key/json/pointer|fallback}}` interpolation
+  (prototype keys such as `__proto__`, `prototype`, and `constructor` are blocked).
+  - Example:
+    `<Metric label="Latency" value="$signal:perf/p95|pending" delta="{{signal:perf/delta|0%}}" tone="success" />`
+- `<SignalAction signal="deploy" event="retry" label="Retry deploy" tone="warning" confirm />` —
+  Triggers a pre-registered handler on signal `deploy` via `POST /api/mdx-signals/dispatch`.
+  - Unregistered actions are rejected (`403`).
+  - Supported handler kinds: `update-signal`, `emit-event`, `send-prompt`, and `mcp-tool`.
+  - `send-prompt`, `mcp-tool`, and any action with `confirm: true` require explicit human
+    confirmation before execution and cannot be triggered by agent tokens.
+- **`mdx_signals` MCP tool** — Supports `list`, `get`, `set`, `patch`, `delete`, `bind_mcp_event`,
+  `unbind_mcp_event`, and `read_events` scoped to the current thread (writes blocked in read-only
+  runs). Binding an `mcp_events` subscription (`subscriptionId`, optional `pointer`, `mdxPointer`,
+  and `merge`) streams both polled and push MCP event batches straight into the signal.
 
 ### Layout & summary
 
@@ -154,3 +180,8 @@ single-file `.mdx` or multi-file folders (`entrypoint: "index.mdx"` + relative
     (`--preview-*`) interactive controls.
   - `<NoPrint>...</NoPrint>` and `<PageBreak />` — Hide interactive-only controls from PDF/MHTML
     exports (`data-no-print`) and insert print page breaks.
+  - **Live signals bridge (`dovo/ui`)** — `useSignal(key, fallback?)`, `useSignals()`,
+    `emitSignal(key, event, payload?)`, `<Slot name="..." fallback="..." />`, and
+    `<SignalAction signal="..." event="..." label="..." />` stream thread signals into the sandboxed
+    iframe via `postMessage` and route actions through the host's confirmation-gated
+    `/api/mdx-signals/dispatch` endpoint (confirmations always render outside the sandbox).

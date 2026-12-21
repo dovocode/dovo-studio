@@ -81,6 +81,7 @@ import {
   workflowCommandSchema,
   compactBrowserSnapshot,
   agentWidgetsToolInputSchema,
+  mdxSignalsToolInputSchema,
   prStackMergeToolInputSchema,
   threadGroupingToolInputSchema,
   threadWaitBarrierToolInputSchema,
@@ -1354,6 +1355,12 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       inputSchema: strictCommandInput(agentWidgetsToolInputSchema),
     },
     {
+      name: 'mdx_signals',
+      description:
+        'Manage thread-scoped live MDX signals (<Slot>, $signal: bindings, <SignalAction> handlers) and bind mcp_events subscriptions to update MDX live.',
+      inputSchema: strictCommandInput(mdxSignalsToolInputSchema),
+    },
+    {
       name: 'pr_stack_merge',
       description:
         'Validate and merge a stacked PR chain bottom-up in one call, retargeting upper PRs onto the root base before merging parents.',
@@ -2286,6 +2293,17 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           if (command.action !== 'list') writable()
           return text(
             await post('/api/agent/widgets', {
+              taskId: task,
+              parentRunId,
+              command,
+            }),
+          )
+        }
+        case 'mdx_signals': {
+          const command = decode(mdxSignalsToolInputSchema, input)
+          if (!['list', 'get', 'read_events'].includes(command.action)) writable()
+          return text(
+            await post('/api/agent/mdx-signals', {
               taskId: task,
               parentRunId,
               command,

@@ -132,10 +132,13 @@ body{margin:0;padding:24px;max-width:960px;margin-inline:auto;background:var(--p
 @media print{.dovo-ui-page-break{border:0;margin:0;padding:0;height:0;overflow:hidden;page-break-after:always;break-after:page}}
 .dovo-ui-error{border:1px solid #d94646;border-left:4px solid #d94646;background:var(--preview-surface);border-radius:10px;padding:14px 16px}
 .dovo-ui-error pre{margin:8px 0 0;font-size:12px;white-space:pre-wrap}
+.dovo-ui-slot-empty{border:1px dashed var(--preview-border);border-radius:10px;padding:10px 12px;font-size:12.5px;opacity:.7;margin:8px 0}
+.dovo-ui-signal-action{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}
+.dovo-ui-signal-feedback{font-size:12px;opacity:.8}
 `
 
 const DOVO_UI_VIRTUAL_MODULE = `
-import React, { useId, useMemo, useState } from 'react';
+import React, { useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { render as renderPele } from 'pele';
 
 const TONE_COLOR = {
@@ -2460,6 +2463,196 @@ export function KeyboardShortcuts({ title = 'Keyboard Shortcuts', children }) {
   );
 }
 
+const FORBIDDEN_SIGNAL_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+let dovoSignalSnapshot = { supported: false, signals: {} };
+const dovoSignalListeners = new Set();
+const dovoPendingDispatches = new Map();
+let dovoDispatchCounter = 0;
+
+function notifyDovoSignalListeners() {
+  for (const listener of dovoSignalListeners) {
+    try {
+      listener();
+    } catch {}
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('message', (event) => {
+    if (event.source !== window.parent) return;
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'dovo:signals') {
+      const nextSignals = {};
+      if (Array.isArray(data.signals)) {
+        for (const entry of data.signals) {
+          if (entry && typeof entry.key === 'string') {
+            nextSignals[entry.key] = entry;
+          }
+        }
+      }
+      dovoSignalSnapshot = {
+        supported: Boolean(data.supported),
+        signals: nextSignals,
+      };
+      notifyDovoSignalListeners();
+    } else if (data.type === 'dovo:signal-action-result' && typeof data.id === 'string') {
+      const pending = dovoPendingDispatches.get(data.id);
+      if (pending) {
+        dovoPendingDispatches.delete(data.id);
+        clearTimeout(pending.timer);
+        pending.resolve(data.result || { ok: false, error: 'No result received' });
+      }
+    }
+  });
+  try {
+    window.parent?.postMessage({ type: 'dovo:signals-ready' }, '*');
+  } catch {}
+}
+
+function subscribeDovoSignals(listener) {
+  dovoSignalListeners.add(listener);
+  return () => dovoSignalListeners.delete(listener);
+}
+
+function getDovoSignalsSnapshot() {
+  return dovoSignalSnapshot;
+}
+
+function resolveSignalPath(value, pointer) {
+  if (!pointer) return value;
+  const segments = pointer.split('/').filter(Boolean);
+  let current = value;
+  for (const raw of segments) {
+    const key = raw.replace(/~1/g, '/').replace(/~0/g, '~');
+    if (FORBIDDEN_SIGNAL_KEYS.has(key) || current === null || current === undefined) return undefined;
+    if (Array.isArray(current)) {
+      const idx = Number(key);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= current.length) return undefined;
+      current = current[idx];
+    } else if (typeof current === 'object' && Object.prototype.hasOwnProperty.call(current, key)) {
+      current = current[key];
+    } else {
+      return undefined;
+    }
+  }
+  return current;
+}
+
+export function useSignals() {
+  return useSyncExternalStore(subscribeDovoSignals, getDovoSignalsSnapshot, getDovoSignalsSnapshot);
+}
+
+export function useSignal(key, fallback) {
+  const { signals } = useSignals();
+  if (typeof key !== 'string' || !key) return fallback;
+  const slash = key.indexOf('/');
+  const signalKey = slash >= 0 ? key.slice(0, slash) : key;
+  const pointer = slash >= 0 ? key.slice(slash + 1) : '';
+  const entry = signals[signalKey];
+  if (!entry) return fallback;
+  const resolved = pointer ? resolveSignalPath(entry.value, pointer) : entry.value;
+  return resolved === undefined ? fallback : resolved;
+}
+
+export function emitSignal(key, event, payload) {
+  if (typeof window === 'undefined' || !window.parent || window.parent === window) {
+    return Promise.resolve({ ok: false, error: 'Host signal bridge is unavailable' });
+  }
+  const id = 'sig-' + (++dovoDispatchCounter) + '-' + Date.now();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      dovoPendingDispatches.delete(id);
+      resolve({ ok: false, error: 'Signal action timed out' });
+    }, 30000);
+    dovoPendingDispatches.set(id, { resolve, timer });
+    try {
+      window.parent.postMessage({ type: 'dovo:signal-action', id, key, event, payload }, '*');
+    } catch (err) {
+      dovoPendingDispatches.delete(id);
+      clearTimeout(timer);
+      resolve({ ok: false, error: String(err && err.message ? err.message : err) });
+    }
+  });
+}
+
+export function Slot({ name, fallback, children }) {
+  const { signals } = useSignals();
+  const entry = name ? signals[name] : undefined;
+  if (entry) {
+    if (typeof children === 'function') {
+      return children(entry);
+    }
+    if (entry.value !== undefined) {
+      if (typeof entry.value === 'string' || typeof entry.value === 'number' || typeof entry.value === 'boolean') {
+        return React.createElement('div', { className: 'dovo-ui-card', 'data-signal-slot': name }, String(entry.value));
+      }
+      return React.createElement(
+        'pre',
+        { className: 'dovo-ui-card', style: { overflow: 'auto', fontSize: 12 }, 'data-signal-slot': name },
+        JSON.stringify(entry.value, null, 2)
+      );
+    }
+    if (entry.mdx) {
+      return React.createElement('div', { className: 'dovo-ui-card', 'data-signal-slot': name }, entry.mdx);
+    }
+  }
+  if (children && typeof children !== 'function') {
+    return React.createElement(React.Fragment, null, children);
+  }
+  return React.createElement(
+    'div',
+    { className: 'dovo-ui-slot-empty', 'data-signal-slot': name || '' },
+    fallback || (name ? 'Waiting for signal "' + name + '"' : 'Empty slot')
+  );
+}
+
+export function SignalAction({ signal, event, label, tone = 'info', payload, children }) {
+  const { supported } = useSignals();
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const actionLabel = label || (typeof children === 'string' ? children : event || 'Run action');
+  const handleClick = async () => {
+    if (!supported || busy || !signal || !event) return;
+    setBusy(true);
+    setFeedback(null);
+    const result = await emitSignal(signal, event, payload);
+    setBusy(false);
+    if (result && result.ok) {
+      setFeedback({ ok: true, text: result.summary || result.message || 'Done' });
+    } else {
+      setFeedback({ ok: false, text: (result && result.error) || 'Action failed' });
+    }
+  };
+  return React.createElement(
+    'span',
+    { className: 'dovo-ui-signal-action', style: toneStyle(tone) },
+    React.createElement(
+      'button',
+      {
+        type: 'button',
+        className: 'dovo-ui-btn',
+        disabled: !supported || busy || !signal || !event,
+        onClick: handleClick,
+        style: supported ? { borderColor: 'var(--dovo-tone, var(--preview-accent))' } : { opacity: 0.55, cursor: 'not-allowed' },
+      },
+      busy ? 'Working…' : actionLabel
+    ),
+    !supported
+      ? React.createElement('span', { className: 'dovo-ui-signal-feedback' }, 'Signals unavailable')
+      : feedback
+        ? React.createElement(
+            'span',
+            {
+              className: 'dovo-ui-signal-feedback',
+              style: { color: feedback.ok ? '#16a34a' : '#dc2626' },
+            },
+            feedback.text
+          )
+        : null
+  );
+}
+
 export const dovoMdxComponents = {
   Grid,
   Stack,
@@ -2601,6 +2794,8 @@ export const dovoMdxComponents = {
   Toggle,
   PageBreak,
   NoPrint,
+  Slot,
+  SignalAction,
 };
 `
 
@@ -2788,6 +2983,11 @@ const DOVO_UI_EXPORTS = [
   'Toggle',
   'PageBreak',
   'NoPrint',
+  'Slot',
+  'SignalAction',
+  'useSignal',
+  'useSignals',
+  'emitSignal',
 ] as const
 
 function injectDovoUiBindings(compiledJs: string): string {

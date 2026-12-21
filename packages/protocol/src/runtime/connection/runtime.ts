@@ -20,6 +20,7 @@ import { botRoomSchema } from '../../tasks/bot-rooms.js'
 import { botAccessRequestSchema } from '../../tasks/bot-external-trust.js'
 import { threadGroupSchema } from '../../tasks/thread-groups.js'
 import { agentWidgetSchema } from '../../tasks/agent-widgets.js'
+import { mdxSignalEntrySchema } from '../../conversation/presentation/mdx-signals.js'
 import { terminalBrowserOpenEventSchema } from '../terminal-browser-open.js'
 import {
   recordingPrivacyConfigSchema,
@@ -950,6 +951,8 @@ export const snapshotSchema = mutableStruct({
   bundledCuaSupported: Schema.optional(Schema.Literal(true)),
   /** Runtime-compiled sandboxed MDX artifacts (`format: "mdx"`). */
   mdxArtifactsSupported: Schema.optional(Schema.Literal(true)),
+  /** Thread-scoped live MDX signals, `<Slot>` updates, MCP event bindings, and approval-gated `<SignalAction>` dispatch. */
+  mdxSignalsSupported: Schema.optional(Schema.Literal(true)),
   /** Transcribe audio from paired devices even when the thread belongs to another computer. */
   crossRuntimeDictationSupported: Schema.optional(Schema.Literal(true)),
   /** Unified agent operation policies, effective capability discovery, and action-level search. */
@@ -998,6 +1001,7 @@ export const snapshotSchema = mutableStruct({
   /** Unified zero-knowledge browser sync v2 (HKDF/HLC/AAD/folder adapter); falls back to passphrase transfer on older runtimes. */
   browserSyncV2Supported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
+  mdxSignals: Schema.optional(mutableArray(mdxSignalEntrySchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),
   projectWorktreeTransfersSupported: Schema.optional(Schema.Boolean),
   projectTransfers: Schema.optional(mutableArray(projectTransferSchema)),

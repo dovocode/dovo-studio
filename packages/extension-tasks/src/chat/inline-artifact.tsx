@@ -16,6 +16,10 @@ import { FloatingPreview, type PreviewPlacement } from '../detail/floating-previ
 import { useArtifactPreviewTheme } from './preview-theme'
 import { ArtifactIcon } from './artifact-presentation'
 import { ArtifactSharedBadge } from './artifact-shared-badge'
+import {
+  ArtifactSignalConfirmationBanner,
+  useArtifactSignalBridge,
+} from './artifact-signals-bridge'
 
 const selectInlineArtifact = (store: WorkspaceContextValue) => ({
   request: store.request,
@@ -32,6 +36,8 @@ export function InlineArtifact({
   const { request, connected } = useSelectedWorkspace(selectInlineArtifact)
   const previewTheme = useArtifactPreviewTheme()
   const root = useRef<HTMLDivElement>(null)
+  const iframeRef = useRef<HTMLIFrameElement>(null)
+  const signalBridge = useArtifactSignalBridge(reference.taskId, iframeRef)
   const [visible, setVisible] = useState(false)
   const [artifact, setArtifact] = useState<Artifact>()
   const [error, setError] = useState('')
@@ -138,10 +144,12 @@ export function InlineArtifact({
           <>
             {interactive && (
               <iframe
+                ref={iframeRef}
                 title={artifact.title}
                 sandbox="allow-scripts allow-downloads"
                 referrerPolicy="no-referrer"
                 srcDoc={artifactPreviewHtml(artifact.content, previewTheme)}
+                onLoad={signalBridge.onIframeLoad}
                 className={source ? 'hidden' : 'min-h-0 w-full flex-1 border-0 bg-background'}
               />
             )}
@@ -158,6 +166,12 @@ export function InlineArtifact({
           </>
         )}
       </FloatingPreview>
+      <ArtifactSignalConfirmationBanner
+        pendingAction={signalBridge.pendingAction}
+        confirmBusy={signalBridge.confirmBusy}
+        onConfirm={signalBridge.confirmPendingAction}
+        onCancel={signalBridge.cancelPendingAction}
+      />
       <div className="flex items-center justify-between gap-2 rounded-b-[var(--radius-card)] border-t border-border-hairline bg-surface-l2/60 px-3.5 py-1.5 text-[11px] text-ink-tertiary">
         <span className="flex min-w-0 items-center gap-1.5">
           <ArtifactIcon format={reference.format} className="size-3.5 shrink-0" />

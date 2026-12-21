@@ -111,6 +111,7 @@ it.each([false, true])(
         room: { action: 'list' },
         desktop_cua: { action: 'status' },
         prepare_proposal: { action: 'mcp_server', title: 'Add MCP server' },
+        mdx_signals: { action: 'list' },
       }
       for (const [name, input] of Object.entries(strictCalls)) {
         const tool = tools.find((tool) => tool.name === name)
@@ -263,7 +264,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 85 : 62)
+      expect(tools).toHaveLength(full ? 86 : 63)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0
@@ -323,6 +324,7 @@ it.each([false, true])(
         'room',
         'desktop_cua',
         'prepare_proposal',
+        'mdx_signals',
       ] as const
       const efficiencyTools = efficiencyToolNames.map((name) => {
         const tool = tools.find((item) => item.name === name)

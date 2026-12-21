@@ -164,6 +164,17 @@ export class McpApps {
   a2uiCommand(taskId: string, runId: string, input: unknown) {
     return this.a2ui.command(taskId, runId, input)
   }
+  setOnMcpEvents(
+    listener:
+      | ((
+          taskId: string,
+          subscriptionId: string,
+          events: readonly { eventId: string; name: string; timestamp: string; data: unknown }[],
+        ) => void)
+      | undefined,
+  ) {
+    this.events.setOnEvents(listener)
+  }
   private threadOAuthTargets(taskId: string) {
     const task = this.store.taskSummary(taskId)
     const agent = resolveTaskAgent(task, this.store.get().agents)
@@ -830,6 +841,49 @@ export class McpApps {
       )
     } finally {
       this.release(reviewed.session)
+    }
+  }
+  async callSignalTool(
+    taskId: string,
+    server: string,
+    name: string,
+    args: Record<string, unknown>,
+    authorize: () => void,
+  ): Promise<unknown> {
+    authorize()
+    const scope = this.current(taskId, server)
+    const session = await this.lease(scope)
+    try {
+      const { tools } = await session.client.listTools()
+      const tool = tools.find((entry) => entry.name === name)
+      if (!tool) throw new HttpError(404, `MCP tool "${name}" was not found on server "${server}".`)
+      const validation = new AjvJsonSchemaValidator().getValidator(tool.inputSchema)(args)
+      if (!validation.valid) {
+        throw new HttpError(400, 'Arguments do not match the MCP tool input schema.')
+      }
+      authorize()
+      const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(30_000)])
+      const result = await this.dispatchTool(scope, tool, () =>
+        mcpHttpCall(signal, () =>
+          session.client.callTool({ name, arguments: args }, undefined, {
+            signal,
+            timeout: 30_000,
+          }),
+        ),
+      )
+      if (result.structuredContent !== undefined) return result.structuredContent
+      const textParts = result.content
+        .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+        .map((part) => part.text)
+      const combined = textParts.join('\n').trim()
+      if (!combined) return result
+      try {
+        return JSON.parse(combined) as unknown
+      } catch {
+        return combined
+      }
+    } finally {
+      this.release(session)
     }
   }
   /** Saved monitoring sources can read resources, never call tools or expand the Bot's scope. */
