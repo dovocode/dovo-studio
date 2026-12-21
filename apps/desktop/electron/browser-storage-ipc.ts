@@ -27,7 +27,10 @@ export type BrowserStorageIpcCommand =
 /** Register the `browser:storage` IPC channel backed by SQLite WAL + coalescing writer. */
 export function registerBrowserStorageIpc(rendererTarget: string, dataDirectory: string) {
   const store = openBrowserStorage(join(dataDirectory, 'browser-workspace.sqlite'))
-  const writer = createCoalescingStorageWriter(store)
+  const logFlushError = (error: unknown) => {
+    console.error('[browser-storage-ipc] Failed to flush queued writes:', error)
+  }
+  const writer = createCoalescingStorageWriter(store, { onError: logFlushError })
 
   ipcMain.handle('browser:storage', (event, raw: unknown) => {
     const senderUrl = event.senderFrame?.url ?? ''
@@ -70,6 +73,8 @@ export function registerBrowserStorageIpc(rendererTarget: string, dataDirectory:
     dispose: () => {
       try {
         writer.flush()
+      } catch (error) {
+        logFlushError(error)
       } finally {
         ipcMain.removeHandler('browser:storage')
         store.close()

@@ -978,6 +978,8 @@ export const snapshotSchema = mutableStruct({
   agentRoomParticipationSupported: Schema.optional(Schema.Literal(true)),
   /** Opt-in human-granted desktop computer use held under the desktop lock. */
   agentDesktopCuaSupported: Schema.optional(Schema.Literal(true)),
+  /** Opt-in signed install/remove of the Cua Perception visual-grounding extension. */
+  cuaPerceptionSupported: Schema.optional(Schema.Literal(true)),
   /** Review-card proposals for MCP servers, Bots, redacted problem reports, and guest shares. */
   agentPrepareProposalsSupported: Schema.optional(Schema.Literal(true)),
   /** Project-scoped Briefs for durable decisions, living specs, work items, and prototypes. */

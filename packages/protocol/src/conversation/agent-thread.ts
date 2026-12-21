@@ -3,6 +3,7 @@ import { mutableArray, mutableStruct } from '../shared/schema.js'
 import { checkpointFileCount } from '../scm/repositories/file-previews.js'
 import type { Task, TaskTurn } from '../workspace.js'
 import { conversationMessageTurns } from './timeline.js'
+import { taskRunningSubagentCount } from '../tasks/task-working.js'
 
 export const threadLaneSchema = Schema.Literals(['user', 'agent'])
 export type ThreadLane = Schema.Schema.Type<typeof threadLaneSchema>
@@ -260,4 +261,68 @@ export function agentThreadStatusLine(input: {
   }
   if (!parts.length && input.activity) return input.activity
   return parts.join(' · ')
+}
+
+/**
+ * True when the thread currently has active background coordinators — running subagents,
+ * delegated child threads, or active CI pipeline / PR / thread watches — whose work should
+ * continue uninterrupted when the user talks to the thread mid-turn.
+ */
+export function taskHasBackgroundCoordinators(
+  task: Pick<Task, 'id' | 'subagents' | 'watchCounts' | 'threadWatches'>,
+  tasks?: readonly Pick<Task, 'id' | 'status' | 'delegation'>[],
+  hasRunningChildTasks = false,
+): boolean {
+  if (hasRunningChildTasks) return true
+  if (taskRunningSubagentCount(task) > 0) return true
+  if (
+    tasks?.some((child) => child.delegation?.parentTaskId === task.id && child.status === 'running')
+  )
+    return true
+  if ((task.watchCounts?.pipelines ?? 0) > 0) return true
+  if ((task.watchCounts?.pullRequests ?? 0) > 0) return true
+  if (task.threadWatches?.some((watch) => watch.status === 'watching' && !watch.paused)) return true
+  return false
+}
+
+/**
+ * Decide whether a mid-turn composer send should use `/api/tasks/mid-turn-answer` (an ephemeral
+ * cached read-only prefix fork).
+ *
+ * - Explicit queuing (`mode === 'queue'`) never forks so queuing stays fast and reliable.
+ * - On plain threads (no active subagents or pipeline/PR watchers), steering (`mode === 'steer'`)
+ *   interrupts/steers the running agent directly so the user can keep interrupting while working.
+ * - Only when steering a running thread that has active subagents or pipeline/PR watchers does it
+ *   fork the thread mid-turn so background coordinators stay intact.
+ */
+export function shouldUseMidTurnFork(input: {
+  userAgentThreadsSupported: boolean
+  task: Pick<
+    Task,
+    'id' | 'status' | 'runPhase' | 'bot' | 'subagents' | 'watchCounts' | 'threadWatches'
+  >
+  tasks?: readonly Pick<Task, 'id' | 'status' | 'delegation'>[]
+  hasRunningChildTasks?: boolean
+  endpoint: '/api/tasks/message' | '/api/tasks/steer'
+  mode: 'queue' | 'steer' | 'stage' | 'direct'
+  hasTurnSettings?: boolean
+  plan?: boolean
+  attachmentCount: number
+  text: string
+}): boolean {
+  const trimmed = input.text.trim()
+  return (
+    input.userAgentThreadsSupported &&
+    input.task.status === 'running' &&
+    input.task.runPhase !== 'finalizing' &&
+    !input.task.bot &&
+    input.endpoint === '/api/tasks/steer' &&
+    input.mode === 'steer' &&
+    !input.hasTurnSettings &&
+    !input.plan &&
+    input.attachmentCount === 0 &&
+    trimmed.length > 0 &&
+    !trimmed.startsWith('/') &&
+    taskHasBackgroundCoordinators(input.task, input.tasks, input.hasRunningChildTasks)
+  )
 }

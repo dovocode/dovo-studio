@@ -124,7 +124,16 @@ export function runtimeRequestTimeout(path: string, input?: unknown) {
   if (path === '/api/device-hosts/test') return 150000
   if (path === '/api/device-hosts/forward') return 90000
   if (path === '/api/tasks/side-chat/ask' || path === '/api/tasks/aside') return 120000
-  if (path === '/api/commands/cua/action') return 90000
+  if (path === '/api/commands/cua/action') {
+    if (
+      input &&
+      typeof input === 'object' &&
+      'action' in input &&
+      input.action === 'extension-install-perception'
+    )
+      return 300000
+    return 90000
+  }
   if (path === '/api/agents/availability') return 90000
   if (path === '/api/agents/models') {
     if (

@@ -23,7 +23,7 @@
     "@dovo/studio-core": "workspace:*",
     "@dovo/studio-shell": "workspace:*",
     "@dovo/studio-ui": "workspace:*",
-    "@trycua/cua-driver": "0.81.1",
+    "@trycua/cua-driver": "0.82.1",
     "effect": "4.2.1",
     "electron-chrome-extensions": "4.10.0",
     "electron-updater": "^6.8.11",

@@ -220,4 +220,101 @@ describe('SQLite WAL browser storage', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('sanitizes undefined optional bookmark and tab bind parameters without throwing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dovo-storage-undefined-binds-'))
+    const store = openBrowserStorage(join(dir, 'browser.sqlite'))
+    try {
+      store.saveBookmarks([
+        {
+          id: 'bm-missing-fields',
+          url: 'https://example.com/?code=SECRET',
+          title: undefined as unknown as string,
+          folder: undefined,
+          position: Number.NaN,
+          updatedAt: undefined as unknown as number,
+        },
+      ])
+      store.saveWindowTabs(
+        'main',
+        undefined as unknown as string | null,
+        [
+          {
+            id: 'tab-missing-fields',
+            windowId: 'main',
+            url: 'https://example.org/docs',
+            title: undefined as unknown as string,
+            profileId: undefined as unknown as string,
+            pinned: false,
+            groupId: undefined,
+            position: Number.NaN,
+            visitedAt: undefined as unknown as number,
+            extra: undefined,
+          },
+        ],
+        { markActiveWindow: true },
+      )
+
+      const full = store.loadFullSnapshot()
+      expect(full.bookmarks).toHaveLength(1)
+      expect(full.bookmarks[0]).toMatchObject({
+        id: 'bm-missing-fields',
+        url: 'https://example.com/',
+        title: '',
+        folder: '',
+        position: 0,
+      })
+      expect(full.tabs).toHaveLength(1)
+      expect(full.tabs[0]).toMatchObject({
+        id: 'tab-missing-fields',
+        windowId: 'main',
+        url: 'https://example.org/docs',
+        title: '',
+        profileId: 'default',
+        pinned: false,
+        position: 0,
+        visitedAt: 0,
+      })
+      expect(full.windows[0]?.activeTabId).toBeNull()
+    } finally {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('catches and reports errors from the debounced flush timer instead of crashing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dovo-storage-timer-catch-'))
+    const store = openBrowserStorage(join(dir, 'browser.sqlite'))
+    const errors: unknown[] = []
+    try {
+      const failingStore = {
+        ...store,
+        saveBookmarks: () => {
+          throw new TypeError('simulated sqlite bind failure')
+        },
+      }
+      const writer = createCoalescingStorageWriter(failingStore, {
+        debounceMs: 5,
+        onError: (error) => errors.push(error),
+      })
+      writer.enqueueBookmarks([
+        {
+          id: 'bm-err',
+          url: 'https://example.com/',
+          title: 'Err',
+          folder: undefined,
+          position: 0,
+          updatedAt: 100,
+        },
+      ])
+
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      expect(errors).toHaveLength(1)
+      expect(errors[0]).toBeInstanceOf(TypeError)
+      expect(writer.stats().pendingCount).toBe(0)
+    } finally {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

@@ -19,6 +19,7 @@ import {
   responses,
   generatedTitleSchema,
   midTurnAnswerResponseSchema,
+  shouldUseMidTurnFork,
   snapshotSchema,
   taskSchema,
   threadStartResultSchema,
@@ -1021,19 +1022,17 @@ export function useConversationActions(task: Task, visible = true) {
         const useMidTurnFork =
           connected &&
           !deferSend &&
-          snapshot?.userAgentThreadsSupported === true &&
-          task.status === 'running' &&
-          task.runPhase !== 'finalizing' &&
-          !task.bot &&
-          encodedRequest.endpoint === '/api/tasks/message' &&
-          mode === 'queue' &&
-          !encodedRequest.queueOnly &&
-          !encodedRequest.sendNow &&
-          !attempt.plan &&
-          !attempt.turnSettings &&
-          !attachmentIds.length &&
-          text.trim().length > 0 &&
-          !text.trim().startsWith('/')
+          shouldUseMidTurnFork({
+            userAgentThreadsSupported: snapshot?.userAgentThreadsSupported === true,
+            task,
+            tasks: runtimeRef.current.snapshot?.workspace.tasks,
+            endpoint: encodedRequest.endpoint,
+            mode,
+            hasTurnSettings: Boolean(attempt.turnSettings),
+            plan: Boolean(attempt.plan),
+            attachmentCount: attachmentIds.length,
+            text,
+          })
         const primarySendEffect = useMidTurnFork
           ? callEffect(
               '/api/tasks/mid-turn-answer',

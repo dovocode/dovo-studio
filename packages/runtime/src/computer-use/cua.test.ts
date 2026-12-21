@@ -3,16 +3,20 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import {
   BUNDLED_CUA_SKILL_VERSION,
+  CUA_PERCEPTION_VERSION,
   bundledCuaBinary,
   bundledCuaSkillPath,
   checkCua,
+  cuaPerceptionTarget,
   detectCua,
   cuaAgentServer,
   cuaAction,
   cuaSkillInstructions,
+  syncCuaDaemonForSettings,
 } from './cua.js'
 import { exec, ProcessError } from '../process.js'
 
@@ -584,7 +588,11 @@ it('uses the Electron embedded Cua host for MCP server config, status checks, an
       transport: 'stdio',
       command: bundled,
       args: ['mcp', '--socket', '/tmp/dovo-embedded-cua.sock'],
-      envValues: { CUA_DRIVER_SOCKET: '/tmp/dovo-embedded-cua.sock' },
+      envValues: {
+        CUA_DRIVER_SOCKET: '/tmp/dovo-embedded-cua.sock',
+        DO_NOT_TRACK: '1',
+        CUA_TELEMETRY: '0',
+      },
     })
 
     vi.mocked(exec).mockResolvedValue({ stdout: 'cua-driver 0.81.1', stderr: '' })
@@ -613,7 +621,7 @@ it('uses the Electron embedded Cua host for MCP server config, status checks, an
   }
 })
 
-it('loads the bundled 0.81.1 Cua Driver skill pack offline when using the bundled binary', async () => {
+it('loads the bundled 0.82.1 Cua Driver skill pack offline when using the bundled binary', async () => {
   const bundledSkill = await bundledCuaSkillPath()
   expect(bundledSkill).toBeTruthy()
   const skillDir = dirname(bundledSkill!)
@@ -644,4 +652,171 @@ it('loads the bundled 0.81.1 Cua Driver skill pack offline when using the bundle
   expect(instructions).toContain('run_script')
   expect(instructions).toContain('get_guide')
   expect(exec).not.toHaveBeenCalled()
+})
+
+it('auto-starts and stops the embedded Cua Driver daemon when computer use is toggled', async () => {
+  const bundled = join(directory, binary())
+  await writeFile(bundled, '', { mode: 0o755 })
+  vi.stubEnv('DOVO_CUA_BINARY', bundled)
+
+  let running = false
+  const calls: string[] = []
+  const server = createServer((req, res) => {
+    const route = `${req.method} ${req.url}`
+    calls.push(route)
+    if (route === 'POST /start') running = true
+    if (route === 'POST /stop') running = false
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+      JSON.stringify({
+        bundledBinary: bundled,
+        state: running ? 'running' : 'stopped',
+        connection: running
+          ? {
+              socketPath: '/tmp/dovo-embedded-cua.sock',
+              pid: 4242,
+              generation: 'gen-1',
+              driverVersion: '0.82.1',
+              contractVersion: '1',
+              mcpProtocolVersion: '2025-03-26',
+              mcp: { command: bundled, args: ['mcp'], env: {} },
+            }
+          : null,
+        permissions: {
+          supported: false,
+          granted: true,
+          accessibility: true,
+          screenRecording: true,
+        },
+        lastError: null,
+      }),
+    )
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('No address')
+  vi.stubEnv('DOVO_CUA_HOST_URL', `http://127.0.0.1:${address.port}`)
+  vi.stubEnv('DOVO_CUA_HOST_TOKEN', 'secret-host-token')
+
+  try {
+    await syncCuaDaemonForSettings({ cua: '', cuaEnabled: true }, { cua: '', cuaEnabled: false })
+    expect(running).toBe(true)
+    expect(calls).toContain('POST /start')
+
+    await syncCuaDaemonForSettings({ cua: '', cuaEnabled: false }, { cua: '', cuaEnabled: true })
+    expect(running).toBe(false)
+    expect(calls).toContain('POST /stop')
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
+
+it('installs and removes Cua Perception via signed catalog with SHA-256 verification and rejects tampered archives', async () => {
+  const target = cuaPerceptionTarget()
+  if (!target) return
+  const path = join(directory, binary())
+  await writeFile(path, '', { mode: 0o755 })
+
+  const archiveBytes = Buffer.from('fake-signed-cua-perception-tar-gz')
+  let servedArchiveBytes = archiveBytes
+  const archiveSha = createHash('sha256').update(archiveBytes).digest('hex')
+  const catalogName = `cua-perception-${CUA_PERCEPTION_VERSION}-${target}.catalog.json`
+  const archiveName = `cua-perception-${CUA_PERCEPTION_VERSION}-${target}.tar.gz`
+  const catalogJson = JSON.stringify({
+    payload: {
+      extension_id: 'cua-perception',
+      version: CUA_PERCEPTION_VERSION,
+      target,
+      archive: archiveName,
+      archive_sha256: archiveSha,
+    },
+    signature_algorithm: 'ed25519',
+    signature: 'fake-ed25519-signature',
+  })
+
+  const server = createServer((req, res) => {
+    if (req.url === `/${catalogName}`) {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(catalogJson)
+      return
+    }
+    if (req.url === `/${archiveName}`) {
+      res.writeHead(200, { 'Content-Type': 'application/gzip' }).end(servedArchiveBytes)
+      return
+    }
+    res.writeHead(404).end('not found')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('No address')
+  vi.stubEnv('DOVO_CUA_PERCEPTION_DOWNLOAD_BASE_URL', `http://127.0.0.1:${address.port}`)
+
+  const recordedCommands: Array<{
+    args: readonly string[]
+    env: Record<string, string | undefined> | undefined
+  }> = []
+  let installed = false
+  vi.mocked(exec).mockImplementation(async (_command, args = [], opts) => {
+    recordedCommands.push({
+      args: [...args],
+      env: opts?.env as Record<string, string | undefined> | undefined,
+    })
+    const key = args.join(' ')
+    if (key === '--version') return { stdout: 'cua-driver 0.82.1', stderr: '' }
+    if (key === 'extension list --json') {
+      return {
+        stdout: JSON.stringify([
+          {
+            id: 'cua-perception',
+            display_name: 'Cua Perception',
+            description: 'OCR and UI parsing',
+            installed,
+            active_version: installed ? CUA_PERCEPTION_VERSION : null,
+            healthy: installed,
+            detail: installed ? 'ready' : 'not installed',
+          },
+        ]),
+        stderr: '',
+      }
+    }
+    if (args[0] === 'extension' && args[1] === 'inspect') {
+      return { stdout: 'Signature verified (ed25519)', stderr: '' }
+    }
+    if (args[0] === 'extension' && args[1] === 'install') {
+      installed = true
+      return { stdout: `Installed cua-perception ${CUA_PERCEPTION_VERSION}`, stderr: '' }
+    }
+    if (args[0] === 'extension' && args[1] === 'remove') {
+      installed = false
+      return { stdout: 'Removed cua-perception', stderr: '' }
+    }
+    return { stdout: 'ok', stderr: '' }
+  })
+
+  try {
+    const installResult = await cuaAction(path, 'extension-install-perception')
+    expect(installResult.output).toContain('Signature verified')
+    expect(installResult.check.extensions?.[0]?.installed).toBe(true)
+    const inspectCall = recordedCommands.find(
+      (c) => c.args[0] === 'extension' && c.args[1] === 'inspect',
+    )
+    const installCall = recordedCommands.find(
+      (c) => c.args[0] === 'extension' && c.args[1] === 'install',
+    )
+    expect(inspectCall?.args).toContain('--catalog')
+    expect(installCall?.args).toContain('--catalog')
+    expect(installCall?.args).not.toContain('--allow-unsigned-local')
+    expect(installCall?.env?.DO_NOT_TRACK).toBe('1')
+    expect(installCall?.env?.CUA_TELEMETRY).toBe('0')
+
+    const removeResult = await cuaAction(path, 'extension-remove-perception')
+    expect(removeResult.output).toContain('Removed cua-perception')
+    expect(removeResult.check.extensions?.[0]?.installed).toBe(false)
+
+    // Tampered archive fails SHA-256 verification before touching cua-driver
+    servedArchiveBytes = Buffer.from('tampered-payload')
+    await expect(cuaAction(path, 'extension-install-perception')).rejects.toThrow(
+      /SHA-256 mismatch/,
+    )
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
 })

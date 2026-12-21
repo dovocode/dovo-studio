@@ -4,6 +4,8 @@ import {
   isAgentChannelMessage,
   parseMidTurnHandoff,
   projectUserThread,
+  shouldUseMidTurnFork,
+  taskHasBackgroundCoordinators,
 } from './agent-thread.js'
 import { conversationPresentation } from './timeline.js'
 import { taskTranscript } from '../tasks/task-transcript.js'
@@ -250,5 +252,149 @@ describe('projectUserThread', () => {
     expect(parseMidTurnHandoff('No — mobile promo codes stay untouched.')).toEqual({
       visibleText: 'No — mobile promo codes stay untouched.',
     })
+  })
+
+  it('queues normally and allows direct interrupts on plain turns, forking only when subagents or pipeline/PR watches are active', () => {
+    const plainRunningTask = {
+      id: 'task-1',
+      status: 'running' as const,
+      runPhase: 'provider' as const,
+    }
+    expect(taskHasBackgroundCoordinators(plainRunningTask)).toBe(false)
+    // Plain running thread: queue NEVER forks, steer interrupts directly (NEVER forks)
+    expect(
+      shouldUseMidTurnFork({
+        userAgentThreadsSupported: true,
+        task: plainRunningTask,
+        endpoint: '/api/tasks/message',
+        mode: 'queue',
+        attachmentCount: 0,
+        text: 'Queue this next',
+      }),
+    ).toBe(false)
+    expect(
+      shouldUseMidTurnFork({
+        userAgentThreadsSupported: true,
+        task: plainRunningTask,
+        endpoint: '/api/tasks/steer',
+        mode: 'steer',
+        attachmentCount: 0,
+        text: 'Stop and change approach',
+      }),
+    ).toBe(false)
+
+    // Active subagent: queue STILL queues normally; steer forks instead of tearing down subagents
+    const withSubagent = {
+      ...plainRunningTask,
+      subagents: [
+        {
+          id: 's1',
+          provider: 'claude',
+          name: 'Worker',
+          source: 'dovo' as const,
+          status: 'working' as const,
+          startedAt: '2026-12-20T10:00:00.000Z',
+          updatedAt: '2026-12-20T10:00:05.000Z',
+        },
+      ],
+    }
+    expect(taskHasBackgroundCoordinators(withSubagent)).toBe(true)
+    const withNativeSubagent = {
+      ...plainRunningTask,
+      subagents: [
+        {
+          id: 's2',
+          provider: 'claude',
+          name: 'Native worker',
+          sessionLive: true,
+          status: 'working' as const,
+          startedAt: '2026-12-20T10:00:00.000Z',
+          updatedAt: '2026-12-20T10:00:05.000Z',
+        },
+      ],
+    }
+    expect(taskHasBackgroundCoordinators(withNativeSubagent)).toBe(true)
+    expect(
+      shouldUseMidTurnFork({
+        userAgentThreadsSupported: true,
+        task: withSubagent,
+        endpoint: '/api/tasks/message',
+        mode: 'queue',
+        attachmentCount: 0,
+        text: 'Run after this turn',
+      }),
+    ).toBe(false)
+    expect(
+      shouldUseMidTurnFork({
+        userAgentThreadsSupported: true,
+        task: withSubagent,
+        endpoint: '/api/tasks/steer',
+        mode: 'steer',
+        attachmentCount: 0,
+        text: 'How are the workers doing?',
+      }),
+    ).toBe(true)
+
+    // Active pipeline watch or PR watch: steer forks, queue stays queue
+    const withPipelineWatch = {
+      ...plainRunningTask,
+      watchCounts: { pipelines: 1, pullRequests: 0, failures: 0 },
+    }
+    const withPrWatch = {
+      ...plainRunningTask,
+      watchCounts: { pipelines: 0, pullRequests: 1, failures: 0 },
+    }
+    expect(taskHasBackgroundCoordinators(withPipelineWatch)).toBe(true)
+    expect(taskHasBackgroundCoordinators(withPrWatch)).toBe(true)
+    expect(
+      shouldUseMidTurnFork({
+        userAgentThreadsSupported: true,
+        task: withPipelineWatch,
+        endpoint: '/api/tasks/steer',
+        mode: 'steer',
+        attachmentCount: 0,
+        text: 'What failed in CI?',
+      }),
+    ).toBe(true)
+    expect(
+      shouldUseMidTurnFork({
+        userAgentThreadsSupported: true,
+        task: withPrWatch,
+        endpoint: '/api/tasks/steer',
+        mode: 'steer',
+        attachmentCount: 0,
+        text: 'Address the latest PR comment',
+      }),
+    ).toBe(true)
+
+    // Delegated running child task triggers fork on steer, but completed child does not
+    expect(
+      taskHasBackgroundCoordinators(plainRunningTask, [
+        {
+          id: 'child-1',
+          status: 'running',
+          delegation: {
+            parentTaskId: 'task-1',
+            parentRunId: 'run-1',
+            key: 'k1',
+            completion: 'pending',
+          },
+        },
+      ]),
+    ).toBe(true)
+    expect(
+      taskHasBackgroundCoordinators(plainRunningTask, [
+        {
+          id: 'child-1',
+          status: 'review',
+          delegation: {
+            parentTaskId: 'task-1',
+            parentRunId: 'run-1',
+            key: 'k1',
+            completion: 'read',
+          },
+        },
+      ]),
+    ).toBe(false)
   })
 })

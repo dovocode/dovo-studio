@@ -8,6 +8,7 @@ import { openDatabase } from './storage/database.js'
 import { resumeRaceChecks } from './http/endpoints/race-comparison.js'
 import { createServices, type Services } from './services.js'
 import { createRuntimeServer } from './http/server.js'
+import { syncCuaDaemonForSettings } from './computer-use/cua.js'
 import { ExternalListener } from './http/external-listener.js'
 import { errorMessage } from './errors.js'
 import { startupProfile } from './diagnostics/startup-profile.js'
@@ -338,6 +339,9 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         services.jobs.startScheduler()
         services.tasks.startScheduler()
         services.botMemoryReview.start()
+        if (options.databasePath !== ':memory:' && services.commands.get().cuaEnabled) {
+          void syncCuaDaemonForSettings(services.commands.get())
+        }
         services.botWakeups.start()
         if (
           options.databasePath !== ':memory:' &&

@@ -108,9 +108,11 @@ async function loadDefaultCuaSdkBridge(): Promise<CuaSdkBridge> {
           inheritStderr: false,
           noOverlay: false,
           approveCapabilityManifest: false,
-          approveSessionPolicy: false,
           dangerouslyBypassApprovals: false,
-          environment: [],
+          environment: [
+            { name: 'DO_NOT_TRACK', value: '1' },
+            { name: 'CUA_TELEMETRY', value: '0' },
+          ],
         }),
       )
     },
