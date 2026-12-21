@@ -20,7 +20,7 @@ without checking the applied patch and its fixture.
 
 # Compatibility patches and version constraints
 
-- **@react-native/gradle-plugin 0.89.1** requests Java 17 for all four projects. On JDK 17, skip
+- **@react-native/gradle-plugin 0.88.2** requests Java 17 for all four projects. On JDK 17, skip
   downloading the Foojay resolver so an outage cannot block Android builds before compilation. Other
   JVMs still load the pinned resolver to provision JDK 17. To verify, use a Gradle cache with the
   Android dependencies available and Foojay absent. Run

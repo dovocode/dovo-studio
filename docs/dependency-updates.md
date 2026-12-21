@@ -15,7 +15,7 @@ zero outdated packages.
 | Electron              | 45.7.0            | 45.8.2            |
 | Next.js               | 16.5.1            | 16.5.3            |
 | Storybook             | 11.0.4            | 11.0.7            |
-| React Native / Expo   | 0.88.2 / 58.1.2   | 0.89.1 / 58.1.4   |
+| React Native / Expo   | 0.88.2 / 58.1.2   | 0.88.2 (pinned for Expo 58) / 58.1.4 |
 | react-native-web      | 0.21.4            | 0.22.0            |
 | ACP SDK               | 2.14.0            | 2.15.0            |
 | Claude Agent SDK      | 0.3.341           | 0.3.353           |
@@ -56,8 +56,8 @@ zero outdated packages.
   cleanup, `usage_update` `cost: null` clearing, and `compaction_update` `status: null` reset.
 - **Retired `patches/werift@0.29.3.patch`**: Adopted `werift@0.29.4` native
   `iceGatheringCompletion: 'standard'` and RFC 8838 §8 late end-of-candidates failure completion.
-- **Ported native patches and Storybook compatibility**: Ported `@react-native/gradle-plugin@0.89.1`
-  and `expo-modules-core@58.2.3` patches. Added
+- **Ported native patches and Storybook compatibility**: Kept `@react-native/gradle-plugin@0.88.2`
+  pinned to Expo 58's supported React Native version and ported the `expo-modules-core@58.2.3` patch. Added
   `apps/design-system/.storybook/react-native-web-compat.ts` and a role-aware `createDOMProps` ARIA
   guard in `apps/design-system/.storybook/main.ts` so `react-native-web@0.22.0` keeps valid WAI-ARIA
   roles across all mobile Storybook stories.
