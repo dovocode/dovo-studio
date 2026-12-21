@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   CUA_DRIVER_VERSION,
   cuaDriverAsset,
@@ -117,6 +120,62 @@ test('prepareCuaDriver extracts macOS standalone binary out of CuaDriver.app whe
       /integrity check failed/,
     )
   } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('patched @ubjs/node resolveLibPath rewrites Electron app.asar paths to app.asar.unpacked', async () => {
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+  const cuaPkg = realpathSync(
+    join(repoRoot, 'apps/desktop/node_modules/@trycua/cua-driver/package.json'),
+  )
+  const req = createRequire(cuaPkg)
+  const { resolveLibPath, setDetectTripleForTesting } = req(
+    '@ubjs/node/typescript/dist/resolve-lib.js',
+  )
+  const libFile =
+    process.platform === 'win32'
+      ? 'cua_driver_sdk.dll'
+      : process.platform === 'darwin'
+        ? 'libcua_driver_sdk.dylib'
+        : 'libcua_driver_sdk.so'
+  const root = await mkdtemp(join(tmpdir(), 'dovo-ubjs-asar-'))
+  const previousDetect = setDetectTripleForTesting(() => 'test-triple')
+  try {
+    const asarPkgDir = join(root, 'Resources/app.asar/node_modules/@trycua/cua-driver-test-triple')
+    const unpackedPkgDir = join(
+      root,
+      'Resources/app.asar.unpacked/node_modules/@trycua/cua-driver-test-triple',
+    )
+    const callerFile = join(
+      root,
+      'Resources/app.asar/node_modules/@trycua/cua-driver/dist/index.js',
+    )
+    await mkdir(asarPkgDir, { recursive: true })
+    await mkdir(unpackedPkgDir, { recursive: true })
+    await mkdir(dirname(callerFile), { recursive: true })
+    await writeFile(
+      join(asarPkgDir, 'package.json'),
+      JSON.stringify({ name: '@trycua/cua-driver-test-triple' }),
+    )
+    await writeFile(join(unpackedPkgDir, libFile), 'unpacked-native-library')
+
+    const resolvedNpm = resolveLibPath({
+      crateName: 'cua_driver_sdk',
+      callerUrl: pathToFileURL(callerFile).href,
+      npmPackageBase: '@trycua/cua-driver-',
+      tripleStyle: 'node',
+    })
+    assert.equal(resolvedNpm, join(unpackedPkgDir, libFile))
+
+    const resolvedOverride = resolveLibPath({
+      crateName: 'cua_driver_sdk',
+      callerUrl: pathToFileURL(callerFile).href,
+      override: join(asarPkgDir, libFile),
+    })
+    assert.equal(resolvedOverride, join(unpackedPkgDir, libFile))
+  } finally {
+    setDetectTripleForTesting(previousDetect)
     await rm(root, { recursive: true, force: true })
   }
 })

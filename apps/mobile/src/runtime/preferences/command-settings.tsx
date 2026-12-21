@@ -34,7 +34,8 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
 
   const { styles } = useTheme()
 
-  const { read, connected, callEffect, readEffect } = useRuntime()
+  const { read, connected, callEffect, readEffect, snapshot } = useRuntime()
+  const cuaPerceptionSupported = snapshot?.cuaPerceptionSupported === true
   const { busy, error, act } = useAction()
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
   const [baseline, setBaseline] = useApplicationState<Settings | null>(null)
@@ -280,27 +281,40 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                 }
               />
               {cua?.available &&
-                (['setup', 'skills', 'history'] as const).map((group) => (
+                (
+                  [
+                    'setup',
+                    ...(cuaPerceptionSupported ? (['extensions'] as const) : []),
+                    'skills',
+                    'history',
+                  ] as const
+                ).map((group) => (
                   <View key={group} style={styles.card}>
                     <Text style={styles.text}>
                       {group === 'setup'
                         ? uiText('2. Permissions & desktop access')
-                        : group === 'skills'
-                          ? uiText('3. Agent MCP, skills & hooks')
-                          : uiText('4. Computer History (optional preview)')}
+                        : group === 'extensions'
+                          ? uiText('Extensions · Cua Perception (optional visual grounding)')
+                          : group === 'skills'
+                            ? uiText('3. Agent MCP, skills & hooks')
+                            : uiText('4. Computer History (optional preview)')}
                     </Text>
                     <Text style={styles.muted}>
                       {group === 'setup'
                         ? uiText(
-                            'Grant macOS Accessibility and Screen Recording to CuaDriver and accept its relaunch. Test desktop access lists apps without changing them. Daemon controls affect active computer-use sessions.',
+                            'Grant macOS Accessibility and Screen Recording to CuaDriver and accept its relaunch. Enabling computer use starts the local daemon automatically. Daemon controls affect active computer-use sessions.',
                           )
-                        : group === 'skills'
+                        : group === 'extensions'
                           ? uiText(
-                              'Save the computer-use switch for automatic dovo_cua MCP on new writable turns. No manual MCP registration is needed. Install the optional official skill pack; installation links detected agents on this computer.',
+                              'Opt-in local visual grounding (OmniParser + PP-OCR, ~405 MB) downloaded from official signed Cua GitHub releases and verified with Ed25519 and SHA-256. Licenses: AGPL-3.0-only (OmniParser) and Apache-2.0 (PP-OCR). Reversible at any time.',
                             )
-                          : uiText(
-                              'Opt-in, encrypted, metadata-only history. Enable may restart the daemon. Disable keeps recorded data; pause temporarily stops recording. Unsupported builds report an error. Data stays on the runtime host; View recent history retrieves up to 20 events here.',
-                            )}
+                          : group === 'skills'
+                            ? uiText(
+                                'Save the computer-use switch for automatic dovo_cua MCP on new writable turns. No manual MCP registration is needed. Install the optional official skill pack; installation links detected agents on this computer.',
+                              )
+                            : uiText(
+                                'Opt-in, encrypted, metadata-only history. Enable may restart the daemon. Disable keeps recorded data; pause temporarily stops recording. Unsupported builds report an error. Data stays on the runtime host; View recent history retrieves up to 20 events here.',
+                              )}
                     </Text>
                     {cuaActions
                       .filter(
@@ -310,7 +324,8 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                           ((action.id !== 'autostart-enable' &&
                             action.id !== 'autostart-disable') ||
                             cua.platform === 'win32') &&
-                          (action.id !== 'update' || cua.updateInfo?.update_available === true),
+                          (action.id !== 'update' ||
+                            (cua.updateInfo?.update_available === true && !cua.bundled)),
                       )
                       .map((action) => (
                         <Action
@@ -318,7 +333,21 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                           label={action.label}
                           disabled={busy || !connected || cuaActionDisabled(action.id, cua)}
                           onPress={() => {
-                            if (action.id === 'history-delete') {
+                            if (action.id === 'extension-install-perception') {
+                              Alert.alert(
+                                uiText('Install Cua Perception (~405 MB)?'),
+                                uiText(
+                                  'Downloads the signed official Cua Perception v0.2.1 archive from github.com/trycua/cua, verifies its Ed25519 signature and SHA-256, and installs it locally. Includes OmniParser (AGPL-3.0-only) and PP-OCR (Apache-2.0). You can remove it at any time.',
+                                ),
+                                [
+                                  { text: uiText('Cancel'), style: 'cancel' },
+                                  {
+                                    text: uiText('Download and install'),
+                                    onPress: () => runAction(action.id),
+                                  },
+                                ],
+                              )
+                            } else if (action.id === 'history-delete') {
                               Alert.alert(
                                 uiText('Delete recorded Computer History?'),
                                 uiText(
@@ -470,6 +499,15 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   setSettings(result.settings)
                   setBaseline(result.settings)
                   setSaved(true)
+                  if (computerUse) {
+                    const generation = ++cuaGeneration.current
+                    const refreshed = yield* readEffect(
+                      '/api/commands/cua/check',
+                      { path: result.settings.cua },
+                      cuaCheckResponse,
+                    ).pipe(Effect.catch(() => Effect.succeed(null)))
+                    if (refreshed && generation === cuaGeneration.current) setCua(refreshed)
+                  }
                 }),
               )
             }

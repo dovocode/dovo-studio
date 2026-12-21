@@ -1,48 +1,48 @@
 {
-  "version": "0.81.1",
-  "tag": "cua-driver-rs-v0.81.1",
+  "version": "0.82.1",
+  "tag": "cua-driver-rs-v0.82.1",
   "assets": {
     "darwin-arm64": {
-      "filename": "cua-driver-rs-0.81.1-darwin-arm64-cli.tar.gz",
-      "sha256": "2203860f3b273f899c3ad3f2e68252cdd75e8c470307495d3880fbf83fded437",
+      "filename": "cua-driver-rs-0.82.1-darwin-arm64-cli.tar.gz",
+      "sha256": "63a4afb90101d079c71e90aa11a9eeedb7f85452e2d6b4f87e9c221575165beb",
       "format": "tar.gz",
       "binaryName": "cua-driver",
-      "topDir": "cua-driver-rs-0.81.1-darwin-arm64-cli"
+      "topDir": "cua-driver-rs-0.82.1-darwin-arm64-cli"
     },
     "darwin-x64": {
-      "filename": "cua-driver-rs-0.81.1-darwin-x86_64-cli.tar.gz",
-      "sha256": "fa101272d2a150f7e477d5f9cd161e63510d9c2f6f1b60df2cd34955653e871d",
+      "filename": "cua-driver-rs-0.82.1-darwin-x86_64-cli.tar.gz",
+      "sha256": "9d87331f74b0a619d02cda730b626eb2c2b9f19a9f8cad8b2a60bcf508acdd62",
       "format": "tar.gz",
       "binaryName": "cua-driver",
-      "topDir": "cua-driver-rs-0.81.1-darwin-x86_64-cli"
+      "topDir": "cua-driver-rs-0.82.1-darwin-x86_64-cli"
     },
     "linux-arm64": {
-      "filename": "cua-driver-rs-0.81.1-linux-arm64-cli.tar.gz",
-      "sha256": "62699d5277108fc980dfc6836c66471beb018bab1c968ed619369b95133da3e8",
+      "filename": "cua-driver-rs-0.82.1-linux-arm64-cli.tar.gz",
+      "sha256": "3f5bc3255bd12fe48737e4e5a1dfa28bd075a500baf9b0fc48dba41132bef216",
       "format": "tar.gz",
       "binaryName": "cua-driver",
       "topDir": ""
     },
     "linux-x64": {
-      "filename": "cua-driver-rs-0.81.1-linux-x86_64-cli.tar.gz",
-      "sha256": "ae0f01fd89f91a85f9386071387bfb25a6c4e1e6466dae1e376b94d96cde8d27",
+      "filename": "cua-driver-rs-0.82.1-linux-x86_64-cli.tar.gz",
+      "sha256": "b00d93ce1e9295cc04c7418753471b6364430044ee16c6e2425adf80f8b201f4",
       "format": "tar.gz",
       "binaryName": "cua-driver",
       "topDir": ""
     },
     "win32-arm64": {
-      "filename": "cua-driver-rs-0.81.1-windows-arm64-cli.zip",
-      "sha256": "456c97102551fbc40eb7426629e62ae1675029b224fc6deddaddd84f86ad8364",
+      "filename": "cua-driver-rs-0.82.1-windows-arm64-cli.zip",
+      "sha256": "3a6f894a20b22b4ffb697037e50a606b78e563bd3420e27f04982114bfcd001a",
       "format": "zip",
       "binaryName": "cua-driver.exe",
-      "topDir": "cua-driver-rs-0.81.1-windows-arm64-cli"
+      "topDir": "cua-driver-rs-0.82.1-windows-arm64-cli"
     },
     "win32-x64": {
-      "filename": "cua-driver-rs-0.81.1-windows-x86_64-cli.zip",
-      "sha256": "8bb0c0bfebf7f369f07945f6696dea2878a22142de5ff92177b9671275f2107f",
+      "filename": "cua-driver-rs-0.82.1-windows-x86_64-cli.zip",
+      "sha256": "c51086b4ef8994fa2c56a13f5ac034a5906dc5f137e4cc28783bbb06677fa7f9",
       "format": "zip",
       "binaryName": "cua-driver.exe",
-      "topDir": "cua-driver-rs-0.81.1-windows-x86_64-cli"
+      "topDir": "cua-driver-rs-0.82.1-windows-x86_64-cli"
     }
   }
 }

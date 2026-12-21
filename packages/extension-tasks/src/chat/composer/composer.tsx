@@ -67,6 +67,7 @@ import {
 import {
   midTurnAnswerResponseSchema,
   pendingMessageDestination,
+  shouldUseMidTurnFork,
   threadStartResultSchema,
   type PendingMessage,
 } from '@dovo/protocol'
@@ -235,6 +236,7 @@ const generatedInserts = new Map<string, string>()
 export function Composer({
   task,
   collapsed = false,
+  hasRunningChildTasks = false,
   onPending,
   onAside,
   composerInsert,
@@ -258,6 +260,7 @@ export function Composer({
   onSelectRemote?: SelectRemoteProject
   queuedMessages?: ReactNode
   collapsed?: boolean
+  hasRunningChildTasks?: boolean
   onPending: (pending: PendingMessage | null) => void
   /** Opens side chats, showing a newly created draft agent side chat when provided. */
   onAside?: (childId?: string) => void
@@ -897,9 +900,11 @@ export function Composer({
   const pendingDraftProtections = useRef(new Map<string, NonNullable<typeof attempt.current>>())
   const acceptDraft = composerDraft.accept
   useEffect(() => {
-    const observedIds = new Set(
-      [...task.messages, ...(task.queue ?? [])].map((message) => message.id),
-    )
+    const observedIds = new Set([
+      ...task.messages.map((message) => message.id),
+      ...(task.queue ?? []).map((message) => message.id),
+      ...(task.consumedMessageIds ?? []),
+    ])
     const activeAttempt = attempt.current
     if (activeAttempt && observedIds.has(activeAttempt.id))
       pendingDraftProtections.current.set(activeAttempt.id, activeAttempt)
@@ -950,7 +955,14 @@ export function Composer({
     pendingSubmission.current = null
     setAwaitingQueuedSubmission(null)
     onPending(null)
-  }, [task.messages, task.queue, awaitingQueuedSubmission, acceptDraft, onPending])
+  }, [
+    task.messages,
+    task.queue,
+    task.consumedMessageIds,
+    awaitingQueuedSubmission,
+    acceptDraft,
+    onPending,
+  ])
   const firstMessage =
     !stagingGapActive && task.messages.length === 0 && !task.queue?.length && !task.turns?.length
   const threadAgent = resolveTaskAgent(task, workspace.agents)
@@ -1456,20 +1468,17 @@ export function Composer({
                   : {}),
               }
             : {}
-        const useMidTurnFork =
-          snapshot?.userAgentThreadsSupported === true &&
-          task.status === 'running' &&
-          task.runPhase !== 'finalizing' &&
-          !task.bot &&
-          encodedRequest.endpoint === '/api/tasks/message' &&
-          mode === 'queue' &&
-          !encodedRequest.queueOnly &&
-          !encodedRequest.sendNow &&
-          !attempt.current.plan &&
-          !attempt.current.turnSettings &&
-          !attachmentIds.length &&
-          text.trim().length > 0 &&
-          !text.trim().startsWith('/')
+        const useMidTurnFork = shouldUseMidTurnFork({
+          userAgentThreadsSupported: snapshot?.userAgentThreadsSupported === true,
+          task,
+          hasRunningChildTasks,
+          endpoint: encodedRequest.endpoint,
+          mode,
+          hasTurnSettings: Boolean(attempt.current.turnSettings),
+          plan: Boolean(attempt.current.plan),
+          attachmentCount: attachmentIds.length,
+          text,
+        })
         const result = await (
           useMidTurnFork
             ? request(

@@ -15,10 +15,13 @@ import {
   type CuaAction,
 } from '@dovo/protocol'
 import { spawn } from 'node:child_process'
-import { access, readFile, stat } from 'node:fs/promises'
-import { constants } from 'node:fs'
-import { homedir } from 'node:os'
+import { createHash } from 'node:crypto'
+import { createWriteStream, constants } from 'node:fs'
+import { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
 import { Schema } from 'effect'
@@ -27,7 +30,44 @@ import { HttpError } from '../errors.js'
 import { importSkill } from '../agents/configuration/resources.js'
 
 export const CUA_SERVER_NAME = 'dovo_cua'
-export const BUNDLED_CUA_SKILL_VERSION = '0.81.1'
+export const BUNDLED_CUA_SKILL_VERSION = '0.82.1'
+export const CUA_PERCEPTION_VERSION = '0.2.1'
+export const CUA_PERCEPTION_TAG = `cua-perception-v${CUA_PERCEPTION_VERSION}`
+const CUA_PERCEPTION_DEFAULT_DOWNLOAD_BASE_URL = `https://github.com/trycua/cua/releases/download/${CUA_PERCEPTION_TAG}`
+const CUA_NO_TELEMETRY_ENV = {
+  DO_NOT_TRACK: '1',
+  CUA_TELEMETRY: '0',
+} as const
+
+function cuaEnv(extra?: Record<string, string>): Record<string, string> {
+  return {
+    ...processEnvironment(),
+    ...(extra ?? {}),
+    ...CUA_NO_TELEMETRY_ENV,
+  }
+}
+
+export function cuaPerceptionTarget(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): 'aarch64-apple-darwin' | 'x86_64-unknown-linux-gnu' | 'x86_64-pc-windows-msvc' | null {
+  if (platform === 'darwin' && arch === 'arm64') return 'aarch64-apple-darwin'
+  if (platform === 'linux' && arch === 'x64') return 'x86_64-unknown-linux-gnu'
+  if (platform === 'win32' && arch === 'x64') return 'x86_64-pc-windows-msvc'
+  return null
+}
+
+const cuaPerceptionCatalogSchema = mutableStruct({
+  payload: mutableStruct({
+    extension_id: Schema.String,
+    version: Schema.String,
+    target: Schema.String,
+    archive: Schema.String,
+    archive_sha256: Schema.String,
+  }),
+  signature_algorithm: Schema.String,
+  signature: Schema.String,
+})
 export const cuaInstructions = `This computer has opted in to desktop computer use through the dovo_cua MCP server. Use Cua Driver as the only desktop computer-use integration for this turn, following its official skill below or its bundled get_guide({topic}) / skill://cua-driver/* MCP resources. Do not load or use the OpenAI/ChatGPT bundled computer-use skill, @oai/sky, or another desktop control bridge. When the tool list exposes packed tools (apps, computer), select one app with apps and batch known actions in computer; on the full tool list (embedded/socket hosts), inspect narrowly with list_apps, list_windows, and targeted get_window_state({pid, window_id, query}) or since:"latest" diffs, prefer accessibility element_token targets, invoke_menu, hotkey, and background delivery, batch predictable sequences with run_steps({steps, observe:{}}), use run_script when a flow needs loops, branches, or retries, and confirm outcomes at checkpoints with verify_state or a fresh snapshot. Use parse_visual_regions when the Perception extension is installed. Unsupported background actions must not silently fall back to foreground input. Do not blindly replay an action after a timeout. The desktop and app state are shared with the user and other agents. Use existing task browser CDP and simulator tools for those surfaces. Do not target the Dovo application UI. Reuse one explicit session label and call end_session when finished.`
 
 const manifestMcpSchema = mutableStruct({
@@ -259,7 +299,7 @@ export async function resolveCuaMcpLaunch(command: string): Promise<{
       return {
         command: embedded.connection.mcp.command,
         args: embedded.connection.mcp.args,
-        env: embedded.connection.mcp.env,
+        env: { ...embedded.connection.mcp.env, ...CUA_NO_TELEMETRY_ENV },
         embedded: true,
       }
     }
@@ -270,7 +310,7 @@ export async function resolveCuaMcpLaunch(command: string): Promise<{
   return {
     command: path,
     args: cachedArgs && cachedArgs.length > 0 ? cachedArgs : ['mcp'],
-    env: {},
+    env: { ...CUA_NO_TELEMETRY_ENV },
     embedded: false,
   }
 }
@@ -363,9 +403,7 @@ export async function checkCua(command: string): Promise<CuaCheck> {
       : 'Cua Driver was not found on this runtime. Install it or enter its full executable path.',
   }
   if (!path) return result
-  const env = embeddedSnapshot?.connection
-    ? { ...processEnvironment(), ...embeddedSnapshot.connection.mcp.env }
-    : processEnvironment()
+  const env = cuaEnv(embeddedSnapshot?.connection?.mcp.env)
   const run = async (args: string[], maxBuffer = 64 * 1024) => {
     const output = await exec(path, args, {
       timeout: 5000,
@@ -485,7 +523,10 @@ export async function checkCua(command: string): Promise<CuaCheck> {
   }
 }
 
-const actionArguments: Record<Exclude<CuaAction, 'start'>, string[]> = {
+const actionArguments: Record<
+  Exclude<CuaAction, 'start' | 'extension-install-perception' | 'extension-remove-perception'>,
+  string[]
+> = {
   stop: ['stop'],
   permissions: ['permissions', 'grant'],
   health: ['call', 'health_report'],
@@ -507,6 +548,99 @@ const actionArguments: Record<Exclude<CuaAction, 'start'>, string[]> = {
   'history-resume': ['history', 'resume'],
   'history-list': ['history', 'list', '20'],
   'history-delete': ['history', 'delete'],
+}
+
+async function downloadFileWithSha256(url: string, targetPath: string): Promise<string> {
+  const response = await fetch(url, {
+    redirect: 'follow',
+    signal: AbortSignal.timeout(240000),
+  })
+  if (!response.ok || !response.body) {
+    throw new Error(`Download failed (${response.status}) for ${url}`)
+  }
+  const hash = createHash('sha256')
+  const fileStream = createWriteStream(targetPath)
+  const readable = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
+  readable.on('data', (chunk: Buffer | Uint8Array) => {
+    hash.update(chunk)
+  })
+  await pipeline(readable, fileStream)
+  return hash.digest('hex')
+}
+
+/**
+ * Best-effort daemon sync when Computer Use is toggled or when the runtime boots with
+ * Computer Use already enabled. Never throws so saving settings or booting never fails.
+ */
+export async function syncCuaDaemonForSettings(
+  settings: Pick<CommandSettings, 'cua' | 'cuaEnabled'>,
+  previous?: Pick<CommandSettings, 'cua' | 'cuaEnabled'>,
+): Promise<void> {
+  try {
+    const [path, bundledPath, discovery] = await Promise.all([
+      detectCua(settings.cua),
+      bundledCuaBinary(),
+      readEmbeddedHostDiscovery(),
+    ])
+    const isBundled = Boolean(bundledPath && path && resolve(path) === resolve(bundledPath))
+    const useEmbeddedHost = (!settings.cua || isBundled) && Boolean(discovery)
+
+    if (settings.cuaEnabled) {
+      if (useEmbeddedHost) {
+        await requestEmbeddedCuaHost('POST', '/start', { allowUnavailable: true })
+        return
+      }
+      if (!path) return
+      const env = cuaEnv()
+      try {
+        const status = await exec(path, ['status'], {
+          timeout: 3000,
+          maxBuffer: 16 * 1024,
+          env,
+          windowsHide: true,
+        })
+        if (/\brunning\b/i.test(`${status.stdout}\n${status.stderr}`)) return
+      } catch {
+        // Not running or status check failed; attempt best-effort start below.
+      }
+      if (process.platform === 'linux') {
+        if (!env.DISPLAY && !env.WAYLAND_DISPLAY) return
+        const child = spawn(path, ['serve'], {
+          detached: true,
+          stdio: 'ignore',
+          env,
+          windowsHide: true,
+        })
+        child.unref()
+        return
+      }
+      if (process.platform === 'darwin') {
+        await exec('/usr/bin/open', ['-n', '-g', '-a', 'CuaDriver', '--args', 'serve'], {
+          timeout: 5000,
+          maxBuffer: 16 * 1024,
+          env,
+          windowsHide: true,
+        }).catch(() => {})
+        return
+      }
+      await exec(path, ['autostart', 'kick'], {
+        timeout: 5000,
+        maxBuffer: 16 * 1024,
+        env,
+        windowsHide: true,
+      }).catch(() => {})
+      return
+    }
+
+    if (previous?.cuaEnabled && !settings.cuaEnabled && useEmbeddedHost) {
+      const current = await requestEmbeddedCuaHost('GET', '/status', { allowUnavailable: true })
+      if (current?.state === 'running' || current?.state === 'starting') {
+        await requestEmbeddedCuaHost('POST', '/stop', { allowUnavailable: true })
+      }
+    }
+  } catch {
+    // Best-effort lifecycle sync: settings save and runtime boot must remain resilient.
+  }
 }
 
 // Serialize desktop-wide setup changes, including requests from other paired clients.
@@ -548,9 +682,101 @@ export async function cuaAction(command: string, action: CuaAction) {
     const embeddedStatus = useEmbeddedHost
       ? await requestEmbeddedCuaHost('GET', '/status', { allowUnavailable: true })
       : null
-    const env = embeddedStatus?.connection
-      ? { ...processEnvironment(), ...embeddedStatus.connection.mcp.env }
-      : processEnvironment()
+    const env = cuaEnv(embeddedStatus?.connection?.mcp.env)
+    if (action === 'extension-install-perception') {
+      const target = cuaPerceptionTarget()
+      if (!target) {
+        throw new Error(
+          `Cua Perception prebuilt releases are available for macOS arm64, Linux x64, and Windows x64 (this host is ${process.platform}/${process.arch}).`,
+        )
+      }
+      const baseUrl = (
+        process.env.DOVO_CUA_PERCEPTION_DOWNLOAD_BASE_URL?.trim() ||
+        CUA_PERCEPTION_DEFAULT_DOWNLOAD_BASE_URL
+      ).replace(/\/+$/, '')
+      const catalogName = `cua-perception-${CUA_PERCEPTION_VERSION}-${target}.catalog.json`
+      const expectedArchiveName = `cua-perception-${CUA_PERCEPTION_VERSION}-${target}.tar.gz`
+      const stagingDir = await mkdtemp(join(tmpdir(), 'dovo-cua-perception-'))
+      try {
+        const catalogResponse = await fetch(`${baseUrl}/${catalogName}`, {
+          redirect: 'follow',
+          signal: AbortSignal.timeout(30000),
+        })
+        if (!catalogResponse.ok) {
+          throw new Error(
+            `Could not download Cua Perception catalog (${catalogResponse.status}). Check your internet connection and retry.`,
+          )
+        }
+        const catalogText = await catalogResponse.text()
+        const parsedCatalog = decodeResult(cuaPerceptionCatalogSchema, JSON.parse(catalogText))
+        if (!parsedCatalog.success) {
+          throw new Error('Downloaded Cua Perception catalog failed schema validation.')
+        }
+        const payload = parsedCatalog.data.payload
+        if (
+          payload.extension_id !== 'cua-perception' ||
+          payload.target !== target ||
+          payload.archive !== expectedArchiveName ||
+          !/^[a-f0-9]{64}$/i.test(payload.archive_sha256)
+        ) {
+          throw new Error('Downloaded Cua Perception catalog metadata did not match this platform.')
+        }
+        const catalogPath = join(stagingDir, catalogName)
+        const archivePath = join(stagingDir, expectedArchiveName)
+        await writeFile(catalogPath, catalogText, 'utf8')
+        const computedSha = await downloadFileWithSha256(
+          `${baseUrl}/${expectedArchiveName}`,
+          archivePath,
+        )
+        if (computedSha.toLowerCase() !== payload.archive_sha256.toLowerCase()) {
+          throw new Error(
+            `Cua Perception archive SHA-256 mismatch (expected ${payload.archive_sha256}, got ${computedSha}). Aborting install.`,
+          )
+        }
+        const inspectResult = await exec(
+          check.path,
+          ['extension', 'inspect', 'cua-perception', '--catalog', catalogPath],
+          { timeout: 60000, maxBuffer: 256 * 1024, env, windowsHide: true },
+        )
+        const installResult = await exec(
+          check.path,
+          ['extension', 'install', 'cua-perception', '--catalog', catalogPath],
+          { timeout: 180000, maxBuffer: 256 * 1024, env, windowsHide: true },
+        )
+        if (useEmbeddedHost && embeddedStatus?.state === 'running') {
+          await requestEmbeddedCuaHost('POST', '/restart', { allowUnavailable: true })
+        }
+        const output =
+          stripVTControlCharacters(
+            [inspectResult.stdout, inspectResult.stderr, installResult.stdout, installResult.stderr]
+              .filter(Boolean)
+              .join('\n'),
+          )
+            .trim()
+            .slice(0, 16000) || `Installed Cua Perception ${CUA_PERCEPTION_VERSION}.`
+        return { output, check: await checkCua(command) }
+      } finally {
+        await rm(stagingDir, { recursive: true, force: true })
+      }
+    }
+    if (action === 'extension-remove-perception') {
+      const removeResult = await exec(check.path, ['extension', 'remove', 'cua-perception'], {
+        timeout: 60000,
+        maxBuffer: 256 * 1024,
+        env,
+        windowsHide: true,
+      })
+      if (useEmbeddedHost && embeddedStatus?.state === 'running') {
+        await requestEmbeddedCuaHost('POST', '/restart', { allowUnavailable: true })
+      }
+      const output =
+        stripVTControlCharacters(
+          [removeResult.stdout, removeResult.stderr].filter(Boolean).join('\n'),
+        )
+          .trim()
+          .slice(0, 16000) || 'Removed Cua Perception.'
+      return { output, check: await checkCua(command) }
+    }
     if (action === 'start' && process.platform === 'linux') {
       if (!env.DISPLAY && !env.WAYLAND_DISPLAY)
         throw new Error(
@@ -643,7 +869,7 @@ export async function cuaSkillInstructions(command: string) {
         const result = await exec(command, ['skills', 'path'], {
           timeout: 5000,
           maxBuffer: 8192,
-          env: processEnvironment(),
+          env: cuaEnv(),
           windowsHide: true,
         })
         const directory = stripVTControlCharacters(result.stdout).trim()
@@ -669,7 +895,7 @@ export async function cuaSkillInstructions(command: string) {
             await exec(command, ['skills', 'install'], {
               timeout: 60000,
               maxBuffer: 64 * 1024,
-              env: processEnvironment(),
+              env: cuaEnv(),
               windowsHide: true,
             })
           })().finally(() => skillInstalls.delete(command))

@@ -142,7 +142,7 @@ import { pipelineWatchRequestSchema } from '../scm/tasks/pipeline-watch.js'
 import { runtimeDiagnostics } from './diagnostics.js'
 import { cuaCheckRequest, cuaActionRequest } from '@dovo/protocol'
 import { pullRequestWatchRequestSchema } from '../scm/tasks/pull-request-watch.js'
-import { checkCua, cuaAction } from '../computer-use/cua.js'
+import { checkCua, cuaAction, syncCuaDaemonForSettings } from '../computer-use/cua.js'
 import { subagentsRoute } from './endpoints/subagents-routes.js'
 import { artifactsRoute } from './endpoints/artifacts-routes.js'
 import { compactActivityEvents } from '@dovo/protocol'
@@ -3457,12 +3457,17 @@ export function route(
         })
       if (method === 'POST' && path === '/api/commands/save') {
         const input = yield* serviceResult(body(request))
+        const previous = s.commands.get()
         const checked =
           input !== null && typeof input === 'object' && 'before' in input && 'after' in input
+        const settings = checked
+          ? s.commands.saveChecked(input.before, input.after)
+          : s.commands.save(input)
+        if (settings.cuaEnabled || previous.cuaEnabled) {
+          yield* serviceResult(syncCuaDaemonForSettings(settings, previous))
+        }
         return yield* serviceResult({
-          settings: checked
-            ? s.commands.saveChecked(input.before, input.after)
-            : s.commands.save(input),
+          settings,
           defaultShell: defaultShell(),
         })
       }

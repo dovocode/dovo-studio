@@ -233,6 +233,8 @@ export const cuaActions = [
   { id: 'channel-stable', label: 'Use stable channel', group: 'setup' },
   { id: 'channel-nightly', label: 'Use nightly channel', group: 'setup' },
   { id: 'extensions', label: 'Check extensions', group: 'setup' },
+  { id: 'extension-install-perception', label: 'Install Cua Perception', group: 'extensions' },
+  { id: 'extension-remove-perception', label: 'Remove Cua Perception', group: 'extensions' },
   { id: 'autostart-enable', label: 'Enable logon autostart', group: 'setup' },
   { id: 'autostart-disable', label: 'Disable logon autostart', group: 'setup' },
   { id: 'skills-install', label: 'Install agent skills', group: 'skills' },
@@ -271,6 +273,12 @@ export function cuaInstallHelp(platform: string) {
 }
 
 export function cuaActionDisabled(action: CuaAction, check: CuaCheck) {
+  if (action === 'extension-install-perception') {
+    return check.extensions?.some((ext) => ext.id === 'cua-perception' && ext.installed) === true
+  }
+  if (action === 'extension-remove-perception') {
+    return check.extensions?.some((ext) => ext.id === 'cua-perception' && ext.installed) !== true
+  }
   if (!action.startsWith('history-')) return false
   const state = check.historyState
   if (!state) return false // Older drivers expose text diagnostics; let the command report support.

@@ -39,9 +39,21 @@ export type StoredBrowserBookmark = {
   id: string
   url: string
   title: string
-  folder: string
+  folder?: string
   position: number
   updatedAt: number
+}
+
+function safeText(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+function safeNullableText(value: unknown): string | null {
+  return typeof value === 'string' ? value : null
+}
+
+function safeNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
 export type BrowserStorageSnapshot = {
@@ -362,7 +374,11 @@ export function openBrowserStorage(
         'INSERT INTO windows(id, active_tab_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET active_tab_id = excluded.active_tab_id, updated_at = excluded.updated_at',
       )
       for (const win of windows) {
-        upsertWindow.run(win.id, win.activeTabId ?? null, win.updatedAt ?? now)
+        upsertWindow.run(
+          safeText(win.id, 'main'),
+          safeNullableText(win.activeTabId),
+          safeNumber(win.updatedAt, now),
+        )
       }
       const upsertTab = db.prepare(`
         INSERT INTO tabs(id, window_id, url, title, profile_id, pinned, group_id, position, visited_at, extra_json)
@@ -379,18 +395,18 @@ export function openBrowserStorage(
           extra_json = excluded.extra_json
       `)
       tabs.forEach((tab, index) => {
-        const winId = tab.windowId ?? payload.activeWindowId ?? 'main'
+        const winId = safeText(tab.windowId ?? payload.activeWindowId, 'main')
         upsertWindow.run(winId, null, now)
         upsertTab.run(
-          tab.id,
+          safeText(tab.id),
           winId,
-          stripOAuthSensitiveParams(tab.url),
-          tab.title ?? '',
-          tab.profileId ?? 'default',
+          stripOAuthSensitiveParams(safeText(tab.url)),
+          safeText(tab.title),
+          safeText(tab.profileId, 'default'),
           tab.pinned ? 1 : 0,
-          tab.groupId ?? null,
-          tab.position ?? index,
-          tab.visitedAt ?? 0,
+          safeNullableText(tab.groupId),
+          safeNumber(tab.position, index),
+          safeNumber(tab.visitedAt, 0),
           JSON.stringify(tab.extra ?? {}),
         )
       })
@@ -404,12 +420,12 @@ export function openBrowserStorage(
           frecency = MAX(history.frecency, excluded.frecency)
       `)
       for (const item of history) {
-        const cleanUrl = stripOAuthSensitiveParams(item.url)
-        const visitCount = Math.max(1, item.visitCount ?? 1)
-        const lastVisitMs = item.lastVisitMs ?? now
+        const cleanUrl = stripOAuthSensitiveParams(safeText(item.url))
+        const visitCount = Math.max(1, safeNumber(item.visitCount, 1))
+        const lastVisitMs = safeNumber(item.lastVisitMs, now)
         upsertHistory.run(
           cleanUrl,
-          item.title ?? '',
+          safeText(item.title),
           visitCount,
           lastVisitMs,
           computeZeroRecomputeFrecency(visitCount, lastVisitMs),
@@ -427,12 +443,12 @@ export function openBrowserStorage(
       `)
       bookmarks.forEach((bm, index) => {
         upsertBookmark.run(
-          bm.id,
-          stripOAuthSensitiveParams(bm.url),
-          bm.title ?? '',
-          bm.folder ?? '',
-          bm.position ?? index,
-          bm.updatedAt ?? now,
+          safeText(bm.id),
+          stripOAuthSensitiveParams(safeText(bm.url)),
+          safeText(bm.title),
+          safeText(bm.folder),
+          safeNumber(bm.position, index),
+          safeNumber(bm.updatedAt, now),
         )
       })
       bumpAppliedSeq()
@@ -472,27 +488,28 @@ export function openBrowserStorage(
     options?: { markActiveWindow?: boolean },
   ): number => {
     const now = Date.now()
+    const safeWindowId = safeText(windowId, 'main')
     return runTransaction(() => {
       db.prepare(
         'INSERT INTO windows(id, active_tab_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET active_tab_id = excluded.active_tab_id, updated_at = excluded.updated_at',
-      ).run(windowId, activeTabId, now)
-      if (options?.markActiveWindow) setMeta('active_window_id', windowId)
-      db.prepare('DELETE FROM tabs WHERE window_id = ?').run(windowId)
+      ).run(safeWindowId, safeNullableText(activeTabId), now)
+      if (options?.markActiveWindow) setMeta('active_window_id', safeWindowId)
+      db.prepare('DELETE FROM tabs WHERE window_id = ?').run(safeWindowId)
       const insertTab = db.prepare(`
         INSERT INTO tabs(id, window_id, url, title, profile_id, pinned, group_id, position, visited_at, extra_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       tabs.forEach((tab, index) => {
         insertTab.run(
-          tab.id,
-          windowId,
-          stripOAuthSensitiveParams(tab.url),
-          tab.title,
-          tab.profileId,
+          safeText(tab.id),
+          safeWindowId,
+          stripOAuthSensitiveParams(safeText(tab.url)),
+          safeText(tab.title),
+          safeText(tab.profileId, 'default'),
           tab.pinned ? 1 : 0,
-          tab.groupId ?? null,
-          Number.isFinite(tab.position) ? tab.position : index,
-          tab.visitedAt ?? 0,
+          safeNullableText(tab.groupId),
+          safeNumber(tab.position, index),
+          safeNumber(tab.visitedAt, 0),
           JSON.stringify(tab.extra ?? {}),
         )
       })
@@ -511,12 +528,12 @@ export function openBrowserStorage(
       )
       bookmarks.forEach((bm, index) => {
         insert.run(
-          bm.id,
-          stripOAuthSensitiveParams(bm.url),
-          bm.title,
-          bm.folder,
-          Number.isFinite(bm.position) ? bm.position : index,
-          bm.updatedAt ?? now,
+          safeText(bm.id),
+          stripOAuthSensitiveParams(safeText(bm.url)),
+          safeText(bm.title),
+          safeText(bm.folder),
+          safeNumber(bm.position, index),
+          safeNumber(bm.updatedAt, now),
         )
       })
       const seq = bumpAppliedSeq()
@@ -526,14 +543,16 @@ export function openBrowserStorage(
   }
 
   const recordVisit = (url: string, title = '', now = Date.now()): StoredBrowserHistoryRow => {
-    const cleanUrl = stripOAuthSensitiveParams(url)
+    const cleanUrl = stripOAuthSensitiveParams(safeText(url))
+    const safeTitle = safeText(title)
+    const safeNow = safeNumber(now, Date.now())
     return runTransaction(() => {
       const existing = db
         .prepare('SELECT visit_count, title FROM history WHERE url = ?')
         .get(cleanUrl) as { visit_count?: number; title?: string } | undefined
       const visitCount = (existing?.visit_count ?? 0) + 1
-      const finalTitle = title || existing?.title || ''
-      const frecency = computeZeroRecomputeFrecency(visitCount, now)
+      const finalTitle = safeTitle || existing?.title || ''
+      const frecency = computeZeroRecomputeFrecency(visitCount, safeNow)
       db.prepare(`
         INSERT INTO history(url, title, visit_count, last_visit_ms, frecency)
         VALUES (?, ?, ?, ?, ?)
@@ -542,10 +561,10 @@ export function openBrowserStorage(
           visit_count = excluded.visit_count,
           last_visit_ms = excluded.last_visit_ms,
           frecency = excluded.frecency
-      `).run(cleanUrl, finalTitle, visitCount, now, frecency)
+      `).run(cleanUrl, finalTitle, visitCount, safeNow, frecency)
       bumpAppliedSeq()
       writes++
-      return { url: cleanUrl, title: finalTitle, visitCount, lastVisitMs: now, frecency }
+      return { url: cleanUrl, title: finalTitle, visitCount, lastVisitMs: safeNow, frecency }
     })
   }
 
@@ -781,10 +800,15 @@ export type BrowserStorage = ReturnType<typeof openBrowserStorage>
  */
 export function createCoalescingStorageWriter(
   store: BrowserStorage,
-  options?: { maxQueueSize?: number; debounceMs?: number },
+  options?: { maxQueueSize?: number; debounceMs?: number; onError?: (error: unknown) => void },
 ) {
   const maxQueueSize = Math.max(1, Math.floor(options?.maxQueueSize ?? 128))
   const debounceMs = Math.max(0, Math.floor(options?.debounceMs ?? 25))
+  const onError =
+    options?.onError ??
+    ((error: unknown) => {
+      console.error('[browser-storage] Failed to flush queued writes:', error)
+    })
   const pendingWindows = new Map<
     string,
     { activeTabId: string | null; tabs: readonly StoredBrowserTab[]; markActiveWindow?: boolean }
@@ -801,19 +825,29 @@ export function createCoalescingStorageWriter(
       clearTimeout(timer)
       timer = null
     }
-    for (const [windowId, entry] of pendingWindows) {
+    const windowsToFlush = [...pendingWindows.entries()]
+    pendingWindows.clear()
+    const bookmarksToFlush = pendingBookmarks
+    pendingBookmarks = null
+    for (const [windowId, entry] of windowsToFlush) {
       appliedSeq = store.saveWindowTabs(windowId, entry.activeTabId, entry.tabs, {
         markActiveWindow: entry.markActiveWindow,
       })
       flushedWrites++
     }
-    pendingWindows.clear()
-    if (pendingBookmarks !== null) {
-      appliedSeq = store.saveBookmarks(pendingBookmarks)
-      pendingBookmarks = null
+    if (bookmarksToFlush !== null) {
+      appliedSeq = store.saveBookmarks(bookmarksToFlush)
       flushedWrites++
     }
     return appliedSeq
+  }
+
+  const flushSafely = () => {
+    try {
+      flush()
+    } catch (error) {
+      onError(error)
+    }
   }
 
   const scheduleFlush = () => {
@@ -823,9 +857,9 @@ export function createCoalescingStorageWriter(
     }
     if (timer) return
     if (debounceMs === 0) {
-      timer = setTimeout(flush, 0)
+      timer = setTimeout(flushSafely, 0)
     } else {
-      timer = setTimeout(flush, debounceMs)
+      timer = setTimeout(flushSafely, debounceMs)
     }
   }
 

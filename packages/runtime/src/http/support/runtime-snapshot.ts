@@ -1011,6 +1011,7 @@ export function runtimeSnapshot(
       agentRoomParticipationSupported: true,
       agentDesktopCuaSupported: true,
       bundledCuaSupported: true,
+      cuaPerceptionSupported: true,
       mdxArtifactsSupported: true,
       agentPrepareProposalsSupported: true,
       briefsSupported: true,

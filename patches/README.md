@@ -27,6 +27,12 @@ without checking the applied patch and its fixture.
   `./gradlew --offline :app:assembleRelease -PreactNativeArchitectures=x86_64` in the generated
   `apps/mobile/android` directory with JDK 17. Recheck the toolchain version on React Native
   upgrades.
+- **@ubjs/node 0.31.0-3:** rewrite Electron `*.asar/` (and `*.asar\`) native library paths to
+  `*.asar.unpacked/` when the unpacked file exists on disk so OS `dlopen()` inside
+  `UniffiNativeModule.open()` loads `@trycua/cua-driver-*` shared libraries (`.dylib`/`.so`/`.dll`)
+  from `app.asar.unpacked` instead of failing with `ENOTDIR` (`errno=20`) against `app.asar`. Verify
+  with `node --test scripts/packaging/cua-driver.test.mjs`. Replace when upstream `@ubjs/node`
+  resolves unpacked Electron ASAR paths natively.
 - **expo-modules-core 58.2.3:** retains the local compatibility patch ported cleanly from 58.2.1.
 - **expo-quick-actions 6.0.2:** specify explicit `<Any?, String?>` type arguments on
   `Function("setIcon")` in `ExpoAppIconModule.kt` so Kotlin 2.x does not fail reified type inference

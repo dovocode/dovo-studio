@@ -1409,6 +1409,7 @@ export function TaskConversation({
                 startup={welcome}
                 onStartBackground={welcome ? onStartBackground : undefined}
                 collapsed={minimalComposer && collapseComposerOnScroll && composerCollapsed}
+                hasRunningChildTasks={activeSubagentCount > 0}
                 key={JSON.stringify([connection?.runtimeId, pendingScope])}
                 task={task}
                 temporary={temporary}

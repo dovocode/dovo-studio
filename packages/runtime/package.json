@@ -95,7 +95,7 @@
     "@modelcontextprotocol/sdk": "1.32.3",
     "@muse-code/sdk": "1.5.1",
     "@opencode-ai/sdk": "1.19.6",
-    "@opencode/client": "2.6.5",
+    "@opencode/client": "2.6.6",
     "@xmldom/xmldom": "0.9.12",
     "@xterm/addon-serialize": "0.14.0",
     "@xterm/headless": "6.0.0",

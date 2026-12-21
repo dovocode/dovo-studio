@@ -1,0 +1,56 @@
+diff --git a/typescript/dist/resolve-lib.js b/typescript/dist/resolve-lib.js
+--- a/typescript/dist/resolve-lib.js
++++ b/typescript/dist/resolve-lib.js
+@@ -76,6 +76,13 @@ function libFileName(crateName, platform) {
+     const ext = platform === "darwin" ? "dylib" : "so";
+     return `lib${crateName}.${ext}`;
+ }
++function resolveAsarUnpacked(filePath) {
++    const unpacked = filePath.replace(/([/\\][^/\\]+\.asar)([/\\])/, "$1.unpacked$2");
++    if (unpacked !== filePath && (0, node_fs_1.existsSync)(unpacked)) {
++        return unpacked;
++    }
++    return filePath;
++}
+ function resolveLibPath(opts) {
+     if ("override" in opts && opts.override !== undefined) {
+         return resolveOverride(opts.crateName, opts.override);
+@@ -86,7 +93,7 @@ function resolveLibPath(opts) {
+     return resolveColocated(opts.crateName, opts.callerUrl);
+ }
+ function resolveColocated(crateName, callerUrl) {
+-    const candidate = (0, node_path_1.join)(callerDir(callerUrl), libFileName(crateName, process.platform));
++    const candidate = resolveAsarUnpacked((0, node_path_1.join)(callerDir(callerUrl), libFileName(crateName, process.platform)));
+     if (!(0, node_fs_1.existsSync)(candidate)) {
+         throw new ResolveLibPathError({
+             message: `Could not find lib for crate "${crateName}" colocated with caller. Looked for: ${candidate}.`,
+@@ -106,15 +113,16 @@ function resolveOverride(crateName, path) {
+             attempted: [path],
+         });
+     }
+-    if (!(0, node_fs_1.existsSync)(path)) {
++    const resolved = resolveAsarUnpacked(path);
++    if (!(0, node_fs_1.existsSync)(resolved)) {
+         throw new ResolveLibPathError({
+-            message: `Override path "${path}" for crate "${crateName}" does not exist.`,
++            message: `Override path "${resolved}" for crate "${crateName}" does not exist.`,
+             mode: "override",
+             crateName,
+-            attempted: [path],
++            attempted: [resolved],
+         });
+     }
+-    return path;
++    return resolved;
+ }
+ let _detectTripleImpl = (style) => detectTriple(process, style);
+ /** Test-only seam to override triple detection. Returns the previous impl. */
+@@ -141,7 +149,7 @@ function resolveNpmPackage(crateName, callerUrl, npmPackageBase, tripleStyle) {
+             cause,
+         });
+     }
+-    const binaryPath = (0, node_path_1.join)((0, node_path_1.dirname)(pkgJsonPath), libFileName(crateName, process.platform));
++    const binaryPath = resolveAsarUnpacked((0, node_path_1.join)((0, node_path_1.dirname)(pkgJsonPath), libFileName(crateName, process.platform)));
+     if (!(0, node_fs_1.existsSync)(binaryPath)) {
+         throw new ResolveLibPathError({
+             message: `Platform package "${pkgName}" is installed but does not contain ` +

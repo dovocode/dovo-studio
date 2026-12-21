@@ -36,11 +36,12 @@ function selectCommandSettingsWorkspace(store: WorkspaceContextValue) {
     request: store.request,
     connected: store.connected,
     bundledCuaSupported: Boolean(store.snapshot?.bundledCuaSupported),
+    cuaPerceptionSupported: Boolean(store.snapshot?.cuaPerceptionSupported),
   }
 }
 
 export function CommandSettings({ computerUse = false }: { computerUse?: boolean }) {
-  const { request, connected, bundledCuaSupported } = useSelectedWorkspace(
+  const { request, connected, bundledCuaSupported, cuaPerceptionSupported } = useSelectedWorkspace(
     selectCommandSettingsWorkspace,
   )
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
@@ -166,6 +167,18 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                 setSettings(result.settings)
                 setBaseline(result.settings)
                 setSaved(true)
+                if (computerUse) {
+                  const generation = ++cuaGeneration.current
+                  void request(
+                    '/api/commands/cua/check',
+                    { path: result.settings.cua },
+                    cuaCheckResponse,
+                  )
+                    .then((check) => {
+                      if (generation === cuaGeneration.current) setCua(check)
+                    })
+                    .catch(() => {})
+                }
               })
               .catch((error) => setError(String(error)))
               .finally(() => setBusy(false))
@@ -346,21 +359,32 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
               </div>
               {cua?.available && (
                 <div className="space-y-3">
-                  {(['setup', 'skills', 'history'] as const).map((group) => (
+                  {(
+                    [
+                      'setup',
+                      ...(cuaPerceptionSupported ? (['extensions'] as const) : []),
+                      'skills',
+                      'history',
+                    ] as const
+                  ).map((group) => (
                     <section key={group} className="space-y-3 rounded-lg border bg-card p-4">
                       <h3 className="text-sm font-medium">
                         {group === 'setup'
                           ? '2. Permissions & desktop access'
-                          : group === 'skills'
-                            ? '3. Agent MCP & skills'
-                            : '4. Computer History (optional preview)'}
+                          : group === 'extensions'
+                            ? 'Extensions · Cua Perception (optional visual grounding)'
+                            : group === 'skills'
+                              ? '3. Agent MCP & skills'
+                              : '4. Computer History (optional preview)'}
                       </h3>
                       <p className="text-xs text-muted-foreground">
                         {group === 'setup'
-                          ? 'On macOS, grant Accessibility and Screen Recording and accept the relaunch. Test desktop access lists apps. Starting or stopping the daemon affects active sessions.'
-                          : group === 'skills'
-                            ? 'Save agent access above to connect new writable turns automatically. The optional official skill pack links detected agents on this computer.'
-                            : 'Opt-in, encrypted metadata stored on this computer. Enabling may restart the daemon. Disabling keeps data; pausing stops recording temporarily. View recent history shows up to 20 events. Unsupported builds report an error.'}
+                          ? 'On macOS, grant Accessibility and Screen Recording and accept the relaunch. Enabling computer use starts the local daemon automatically. Starting or stopping the daemon affects active sessions.'
+                          : group === 'extensions'
+                            ? 'Opt-in local visual grounding (OmniParser + PP-OCR, ~405 MB) downloaded from official signed Cua GitHub releases and verified with Ed25519 and SHA-256. Licenses: AGPL-3.0-only (OmniParser) and Apache-2.0 (PP-OCR). Reversible at any time.'
+                            : group === 'skills'
+                              ? 'Save agent access above to connect new writable turns automatically. The optional official skill pack links detected agents on this computer.'
+                              : 'Opt-in, encrypted metadata stored on this computer. Enabling may restart the daemon. Disabling keeps data; pausing stops recording temporarily. View recent history shows up to 20 events. Unsupported builds report an error.'}
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {cuaActions
@@ -371,7 +395,8 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                               ((action.id !== 'autostart-enable' &&
                                 action.id !== 'autostart-disable') ||
                                 cua.platform === 'win32') &&
-                              (action.id !== 'update' || cua.updateInfo?.update_available === true),
+                              (action.id !== 'update' ||
+                                (cua.updateInfo?.update_available === true && !cua.bundled)),
                           )
                           .map((action) => (
                             <Button
@@ -381,6 +406,16 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                               size="sm"
                               disabled={busy || !connected || cuaActionDisabled(action.id, cua)}
                               onClick={async () => {
+                                if (
+                                  action.id === 'extension-install-perception' &&
+                                  !(await confirm({
+                                    title: 'Install Cua Perception (~405 MB)?',
+                                    description:
+                                      'Downloads the signed official Cua Perception v0.2.1 archive from github.com/trycua/cua, verifies its Ed25519 signature and SHA-256, and installs it locally. Includes OmniParser (AGPL-3.0-only) and PP-OCR (Apache-2.0). You can remove it at any time.',
+                                    confirmLabel: 'Download and install',
+                                  }))
+                                )
+                                  return
                                 if (
                                   action.id === 'history-delete' &&
                                   !(await confirm({
