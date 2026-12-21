@@ -216,7 +216,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
     {
       path: 'react-native-svg',
       contents:
-        'const Svg=({children})=>children??null;export default Svg;export const SvgXml=()=>null;export const Circle=()=>null;export const Polygon=()=>null;export const Polyline=()=>null;',
+        'const Svg=({children})=>children??null;export default Svg;export const SvgXml=()=>null;export const Circle=()=>null;export const Path=()=>null;export const Polygon=()=>null;export const Polyline=()=>null;',
     },
     {
       path: 'expo-router',

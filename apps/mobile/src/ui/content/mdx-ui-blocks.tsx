@@ -1,13 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useState } from 'react'
-import {
-  Image,
-  Platform,
-  Pressable,
-  ScrollView,
-  View,
-  type TextStyle,
-  type ViewStyle,
-} from 'react-native'
+import * as ReactNative from 'react-native'
+import { Platform, Pressable, ScrollView, View, type TextStyle, type ViewStyle } from 'react-native'
 import Svg, { Circle, Path, Polygon, Polyline } from 'react-native-svg'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type {
@@ -1921,8 +1914,8 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               overflow: 'hidden',
             }}
           >
-            {node.src ? (
-              <Image source={{ uri: node.src }} style={{ width: 26, height: 26 }} />
+            {node.src && ReactNative.Image ? (
+              <ReactNative.Image source={{ uri: node.src }} style={{ width: 26, height: 26 }} />
             ) : (
               <Text style={{ fontSize: 11, fontWeight: '700', color: accent }}>
                 {node.initials}

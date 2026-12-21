@@ -39,7 +39,7 @@ const mocks = {
 
   './mermaid-diagram': 'export const MermaidDiagram=()=>null;',
   'react-native-svg':
-    'const Svg=({children})=>children??null;export default Svg;export const SvgXml=()=>null;export const Circle=()=>null;export const Polygon=()=>null;export const Polyline=()=>null;',
+    'const Svg=({children})=>children??null;export default Svg;export const SvgXml=()=>null;export const Circle=()=>null;export const Path=()=>null;export const Polygon=()=>null;export const Polyline=()=>null;',
   './open-link':
     'export const openAppLink=async(url,external)=>{window.opened.push(url);window.external=external};export const useOpenAppLink=()=>openAppLink;',
   'react-native': `export const AppState={currentState:'active'};window.fileAppState=AppState;export const useWindowDimensions=()=>({height:844,width:390});export const ActivityIndicator=()=>null;export const Image=({source,accessibilityLabel,style})=><img src={source?.uri} alt={accessibilityLabel??''} style={{maxWidth:'100%',maxHeight:'100%',objectFit:'contain',...style}}/>;export const ScrollView=({children})=><div>{children}</div>;export const Platform={OS:'ios'};export const View=({children,style})=><div style={{display:'flex',flexDirection:'column',minWidth:0,...style}}>{children}</div>;export const Pressable=({children,onPress,accessibilityLabel,disabled,style})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress} style={{display:'flex',font:'inherit',textAlign:'left',color:'inherit',background:'transparent',...style}}>{children}</button>;export const Alert={alert:(title,message)=>window.alerts.push(title+': '+message)};`,
