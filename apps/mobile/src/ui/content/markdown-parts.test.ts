@@ -207,3 +207,37 @@ it('splits fenced mdx and bare declarative UI blocks cleanly while streaming', (
   // The third block uses `import` and an unknown tag, so it falls back to a regular code block.
   expect(parts.some((part) => part.kind === 'code' && part.language === 'mdx')).toBe(true)
 })
+
+it('renders standalone backtick-wrapped MDX and unlabeled MDX fences while streaming', () => {
+  const sample = [
+    'Before',
+    '',
+    '`<Badge label="Ready" tone="success" />`',
+    '',
+    '```',
+    '<Kbd keys={["⌘", "K"]} label="Search" />',
+    '```',
+    '',
+    '```tsx',
+    '<Badge label="Keep as code" tone="neutral" />',
+    '```',
+    '',
+    '```',
+    'const plain = 42',
+    '```',
+  ].join('\n')
+
+  for (let end = 0; end <= sample.length; end++) {
+    const slice = sample.slice(0, end)
+    expect(markdownParts(slice, true, true)).toEqual(splitMarkdownParts(slice, true))
+  }
+  const parts = splitMarkdownParts(sample, true)
+  const mdxParts = parts.filter((part) => part.kind === 'mdx-ui')
+  expect(mdxParts).toHaveLength(2)
+  expect(mdxParts[0]?.block.nodes[0]).toMatchObject({ kind: 'badge', label: 'Ready' })
+  expect(mdxParts[1]?.block.nodes[0]).toMatchObject({ kind: 'kbd', keys: ['⌘', 'K'] })
+  const codeParts = parts.filter((part) => part.kind === 'code')
+  expect(codeParts).toHaveLength(2)
+  expect(codeParts[0]).toMatchObject({ language: 'tsx' })
+  expect(codeParts[1]).toMatchObject({ text: 'const plain = 42' })
+})

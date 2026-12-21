@@ -6,6 +6,7 @@
   " · on only where a project or organization turns it on",
   "(No message text)",
   "(No reply text)",
+  "+ Pros ({count})",
   ", changed since viewed",
   "1 finding",
   "1 test file hidden",
@@ -836,6 +837,7 @@
   "Quiet hours (22:00–07:00)",
   "Quote selection",
   "Randomize",
+  "Range {min}–{max}{unit}",
   "Rate limit resets at {value0}",
   "Reachable",
   "Read",
@@ -1419,6 +1421,8 @@
   "owner/repo",
   "personal",
   "prod/api/key",
+  "required",
+  "secret",
   "us-east-1",
   "{activeThreads} active threads · {completedTurns} completed turns · {failedTurns} failed turns · {failedRuns} recent failed runs · {decisions} threads awaiting input",
   "{count} external actions still need review",
@@ -1472,5 +1476,6 @@
   "{value0}. No text diff to show.",
   "{value0}/run ({value1}/{value2} priced)",
   "{width} × {height}",
-  "{width}px · {overflow}px overflow · {controls} buttons · {unnamedButtons} unnamed"
+  "{width}px · {overflow}px overflow · {controls} buttons · {unnamedButtons} unnamed",
+  "− Cons ({count})"
 ]

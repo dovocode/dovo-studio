@@ -245,6 +245,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
             isSvgBlockLanguage(language) ||
             isRichCardLanguage(language) ||
             isMdxUiBlockLanguage(language) ||
+            language === '' ||
             canContainFlowDiagram(language)
           ) {
             const rawCode = extractCodeText(codeProps.children)
@@ -257,7 +258,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
                 const cards = parseRichCardList(rawCode, language)
                 if (cards) return <RichCardListView list={cards} />
               }
-              if (isMdxUiBlockLanguage(language)) {
+              if (isMdxUiBlockLanguage(language) || language === '') {
                 const mdxUi = parseMdxUiBlock(rawCode)
                 if (mdxUi) {
                   return (
@@ -291,6 +292,32 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
         }
         if (!('data-block' in codeProps)) {
           const inlineText = extractCodeText(codeProps.children).trim()
+          if (inlineText.startsWith('<')) {
+            const mdxUi = parseMdxUiBlock(inlineText)
+            if (mdxUi) {
+              return (
+                <MdxUiBlockView
+                  block={mdxUi}
+                  source={inlineText}
+                  inline
+                  onOpenFile={localFiles?.open}
+                  renderMarkdown={(nested) => (
+                    <MessageResponseImpl
+                      preserveLineBreaks={preserveLineBreaks}
+                      baseURL={baseURL}
+                      fileBaseURL={fileBaseURL}
+                      localFiles={localFiles}
+                      referenceResources={referenceResources}
+                      studioOnly={studioOnly}
+                      previewLink={previewLink}
+                    >
+                      {nested}
+                    </MessageResponseImpl>
+                  )}
+                />
+              )
+            }
+          }
           const internalCode = inlineText.startsWith('studio:')
             ? parseStudioLink(inlineText)
             : undefined

@@ -13,18 +13,25 @@ import {
   FileCode2,
   Folder as FolderIcon,
   FolderOpen,
+  GitCommitHorizontal,
   GitCompareArrows,
   Globe,
   Info,
+  KeyRound,
+  Lock,
   MinusCircle,
+  Plus,
+  Quote as QuoteIcon,
   ShieldAlert,
   Sparkles,
+  Star,
   Terminal as TerminalIcon,
   XCircle,
 } from 'lucide-react'
 import type {
   MdxUiBlock,
   MdxUiCalloutVariant,
+  MdxUiChangeType,
   MdxUiChecklistStatus,
   MdxUiFileTreeEntry,
   MdxUiFindingNode,
@@ -32,8 +39,11 @@ import type {
   MdxUiGap,
   MdxUiHttpMethod,
   MdxUiLogLevel,
+  MdxUiMilestoneStatus,
   MdxUiNode,
+  MdxUiStatusDotKind,
   MdxUiStepStatus,
+  MdxUiTestStatus,
   MdxUiTimelineStatus,
   MdxUiTone,
 } from '@dovo/protocol'
@@ -822,6 +832,22 @@ function MdxFileTreeEntryView({ entry }: { entry: MdxUiFileTreeEntry }) {
   )
 }
 
+function MdxChildren({
+  nodes,
+  renderMarkdown,
+}: {
+  nodes: readonly MdxUiNode[]
+  renderMarkdown?: (text: string) => ReactNode
+}) {
+  return (
+    <>
+      {nodes.map((child, idx) => (
+        <MdxNodeView key={idx} node={child} renderMarkdown={renderMarkdown} />
+      ))}
+    </>
+  )
+}
+
 function MdxNodeView({
   node,
   renderMarkdown,
@@ -1481,8 +1507,891 @@ function MdxNodeView({
           label={node.label}
         />
       )
+
+    case 'kbd':
+      return (
+        <span className="inline-flex flex-wrap items-center gap-1 align-middle">
+          {node.keys.map((key, idx) => (
+            <span key={idx} className="inline-flex items-center gap-1">
+              {idx > 0 && <span className="text-[10px] text-ink-tertiary">+</span>}
+              <kbd className="inline-flex min-w-5 items-center justify-center rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-primary shadow-[0_1px_0_var(--border-hairline)]">
+                {key}
+              </kbd>
+            </span>
+          ))}
+          {node.label && <span className="ml-1 text-xs text-ink-secondary">{node.label}</span>}
+        </span>
+      )
+
+    case 'status-dot': {
+      const dotClass: Record<MdxUiStatusDotKind, string> = {
+        online: 'bg-status-success',
+        active: 'bg-status-info',
+        idle: 'bg-ink-tertiary',
+        warning: 'bg-status-warning',
+        error: 'bg-status-danger',
+        offline: 'bg-ink-tertiary/60',
+      }
+      return (
+        <span className="inline-flex items-center gap-1.5 align-middle text-xs font-medium text-ink-primary">
+          <span className="relative inline-flex size-2 shrink-0">
+            {node.pulse && (
+              <span
+                className={cn(
+                  'absolute inline-flex size-full animate-ping rounded-full opacity-60',
+                  dotClass[node.status],
+                )}
+              />
+            )}
+            <span
+              className={cn('relative inline-flex size-2 rounded-full', dotClass[node.status])}
+            />
+          </span>
+          <span>{node.label ?? node.status}</span>
+        </span>
+      )
+    }
+
+    case 'tag-list':
+      return (
+        <span className="inline-flex flex-wrap items-center gap-1.5 align-middle">
+          {node.title && (
+            <span className="mr-0.5 text-[11px] font-medium text-ink-secondary">{node.title}:</span>
+          )}
+          {node.tags.map((tag, idx) => (
+            <span
+              key={idx}
+              className={cn(
+                'inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium',
+                toneBadgeClass[tag.tone],
+              )}
+            >
+              {tag.label}
+            </span>
+          ))}
+        </span>
+      )
+
+    case 'rating': {
+      const fullStars = Math.round(node.value)
+      return (
+        <span className="inline-flex flex-wrap items-center gap-1.5 align-middle text-xs">
+          {node.label && <span className="font-medium text-ink-primary">{node.label}</span>}
+          <span
+            className="inline-flex items-center gap-0.5"
+            aria-label={`${node.value} out of ${node.max}`}
+          >
+            {Array.from({ length: node.max }, (_, idx) => (
+              <Star
+                key={idx}
+                className={cn(
+                  'size-3.5',
+                  idx < fullStars
+                    ? cn('fill-current', toneTextClass[node.tone])
+                    : 'text-ink-tertiary/35',
+                )}
+                aria-hidden="true"
+              />
+            ))}
+          </span>
+          <span className="font-mono text-[11px] tabular-nums text-ink-secondary">
+            {node.value}/{node.max}
+          </span>
+          {node.caption && <span className="text-[11px] text-ink-tertiary">{node.caption}</span>}
+        </span>
+      )
+    }
+
+    case 'avatar': {
+      const statusDot: Record<MdxUiStatusDotKind, string> = {
+        online: 'bg-status-success',
+        active: 'bg-status-info',
+        idle: 'bg-ink-tertiary',
+        warning: 'bg-status-warning',
+        error: 'bg-status-danger',
+        offline: 'bg-ink-tertiary/60',
+      }
+      return (
+        <span className="inline-flex items-center gap-2 rounded-full border border-border-hairline bg-surface-l1 py-0.5 pl-1 pr-2.5 align-middle">
+          <span
+            className={cn(
+              'relative inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold',
+              toneBadgeClass[node.tone],
+            )}
+          >
+            {node.src ? (
+              <img src={node.src} alt={node.name} className="size-full rounded-full object-cover" />
+            ) : (
+              node.initials
+            )}
+            {node.status && (
+              <span
+                className={cn(
+                  'absolute -bottom-0.5 -right-0.5 size-2 rounded-full ring-2 ring-surface-l1',
+                  statusDot[node.status],
+                )}
+              />
+            )}
+          </span>
+          <span className="inline-flex flex-col leading-tight">
+            <span className="text-xs font-medium text-ink-primary">{node.name}</span>
+            {node.role && <span className="text-[10.5px] text-ink-tertiary">{node.role}</span>}
+          </span>
+        </span>
+      )
+    }
+
+    case 'link-card':
+      return (
+        <a
+          href={node.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group/link flex items-start justify-between gap-3 rounded-xl border border-border-hairline bg-surface-l1 p-3.5 no-underline transition-colors hover:border-border-strong hover:bg-surface-l2/70"
+        >
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[13.5px] font-semibold text-ink-primary group-hover/link:text-ink-accent">
+                {node.title}
+              </span>
+              {node.badge && (
+                <span
+                  className={cn(
+                    'rounded-full border px-2 py-0.5 text-[10.5px] font-medium',
+                    toneBadgeClass[node.tone],
+                  )}
+                >
+                  {node.badge}
+                </span>
+              )}
+            </div>
+            {node.description && (
+              <p className="m-0 text-xs leading-relaxed text-ink-secondary">{node.description}</p>
+            )}
+            {node.domain && (
+              <div className="flex items-center gap-1.5 text-[11px] text-ink-tertiary">
+                <Globe className="size-3 shrink-0" aria-hidden="true" />
+                <span className="truncate font-mono">{node.domain}</span>
+              </div>
+            )}
+          </div>
+          <ArrowUpRight
+            className="mt-0.5 size-4 shrink-0 text-ink-tertiary transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 group-hover/link:text-ink-primary"
+            aria-hidden="true"
+          />
+        </a>
+      )
+
+    case 'banner': {
+      const bannerBorder: Record<MdxUiTone, string> = {
+        neutral: 'border-border-hairline bg-surface-l2/80',
+        info: 'border-status-info/30 bg-status-info/10',
+        success: 'border-status-success/30 bg-status-success/10',
+        warning: 'border-status-warning/30 bg-status-warning/10',
+        danger: 'border-status-danger/30 bg-status-danger/10',
+      }
+      const content = (
+        <div
+          className={cn(
+            'flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3',
+            bannerBorder[node.tone],
+          )}
+        >
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={cn('text-sm font-semibold', toneTextClass[node.tone])}>
+                {node.title}
+              </span>
+              {node.badge && (
+                <span
+                  className={cn(
+                    'rounded-full border px-2 py-0.5 text-[10.5px] font-semibold',
+                    toneBadgeClass[node.tone],
+                  )}
+                >
+                  {node.badge}
+                </span>
+              )}
+            </div>
+            {node.children.length > 0 && (
+              <div className="space-y-1.5 text-[13px] leading-relaxed text-ink-primary">
+                <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+              </div>
+            )}
+          </div>
+          {node.href && (
+            <ArrowUpRight
+              className="mt-0.5 size-4 shrink-0 text-ink-secondary"
+              aria-hidden="true"
+            />
+          )}
+        </div>
+      )
+      return node.href ? (
+        <a
+          href={node.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block no-underline"
+        >
+          {content}
+        </a>
+      ) : (
+        content
+      )
+    }
+
+    case 'accordion':
+      return <MdxAccordionNode node={node} renderMarkdown={renderMarkdown} />
+
+    case 'quote': {
+      const quoteBorder: Record<MdxUiTone, string> = {
+        neutral: 'border-l-border-strong',
+        info: 'border-l-status-info',
+        success: 'border-l-status-success',
+        warning: 'border-l-status-warning',
+        danger: 'border-l-status-danger',
+      }
+      return (
+        <blockquote
+          className={cn(
+            'm-0 rounded-r-xl border border-border-hairline border-l-[3px] bg-surface-l1/90 px-4 py-3',
+            quoteBorder[node.tone],
+          )}
+        >
+          <div className="flex items-start gap-2.5">
+            <QuoteIcon className="mt-0.5 size-4 shrink-0 text-ink-tertiary/70" aria-hidden="true" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="space-y-1.5 text-[13.5px] italic leading-relaxed text-ink-primary">
+                <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+              </div>
+              {(node.author || node.source) && (
+                <footer className="flex flex-wrap items-center gap-1.5 text-xs not-italic text-ink-secondary">
+                  {node.author && (
+                    <span className="font-medium text-ink-primary">— {node.author}</span>
+                  )}
+                  {node.source &&
+                    (node.href ? (
+                      <a
+                        href={node.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-ink-tertiary underline hover:text-ink-primary"
+                      >
+                        {node.source}
+                      </a>
+                    ) : (
+                      <span className="text-ink-tertiary">· {node.source}</span>
+                    ))}
+                </footer>
+              )}
+            </div>
+          </div>
+        </blockquote>
+      )
+    }
+
+    case 'divider':
+      return (
+        <div role="separator" className="my-2 flex items-center gap-3">
+          <div className="h-px flex-1 bg-border-hairline" />
+          {node.label && (
+            <span
+              className={cn(
+                'shrink-0 text-[11px] font-medium uppercase tracking-wider',
+                node.tone === 'neutral' ? 'text-ink-tertiary' : toneTextClass[node.tone],
+              )}
+            >
+              {node.label}
+            </span>
+          )}
+          {node.label && <div className="h-px flex-1 bg-border-hairline" />}
+        </div>
+      )
+
+    case 'pros-cons':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="grid grid-cols-1 divide-y divide-border-hairline sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+            <div className="space-y-2 p-3.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-status-success">
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>Pros ({node.pros.length})</span>
+              </div>
+              <ul className="m-0 space-y-1.5 pl-0 list-none text-xs leading-relaxed text-ink-primary">
+                {node.pros.map((item, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <CheckCircle2
+                      className="mt-0.5 size-3.5 shrink-0 text-status-success"
+                      aria-hidden="true"
+                    />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="space-y-2 p-3.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-status-danger">
+                <MinusCircle className="size-3.5" aria-hidden="true" />
+                <span>Cons ({node.cons.length})</span>
+              </div>
+              <ul className="m-0 space-y-1.5 pl-0 list-none text-xs leading-relaxed text-ink-primary">
+                {node.cons.map((item, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <XCircle
+                      className="mt-0.5 size-3.5 shrink-0 text-status-danger"
+                      aria-hidden="true"
+                    />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+      )
+
+    case 'definition-list':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <dl className="m-0 divide-y divide-border-hairline">
+            {node.items.map((item, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5">
+                <dt className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink-primary">
+                  <span>{item.term}</span>
+                  {item.badge && (
+                    <span className="rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-px text-[10px] font-medium text-ink-secondary">
+                      {item.badge}
+                    </span>
+                  )}
+                </dt>
+                <dd className="m-0 text-xs leading-relaxed text-ink-secondary">
+                  <MdxChildren nodes={item.children} renderMarkdown={renderMarkdown} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )
+
+    case 'test-results': {
+      const total = Math.max(1, node.passed + node.failed + node.skipped)
+      const passPct = (node.passed / total) * 100
+      const failPct = (node.failed / total) * 100
+      const skipPct = (node.skipped / total) * 100
+      const caseIcon: Record<MdxUiTestStatus, ReactNode> = {
+        pass: <CheckCircle2 className="size-3.5 shrink-0 text-status-success" aria-hidden="true" />,
+        fail: <XCircle className="size-3.5 shrink-0 text-status-danger" aria-hidden="true" />,
+        skip: <MinusCircle className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />,
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
+            <span className="text-xs font-semibold text-ink-primary">
+              {node.title ?? 'Test results'}
+            </span>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium tabular-nums">
+              <span className="text-status-success">{node.passed} passed</span>
+              {node.failed > 0 && <span className="text-status-danger">{node.failed} failed</span>}
+              {node.skipped > 0 && (
+                <span className="text-ink-tertiary">{node.skipped} skipped</span>
+              )}
+              {node.duration && (
+                <span className="font-mono text-ink-tertiary">{node.duration}</span>
+              )}
+            </div>
+          </div>
+          <div className="px-3.5 py-2.5">
+            <div className="flex h-2 w-full overflow-hidden rounded-full bg-surface-l2">
+              {passPct > 0 && (
+                <div className="bg-status-success" style={{ width: `${passPct}%` }} />
+              )}
+              {failPct > 0 && <div className="bg-status-danger" style={{ width: `${failPct}%` }} />}
+              {skipPct > 0 && (
+                <div className="bg-ink-tertiary/40" style={{ width: `${skipPct}%` }} />
+              )}
+            </div>
+          </div>
+          {node.cases.length > 0 && (
+            <div className="divide-y divide-border-hairline border-t border-border-hairline">
+              {node.cases.map((tc, idx) => (
+                <div key={idx} className="space-y-1 px-3.5 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      {caseIcon[tc.status]}
+                      <span className="truncate font-mono text-[11.5px] text-ink-primary">
+                        {tc.name}
+                      </span>
+                    </div>
+                    {tc.duration && (
+                      <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-ink-tertiary">
+                        {tc.duration}
+                      </span>
+                    )}
+                  </div>
+                  {tc.error && (
+                    <pre className="m-0 whitespace-pre-wrap break-words rounded-md bg-status-danger/10 px-2.5 py-1.5 font-mono text-[11px] text-status-danger">
+                      {tc.error}
+                    </pre>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )
+    }
+
+    case 'env-vars':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+            <KeyRound className="size-3.5 text-ink-secondary" aria-hidden="true" />
+            <span>{node.title ?? 'Environment variables'}</span>
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.items.map((item, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <code className="font-mono text-[11.5px] font-semibold text-ink-primary">
+                      {item.name}
+                    </code>
+                    {item.required && (
+                      <span className="rounded-full border border-status-warning/30 bg-status-warning/10 px-1.5 py-px text-[10px] font-medium text-status-warning">
+                        required
+                      </span>
+                    )}
+                    {item.secret && (
+                      <span className="inline-flex items-center gap-0.5 rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-px text-[10px] font-medium text-ink-secondary">
+                        <Lock className="size-2.5" aria-hidden="true" />
+                        secret
+                      </span>
+                    )}
+                  </div>
+                  {item.value !== undefined && (
+                    <code className="rounded bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+                      {item.secret ? '••••••••' : item.value}
+                    </code>
+                  )}
+                </div>
+                {item.description && (
+                  <p className="m-0 text-[11.5px] text-ink-secondary">{item.description}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'schema':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {(node.title || node.kindLabel) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
+              <span className="font-mono text-xs font-semibold text-ink-primary">
+                {node.title ?? 'Schema'}
+              </span>
+              {node.kindLabel && (
+                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px font-mono text-[10.5px] text-ink-secondary">
+                  {node.kindLabel}
+                </span>
+              )}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.fields.map((field, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <code className="font-mono text-[11.5px] font-semibold text-ink-primary">
+                      {field.name}
+                      {field.required ? '' : '?'}
+                    </code>
+                    <code className="rounded bg-status-info/10 px-1.5 py-px font-mono text-[11px] text-status-info">
+                      {field.type}
+                    </code>
+                    {field.required && (
+                      <span className="text-[10px] font-medium text-status-warning">required</span>
+                    )}
+                  </div>
+                  {field.defaultValue !== undefined && (
+                    <span className="font-mono text-[10.5px] text-ink-tertiary">
+                      = {field.defaultValue}
+                    </span>
+                  )}
+                </div>
+                {field.description && (
+                  <p className="m-0 text-[11.5px] text-ink-secondary">{field.description}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'changelog': {
+      const changeBadge: Record<MdxUiChangeType, string> = {
+        added: 'border-status-success/30 bg-status-success/10 text-status-success',
+        changed: 'border-status-info/30 bg-status-info/10 text-status-info',
+        fixed: 'border-status-warning/30 bg-status-warning/10 text-status-warning',
+        removed: 'border-status-danger/30 bg-status-danger/10 text-status-danger',
+        security: 'border-status-danger/40 bg-status-danger/15 text-status-danger',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {(node.title || node.date) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
+              <span className="text-xs font-semibold text-ink-primary">
+                {node.title ?? 'Changelog'}
+              </span>
+              {node.date && (
+                <span className="font-mono text-[11px] text-ink-tertiary">{node.date}</span>
+              )}
+            </div>
+          )}
+          <ul className="m-0 divide-y divide-border-hairline p-0 list-none">
+            {node.changes.map((entry, idx) => (
+              <li key={idx} className="flex items-start gap-2.5 px-3.5 py-2 text-xs">
+                <span
+                  className={cn(
+                    'mt-px shrink-0 rounded border px-1.5 py-px text-[10px] font-semibold uppercase',
+                    changeBadge[entry.type],
+                  )}
+                >
+                  {entry.type}
+                </span>
+                <span className="min-w-0 flex-1 leading-relaxed text-ink-primary">
+                  {entry.scope && (
+                    <strong className="mr-1 font-mono text-[11px] font-semibold text-ink-secondary">
+                      {entry.scope}:
+                    </strong>
+                  )}
+                  {entry.text}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
+
+    case 'git-commit':
+      return (
+        <div className="rounded-xl border border-border-hairline bg-surface-l1 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <GitCommitHorizontal
+                className="size-4 shrink-0 text-status-info"
+                aria-hidden="true"
+              />
+              <code className="rounded bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-primary">
+                {node.hash.slice(0, 9)}
+              </code>
+              {node.branch && (
+                <span className="rounded-full border border-status-info/25 bg-status-info/10 px-2 py-px font-mono text-[10.5px] text-status-info">
+                  {node.branch}
+                </span>
+              )}
+            </div>
+            {(node.files !== undefined ||
+              node.additions !== undefined ||
+              node.deletions !== undefined) && (
+              <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+                {node.files !== undefined && (
+                  <span className="text-ink-tertiary">{node.files} files</span>
+                )}
+                {node.additions !== undefined && (
+                  <span className="text-status-success">+{node.additions}</span>
+                )}
+                {node.deletions !== undefined && (
+                  <span className="text-status-danger">-{node.deletions}</span>
+                )}
+              </div>
+            )}
+          </div>
+          <p className="mt-2 mb-0 text-[13px] font-medium text-ink-primary">{node.message}</p>
+          {(node.author || node.date) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-tertiary">
+              {node.author && <span>{node.author}</span>}
+              {node.author && node.date && <span>·</span>}
+              {node.date && <span>{node.date}</span>}
+            </div>
+          )}
+        </div>
+      )
+
+    case 'gauge': {
+      const ratio = (node.value - node.min) / Math.max(1e-9, node.max - node.min)
+      const pct = Math.max(0, Math.min(1, ratio))
+      const radius = 36
+      const circumference = Math.PI * radius
+      const offset = circumference * (1 - pct)
+      const strokeTone: Record<MdxUiTone, string> = {
+        neutral: 'text-ink-secondary',
+        info: 'text-status-info',
+        success: 'text-status-success',
+        warning: 'text-status-warning',
+        danger: 'text-status-danger',
+      }
+      return (
+        <div className="flex items-center gap-4 rounded-xl border border-border-hairline bg-surface-l1 p-3.5">
+          <svg
+            viewBox="0 0 92 54"
+            className="h-14 w-24 shrink-0"
+            role="img"
+            aria-label={`${node.label}: ${node.value}${node.unit ?? ''}`}
+          >
+            <path
+              d="M 10 46 A 36 36 0 0 1 82 46"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="8"
+              strokeLinecap="round"
+              className="text-surface-l2"
+            />
+            <path
+              d="M 10 46 A 36 36 0 0 1 82 46"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="8"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={offset}
+              className={strokeTone[node.tone]}
+            />
+            <text
+              x="46"
+              y="44"
+              textAnchor="middle"
+              className="fill-current text-[13px] font-bold text-ink-primary"
+            >
+              {node.value}
+              {node.unit ?? ''}
+            </text>
+          </svg>
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-xs font-semibold text-ink-primary">{node.label}</div>
+            <div className="font-mono text-[11px] tabular-nums text-ink-tertiary">
+              Range {node.min}–{node.max}
+              {node.unit ?? ''}
+            </div>
+            {node.caption && <div className="text-xs text-ink-secondary">{node.caption}</div>}
+          </div>
+        </div>
+      )
+    }
+
+    case 'heatmap': {
+      const allVals = node.rows.flatMap((row) => row.values)
+      const maxVal = Math.max(1, ...allVals)
+      const heatTone: Record<MdxUiTone, string> = {
+        neutral: 'bg-ink-secondary',
+        info: 'bg-status-info',
+        success: 'bg-status-success',
+        warning: 'bg-status-warning',
+        danger: 'bg-status-danger',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="overflow-x-auto p-3.5">
+            <div className="inline-grid gap-1.5">
+              {node.columns.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="w-14 shrink-0" />
+                  {node.columns.map((col, idx) => (
+                    <span
+                      key={idx}
+                      className="w-7 text-center font-mono text-[10px] text-ink-tertiary"
+                    >
+                      {col}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {node.rows.map((row, rIdx) => (
+                <div key={rIdx} className="flex items-center gap-1.5">
+                  <span className="w-14 shrink-0 truncate text-right font-mono text-[10.5px] text-ink-secondary">
+                    {row.label}
+                  </span>
+                  {row.values.map((val, cIdx) => {
+                    const intensity = val <= 0 ? 0.08 : 0.2 + 0.8 * Math.min(1, val / maxVal)
+                    return (
+                      <span
+                        key={cIdx}
+                        title={`${row.label} ${node.columns[cIdx] ?? cIdx + 1}: ${val}`}
+                        className={cn(
+                          'inline-flex h-6 w-7 items-center justify-center rounded font-mono text-[10px] tabular-nums text-ink-primary',
+                          heatTone[node.tone],
+                        )}
+                        style={{ opacity: intensity }}
+                      >
+                        {val}
+                      </span>
+                    )
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )
+    }
+
+    case 'roadmap': {
+      const msBadge: Record<MdxUiMilestoneStatus, string> = {
+        done: toneBadgeClass.success,
+        active: toneBadgeClass.info,
+        planned: toneBadgeClass.neutral,
+        blocked: toneBadgeClass.danger,
+      }
+      const msBar: Record<MdxUiMilestoneStatus, string> = {
+        done: toneBarClass.success,
+        active: toneBarClass.info,
+        planned: toneBarClass.neutral,
+        blocked: toneBarClass.danger,
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.milestones.map((ms, idx) => (
+              <div key={idx} className="space-y-1.5 px-3.5 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-semibold text-ink-primary">{ms.title}</span>
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold capitalize',
+                        msBadge[ms.status],
+                      )}
+                    >
+                      {ms.status}
+                    </span>
+                  </div>
+                  {ms.date && (
+                    <span className="font-mono text-[11px] text-ink-tertiary">{ms.date}</span>
+                  )}
+                </div>
+                {ms.progress !== undefined && (
+                  <div className="flex items-center gap-2">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-l2">
+                      <div
+                        className={cn('h-full rounded-full', msBar[ms.status])}
+                        style={{ width: `${ms.progress}%` }}
+                      />
+                    </div>
+                    <span className="font-mono text-[10.5px] tabular-nums text-ink-tertiary">
+                      {ms.progress}%
+                    </span>
+                  </div>
+                )}
+                {ms.children.length > 0 && (
+                  <div className="space-y-1 text-xs leading-relaxed text-ink-secondary">
+                    <MdxChildren nodes={ms.children} renderMarkdown={renderMarkdown} />
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
   }
 }
+
+function MdxAccordionNode({
+  node,
+  renderMarkdown,
+}: {
+  node: Extract<MdxUiNode, { kind: 'accordion' }>
+  renderMarkdown?: (text: string) => ReactNode
+}) {
+  const [openIndices, setOpenIndices] = useState<ReadonlySet<number>>(
+    () => new Set(node.items.map((item, idx) => (item.open ? idx : -1)).filter((idx) => idx >= 0)),
+  )
+  const toggle = (idx: number) =>
+    setOpenIndices((prev) => {
+      const next = new Set(prev)
+      if (next.has(idx)) next.delete(idx)
+      else next.add(idx)
+      return next
+    })
+  return (
+    <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+      {node.title && (
+        <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+          {node.title}
+        </div>
+      )}
+      <div className="divide-y divide-border-hairline">
+        {node.items.map((item, idx) => {
+          const isOpen = openIndices.has(idx)
+          return (
+            <div key={idx}>
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => toggle(idx)}
+                className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[13px] font-medium text-ink-primary hover:bg-surface-l2/50"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <ChevronRight
+                    className={cn(
+                      'size-3.5 shrink-0 text-ink-tertiary transition-transform',
+                      isOpen && 'rotate-90',
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{item.title}</span>
+                </span>
+                {item.badge && (
+                  <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-[10.5px] text-ink-secondary">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+              {isOpen && (
+                <div className="space-y-2 border-t border-border-hairline bg-surface-l2/20 px-3.5 py-3 text-[13px] leading-relaxed text-ink-primary">
+                  <MdxChildren nodes={item.children} renderMarkdown={renderMarkdown} />
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+const INLINE_FRIENDLY_NODE_KINDS = new Set<MdxUiNode['kind']>([
+  'badge',
+  'file-ref',
+  'kbd',
+  'status-dot',
+  'rating',
+  'avatar',
+  'tag-list',
+])
 
 export function MdxUiBlockView({
   block,
@@ -1490,12 +2399,14 @@ export function MdxUiBlockView({
   renderMarkdown,
   onOpenFile,
   className,
+  inline = false,
 }: {
   block: MdxUiBlock
   source: string
   renderMarkdown?: (text: string) => ReactNode
   onOpenFile?: (path: string) => void
   className?: string
+  inline?: boolean
 }) {
   const [showSource, setShowSource] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -1505,6 +2416,29 @@ export function MdxUiBlockView({
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
     })
+  }
+
+  if (inline) {
+    const isPhrasingOnly = block.nodes.every((node) => INLINE_FRIENDLY_NODE_KINDS.has(node.kind))
+    return (
+      <MdxUiOpenFileContext.Provider value={onOpenFile}>
+        <span
+          data-mdx-ui-block
+          data-mdx-ui-inline
+          className={cn(
+            'not-prose',
+            isPhrasingOnly
+              ? 'inline-flex max-w-full flex-wrap items-center gap-1.5 align-middle'
+              : 'my-2 block w-full min-w-0 space-y-2',
+            className,
+          )}
+        >
+          {block.nodes.map((node, index) => (
+            <MdxNodeView key={index} node={node} renderMarkdown={renderMarkdown} />
+          ))}
+        </span>
+      </MdxUiOpenFileContext.Provider>
+    )
   }
 
   return (

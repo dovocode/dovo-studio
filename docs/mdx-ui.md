@@ -10,8 +10,10 @@ Dovo Studio supports MDX in two places:
 
 ## Inline thread MDX rules
 
-- Write normal Markdown prose and use top-level declarative tags (or ` ```mdx ` / ` ```mdx-ui `
-  blocks) when structured UI improves clarity.
+- Write normal Markdown prose and use top-level declarative tags, backtick-wrapped components
+  (`` `<Badge label="Ready" tone="success" />` `` or `` `<Kbd keys={["⌘", "K"]} />` ``), or
+  ` ```mdx ` / ` ```mdx-ui ` / unlabeled ` ``` ` blocks when structured UI improves clarity.
+- Incomplete tag mentions in backticks (such as `` `<Callout>` ``) stay plain inline code.
 - Inline tags execute **no JavaScript**: only static string, number, boolean, and static
   string/number array props (`values={[1, 2, 3]}`, `columns={["A", "B"]}`) are accepted.
 - Any `import`/`export`, event handler (`onClick`), inline `style`, raw HTML (`<script>`,
@@ -20,7 +22,7 @@ Dovo Studio supports MDX in two places:
   verbatim content up to their closing tag so TypeScript generics, JSX, diff hunks, JSON, and
   Mermaid arrows work without escaping.
 
-## Inline component reference (29 components)
+## Inline component reference (49 components)
 
 ### Layout & summary
 
@@ -68,6 +70,31 @@ Dovo Studio supports MDX in two places:
 - `<Sparkline label="p95 latency" value="42ms" delta="-18%" values={[64, 58, 52, 49, 44, 42]} tone="success" />`
   (also accepts comma-separated string `values="64,58,52"`).
 - `<DonutChart title="Tests" centerValue="54" centerLabel="Total" unit="tests"><Slice label="Passed" value={52} tone="success" /><Slice label="Failed" value={2} tone="danger" /></DonutChart>`
+- `<Gauge label="CPU" value={72} min={0} max={100} unit="%" caption="Peak load" tone="info" />`
+- `<Heatmap title="Activity" columns={["M", "T", "W", "T", "F"]} tone="success"><HeatRow label="W1" values={[0, 2, 4, 3, 1]} /></Heatmap>`
+- `<Roadmap title="Q1 Plan"><Milestone title="Phase 1" date="Jan" status="done|active|planned|blocked" progress={100}>Shipped.</Milestone></Roadmap>`
+
+### Inline micro-UI, content & engineering extras
+
+- `<Kbd keys={["⌘", "Shift", "P"]} label="Command palette" />` (or `<Kbd>⌘+K</Kbd>`)
+- `<StatusDot status="online|active|idle|warning|error|offline" label="Runtime online" pulse />`
+- `<TagList title="Stack" items={["TypeScript", "React"]} />` (or `<Tag label="..." tone="..." />`
+  children)
+- `<Rating label="Confidence" value={4.5} max={5} caption="Verified" tone="warning" />`
+- `<Avatar name="Dominic" role="Lead Dev" initials="DB" status="online" tone="info" />`
+- `<LinkCard title="Docs" href="https://dovo.dev" description="..." domain="dovo.dev" badge="Guide" />`
+- `<Banner title="Release ready" badge="v0.10" tone="success" href="https://...">All checks passed.</Banner>`
+- `<Accordion title="FAQ"><AccordionItem title="How it works" badge="1" open>Details.</AccordionItem></Accordion>`
+- `<Quote author="Ada" source="Notes" href="https://...">Concise quote.</Quote>`
+- `<Divider label="Next phase" tone="neutral" />`
+- `<ProsCons title="Trade-offs" pros={["Fast"]} cons={["Larger bundle"]} />` (or `<Pro>` / `<Con>`
+  children)
+- `<DefinitionList title="Terms"><Def term="Worktree" badge="Git">An isolated checkout.</Def></DefinitionList>`
+- `<TestResults title="Unit tests" passed={39} failed={0} skipped={1} duration="2.7s"><TestCase name="auth" status="pass|fail|skip" duration="12ms" /></TestResults>`
+- `<EnvVars title="Runtime"><Env name="PORT" value="3000" required secret={false} description="HTTP port" /></EnvVars>`
+- `<Schema title="User" kind="interface"><Field name="id" type="string" required default="..." description="Primary key" /></Schema>`
+- `<Changelog title="v0.10.0" date="2026-12-21"><Change type="added|changed|fixed|removed|security" scope="desktop">Summary</Change></Changelog>`
+- `<GitCommit hash="9eabc1bd8" message="Fix Cua host" author="Dominic" date="Today" branch="main" files={4} additions={80} deletions={12} />`
 
 ## Sandboxed MDX artifacts (`format: "mdx"`)
 
@@ -77,7 +104,7 @@ single-file `.mdx` or multi-file folders (`entrypoint: "index.mdx"` + relative
 
 - Allowed imports: `'react'`, `'dovo/ui'`, and relative files inside the artifact folder. External
   npm packages and host filesystem imports (`node:fs`, etc.) are rejected.
-- All 29 inline components above are pre-injected into MDX scope (including helper components
+- All 49 inline components above are pre-injected into MDX scope (including helper components
   declared inside `.mdx` files), plus interactive artifact-only components from `dovo/ui`:
   - `<DataTable columns={[...]} rows={[...]} searchable />` — Sortable, searchable table.
   - `<JsonViewer title="Payload" data={obj} defaultExpandDepth={2} />` — Collapsible, searchable

@@ -395,8 +395,16 @@ export function DataTable({ columns = [], rows = [], searchable = false }) {
   );
 }
 
-export function Divider() {
-  return React.createElement('hr');
+export function Divider({ label, tone = 'neutral', children }) {
+  const text = label || textFromChildren(children);
+  if (!text) return React.createElement('hr');
+  return React.createElement(
+    'div',
+    { role: 'separator', style: { display: 'flex', alignItems: 'center', gap: 10, margin: '14px 0' } },
+    React.createElement('span', { style: { flex: 1, height: 1, background: 'var(--preview-border)' } }),
+    React.createElement('span', { style: { fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: tone === 'neutral' ? 'var(--preview-muted,var(--preview-foreground))' : (TONE_COLOR[tone] || TONE_COLOR.info), opacity: tone === 'neutral' ? 0.7 : 1 } }, text),
+    React.createElement('span', { style: { flex: 1, height: 1, background: 'var(--preview-border)' } })
+  );
 }
 
 export function Button({ variant = 'secondary', children, className = '', ...rest }) {
@@ -1331,6 +1339,437 @@ export function NoPrint({ children, ...rest }) {
   return React.createElement('div', { className: 'no-print', 'data-no-print': 'true', ...rest }, children);
 }
 
+export function Kbd({ keys, shortcut, key: keyProp, label, children }) {
+  const list = Array.isArray(keys)
+    ? keys.map(String)
+    : String(keys || shortcut || keyProp || textFromChildren(children) || '')
+        .split(/\\s*\\+\\s*/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+  return React.createElement(
+    'span',
+    { style: { display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, verticalAlign: 'middle' } },
+    list.map((k, idx) =>
+      React.createElement(
+        React.Fragment,
+        { key: idx },
+        idx > 0 ? React.createElement('span', { style: { fontSize: 10, opacity: 0.6 } }, '+') : null,
+        React.createElement('kbd', { style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 20, padding: '1px 6px', borderRadius: 5, border: '1px solid var(--preview-border)', background: 'var(--preview-surface)', fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace', fontSize: 11, fontWeight: 600 } }, k)
+      )
+    ),
+    label ? React.createElement('span', { style: { fontSize: 12, opacity: 0.75, marginLeft: 4 } }, label) : null
+  );
+}
+
+export function StatusDot({ status = 'online', label, children }) {
+  const colorMap = { online: '#16a34a', active: 'var(--preview-accent)', idle: '#9ca3af', warning: '#d97706', error: '#dc2626', offline: '#9ca3af' };
+  const color = colorMap[status] || '#16a34a';
+  return React.createElement(
+    'span',
+    { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, verticalAlign: 'middle' } },
+    React.createElement('span', { style: { width: 8, height: 8, borderRadius: 999, background: color, display: 'inline-block' } }),
+    React.createElement('span', null, label || textFromChildren(children) || status)
+  );
+}
+
+export function Tag({ label, tone = 'neutral', children }) {
+  return React.createElement(Badge, { label: label || textFromChildren(children), tone });
+}
+
+export function TagList({ title, items, tags, tone = 'neutral', children }) {
+  const direct = Array.isArray(items || tags)
+    ? (items || tags).map((item) => (typeof item === 'string' ? { label: item, tone } : item))
+    : [];
+  const childTags = [];
+  React.Children.forEach(children, (child) => {
+    if (React.isValidElement(child)) {
+      const p = child.props || {};
+      childTags.push({ label: p.label || textFromChildren(p.children), tone: p.tone || tone });
+    }
+  });
+  const all = direct.concat(childTags).filter((t) => t && t.label);
+  return React.createElement(
+    'div',
+    { style: { display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, margin: '6px 0' } },
+    title ? React.createElement('span', { style: { fontSize: 12, fontWeight: 600, opacity: 0.7 } }, title + ':') : null,
+    all.map((t, idx) => React.createElement(Badge, { key: idx, label: t.label, tone: t.tone }))
+  );
+}
+
+export function Rating({ value = 0, max = 5, label, caption, tone = 'warning' }) {
+  const safeMax = Math.max(1, Math.min(10, Math.round(Number(max) || 5)));
+  const full = Math.max(0, Math.min(safeMax, Math.round(Number(value) || 0)));
+  const color = TONE_COLOR[tone] || TONE_COLOR.warning;
+  return React.createElement(
+    'span',
+    { style: { display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 12.5, verticalAlign: 'middle' } },
+    label ? React.createElement('span', { style: { fontWeight: 600 } }, label) : null,
+    React.createElement('span', { style: { color, letterSpacing: 1 } }, '★'.repeat(full) + '☆'.repeat(safeMax - full)),
+    React.createElement('span', { style: { fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace', fontSize: 11.5, opacity: 0.7 } }, String(value) + '/' + String(safeMax)),
+    caption ? React.createElement('span', { style: { fontSize: 11.5, opacity: 0.7 } }, caption) : null
+  );
+}
+
+export function Avatar({ name, role, subtitle, initials, src, tone = 'info', children }) {
+  const resolvedName = name || textFromChildren(children) || '?';
+  const resolvedInitials = (initials || resolvedName.split(/\\s+/).slice(0, 2).map((p) => (p[0] || '').toUpperCase()).join('')).slice(0, 3) || '?';
+  const color = TONE_COLOR[tone] || TONE_COLOR.info;
+  return React.createElement(
+    'span',
+    { style: { display: 'inline-flex', alignItems: 'center', gap: 8, padding: '3px 10px 3px 4px', borderRadius: 999, border: '1px solid var(--preview-border)', background: 'var(--preview-surface)', verticalAlign: 'middle' } },
+    React.createElement(
+      'span',
+      { style: { width: 24, height: 24, borderRadius: 999, border: '1px solid ' + color, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 10.5, fontWeight: 700, color, overflow: 'hidden' } },
+      src ? React.createElement('img', { src, alt: resolvedName, style: { width: '100%', height: '100%', objectFit: 'cover' } }) : resolvedInitials
+    ),
+    React.createElement(
+      'span',
+      { style: { display: 'inline-flex', flexDirection: 'column', lineHeight: 1.2 } },
+      React.createElement('span', { style: { fontSize: 12.5, fontWeight: 600 } }, resolvedName),
+      role || subtitle ? React.createElement('span', { style: { fontSize: 11, opacity: 0.68 } }, role || subtitle) : null
+    )
+  );
+}
+
+export function LinkCard({ title, href, url, description, domain, badge, tone = 'neutral', children }) {
+  const target = href || url || '#';
+  const desc = description || textFromChildren(children);
+  return React.createElement(
+    'a',
+    { href: target, target: '_blank', rel: 'noopener noreferrer', className: 'dovo-ui-card', style: { display: 'block', textDecoration: 'none', color: 'inherit' } },
+    React.createElement('div', { className: 'dovo-ui-card-head' },
+      React.createElement('div', { className: 'dovo-ui-card-title', style: { color: 'var(--preview-accent)' } }, (title || target) + ' ↗'),
+      badge ? React.createElement(Badge, { label: badge, tone }) : null
+    ),
+    desc ? React.createElement('p', { style: { margin: '4px 0 0', fontSize: 12.5, opacity: 0.78 } }, desc) : null,
+    domain ? React.createElement('div', { style: { marginTop: 6, fontSize: 11, fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace', opacity: 0.65 } }, domain) : null
+  );
+}
+
+export function Banner({ title, badge, tone = 'info', variant, href, children }) {
+  const effective = tone || variant || 'info';
+  const color = TONE_COLOR[effective] || TONE_COLOR.info;
+  const inner = React.createElement(
+    'div',
+    { className: 'dovo-ui-card', style: { borderColor: color, background: 'color-mix(in srgb,' + color + ' 10%, var(--preview-surface))' } },
+    React.createElement('div', { className: 'dovo-ui-card-head' },
+      React.createElement('div', { className: 'dovo-ui-card-title', style: { color } }, title || 'Notice'),
+      badge ? React.createElement(Badge, { label: badge, tone: effective }) : null
+    ),
+    children
+  );
+  return href ? React.createElement('a', { href, target: '_blank', rel: 'noopener noreferrer', style: { textDecoration: 'none', color: 'inherit', display: 'block' } }, inner) : inner;
+}
+
+export function AccordionItem({ title, badge, open, children }) {
+  return React.createElement(Details, { summary: title, open }, children);
+}
+
+export function Accordion({ title, children }) {
+  return React.createElement(
+    'section',
+    { className: 'dovo-ui-card', style: { padding: 0, overflow: 'hidden' } },
+    title ? React.createElement('div', { style: { padding: '8px 14px', fontSize: 12.5, fontWeight: 600, borderBottom: '1px solid var(--preview-border)' } }, title) : null,
+    React.createElement('div', { style: { padding: '6px 12px' } }, children)
+  );
+}
+
+export function Quote({ author, cite, source, href, tone = 'neutral', children }) {
+  const color = tone === 'neutral' ? 'var(--preview-border)' : (TONE_COLOR[tone] || TONE_COLOR.info);
+  const by = author || cite;
+  return React.createElement(
+    'blockquote',
+    { className: 'dovo-ui-callout', style: { borderLeftColor: color, fontStyle: 'italic' } },
+    React.createElement('div', null, children),
+    by || source
+      ? React.createElement('footer', { style: { marginTop: 8, fontSize: 12, fontStyle: 'normal', opacity: 0.78 } },
+          by ? '— ' + by : '',
+          by && source ? ' · ' : '',
+          source ? (href ? React.createElement('a', { href, target: '_blank', rel: 'noopener noreferrer' }, source) : source) : null
+        )
+      : null
+  );
+}
+
+export function Pro({ children }) { return React.createElement('li', null, '✓ ', children); }
+export function Con({ children }) { return React.createElement('li', null, '✕ ', children); }
+
+export function ProsCons({ title, pros = [], cons = [], children }) {
+  const proList = Array.isArray(pros) ? [...pros] : [];
+  const conList = Array.isArray(cons) ? [...cons] : [];
+  React.Children.forEach(children, (child) => {
+    if (!React.isValidElement(child)) return;
+    const p = child.props || {};
+    const txt = p.label || p.text || textFromChildren(p.children);
+    if (child.type === Pro && txt) proList.push(txt);
+    if (child.type === Con && txt) conList.push(txt);
+  });
+  return React.createElement(
+    'section',
+    { className: 'dovo-ui-card', style: { padding: 0, overflow: 'hidden' } },
+    title ? React.createElement('div', { style: { padding: '8px 14px', fontSize: 12.5, fontWeight: 600, borderBottom: '1px solid var(--preview-border)' } }, title) : null,
+    React.createElement('div', { className: 'dovo-ui-grid', style: { margin: 0, padding: 14, '--dovo-cols': 2 } },
+      React.createElement('div', null,
+        React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: '#16a34a', marginBottom: 6 } }, '+ Pros (' + proList.length + ')'),
+        React.createElement('ul', { style: { margin: 0, paddingLeft: 16, fontSize: 13 } }, proList.map((t, i) => React.createElement('li', { key: i }, t)))
+      ),
+      React.createElement('div', null,
+        React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: '#dc2626', marginBottom: 6 } }, '− Cons (' + conList.length + ')'),
+        React.createElement('ul', { style: { margin: 0, paddingLeft: 16, fontSize: 13 } }, conList.map((t, i) => React.createElement('li', { key: i }, t)))
+      )
+    )
+  );
+}
+
+export function Def({ term, badge, description, children }) {
+  return React.createElement(
+    'div',
+    { style: { padding: '8px 14px', borderTop: '1px solid var(--preview-border)' } },
+    React.createElement('dt', { style: { fontWeight: 600, fontSize: 13, display: 'flex', gap: 6, alignItems: 'center' } },
+      term,
+      badge ? React.createElement(Badge, { label: badge, tone: 'neutral' }) : null
+    ),
+    React.createElement('dd', { style: { margin: '4px 0 0', fontSize: 12.5, opacity: 0.8 } }, children || description)
+  );
+}
+
+export function DefinitionList({ title, children }) {
+  return React.createElement(
+    'section',
+    { className: 'dovo-ui-card', style: { padding: 0, overflow: 'hidden' } },
+    title ? React.createElement('div', { style: { padding: '8px 14px', fontSize: 12.5, fontWeight: 600 } }, title) : null,
+    React.createElement('dl', { style: { margin: 0 } }, children)
+  );
+}
+
+export function TestCase({ name, status = 'pass', duration, error, children }) {
+  const sym = status === 'pass' ? '✓' : status === 'fail' ? '✕' : '–';
+  const color = status === 'pass' ? '#16a34a' : status === 'fail' ? '#dc2626' : '#9ca3af';
+  const err = error || textFromChildren(children);
+  return React.createElement(
+    'div',
+    { style: { padding: '8px 14px', borderTop: '1px solid var(--preview-border)', fontSize: 12.5 } },
+    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8 } },
+      React.createElement('span', { style: { fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace' } },
+        React.createElement('strong', { style: { color, marginRight: 6 } }, sym),
+        name
+      ),
+      duration ? React.createElement('span', { style: { fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace', opacity: 0.65, fontSize: 11.5 } }, duration) : null
+    ),
+    err ? React.createElement('pre', { style: { margin: '6px 0 0', padding: 8, borderRadius: 6, background: 'rgba(220,38,38,0.1)', color: '#dc2626', fontSize: 11.5 } }, err) : null
+  );
+}
+
+export function TestResults({ title = 'Test results', passed = 0, failed = 0, skipped = 0, duration, children }) {
+  const total = Math.max(1, Number(passed) + Number(failed) + Number(skipped));
+  return React.createElement(
+    'section',
+    { className: 'dovo-ui-card', style: { padding: 0, overflow: 'hidden' } },
+    React.createElement('div', { style: { padding: '8px 14px', display: 'flex', justifyContent: 'space-between', gap: 8, borderBottom: '1px solid var(--preview-border)', fontSize: 12.5, fontWeight: 600 } },
+      React.createElement('span', null, title),
+      React.createElement('span', { style: { display: 'flex', gap: 8, fontSize: 11.5 } },
+        React.createElement('span', { style: { color: '#16a34a' } }, passed + ' passed'),
+        failed > 0 ? React.createElement('span', { style: { color: '#dc2626' } }, failed + ' failed') : null,
+        skipped > 0 ? React.createElement('span', { style: { opacity: 0.65 } }, skipped + ' skipped') : null,
+        duration ? React.createElement('span', { style: { opacity: 0.65, fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace' } }, duration) : null
+      )
+    ),
+    React.createElement('div', { style: { padding: '10px 14px' } },
+      React.createElement('div', { className: 'dovo-ui-progress-track', style: { display: 'flex' } },
+        passed > 0 ? React.createElement('div', { style: { width: (passed / total) * 100 + '%', background: '#16a34a' } }) : null,
+        failed > 0 ? React.createElement('div', { style: { width: (failed / total) * 100 + '%', background: '#dc2626' } }) : null,
+        skipped > 0 ? React.createElement('div', { style: { width: (skipped / total) * 100 + '%', background: '#9ca3af' } }) : null
+      )
+    ),
+    children
+  );
+}
+
+export function Env({ name, value, required, secret, description, children }) {
+  return React.createElement(
+    'div',
+    { style: { padding: '8px 14px', borderTop: '1px solid var(--preview-border)', fontSize: 12.5 } },
+    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
+      React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+        React.createElement('code', { style: { fontWeight: 700 } }, name),
+        required ? React.createElement(Badge, { label: 'required', tone: 'warning' }) : null,
+        secret ? React.createElement(Badge, { label: 'secret', tone: 'neutral' }) : null
+      ),
+      value !== undefined ? React.createElement('code', null, secret ? '••••••••' : String(value)) : null
+    ),
+    (description || children) ? React.createElement('div', { style: { marginTop: 4, fontSize: 12, opacity: 0.75 } }, description || children) : null
+  );
+}
+
+export function EnvVars({ title = 'Environment variables', children }) {
+  return React.createElement(
+    'section',
+    { className: 'dovo-ui-card', style: { padding: 0, overflow: 'hidden' } },
+    React.createElement('div', { style: { padding: '8px 14px', fontSize: 12.5, fontWeight: 600 } }, title),
+    children
+  );
+}
+
+export function Field({ name, type, required, default: defaultVal, defaultValue, description, children }) {
+  const def = defaultValue ?? defaultVal;
+  return React.createElement(
+    'div',
+    { style: { padding: '8px 14px', borderTop: '1px solid var(--preview-border)', fontSize: 12.5 } },
+    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
+      React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+        React.createElement('code', { style: { fontWeight: 700 } }, name + (required ? '' : '?')),
+        React.createElement(Badge, { label: type, tone: 'info' })
+      ),
+      def !== undefined ? React.createElement('code', { style: { opacity: 0.7 } }, '= ' + String(def)) : null
+    ),
+    (description || children) ? React.createElement('div', { style: { marginTop: 4, fontSize: 12, opacity: 0.75 } }, description || children) : null
+  );
+}
+
+export function Schema({ title = 'Schema', kind, children }) {
+  return React.createElement(
+    'section',
+    { className: 'dovo-ui-card', style: { padding: 0, overflow: 'hidden' } },
+    React.createElement('div', { style: { padding: '8px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5, fontWeight: 600 } },
+      React.createElement('code', null, title),
+      kind ? React.createElement(Badge, { label: kind, tone: 'neutral' }) : null
+    ),
+    children
+  );
+}
+
+export function Change({ type = 'changed', scope, text, children }) {
+  const toneMap = { added: 'success', changed: 'info', fixed: 'warning', removed: 'danger', security: 'danger' };
+  return React.createElement(
+    'li',
+    { style: { padding: '8px 14px', borderTop: '1px solid var(--preview-border)', display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13 } },
+    React.createElement(Badge, { label: String(type).toUpperCase(), tone: toneMap[type] || 'info' }),
+    React.createElement('span', null, scope ? React.createElement('strong', { style: { marginRight: 6 } }, scope + ':') : null, text || children)
+  );
+}
+
+export function Changelog({ title = 'Changelog', date, children }) {
+  return React.createElement(
+    'section',
+    { className: 'dovo-ui-card', style: { padding: 0, overflow: 'hidden' } },
+    React.createElement('div', { style: { padding: '8px 14px', display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 600 } },
+      React.createElement('span', null, title),
+      date ? React.createElement('span', { style: { fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace', opacity: 0.65 } }, date) : null
+    ),
+    React.createElement('ul', { style: { listStyle: 'none', margin: 0, padding: 0 } }, children)
+  );
+}
+
+export function GitCommit({ hash, sha, message, title, author, date, branch, files, additions, deletions, children }) {
+  const commitHash = String(hash || sha || '').slice(0, 9);
+  return React.createElement(
+    'div',
+    { className: 'dovo-ui-card' },
+    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+      React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+        React.createElement('code', { style: { fontWeight: 700 } }, commitHash),
+        branch ? React.createElement(Badge, { label: branch, tone: 'info' }) : null
+      ),
+      React.createElement('span', { style: { display: 'inline-flex', gap: 8, fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace', fontSize: 11.5 } },
+        files !== undefined ? React.createElement('span', { style: { opacity: 0.7 } }, files + ' files') : null,
+        additions !== undefined ? React.createElement('span', { style: { color: '#16a34a' } }, '+' + additions) : null,
+        deletions !== undefined ? React.createElement('span', { style: { color: '#dc2626' } }, '-' + deletions) : null
+      )
+    ),
+    React.createElement('div', { style: { marginTop: 8, fontWeight: 600, fontSize: 13.5 } }, message || title || children),
+    (author || date) ? React.createElement('div', { style: { marginTop: 4, fontSize: 11.5, opacity: 0.7 } }, [author, date].filter(Boolean).join(' · ')) : null
+  );
+}
+
+export function Gauge({ label, value = 0, min = 0, max = 100, unit = '', caption, tone = 'info' }) {
+  const pct = Math.max(0, Math.min(1, (Number(value) - Number(min)) / Math.max(1e-9, Number(max) - Number(min))));
+  const radius = 36;
+  const circ = Math.PI * radius;
+  const color = TONE_COLOR[tone] || TONE_COLOR.info;
+  return React.createElement(
+    'div',
+    { className: 'dovo-ui-card', style: { display: 'flex', alignItems: 'center', gap: 14 } },
+    React.createElement('svg', { viewBox: '0 0 92 54', width: 92, height: 54 },
+      React.createElement('path', { d: 'M 10 46 A 36 36 0 0 1 82 46', fill: 'none', stroke: 'var(--preview-border)', strokeWidth: 8, strokeLinecap: 'round' }),
+      React.createElement('path', { d: 'M 10 46 A 36 36 0 0 1 82 46', fill: 'none', stroke: color, strokeWidth: 8, strokeLinecap: 'round', strokeDasharray: circ, strokeDashoffset: circ * (1 - pct) }),
+      React.createElement('text', { x: 46, y: 44, textAnchor: 'middle', fill: 'currentColor', fontSize: 13, fontWeight: 700 }, String(value) + unit)
+    ),
+    React.createElement('div', null,
+      React.createElement('div', { style: { fontWeight: 600, fontSize: 13.5 } }, label),
+      React.createElement('div', { style: { fontSize: 11.5, opacity: 0.68 } }, 'Range ' + min + '–' + max + unit),
+      caption ? React.createElement('div', { style: { fontSize: 12, opacity: 0.78, marginTop: 2 } }, caption) : null
+    )
+  );
+}
+
+export function HeatRow({ label, values = [] }) {
+  return null;
+}
+
+export function Heatmap({ title, columns = [], tone = 'success', children }) {
+  const rows = [];
+  React.Children.forEach(children, (child) => {
+    if (React.isValidElement(child)) {
+      const p = child.props || {};
+      const vals = Array.isArray(p.values) ? p.values.map(Number) : [];
+      if (vals.length > 0) rows.push({ label: p.label || '', values: vals });
+    }
+  });
+  const maxVal = Math.max(1, ...rows.flatMap((r) => r.values));
+  const color = TONE_COLOR[tone] || TONE_COLOR.success;
+  return React.createElement(
+    'section',
+    { className: 'dovo-ui-card', style: { padding: 0, overflow: 'hidden' } },
+    title ? React.createElement('div', { style: { padding: '8px 14px', fontSize: 12.5, fontWeight: 600, borderBottom: '1px solid var(--preview-border)' } }, title) : null,
+    React.createElement('div', { style: { padding: 14, overflowX: 'auto' } },
+      columns.length > 0
+        ? React.createElement('div', { style: { display: 'flex', gap: 6, marginBottom: 6, alignItems: 'center' } },
+            React.createElement('span', { style: { width: 56 } }),
+            columns.map((c, i) => React.createElement('span', { key: i, style: { width: 28, textAlign: 'center', fontSize: 11, opacity: 0.65, fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace' } }, c))
+          )
+        : null,
+      rows.map((r, rIdx) =>
+        React.createElement('div', { key: rIdx, style: { display: 'flex', gap: 6, marginBottom: 6, alignItems: 'center' } },
+          React.createElement('span', { style: { width: 56, textAlign: 'right', fontSize: 11, opacity: 0.75, fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace' } }, r.label),
+          r.values.map((v, cIdx) =>
+            React.createElement('span', { key: cIdx, style: { width: 28, height: 24, borderRadius: 5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 10.5, background: color, opacity: v <= 0 ? 0.1 : 0.22 + 0.78 * Math.min(1, v / maxVal) } }, v)
+          )
+        )
+      )
+    )
+  );
+}
+
+export function Milestone({ title, date, status = 'planned', progress, children }) {
+  const toneMap = { done: 'success', active: 'info', planned: 'neutral', blocked: 'danger' };
+  return React.createElement(
+    'div',
+    { style: { padding: '10px 14px', borderTop: '1px solid var(--preview-border)' } },
+    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+      React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13.5 } },
+        title,
+        React.createElement(Badge, { label: status, tone: toneMap[status] || 'neutral' })
+      ),
+      date ? React.createElement('span', { style: { fontSize: 11.5, opacity: 0.68, fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace' } }, date) : null
+    ),
+    progress !== undefined
+      ? React.createElement('div', { className: 'dovo-ui-progress-track', style: { marginTop: 8 } },
+          React.createElement('div', { className: 'dovo-ui-progress-fill', style: { width: Math.max(0, Math.min(100, Number(progress))) + '%', ...toneStyle(toneMap[status] || 'info') } })
+        )
+      : null,
+    children ? React.createElement('div', { style: { marginTop: 6, fontSize: 12.5, opacity: 0.8 } }, children) : null
+  );
+}
+
+export function Roadmap({ title = 'Roadmap', children }) {
+  return React.createElement(
+    'section',
+    { className: 'dovo-ui-card', style: { padding: 0, overflow: 'hidden' } },
+    React.createElement('div', { style: { padding: '8px 14px', fontSize: 12.5, fontWeight: 600 } }, title),
+    children
+  );
+}
+
 export const dovoMdxComponents = {
   Grid,
   Stack,
@@ -1381,6 +1820,36 @@ export const dovoMdxComponents = {
   Slice,
   Command,
   FileRef,
+  Kbd,
+  StatusDot,
+  TagList,
+  Tag,
+  Rating,
+  Avatar,
+  LinkCard,
+  Banner,
+  Accordion,
+  AccordionItem,
+  Quote,
+  ProsCons,
+  Pro,
+  Con,
+  DefinitionList,
+  Def,
+  TestResults,
+  TestCase,
+  EnvVars,
+  Env,
+  Schema,
+  Field,
+  Changelog,
+  Change,
+  GitCommit,
+  Gauge,
+  Heatmap,
+  HeatRow,
+  Roadmap,
+  Milestone,
   JsonViewer,
   BeforeAfter,
   SplitDiff,
@@ -1488,6 +1957,36 @@ const DOVO_UI_EXPORTS = [
   'Slice',
   'Command',
   'FileRef',
+  'Kbd',
+  'StatusDot',
+  'TagList',
+  'Tag',
+  'Rating',
+  'Avatar',
+  'LinkCard',
+  'Banner',
+  'Accordion',
+  'AccordionItem',
+  'Quote',
+  'ProsCons',
+  'Pro',
+  'Con',
+  'DefinitionList',
+  'Def',
+  'TestResults',
+  'TestCase',
+  'EnvVars',
+  'Env',
+  'Schema',
+  'Field',
+  'Changelog',
+  'Change',
+  'GitCommit',
+  'Gauge',
+  'Heatmap',
+  'HeatRow',
+  'Roadmap',
+  'Milestone',
   'JsonViewer',
   'BeforeAfter',
   'SplitDiff',

@@ -20,6 +20,10 @@ export type MdxUiChecklistStatus = 'pass' | 'fail' | 'skip' | 'pending'
 export type MdxUiLogLevel = 'debug' | 'info' | 'warn' | 'error'
 export type MdxUiHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS'
 export type MdxUiGap = 'sm' | 'md' | 'lg'
+export type MdxUiStatusDotKind = 'online' | 'active' | 'idle' | 'warning' | 'error' | 'offline'
+export type MdxUiTestStatus = 'pass' | 'fail' | 'skip'
+export type MdxUiChangeType = 'added' | 'changed' | 'fixed' | 'removed' | 'security'
+export type MdxUiMilestoneStatus = 'done' | 'active' | 'planned' | 'blocked'
 
 export type MdxUiNode =
   | { readonly kind: 'text'; readonly text: string }
@@ -215,6 +219,144 @@ export type MdxUiNode =
       readonly endLine?: number
       readonly label?: string
     }
+  | {
+      readonly kind: 'kbd'
+      readonly keys: readonly string[]
+      readonly label?: string
+    }
+  | {
+      readonly kind: 'status-dot'
+      readonly status: MdxUiStatusDotKind
+      readonly label?: string
+      readonly pulse: boolean
+    }
+  | {
+      readonly kind: 'tag-list'
+      readonly title?: string
+      readonly tags: readonly MdxUiTagItem[]
+    }
+  | {
+      readonly kind: 'rating'
+      readonly value: number
+      readonly max: number
+      readonly label?: string
+      readonly caption?: string
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'avatar'
+      readonly name: string
+      readonly role?: string
+      readonly initials: string
+      readonly src?: string
+      readonly status?: MdxUiStatusDotKind
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'link-card'
+      readonly title: string
+      readonly href: string
+      readonly description?: string
+      readonly domain?: string
+      readonly badge?: string
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'banner'
+      readonly title: string
+      readonly badge?: string
+      readonly tone: MdxUiTone
+      readonly href?: string
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'accordion'
+      readonly title?: string
+      readonly items: readonly MdxUiAccordionItem[]
+    }
+  | {
+      readonly kind: 'quote'
+      readonly author?: string
+      readonly source?: string
+      readonly href?: string
+      readonly tone: MdxUiTone
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'divider'
+      readonly label?: string
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'pros-cons'
+      readonly title?: string
+      readonly pros: readonly string[]
+      readonly cons: readonly string[]
+    }
+  | {
+      readonly kind: 'definition-list'
+      readonly title?: string
+      readonly items: readonly MdxUiDefinitionItem[]
+    }
+  | {
+      readonly kind: 'test-results'
+      readonly title?: string
+      readonly passed: number
+      readonly failed: number
+      readonly skipped: number
+      readonly duration?: string
+      readonly cases: readonly MdxUiTestCase[]
+    }
+  | {
+      readonly kind: 'env-vars'
+      readonly title?: string
+      readonly items: readonly MdxUiEnvVarItem[]
+    }
+  | {
+      readonly kind: 'schema'
+      readonly title?: string
+      readonly kindLabel?: string
+      readonly fields: readonly MdxUiSchemaField[]
+    }
+  | {
+      readonly kind: 'changelog'
+      readonly title?: string
+      readonly date?: string
+      readonly changes: readonly MdxUiChangeEntry[]
+    }
+  | {
+      readonly kind: 'git-commit'
+      readonly hash: string
+      readonly message: string
+      readonly author?: string
+      readonly date?: string
+      readonly branch?: string
+      readonly files?: number
+      readonly additions?: number
+      readonly deletions?: number
+    }
+  | {
+      readonly kind: 'gauge'
+      readonly label: string
+      readonly value: number
+      readonly min: number
+      readonly max: number
+      readonly unit?: string
+      readonly caption?: string
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'heatmap'
+      readonly title?: string
+      readonly columns: readonly string[]
+      readonly rows: readonly MdxUiHeatRow[]
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'roadmap'
+      readonly title?: string
+      readonly milestones: readonly MdxUiMilestone[]
+    }
 
 export type MdxUiFindingNode = Extract<MdxUiNode, { readonly kind: 'finding' }>
 
@@ -304,6 +446,66 @@ export interface MdxUiBar {
   readonly tone: MdxUiTone
 }
 
+export interface MdxUiTagItem {
+  readonly label: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiAccordionItem {
+  readonly title: string
+  readonly badge?: string
+  readonly open: boolean
+  readonly children: readonly MdxUiNode[]
+}
+
+export interface MdxUiDefinitionItem {
+  readonly term: string
+  readonly badge?: string
+  readonly children: readonly MdxUiNode[]
+}
+
+export interface MdxUiTestCase {
+  readonly name: string
+  readonly status: MdxUiTestStatus
+  readonly duration?: string
+  readonly error?: string
+}
+
+export interface MdxUiEnvVarItem {
+  readonly name: string
+  readonly value?: string
+  readonly required: boolean
+  readonly secret: boolean
+  readonly description?: string
+}
+
+export interface MdxUiSchemaField {
+  readonly name: string
+  readonly type: string
+  readonly required: boolean
+  readonly defaultValue?: string
+  readonly description?: string
+}
+
+export interface MdxUiChangeEntry {
+  readonly type: MdxUiChangeType
+  readonly scope?: string
+  readonly text: string
+}
+
+export interface MdxUiHeatRow {
+  readonly label: string
+  readonly values: readonly number[]
+}
+
+export interface MdxUiMilestone {
+  readonly title: string
+  readonly date?: string
+  readonly status: MdxUiMilestoneStatus
+  readonly progress?: number
+  readonly children: readonly MdxUiNode[]
+}
+
 export interface MdxUiBlock {
   readonly nodes: readonly MdxUiNode[]
 }
@@ -354,6 +556,26 @@ const TOP_LEVEL_TAGS = new Set([
   'DonutChart',
   'Command',
   'FileRef',
+  'Kbd',
+  'StatusDot',
+  'TagList',
+  'Rating',
+  'Avatar',
+  'LinkCard',
+  'Banner',
+  'Accordion',
+  'Quote',
+  'Divider',
+  'ProsCons',
+  'DefinitionList',
+  'TestResults',
+  'EnvVars',
+  'Schema',
+  'Changelog',
+  'GitCommit',
+  'Gauge',
+  'Heatmap',
+  'Roadmap',
 ])
 
 const ALL_ALLOWED_TAGS = new Set([
@@ -372,12 +594,35 @@ const ALL_ALLOWED_TAGS = new Set([
   'Response',
   'LogLine',
   'Slice',
+  'Tag',
+  'AccordionItem',
+  'Pro',
+  'Con',
+  'Def',
+  'TestCase',
+  'Env',
+  'Field',
+  'Change',
+  'HeatRow',
+  'Milestone',
 ])
 
 const RAW_TEXT_TAGS = new Set(['Mermaid', 'Diff', 'CodeBlock', 'Terminal', 'Request', 'Response'])
 
 const TOP_LEVEL_TAG_HINT =
-  /<(?:Callout|Card|Metric|Badge|Progress|Grid|Stack|Row|Tabs|Details|Steps|KeyValue|BarChart|Mermaid|Diff|CodeBlock|Terminal|Timeline|FileTree|Compare|Table|ReviewList|Finding|Checklist|Http|Endpoint|Log|Sparkline|DonutChart|Command|FileRef)(?=[\s/>])/
+  /<(?:Callout|Card|Metric|Badge|Progress|Grid|Stack|Row|Tabs|Details|Steps|KeyValue|BarChart|Mermaid|Diff|CodeBlock|Terminal|Timeline|FileTree|Compare|Table|ReviewList|Finding|Checklist|Http|Endpoint|Log|Sparkline|DonutChart|Command|FileRef|Kbd|StatusDot|TagList|Rating|Avatar|LinkCard|Banner|Accordion|Quote|Divider|ProsCons|DefinitionList|TestResults|EnvVars|Schema|Changelog|GitCommit|Gauge|Heatmap|Roadmap)(?=[\s/>])/
+
+const STATUS_DOT_KINDS = new Set<MdxUiStatusDotKind>([
+  'online',
+  'active',
+  'idle',
+  'warning',
+  'error',
+  'offline',
+])
+const TEST_STATUSES = new Set<MdxUiTestStatus>(['pass', 'fail', 'skip'])
+const CHANGE_TYPES = new Set<MdxUiChangeType>(['added', 'changed', 'fixed', 'removed', 'security'])
+const MILESTONE_STATUSES = new Set<MdxUiMilestoneStatus>(['done', 'active', 'planned', 'blocked'])
 
 const TONES = new Set<MdxUiTone>(['neutral', 'info', 'success', 'warning', 'danger'])
 const CALLOUT_VARIANTS = new Set<MdxUiCalloutVariant>([
@@ -1457,6 +1702,422 @@ function convertElement(el: RawElement): MdxUiNode | null {
         label: asString(el.attrs.label),
       }
     }
+    case 'Kbd': {
+      const fromArray = Array.isArray(el.attrs.keys)
+        ? el.attrs.keys.map((item) => String(item).trim()).filter(Boolean)
+        : undefined
+      const rawText =
+        asString(el.attrs.keys ?? el.attrs.shortcut ?? el.attrs.key) ??
+        (plainTextOf(el.children) || undefined)
+      const keys =
+        fromArray && fromArray.length > 0
+          ? fromArray
+          : rawText
+            ? rawText
+                .split(/\s*\+\s*/)
+                .map((part) => part.trim())
+                .filter(Boolean)
+            : []
+      if (keys.length === 0) return null
+      return { kind: 'kbd', keys, label: asString(el.attrs.label) }
+    }
+    case 'StatusDot': {
+      const rawStatus = asString(el.attrs.status ?? el.attrs.state)?.toLowerCase()
+      const status: MdxUiStatusDotKind =
+        rawStatus && STATUS_DOT_KINDS.has(rawStatus as MdxUiStatusDotKind)
+          ? (rawStatus as MdxUiStatusDotKind)
+          : 'online'
+      const label = asString(el.attrs.label) ?? (plainTextOf(el.children) || undefined)
+      return {
+        kind: 'status-dot',
+        status,
+        label,
+        pulse: asBoolean(el.attrs.pulse, status === 'online' || status === 'active'),
+      }
+    }
+    case 'TagList': {
+      const tags: MdxUiTagItem[] = []
+      const directItems = asStringArray(el.attrs.items ?? el.attrs.tags)
+      const defaultTone = asTone(el.attrs.tone)
+      if (directItems) {
+        for (const label of directItems) tags.push({ label, tone: defaultTone })
+      }
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Tag' && child.tag !== 'Badge' && child.tag !== 'Item') return null
+        const label = asString(child.attrs.label) ?? (plainTextOf(child.children) || undefined)
+        if (!label) return null
+        tags.push({ label, tone: asTone(child.attrs.tone, defaultTone) })
+      }
+      if (tags.length === 0) return null
+      return { kind: 'tag-list', title: asString(el.attrs.title), tags }
+    }
+    case 'Rating': {
+      const value = asNumber(el.attrs.value)
+      const max = Math.max(1, Math.min(10, Math.round(asNumber(el.attrs.max) ?? 5)))
+      if (value === undefined) return null
+      return {
+        kind: 'rating',
+        value: Math.max(0, Math.min(max, value)),
+        max,
+        label: asString(el.attrs.label),
+        caption: asString(el.attrs.caption),
+        tone: asTone(el.attrs.tone, 'warning'),
+      }
+    }
+    case 'Avatar': {
+      const name =
+        asString(el.attrs.name ?? el.attrs.label) ?? (plainTextOf(el.children) || undefined)
+      if (!name) return null
+      const src = el.attrs.src !== undefined ? safeHttpUrl(el.attrs.src) : undefined
+      if (el.attrs.src !== undefined && !src) return null
+      const rawStatus = asString(el.attrs.status)?.toLowerCase()
+      const status: MdxUiStatusDotKind | undefined =
+        rawStatus && STATUS_DOT_KINDS.has(rawStatus as MdxUiStatusDotKind)
+          ? (rawStatus as MdxUiStatusDotKind)
+          : undefined
+      const fallbackInitials = name
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => part[0]?.toUpperCase() ?? '')
+        .join('')
+      return {
+        kind: 'avatar',
+        name,
+        role: asString(el.attrs.role ?? el.attrs.subtitle),
+        initials: (asString(el.attrs.initials) ?? fallbackInitials).slice(0, 3) || '?',
+        src,
+        status,
+        tone: asTone(el.attrs.tone, 'info'),
+      }
+    }
+    case 'LinkCard': {
+      const href = safeHttpUrl(el.attrs.href ?? el.attrs.url)
+      if (!href) return null
+      const title = asString(el.attrs.title ?? el.attrs.label)
+      if (!title) return null
+      let domain = asString(el.attrs.domain)
+      if (!domain) {
+        try {
+          domain = new URL(href).hostname.replace(/^www\./, '')
+        } catch {
+          domain = undefined
+        }
+      }
+      const description =
+        asString(el.attrs.description ?? el.attrs.subtitle) ??
+        (plainTextOf(el.children) || undefined)
+      return {
+        kind: 'link-card',
+        title,
+        href,
+        description,
+        domain,
+        badge: asString(el.attrs.badge),
+        tone: asTone(el.attrs.tone),
+      }
+    }
+    case 'Banner': {
+      const title = asString(el.attrs.title)
+      const children = convertChildren(el.children)
+      if (!children) return null
+      const href = el.attrs.href !== undefined ? safeHttpUrl(el.attrs.href) : undefined
+      if (el.attrs.href !== undefined && !href) return null
+      if (!title && children.length === 0) return null
+      return {
+        kind: 'banner',
+        title: title ?? 'Notice',
+        badge: asString(el.attrs.badge),
+        tone: asTone(el.attrs.tone ?? el.attrs.variant, 'info'),
+        href,
+        children,
+      }
+    }
+    case 'Accordion': {
+      const items: MdxUiAccordionItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'AccordionItem' && child.tag !== 'Item' && child.tag !== 'Details')
+          return null
+        const title = asString(child.attrs.title ?? child.attrs.summary ?? child.attrs.label)
+        if (!title) return null
+        const itemChildren = convertChildren(child.children)
+        if (!itemChildren) return null
+        items.push({
+          title,
+          badge: asString(child.attrs.badge),
+          open: asBoolean(child.attrs.open, false),
+          children: itemChildren,
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'accordion', title: asString(el.attrs.title), items }
+    }
+    case 'Quote': {
+      const children = convertChildren(el.children)
+      if (!children || children.length === 0) return null
+      const href = el.attrs.href !== undefined ? safeHttpUrl(el.attrs.href) : undefined
+      if (el.attrs.href !== undefined && !href) return null
+      return {
+        kind: 'quote',
+        author: asString(el.attrs.author ?? el.attrs.cite),
+        source: asString(el.attrs.source),
+        href,
+        tone: asTone(el.attrs.tone),
+        children,
+      }
+    }
+    case 'Divider': {
+      return {
+        kind: 'divider',
+        label: asString(el.attrs.label) ?? (plainTextOf(el.children) || undefined),
+        tone: asTone(el.attrs.tone),
+      }
+    }
+    case 'ProsCons': {
+      const pros = [...(asStringArray(el.attrs.pros) ?? [])]
+      const cons = [...(asStringArray(el.attrs.cons) ?? [])]
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag === 'Pro') {
+          const text =
+            asString(child.attrs.label ?? child.attrs.text) ?? plainTextOf(child.children)
+          if (!text) return null
+          pros.push(text)
+        } else if (child.tag === 'Con') {
+          const text =
+            asString(child.attrs.label ?? child.attrs.text) ?? plainTextOf(child.children)
+          if (!text) return null
+          cons.push(text)
+        } else {
+          return null
+        }
+      }
+      if (pros.length === 0 && cons.length === 0) return null
+      return { kind: 'pros-cons', title: asString(el.attrs.title), pros, cons }
+    }
+    case 'DefinitionList': {
+      const items: MdxUiDefinitionItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Def' && child.tag !== 'Item') return null
+        const term = asString(child.attrs.term ?? child.attrs.label ?? child.attrs.title)
+        if (!term) return null
+        const defChildren = convertChildren(child.children)
+        if (!defChildren) return null
+        const directValue = asString(child.attrs.description ?? child.attrs.value)
+        const resolvedChildren =
+          defChildren.length > 0
+            ? defChildren
+            : directValue
+              ? [{ kind: 'text' as const, text: directValue }]
+              : []
+        if (resolvedChildren.length === 0) return null
+        items.push({ term, badge: asString(child.attrs.badge), children: resolvedChildren })
+      }
+      if (items.length === 0) return null
+      return { kind: 'definition-list', title: asString(el.attrs.title), items }
+    }
+    case 'TestResults': {
+      const cases: MdxUiTestCase[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'TestCase' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name ?? child.attrs.label ?? child.attrs.title)
+        if (!name) return null
+        const rawStatus = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiTestStatus =
+          rawStatus && TEST_STATUSES.has(rawStatus as MdxUiTestStatus)
+            ? (rawStatus as MdxUiTestStatus)
+            : 'pass'
+        cases.push({
+          name,
+          status,
+          duration: asString(child.attrs.duration),
+          error: asString(child.attrs.error) ?? (plainTextOf(child.children) || undefined),
+        })
+      }
+      const passedAttr = asNumber(el.attrs.passed)
+      const failedAttr = asNumber(el.attrs.failed)
+      const skippedAttr = asNumber(el.attrs.skipped)
+      const passed =
+        passedAttr !== undefined
+          ? Math.max(0, Math.trunc(passedAttr))
+          : cases.filter((c) => c.status === 'pass').length
+      const failed =
+        failedAttr !== undefined
+          ? Math.max(0, Math.trunc(failedAttr))
+          : cases.filter((c) => c.status === 'fail').length
+      const skipped =
+        skippedAttr !== undefined
+          ? Math.max(0, Math.trunc(skippedAttr))
+          : cases.filter((c) => c.status === 'skip').length
+      if (passed + failed + skipped === 0 && cases.length === 0) return null
+      return {
+        kind: 'test-results',
+        title: asString(el.attrs.title),
+        passed,
+        failed,
+        skipped,
+        duration: asString(el.attrs.duration),
+        cases,
+      }
+    }
+    case 'EnvVars': {
+      const items: MdxUiEnvVarItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Env' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name ?? child.attrs.key)
+        if (!name) return null
+        const description =
+          asString(child.attrs.description) ?? (plainTextOf(child.children) || undefined)
+        items.push({
+          name,
+          value: asString(child.attrs.value ?? child.attrs.default),
+          required: asBoolean(child.attrs.required, false),
+          secret: asBoolean(child.attrs.secret, false),
+          description,
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'env-vars', title: asString(el.attrs.title), items }
+    }
+    case 'Schema': {
+      const fields: MdxUiSchemaField[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Field' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name ?? child.attrs.key)
+        const type = asString(child.attrs.type)
+        if (!name || !type) return null
+        const description =
+          asString(child.attrs.description) ?? (plainTextOf(child.children) || undefined)
+        fields.push({
+          name,
+          type,
+          required: asBoolean(child.attrs.required, false),
+          defaultValue: asString(child.attrs.default ?? child.attrs.defaultValue),
+          description,
+        })
+      }
+      if (fields.length === 0) return null
+      return {
+        kind: 'schema',
+        title: asString(el.attrs.title ?? el.attrs.name),
+        kindLabel: asString(el.attrs.kind),
+        fields,
+      }
+    }
+    case 'Changelog': {
+      const changes: MdxUiChangeEntry[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Change' && child.tag !== 'Item') return null
+        const rawType = asString(child.attrs.type ?? child.attrs.kind)?.toLowerCase()
+        const type: MdxUiChangeType =
+          rawType && CHANGE_TYPES.has(rawType as MdxUiChangeType)
+            ? (rawType as MdxUiChangeType)
+            : 'changed'
+        const text =
+          asString(child.attrs.text ?? child.attrs.title ?? child.attrs.label) ??
+          plainTextOf(child.children)
+        if (!text) return null
+        changes.push({ type, scope: asString(child.attrs.scope), text })
+      }
+      if (changes.length === 0) return null
+      return {
+        kind: 'changelog',
+        title: asString(el.attrs.title ?? el.attrs.version),
+        date: asString(el.attrs.date),
+        changes,
+      }
+    }
+    case 'GitCommit': {
+      const hash = asString(el.attrs.hash ?? el.attrs.sha)
+      const message =
+        asString(el.attrs.message ?? el.attrs.title) ?? (plainTextOf(el.children) || undefined)
+      if (!hash || !message) return null
+      const files = asNumber(el.attrs.files)
+      const additions = asNumber(el.attrs.additions ?? el.attrs.added)
+      const deletions = asNumber(el.attrs.deletions ?? el.attrs.removed)
+      return {
+        kind: 'git-commit',
+        hash: hash.slice(0, 40),
+        message,
+        author: asString(el.attrs.author),
+        date: asString(el.attrs.date),
+        branch: asString(el.attrs.branch),
+        files: files !== undefined ? Math.max(0, Math.trunc(files)) : undefined,
+        additions: additions !== undefined ? Math.max(0, Math.trunc(additions)) : undefined,
+        deletions: deletions !== undefined ? Math.max(0, Math.trunc(deletions)) : undefined,
+      }
+    }
+    case 'Gauge': {
+      const label = asString(el.attrs.label ?? el.attrs.title)
+      const value = asNumber(el.attrs.value)
+      const min = asNumber(el.attrs.min) ?? 0
+      const max = asNumber(el.attrs.max) ?? 100
+      if (!label || value === undefined || max <= min) return null
+      return {
+        kind: 'gauge',
+        label,
+        value: Math.max(min, Math.min(max, value)),
+        min,
+        max,
+        unit: asString(el.attrs.unit),
+        caption: asString(el.attrs.caption),
+        tone: asTone(el.attrs.tone, 'info'),
+      }
+    }
+    case 'Heatmap': {
+      const columns = asStringArray(el.attrs.columns ?? el.attrs.cols) ?? []
+      const rows: MdxUiHeatRow[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'HeatRow' && child.tag !== 'Row' && child.tag !== 'Item') return null
+        const label = asString(child.attrs.label ?? child.attrs.title) ?? ''
+        const values = asNumberList(child.attrs.values)
+        if (values.length === 0) return null
+        rows.push({ label, values })
+      }
+      if (rows.length === 0) return null
+      return {
+        kind: 'heatmap',
+        title: asString(el.attrs.title),
+        columns,
+        rows,
+        tone: asTone(el.attrs.tone, 'success'),
+      }
+    }
+    case 'Roadmap': {
+      const milestones: MdxUiMilestone[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Milestone' && child.tag !== 'Item') return null
+        const title = asString(child.attrs.title ?? child.attrs.label)
+        if (!title) return null
+        const rawStatus = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiMilestoneStatus =
+          rawStatus && MILESTONE_STATUSES.has(rawStatus as MdxUiMilestoneStatus)
+            ? (rawStatus as MdxUiMilestoneStatus)
+            : 'planned'
+        const progress = asNumber(child.attrs.progress)
+        const msChildren = convertChildren(child.children)
+        if (!msChildren) return null
+        milestones.push({
+          title,
+          date: asString(child.attrs.date),
+          status,
+          progress:
+            progress !== undefined ? Math.max(0, Math.min(100, Math.round(progress))) : undefined,
+          children: msChildren,
+        })
+      }
+      if (milestones.length === 0) return null
+      return { kind: 'roadmap', title: asString(el.attrs.title), milestones }
+    }
     default:
       return null
   }
@@ -1536,6 +2197,39 @@ export function splitMdxUiMarkdown(text: string): MdxUiMarkdownSegment[] {
     }
 
     if (!fenceChar) {
+      const backtickLead = /^ {0,3}(`{1,2})(?!`)[ \t]*(<[A-Z][A-Za-z0-9]*(?=[\s/>]))/.exec(line)
+      if (backtickLead) {
+        const ticks = backtickLead[1]!
+        const tag = backtickLead[2]!.slice(1)
+        if (TOP_LEVEL_TAGS.has(tag)) {
+          const tagStart = cursor + line.indexOf(backtickLead[2]!)
+          const slice = text.slice(tagStart)
+          const parser = new Parser(slice)
+          const raw = parser.parseSingleElement(0)
+          if (raw) {
+            const consumedEnd = tagStart + parser.offset
+            const afterClose = text.slice(consumedEnd)
+            const closeRe = new RegExp(`^[ \\t]*${ticks}(?!\`)[ \\t]*(?:\\r?\\n|$)`)
+            const trailMatch = closeRe.exec(afterClose)
+            if (trailMatch) {
+              const converted = convertElement(raw)
+              if (converted) {
+                pushMarkdown(cursor)
+                const rawSource = text.slice(tagStart, consumedEnd)
+                segments.push({
+                  kind: 'mdx-ui',
+                  block: { nodes: [converted] },
+                  source: rawSource,
+                  offset: cursor,
+                })
+                cursor = consumedEnd + trailMatch[0].length
+                markdownStart = cursor
+                continue
+              }
+            }
+          }
+        }
+      }
       const lead = /^ {0,3}(<[A-Z][A-Za-z0-9]*(?=[\s/>]))/.exec(line)
       if (lead) {
         const tag = lead[1]!.slice(1)

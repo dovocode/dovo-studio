@@ -70,6 +70,7 @@ function splitRichPart(
   index: number,
   result: NativeMarkdownPart[],
   fences: Fence[],
+  segmentOffset = 0,
 ) {
   if (rich.kind !== 'markdown') {
     result.push(rich)
@@ -98,6 +99,7 @@ function splitRichPart(
           index,
           result,
           fences,
+          segmentOffset + segment.offset,
         )
       }
     }
@@ -176,7 +178,7 @@ function splitRichPart(
         ? parseRichCardList(fence.text, fence.language)
         : null
     const mdxUiBlock =
-      !svgDiagram && !cardList && isMdxUiBlockLanguage(fence.language)
+      !svgDiagram && !cardList && (isMdxUiBlockLanguage(fence.language) || !fence.language?.trim())
         ? parseMdxUiBlock(fence.text)
         : null
     const flowDiagram =
@@ -196,7 +198,12 @@ function splitRichPart(
                 ? { kind: 'flow', diagram: flowDiagram, text: fence.text, offset: position }
                 : { kind: 'code', text: fence.text, language: fence.language, offset: position },
     )
-    fences.push({ rich: index, start: fence.start, end: fence.end, parts: result.length })
+    fences.push({
+      rich: index,
+      start: segmentOffset + fence.start,
+      end: segmentOffset + fence.end,
+      parts: result.length,
+    })
     offset = fence.end
     nodes = []
   }

@@ -241,4 +241,63 @@ export function Simulator() {
     expect(artifactSourceMarkdown(artifact)).toBe(`\`\`\`mdx\n${rawMdx}\n\`\`\``)
     expect(artifactPrintContent(artifact)).toBe(compiled)
   })
+
+  it('compiles all 20 extended declarative UI components from dovo/ui', async () => {
+    const source = `
+# Extended Showcase
+
+<Kbd keys={['⌘', 'K']} label="Palette" />
+<StatusDot status="online" label="Healthy" detail="8ms" pulse />
+<TagList title="Tags"><Tag label="mdx" tone="info" /><Tag label="ready" tone="success" /></TagList>
+<Rating label="Score" value={4.5} max={5} />
+<Avatar name="Dominic" subtitle="Lead" status="online" />
+<LinkCard title="Docs" href="https://dovo.dev" description="Guide" badge="New" />
+<Banner tone="info" title="Heads up" badge="Beta">Check the rollout notes.</Banner>
+<Accordion title="FAQ">
+  <AccordionItem title="Fast?" open>Yes.</AccordionItem>
+</Accordion>
+<Quote author="Dominic" source="Notes">Keep it simple.</Quote>
+<Divider label="Section" tone="info" />
+<ProsCons title="Tradeoffs">
+  <Pro>Zero JS overhead</Pro>
+  <Con>Static props only</Con>
+</ProsCons>
+<DefinitionList title="Terms">
+  <Def term="MDX">Markdown + JSX</Def>
+</DefinitionList>
+<TestResults title="Unit Tests" duration="1.1s">
+  <TestCase name="compiles all components" status="pass" duration="12ms" />
+</TestResults>
+<EnvVars title="Env">
+  <Env name="DOVO_ENV" value="prod" required />
+  <Env name="DOVO_SECRET" value="hidden" secret />
+</EnvVars>
+<Schema title="Payload">
+  <Field name="id" type="string" required />
+</Schema>
+<Changelog title="v1.0" version="1.0.0" date="2026-12-21">
+  <Change type="added" scope="ui">20 new components</Change>
+</Changelog>
+<GitCommit hash="abc1234" message="Add MDX components" author="Dominic" additions={50} deletions={2} />
+<Gauge label="Coverage" value={92} max={100} unit="%" tone="success" />
+<Heatmap title="Deploys" columns={['Mon', 'Tue']} unit="runs">
+  <HeatRow label="Web" values={[3, 7]} />
+</Heatmap>
+<Roadmap title="Plan">
+  <Milestone title="Ship" status="done" date="Dec 21" progress={100}>Done</Milestone>
+</Roadmap>
+`
+    const html = await compileMdxArtifact({ source })
+    expect(html).toContain('Extended Showcase')
+    expect(html).toContain('Palette')
+    expect(html).toContain('Healthy')
+    expect(html).toContain('Heads up')
+    expect(html).toContain('Keep it simple.')
+    expect(html).toContain('Tradeoffs')
+    expect(html).toContain('DOVO_ENV')
+    expect(html).toContain('abc1234')
+    expect(html).toContain('Coverage')
+    expect(html).toContain('Deploys')
+    expect(html).toContain('Ship')
+  })
 })

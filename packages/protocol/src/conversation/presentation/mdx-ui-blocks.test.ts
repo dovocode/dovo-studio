@@ -312,4 +312,184 @@ export async function load(): Promise<string> {
       rows: [['Latency', '42ms']],
     })
   })
+
+  it('parses all 20 extended declarative MDX components', () => {
+    const parsed = parseMdxUiBlock(`
+<Kbd keys={["⌘", "K"]} label="Command palette" />
+<StatusDot status="online" label="Runtime connected" detail="12ms" pulse />
+<TagList title="Labels">
+  <Tag label="mdx" tone="info" />
+  <Tag label="verified" tone="success" />
+</TagList>
+<Rating label="Confidence" value={4.5} max={5} caption="High" />
+<Avatar name="Dominic" subtitle="Maintainer" status="online" size="md" src="https://example.com/avatar.png" />
+<LinkCard title="MDX UI Docs" href="https://dovo.dev/docs/mdx-ui" description="Zero-JS declarative components." badge="Guide" domain="dovo.dev" />
+<Banner tone="warning" title="Maintenance window" badge="Scheduled" href="https://status.dovo.dev">
+  Brief restart expected at **03:00 UTC**.
+</Banner>
+<Accordion title="FAQ">
+  <AccordionItem title="Does it execute JS?" open badge="Safe">
+    No. Inline MDX is parsed into a strict AST.
+  </AccordionItem>
+  <AccordionItem title="Works on mobile?">
+    Yes, native React Native renderers are included.
+  </AccordionItem>
+</Accordion>
+<Quote author="Dominic" source="Design Notes" href="https://dovo.dev/notes" tone="info">
+  Keep the public API small and strongly typed.
+</Quote>
+<Divider label="Architecture" tone="info" />
+<ProsCons title="Inline MDX vs iframe">
+  <Pro>Renders directly in streaming chat with zero iframe overhead.</Pro>
+  <Con>No arbitrary React hooks or custom JavaScript.</Con>
+</ProsCons>
+<DefinitionList title="Glossary">
+  <Def term="AST">Abstract syntax tree produced without executing JS.</Def>
+  <Def term="SWR" description="Stale-while-revalidate background refresh." />
+</DefinitionList>
+<TestResults title="Suite summary" duration="1.4s">
+  <TestCase name="parses 20 new tags" status="pass" duration="4ms" suite="protocol" />
+  <TestCase name="blocks javascript URLs" status="fail" duration="2ms" message="Expected null" />
+  <TestCase name="ios simulator smoke" status="skip" />
+</TestResults>
+<EnvVars title="Runtime environment">
+  <Env name="DOVO_PORT" value="3100" required description="HTTP listener port" />
+  <Env name="DOVO_TOKEN" value="super-secret" secret />
+</EnvVars>
+<Schema title="CreateArtifactInput">
+  <Field name="title" type="string" required description="Artifact title" />
+  <Field name="format" type="'mdx' | 'html'" defaultValue="mdx" />
+</Schema>
+<Changelog title="v0.9.0" version="0.9.0" date="2026-12-21">
+  <Change type="added" scope="mdx">Added 20 declarative UI components.</Change>
+  <Change type="fixed" scope="pip">Kept Teams browser PiP visible across switches.</Change>
+  <Change type="removed">Removed computer history.</Change>
+</Changelog>
+<GitCommit hash="a1b2c3d4e5" message="Add 20 MDX UI components" author="Dominic" date="2m ago" branch="main" files={7} additions={420} deletions={12} />
+<Gauge label="CPU headroom" value={78} max={100} unit="%" tone="success" caption="Healthy" />
+<Heatmap title="Activity" columns={["Mon", "Tue", "Wed"]} unit="runs">
+  <HeatRow label="CI" values={[2, 5, 9]} />
+  <HeatRow label="Deploys" values={[1, 0, 3]} />
+</Heatmap>
+<Roadmap title="Q1 Rollout">
+  <Milestone title="Parser & AST" status="done" date="Dec 18" progress={100}>All 49 tags validated.</Milestone>
+  <Milestone title="Renderers" status="in-progress" date="Dec 21" progress={80}>Desktop, web, and mobile.</Milestone>
+  <Milestone title="Templates" status="planned" date="Jan 10">Preset blocks.</Milestone>
+</Roadmap>
+`)
+    expect(parsed).not.toBeNull()
+    expect(parsed?.nodes).toHaveLength(20)
+    expect(parsed?.nodes.map((node) => node.kind)).toEqual([
+      'kbd',
+      'status-dot',
+      'tag-list',
+      'rating',
+      'avatar',
+      'link-card',
+      'banner',
+      'accordion',
+      'quote',
+      'divider',
+      'pros-cons',
+      'definition-list',
+      'test-results',
+      'env-vars',
+      'schema',
+      'changelog',
+      'git-commit',
+      'gauge',
+      'heatmap',
+      'roadmap',
+    ])
+    expect(parsed?.nodes[0]).toMatchObject({
+      kind: 'kbd',
+      keys: ['⌘', 'K'],
+      label: 'Command palette',
+    })
+    expect(parsed?.nodes[1]).toMatchObject({ kind: 'status-dot', status: 'online', pulse: true })
+    expect(parsed?.nodes[12]).toMatchObject({
+      kind: 'test-results',
+      passed: 1,
+      failed: 1,
+      skipped: 1,
+    })
+    expect(parsed?.nodes[16]).toMatchObject({
+      kind: 'git-commit',
+      hash: 'a1b2c3d4e5',
+      files: 7,
+      additions: 420,
+      deletions: 12,
+    })
+    expect(parsed?.nodes[18]).toMatchObject({
+      kind: 'heatmap',
+      columns: ['Mon', 'Tue', 'Wed'],
+      rows: [
+        { label: 'CI', values: [2, 5, 9] },
+        { label: 'Deploys', values: [1, 0, 3] },
+      ],
+    })
+  })
+
+  it('rejects unsafe URLs on newly added URL-bearing components', () => {
+    expect(parseMdxUiBlock('<LinkCard title="Bad" href="javascript:alert(1)" />')).toBeNull()
+    expect(parseMdxUiBlock('<Avatar name="Bad" src="javascript:alert(1)" />')).toBeNull()
+    expect(parseMdxUiBlock('<Banner title="Bad" href="javascript:alert(1)">Hi</Banner>')).toBeNull()
+    expect(
+      parseMdxUiBlock('<Quote author="A" source="S" href="javascript:alert(1)">Hi</Quote>'),
+    ).toBeNull()
+  })
+
+  it('extracts standalone backtick-wrapped MDX components while keeping incomplete mentions and explicit code fences literal', () => {
+    const markdown = [
+      'Standalone single-backtick self-closing:',
+      '',
+      '`<Badge label="Ready" tone="success" />`',
+      '',
+      'Standalone double-backtick:',
+      '',
+      '``<Kbd keys={["⌘", "K"]} />``',
+      '',
+      'Standalone multi-line backtick:',
+      '',
+      '`<Callout variant="info" title="Wrapped">',
+      'Rendered from backticks.',
+      '</Callout>`',
+      '',
+      'Incomplete tag mention stays markdown:',
+      '',
+      '`<Callout>`',
+      '',
+      'Explicit tsx fence stays code:',
+      '',
+      '```tsx',
+      '<Badge label="Literal" tone="neutral" />',
+      '```',
+    ].join('\n')
+
+    const segments = splitMdxUiMarkdown(markdown)
+    const uiSegments = segments.filter((segment) => segment.kind === 'mdx-ui')
+    expect(uiSegments).toHaveLength(3)
+    expect(uiSegments[0]?.block.nodes[0]).toMatchObject({
+      kind: 'badge',
+      label: 'Ready',
+      tone: 'success',
+    })
+    expect(uiSegments[1]?.block.nodes[0]).toMatchObject({
+      kind: 'kbd',
+      keys: ['⌘', 'K'],
+    })
+    expect(uiSegments[2]?.block.nodes[0]).toMatchObject({
+      kind: 'callout',
+      variant: 'info',
+      title: 'Wrapped',
+    })
+
+    const mdText = segments
+      .filter((segment) => segment.kind === 'markdown')
+      .map((segment) => segment.text)
+      .join('\n')
+    expect(mdText).toContain('`<Callout>`')
+    expect(mdText).toContain('```tsx')
+    expect(mdText).toContain('<Badge label="Literal" tone="neutral" />')
+  })
 })
