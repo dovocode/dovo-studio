@@ -8,7 +8,7 @@ import {
   parseAllowlist,
   scanRenderReach,
 } from './lint-render-reach.mjs'
-import { checkAstRatchet } from './lint-ast-ratchet.mjs'
+import { checkAstRatchet, loadAstRules, scanAstSource } from './lint-ast-ratchet.mjs'
 
 test('catches transitive blocking I/O 4 hops deep and ignores async I/O or 5-hop chains', () => {
   const source4Hops = `
@@ -70,6 +70,41 @@ test('browser UI render modules have zero unallowlisted transitive blocking I/O'
   const findings = scanRenderReach(repoRoot)
   const violations = findings.filter((f) => !allow.has(`${f.file}:${f.entry}->${f.sink}`))
   assert.deepEqual(violations, [])
+})
+
+test('ast-grep structural lint rules catch realistic violations and accept compliant code', () => {
+  const repoRoot = process.cwd()
+  const rules = loadAstRules(repoRoot)
+
+  const killBad = scanAstSource(
+    'apps/desktop/electron/demo.ts',
+    `execFileSync('pkill', ['-f', 'worker'])`,
+    rules,
+    repoRoot,
+  )
+  assert.equal(killBad.get('no-kill-by-name'), 1)
+  const killGood = scanAstSource(
+    'apps/desktop/electron/demo.ts',
+    `child.kill('SIGTERM')`,
+    rules,
+    repoRoot,
+  )
+  assert.equal(killGood.get('no-kill-by-name') ?? 0, 0)
+
+  const flexBad = scanAstSource(
+    'packages/extension-tasks/src/browser/demo.tsx',
+    `export const Row = () => <span className="flex-1 truncate">Title</span>`,
+    rules,
+    repoRoot,
+  )
+  assert.equal(flexBad.get('flex-text-without-min-width'), 1)
+  const flexGood = scanAstSource(
+    'packages/extension-tasks/src/browser/demo.tsx',
+    `export const Row = () => <span className="flex-1 min-w-0 truncate">Title</span>`,
+    rules,
+    repoRoot,
+  )
+  assert.equal(flexGood.get('flex-text-without-min-width') ?? 0, 0)
 })
 
 test('ast-grep structural lint ratchet has zero violations above tools/lint-rules/ratchet.txt', () => {
