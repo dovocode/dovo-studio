@@ -149,25 +149,26 @@ it('runs only fixed action arguments and returns fresh driver status', async () 
   const path = join(directory, binary())
   await writeFile(path, '', { mode: 0o755 })
   vi.mocked(exec).mockImplementation(async (_command, args) => ({
-    stdout: args?.[0] === '--version' ? 'cua-driver 0.33.1' : 'result',
+    stdout: args?.[0] === '--version' ? 'cua-driver 0.82.1' : 'result',
     stderr: '',
   }))
-  const result = await cuaAction(path, 'history-list')
+  const result = await cuaAction(path, 'sessions')
   expect(result.output).toBe('result')
-  expect(result.check).toMatchObject({ available: true, history: 'result', skills: 'result' })
+  expect(result.check).toMatchObject({ available: true, skills: 'result' })
   expect(exec).toHaveBeenCalledWith(
     path,
-    ['history', 'list', '20'],
+    ['sessions'],
     expect.objectContaining({ timeout: 60000, windowsHide: true }),
   )
   expect(vi.mocked(exec).mock.calls.every(([command]) => command === path)).toBe(true)
+  expect(vi.mocked(exec).mock.calls.some(([, args]) => args?.[0] === 'history')).toBe(false)
 })
 
 it('does not run setup actions against an unrecognized executable', async () => {
   const path = join(directory, binary())
   await writeFile(path, '', { mode: 0o755 })
   vi.mocked(exec).mockResolvedValue({ stdout: 'Some other app', stderr: '' })
-  await expect(cuaAction(path, 'history-enable')).rejects.toThrow('did not identify itself')
+  await expect(cuaAction(path, 'doctor')).rejects.toThrow('did not identify itself')
   expect(exec).toHaveBeenCalledTimes(1)
 })
 
@@ -175,14 +176,14 @@ it('serializes shared daemon setup and releases the lock after failure', async (
   const path = join(directory, binary())
   await writeFile(path, '', { mode: 0o755 })
   vi.mocked(exec).mockImplementation(async (_command, args) => {
-    if (args?.[0] === '--version') return { stdout: 'cua-driver 0.33.1', stderr: '' }
+    if (args?.[0] === '--version') return { stdout: 'cua-driver 0.82.1', stderr: '' }
     if (args?.[0] === 'stop') throw new Error('stop failed')
     return { stdout: 'status', stderr: '' }
   })
   const first = cuaAction(path, 'stop')
-  await expect(cuaAction(path, 'history-enable')).rejects.toThrow('Another Cua setup action')
+  await expect(cuaAction(path, 'doctor')).rejects.toThrow('Another Cua setup action')
   await expect(first).rejects.toThrow('stop failed')
-  await expect(cuaAction(path, 'history-pause')).resolves.toMatchObject({ output: 'status' })
+  await expect(cuaAction(path, 'sessions')).resolves.toMatchObject({ output: 'status' })
 })
 
 it.runIf(process.platform === 'darwin')(
@@ -270,53 +271,21 @@ it('keeps installation errors visible and allows a later explicit turn to recove
   expect(await cuaSkillInstructions('cua-driver')).toContain('unsupported command')
 })
 
-it('validates history state and preserves unsupported-version diagnostics', async () => {
-  const path = join(directory, binary())
-  await writeFile(path, '', { mode: 0o755 })
-  const state = {
-    admitted: true,
-    enabled: true,
-    paused: false,
-    encrypted: true,
-    supported: true,
-    health: 'ok',
-  }
-  let history = JSON.stringify(state)
-  vi.mocked(exec).mockImplementation(async (_command, args) => ({
-    stdout:
-      args?.[0] === '--version'
-        ? 'cua-driver 0.33.2'
-        : args?.[0] === 'history'
-          ? history
-          : 'status',
-    stderr: '',
-  }))
-  expect((await checkCua(path)).historyState).toEqual(state)
-  history = JSON.stringify({ ...state, enabled: 'yes' })
-  expect((await checkCua(path)).historyState).toBeNull()
-  history = 'Computer History is unsupported'
-  expect(await checkCua(path)).toMatchObject({ historyState: null, history })
-})
-
 it('keeps driver errors visible and never retries a failed action', async () => {
   const path = join(directory, binary())
   await writeFile(path, '', { mode: 0o755 })
   vi.mocked(exec).mockImplementation(async (_command, args) => {
-    if (args?.[0] === 'history' && args?.[1] === 'enable')
+    if (args?.[0] === 'doctor')
       throw new ProcessError({
         message: 'Command failed',
         cause: new Error('timeout'),
         stdout: '',
-        stderr: 'History could not be enabled',
+        stderr: 'Diagnostics failed',
       })
-    return { stdout: args?.[0] === '--version' ? 'cua-driver 0.33.2' : 'status', stderr: '' }
+    return { stdout: args?.[0] === '--version' ? 'cua-driver 0.82.1' : 'status', stderr: '' }
   })
-  await expect(cuaAction(path, 'history-enable')).rejects.toThrow('History could not be enabled')
-  expect(
-    vi
-      .mocked(exec)
-      .mock.calls.filter(([, args]) => args?.[0] === 'history' && args?.[1] === 'enable'),
-  ).toHaveLength(1)
+  await expect(cuaAction(path, 'doctor')).rejects.toThrow('Diagnostics failed')
+  expect(vi.mocked(exec).mock.calls.filter(([, args]) => args?.[0] === 'doctor')).toHaveLength(1)
 })
 
 it('parses structured health report, updates, channel, extensions, cursor themes, and manifest mcpArgs', async () => {

@@ -37,14 +37,6 @@ export const commandsSchema = mutableStruct({
 })
 export type CommandSettings = Schema.Schema.Type<typeof commandsSchema>
 export const cuaCheckRequest = mutableStruct({ path: executable })
-export const cuaHistoryStateSchema = mutableStruct({
-  admitted: Schema.Boolean,
-  enabled: Schema.Boolean,
-  encrypted: Schema.Boolean,
-  health: Schema.String,
-  paused: Schema.Boolean,
-  supported: Schema.Boolean,
-})
 export const cuaHealthCheckItemSchema = mutableStruct({
   name: Schema.String,
   status: Schema.Literals(['pass', 'fail', 'skip']),
@@ -102,12 +94,6 @@ export const cuaCheckResponse = mutableStruct({
   permissions: Schema.NullOr(Schema.String),
   platform: Schema.String,
   embeddedHost: Schema.NullOr(cuaEmbeddedHostSchema).pipe(
-    Schema.withDecodingDefaultType(Effect.sync(() => null)),
-  ),
-  historyState: Schema.NullOr(cuaHistoryStateSchema).pipe(
-    Schema.withDecodingDefaultType(Effect.sync(() => null)),
-  ),
-  history: Schema.NullOr(Schema.String).pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => null)),
   ),
   skills: Schema.NullOr(Schema.String).pipe(
@@ -239,12 +225,6 @@ export const cuaActions = [
   { id: 'autostart-disable', label: 'Disable logon autostart', group: 'setup' },
   { id: 'skills-install', label: 'Install agent skills', group: 'skills' },
   { id: 'skills-update', label: 'Update agent skills', group: 'skills' },
-  { id: 'history-enable', label: 'Enable Computer History', group: 'history' },
-  { id: 'history-disable', label: 'Disable Computer History', group: 'history' },
-  { id: 'history-pause', label: 'Pause history', group: 'history' },
-  { id: 'history-resume', label: 'Resume history', group: 'history' },
-  { id: 'history-list', label: 'View recent history', group: 'history' },
-  { id: 'history-delete', label: 'Delete recorded history', group: 'history' },
 ] as const
 export type CuaAction = (typeof cuaActions)[number]['id']
 export const cuaActionRequest = mutableStruct({
@@ -279,21 +259,5 @@ export function cuaActionDisabled(action: CuaAction, check: CuaCheck) {
   if (action === 'extension-remove-perception') {
     return check.extensions?.some((ext) => ext.id === 'cua-perception' && ext.installed) !== true
   }
-  if (!action.startsWith('history-')) return false
-  const state = check.historyState
-  if (!state) return false // Older drivers expose text diagnostics; let the command report support.
-  if (!state.supported) return true
-  if (action === 'history-enable') return state.enabled
-  if (action === 'history-disable') return !state.enabled
-  if (action === 'history-pause') return !state.enabled || state.paused
-  if (action === 'history-resume') return !state.enabled || !state.paused
   return false
-}
-
-export function cuaHistorySummary(check: CuaCheck) {
-  const state = check.historyState
-  if (!state) return check.history ?? 'History status is unavailable.'
-  if (!state.supported) return 'Computer History is not supported by this driver build.'
-  const mode = !state.enabled ? 'Disabled' : state.paused ? 'Paused' : 'Recording'
-  return `${mode} · ${state.encrypted ? 'Encrypted' : 'Not encrypted'} · ${state.health}`
 }

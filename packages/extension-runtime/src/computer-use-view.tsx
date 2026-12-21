@@ -6,7 +6,7 @@ export default function ComputerUseView({ entityId }: { entityId?: string }) {
     <HostPage
       initialRuntimeId={entityId}
       title="Computer use"
-      description="Set up desktop access for agents and optional Computer History."
+      description="Set up desktop access for agents on this computer."
     >
       <CommandSettings computerUse />
     </HostPage>

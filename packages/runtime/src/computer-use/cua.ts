@@ -4,7 +4,6 @@ import {
   cuaChannelSchema,
   cuaExtensionSchema,
   cuaHealthReportSchema,
-  cuaHistoryStateSchema,
   cuaUpdateInfoSchema,
   mcpServerSchema,
   mutableArray,
@@ -389,8 +388,6 @@ export async function checkCua(command: string): Promise<CuaCheck> {
     permissions: null,
     platform: process.platform,
     embeddedHost,
-    history: null,
-    historyState: null,
     skills: null,
     healthReport: null,
     updateInfo: null,
@@ -445,7 +442,6 @@ export async function checkCua(command: string): Promise<CuaCheck> {
   const [
     daemon,
     permissions,
-    history,
     skills,
     healthRaw,
     updateRaw,
@@ -456,7 +452,6 @@ export async function checkCua(command: string): Promise<CuaCheck> {
   ] = await Promise.all([
     report(['status']),
     process.platform === 'darwin' ? report(['permissions', 'status']) : Promise.resolve(null),
-    report(['history', 'status', '--json']),
     report(['skills', 'status']),
     optionalJson(['call', 'health_report']),
     optionalJson(['check-update', '--json']),
@@ -465,7 +460,6 @@ export async function checkCua(command: string): Promise<CuaCheck> {
     optionalJson(['cursor-theme', 'list', '--json']),
     optionalJson(['manifest'], 256 * 1024),
   ])
-  const historyState = parseJsonField(history, cuaHistoryStateSchema)
   const healthReport = parseJsonField(healthRaw, cuaHealthReportSchema)
   const updateInfo = parseJsonField(updateRaw, cuaUpdateInfoSchema)
   const channel = parseJsonField(channelRaw, cuaChannelSchema)
@@ -511,8 +505,6 @@ export async function checkCua(command: string): Promise<CuaCheck> {
     detail,
     daemon: resolvedDaemon,
     permissions: resolvedPermissions,
-    history,
-    historyState,
     skills: resolvedSkills,
     healthReport,
     updateInfo,
@@ -542,12 +534,6 @@ const actionArguments: Record<
   'autostart-disable': ['autostart', 'disable'],
   'skills-install': ['skills', 'install'],
   'skills-update': ['skills', 'update'],
-  'history-enable': ['history', 'enable'],
-  'history-disable': ['history', 'disable'],
-  'history-pause': ['history', 'pause'],
-  'history-resume': ['history', 'resume'],
-  'history-list': ['history', 'list', '20'],
-  'history-delete': ['history', 'delete'],
 }
 
 async function downloadFileWithSha256(url: string, targetPath: string): Promise<string> {

@@ -4,7 +4,6 @@ import {
   settingsChanges,
   cuaActions,
   cuaActionDisabled,
-  cuaHistorySummary,
   cuaActionResponse,
   cuaInstallHelp,
   type CuaCheck,
@@ -55,7 +54,11 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
   const [output, setOutput] = useApplicationState('')
   const [saved, setSaved] = useApplicationState(false)
   const form = useRef<HTMLFormElement>(null)
-  const dirty = !!baseline && JSON.stringify(settings) !== JSON.stringify(baseline)
+  const formSettings =
+    computerUse && settings && baseline
+      ? { ...settings, cuaEnabled: baseline.cuaEnabled }
+      : settings
+  const dirty = !!baseline && JSON.stringify(formSettings) !== JSON.stringify(baseline)
   const protectDraft = useRef(false)
   protectDraft.current = dirty
   const [retry, setRetry] = useApplicationState(0)
@@ -113,6 +116,52 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
     setSettings(next)
     setSaved(false)
   }
+  const toggleComputerUse = (checked: boolean) => {
+    if (!settings || !baseline || busy || !connected) return
+    const previousBaseline = baseline
+    const draftCua = settings.cua
+    const generation = ++cuaGeneration.current
+    actionPending.current = true
+    setBusy(true)
+    setError('')
+    setSaved(false)
+    setSettings({ ...settings, cuaEnabled: checked })
+    void request(
+      '/api/commands/save',
+      {
+        before: previousBaseline,
+        after: { ...previousBaseline, cuaEnabled: checked },
+      },
+      commandSettingsResponse,
+    )
+      .then((result) => {
+        if (generation !== cuaGeneration.current) return
+        setBaseline(result.settings)
+        setSettings(
+          draftCua !== previousBaseline.cua
+            ? { ...result.settings, cua: draftCua }
+            : result.settings,
+        )
+        setSaved(true)
+        return request('/api/commands/cua/check', { path: result.settings.cua }, cuaCheckResponse)
+          .then((check) => {
+            if (generation === cuaGeneration.current) setCua(check)
+          })
+          .catch(() => {})
+      })
+      .catch((saveError) => {
+        if (generation === cuaGeneration.current) {
+          setSettings({ ...previousBaseline, cua: draftCua })
+          setError(String(saveError))
+        }
+      })
+      .finally(() => {
+        if (generation === cuaGeneration.current) {
+          actionPending.current = false
+          setBusy(false)
+        }
+      })
+  }
   const runAction = (action: CuaAction) => {
     if (!settings) return
     const generation = ++cuaGeneration.current
@@ -158,7 +207,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
               {
                 before: baseline,
                 after: computerUse
-                  ? settings
+                  ? { ...baseline, cua: settings.cua }
                   : { ...settings, shellArgs: settings.shellArgs.filter(Boolean) },
               },
               commandSettingsResponse,
@@ -184,6 +233,71 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
               .finally(() => setBusy(false))
           }}
         >
+          {computerUse && (
+            <div className="space-y-2">
+              <SettingsGroup title="Agent access">
+                <SettingRow
+                  label="Enable agent computer use on this computer"
+                  description="Writable agents share your desktop and app state. Read-only agents are excluded. Starts or stops the local daemon automatically and applies to new turns."
+                >
+                  <Toggle
+                    label="Enable agent computer use on this computer"
+                    checked={settings.cuaEnabled}
+                    disabled={busy || !connected}
+                    onChange={toggleComputerUse}
+                  />
+                </SettingRow>
+              </SettingsGroup>
+              {bundledCuaSupported && cua?.bundled && (
+                <div className="space-y-2 rounded-lg border bg-card p-4 text-xs leading-relaxed">
+                  <p className="font-medium">1. Bundled Cua Driver ready</p>
+                  <p>
+                    Dovo Studio bundles Cua Driver and manages its local daemon automatically. No
+                    separate install or Cua account is required.
+                  </p>
+                  {cua.embeddedHost && (
+                    <p className="text-muted-foreground">
+                      Embedded host: {cua.embeddedHost.state}
+                      {cua.embeddedHost.pid ? ` · PID ${cua.embeddedHost.pid}` : ''}
+                      {cua.embeddedHost.permissionsSupported
+                        ? ` · macOS permissions: ${cua.embeddedHost.permissionsGranted ? 'granted' : 'required'}`
+                        : ''}
+                    </p>
+                  )}
+                  {cua.embeddedHost?.lastError && (
+                    <p
+                      className={
+                        cua.embeddedHost.state === 'failed'
+                          ? 'whitespace-pre-wrap break-words text-destructive'
+                          : 'whitespace-pre-wrap break-words text-muted-foreground'
+                      }
+                    >
+                      {cua.embeddedHost.lastError}
+                    </p>
+                  )}
+                </div>
+              )}
+              {cua && !(bundledCuaSupported && cua.bundled) && (
+                <div className="space-y-3 rounded-lg border bg-card p-4 text-xs leading-relaxed">
+                  <p className="font-medium">1. Install on this computer</p>
+                  <p>{cuaInstallHelp(cua.platform).prerequisites}</p>
+                  <p>
+                    Run the official installer on this computer, then check status below. No Cua
+                    account is required.
+                  </p>
+                  <pre className="overflow-x-auto whitespace-pre-wrap break-all select-text">
+                    {cuaInstallHelp(cua.platform).commands}
+                  </pre>
+                  {cua.platform === 'linux' && (
+                    <p>
+                      On minimal systems install libxi6 and at-spi2-core. GNOME also needs Cua’s
+                      bundled WinRects helper; see the installation guide.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {connected && baseline && (
             <p className="text-[0.8125rem] leading-normal text-foreground/80">
               Edits apply on this computer after saving.
@@ -265,56 +379,6 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
           </fieldset>
           {computerUse && (
             <div className="space-y-2">
-              <SettingsGroup title="Agent access">
-                <SettingRow
-                  label="Enable agent computer use on this computer"
-                  description="Writable agents share your desktop and app state. Read-only agents are excluded. Applies to new turns."
-                >
-                  <Toggle
-                    label="Enable agent computer use on this computer"
-                    checked={settings.cuaEnabled}
-                    disabled={busy || !connected}
-                    onChange={(checked) => change({ ...settings, cuaEnabled: checked })}
-                  />
-                </SettingRow>
-              </SettingsGroup>
-              {bundledCuaSupported && cua?.bundled && (
-                <div className="space-y-2 rounded-lg border bg-card p-4 text-xs leading-relaxed">
-                  <p className="font-medium">1. Bundled Cua Driver ready</p>
-                  <p>
-                    Dovo Studio bundles Cua Driver and manages its local daemon automatically. No
-                    separate install or Cua account is required.
-                  </p>
-                  {cua.embeddedHost && (
-                    <p className="text-muted-foreground">
-                      Embedded host: {cua.embeddedHost.state}
-                      {cua.embeddedHost.pid ? ` · PID ${cua.embeddedHost.pid}` : ''}
-                      {cua.embeddedHost.permissionsSupported
-                        ? ` · macOS permissions: ${cua.embeddedHost.permissionsGranted ? 'granted' : 'required'}`
-                        : ''}
-                    </p>
-                  )}
-                </div>
-              )}
-              {cua && !(bundledCuaSupported && cua.bundled) && (
-                <div className="space-y-3 rounded-lg border bg-card p-4 text-xs leading-relaxed">
-                  <p className="font-medium">1. Install on this computer</p>
-                  <p>{cuaInstallHelp(cua.platform).prerequisites}</p>
-                  <p>
-                    Run the official installer on this computer, then check status below. No Cua
-                    account is required.
-                  </p>
-                  <pre className="overflow-x-auto whitespace-pre-wrap break-all select-text">
-                    {cuaInstallHelp(cua.platform).commands}
-                  </pre>
-                  {cua.platform === 'linux' && (
-                    <p>
-                      On minimal systems install libxi6 and at-spi2-core. GNOME also needs Cua’s
-                      bundled WinRects helper; see the installation guide.
-                    </p>
-                  )}
-                </div>
-              )}
               <div className="flex flex-wrap items-center gap-2">
                 <a
                   className="text-xs underline"
@@ -364,7 +428,6 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                       'setup',
                       ...(cuaPerceptionSupported ? (['extensions'] as const) : []),
                       'skills',
-                      'history',
                     ] as const
                   ).map((group) => (
                     <section key={group} className="space-y-3 rounded-lg border bg-card p-4">
@@ -373,18 +436,14 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                           ? '2. Permissions & desktop access'
                           : group === 'extensions'
                             ? 'Extensions · Cua Perception (optional visual grounding)'
-                            : group === 'skills'
-                              ? '3. Agent MCP & skills'
-                              : '4. Computer History (optional preview)'}
+                            : '3. Agent MCP & skills'}
                       </h3>
                       <p className="text-xs text-muted-foreground">
                         {group === 'setup'
                           ? 'On macOS, grant Accessibility and Screen Recording and accept the relaunch. Enabling computer use starts the local daemon automatically. Starting or stopping the daemon affects active sessions.'
                           : group === 'extensions'
                             ? 'Opt-in local visual grounding (OmniParser + PP-OCR, ~405 MB) downloaded from official signed Cua GitHub releases and verified with Ed25519 and SHA-256. Licenses: AGPL-3.0-only (OmniParser) and Apache-2.0 (PP-OCR). Reversible at any time.'
-                            : group === 'skills'
-                              ? 'Save agent access above to connect new writable turns automatically. The optional official skill pack links detected agents on this computer.'
-                              : 'Opt-in, encrypted metadata stored on this computer. Enabling may restart the daemon. Disabling keeps data; pausing stops recording temporarily. View recent history shows up to 20 events. Unsupported builds report an error.'}
+                            : 'Toggle computer use on above to connect new writable turns automatically. The optional official skill pack links detected agents on this computer.'}
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {cuaActions
@@ -402,7 +461,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                             <Button
                               key={action.id}
                               type="button"
-                              variant={action.id === 'history-delete' ? 'destructive' : 'outline'}
+                              variant="outline"
                               size="sm"
                               disabled={busy || !connected || cuaActionDisabled(action.id, cua)}
                               onClick={async () => {
@@ -416,17 +475,6 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                                   }))
                                 )
                                   return
-                                if (
-                                  action.id === 'history-delete' &&
-                                  !(await confirm({
-                                    title: 'Delete Computer History?',
-                                    description:
-                                      'All recorded Computer History and its encryption key on this computer will be permanently deleted. This cannot be undone.',
-                                    confirmLabel: 'Delete history',
-                                    destructive: true,
-                                  }))
-                                )
-                                  return
                                 runAction(action.id)
                               }}
                             >
@@ -436,11 +484,6 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                       </div>
                       {group === 'skills' && cua.skills && (
                         <pre className="whitespace-pre-wrap break-all text-xs">{cua.skills}</pre>
-                      )}
-                      {group === 'history' && cua.history && (
-                        <pre className="whitespace-pre-wrap break-all text-xs">
-                          {cuaHistorySummary(cua)}
-                        </pre>
                       )}
                     </section>
                   ))}
@@ -522,7 +565,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
             </div>
           )}
           <SettingsSaveBar
-            changes={settingsChanges(baseline ?? {}, settings ?? {})}
+            changes={settingsChanges(baseline ?? {}, formSettings ?? {})}
             saveError={error}
             readLatestChanges={async () =>
               settingsChanges(
@@ -531,13 +574,13 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
               )
             }
             dirty={dirty}
-            changeCount={settingsChangeCount(baseline ?? {}, settings ?? {})}
+            changeCount={settingsChangeCount(baseline ?? {}, formSettings ?? {})}
             saving={busy}
             disabled={!connected || !baseline}
             saved={saved}
             description={
               computerUse
-                ? 'Executable changes apply to new processes; agent access applies to new turns.'
+                ? 'Executable changes apply to new processes; toggling computer use saves immediately.'
                 : 'Changes apply to new processes.'
             }
             onSave={() => form.current?.requestSubmit()}

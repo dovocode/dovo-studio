@@ -93,7 +93,26 @@ export type CuaSdkBridge = {
   openMacOSScreenRecordingSettings(): Promise<void>
 }
 
-async function loadDefaultCuaSdkBridge(): Promise<CuaSdkBridge> {
+export function formatCuaHostError(error: unknown): string {
+  if (error instanceof Error) {
+    const inner = (error as { inner?: unknown }).inner
+    if (inner && typeof inner === 'object') {
+      const reason =
+        'reason' in inner && typeof inner.reason === 'string' && inner.reason.trim()
+          ? inner.reason.trim()
+          : 'message' in inner && typeof inner.message === 'string' && inner.message.trim()
+            ? inner.message.trim()
+            : null
+      if (reason && !error.message.includes(reason)) {
+        return `${error.message}: ${reason}`
+      }
+    }
+    return error.message
+  }
+  return String(error)
+}
+
+export async function loadDefaultCuaSdkBridge(): Promise<CuaSdkBridge> {
   const [sdk, electronSdk] = await Promise.all([
     import('@trycua/cua-driver'),
     import('@trycua/cua-driver/electron'),
@@ -109,10 +128,7 @@ async function loadDefaultCuaSdkBridge(): Promise<CuaSdkBridge> {
           noOverlay: false,
           approveCapabilityManifest: false,
           dangerouslyBypassApprovals: false,
-          environment: [
-            { name: 'DO_NOT_TRACK', value: '1' },
-            { name: 'CUA_TELEMETRY', value: '0' },
-          ],
+          environment: [],
         }),
       )
     },
@@ -245,7 +261,7 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
         screenRecording: raw.screenRecording,
       }
     } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error)
+      lastError = formatCuaHostError(error)
       return {
         supported: true,
         granted: false,
@@ -322,7 +338,7 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
       activeConnection = null
       state = 'failed'
       lastDiagnostics = serializeDiagnostics(host?.lastDiagnostics())
-      const detail = error instanceof Error ? error.message : String(error)
+      const detail = formatCuaHostError(error)
       const stderr = lastDiagnostics?.stderrTail?.trim()
       lastError = stderr ? `${detail}\n${stderr}` : detail
       throw new Error(lastError)
@@ -348,7 +364,7 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
       try {
         await host.stop()
       } catch (error) {
-        lastError = error instanceof Error ? error.message : String(error)
+        lastError = formatCuaHostError(error)
       }
       lastDiagnostics = serializeDiagnostics(host.lastDiagnostics())
     }
@@ -420,8 +436,7 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
           if (result !== undefined) writeJson(response, 200, result)
         })
         .catch((error) => {
-          const message = error instanceof Error ? error.message : String(error)
-          writeJson(response, 409, { error: message })
+          writeJson(response, 409, { error: formatCuaHostError(error) })
         })
     })
     http.listen(0, '127.0.0.1', () => {

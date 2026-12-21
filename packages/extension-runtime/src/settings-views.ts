@@ -89,7 +89,7 @@ export const runtimeSettings: readonly StudioView[] = [
     order: 4.1,
     settingsSection: 'computers',
     keywords:
-      'cua driver desktop install permissions accessibility screen recording history mcp skills daemon',
+      'cua driver desktop install permissions accessibility screen recording mcp skills daemon',
     load: () => import('./computer-use-view'),
   },
   {

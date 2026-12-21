@@ -52,7 +52,7 @@ import {decode,commandsSchema} from '@dovo/protocol';
 import {CommandSettings} from '${root}/${mobile ? 'apps/mobile/src/runtime/preferences' : 'packages/extension-runtime/src'}/command-settings.tsx';
 window.commands=decode(commandsSchema,{git:'/custom/git',shellArgs:['-l',''],cuaEnabled:false});
 window.calls=[];window.fail=false;
-window.check={path:'/driver/cua-driver',available:false,version:null,daemon:null,permissions:null,detail:'Missing driver',platform:'darwin',history:null,historyState:null,skills:null};
+window.check={path:'/driver/cua-driver',available:false,version:null,daemon:null,permissions:null,detail:'Missing driver',platform:'darwin',skills:null};
 window.request=async(path,input)=>{
   window.calls.push({path,input});
   if(path==='/api/commands/read')return {settings:window.commands,defaultShell:'/bin/zsh'};
@@ -65,9 +65,7 @@ window.request=async(path,input)=>{
     if(window.holdAction)await new Promise(resolve=>window.finishAction=resolve);
     if(window.fail)throw Error('Driver action failed');
     const action=input.action;
-    if(action==='history-enable')window.check={...window.check,historyState:{...window.check.historyState,enabled:true,admitted:true,health:'ok'}};
-    if(action==='history-pause')window.check={...window.check,historyState:{...window.check.historyState,paused:true}};
-    return {output:action==='history-list'?'Event 1: session started':'Command completed',check:window.check};
+    return {output:action==='sessions'?'Session 1: active':'Command completed',check:window.check};
   }
   throw Error(path);
 };
@@ -128,18 +126,9 @@ createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><A
       window.check = {
         ...window.check,
         available: true,
-        version: 'cua-driver 0.33.2',
+        version: 'cua-driver 0.82.1',
         detail: 'Executable responds',
         skills: 'Not installed',
-        history: 'status',
-        historyState: {
-          admitted: false,
-          enabled: false,
-          encrypted: true,
-          health: 'not_admitted',
-          paused: false,
-          supported: true,
-        },
       }
     })
     await page
@@ -148,19 +137,13 @@ createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><A
         exact: true,
       })
       .click()
-    const enable = page.getByRole('button', { name: 'Enable Computer History', exact: true })
-    await enable.waitFor()
+    await page.getByRole('button', { name: 'List active sessions', exact: true }).waitFor()
     assert.equal(
-      await page.getByRole('button', { name: 'Pause history', exact: true }).isDisabled(),
-      true,
+      await page.getByRole('button', { name: 'Enable Computer History', exact: true }).count(),
+      0,
     )
-    await enable.click()
-    await page.getByText('Recording · Encrypted · ok', { exact: true }).waitFor()
-    assert.equal(await enable.isDisabled(), true)
-    await page.getByRole('button', { name: 'Pause history', exact: true }).click()
-    await page.getByText('Paused · Encrypted · ok', { exact: true }).waitFor()
-    await page.getByRole('button', { name: 'View recent history', exact: true }).click()
-    await page.getByText('Event 1: session started', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'List active sessions', exact: true }).click()
+    await page.getByText('Session 1: active', { exact: true }).waitFor()
     if (process.env.DOVO_CUA_SCREENSHOT && !mobile) {
       const assets = root + '/apps/web/dist/client/assets'
       const css = (await readdir(assets)).find(
@@ -179,19 +162,6 @@ createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><A
         fullPage: true,
       })
     }
-    if (mobile) page.once('dialog', (dialog) => dialog.dismiss())
-    await page.getByRole('button', { name: 'Delete recorded history', exact: true }).click()
-    if (!mobile)
-      await page
-        .getByRole('dialog', { name: 'Delete Computer History?', exact: true })
-        .getByRole('button', { name: 'Cancel', exact: true })
-        .click()
-    assert.equal(
-      await page.evaluate(() =>
-        window.calls.some((call) => call.input?.action === 'history-delete'),
-      ),
-      false,
-    )
     await page.evaluate(() => {
       window.fail = true
     })
@@ -210,35 +180,41 @@ createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><A
     await page.evaluate(() => {
       window.fail = false
     })
-    if (mobile)
-      await page
-        .getByRole('checkbox', { name: 'Enable agent computer use on this computer', exact: true })
-        .check()
-    if (!mobile)
-      await page
-        .getByRole('switch', { name: 'Enable agent computer use on this computer', exact: true })
-        .click()
-    await page
-      .getByRole('button', {
-        name: 'Save changes',
+    // Toggling computer use saves immediately without needing the Save changes bar.
+    if (mobile) {
+      const access = page.getByRole('checkbox', {
+        name: 'Enable agent computer use on this computer',
         exact: true,
       })
-      .click()
-    await page
-      .getByText(mobile ? 'Computer-use settings saved. Applies to new turns.' : 'Changes saved.', {
-        exact: true,
-      })
-      .waitFor()
-    assert.deepEqual(
-      await page.evaluate(() => ({ git: window.commands.git, args: window.commands.shellArgs })),
-      { git: '/custom/git', args: ['-l', ''] },
-    )
-    if (!mobile) {
+      await access.check()
+      await page.waitForFunction(() => window.commands.cuaEnabled === true)
+      await page
+        .getByText('Computer-use settings saved. Applies to new turns.', { exact: true })
+        .waitFor()
+      await access.uncheck()
+      await page.waitForFunction(() => window.commands.cuaEnabled === false)
+    } else {
       const access = page.getByRole('switch', {
         name: 'Enable agent computer use on this computer',
         exact: true,
       })
       await access.click()
+      await page.waitForFunction(() => window.commands.cuaEnabled === true)
+      assert.equal(await access.getAttribute('aria-checked'), 'true')
+      assert.equal(await page.getByRole('button', { name: 'Save changes', exact: true }).count(), 0)
+      await access.click()
+      await page.waitForFunction(() => window.commands.cuaEnabled === false)
+      assert.equal(await access.getAttribute('aria-checked'), 'false')
+    }
+    assert.deepEqual(
+      await page.evaluate(() => ({ git: window.commands.git, args: window.commands.shellArgs })),
+      { git: '/custom/git', args: ['-l', ''] },
+    )
+    const cuaField = page.getByLabel('Cua Driver executable')
+    if (!mobile) {
+      await cuaField.fill('/custom/cua-driver')
+      await page.getByRole('button', { name: 'Check Cua Driver', exact: true }).click()
+      await page.getByRole('button', { name: 'Run diagnostics', exact: true }).waitFor()
       await page.evaluate(() => (window.holdAction = true))
       await page.getByRole('button', { name: 'Run diagnostics', exact: true }).click()
       await page.waitForFunction(() => !!window.finishAction)
@@ -254,14 +230,14 @@ createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><A
         await page.getByRole('button', { name: 'Save changes', exact: true }).isEnabled(),
         true,
       )
-      assert.equal(await access.getAttribute('aria-checked'), 'false')
+      assert.equal(await cuaField.inputValue(), '/custom/cua-driver')
       await page.evaluate(() => {
         window.holdAction = false
         window.finishAction()
       })
       await page.getByRole('button', { name: 'Save changes', exact: true }).click()
       await page.getByText('Changes saved.', { exact: true }).waitFor()
-      await access.click()
+      await cuaField.fill('/second/cua-driver')
       await page.evaluate(() => (window.holdCheck = true))
       await page.getByRole('button', { name: 'Check Cua Driver', exact: true }).click()
       await page.waitForFunction(() => !!window.finishCheck)
@@ -275,7 +251,7 @@ createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><A
         await page.getByRole('button', { name: 'Save changes', exact: true }).isEnabled(),
         true,
       )
-      assert.equal(await access.getAttribute('aria-checked'), 'true')
+      assert.equal(await cuaField.inputValue(), '/second/cua-driver')
       await page.evaluate(() => {
         window.holdCheck = false
         window.finishCheck()
@@ -283,11 +259,9 @@ createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><A
       await page.getByRole('button', { name: 'Save changes', exact: true }).click()
       await page.getByText('Changes saved.', { exact: true }).waitFor()
     } else {
-      const access = page.getByRole('checkbox', {
-        name: 'Enable agent computer use on this computer',
-        exact: true,
-      })
-      await access.uncheck()
+      await cuaField.fill('/custom/cua-driver')
+      await page.getByRole('button', { name: 'Detect / check Cua Driver', exact: true }).click()
+      await page.getByRole('button', { name: 'Run diagnostics', exact: true }).waitFor()
       await page.evaluate(() => window.setConnection(false))
       await page
         .getByText('Offline · your unsaved edits are kept here. Reconnect to save.', {
@@ -302,7 +276,7 @@ createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><A
         await page.getByRole('button', { name: 'Save changes', exact: true }).isDisabled(),
         true,
       )
-      assert.equal(await access.isChecked(), false)
+      assert.equal(await cuaField.inputValue(), '/custom/cua-driver')
       await page.evaluate(() => window.setConnection(true))
       await page.getByRole('button', { name: 'Save changes', exact: true }).click()
       await page

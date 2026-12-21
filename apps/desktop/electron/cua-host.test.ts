@@ -2,7 +2,13 @@ import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createCuaHostController, type CuaHostController, type CuaSdkBridge } from './cua-host.js'
+import {
+  createCuaHostController,
+  formatCuaHostError,
+  loadDefaultCuaSdkBridge,
+  type CuaHostController,
+  type CuaSdkBridge,
+} from './cua-host.js'
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -195,4 +201,23 @@ it('blocks daemon start on macOS until required permissions are granted and open
   const started = await controller.start()
   expect(started.state).toBe('running')
   expect(started.connection?.generation).toBe('gen-1')
+})
+
+it('constructs a real embedded host with the bundled @trycua/cua-driver SDK options', async () => {
+  const bridge = await loadDefaultCuaSdkBridge()
+  const host = bridge.createHost('/bin/true', 'com.dovo.studio')
+  cleanups.push(async () => {
+    host.uniffiDestroy?.()
+  })
+  expect(host).toBeDefined()
+  expect(typeof host.start).toBe('function')
+})
+
+it('includes UniFFI inner error reasons when formatting embedded host failures', () => {
+  const err = Object.assign(new Error('EmbeddedDriverError.Configuration'), {
+    inner: { reason: 'environment variable DO_NOT_TRACK is not in the embedded safe allowlist' },
+  })
+  expect(formatCuaHostError(err)).toBe(
+    'EmbeddedDriverError.Configuration: environment variable DO_NOT_TRACK is not in the embedded safe allowlist',
+  )
 })

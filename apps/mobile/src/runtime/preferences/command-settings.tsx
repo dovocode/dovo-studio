@@ -18,7 +18,6 @@ import {
   cuaActionResponse,
   cuaActions,
   cuaActionDisabled,
-  cuaHistorySummary,
   cuaInstallHelp,
   type CuaAction,
   type CuaCheck,
@@ -46,7 +45,11 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
   const [output, setOutput] = useApplicationState('')
   const [saved, setSaved] = useApplicationState(false)
   const [retry, setRetry] = useApplicationState(0)
-  const dirty = !!baseline && settingsChangeCount(baseline, settings ?? {}) > 0
+  const formSettings =
+    computerUse && settings && baseline
+      ? { ...settings, cuaEnabled: baseline.cuaEnabled }
+      : settings
+  const dirty = !!baseline && settingsChangeCount(baseline, formSettings ?? {}) > 0
   const protectDraft = useRef(false)
   protectDraft.current = dirty
   useSettingsDraft(dirty, busy)
@@ -102,6 +105,47 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
       cuaGeneration.current++
     }
   }, [read, connected, computerUse, retry])
+  const toggleComputerUse = (value: boolean) =>
+    act(() =>
+      mobileWorkflow(function* () {
+        if (!settings || !baseline) return
+        const previousBaseline = baseline
+        const draftCua = settings.cua
+        const generation = ++cuaGeneration.current
+        setSaved(false)
+        setSettings({ ...settings, cuaEnabled: value })
+        const result = yield* callEffect(
+          '/api/commands/save',
+          {
+            before: previousBaseline,
+            after: { ...previousBaseline, cuaEnabled: value },
+          },
+          commandSettingsResponse,
+        ).pipe(
+          Effect.tapError(() =>
+            nativeEffect(() => {
+              if (generation === cuaGeneration.current) {
+                setSettings({ ...previousBaseline, cua: draftCua })
+              }
+            }),
+          ),
+        )
+        if (generation !== cuaGeneration.current) return
+        setBaseline(result.settings)
+        setSettings(
+          draftCua !== previousBaseline.cua
+            ? { ...result.settings, cua: draftCua }
+            : result.settings,
+        )
+        setSaved(true)
+        const refreshed = yield* readEffect(
+          '/api/commands/cua/check',
+          { path: result.settings.cua },
+          cuaCheckResponse,
+        ).pipe(Effect.catch(() => Effect.succeed(null)))
+        if (refreshed && generation === cuaGeneration.current) setCua(refreshed)
+      }),
+    )
   const runAction = (action: CuaAction) =>
     act(() =>
       mobileWorkflow(function* () {
@@ -151,6 +195,70 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
       )}
       {settings && (
         <>
+          {computerUse && (
+            <>
+              <View style={styles.row}>
+                <Text style={styles.text}>
+                  <InterfaceText>{'Enable agent computer use on this computer'}</InterfaceText>
+                </Text>
+                <Switch
+                  accessibilityLabel={uiText('Enable agent computer use on this computer')}
+                  value={settings.cuaEnabled}
+                  disabled={busy || !connected}
+                  onValueChange={toggleComputerUse}
+                />
+              </View>
+              <Text style={styles.muted}>
+                <InterfaceText>
+                  {
+                    'Grants writable agents access to this computer’s desktop. Read-only agents are excluded. The user and agents share the desktop and app state.'
+                  }
+                </InterfaceText>
+              </Text>
+              {cua?.bundled && cua.embeddedHost && (
+                <View style={styles.card}>
+                  <Text style={styles.muted}>
+                    {`Embedded host: ${cua.embeddedHost.state}${cua.embeddedHost.pid ? ` · PID ${cua.embeddedHost.pid}` : ''}${cua.embeddedHost.permissionsSupported ? ` · macOS permissions: ${cua.embeddedHost.permissionsGranted ? 'granted' : 'required'}` : ''}`}
+                  </Text>
+                  {cua.embeddedHost.lastError && (
+                    <Text
+                      selectable
+                      style={cua.embeddedHost.state === 'failed' ? styles.error : styles.muted}
+                    >
+                      {cua.embeddedHost.lastError}
+                    </Text>
+                  )}
+                </View>
+              )}
+              {cua && !cua.bundled && (
+                <View style={styles.card}>
+                  <Text style={styles.text}>
+                    <InterfaceText>{'1. Install on this computer'}</InterfaceText>
+                  </Text>
+                  <Text style={styles.muted}>{cuaInstallHelp(cua.platform).prerequisites}</Text>
+                  <Text style={styles.muted}>
+                    <InterfaceText>
+                      {
+                        'Run the official installer on the runtime host, then refresh status. It downloads and installs CuaDriver; no Cua account is required.'
+                      }
+                    </InterfaceText>
+                  </Text>
+                  <Text selectable style={styles.muted}>
+                    {cuaInstallHelp(cua.platform).commands}
+                  </Text>
+                  {cua.platform === 'linux' && (
+                    <Text style={styles.muted}>
+                      <InterfaceText>
+                        {
+                          'Minimal Linux systems need libxi6 and at-spi2-core. GNOME needs Cua’s bundled WinRects helper; see the installation guide.'
+                        }
+                      </InterfaceText>
+                    </Text>
+                  )}
+                </View>
+              )}
+            </>
+          )}
           {commandFields
             .filter((field) => (computerUse ? field.id === 'cua' : field.id !== 'cua'))
             .map((field) => (
@@ -200,27 +308,6 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
           )}
           {computerUse && (
             <>
-              <View style={styles.row}>
-                <Text style={styles.text}>
-                  <InterfaceText>{'Enable agent computer use on this computer'}</InterfaceText>
-                </Text>
-                <Switch
-                  accessibilityLabel={uiText('Enable agent computer use on this computer')}
-                  value={settings.cuaEnabled}
-                  disabled={busy || !connected}
-                  onValueChange={(value) => {
-                    setSettings({ ...settings, cuaEnabled: value })
-                    setSaved(false)
-                  }}
-                />
-              </View>
-              <Text style={styles.muted}>
-                <InterfaceText>
-                  {
-                    'Grants writable agents access to this computer’s desktop. Read-only agents are excluded. The user and agents share the desktop and app state.'
-                  }
-                </InterfaceText>
-              </Text>
               <Text style={styles.muted}>
                 <InterfaceText>
                   {
@@ -228,33 +315,6 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   }
                 </InterfaceText>
               </Text>
-              {cua && !cua.bundled && (
-                <View style={styles.card}>
-                  <Text style={styles.text}>
-                    <InterfaceText>{'1. Install on this computer'}</InterfaceText>
-                  </Text>
-                  <Text style={styles.muted}>{cuaInstallHelp(cua.platform).prerequisites}</Text>
-                  <Text style={styles.muted}>
-                    <InterfaceText>
-                      {
-                        'Run the official installer on the runtime host, then refresh status. It downloads and installs CuaDriver; no Cua account is required.'
-                      }
-                    </InterfaceText>
-                  </Text>
-                  <Text selectable style={styles.muted}>
-                    {cuaInstallHelp(cua.platform).commands}
-                  </Text>
-                  {cua.platform === 'linux' && (
-                    <Text style={styles.muted}>
-                      <InterfaceText>
-                        {
-                          'Minimal Linux systems need libxi6 and at-spi2-core. GNOME needs Cua’s bundled WinRects helper; see the installation guide.'
-                        }
-                      </InterfaceText>
-                    </Text>
-                  )}
-                </View>
-              )}
               <Action
                 label={uiText('Install and set up Cua Driver')}
                 disabled={busy || !connected}
@@ -286,7 +346,6 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                     'setup',
                     ...(cuaPerceptionSupported ? (['extensions'] as const) : []),
                     'skills',
-                    'history',
                   ] as const
                 ).map((group) => (
                   <View key={group} style={styles.card}>
@@ -295,9 +354,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                         ? uiText('2. Permissions & desktop access')
                         : group === 'extensions'
                           ? uiText('Extensions · Cua Perception (optional visual grounding)')
-                          : group === 'skills'
-                            ? uiText('3. Agent MCP, skills & hooks')
-                            : uiText('4. Computer History (optional preview)')}
+                          : uiText('3. Agent MCP, skills & hooks')}
                     </Text>
                     <Text style={styles.muted}>
                       {group === 'setup'
@@ -308,13 +365,9 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                           ? uiText(
                               'Opt-in local visual grounding (OmniParser + PP-OCR, ~405 MB) downloaded from official signed Cua GitHub releases and verified with Ed25519 and SHA-256. Licenses: AGPL-3.0-only (OmniParser) and Apache-2.0 (PP-OCR). Reversible at any time.',
                             )
-                          : group === 'skills'
-                            ? uiText(
-                                'Save the computer-use switch for automatic dovo_cua MCP on new writable turns. No manual MCP registration is needed. Install the optional official skill pack; installation links detected agents on this computer.',
-                              )
-                            : uiText(
-                                'Opt-in, encrypted, metadata-only history. Enable may restart the daemon. Disable keeps recorded data; pause temporarily stops recording. Unsupported builds report an error. Data stays on the runtime host; View recent history retrieves up to 20 events here.',
-                              )}
+                          : uiText(
+                              'Save the computer-use switch for automatic dovo_cua MCP on new writable turns. No manual MCP registration is needed. Install the optional official skill pack; installation links detected agents on this computer.',
+                            )}
                     </Text>
                     {cuaActions
                       .filter(
@@ -347,21 +400,6 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                                   },
                                 ],
                               )
-                            } else if (action.id === 'history-delete') {
-                              Alert.alert(
-                                uiText('Delete recorded Computer History?'),
-                                uiText(
-                                  'Delete all recorded history and its encryption key on this computer. This cannot be undone.',
-                                ),
-                                [
-                                  { text: uiText('Cancel'), style: 'cancel' },
-                                  {
-                                    text: uiText('Delete'),
-                                    style: 'destructive',
-                                    onPress: () => runAction(action.id),
-                                  },
-                                ],
-                              )
                             } else runAction(action.id)
                           }}
                         />
@@ -369,11 +407,6 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                     {group === 'skills' && cua.skills && (
                       <Text selectable style={styles.muted}>
                         {cua.skills}
-                      </Text>
-                    )}
-                    {group === 'history' && cua.history && (
-                      <Text selectable style={styles.muted}>
-                        {cuaHistorySummary(cua)}
                       </Text>
                     )}
                   </View>
@@ -464,7 +497,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
             </>
           )}
           <SettingsSaveBar
-            changes={settingsChanges(baseline ?? {}, settings ?? {})}
+            changes={settingsChanges(baseline ?? {}, formSettings ?? {})}
             saveError={error}
             readLatestChanges={async () =>
               settingsChanges(
@@ -478,7 +511,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
             saving={busy}
             disabled={!connected || !baseline}
             saved={saved}
-            changeCount={settingsChangeCount(baseline ?? {}, settings ?? {})}
+            changeCount={settingsChangeCount(baseline ?? {}, formSettings ?? {})}
             onDiscard={() => {
               setSettings(baseline)
               setSaved(false)
@@ -491,7 +524,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                     {
                       before: baseline,
                       after: computerUse
-                        ? settings
+                        ? { ...baseline, cua: settings.cua }
                         : { ...settings, shellArgs: settings.shellArgs.filter(Boolean) },
                     },
                     commandSettingsResponse,

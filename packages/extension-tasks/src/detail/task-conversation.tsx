@@ -879,7 +879,7 @@ export function TaskConversation({
               {hasAgentLaneActivity && (
                 <div
                   data-user-agent-switcher
-                  className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/80 px-4 py-1.5 text-xs"
+                  className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-1.5 text-xs"
                 >
                   <div
                     role="tablist"
