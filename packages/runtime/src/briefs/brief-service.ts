@@ -948,13 +948,14 @@ export class BriefService {
               artifact.entrypoint ??
               (artifact.format === 'svg'
                 ? 'index.svg'
-                : artifact.format === 'html'
+                : artifact.format === 'html' || artifact.format === 'mdx'
                   ? 'index.html'
                   : 'index.txt'),
             content: artifact.content,
             mediaType: mediaTypeForPath(
-              artifact.entrypoint ?? `index.${artifact.format}`,
-              artifact.format,
+              artifact.entrypoint ??
+                (artifact.format === 'mdx' ? 'index.html' : `index.${artifact.format}`),
+              artifact.format === 'mdx' ? 'html' : artifact.format,
             ),
           },
         ]

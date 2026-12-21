@@ -267,7 +267,11 @@ export function ArtifactBrowser({
             { taskId: artifact.taskId, id: artifact.id, revision: artifact.revision },
             artifactDownloadResponseSchema,
           )
-        : { ...artifactFile(artifact), data: artifact.content }
+        : {
+            ...artifactFile(artifact),
+            data:
+              artifact.format === 'mdx' ? (artifact.source ?? artifact.content) : artifact.content,
+          }
       const data = artifact.files
         ? Uint8Array.from(atob(file.data), (char) => char.charCodeAt(0))
         : file.data

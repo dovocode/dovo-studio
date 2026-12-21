@@ -16,6 +16,7 @@ import {
   artifactScopeSchema,
   artifactUpdateSchema,
   decode,
+  isInteractiveArtifactFormat,
   mutableStruct,
   sharingWriterConfigSchema,
   uuidSchema as feedUuidSchema,
@@ -103,8 +104,8 @@ export function artifactsRoute(
           yield* serviceResult(body(request, 4096)),
         )
         const artifact = s.artifacts.read(taskId, id, revision)
-        if (artifact.format !== 'html' && artifact.format !== 'svg')
-          throw new HttpError(400, 'Interactive HTML export requires an HTML or SVG artifact')
+        if (!isInteractiveArtifactFormat(artifact.format))
+          throw new HttpError(400, 'Interactive HTML export requires an HTML, MDX, or SVG artifact')
         return {
           name: artifactFile(artifact).name.replace(/\.[^.]+$/, '.html'),
           mime: 'text/html',

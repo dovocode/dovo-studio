@@ -1,5 +1,15 @@
 import { Agent, JsonlLocalAgentStore } from '@cursor/sdk'
-import type { AgentOptions, SDKAgent, Run, ModelListItem, ModelSelection } from '@cursor/sdk'
+import type {
+  AgentOptions,
+  SDKAgent,
+  Run,
+  ModelListItem,
+  ModelSelection,
+  ToolApprovalDecision,
+  ToolApprovalHandler,
+  ToolApprovalRequest,
+} from '@cursor/sdk'
+import { isAbsolute, relative, resolve } from 'node:path'
 import { z } from 'zod'
 
 const parameter = z.object({ id: z.string().min(1), value: z.string() })
@@ -20,7 +30,7 @@ export const cursorInputSchema = z.object({
   compact: z.boolean().optional(),
   model: z.string(),
   reasoning: z.string(),
-  permission: z.enum(['read-only', 'auto', 'full-access']),
+  permission: z.enum(['read-only', 'ask', 'workspace-write', 'auto', 'full-access']),
   tools: z.literal('none').optional(),
   prompt: z.string(),
   images: z.array(z.object({ data: z.string(), mimeType: z.string() })),
@@ -87,8 +97,42 @@ export function cursorModels(rows: ModelListItem[]) {
   }
 }
 
-export function cursorOptions(input: CursorInput): AgentOptions {
+export const cursorApprovalDecisionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('approved') }),
+  z.object({
+    kind: z.literal('rejected'),
+    reason: z.string(),
+    interrupt: z.boolean().optional(),
+  }),
+])
+
+function isInsideWorkspace(cwd: string, targetPath: string) {
+  const root = resolve(cwd)
+  const resolved = resolve(root, targetPath)
+  const rel = relative(root, resolved)
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+export function cursorOptions(input: CursorInput, approve?: ToolApprovalHandler): AgentOptions {
   const restricted = input.tools === 'none' || input.permission === 'read-only'
+  const needsApproval =
+    !restricted &&
+    (input.permission === 'ask' ||
+      input.permission === 'workspace-write' ||
+      input.permission === 'auto')
+  const onToolApproval: ToolApprovalHandler | undefined =
+    needsApproval && approve
+      ? async (request, context) => {
+          if (
+            input.permission === 'workspace-write' &&
+            (request.kind === 'write' || request.kind === 'delete') &&
+            isInsideWorkspace(input.cwd, request.path)
+          ) {
+            return { kind: 'approved' }
+          }
+          return approve(request, context)
+        }
+      : undefined
   return {
     model: cursorSelection(input.model, input.reasoning),
     ...(restricted ? { tools: input.tools === 'none' ? [] : ['read', 'grep', 'glob', 'ls'] } : {}),
@@ -98,6 +142,7 @@ export function cursorOptions(input: CursorInput): AgentOptions {
     local: {
       cwd: input.cwd,
       autoReview: !restricted && input.permission === 'auto',
+      ...(onToolApproval ? { onToolApproval } : {}),
       settingSources: restricted ? [] : ['all'],
       enableAgentRetries: false,
       // Child sessions inherit exclusions, including the unsupported SDK question tool.
@@ -107,6 +152,9 @@ export function cursorOptions(input: CursorInput): AgentOptions {
   }
 }
 
+export type CursorToolApprovalRequest = ToolApprovalRequest
+export type CursorToolApprovalDecision = ToolApprovalDecision
+
 type CursorAgent = Pick<SDKAgent, 'agentId' | 'send' | 'summarize' | typeof Symbol.asyncDispose>
 type CursorFactory = {
   create(options: AgentOptions): Promise<CursorAgent>
@@ -114,7 +162,11 @@ type CursorFactory = {
 }
 
 /** One isolated worker owns one SDK run. No process-global credential changes in the runtime. */
-export function cursorSession(emit: (event: CursorEvent) => void, factory: CursorFactory = Agent) {
+export function cursorSession(
+  emit: (event: CursorEvent) => void,
+  factory: CursorFactory = Agent,
+  approve?: ToolApprovalHandler,
+) {
   let active: Run | undefined,
     cancelled = false,
     steering = false
@@ -136,7 +188,7 @@ export function cursorSession(emit: (event: CursorEvent) => void, factory: Curso
         throw new Error('Cursor cloud sessions cannot run on a local Dovo runtime')
       if (input.compact && !input.sessionId)
         throw new Error('Cursor compaction requires an existing local session')
-      const options = cursorOptions(input)
+      const options = cursorOptions(input, approve)
       const agent = input.sessionId
         ? await factory.resume(input.sessionId, options)
         : await factory.create(options)

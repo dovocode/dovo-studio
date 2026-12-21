@@ -1010,6 +1010,8 @@ export function runtimeSnapshot(
       agentEventConditionsSupported: true,
       agentRoomParticipationSupported: true,
       agentDesktopCuaSupported: true,
+      bundledCuaSupported: true,
+      mdxArtifactsSupported: true,
       agentPrepareProposalsSupported: true,
       briefsSupported: true,
       browserNativeFeaturesSupported: true,

@@ -141,6 +141,7 @@ export default defineConfig({
     // Design snapshots and downloaded references are not application source.
     ignorePatterns: [
       'work/**',
+      'packages/runtime/cua-skill/**',
       '**/generated/browser-viewer.ts',
       '**/.next/**',
       'apps/site/out/**',

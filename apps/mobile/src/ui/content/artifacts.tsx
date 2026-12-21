@@ -374,7 +374,13 @@ export function ArtifactBrowser({
                             : 'text/plain',
                         data: selectedFile.content,
                       }
-                    : { ...artifactFile(artifact), data: artifact.content }
+                    : {
+                        ...artifactFile(artifact),
+                        data:
+                          artifact.format === 'mdx'
+                            ? (artifact.source ?? artifact.content)
+                            : artifact.content,
+                      }
       file = new File(Paths.cache, `artifact-${Crypto.randomUUID()}-${result.name}`)
       await file.write(
         format !== 'source' || selectedFile?.encoding === 'base64'
@@ -794,7 +800,9 @@ export function ArtifactBrowser({
         ) : null}
         {artifact && (
           <View style={{ flex: 1, display: picker ? 'none' : 'flex' }}>
-            {(artifact.format === 'html' || artifact.format === 'svg') && (
+            {(artifact.format === 'html' ||
+              artifact.format === 'mdx' ||
+              artifact.format === 'svg') && (
               <View style={{ flex: 1, display: source ? 'none' : 'flex' }}>
                 <ArtifactWebView
                   key={`${id}:${artifact.revision}`}

@@ -1,6 +1,6 @@
 FROM node:26-slim AS build
 WORKDIR /workspace
-RUN npm install --global pnpm@12.18.0
+RUN npm install --global pnpm@12.30.1
 COPY . .
 RUN pnpm install --frozen-lockfile --ignore-scripts
 RUN pnpm --filter @dovo/connect-server... -r build

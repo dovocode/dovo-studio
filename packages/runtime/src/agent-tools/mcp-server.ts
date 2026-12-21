@@ -1829,20 +1829,20 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
                 {
                   name: 'artifact_create',
                   description:
-                    'Save a requested deliverable. List/read to reuse artifacts. Supply content or complete files/entrypoint. Interactive HTML needs working controls and bundled assets; no external network. UTF-8/base64. Returns ID/revision.',
+                    'Save a requested deliverable (format defaults to mdx). List/read to reuse artifacts. Supply content or complete files/entrypoint. Interactive HTML/MDX needs working controls and bundled assets; MDX supports React + built-in dovo/ui components; no external network. UTF-8/base64. Returns ID/revision.',
                   inputSchema: {
                     type: 'object' as const,
                     properties: {
                       title: { type: 'string' as const },
                       format: {
                         type: 'string' as const,
-                        enum: ['markdown', 'html', 'svg', 'code'],
+                        enum: ['mdx', 'markdown', 'html', 'svg', 'code'],
                       },
                       content: { type: 'string' as const },
                       language: { type: 'string' as const },
                       ...artifactBundleFields,
                     },
-                    required: ['title', 'format'],
+                    required: ['title'],
                   },
                 },
                 {
@@ -1857,7 +1857,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
                       title: { type: 'string' as const },
                       format: {
                         type: 'string' as const,
-                        enum: ['markdown', 'html', 'svg', 'code'],
+                        enum: ['markdown', 'mdx', 'html', 'svg', 'code'],
                       },
                       content: { type: 'string' as const },
                       language: { type: 'string' as const },
@@ -2816,15 +2816,25 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         case 'artifact_list':
           artifacts()
           return text(await post('/api/artifacts/list', { taskId: task }))
-        case 'artifact_read':
+        case 'artifact_read': {
           artifacts()
-          return text(
-            await post('/api/artifacts/read', {
-              taskId: task,
-              id: input.id,
-              revision: input.revision,
-            }),
-          )
+          const result = (await post('/api/artifacts/read', {
+            taskId: task,
+            id: input.id,
+            revision: input.revision,
+          })) as {
+            artifact?: { format?: string; source?: string; files?: unknown[]; content?: string }
+          }
+          if (
+            result?.artifact?.format === 'mdx' &&
+            !result.artifact.files &&
+            typeof result.artifact.source === 'string'
+          ) {
+            const { source, ...rest } = result.artifact
+            return text({ artifact: { ...rest, content: source } })
+          }
+          return text(result)
+        }
         case 'artifact_create':
         case 'artifact_update':
           artifacts()
@@ -2832,7 +2842,14 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           return text(
             await post(
               name === 'artifact_create' ? '/api/artifacts/create' : '/api/artifacts/update',
-              { ...input, taskId: task, parentRunId },
+              {
+                ...input,
+                ...(name === 'artifact_create' && input.format === undefined
+                  ? { format: 'mdx' }
+                  : {}),
+                taskId: task,
+                parentRunId,
+              },
             ),
           )
         case 'browser': {

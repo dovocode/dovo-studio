@@ -1,4 +1,5 @@
 import { prepareDictationEngine } from './dictation-engine.mjs'
+import { prepareCuaDriver } from './cua-driver.mjs'
 import { runtimeSmoke } from './runtime-smoke.mjs'
 import { deploy } from './deploy.mjs'
 import { stageWorkspace } from './stage-workspace.mjs'
@@ -64,6 +65,9 @@ try {
     await chmod(join(pty, `prebuilds/darwin-${target.arch}/spawn-helper`), 0o755)
   }
   await cp(await prepareDictationEngine(root, target), join(archive, 'libexec/dictation'), {
+    recursive: true,
+  })
+  await cp(await prepareCuaDriver(root, target), join(archive, 'libexec/cua'), {
     recursive: true,
   })
   await mkdir(join(archive, 'bin'))

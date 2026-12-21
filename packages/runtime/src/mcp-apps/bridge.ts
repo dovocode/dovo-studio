@@ -1455,15 +1455,32 @@ export class McpApps {
     if (typeof cwd !== 'string') throw new HttpError(409, 'MCP App checkout is unavailable')
     return { ...app, fingerprint: hash, cwd }
   }
+  private viewState(taskId: string, id: string): Record<string, unknown> | null {
+    const row = object(
+      this.db
+        .prepare('SELECT value FROM documents WHERE id=?')
+        .get(`mcp-app-view-state:${taskId}:${id}`),
+    )
+    if (typeof row.value !== 'string') return null
+    try {
+      const parsed: unknown = JSON.parse(row.value)
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? Object.fromEntries(Object.entries(parsed))
+        : null
+    } catch {
+      return null
+    }
+  }
   read(taskId: string, id: string): McpApp {
     const { fingerprint: hash, cwd: _cwd, ...app } = this.saved(taskId, id)
-    if (isA2uiApp(app)) return this.a2ui.view(taskId, id)
+    const viewState = this.viewState(taskId, id)
+    if (isA2uiApp(app)) return { ...this.a2ui.view(taskId, id), viewState }
     try {
       app.connected = fingerprint(this.current(taskId, app.server).server) === hash
     } catch {
       app.connected = false
     }
-    return app
+    return { ...app, viewState }
   }
   attachView(
     taskId: string,
@@ -1553,6 +1570,25 @@ export class McpApps {
     const perform = async () => {
       authorize()
       signal.throwIfAborted()
+      if (method === 'ui/set-view-state') {
+        const value = object(params)
+        const state = value.state
+        if (state === null) {
+          this.db
+            .prepare('DELETE FROM documents WHERE id=?')
+            .run(`mcp-app-view-state:${taskId}:${id}`)
+          return {}
+        }
+        if (!state || typeof state !== 'object' || Array.isArray(state))
+          throw new HttpError(400, 'MCP App view state must be an object or null')
+        const serialized = JSON.stringify(state)
+        if (Buffer.byteLength(serialized, 'utf8') > 32768)
+          throw new HttpError(413, 'MCP App view state is too large')
+        this.db
+          .prepare('INSERT OR REPLACE INTO documents VALUES (?,?)')
+          .run(`mcp-app-view-state:${taskId}:${id}`, serialized)
+        return {}
+      }
       if (!scope)
         return this.a2ui.action(
           taskId,
@@ -1654,6 +1690,7 @@ export class McpApps {
       if (typeof id !== 'string' || tasks.has(id)) continue
       this.db.prepare('DELETE FROM mcp_apps WHERE task_id=?').run(id)
       this.db.prepare('DELETE FROM documents WHERE id LIKE ?').run(`mcp-app-context:${id}:%`)
+      this.db.prepare('DELETE FROM documents WHERE id LIKE ?').run(`mcp-app-view-state:${id}:%`)
       this.db.prepare('DELETE FROM mcp_app_actions WHERE id LIKE ?').run(`${id}:%`)
     }
   }

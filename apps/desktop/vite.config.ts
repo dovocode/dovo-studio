@@ -26,7 +26,16 @@ export default defineConfig({
     tailwindcss(),
     react(),
     electron({
-      main: { entry: 'electron/main.ts' },
+      main: {
+        entry: 'electron/main.ts',
+        vite: {
+          build: {
+            rolldownOptions: {
+              external: [/^@trycua\/cua-driver(\/|$)/],
+            },
+          },
+        },
+      },
       preload: { input: 'electron/preload.ts' },
     }),
     {

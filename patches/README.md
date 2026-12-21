@@ -11,7 +11,7 @@ checked-in patches on install; version-based `pnpm audit` still lists their orig
   excessive precision produces bounded output rather than a native range failure.
 
 `braces@3.0.3` is no longer in the dependency tree, so its security backport patch is retired.
-Node-forge now uses upstream 1.4.3. Its RSA validation and TLS fixes need no local patch.
+Node-forge now uses upstream 1.4.5. Its RSA validation and TLS fixes need no local patch.
 
 Run `node --test scripts/packaging/security-backports.test.mjs` for adversarial RSA signatures,
 nested patterns and excessive numeric precision. Replace backports with compatible upstream fixes
@@ -20,13 +20,14 @@ without checking the applied patch and its fixture.
 
 # Compatibility patches and version constraints
 
-- **@react-native/gradle-plugin 0.88.2** requests Java 17 for all four projects. On JDK 17, skip
+- **@react-native/gradle-plugin 0.89.1** requests Java 17 for all four projects. On JDK 17, skip
   downloading the Foojay resolver so an outage cannot block Android builds before compilation. Other
   JVMs still load the pinned resolver to provision JDK 17. To verify, use a Gradle cache with the
   Android dependencies available and Foojay absent. Run
   `./gradlew --offline :app:assembleRelease -PreactNativeArchitectures=x86_64` in the generated
   `apps/mobile/android` directory with JDK 17. Recheck the toolchain version on React Native
   upgrades.
+- **expo-modules-core 58.2.3:** retains the local compatibility patch ported cleanly from 58.2.1.
 - **@electron/osx-sign 1.3.3:** add opt-in bounded signing concurrency (Dovo uses four), retaining
   the upstream per-file signer and validation. Canonicalize and deduplicate framework symlink paths,
   finish each depth before parents, sign the root app last, and drain active tasks on failure before
@@ -47,13 +48,12 @@ without checking the applied patch and its fixture.
   action popups. Proton Pass depends on this to size its viewport. Apply to CommonJS and ESM. Verify
   with `node apps/desktop/scripts/check-browser-extensions-native.mjs` and the optional
   `--1password` and `--proton` runs.
-- **werift 0.29.3:** retain the opt-in `setLocalDescription(description, { trickle: true })` path so
-  answers start ICE checks while discovery continues. Also retain one-time ICE failure completion
-  when all pairs fail before end-of-candidates. Upstream now preserves multiple TURN transports,
-  credentials, configuration updates and gathering cancellation. Those fixes no longer need a local
-  patch. Verify both the local option and upstream behavior with `peer-ice-engine.test.ts`,
-  `peer-connections.test.ts` and `pnpm test:peer-connection:browser`. Set `DOVO_TEST_TURN_BINARY`
-  for real coturn UDP/TCP/TLS coverage.
+- **werift 0.29.4 (patch retired):** upstream now supports `iceGatheringCompletion: 'standard'`
+  natively on `RTCPeerConnection` and settles ICE checklists after late end-of-candidates signals
+  (bounded by `incomingCheckTimeout`). The former 266-line `werift@0.29.3.patch` is retired. Verify
+  with `peer-ice-engine.test.ts`, `peer-connections.test.ts` and
+  `pnpm test:peer-connection:browser`. Set `DOVO_TEST_TURN_BINARY` for real coturn UDP/TCP/TLS
+  coverage.
 - **react-native-enriched-markdown 1.2.0:** retain live accessibility geometry and query predicate
   evaluation. Upstream now coalesces streaming renders. The patch also blocks an apply callback if
   rendering becomes disabled while its work is pending. Verify with

@@ -81,14 +81,29 @@ export const cuaExtensionSchema = mutableStruct({
   healthy: Schema.Boolean,
   detail: Schema.optional(Schema.String),
 })
+export const cuaEmbeddedHostSchema = mutableStruct({
+  state: Schema.Literals(['stopped', 'starting', 'running', 'failed']),
+  pid: Schema.NullOr(Schema.Number),
+  generation: Schema.NullOr(Schema.String),
+  socketPath: Schema.NullOr(Schema.String),
+  permissionsSupported: Schema.Boolean,
+  permissionsGranted: Schema.Boolean,
+  accessibility: Schema.Boolean,
+  screenRecording: Schema.Boolean,
+  lastError: Schema.NullOr(Schema.String),
+})
 export const cuaCheckResponse = mutableStruct({
   path: Schema.NullOr(Schema.String),
   available: Schema.Boolean,
+  bundled: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),
   version: Schema.NullOr(Schema.String),
   detail: Schema.String,
   daemon: Schema.NullOr(Schema.String),
   permissions: Schema.NullOr(Schema.String),
   platform: Schema.String,
+  embeddedHost: Schema.NullOr(cuaEmbeddedHostSchema).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => null)),
+  ),
   historyState: Schema.NullOr(cuaHistoryStateSchema).pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => null)),
   ),

@@ -232,8 +232,8 @@ jobs:
           APP_NAME: ${{ needs.draft.outputs.app_name }}
         run: |
           app="release/mac-arm64/$APP_NAME.app"
-          for helper in dovo-dictation dovo-apple-speech; do
-            executable="$app/Contents/Resources/dictation/$helper"
+          for helper in dictation/dovo-dictation dictation/dovo-apple-speech cua/cua-driver cua/cua-cursor-theme; do
+            executable="$app/Contents/Resources/$helper"
             test -x "$executable"
             codesign --verify --strict "$executable"
           done

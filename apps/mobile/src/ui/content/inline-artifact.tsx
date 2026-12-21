@@ -5,6 +5,7 @@ import {
   artifactResponseSchema,
   artifactBundleSource,
   artifactSourceMarkdown,
+  isInteractiveArtifactFormat,
   type Artifact,
   type ArtifactReference,
 } from '@dovo/protocol'
@@ -68,7 +69,7 @@ export function InlineArtifact({
   const sourceArtifact = artifact
     ? artifactBundleSource(artifact, artifact.entrypoint ?? '')
     : undefined
-  const interactive = artifact?.format === 'html' || artifact?.format === 'svg'
+  const interactive = isInteractiveArtifactFormat(artifact?.format)
   return (
     <View
       style={{

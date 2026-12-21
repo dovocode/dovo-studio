@@ -26,10 +26,20 @@ copies of existing answers or files do not need artifacts.
   optional language. Saves a new revision. A stale expectedRevision returns a conflict rather than
   overwriting newer work.
 
-Supported formats are `markdown`, `html`, `svg` and `code`. Use self-contained HTML with embedded
-scripts and assets, or a folder of files, for interactive artifacts. HTML and SVG previews run in an
-opaque sandbox with no external network, host DOM, runtime credentials, filesystem, native bridge or
-popup access. Artifacts do not receive the interactive MCP Apps tool bridge.
+Supported formats are `mdx` (default for `artifact_create`), `markdown`, `html`, `svg` and `code`.
+Use `mdx` for interactive Markdown + React documents and custom UI widgets: the runtime compiles
+`.mdx` (single-file or multi-file folders with `entrypoint: "index.mdx"` and relative
+`.tsx`/`.ts`/`.css`/`.json`/asset files) with `@mdx-js/mdx` and `esbuild`, pre-injects built-in
+`dovo/ui` components (see [MDX UI](mdx-ui.md) for the complete catalog including layout, diagrams,
+diffs, review findings, checklists, HTTP/log viewers, charts, `JsonViewer`, `BeforeAfter`,
+`SplitDiff`, `Walkthrough`, form controls, `NoPrint`, and `PageBreak`), and allows `react` hooks
+while rejecting external packages and host filesystem imports. `artifact_read` and source views keep
+the authored `.mdx` source, while previews and exports render the compiled output. Use
+self-contained HTML with embedded scripts and assets, or a folder of files, for custom web
+artifacts. HTML, MDX and SVG previews run in an opaque sandbox with no external network, host DOM,
+runtime credentials, filesystem, native bridge or popup access. Artifacts do not receive the
+interactive MCP Apps tool bridge. Older runtimes without `mdxArtifactsSupported` keep the existing
+`markdown`, `html`, `svg` and `code` artifact filters without showing MDX.
 
 Interactive artifacts can download files they generate locally using `<a download>` with Blob or
 data URLs, including canvas exports. Desktop and web use the normal browser download flow; mobile

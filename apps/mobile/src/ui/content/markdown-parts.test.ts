@@ -179,3 +179,31 @@ it('reuses final streamed parts before the last completed fence', () => {
   for (let index = 0; index <= fence; index++) expect(next[index]).toBe(first[index])
   expect(next).toEqual(splitMarkdownParts(`${document} grows`, true))
 })
+
+it('splits fenced mdx and bare declarative UI blocks cleanly while streaming', () => {
+  const sample = [
+    'Intro text',
+    '',
+    '<Callout variant="success" title="Checks">',
+    'All suites green.',
+    '</Callout>',
+    '',
+    '```mdx',
+    '<Metric label="Pass" value="100%" tone="success" />',
+    '```',
+    '',
+    '```mdx',
+    'import Foo from "./foo"\n<Foo />',
+    '```',
+  ].join('\n')
+
+  for (let end = 0; end <= sample.length; end++) {
+    const slice = sample.slice(0, end)
+    expect(markdownParts(slice, true, true)).toEqual(splitMarkdownParts(slice, true))
+  }
+  const parts = splitMarkdownParts(sample, true)
+  const mdxParts = parts.filter((part) => part.kind === 'mdx-ui')
+  expect(mdxParts).toHaveLength(2)
+  // The third block uses `import` and an unknown tag, so it falls back to a regular code block.
+  expect(parts.some((part) => part.kind === 'code' && part.language === 'mdx')).toBe(true)
+})

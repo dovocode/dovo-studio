@@ -17,6 +17,7 @@ export const mcpAppSchema = mutableStruct({
   // Decode older paired hosts and saved cards so clients can show an unsupported-format error.
   format: Schema.Literals(['apps', 'legacy']),
   connected: Schema.Boolean,
+  viewState: Schema.optional(Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))),
 })
 export type McpApp = Schema.Schema.Type<typeof mcpAppSchema>
 export const isA2uiApp = (app: Pick<McpApp, 'server' | 'tool'>) =>

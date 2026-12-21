@@ -73,7 +73,7 @@ function Artifact({ content }: { content: Extract<SharedContent, { kind: 'artifa
   const frame = useRef<HTMLIFrameElement>(null)
   const artifact = content.artifact
   const html =
-    artifact.format === 'html' || artifact.format === 'svg'
+    artifact.format === 'html' || artifact.format === 'mdx' || artifact.format === 'svg'
       ? artifact.content
       : marked.parse(
           artifact.format === 'code' ? artifactSourceMarkdown(artifact) : artifact.content,

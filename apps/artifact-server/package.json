@@ -16,12 +16,12 @@
     "@dovo/protocol": "workspace:*",
     "@dovo/web-ui": "workspace:*",
     "effect": "4.2.1",
-    "marked": "^18.4.1",
+    "marked": "^18.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "esbuild": "0.28.2"
   }

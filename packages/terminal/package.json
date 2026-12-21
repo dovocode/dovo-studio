@@ -20,7 +20,7 @@
     "ghostty-web": "0.4.0"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@webgpu/types": "^0.1.74"
   },
   "peerDependencies": {

@@ -15,10 +15,11 @@ import {
   type CuaAction,
 } from '@dovo/protocol'
 import { spawn } from 'node:child_process'
-import { access, stat } from 'node:fs/promises'
+import { access, readFile, stat } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, isAbsolute, join, resolve } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
 import { Schema } from 'effect'
 import { exec, processEnvironment, ProcessError } from '../process.js'
@@ -26,7 +27,8 @@ import { HttpError } from '../errors.js'
 import { importSkill } from '../agents/configuration/resources.js'
 
 export const CUA_SERVER_NAME = 'dovo_cua'
-export const cuaInstructions = `This computer has opted in to desktop computer use through the dovo_cua MCP server. Use Cua Driver as the only desktop computer-use integration for this turn, following its official skill below or its bundled get_guide / MCP skill resources. Do not load or use the OpenAI/ChatGPT bundled computer-use skill, @oai/sky, or another desktop control bridge. Inspect apps and windows with list_apps, list_windows, and get_window_state before acting; prefer accessibility element_token targets, invoke_menu, hotkey, and background delivery. Batch predictable sequences with run_steps and confirm outcomes with verify_state or a fresh snapshot. Use parse_visual_regions when the Perception extension is installed. Unsupported background actions must not silently fall back to foreground input. Do not blindly replay an action after a timeout. The desktop and app state are shared with the user and other agents. Use existing task browser CDP and simulator tools for those surfaces. Do not target the Dovo application UI. Reuse one explicit session label and call end_session when finished.`
+export const BUNDLED_CUA_SKILL_VERSION = '0.81.1'
+export const cuaInstructions = `This computer has opted in to desktop computer use through the dovo_cua MCP server. Use Cua Driver as the only desktop computer-use integration for this turn, following its official skill below or its bundled get_guide({topic}) / skill://cua-driver/* MCP resources. Do not load or use the OpenAI/ChatGPT bundled computer-use skill, @oai/sky, or another desktop control bridge. When the tool list exposes packed tools (apps, computer), select one app with apps and batch known actions in computer; on the full tool list (embedded/socket hosts), inspect narrowly with list_apps, list_windows, and targeted get_window_state({pid, window_id, query}) or since:"latest" diffs, prefer accessibility element_token targets, invoke_menu, hotkey, and background delivery, batch predictable sequences with run_steps({steps, observe:{}}), use run_script when a flow needs loops, branches, or retries, and confirm outcomes at checkpoints with verify_state or a fresh snapshot. Use parse_visual_regions when the Perception extension is installed. Unsupported background actions must not silently fall back to foreground input. Do not blindly replay an action after a timeout. The desktop and app state are shared with the user and other agents. Use existing task browser CDP and simulator tools for those surfaces. Do not target the Dovo application UI. Reuse one explicit session label and call end_session when finished.`
 
 const manifestMcpSchema = mutableStruct({
   mcp: Schema.optional(
@@ -35,26 +37,266 @@ const manifestMcpSchema = mutableStruct({
     }),
   ),
 })
+const embeddedHostDiscoverySchema = mutableStruct({
+  url: Schema.String,
+  token: Schema.String,
+  pid: Schema.optional(Schema.Number),
+  binaryPath: Schema.optional(Schema.NullOr(Schema.String)),
+})
+const embeddedHostSnapshotSchema = mutableStruct({
+  bundledBinary: Schema.NullOr(Schema.String),
+  state: Schema.Literals(['stopped', 'starting', 'running', 'failed']),
+  connection: Schema.NullOr(
+    mutableStruct({
+      socketPath: Schema.String,
+      pid: Schema.Number,
+      generation: Schema.String,
+      driverVersion: Schema.String,
+      contractVersion: Schema.String,
+      mcpProtocolVersion: Schema.String,
+      mcp: mutableStruct({
+        command: Schema.String,
+        args: mutableArray(Schema.String),
+        env: Schema.Record(Schema.String, Schema.String),
+      }),
+    }),
+  ),
+  permissions: mutableStruct({
+    supported: Schema.Boolean,
+    granted: Schema.Boolean,
+    accessibility: Schema.Boolean,
+    screenRecording: Schema.Boolean,
+  }),
+  lastError: Schema.NullOr(Schema.String),
+})
+type EmbeddedHostSnapshot = Schema.Schema.Type<typeof embeddedHostSnapshotSchema>
 const discoveredMcpArgs = new Map<string, string[]>()
+
+function isLoopbackControlUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'http:' && parsed.hostname === '127.0.0.1' && Boolean(parsed.port)
+  } catch {
+    return false
+  }
+}
+
+async function isExecutableFile(candidate: string, platform = process.platform): Promise<boolean> {
+  try {
+    await access(candidate, platform === 'win32' ? constants.F_OK : constants.X_OK)
+    return (await stat(candidate)).isFile()
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      ['ENOENT', 'ENOTDIR', 'EACCES'].includes(String(error.code))
+    )
+      return false
+    throw error
+  }
+}
+
+async function readEmbeddedHostDiscovery(): Promise<{
+  url: string
+  token: string
+  binaryPath: string | null
+} | null> {
+  const envUrl = process.env.DOVO_CUA_HOST_URL?.trim()
+  const envToken = process.env.DOVO_CUA_HOST_TOKEN?.trim()
+  if (envUrl && envToken && isLoopbackControlUrl(envUrl)) {
+    return {
+      url: envUrl,
+      token: envToken,
+      binaryPath: process.env.DOVO_CUA_BINARY?.trim() || null,
+    }
+  }
+  const hostFile =
+    process.env.DOVO_CUA_HOST_FILE?.trim() ||
+    (process.env.DOVO_DATABASE_PATH && process.env.DOVO_DATABASE_PATH !== ':memory:'
+      ? join(dirname(resolve(process.env.DOVO_DATABASE_PATH)), 'cua-host.json')
+      : '')
+  if (!hostFile) return null
+  try {
+    const raw = JSON.parse(await readFile(hostFile, 'utf8'))
+    const decoded = decodeResult(embeddedHostDiscoverySchema, raw)
+    if (!decoded.success || !isLoopbackControlUrl(decoded.data.url)) return null
+    return {
+      url: decoded.data.url,
+      token: decoded.data.token,
+      binaryPath: decoded.data.binaryPath ?? null,
+    }
+  } catch {
+    return null
+  }
+}
+
+async function requestEmbeddedCuaHost(
+  method: 'GET' | 'POST',
+  endpointPath: '/status' | '/start' | '/stop' | '/restart' | '/permissions',
+  { allowUnavailable = false } = {},
+): Promise<EmbeddedHostSnapshot | null> {
+  const endpoint = await readEmbeddedHostDiscovery()
+  if (!endpoint) return null
+  let response: Response
+  try {
+    response = await fetch(`${endpoint.url}${endpointPath}`, {
+      method,
+      headers: { Authorization: `Bearer ${endpoint.token}` },
+      signal: AbortSignal.timeout(20000),
+    })
+  } catch (error) {
+    if (allowUnavailable) return null
+    throw new Error(
+      `Desktop Cua Driver host is unavailable: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  const text = await response.text()
+  let parsed: unknown = null
+  try {
+    parsed = text ? JSON.parse(text) : null
+  } catch {
+    parsed = null
+  }
+  if (!response.ok) {
+    const message =
+      parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string'
+        ? parsed.error
+        : `Desktop Cua Driver host failed (${response.status}).`
+    if (allowUnavailable) return null
+    throw new HttpError(response.status === 409 ? 409 : 502, message)
+  }
+  const decoded = decodeResult(embeddedHostSnapshotSchema, parsed)
+  if (!decoded.success) {
+    if (allowUnavailable) return null
+    throw new Error('Desktop Cua Driver host returned an invalid status payload.')
+  }
+  return decoded.data
+}
+
+function toProtocolEmbeddedHost(snapshot: EmbeddedHostSnapshot | null) {
+  if (!snapshot) return null
+  return {
+    state: snapshot.state,
+    pid: snapshot.connection?.pid ?? null,
+    generation: snapshot.connection?.generation ?? null,
+    socketPath: snapshot.connection?.socketPath ?? null,
+    permissionsSupported: snapshot.permissions.supported,
+    permissionsGranted: snapshot.permissions.granted,
+    accessibility: snapshot.permissions.accessibility,
+    screenRecording: snapshot.permissions.screenRecording,
+    lastError: snapshot.lastError,
+  }
+}
+
+/** Locate the official `cua-driver` skill pack bundled with `@dovo/runtime`. */
+export async function bundledCuaSkillPath(): Promise<string | null> {
+  const candidates = [
+    fileURLToPath(new URL('../cua-skill/SKILL.md', import.meta.url)),
+    fileURLToPath(new URL('../../cua-skill/SKILL.md', import.meta.url)),
+  ]
+  for (const candidate of candidates) {
+    try {
+      if ((await stat(candidate)).isFile()) return candidate
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        ['ENOENT', 'ENOTDIR', 'EACCES'].includes(String(error.code))
+      )
+        continue
+      throw error
+    }
+  }
+  return null
+}
+
+/** Resolve Dovo's bundled `cua-driver` binary across packaged Desktop, server archives, and env overrides. */
+export async function bundledCuaBinary(
+  options: {
+    platform?: NodeJS.Platform
+    envBinary?: string | undefined
+    execPath?: string
+    entrypoint?: string | undefined
+    discoveryBinary?: string | null
+  } = {},
+): Promise<string | null> {
+  const platform = options.platform ?? process.platform
+  const name = platform === 'win32' ? 'cua-driver.exe' : 'cua-driver'
+  const envBinary =
+    options.envBinary !== undefined ? options.envBinary : process.env.DOVO_CUA_BINARY
+  const execPath = options.execPath ?? process.execPath
+  const entrypoint = options.entrypoint !== undefined ? options.entrypoint : process.argv[1]
+  const discoveryBinary =
+    options.discoveryBinary !== undefined
+      ? options.discoveryBinary
+      : (await readEmbeddedHostDiscovery())?.binaryPath
+  const candidates = [
+    envBinary?.trim(),
+    discoveryBinary?.trim(),
+    // Packaged dovo-server archive: <root>/libexec/node -> <root>/libexec/cua/<name>
+    join(dirname(execPath), 'cua', name),
+    // Packaged Desktop runtime: <resources>/runtime/bin/node -> <resources>/cua/<name>
+    resolve(dirname(execPath), '..', '..', 'cua', name),
+    // Entrypoint-relative fallback across self-updates.
+    ...(entrypoint ? [resolve(dirname(entrypoint), '..', '..', 'cua', name)] : []),
+  ].filter((candidate): candidate is string => Boolean(candidate))
+  for (const candidate of candidates) {
+    const resolved = resolve(candidate)
+    if (await isExecutableFile(resolved, platform)) return resolved
+  }
+  return null
+}
+
+export async function resolveCuaMcpLaunch(command: string): Promise<{
+  command: string
+  args: string[]
+  env: Record<string, string>
+  embedded: boolean
+} | null> {
+  if (!command) {
+    const embedded = await requestEmbeddedCuaHost('POST', '/start')
+    if (embedded?.connection) {
+      return {
+        command: embedded.connection.mcp.command,
+        args: embedded.connection.mcp.args,
+        env: embedded.connection.mcp.env,
+        embedded: true,
+      }
+    }
+  }
+  const path = await detectCua(command)
+  if (!path) return null
+  const cachedArgs = discoveredMcpArgs.get(path)
+  return {
+    command: path,
+    args: cachedArgs && cachedArgs.length > 0 ? cachedArgs : ['mcp'],
+    env: {},
+    embedded: false,
+  }
+}
 
 export async function cuaAgentServer(settings: CommandSettings, permission: Agent['permission']) {
   if (!settings.cuaEnabled || permission === 'read-only') return undefined
-  const command = await detectCua(settings.cua)
-  if (!command)
+  const launch = await resolveCuaMcpLaunch(settings.cua)
+  if (!launch)
     throw new Error(
       'Computer use is enabled, but Cua Driver was not found. Configure its path in this computer’s Computer use settings, or disable computer use.',
     )
-  const cachedArgs = discoveredMcpArgs.get(command)
   return decode(mcpServerSchema, {
     name: CUA_SERVER_NAME,
     enabled: true,
     transport: 'stdio',
-    command,
-    args: cachedArgs && cachedArgs.length > 0 ? cachedArgs : ['mcp'],
+    command: launch.command,
+    args: launch.args,
+    ...(Object.keys(launch.env).length > 0 ? { envValues: launch.env } : {}),
   })
 }
 
 export async function detectCua(command: string) {
+  if (!command) {
+    const bundled = await bundledCuaBinary()
+    if (bundled) return bundled
+  }
   const explicit = isAbsolute(command) || command.includes('/') || command.includes('\\')
   const name = command || 'cua-driver'
   const directories = explicit
@@ -73,17 +315,7 @@ export async function detectCua(command: string) {
   for (const directory of directories) {
     for (const extension of extensions) {
       const candidate = explicit ? resolve(name) : resolve(directory, name + extension)
-      try {
-        await access(candidate, process.platform === 'win32' ? constants.F_OK : constants.X_OK)
-        if ((await stat(candidate)).isFile()) return candidate
-      } catch (error) {
-        if (!(
-          error instanceof Error &&
-          'code' in error &&
-          ['ENOENT', 'ENOTDIR', 'EACCES'].includes(String(error.code))
-        ))
-          throw error
-      }
+      if (await isExecutableFile(candidate)) return candidate
     }
   }
   return null
@@ -101,14 +333,22 @@ function parseJsonField<T, I>(raw: string | null, schema: Schema.Codec<T, I>): T
 }
 
 export async function checkCua(command: string): Promise<CuaCheck> {
-  const path = await detectCua(command)
+  const [path, bundledPath] = await Promise.all([detectCua(command), bundledCuaBinary()])
+  const bundled = Boolean(bundledPath && path && resolve(path) === resolve(bundledPath))
+  const embeddedSnapshot =
+    !command || bundled
+      ? await requestEmbeddedCuaHost('GET', '/status', { allowUnavailable: true })
+      : null
+  const embeddedHost = toProtocolEmbeddedHost(embeddedSnapshot)
   const result: CuaCheck = {
     path,
     available: false,
+    bundled,
     version: null,
     daemon: null,
     permissions: null,
     platform: process.platform,
+    embeddedHost,
     history: null,
     historyState: null,
     skills: null,
@@ -123,11 +363,14 @@ export async function checkCua(command: string): Promise<CuaCheck> {
       : 'Cua Driver was not found on this runtime. Install it or enter its full executable path.',
   }
   if (!path) return result
+  const env = embeddedSnapshot?.connection
+    ? { ...processEnvironment(), ...embeddedSnapshot.connection.mcp.env }
+    : processEnvironment()
   const run = async (args: string[], maxBuffer = 64 * 1024) => {
     const output = await exec(path, args, {
       timeout: 5000,
       maxBuffer,
-      env: processEnvironment(),
+      env,
       windowsHide: true,
     })
     return stripVTControlCharacters(output.stdout || output.stderr)
@@ -207,15 +450,32 @@ export async function checkCua(command: string): Promise<CuaCheck> {
             .map((check) => check.message)
             .join('; ') || 'see diagnostics'
         }.`
-    : result.detail
+    : embeddedHost?.state === 'running'
+      ? `Bundled Cua Driver daemon is running (PID ${embeddedHost.pid ?? 'unknown'}).`
+      : embeddedHost?.lastError
+        ? embeddedHost.lastError
+        : result.detail
+  const resolvedPermissions = embeddedHost?.permissionsSupported
+    ? `Accessibility: ${embeddedHost.accessibility ? 'granted' : 'missing'} · Screen Recording: ${embeddedHost.screenRecording ? 'granted' : 'missing'}`
+    : permissions
+  const resolvedDaemon =
+    embeddedHost?.state === 'running'
+      ? `Embedded host running (PID ${embeddedHost.pid ?? 'unknown'}, socket ${embeddedHost.socketPath ?? 'managed'})`
+      : daemon
+  const bundledSkill = bundled ? await bundledCuaSkillPath() : null
+  const resolvedSkills = bundledSkill
+    ? [`Bundled Dovo skill pack: ${dirname(bundledSkill)} (v${BUNDLED_CUA_SKILL_VERSION})`, skills]
+        .filter(Boolean)
+        .join('\n')
+    : skills
   return {
     ...result,
     detail,
-    daemon,
-    permissions,
+    daemon: resolvedDaemon,
+    permissions: resolvedPermissions,
     history,
     historyState,
-    skills,
+    skills: resolvedSkills,
     healthReport,
     updateInfo,
     channel,
@@ -258,6 +518,26 @@ export async function cuaAction(command: string, action: CuaAction) {
   try {
     const check = await checkCua(command)
     if (!check.available || !check.path) throw new HttpError(400, check.detail)
+    const useEmbeddedHost =
+      (!command || check.bundled) && Boolean(await readEmbeddedHostDiscovery())
+    if (useEmbeddedHost && (action === 'start' || action === 'stop' || action === 'permissions')) {
+      if (action === 'permissions' && process.platform !== 'darwin')
+        throw new Error('Permission grants are managed by this command only on macOS.')
+      const endpoint = action === 'start' ? '/start' : action === 'stop' ? '/stop' : '/permissions'
+      const hostResult = await requestEmbeddedCuaHost('POST', endpoint)
+      const fresh = await checkCua(command)
+      const output =
+        action === 'start'
+          ? hostResult?.connection
+            ? `Started bundled Cua Driver daemon (PID ${hostResult.connection.pid}, generation ${hostResult.connection.generation}).`
+            : 'Requested bundled Cua Driver daemon start.'
+          : action === 'stop'
+            ? 'Stopped bundled Cua Driver daemon.'
+            : hostResult?.permissions.granted
+              ? 'macOS Accessibility and Screen Recording permissions are granted to Dovo Studio.'
+              : 'Requested macOS permissions for Dovo Studio. Approve Accessibility and Screen Recording in System Settings, then start Cua Driver.'
+      return { output, check: fresh }
+    }
     if (action === 'permissions' && process.platform !== 'darwin')
       throw new Error('Permission grants are managed by this command only on macOS.')
     if (
@@ -265,8 +545,13 @@ export async function cuaAction(command: string, action: CuaAction) {
       process.platform !== 'win32'
     )
       throw new Error('Logon autostart is managed by this command only on Windows.')
+    const embeddedStatus = useEmbeddedHost
+      ? await requestEmbeddedCuaHost('GET', '/status', { allowUnavailable: true })
+      : null
+    const env = embeddedStatus?.connection
+      ? { ...processEnvironment(), ...embeddedStatus.connection.mcp.env }
+      : processEnvironment()
     if (action === 'start' && process.platform === 'linux') {
-      const env = processEnvironment()
       if (!env.DISPLAY && !env.WAYLAND_DISPLAY)
         throw new Error(
           'Start cua-driver serve in a terminal inside the Linux desktop session and leave it open.',
@@ -296,7 +581,7 @@ export async function cuaAction(command: string, action: CuaAction) {
     const result = await exec(executable, args, {
       timeout: action === 'update' ? 120000 : 60000,
       maxBuffer: 256 * 1024,
-      env: processEnvironment(),
+      env,
       windowsHide: true,
     })
     return {
@@ -330,58 +615,69 @@ const skillCache = new Map<
   { mtimeMs: number; skill: Awaited<ReturnType<typeof importSkill>> }
 >()
 
+async function loadCachedSkill(skillPath: string) {
+  const fileStat = await stat(skillPath)
+  const cached = skillCache.get(skillPath)
+  if (cached && cached.mtimeMs === fileStat.mtimeMs) return cached.skill
+  const loaded = await importSkill({ path: skillPath })
+  skillCache.set(skillPath, { mtimeMs: fileStat.mtimeMs, skill: loaded })
+  while (skillCache.size > 16) {
+    const oldest = skillCache.keys().next().value
+    if (oldest === undefined) break
+    skillCache.delete(oldest)
+  }
+  return loaded
+}
+
 /** Load the official skill for every harness, including isolated configurations. */
 export async function cuaSkillInstructions(command: string) {
   try {
-    const load = async () => {
-      const result = await exec(command, ['skills', 'path'], {
-        timeout: 5000,
-        maxBuffer: 8192,
-        env: processEnvironment(),
-        windowsHide: true,
-      })
-      const directory = stripVTControlCharacters(result.stdout).trim()
-      if (!isAbsolute(directory) || /[\r\n\0]/.test(directory))
-        throw new Error('The installed Cua skill path could not be resolved')
-      const skillPath = join(directory, 'SKILL.md')
-      const fileStat = await stat(skillPath)
-      const cached = skillCache.get(skillPath)
-      if (cached && cached.mtimeMs === fileStat.mtimeMs) return cached.skill
-      const loaded = await importSkill({ path: skillPath })
-      skillCache.set(skillPath, { mtimeMs: fileStat.mtimeMs, skill: loaded })
-      while (skillCache.size > 16) {
-        const oldest = skillCache.keys().next().value
-        if (oldest === undefined) break
-        skillCache.delete(oldest)
+    const bundledBinary = await bundledCuaBinary()
+    const usesBundledBinary = Boolean(bundledBinary && resolve(command) === resolve(bundledBinary))
+    const bundledSkill = usesBundledBinary ? await bundledCuaSkillPath() : null
+    let skill: Awaited<ReturnType<typeof importSkill>>
+    if (bundledSkill) {
+      skill = await loadCachedSkill(bundledSkill)
+    } else {
+      const load = async () => {
+        const result = await exec(command, ['skills', 'path'], {
+          timeout: 5000,
+          maxBuffer: 8192,
+          env: processEnvironment(),
+          windowsHide: true,
+        })
+        const directory = stripVTControlCharacters(result.stdout).trim()
+        if (!isAbsolute(directory) || /[\r\n\0]/.test(directory))
+          throw new Error('The installed Cua skill path could not be resolved')
+        return loadCachedSkill(join(directory, 'SKILL.md'))
       }
-      return loaded
-    }
-    let skill: Awaited<ReturnType<typeof load>>
-    try {
-      skill = await load()
-    } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
-      let install = skillInstalls.get(command)
-      if (!install) {
-        install = (async () => {
-          // Another turn may have completed installation since our first read.
-          try {
-            await load()
-            return
-          } catch (error) {
-            if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
-          }
-          await exec(command, ['skills', 'install'], {
-            timeout: 60000,
-            maxBuffer: 64 * 1024,
-            env: processEnvironment(),
-            windowsHide: true,
-          })
-        })().finally(() => skillInstalls.delete(command))
-        skillInstalls.set(command, install)
+      try {
+        skill = await load()
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
+        let install = skillInstalls.get(command)
+        if (!install) {
+          install = (async () => {
+            // Another turn may have completed installation since our first read.
+            try {
+              await load()
+              return
+            } catch (error) {
+              if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT'))
+                throw error
+            }
+            await exec(command, ['skills', 'install'], {
+              timeout: 60000,
+              maxBuffer: 64 * 1024,
+              env: processEnvironment(),
+              windowsHide: true,
+            })
+          })().finally(() => skillInstalls.delete(command))
+          skillInstalls.set(command, install)
+        }
+        await install
+        skill = await load()
       }
-      await install
-      skill = await load()
     }
     return `Official Cua Driver skill: ${JSON.stringify(skill.sourcePath)}. Resolve supporting files from its containing folder. This skill does not grant desktop permissions or approve actions.
 

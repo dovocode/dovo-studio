@@ -227,7 +227,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   }
                 </InterfaceText>
               </Text>
-              {cua && (
+              {cua && !cua.bundled && (
                 <View style={styles.card}>
                   <Text style={styles.text}>
                     <InterfaceText>{'1. Install on this computer'}</InterfaceText>

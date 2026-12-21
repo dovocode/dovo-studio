@@ -62,6 +62,7 @@ type Source = {
   icon: RuntimeSnapshot['runtimeIcon']
   connected: boolean
   connecting: boolean
+  mdxSupported: boolean
 }
 type Entry = { source: Source; artifact: ArtifactLibraryEntry }
 type ThreadStateFilter = 'all' | ArtifactLibraryEntry['threadState']
@@ -74,7 +75,7 @@ const threadStates: ReadonlyArray<{ value: ThreadStateFilter; label: string }> =
   { value: 'settled', label: 'Settled' },
   { value: 'archived', label: 'Archived' },
 ]
-const formats = ['all', 'markdown', 'html', 'svg', 'code'] as const satisfies FormatFilter[]
+const formats = ['all', 'markdown', 'mdx', 'html', 'svg', 'code'] as const satisfies FormatFilter[]
 /** Section navigation unmounts this page; keep its small list position, not its views. */
 const remembered: {
   search: string
@@ -264,6 +265,7 @@ export default function ArtifactsView() {
       icon: runtime.snapshot?.runtimeIcon,
       connected: runtime.connected,
       connecting: runtimeReachability(runtime) === 'connecting',
+      mdxSupported: runtime.snapshot?.mdxArtifactsSupported === true,
     }))
   const [states, setStates] = useState<ReadonlyMap<ArtifactOwnerKey, ArtifactSourceState>>(
     () =>
@@ -351,6 +353,10 @@ export default function ArtifactsView() {
   const entries: Entry[] = sources.flatMap((source) =>
     (stateOf(source)?.saved?.artifacts ?? []).map((artifact) => ({ source, artifact })),
   )
+  const mdxSupported =
+    sources.some((source) => source.mdxSupported) ||
+    entries.some(({ artifact }) => artifact.format === 'mdx')
+  const visibleFormats = mdxSupported ? formats : formats.filter((value) => value !== 'mdx')
   const query = search.trim().toLowerCase()
   const matching = entries.filter(
     ({ source, artifact }) =>
@@ -550,7 +556,7 @@ export default function ArtifactsView() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5" aria-label="Artifact formats">
-                  {formats.map((value) => {
+                  {visibleFormats.map((value) => {
                     const count = matching.filter(
                       ({ artifact }) => value === 'all' || artifact.format === value,
                     ).length

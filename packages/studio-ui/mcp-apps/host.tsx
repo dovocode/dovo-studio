@@ -1,7 +1,16 @@
 import { z } from 'zod'
 z.config({ jitless: true })
-import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge'
-import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps'
+import {
+  AppBridge,
+  PostMessageTransport,
+  getPreferredDisplayMode,
+  getViewDisplayModes,
+} from '@modelcontextprotocol/ext-apps/app-bridge'
+import type {
+  McpUiDisplayMode,
+  McpUiHostContext,
+  McpUiResourceMeta,
+} from '@modelcontextprotocol/ext-apps'
 import {
   CallToolResultSchema,
   ReadResourceResultSchema,
@@ -155,12 +164,26 @@ async function load(app: McpApp, nextNonce: string, theme: 'dark' | 'light', mob
     .replace("script-src 'unsafe-inline'", "script-src 'unsafe-inline' 'unsafe-eval'")
     .replace(/frame-src [^;]*;/, `frame-src about: data: blob: ${policy.frameDomains.join(' ')};`)
   document.head.append(hostPolicy)
+  const hostDisplayModes: readonly McpUiDisplayMode[] = ['inline', 'fullscreen']
+  const resourceUiMeta = ui as McpUiResourceMeta
+  const allowedDisplayModes = getViewDisplayModes(resourceUiMeta)?.filter((mode) =>
+    hostDisplayModes.includes(mode),
+  )
+  const availableDisplayModes: McpUiDisplayMode[] = allowedDisplayModes?.length
+    ? allowedDisplayModes
+    : [...hostDisplayModes]
+  const initialDisplayMode =
+    getPreferredDisplayMode(resourceUiMeta, availableDisplayModes) ??
+    availableDisplayModes[0] ??
+    'inline'
+  if (initialDisplayMode === 'fullscreen') post({ type: 'display', mode: 'fullscreen' })
   hostContext = {
     theme,
     platform: mobile ? 'mobile' : 'desktop',
-    displayMode: 'inline',
-    availableDisplayModes: ['inline', 'fullscreen'],
+    displayMode: initialDisplayMode,
+    availableDisplayModes,
     locale: navigator.language,
+    viewState: app.viewState ?? null,
   }
   loadedApp = app
   bridge = new AppBridge(
@@ -174,6 +197,7 @@ async function load(app: McpApp, nextNonce: string, theme: 'dark' | 'light', mob
       logging: {},
       message: { text: {} },
       updateModelContext: { text: {}, structuredContent: {} },
+      viewState: { maxBytes: 32768 },
       sandbox: { csp: policy, permissions: {} },
     },
     {
@@ -236,6 +260,10 @@ async function load(app: McpApp, nextNonce: string, theme: 'dark' | 'light', mob
     await rpc('ui/update-model-context', params)
     return {}
   }
+  current.onsetviewstate = async ({ state }) => {
+    await rpc('ui/set-view-state', { state })
+    return {}
+  }
   current.ondownloadfile = async (params) => {
     await rpc('ui/download-file', params)
     return {}
@@ -249,7 +277,16 @@ async function load(app: McpApp, nextNonce: string, theme: 'dark' | 'light', mob
       post({ type: 'notice', message: JSON.stringify(data).slice(0, 2000) })
   }
   current.onrequestdisplaymode = async ({ mode }) => {
-    const displayMode = mode === 'fullscreen' ? 'fullscreen' : 'inline'
+    const viewModes = getViewDisplayModes(resourceUiMeta, current.getAppCapabilities())
+    const permitted = viewModes?.length
+      ? availableDisplayModes.filter((candidate) => viewModes.includes(candidate))
+      : availableDisplayModes
+    const displayMode =
+      mode === 'fullscreen' && permitted.includes('fullscreen')
+        ? 'fullscreen'
+        : permitted.includes('inline')
+          ? 'inline'
+          : (permitted[0] ?? 'inline')
     post({ type: 'display', mode: displayMode })
     if (bridge === current && hostContext) {
       hostContext = { ...hostContext, displayMode }

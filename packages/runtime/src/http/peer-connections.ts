@@ -668,6 +668,7 @@ export class PeerConnections {
       iceTransportPolicy: 'all',
       iceUseIpv6: true,
       iceStunGatherTimeout: 3,
+      iceGatheringCompletion: ice ? 'standard' : 'blocking',
     })
     const diagnostic: PeerSessionDiagnostics = {
       startedAt: new Date().toISOString(),
@@ -906,7 +907,7 @@ export class PeerConnections {
         })
       const answer = await pc.createAnswer()
       if (!canAnswer()) return cancelAnswer()
-      await pc.setLocalDescription(answer, { trickle: !!ice })
+      await pc.setLocalDescription(answer)
       if (!canAnswer()) return cancelAnswer()
       const sdp = pc.localDescription?.sdp
       if (!sdp) throw new Error('No local ICE description')

@@ -1,24 +1,28 @@
 # Computer use with Cua Driver
 
 Open **Computer use** in desktop/web settings and select the runtime host. On mobile, open the
-computer’s page and choose **Computer use**. Set **Cua Driver executable** to its full path, or
-leave it empty to detect `cua-driver` on the runtime’s PATH and its standard installation folder
-(`~/.local/bin` on macOS/Linux, `%LOCALAPPDATA%\Programs\Cua\cua-driver\bin` on Windows). Paths
-containing spaces do not need shell quoting.
+computer’s page and choose **Computer use**. Packaged Dovo Desktop and Server builds bundle Cua
+Driver `0.81.1` automatically when **Cua Driver executable** is left empty. Set **Cua Driver
+executable** to a full path only if you want to override the bundled driver with a custom
+installation; when no bundled binary is present, Dovo falls back to detecting `cua-driver` on the
+runtime’s PATH and its standard installation folder (`~/.local/bin` on macOS/Linux,
+`%LOCALAPPDATA%\Programs\Cua\cua-driver\bin` on Windows). Paths containing spaces do not need shell
+quoting.
 
-Use **Detect / check Cua Driver** to inspect the executable version and daemon status. On macOS,
-Dovo also reads Accessibility and Screen Recording permission status without requesting grants. An
-executable responding does not prove that desktop control works. The setup page shows the official
-installer commands for the runtime’s OS, prerequisites and a link to Cua’s
-[installation and permission guide](https://cua.ai/docs/cua-driver/quickstart). Run installation
-commands in a terminal on that host, then refresh the check. Dovo does not install on the phone or
-browser device used to manage a remote runtime.
+Use **Detect / check Cua Driver** to inspect the executable version, bundled daemon status, and
+permissions. On macOS, packaged Dovo Desktop runs Cua Driver through an embedded host owned by Dovo
+Studio and reads Accessibility and Screen Recording permission status without requesting grants. An
+executable responding does not prove that desktop control works. When using an external executable,
+the setup page shows the official installer commands for the runtime’s OS, prerequisites, and a link
+to Cua’s [installation and permission guide](https://cua.ai/docs/cua-driver/quickstart). Dovo does
+not install on the phone or browser device used to manage a remote runtime.
 
-Use **Start CuaDriver** to launch the permission-owning app on macOS or kick Windows autostart. On
-Linux, run `cua-driver serve` in the desktop session and leave its terminal open. **Request macOS
-permissions** runs `permissions grant`; turn on CuaDriver in Accessibility and Screen & System Audio
-Recording and accept the relaunch. OS grants cannot be approved inside Dovo. **Stop daemon** affects
-all active computer-use sessions.
+Use **Start CuaDriver** to start Dovo’s bundled daemon (or launch an external `CuaDriver.app` on
+macOS / kick Windows autostart). On Linux without the embedded host, run `cua-driver serve` in the
+desktop session and leave its terminal open. **Request macOS permissions** prompts for Accessibility
+and Screen & System Audio Recording for Dovo Studio (or runs `permissions grant` for an external
+driver). OS grants cannot be approved inside Dovo. **Stop daemon** affects all active computer-use
+sessions.
 
 **Run diagnostics** runs Cua’s doctor; **Test desktop access** lists apps without changing them.
 Review the output: an empty list is not evidence of working desktop access. Checks do not capture
@@ -27,13 +31,21 @@ automatically retried. Refresh after an error or timeout before deciding whether
 
 ### Agent skills
 
-**Install agent skills** fetches Cua’s official versioned skill pack and links detected agents on
-the runtime host; **Update agent skills** refreshes it. This may affect agents used outside Dovo
-too. New opted-in writable turns automatically install the official pack if it is missing, then
-receive its `SKILL.md` content and source path in their instructions, including harnesses with
-isolated configurations. Supporting files resolve relative to that source. Concurrent turns share
-one installation. If loading or installation fails, instructions report the error and direct the
-agent to Cua’s bundled MCP skill resources. Skills do not grant OS permissions. No global MCP
+Dovo bundles the official `cua-driver@0.81.1` skill pack (`SKILL.md`, `WORKFLOW.md`, `RUNTIME.md`,
+`BROWSER.md`, `RECORDING.md`, `VISUAL.md`, `EMBEDDING.md`, and the `MACOS.md` / `WINDOWS.md` /
+`LINUX.md` platform guides) directly with the runtime. When using the bundled driver, opted-in
+writable turns load that bundled skill pack offline without downloading from GitHub or modifying
+external agent skill directories. Maintainers can update the bundled binaries, SDK version, and
+bundled skill pack together with `pnpm update:cua` (or `pnpm update:cua -- --version X.Y.Z`).
+
+**Install agent skills** and **Update agent skills** remain available to install or refresh the
+skill pack for external `cua-driver` binaries and to symlink detected agents outside Dovo on the
+runtime host. When an explicit external executable path is configured, new opted-in writable turns
+automatically install that binary’s versioned pack if missing and load its `SKILL.md` content and
+source path into the turn instructions (including isolated harness configurations). Supporting files
+resolve relative to that source. Concurrent turns share one installation. If loading or installation
+fails, instructions report the error and direct the agent to Cua’s bundled `get_guide({topic})` tool
+and `skill://cua-driver/*` MCP resources. Skills do not grant OS permissions. No global MCP
 registration is necessary for Dovo.
 
 While Cua is supplied, Dovo instructs all harnesses to use it as the single desktop control path.

@@ -64,6 +64,7 @@ it('finishes failed ICE checks when the last candidate arrives after the failed 
     useIpv6: false,
     stunServer: undefined,
     useDefaultStunServer: false,
+    incomingCheckTimeout: 0,
   })
   connections.push(connection)
   await connection.gatherCandidates()
@@ -97,6 +98,7 @@ it('closes a peer during gathering without resurrecting its ICE state or adverti
     useIpv6: false,
     stunServer: undefined,
     useDefaultStunServer: false,
+    incomingCheckTimeout: 0,
   })
   connections.push(connection)
   const candidates: Candidate[] = []

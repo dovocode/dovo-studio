@@ -428,15 +428,124 @@ it('cancels an admitted worker turn and rejects unexpected worker closure', asyn
   ).rejects.toThrow('Stopped')
   await expect(f.adapter.run({ ...f.run, prompt: 'disconnect' })).rejects.toThrow(/exited|closed/)
 })
-it('rejects unsupported modes and compaction without a session before launching SDK work', async () => {
+it('rejects compaction without a session before launching SDK work', async () => {
   const f = await wireFixture()
   await expect(f.adapter.run({ ...f.run, sessionId: undefined, compact: true })).rejects.toThrow(
     'existing local session',
   )
-  await expect(
-    f.adapter.run({ ...f.run, agent: { ...f.run.agent, permission: 'ask' } }),
-  ).rejects.toThrow('native mode')
   expect(f.sessions).toHaveLength(0)
+})
+
+it('wires native SDK tool approvals for ask, workspace-write, and auto-review modes', async () => {
+  const approve = vi.fn(async () => ({ kind: 'approved' as const }))
+  const askOpts = cursorOptions({ ...input, permission: 'ask' }, approve)
+  expect(askOpts.local?.autoReview).toBe(false)
+  expect(askOpts.local?.onToolApproval).toBeTypeOf('function')
+  const signal = new AbortController().signal
+  await expect(
+    askOpts.local!.onToolApproval!(
+      { kind: 'write', path: '/workspace/src/app.ts', isNewFile: false, diff: '+ok' },
+      { signal },
+    ),
+  ).resolves.toEqual({ kind: 'approved' })
+  expect(approve).toHaveBeenCalledTimes(1)
+
+  approve.mockClear()
+  const writeOpts = cursorOptions({ ...input, permission: 'workspace-write' }, approve)
+  expect(writeOpts.local?.autoReview).toBe(false)
+  await expect(
+    writeOpts.local!.onToolApproval!(
+      { kind: 'write', path: '/workspace/src/app.ts', isNewFile: false, diff: '+ok' },
+      { signal },
+    ),
+  ).resolves.toEqual({ kind: 'approved' })
+  expect(approve).not.toHaveBeenCalled()
+  await expect(
+    writeOpts.local!.onToolApproval!(
+      { kind: 'write', path: '/etc/hosts', isNewFile: false, diff: '+bad' },
+      { signal },
+    ),
+  ).resolves.toEqual({ kind: 'approved' })
+  expect(approve).toHaveBeenCalledTimes(1)
+
+  const autoOpts = cursorOptions({ ...input, permission: 'auto' }, approve)
+  expect(autoOpts.local?.autoReview).toBe(true)
+  expect(autoOpts.local?.onToolApproval).toBeTypeOf('function')
+
+  expect(
+    cursorOptions({ ...input, permission: 'full-access' }, approve).local?.onToolApproval,
+  ).toBeUndefined()
+  expect(
+    cursorOptions({ ...input, permission: 'read-only' }, approve).local?.onToolApproval,
+  ).toBeUndefined()
+})
+
+it('forwards worker tool approval requests to run.approve and returns approve/deny decisions', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'dovo-cursor-approval-'))
+  directories.push(cwd)
+  const script = join(cwd, 'worker.mjs')
+  const jsonrpc = import.meta.resolve('vscode-jsonrpc/node')
+  await writeFile(
+    script,
+    `import { createMessageConnection, IPCMessageReader, IPCMessageWriter } from ${JSON.stringify(jsonrpc)};
+const rpc = createMessageConnection(new IPCMessageReader(process), new IPCMessageWriter(process));
+rpc.onRequest('cancel', async () => null);
+rpc.onRequest('run', async () => {
+  await rpc.sendNotification('event', { type: 'session', id: 'approval-session' });
+  const first = await rpc.sendRequest('approval', {
+    approvalId: 'a1',
+    request: { kind: 'shell', command: 'pnpm test', workingDirectory: ${JSON.stringify(cwd)}, reason: 'Run tests' },
+  });
+  const second = await rpc.sendRequest('approval', {
+    approvalId: 'a2',
+    request: { kind: 'delete', path: 'README.md' },
+  });
+  await rpc.sendNotification('event', { type: 'text', text: JSON.stringify({ first, second }) });
+  return null;
+});
+rpc.listen();`,
+  )
+  const adapter = createCursorAdapter((agent, dir) =>
+    openCursorWorker(agent, dir, pathToFileURL(script)),
+  )
+  const calls: Array<{ title: string; detail: string; kind?: string }> = []
+  const texts: string[] = []
+  await adapter.run({
+    agent: {
+      ...defaultTaskHarness('cursor'),
+      id: 'a',
+      name: 'Cursor',
+      model: 'example',
+      permission: 'ask',
+    },
+    cwd,
+    prompt: 'hello',
+    signal: new AbortController().signal,
+    onText: (text) => texts.push(text),
+    onSession: () => {},
+    onActivity: () => {},
+    approve: async (title, detail, kind) => {
+      calls.push({ title, detail, kind })
+      return kind === 'command' ? 'approve' : 'deny'
+    },
+    ask: async () => null,
+  })
+  expect(calls).toEqual([
+    {
+      title: 'Run shell command',
+      detail: `pnpm test\nDirectory: ${cwd}\nReason: Run tests`,
+      kind: 'command',
+    },
+    {
+      title: 'Delete README.md',
+      detail: 'README.md',
+      kind: undefined,
+    },
+  ])
+  expect(JSON.parse(texts[0]!)).toEqual({
+    first: { kind: 'approved' },
+    second: { kind: 'rejected', reason: 'Denied by user' },
+  })
 })
 
 it('rejects cloud session identities before the SDK can route a resume remotely', async () => {

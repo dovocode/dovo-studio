@@ -20,7 +20,7 @@ import {
   type RemoteDesktopWindow,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
-import { detectCua } from './cua.js'
+import { resolveCuaMcpLaunch } from './cua.js'
 import { desktopLocked } from './desktop-lock.js'
 import { processEnvironment } from '../process.js'
 import { HttpError } from '../errors.js'
@@ -65,15 +65,15 @@ const OPTIONAL_TOOL_ARGS = new Set([
 ])
 
 async function connectDesktopDriver(command: string): Promise<DesktopDriver> {
-  const path = await detectCua(command)
-  if (!path)
+  const launch = await resolveCuaMcpLaunch(command)
+  if (!launch)
     throw new HttpError(409, 'Set up Cua Driver in Computer use settings on this computer first.')
   const client = new Client({ name: 'dovo-remote-desktop', version: '1' })
   const transport = new StdioClientTransport({
-    command: path,
-    args: ['mcp'],
+    command: launch.command,
+    args: launch.args,
     env: Object.fromEntries(
-      Object.entries(processEnvironment()).filter(
+      Object.entries({ ...processEnvironment(), ...launch.env }).filter(
         (entry): entry is [string, string] => typeof entry[1] === 'string',
       ),
     ),

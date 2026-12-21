@@ -105,12 +105,16 @@ export function ArtifactExtras({
   }
 
   const hasDiffOption = versions.length >= 2
-  const isHtml = artifact.format === 'html'
+  const isHtml = artifact.format === 'html' || artifact.format === 'mdx'
   if (!hasDiffOption && !isHtml) return null
 
   const diff =
     showDiff && prevContent !== null
-      ? diffArtifactRevisions(prevContent, artifact.content, 200)
+      ? diffArtifactRevisions(
+          prevContent,
+          artifact.format === 'mdx' ? (artifact.source ?? artifact.content) : artifact.content,
+          200,
+        )
       : null
 
   return (

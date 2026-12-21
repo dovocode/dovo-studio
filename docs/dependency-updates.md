@@ -1,3 +1,125 @@
+# Dependency update, 21 December 2026
+
+Updated direct packages across 27 workspace manifests, workspace catalogs, security overrides,
+container pins, and the iOS Device Hub Cargo lockfile. Added bundled Cua Driver
+(`@trycua/cua-driver@0.81.1`) using Cua's daemon-backed MCP host architecture, and implemented
+capabilities introduced by the upgraded agent, MCP Apps, and WebRTC SDKs. `pnpm outdated -r` reports
+zero outdated packages.
+
+| Component             | Previous          | Updated           |
+| --------------------- | ----------------- | ----------------- |
+| Node pin & container  | 26.13.1           | 26.15.1           |
+| pnpm & container pnpm | 12.29.0           | 12.30.1           |
+| TypeScript            | 7.0.2             | 7.1.2             |
+| Vite+ / Vite core     | 1.10.0 / 8.4.2000 | 1.11.1 / 8.4.4001 |
+| Electron              | 45.7.0            | 45.8.2            |
+| Next.js               | 16.5.1            | 16.5.3            |
+| Storybook             | 11.0.4            | 11.0.7            |
+| React Native / Expo   | 0.88.2 / 58.1.2   | 0.89.1 / 58.1.4   |
+| react-native-web      | 0.21.4            | 0.22.0            |
+| ACP SDK               | 2.14.0            | 2.15.0            |
+| Claude Agent SDK      | 0.3.341           | 0.3.353           |
+| Copilot SDK           | 2.0.12            | 2.0.16            |
+| Cursor SDK            | 1.5.7             | 1.6.1             |
+| Muse SDK              | 1.4.28            | 1.5.1             |
+| OpenCode client       | 2.5.1             | 2.6.5             |
+| MCP SDK / MCP Apps    | 1.32.2 / 2.0.4    | 1.32.3 / 2.2.0    |
+| Werift                | 0.29.3            | 0.29.4            |
+| Better Auth           | 1.7.30            | 1.7.31            |
+| Playwright            | 1.66.0            | 1.66.1            |
+| Cua Driver (bundled)  | external CLI      | 0.81.1            |
+| dompurify override    | 3.4.17            | 3.5.2             |
+| node-forge override   | 1.4.3             | 1.4.5             |
+| minimatch override    | 11.0.1            | 11.0.19           |
+
+## Feature and compatibility changes
+
+- **Bundled Cua Driver (`@trycua/cua-driver@0.81.1`)**: Implemented Cua's daemon-backed MCP host
+  pattern. Electron owns the embedded daemon (`EmbeddedCuaDriverHost.withOptions` +
+  `@trycua/cua-driver/electron` macOS permissions) behind a loopback HTTP bridge authenticated with
+  a per-launch bearer token and `0o600` discovery file (`cua-host.json`). Desktop and server
+  packaging stage SHA-256-verified `cua-driver-rs-v0.81.1` CLI binaries outside ASAR
+  (`extraResources/cua` and `libexec/cua`), extracting raw Mach-O binaries on macOS for Dovo code
+  signing and notarization. Bundled the matching official `cua-driver@0.81.1` skill pack
+  (`packages/runtime/cua-skill/` -> `dist/cua-skill/`), updated `cuaInstructions` for `0.81.1`
+  packed tools / `run_steps` / `run_script` / `get_guide`, added `pnpm update:cua` to refresh the
+  bundled skill pack, binary checksums, and SDK pin together, and gated UI behavior behind the
+  `bundledCuaSupported` snapshot capability flag with fallback for older runtimes.
+- **Cursor SDK 1.6.1 native tool approvals**: Enabled `ask` (Supervised) and `workspace-write`
+  (Auto-accept edits) modes plus `auto` refusal escalation via `local.onToolApproval`.
+- **MCP Apps 2.2.0 `viewState` and display mode negotiation**: Persisted bounded (32 KiB)
+  `ui/set-view-state` records in SQLite with task-deletion cleanup, hydrated `viewState` on connect,
+  and negotiated preferred display modes via `getPreferredDisplayMode` / `getViewDisplayModes`.
+- **Claude Agent SDK 0.3.353 terminal reasons**: Handled `five_hour_line_reached` and
+  `conversation_ended` terminal reasons in the Claude provider adapter.
+- **ACP SDK 2.15.0 v2 updates**: Handled `SessionUpdate.isPlanRemoved`, non-item plan replacement
+  cleanup, `usage_update` `cost: null` clearing, and `compaction_update` `status: null` reset.
+- **Retired `patches/werift@0.29.3.patch`**: Adopted `werift@0.29.4` native
+  `iceGatheringCompletion: 'standard'` and RFC 8838 §8 late end-of-candidates failure completion.
+- **Ported native patches and Storybook compatibility**: Ported `@react-native/gradle-plugin@0.89.1`
+  and `expo-modules-core@58.2.3` patches. Added
+  `apps/design-system/.storybook/react-native-web-compat.ts` and a role-aware `createDOMProps` ARIA
+  guard in `apps/design-system/.storybook/main.ts` so `react-native-web@0.22.0` keeps valid WAI-ARIA
+  roles across all mobile Storybook stories.
+- **Security overrides & remaining audit notes**: Updated overrides for `dompurify` (`3.5.2`),
+  `node-forge` (`1.4.5`), `minimatch` (`11.0.19`), `markdown-it` (`^15.1.1`), `cross-spawn`
+  (`7.1.2`), `websocket-driver` (`0.8.3`), `terser` (`5.51.4`), and `semver` (`7.8.6`).
+  `pnpm audit --prod` still reports two cross-major transitive advisories that cannot be overridden
+  safely without breaking consumers: `zod@3.25.76` under `@a2ui/web_core@0.18.0` (all Zod 4
+  consumers already resolve to patched `zod@4.6.7`) and `css-what@6.2.2` under
+  `react-native-svg@15.16.2 > css-select@5.2.2`.
+
+## Verification
+
+Run from the repository root with pinned Node `26.15.1`:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm prepare:cua
+pnpm build
+pnpm typecheck
+pnpm check
+pnpm changelog:check
+pnpm test:ci:scripts
+pnpm exec vp test --maxWorkers=4
+node scripts/check-runtime-sync.mjs
+node scripts/check-mobile-metro-modules.mjs
+pnpm test:mcp-apps:browser
+pnpm test:peer-connection:browser
+pnpm test:computer-use:browser
+pnpm test:remote-desktop:browser
+pnpm test:terminal-layout:browser
+pnpm test:rich-composer:browser
+pnpm test:weekly-features:browser
+pnpm test:design-system:browser
+pnpm audit --prod
+pnpm outdated -r
+cargo check --locked --manifest-path packages/runtime/native/ios-device/Cargo.toml
+```
+
+- `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm typecheck` (32/32), `pnpm check` (0 errors),
+  `pnpm changelog:check`, `node scripts/check-runtime-sync.mjs`,
+  `node scripts/check-mobile-metro-modules.mjs`, and `cargo check --locked` all passed.
+- `pnpm prepare:cua` downloaded and SHA-256-verified
+  `cua-driver-rs-v0.81.1-linux-x86_64-cli.tar.gz`, `cua-driver --version` reported `0.81.1`, and
+  `EmbeddedCuaDriverHost.withOptions` constructed and stopped cleanly on Node `26.15.1`.
+- `pnpm test:ci:scripts` passed 229 tests (0 failed, 3 skipped), including `cua-driver.test.mjs`,
+  `stage-workspace.test.mjs`, and `runtime-capabilities.test.mjs`.
+- `pnpm exec vp test --maxWorkers=4` passed 11,341 tests (43 skipped). Three test updates from this
+  change (`apps/desktop/electron/main.test.ts`,
+  `apps/mobile/src/tasks/creation/harness-choices.test.ts`,
+  `packages/protocol/src/runtime/connection/runtime-setup.test.ts`) were fixed and verified passing
+  (51/51). Eight Linux Chromium sandbox failures (`No usable sandbox!`) match the host AppArmor
+  userns restriction documented below. One pre-existing failure on base commit `38db1ac91`
+  (`packages/runtime/src/storage/activity.test.ts`, `audience: finalAudience` emitting a third
+  assistant activity write during turn finalization) was left untouched outside this change's scope.
+- All eight browser suites passed: `test:mcp-apps:browser`, `test:peer-connection:browser`,
+  `test:computer-use:browser`, `test:remote-desktop:browser`, `test:terminal-layout:browser`,
+  `test:rich-composer:browser`, `test:weekly-features:browser`, and `test:design-system:browser`
+  (1,152 story/theme/viewport checks with axe accessibility, 168 hosted-page checks, and 14 screen
+  interactions).
+
 # Dependency update, 14 November 2026
 
 Updated 54 direct package names across 92 manifest entries. Updated compatible transitive packages,

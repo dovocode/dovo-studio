@@ -313,3 +313,84 @@ it.each(['tool', 'terminal'])(
     }
   },
 )
+
+it('handles plan_removed, non-item plan replacement, usage cost clear, and null compaction reset', async () => {
+  const f = await providerFixture('acp', '')
+  try {
+    const activities: Array<[string, string | undefined]> = []
+    const view = new AcpV2Updates(
+      { ...f.run, onActivity: (text, kind) => activities.push([text, kind]) },
+      () => {},
+    )
+    view.accept({
+      sessionId: 's',
+      update: {
+        sessionUpdate: 'plan_update',
+        plan: {
+          type: 'items',
+          planId: 'first',
+          entries: [{ content: 'One', status: 'pending', priority: 'medium' }],
+        },
+      },
+    })
+    view.accept({
+      sessionId: 's',
+      update: {
+        sessionUpdate: 'plan_update',
+        plan: {
+          type: 'items',
+          planId: 'second',
+          entries: [{ content: 'Two', status: 'pending', priority: 'medium' }],
+        },
+      },
+    })
+    view.accept({
+      sessionId: 's',
+      update: { sessionUpdate: 'plan_removed', planId: 'unknown' },
+    })
+    view.accept({
+      sessionId: 's',
+      update: { sessionUpdate: 'plan_removed', planId: 'first' },
+    })
+    expect(f.events.filter((event) => event.name === 'plan').at(-1)?.value).toEqual({
+      sessionId: 's',
+      update: {
+        sessionUpdate: 'plan',
+        entries: [{ content: 'Two', status: 'pending', priority: 'medium' }],
+      },
+    })
+    view.accept({
+      sessionId: 's',
+      update: {
+        sessionUpdate: 'plan_update',
+        plan: { type: 'markdown', planId: 'second', content: '# Markdown plan' },
+      },
+    })
+    expect(f.events.filter((event) => event.name === 'plan').at(-1)?.value).toEqual({
+      sessionId: 's',
+      update: { sessionUpdate: 'plan', entries: [] },
+    })
+    view.accept({
+      sessionId: 's',
+      update: {
+        sessionUpdate: 'usage_update',
+        used: 100,
+        size: 1000,
+        cost: { amount: 0.25, currency: 'USD' },
+      },
+    })
+    expect(view.lastCostUsd).toBe(0.25)
+    view.accept({
+      sessionId: 's',
+      update: { sessionUpdate: 'usage_update', cost: null },
+    })
+    expect(view.lastCostUsd).toBeUndefined()
+    view.accept({
+      sessionId: 's',
+      update: { sessionUpdate: 'compaction_update', compactionId: 'c1', status: null },
+    })
+    expect(activities).toContainEqual(['Compacting context', 'status'])
+  } finally {
+    await rm(f.cwd, { recursive: true, force: true })
+  }
+})

@@ -42,6 +42,10 @@ type Connection = {
 }
 const lifecycle = Effect.runSync(Semaphore.make(1))
 let updateOwner: symbol | undefined
+let cuaHostEnvironment: (() => Record<string, string>) | undefined
+export function configureCuaHostEnvironment(provider: () => Record<string, string>) {
+  cuaHostEnvironment = provider
+}
 let owned:
   | {
       child: ChildProcess
@@ -390,6 +394,8 @@ const runtimeOptions = () =>
                 process.platform === 'win32' ? 'dovo-dictation.exe' : 'dovo-dictation',
               )
             : undefined),
+        ...cuaHostEnvironment?.(),
+        ...(process.env.DOVO_CUA_BINARY ? { DOVO_CUA_BINARY: process.env.DOVO_CUA_BINARY } : {}),
         DOVO_DESKTOP_DUAL_LISTENER: '1',
         ...(app.isPackaged ? { DOVO_RELEASE_VERSION: app.getVersion() } : {}),
         DOVO_OWNER_TOKEN: token,

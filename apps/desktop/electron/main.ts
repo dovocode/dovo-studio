@@ -12,6 +12,7 @@ import { registerPortForwards } from './port-forwards.js'
 import { registerRepositoryOpeners } from './repository-openers.js'
 import { registerBrowserWindows } from './browser-window.js'
 import { registerDictation } from './dictation.js'
+import { registerCuaHost } from './cua-host.js'
 import { checkRuntimeConnection } from './runtime-connection-health.js'
 import { configureDesktopRuntimeDirectory, desktopDataRoot } from './runtime-data-directory.js'
 import { registerQuitShortcut } from './quit-shortcut.js'
@@ -45,6 +46,7 @@ import {
   flushExternalLinks,
 } from './links.js'
 import {
+  configureCuaHostEnvironment,
   startLocalRuntime,
   stopLocalRuntime,
   restartLocalRuntime,
@@ -220,6 +222,17 @@ const dictation = registerDictation(
   dataDirectory,
 )
 app.once('will-quit', () => dictation.dispose())
+const cuaHost = registerCuaHost(
+  app.isPackaged
+    ? join(process.resourcesPath, 'cua')
+    : join(__dirname, '../../../work/cua', `${process.platform}-${process.arch}`, 'bundle'),
+  nightly ? 'com.dovo.studio.nightly' : 'com.dovo.studio',
+  join(dataDirectory, 'cua-host.json'),
+)
+configureCuaHostEnvironment(() => cuaHost.env())
+app.once('will-quit', () => {
+  void cuaHost.dispose()
+})
 const inputPreview = registerInputPreview(rendererPath, join(__dirname, 'preload.mjs'))
 app.once('will-quit', () => inputPreview.dispose())
 registerRepositoryOpeners(rendererPath)

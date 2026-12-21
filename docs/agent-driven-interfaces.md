@@ -21,10 +21,11 @@ not supply trusted data, live queries, action permissions or durable workflows.
 
 | Path                       | Best use                                                                | Existing boundary                                                         |
 | -------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Inline MDX-lite blocks     | Lightweight cards, callouts, metrics, tabs, steps and charts in replies | Strict component allowlist, static literals only, zero JS execution       |
 | Native questions and forms | A short decision that blocks agent work                                 | Existing question identity, choices and reply delivery                    |
 | Dovo A2UI                  | Agent-composed tables, comparisons, guided input and bounded dashboards | Validated catalog, saved drafts and approved thread responses             |
 | MCP Apps                   | A tool server's interactive application                                 | Sandboxed UI, runtime-owned tool session, scoped calls and host approvals |
-| Artifacts                  | A custom document, visualization or offline application                 | Saved versions and isolated bundled content                               |
+| Artifacts (`html` / `mdx`) | A custom document, MDX React UI, visualization or offline application   | Saved versions and isolated networkless sandboxed preview                 |
 | Native Studio screens      | Stable product workflows with domain actions                            | Typed product APIs, accounts, computers and native platform behavior      |
 
 These are distinct contracts. A generic table should not replace the native PR screen. A native PR

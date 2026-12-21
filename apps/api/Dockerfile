@@ -5,7 +5,7 @@
 # (pnpm package:server, or gh release download). See docs/server-setup.md#docker.
 
 # Extraction needs only tar, so it runs natively even for cross-architecture builds.
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim AS archive
+FROM --platform=$BUILDPLATFORM node:26.15.1-trixie-slim AS archive
 ARG TARGETARCH
 RUN --mount=type=bind,source=release,target=/release <<'EOF'
 set -eu
@@ -23,7 +23,7 @@ mkdir /opt/dovo-server
 tar -xzf "$1" -C /opt/dovo-server --no-same-owner
 EOF
 
-FROM node:26.13.1-trixie-slim
+FROM node:26.15.1-trixie-slim
 LABEL org.opencontainers.image.title="Dovo Server" \
       org.opencontainers.image.description="Standalone Dovo Studio runtime" \
       org.opencontainers.image.source="https://github.com/dovocode/dovo-studio"

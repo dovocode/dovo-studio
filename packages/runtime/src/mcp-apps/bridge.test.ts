@@ -773,6 +773,30 @@ it('stores bounded model context and delivers app messages through the normal qu
   )
 })
 
+it('persists bounded view state via ui/set-view-state, hydrates on read, and clears on null', async () => {
+  const s = await setup(),
+    bridge = s.runtime.services.mcpApps
+  await bridge.proxy(s.token, 'tools/call', { name: 'chart' })
+  const ref = recentTools(
+    s.runtime.services.activity.list('', 'task-activity', 0, s.task.id).events,
+  ).flatMap((event) => mcpAppReferences(event.payload))[0]
+  expect(bridge.read(s.task.id, ref.id).viewState).toBeNull()
+  await bridge.action(s.task.id, ref.id, 'vs-1', 'ui/set-view-state', {
+    state: { zoom: 2, filter: 'open' },
+  })
+  expect(bridge.read(s.task.id, ref.id).viewState).toEqual({ zoom: 2, filter: 'open' })
+  await expect(
+    bridge.action(s.task.id, ref.id, 'vs-big', 'ui/set-view-state', {
+      state: { blob: 'x'.repeat(33_000) },
+    }),
+  ).rejects.toThrow('MCP App view state is too large')
+  await expect(
+    bridge.action(s.task.id, ref.id, 'vs-bad', 'ui/set-view-state', { state: ['not-an-object'] }),
+  ).rejects.toThrow('MCP App view state must be an object or null')
+  await bridge.action(s.task.id, ref.id, 'vs-clear', 'ui/set-view-state', { state: null })
+  expect(bridge.read(s.task.id, ref.id).viewState).toBeNull()
+})
+
 it('hosts read-only UI resources when the server has no resources/list method', async () => {
   const s = await setup(false)
   await s.runtime.services.mcpApps.proxy(s.token, 'tools/call', { name: 'chart' })

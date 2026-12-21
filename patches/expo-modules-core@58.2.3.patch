@@ -1,13 +1,18 @@
 diff --git a/android/src/main/java/expo/modules/kotlin/activityresult/AppContextActivityResultRegistry.kt b/android/src/main/java/expo/modules/kotlin/activityresult/AppContextActivityResultRegistry.kt
+index 4955e9352..930bb4b85 100644
 --- a/android/src/main/java/expo/modules/kotlin/activityresult/AppContextActivityResultRegistry.kt
 +++ b/android/src/main/java/expo/modules/kotlin/activityresult/AppContextActivityResultRegistry.kt
-@@ -30,3 +30,5 @@
+@@ -30,6 +30,8 @@ import expo.modules.kotlin.safeGetParcelableExtra
  import java.io.Serializable
  import java.util.Random
  import java.util.concurrent.CountDownLatch
 +import java.util.concurrent.ExecutionException
 +import java.util.concurrent.FutureTask
-@@ -223,5 +225,17 @@
+ 
+ private const val TAG = "ActivityResultRegistry"
+ 
+@@ -222,6 +224,18 @@ class AppContextActivityResultRegistry(
+ 
      return object : AppContextActivityResultLauncher<I, O>() {
        override fun launch(input: I, callback: ActivityResultCallback<O>) {
 +        // Expo modules may call launch from an IO dispatcher. Registry and Activity

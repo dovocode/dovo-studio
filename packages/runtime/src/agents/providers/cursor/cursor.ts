@@ -8,7 +8,13 @@ import { join } from 'node:path'
 import { createMessageConnection, IPCMessageReader, IPCMessageWriter } from 'vscode-jsonrpc/node'
 import { decode, modelCatalogSchema, supportsAccess, isImageAttachment } from '@dovo/protocol'
 import type { AgentDiscovery } from '@dovo/protocol'
-import { cursorEventSchema, cursorInputSchema } from './cursor-runtime.js'
+import {
+  cursorEventSchema,
+  cursorInputSchema,
+  type CursorToolApprovalDecision,
+  type CursorToolApprovalRequest,
+} from './cursor-runtime.js'
+import { z } from 'zod'
 import type { AgentAdapter } from '../../execution/types.js'
 import { processEnvironment } from '../../../process.js'
 import { stopOwnedChild } from '../../execution/stop-owned-child.js'
@@ -54,6 +60,56 @@ export function openCursorWorker(agent: AgentDiscovery, cwd: string, entry?: URL
       rpc.dispose()
       await stopOwnedChild(child)
     },
+  }
+}
+
+const cursorApprovalPayloadSchema = z.object({
+  approvalId: z.string().min(1),
+  request: z.object({ kind: z.string() }).passthrough(),
+})
+
+function describeCursorApproval(request: CursorToolApprovalRequest): {
+  title: string
+  detail: string
+  kind?: 'command'
+} | null {
+  switch (request.kind) {
+    case 'shell':
+      return {
+        title: 'Run shell command',
+        detail: [
+          request.command,
+          request.workingDirectory ? `Directory: ${request.workingDirectory}` : '',
+          request.reason ? `Reason: ${request.reason}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        kind: 'command',
+      }
+    case 'write':
+      return {
+        title: request.isNewFile ? `Create ${request.path}` : `Edit ${request.path}`,
+        detail: [request.reason, request.diff].filter(Boolean).join('\n\n') || request.path,
+      }
+    case 'delete':
+      return {
+        title: `Delete ${request.path}`,
+        detail: request.path,
+      }
+    case 'read':
+      return {
+        title: `Read ${request.path}`,
+        detail: request.reason || request.path,
+      }
+    case 'mcp':
+      return {
+        title: `Call MCP tool ${request.serverName}.${request.toolName}`,
+        detail: [request.reason, JSON.stringify(request.args, null, 2)]
+          .filter(Boolean)
+          .join('\n\n'),
+      }
+    default:
+      return null
   }
 }
 
@@ -109,9 +165,7 @@ export function createCursorAdapter(openWorker = openCursorWorker): AgentAdapter
       if (run.compact && !run.sessionId)
         throw new Error('Cursor compaction requires an existing local session')
       if (!supportsAccess('cursor', run.agent.permission))
-        throw new Error(
-          'Cursor SDK supports read-only, Auto-review, and full access; choose a native mode',
-        )
+        throw new Error('Cursor SDK does not support this access mode; choose a supported mode')
       const directory = run.ephemeral ? await mkdtemp(join(tmpdir(), 'dovo-cursor-')) : undefined
       let succeeded = false
       let worker: ReturnType<typeof openCursorWorker> | undefined
@@ -152,6 +206,39 @@ export function createCursorAdapter(openWorker = openCursorWorker): AgentAdapter
         if (worker.child) run.onOwnedProcess?.(worker.child)
         const host = worker
         const signal = AbortSignal.any([run.signal, host.signal])
+        const pendingApprovals = new Map<string, AbortController>()
+        host.rpc.onNotification('approvalCancel', (raw: unknown) => {
+          const parsed = z.object({ approvalId: z.string() }).safeParse(raw)
+          if (!parsed.success) return
+          pendingApprovals.get(parsed.data.approvalId)?.abort()
+        })
+        host.rpc.onRequest<CursorToolApprovalDecision, void>('approval', async (raw: unknown) => {
+          if (signal.aborted) return { kind: 'rejected', reason: 'Run cancelled' }
+          const parsed = cursorApprovalPayloadSchema.safeParse(raw)
+          if (!parsed.success)
+            return { kind: 'rejected', reason: 'Invalid Cursor tool approval request' }
+          const description = describeCursorApproval(
+            parsed.data.request as CursorToolApprovalRequest,
+          )
+          if (!description)
+            return { kind: 'rejected', reason: 'Unsupported Cursor tool approval request' }
+          const requestController = new AbortController()
+          pendingApprovals.set(parsed.data.approvalId, requestController)
+          try {
+            const decision = await run.approve(
+              description.title,
+              description.detail,
+              description.kind,
+              { once: true },
+              AbortSignal.any([signal, requestController.signal]),
+            )
+            return decision === 'deny'
+              ? { kind: 'rejected', reason: 'Denied by user' }
+              : { kind: 'approved' }
+          } finally {
+            pendingApprovals.delete(parsed.data.approvalId)
+          }
+        })
         host.rpc.onNotification('event', (raw: unknown) => {
           if (signal.aborted) return
           try {

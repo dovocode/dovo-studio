@@ -32,11 +32,17 @@ import {
   SettingsSaveBar,
 } from '@dovo/studio-ui'
 function selectCommandSettingsWorkspace(store: WorkspaceContextValue) {
-  return { request: store.request, connected: store.connected }
+  return {
+    request: store.request,
+    connected: store.connected,
+    bundledCuaSupported: Boolean(store.snapshot?.bundledCuaSupported),
+  }
 }
 
 export function CommandSettings({ computerUse = false }: { computerUse?: boolean }) {
-  const { request, connected } = useSelectedWorkspace(selectCommandSettingsWorkspace)
+  const { request, connected, bundledCuaSupported } = useSelectedWorkspace(
+    selectCommandSettingsWorkspace,
+  )
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
   const [baseline, setBaseline] = useApplicationState<Settings | null>(null)
   const [defaultShell, setDefaultShell] = useApplicationState('')
@@ -235,8 +241,9 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   )}
                   {computerUse && (
                     <p className="text-xs leading-relaxed text-muted-foreground sm:col-span-2">
-                      Leave the path empty to detect Cua Driver on PATH or in its standard
-                      installation folder.
+                      {bundledCuaSupported
+                        ? 'Leave the path empty to use Dovo Studio’s bundled Cua Driver (or detect it on PATH / its standard installation folder).'
+                        : 'Leave the path empty to detect Cua Driver on PATH or in its standard installation folder.'}
                     </p>
                   )}
                 </div>
@@ -258,7 +265,25 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   />
                 </SettingRow>
               </SettingsGroup>
-              {cua && (
+              {bundledCuaSupported && cua?.bundled && (
+                <div className="space-y-2 rounded-lg border bg-card p-4 text-xs leading-relaxed">
+                  <p className="font-medium">1. Bundled Cua Driver ready</p>
+                  <p>
+                    Dovo Studio bundles Cua Driver and manages its local daemon automatically. No
+                    separate install or Cua account is required.
+                  </p>
+                  {cua.embeddedHost && (
+                    <p className="text-muted-foreground">
+                      Embedded host: {cua.embeddedHost.state}
+                      {cua.embeddedHost.pid ? ` · PID ${cua.embeddedHost.pid}` : ''}
+                      {cua.embeddedHost.permissionsSupported
+                        ? ` · macOS permissions: ${cua.embeddedHost.permissionsGranted ? 'granted' : 'required'}`
+                        : ''}
+                    </p>
+                  )}
+                </div>
+              )}
+              {cua && !(bundledCuaSupported && cua.bundled) && (
                 <div className="space-y-3 rounded-lg border bg-card p-4 text-xs leading-relaxed">
                   <p className="font-medium">1. Install on this computer</p>
                   <p>{cuaInstallHelp(cua.platform).prerequisites}</p>

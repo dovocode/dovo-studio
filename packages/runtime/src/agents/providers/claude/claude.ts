@@ -384,9 +384,23 @@ function handleMessage(
   )
     throw new Error('Claude turn interrupted')
   if (message.type === 'result' && message.subtype !== 'success')
-    throw new Error(message.errors.join('\n'))
+    throw new Error(
+      message.errors.join('\n') ||
+        (message.terminal_reason === 'five_hour_line_reached'
+          ? 'Claude 5-hour usage limit reached'
+          : message.terminal_reason || message.subtype),
+    )
   if (message.type === 'result' && message.subtype === 'success' && message.is_error)
-    throw new Error(message.result)
+    throw new Error(
+      message.result ||
+        (message.terminal_reason === 'five_hour_line_reached'
+          ? 'Claude 5-hour usage limit reached'
+          : 'Claude turn failed'),
+    )
+  if (message.type === 'result' && message.terminal_reason === 'five_hour_line_reached')
+    throw new Error('Claude 5-hour usage limit reached')
+  if (message.type === 'result' && message.terminal_reason === 'conversation_ended')
+    run.onActivity('Claude conversation ended', 'status')
   if (
     run.outputSchema &&
     message.type === 'result' &&

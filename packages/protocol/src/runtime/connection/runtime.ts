@@ -946,6 +946,10 @@ export const snapshotSchema = mutableStruct({
   subthreadPromotionSupported: Schema.optional(Schema.Literal(true)),
   /** Multi-model SOTA local speech-to-text catalog (Cohere Transcribe 2.0, Nano, Nemotron Unified, Whisper v3 Turbo). */
   dictationModelSelectionSupported: Schema.optional(Schema.Literal(true)),
+  /** Bundled Cua Driver binary and Desktop daemon-backed MCP host. */
+  bundledCuaSupported: Schema.optional(Schema.Literal(true)),
+  /** Runtime-compiled sandboxed MDX artifacts (`format: "mdx"`). */
+  mdxArtifactsSupported: Schema.optional(Schema.Literal(true)),
   /** Transcribe audio from paired devices even when the thread belongs to another computer. */
   crossRuntimeDictationSupported: Schema.optional(Schema.Literal(true)),
   /** Unified agent operation policies, effective capability discovery, and action-level search. */

@@ -385,14 +385,14 @@ it('keeps host model labels compact and distinguishes the detected OpenCode gene
   ).toBe('OpenCode v2 · 5.1 Sol')
 })
 
-it('selects Cursor with read-only access when the previous harness required approvals', () => {
+it('preserves ask access when switching to Cursor after SDK tool approvals', () => {
   const current = {
     ...draft,
     harness: { ...defaultTaskHarness('codex'), permission: 'ask' as const },
   }
   expect(selectedTaskHarness(current, agents, 'harness:cursor')).toMatchObject({
     provider: 'cursor',
-    permission: 'read-only',
+    permission: 'ask',
   })
 })
 

@@ -99,7 +99,11 @@ async function fixture(persistent = false) {
     return runtime
   }
   const tunnel = async (config: PeerConfig, trickle = false) => {
-    const pc = new RTCPeerConnection({ iceServers: [], iceUseIpv6: false })
+    const pc = new RTCPeerConnection({
+      iceServers: [],
+      iceUseIpv6: false,
+      iceGatheringCompletion: trickle ? 'standard' : 'blocking',
+    })
     cleanup.push(() => pc.close())
     const ready = pc.createDataChannel('dovo-ready-v1')
     const connected = new Promise<void>((resolve) =>
@@ -158,7 +162,7 @@ async function fixture(persistent = false) {
             : null,
         ),
       )
-      await pc.setLocalDescription(description, { trickle: true })
+      await pc.setLocalDescription(description)
     } else {
       await pc.setLocalDescription(await pc.createOffer())
       const sdp = pc.localDescription!.sdp

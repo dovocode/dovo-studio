@@ -470,7 +470,7 @@ export function createArtifactServer(options: {
       if (action === 'feed') return json(res, 200, store.feedData(id))
       const artifact = store.get(id).artifact
       const content =
-        artifact.format === 'html' || artifact.format === 'svg'
+        artifact.format === 'html' || artifact.format === 'mdx' || artifact.format === 'svg'
           ? artifact.content
           : marked.parse(
               artifact.format === 'code' ? artifactSourceMarkdown(artifact) : artifact.content,

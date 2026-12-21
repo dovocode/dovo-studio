@@ -17,13 +17,13 @@
     "@dovo/web-ui": "workspace:*",
     "@novnc/novnc": "1.7.0",
     "effect": "4.2.1",
-    "lucide-react": "^1.89.0",
+    "lucide-react": "^1.94.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1"
   },
   "devDependencies": {
     "@types/novnc__novnc": "1.7.0",
     "@types/qrcode": "^1.5.6",
-    "@types/react": "^19.3.3"
+    "@types/react": "^19.3.4"
   }
 }

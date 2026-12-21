@@ -1,9 +1,9 @@
 import { marked } from 'marked'
-import { artifactSourceMarkdown, type Artifact } from '@dovo/protocol'
+import { artifactSourceMarkdown, isInteractiveArtifactFormat, type Artifact } from '@dovo/protocol'
 
-/** HTML/SVG keep authored print styles; documents and code get readable page defaults. */
+/** HTML/MDX/SVG keep authored print styles; documents and code get readable page defaults. */
 export function artifactPrintContent(artifact: Artifact) {
-  if (artifact.format === 'html' || artifact.format === 'svg') return artifact.content
+  if (isInteractiveArtifactFormat(artifact.format)) return artifact.content
   const body = marked.parse(
     artifact.format === 'code' ? artifactSourceMarkdown(artifact) : artifact.content,
     { async: false, gfm: true },

@@ -1,12 +1,37 @@
 import { createMessageConnection, IPCMessageReader, IPCMessageWriter } from 'vscode-jsonrpc/node'
 import { createAgentPlatform, Cursor } from '@cursor/sdk'
-import { cursorInputSchema, cursorModels, cursorSession } from './cursor-runtime.js'
+import {
+  cursorApprovalDecisionSchema,
+  cursorInputSchema,
+  cursorModels,
+  cursorSession,
+} from './cursor-runtime.js'
 import { z } from 'zod'
 
 const rpc = createMessageConnection(new IPCMessageReader(process), new IPCMessageWriter(process))
-const session = cursorSession((event) => {
-  void rpc.sendNotification('event', event)
-})
+let approvalSeq = 0
+const session = cursorSession(
+  (event) => {
+    void rpc.sendNotification('event', event)
+  },
+  undefined,
+  async (request, context) => {
+    if (context.signal.aborted) return { kind: 'rejected', reason: 'Cancelled' }
+    const approvalId = `cursor-approval-${++approvalSeq}`
+    const cancel = () => {
+      void rpc.sendNotification('approvalCancel', { approvalId })
+    }
+    context.signal.addEventListener('abort', cancel, { once: true })
+    try {
+      const decision = await rpc.sendRequest<unknown>('approval', { approvalId, request })
+      return cursorApprovalDecisionSchema.parse(decision)
+    } catch {
+      return { kind: 'rejected', reason: context.signal.aborted ? 'Cancelled' : 'Approval failed' }
+    } finally {
+      context.signal.removeEventListener('abort', cancel)
+    }
+  },
+)
 rpc.onRequest('models', async () => cursorModels(await Cursor.models.list()))
 rpc.onRequest('probe', async () => {
   await Cursor.me()

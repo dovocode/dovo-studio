@@ -291,8 +291,29 @@ export class AcpV2Updates {
         retainToolOutput(tool),
       )
     }
-    if (publish && SessionUpdate.isPlanUpdate(update) && PlanUpdateContent.isItems(update.plan)) {
-      this.plans.set(update.plan.planId, update.plan.entries)
+    if (publish && SessionUpdate.isPlanUpdate(update)) {
+      if (PlanUpdateContent.isItems(update.plan)) {
+        this.plans.set(update.plan.planId, update.plan.entries)
+        this.emit(
+          'plan',
+          {
+            sessionId: params.sessionId,
+            update: { sessionUpdate: 'plan', entries: [...this.plans.values()].flat() },
+          },
+          params.sessionId,
+        )
+      } else if (this.plans.delete(update.plan.planId)) {
+        this.emit(
+          'plan',
+          {
+            sessionId: params.sessionId,
+            update: { sessionUpdate: 'plan', entries: [...this.plans.values()].flat() },
+          },
+          params.sessionId,
+        )
+      }
+    }
+    if (publish && SessionUpdate.isPlanRemoved(update) && this.plans.delete(update.planId)) {
       this.emit(
         'plan',
         {
@@ -350,7 +371,8 @@ export class AcpV2Updates {
       }
     }
     if (SessionUpdate.isUsageUpdate(update)) {
-      if (
+      if (update.cost === null) this.lastCostUsd = undefined
+      else if (
         update.cost &&
         update.cost.currency.toUpperCase() === 'USD' &&
         Number.isFinite(update.cost.amount) &&
@@ -360,7 +382,7 @@ export class AcpV2Updates {
       this.emit('usage_update', params, params.sessionId)
     }
     if (SessionUpdate.isCompactionUpdate(update)) {
-      if (update.status === 'in_progress') {
+      if (update.status === 'in_progress' || update.status === null) {
         this.emit('compaction_update', params, params.sessionId)
         if (active) this.run.onActivity('Compacting context', 'status')
       } else if (update.status === 'completed') {

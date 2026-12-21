@@ -16,7 +16,7 @@ import { verifiedGitUpdates } from '../../scm/tasks/external-git-updates.js'
 import { requireImportedCodexSession } from '../providers/codex/session-import.js'
 import { requireImportedPiSession } from '../providers/pi/session-import.js'
 import { noStudioTools, type StudioTools } from '@dovo/protocol'
-import { modelToolInstructions } from './model-tool-instructions.js'
+import { DEFAULT_THREAD_MDX_INSTRUCTION, modelToolInstructions } from './model-tool-instructions.js'
 import { runCredentials } from '../../auth/run-credentials.js'
 import type { MemoryScope } from '@dovo/protocol'
 import { retainChangedFiles } from '../../scm/git/retain-changes.js'
@@ -1501,7 +1501,7 @@ export class TaskTurnRunner {
                   studioTools,
                   deviceHubEnabled: this.deviceHubEnabled(),
                 })
-              : []),
+              : [DEFAULT_THREAD_MDX_INSTRUCTION]),
             sandboxes
               ? sandboxInstructions(cwd, sandboxSettings)
               : `Project working directory: ${JSON.stringify(cwd)}. Run project commands from the checkout they affect. Configured Git executable: ${JSON.stringify(commands.git)}; GitHub CLI executable: ${JSON.stringify(commands.gh)}. Use gh for this repository. For an authorized PR follow-up in another repository this thread updated, verify its checkout, remote and account first. Other repositories require an explicit request.`,

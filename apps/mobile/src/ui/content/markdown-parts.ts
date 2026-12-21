@@ -1,17 +1,21 @@
 import {
   cachedMarkdownParts,
   canContainFlowDiagram,
+  isMdxUiBlockLanguage,
   isRichCardLanguage,
   isSvgBlockLanguage,
   markdownReferencePrefix,
   markdownWithReferencePrefix,
   parseFlowDiagram,
+  parseMdxUiBlock,
   parseRichCardList,
   parseSharedMarkdown,
   parseSvgDiagram,
   richMarkdown,
+  splitMdxUiMarkdown,
   type FlowDiagram,
   type ImmutableMarkdownParts,
+  type MdxUiBlock,
   type RichCardList,
   type RichMarkdownPart,
   type SafeSvgDiagram,
@@ -26,6 +30,7 @@ export type NativeMarkdownPart =
   | { kind: 'flow'; diagram: FlowDiagram; text: string; offset: number }
   | { kind: 'svg'; diagram: SafeSvgDiagram; text: string; offset: number }
   | { kind: 'cards'; list: RichCardList; text: string; offset: number }
+  | { kind: 'mdx-ui'; block: MdxUiBlock; text: string; offset: number }
   | MarkdownCodePart
   | Extract<MarkdownImagePart, { kind: 'image' }>
 function containsDefinition(node: Nodes): boolean {
@@ -72,6 +77,32 @@ function splitRichPart(
   }
   const inheritedPrefix = rich.referencePrefix ?? ''
   const source = rich.text
+  const mdxSegments = splitMdxUiMarkdown(source)
+  if (mdxSegments.some((segment) => segment.kind === 'mdx-ui')) {
+    for (const segment of mdxSegments) {
+      if (segment.kind === 'mdx-ui') {
+        result.push({
+          kind: 'mdx-ui',
+          block: segment.block,
+          text: segment.source,
+          offset: rich.offset + segment.offset,
+        })
+      } else {
+        splitRichPart(
+          {
+            kind: 'markdown',
+            text: segment.text,
+            offset: rich.offset + segment.offset,
+            referencePrefix: inheritedPrefix,
+          },
+          index,
+          result,
+          fences,
+        )
+      }
+    }
+    return
+  }
   const hasFence = /(?:^|\n) {0,3}(?:`{3,}|~{3,})/.test(source)
   if (!hasFence && !source.includes('![')) {
     result.push({
@@ -144,8 +175,12 @@ function splitRichPart(
       !svgDiagram && isRichCardLanguage(fence.language)
         ? parseRichCardList(fence.text, fence.language)
         : null
+    const mdxUiBlock =
+      !svgDiagram && !cardList && isMdxUiBlockLanguage(fence.language)
+        ? parseMdxUiBlock(fence.text)
+        : null
     const flowDiagram =
-      !svgDiagram && !cardList && canContainFlowDiagram(fence.language)
+      !svgDiagram && !cardList && !mdxUiBlock && canContainFlowDiagram(fence.language)
         ? parseFlowDiagram(fence.text, fence.language)
         : null
     result.push(
@@ -155,9 +190,11 @@ function splitRichPart(
           ? { kind: 'svg', diagram: svgDiagram, text: fence.text, offset: position }
           : cardList
             ? { kind: 'cards', list: cardList, text: fence.text, offset: position }
-            : flowDiagram
-              ? { kind: 'flow', diagram: flowDiagram, text: fence.text, offset: position }
-              : { kind: 'code', text: fence.text, language: fence.language, offset: position },
+            : mdxUiBlock
+              ? { kind: 'mdx-ui', block: mdxUiBlock, text: fence.text, offset: position }
+              : flowDiagram
+                ? { kind: 'flow', diagram: flowDiagram, text: fence.text, offset: position }
+                : { kind: 'code', text: fence.text, language: fence.language, offset: position },
     )
     fences.push({ rich: index, start: fence.start, end: fence.end, parts: result.length })
     offset = fence.end

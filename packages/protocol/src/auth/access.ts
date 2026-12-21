@@ -43,31 +43,30 @@ export function selectableAccessModes(
           'Pi built-in tools can run commands and edit files without approval or a sandbox.',
       },
     ] as const
-  if (provider === 'cursor')
-    return [
-      legacyReadOnly,
+  if (provider === 'cursor') {
+    const modes = [
+      accessModes[0],
+      accessModes[1],
       {
         id: 'auto',
         name: 'Auto-review',
-        description: 'Use Cursor’s review when available; otherwise tools execute automatically.',
+        description:
+          'Use Cursor’s review when available and ask for approval when review refuses an action.',
       },
       accessModes[3],
     ] as const
+    return current === 'read-only' ? [...modes, legacyReadOnly] : modes
+  }
   return current === 'read-only' ? [...accessModes, legacyReadOnly] : accessModes
 }
 export function resolveProviderAccess(
   provider: Agent['provider'],
   permission: Agent['permission'],
 ) {
-  return supportsAccess(provider, permission)
-    ? permission
-    : provider === 'cursor' || provider === 'pi'
-      ? 'read-only'
-      : 'ask'
+  return supportsAccess(provider, permission) ? permission : provider === 'pi' ? 'read-only' : 'ask'
 }
 export function supportsAccess(provider: Agent['provider'], permission: Agent['permission']) {
   if (provider === 'pi') return permission === 'read-only' || permission === 'full-access'
-  if (provider === 'cursor') return ['read-only', 'auto', 'full-access'].includes(permission)
   // These native hosts do not expose a restricted read-only session.
   return !['hermes', 'grok', 'muse'].includes(provider) || permission !== 'read-only'
 }

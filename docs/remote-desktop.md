@@ -6,10 +6,11 @@ its computer preferences; the viewer is available on desktop, web and the native
 iPhone, open the computer’s Tools settings and choose **Connect to desktop**.
 
 The host needs a current [Cua Driver](computer-use.md), running in its graphical desktop session
-with the platform's capture and input permissions. Dovo uses the existing configured executable; it
-does not install a driver, grant OS permissions, require a cloud account, or enable agent computer
-use. That separate agent setting can stay off. WSL does not automatically control Windows; choose a
-runtime in the desktop session you intend to share.
+with the platform's capture and input permissions. Packaged Dovo Desktop and Server builds bundle
+Cua Driver automatically (or use an explicit executable override when configured); remote desktop
+does not grant OS permissions, require a cloud account, or enable agent computer use. That separate
+agent setting can stay off. WSL does not automatically control Windows; choose a runtime in the
+desktop session you intend to share.
 
 Choose **Connect to desktop** to view the primary display. Sessions start view-only. **Enable
 control** explicitly allows input to the real shared desktop. Click the image to focus keyboard

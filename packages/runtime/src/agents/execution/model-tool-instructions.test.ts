@@ -1,6 +1,8 @@
 import { expect, it } from 'vite-plus/test'
 import { noStudioTools } from '@dovo/protocol'
+import { productHelp } from '../../agent-tools/product-help.js'
 import {
+  DEFAULT_THREAD_MDX_INSTRUCTION,
   modelToolInstructions,
   type ModelToolInstructionOptions,
 } from './model-tool-instructions.js'
@@ -133,7 +135,11 @@ it('selects one PR policy and preserves opt-outs, manual merge and remaining wor
   expect(automatic).toContain('NEVER claim a tool is missing/disabled—ALWAYS run tools.search')
   const vision = automatic.split('\n\n').find((line) => line.startsWith('Local vision:')) ?? ''
   expect(vision.length).toBeLessThan(600)
-  expect(automatic.length - code.length - vision.length).toBeLessThan(8300)
+  const mdx =
+    automatic.split('\n\n').find((line) => line.startsWith('Thread replies default to MDX:')) ?? ''
+  expect(mdx.length).toBeGreaterThan(0)
+  expect(mdx.length).toBeLessThan(260)
+  expect(automatic.length - code.length - vision.length - mdx.length).toBeLessThan(8300)
 })
 
 it.each([false, true])(
@@ -149,3 +155,16 @@ it.each([false, true])(
     expect(text).toContain('Respect paused queues and stopped watches.')
   },
 )
+
+it('defaults thread replies and artifacts to MDX and indexes mdx-ui in dovo_help', () => {
+  const text = modelToolInstructions(enabled).join('\n')
+  expect(text).toContain(DEFAULT_THREAD_MDX_INSTRUCTION)
+  expect(text).toContain('Thread replies default to MDX')
+  expect(text).toContain('format defaults to mdx')
+  const help = productHelp({
+    taskId: 'test-task',
+    action: 'search',
+    query: 'mdx JsonViewer BeforeAfter',
+  })
+  expect('results' in help && help.results.some((r) => r.source === 'docs/mdx-ui.md')).toBe(true)
+})

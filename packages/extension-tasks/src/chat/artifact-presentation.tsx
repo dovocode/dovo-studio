@@ -1,4 +1,4 @@
-import { AppWindow, CodeXml, FileText, Shapes } from 'lucide-react'
+import { AppWindow, CodeXml, FileText, Shapes, Sparkles } from 'lucide-react'
 import type { ArtifactReference } from '@dovo/protocol'
 import { cn } from '@dovo/studio-ui'
 
@@ -9,6 +9,13 @@ const presentation = {
     canvas: 'bg-status-warning/[0.04]',
     badge: 'border-status-warning/20 bg-status-warning/10 text-status-warning',
     tile: 'border-status-warning/20 bg-status-warning/10 text-status-warning',
+  },
+  mdx: {
+    icon: Sparkles,
+    tone: 'text-ink-accent',
+    canvas: 'bg-ink-accent/[0.05]',
+    badge: 'border-ink-accent/25 bg-ink-accent/10 text-ink-accent',
+    tile: 'border-ink-accent/25 bg-ink-accent/10 text-ink-accent',
   },
   html: {
     icon: AppWindow,
@@ -102,7 +109,7 @@ export function ArtifactThumbnail({ format }: { format: ArtifactReference['forma
             <div className="h-1.5 w-2/3 rounded-full bg-ink-primary/10" />
           </div>
         </div>
-      ) : format === 'html' ? (
+      ) : format === 'html' || format === 'mdx' ? (
         <div className="relative w-48 overflow-hidden rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 shadow-sm motion-safe:transition-transform motion-safe:duration-200 group-hover:-translate-y-1">
           <div className="flex items-center gap-1.5 border-b border-border-hairline bg-surface-l2/80 px-2.5 py-2">
             {[0, 1, 2].map((index) => (
@@ -112,7 +119,11 @@ export function ArtifactThumbnail({ format }: { format: ArtifactReference['forma
           </div>
           <div className="flex items-center gap-3 p-3.5">
             <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-current/10">
-              <AppWindow className="size-5" strokeWidth={1.6} />
+              {format === 'mdx' ? (
+                <Sparkles className="size-5" strokeWidth={1.6} />
+              ) : (
+                <AppWindow className="size-5" strokeWidth={1.6} />
+              )}
             </div>
             <div className="flex-1 space-y-2">
               <div className="h-1.5 w-4/5 rounded-full bg-current/35" />

@@ -1,4 +1,5 @@
 import { appleSpeechBinary, prepareDictationEngine } from './dictation-engine.mjs'
+import { prepareCuaDriver } from './cua-driver.mjs'
 import { verifyMacIconToolchain } from './mac-icon-toolchain.mjs'
 import { runtimeSmoke } from './runtime-smoke.mjs'
 import { deploy } from './deploy.mjs'
@@ -167,6 +168,7 @@ try {
   const dictationBundle = await timing.measure('Native dictation engine', () =>
     prepareDictationEngine(root, target),
   )
+  const cuaBundle = await timing.measure('Bundled Cua Driver', () => prepareCuaDriver(root, target))
   let endElectronPack, endArtifacts
   const endBuilder = timing.start('electron-builder total')
   await build({
@@ -190,6 +192,7 @@ try {
       files: ['dist/**/*', 'dist-electron/**/*', 'package.json'],
       extraResources: [
         { from: dictationBundle, to: 'dictation' },
+        { from: cuaBundle, to: 'cua' },
         ...(target.platform === 'linux'
           ? [{ from: join(root, 'apps/desktop/build/icon.png'), to: 'icon.png' }]
           : []),
@@ -241,6 +244,7 @@ try {
       },
       npmRebuild: false,
       asar: true,
+      asarUnpack: ['node_modules/@trycua/**'],
       publish: [
         {
           provider: 'github',
@@ -271,6 +275,8 @@ try {
         binaries: [
           'Contents/Resources/dictation/dovo-dictation',
           `Contents/Resources/dictation/${appleSpeechBinary}`,
+          'Contents/Resources/cua/cua-driver',
+          'Contents/Resources/cua/cua-cursor-theme',
         ],
         extendInfo: {
           NSMicrophoneUsageDescription:

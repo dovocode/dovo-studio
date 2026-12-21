@@ -5,6 +5,7 @@ import { useTheme } from '../theme'
 
 const presentation = {
   markdown: 'artifact',
+  mdx: 'artifact',
   html: 'web',
   svg: 'preview',
   code: 'code',
@@ -21,6 +22,7 @@ export function ArtifactFormatIcon({
   const icon = presentation[format]
   const color = {
     markdown: colors.warning,
+    mdx: colors.accent,
     html: colors.syntaxFunction,
     svg: colors.syntaxKeyword,
     code: colors.success,

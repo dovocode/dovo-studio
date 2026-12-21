@@ -36,7 +36,12 @@ const revisionSchema = Schema.Number.pipe(
   Schema.check(Schema.isInt()),
   Schema.check(Schema.isGreaterThan(0)),
 )
-export const artifactFormatSchema = Schema.Literals(['markdown', 'html', 'svg', 'code'])
+export const artifactFormatSchema = Schema.Literals(['markdown', 'mdx', 'html', 'svg', 'code'])
+export function isInteractiveArtifactFormat(
+  format?: ArtifactReference['format'],
+): format is 'html' | 'mdx' | 'svg' {
+  return format === 'html' || format === 'mdx' || format === 'svg'
+}
 export const artifactPathSchema = refine(
   maxValue(minValue(Schema.String, 1), 512),
   (path) =>
@@ -83,6 +88,8 @@ export const artifactMetadataSchema = mutableStruct({
 export const artifactSchema = mutableStruct({
   ...artifactMetadataSchema.fields,
   content: maxValue(Schema.String, ARTIFACT_MAX_BYTES),
+  /** Authored single-file source when `content` holds compiled preview HTML (e.g. `mdx`). */
+  source: Schema.optional(maxValue(Schema.String, ARTIFACT_MAX_BYTES)),
   files: Schema.optional(bundleFiles),
 })
 export const artifactCreateSchema = mutableStruct({
@@ -219,6 +226,7 @@ export type ArtifactMetadata = Schema.Schema.Type<typeof artifactMetadataSchema>
 export type ArtifactReference = Schema.Schema.Type<typeof artifactReferenceSchema>
 export const artifactFormatLabels: Record<ArtifactReference['format'], string> = {
   markdown: 'Document',
+  mdx: 'MDX',
   html: 'Interactive',
   svg: 'Graphic',
   code: 'Code',
@@ -239,7 +247,9 @@ export function artifactReferences(payload: unknown): ArtifactReference[] {
   }
 }
 export function artifactFile(artifact: Pick<Artifact, 'title' | 'format'>) {
-  const extension = { markdown: 'md', html: 'html', svg: 'svg', code: 'txt' }[artifact.format]
+  const extension = { markdown: 'md', mdx: 'mdx', html: 'html', svg: 'svg', code: 'txt' }[
+    artifact.format
+  ]
   return {
     name: `${
       artifact.title
@@ -249,6 +259,7 @@ export function artifactFile(artifact: Pick<Artifact, 'title' | 'format'>) {
     }.${extension}`,
     mime: {
       markdown: 'text/markdown',
+      mdx: 'text/mdx',
       html: 'text/html',
       svg: 'image/svg+xml',
       code: 'text/plain',
@@ -265,7 +276,17 @@ export function artifactBundleSource(artifact: Artifact, path: string) {
     artifact.files?.find((file) => file.path === path) ??
     artifact.files?.find((file) => file.path === artifact.entrypoint) ??
     artifact.files?.[0]
-  if (!file) return artifact
+  if (!file) {
+    if (artifact.format === 'mdx' && artifact.source !== undefined) {
+      return {
+        ...artifact,
+        content: artifact.source,
+        format: 'code' as const,
+        language: 'mdx',
+      }
+    }
+    return artifact
+  }
   return {
     ...artifact,
     content: file.encoding === 'base64' ? `Binary asset: ${file.path}` : file.content,
@@ -365,12 +386,13 @@ export function artifactPreviewHtml(
 
 /** Fence arbitrary source without allowing embedded fences to become Markdown markup. */
 export function artifactSourceMarkdown(
-  artifact: Pick<Artifact, 'content' | 'format' | 'language'>,
+  artifact: Pick<Artifact, 'content' | 'source' | 'format' | 'language'>,
 ) {
-  const runs = artifact.content.match(/`+/g) ?? []
+  const text = artifact.format === 'mdx' ? (artifact.source ?? artifact.content) : artifact.content
+  const runs = text.match(/`+/g) ?? []
   const fence = '`'.repeat(runs.reduce((length, run) => Math.max(length, run.length + 1), 3))
   const language =
     artifact.language ??
     (artifact.format === 'code' ? 'text' : artifact.format === 'svg' ? 'xml' : artifact.format)
-  return `${fence}${/^[\w+-]+$/.test(language) ? language : 'text'}\n${artifact.content}\n${fence}`
+  return `${fence}${/^[\w+-]+$/.test(language) ? language : 'text'}\n${text}\n${fence}`
 }

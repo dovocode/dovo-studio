@@ -247,7 +247,7 @@ export function HookSettings({
                   {
                     text: uiText('Dry run'),
                     onPress: () =>
-                      void act(async () => {
+                      act(async () => {
                         const value = decode(agentHookSchema, editing.value)
                         const res = await call(
                           '/api/agents/hooks/test',

@@ -1,9 +1,19 @@
 import { decode, commandsSchema } from '@dovo/protocol'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { checkCua, detectCua, cuaAgentServer, cuaAction, cuaSkillInstructions } from './cua.js'
+import { dirname, join } from 'node:path'
+import { createServer } from 'node:http'
+import {
+  BUNDLED_CUA_SKILL_VERSION,
+  bundledCuaBinary,
+  bundledCuaSkillPath,
+  checkCua,
+  detectCua,
+  cuaAgentServer,
+  cuaAction,
+  cuaSkillInstructions,
+} from './cua.js'
 import { exec, ProcessError } from '../process.js'
 
 vi.mock('../process.js', async (importOriginal) => ({
@@ -488,4 +498,150 @@ it('caches parsed cuaSkillInstructions by file mtime and invalidates on update',
   await writeFile(skillFile, updated)
   const third = await cuaSkillInstructions(fakeCommand)
   expect(third).toContain('Fresh Cua workflow instructions.')
+})
+
+it('resolves bundled Cua binaries across DOVO_CUA_BINARY, Desktop resources, and server archives while honoring explicit overrides', async () => {
+  const bundledDir = join(directory, 'resources', 'cua')
+  await mkdir(bundledDir, { recursive: true })
+  const bundled = join(bundledDir, binary())
+  await writeFile(bundled, '', { mode: 0o755 })
+
+  expect(
+    await bundledCuaBinary({
+      envBinary: '',
+      discoveryBinary: null,
+      execPath: join(directory, 'resources', 'runtime', 'bin', 'node'),
+      entrypoint: undefined,
+    }),
+  ).toBe(bundled)
+
+  vi.stubEnv('DOVO_CUA_BINARY', bundled)
+  expect(await detectCua('')).toBe(bundled)
+
+  const custom = join(directory, `custom-${binary()}`)
+  await writeFile(custom, '', { mode: 0o755 })
+  expect(await detectCua(custom)).toBe(custom)
+})
+
+it('uses the Electron embedded Cua host for MCP server config, status checks, and start/stop actions', async () => {
+  const bundled = join(directory, 'bundled', binary())
+  await mkdir(join(directory, 'bundled'), { recursive: true })
+  await writeFile(bundled, '', { mode: 0o755 })
+  vi.stubEnv('DOVO_CUA_BINARY', bundled)
+
+  const calls: string[] = []
+  let running = false
+  const server = createServer((req, res) => {
+    if (req.headers.authorization !== 'Bearer secret-host-token') {
+      res.writeHead(401).end(JSON.stringify({ error: 'Unauthorized' }))
+      return
+    }
+    const route = `${req.method} ${req.url}`
+    calls.push(route)
+    if (route === 'POST /start') running = true
+    if (route === 'POST /stop') running = false
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+      JSON.stringify({
+        bundledBinary: bundled,
+        state: running ? 'running' : 'stopped',
+        connection: running
+          ? {
+              socketPath: '/tmp/dovo-embedded-cua.sock',
+              pid: 4242,
+              generation: 'gen-1',
+              driverVersion: '0.81.1',
+              contractVersion: '1',
+              mcpProtocolVersion: '2025-03-26',
+              mcp: {
+                command: bundled,
+                args: ['mcp', '--socket', '/tmp/dovo-embedded-cua.sock'],
+                env: { CUA_DRIVER_SOCKET: '/tmp/dovo-embedded-cua.sock' },
+              },
+            }
+          : null,
+        permissions: {
+          supported: false,
+          granted: true,
+          accessibility: true,
+          screenRecording: true,
+        },
+        lastError: null,
+      }),
+    )
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('No address')
+  vi.stubEnv('DOVO_CUA_HOST_URL', `http://127.0.0.1:${address.port}`)
+  vi.stubEnv('DOVO_CUA_HOST_TOKEN', 'secret-host-token')
+
+  try {
+    const enabled = decode(commandsSchema, { cua: '', cuaEnabled: true })
+    const mcp = await cuaAgentServer(enabled, 'auto')
+    expect(mcp).toMatchObject({
+      name: 'dovo_cua',
+      enabled: true,
+      transport: 'stdio',
+      command: bundled,
+      args: ['mcp', '--socket', '/tmp/dovo-embedded-cua.sock'],
+      envValues: { CUA_DRIVER_SOCKET: '/tmp/dovo-embedded-cua.sock' },
+    })
+
+    vi.mocked(exec).mockResolvedValue({ stdout: 'cua-driver 0.81.1', stderr: '' })
+    const checked = await checkCua('')
+    expect(checked).toMatchObject({
+      path: bundled,
+      available: true,
+      bundled: true,
+      embeddedHost: {
+        state: 'running',
+        pid: 4242,
+        generation: 'gen-1',
+        socketPath: '/tmp/dovo-embedded-cua.sock',
+      },
+    })
+    expect(checked.skills).toContain(`Bundled Dovo skill pack:`)
+    expect(checked.skills).toContain(`(v${BUNDLED_CUA_SKILL_VERSION})`)
+
+    const stopped = await cuaAction('', 'stop')
+    expect(stopped.output).toContain('Stopped bundled Cua Driver daemon')
+    expect(stopped.check.embeddedHost?.state).toBe('stopped')
+    expect(calls).toContain('POST /start')
+    expect(calls).toContain('POST /stop')
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
+
+it('loads the bundled 0.81.1 Cua Driver skill pack offline when using the bundled binary', async () => {
+  const bundledSkill = await bundledCuaSkillPath()
+  expect(bundledSkill).toBeTruthy()
+  const skillDir = dirname(bundledSkill!)
+  for (const guide of [
+    'SKILL.md',
+    'WORKFLOW.md',
+    'RUNTIME.md',
+    'BROWSER.md',
+    'RECORDING.md',
+    'VISUAL.md',
+    'EMBEDDING.md',
+    'MACOS.md',
+    'WINDOWS.md',
+    'LINUX.md',
+    'README.md',
+  ]) {
+    expect((await stat(join(skillDir, guide))).isFile()).toBe(true)
+  }
+
+  const bundled = join(directory, binary())
+  await writeFile(bundled, '', { mode: 0o755 })
+  vi.stubEnv('DOVO_CUA_BINARY', bundled)
+
+  const instructions = await cuaSkillInstructions(bundled)
+  expect(instructions).toContain(JSON.stringify(await realpath(bundledSkill!)))
+  expect(instructions).toContain('## cua-driver')
+  expect(instructions).toContain('run_steps')
+  expect(instructions).toContain('run_script')
+  expect(instructions).toContain('get_guide')
+  expect(exec).not.toHaveBeenCalled()
 })

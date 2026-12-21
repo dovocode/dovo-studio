@@ -42,6 +42,7 @@ type Source = {
   computerName: string
   connected: boolean
   connecting: boolean
+  mdxSupported: boolean
 }
 type Entry = Source & { artifact: ArtifactLibraryEntry }
 export default function ArtifactsScreen() {
@@ -72,6 +73,7 @@ export default function ArtifactsScreen() {
           computerName: runtimeComputerName(entry),
           connected: entry.connected,
           connecting: runtimeReachability(entry) === 'connecting',
+          mdxSupported: entry.snapshot?.mdxArtifactsSupported === true,
         })),
     [overviews],
   )
@@ -223,7 +225,11 @@ export default function ArtifactsScreen() {
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={{ gap: 8 }}
                 >
-                  {(['all', 'markdown', 'html', 'svg', 'code'] as const).map((value) => (
+                  {(sources.some((entry) => entry.mdxSupported) ||
+                  entries.some(({ artifact }) => artifact.format === 'mdx')
+                    ? (['all', 'markdown', 'mdx', 'html', 'svg', 'code'] as const)
+                    : (['all', 'markdown', 'html', 'svg', 'code'] as const)
+                  ).map((value) => (
                     <Pressable
                       key={value}
                       accessibilityRole="button"

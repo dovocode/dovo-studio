@@ -4,6 +4,7 @@ import { TaskVisualization } from './task-visualization'
 import { markdownCodeStyle } from './markdown-code-style'
 import { CodeBlock } from './code-block'
 import { MobileFlowDiagram } from './flow-diagram'
+import { MobileMdxUiBlock } from './mdx-ui-blocks'
 import { MobileRichCardList, MobileSvgDiagram } from './rich-ui-blocks'
 import { MathBlock } from './math-block'
 import { ServerImage } from './server-image'
@@ -526,6 +527,13 @@ export const Markdown = memo(function Markdown({
           <MobileSvgDiagram key={part.offset} diagram={part.diagram} source={part.text} />
         ) : part.kind === 'cards' ? (
           <MobileRichCardList key={part.offset} list={part.list} />
+        ) : part.kind === 'mdx-ui' ? (
+          <MobileMdxUiBlock
+            key={part.offset}
+            block={part.block}
+            source={part.text}
+            onOpenFile={taskId ? (path) => void previewFile(path) : undefined}
+          />
         ) : part.kind === 'flow' ? (
           <MobileFlowDiagram key={part.offset} diagram={part.diagram} source={part.text} />
         ) : part.kind === 'mermaid' ? (

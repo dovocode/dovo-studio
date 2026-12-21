@@ -1595,3 +1595,55 @@ it('classifies Claude status, StructuredOutput carrier, and real tool activity s
   ])
   mocks.query.mockReset()
 })
+
+it('handles five_hour_line_reached and conversation_ended terminal reasons', async () => {
+  mocks.query.mockImplementationOnce(() => ({
+    async *[Symbol.asyncIterator]() {
+      yield {
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        terminal_reason: 'five_hour_line_reached',
+        result: '',
+      }
+    },
+    close: vi.fn<() => void>(),
+  }))
+  const baseRun: AgentRun = {
+    agent: {
+      id: 'agent',
+      name: 'Claude',
+      provider: 'claude',
+      endpoint: '',
+      model: '',
+      instructions: '',
+      permission: 'read-only',
+    },
+    cwd: '/tmp',
+    prompt: 'hi',
+    signal: new AbortController().signal,
+    onSession: () => {},
+    onActivity: () => {},
+    onText: () => {},
+    approve: async () => 'deny',
+    ask: async () => null,
+  }
+  await expect(claudeAdapter.run(baseRun)).rejects.toThrow('Claude 5-hour usage limit reached')
+
+  mocks.query.mockImplementationOnce(() => ({
+    async *[Symbol.asyncIterator]() {
+      yield {
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        terminal_reason: 'conversation_ended',
+        result: '',
+      }
+    },
+    close: vi.fn<() => void>(),
+  }))
+  const activities: Array<[string, string | undefined]> = []
+  await claudeAdapter.run({ ...baseRun, onActivity: (text, kind) => activities.push([text, kind]) })
+  expect(activities).toContainEqual(['Claude conversation ended', 'status'])
+  mocks.query.mockReset()
+})

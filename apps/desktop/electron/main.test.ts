@@ -59,6 +59,12 @@ afterAll(() => {
   else Reflect.deleteProperty(process, 'resourcesPath')
 })
 vi.mock('./dictation.js', () => ({ registerDictation: () => ({ dispose: () => {} }) }))
+vi.mock('./cua-host.js', () => ({
+  registerCuaHost: () => ({
+    env: () => ({}),
+    dispose: async () => {},
+  }),
+}))
 vi.mock('electron', () => ({
   app: {
     isPackaged: true,
@@ -175,6 +181,8 @@ vi.mock('./connection-storage.js', () => ({
   registerConnectionStorage: vi.fn<(...args: unknown[]) => void>(),
 }))
 vi.mock('./local-runtime.js', () => ({
+  configureCuaHostEnvironment:
+    vi.fn<typeof import('./local-runtime').configureCuaHostEnvironment>(),
   startLocalRuntime: fixture.start,
   pauseLocalRuntime: fixture.pause,
   stopLocalRuntime: fixture.stop,

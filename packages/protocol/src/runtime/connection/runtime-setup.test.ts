@@ -32,7 +32,7 @@ it('uses the global permission for new tasks of every harness', async () => {
     expect(resolveTaskDefaults(runtime, undefined).harness.permission).toBe('full-access')
     expect(
       resolveTaskDefaults({ ...runtime, permission: 'ask' }, undefined).harness.permission,
-    ).toBe(provider === 'cursor' ? 'read-only' : 'ask')
+    ).toBe('ask')
   }
   const runtime = decode(runtimeDefaultsSchema, { harness: defaultTaskHarness('codex') })
   expect(

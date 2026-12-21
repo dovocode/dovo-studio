@@ -19,11 +19,13 @@ import {
   runtimePreferencesSchema,
   artifactDeletionAt,
   externalArtifactLinks,
+  isInteractiveArtifactFormat,
 } from '@dovo/protocol'
 import type { WorkspaceChange, WorkspaceStore } from '../storage/workspace.js'
 import type { Activity } from '../storage/activity.js'
 import { HttpError } from '../errors.js'
 import { artifactFileBytes, compileArtifactBundle } from './artifact-bundle.js'
+import { compileMdxArtifact } from './artifact-mdx.js'
 
 const stored = mutableStruct({ value: Schema.String })
 const lifecycle = mutableStruct({
@@ -293,13 +295,17 @@ export class Artifacts {
     const target = this.store.taskSummary(targetTaskId)
     if (target.archived || target.archivedAt)
       throw new HttpError(409, 'Reopen the destination thread before adding artifacts')
-    const { title, format, content, language, files, entrypoint } = this.read(taskId, id, revision)
+    const { title, format, content, source, language, files, entrypoint } = this.read(
+      taskId,
+      id,
+      revision,
+    )
     return this.write(
       {
         taskId: targetTaskId,
         title,
         format,
-        content: files ? undefined : content,
+        content: files ? undefined : (source ?? content),
         language,
         files,
         entrypoint,
@@ -336,13 +342,9 @@ export class Artifacts {
     const cached = this.snapshots.get(key)
     if (cached) return cached
     const pending = (async () => {
-      const excerpt =
-        artifact.format === 'html' || artifact.format === 'svg'
-          ? ''
-          : artifact.content.slice(0, 1200)
-      return artifact.format === 'html' || artifact.format === 'svg'
-        ? { image: await render(artifact.content), excerpt }
-        : { excerpt }
+      const interactive = isInteractiveArtifactFormat(artifact.format)
+      const excerpt = interactive ? '' : artifact.content.slice(0, 1200)
+      return interactive ? { image: await render(artifact.content), excerpt } : { excerpt }
     })()
     this.snapshots.set(key, pending)
     // Small raster previews only; never retain artifact bodies in this cache.
@@ -370,14 +372,23 @@ export class Artifacts {
     authorize()
     if (input.files && input.content !== undefined)
       throw new HttpError(400, 'Supply either content or a folder of files')
-    if (input.files && input.format !== 'html')
-      throw new HttpError(400, 'Artifact folders use the HTML format')
+    if (input.files && input.format !== 'html' && input.format !== 'mdx')
+      throw new HttpError(400, 'Artifact folders use the HTML or MDX format')
     if (!input.files && (input.content === undefined || input.entrypoint !== undefined))
-      throw new HttpError(400, 'Supply content, or files and an HTML entrypoint')
-    const entrypoint = input.files ? (input.entrypoint ?? 'index.html') : undefined
-    const content = input.files
-      ? await compileArtifactBundle(input.files, entrypoint ?? 'index.html')
-      : (input.content ?? '')
+      throw new HttpError(400, 'Supply content, or files and an HTML/MDX entrypoint')
+    const defaultEntrypoint = input.format === 'mdx' ? 'index.mdx' : 'index.html'
+    const entrypoint = input.files ? (input.entrypoint ?? defaultEntrypoint) : undefined
+    const source = input.format === 'mdx' && !input.files ? (input.content ?? '') : undefined
+    const content =
+      input.format === 'mdx'
+        ? await compileMdxArtifact(
+            input.files
+              ? { files: input.files, entrypoint: entrypoint ?? 'index.mdx' }
+              : { source: source ?? '' },
+          )
+        : input.files
+          ? await compileArtifactBundle(input.files, entrypoint ?? 'index.html')
+          : (input.content ?? '')
     if (Buffer.byteLength(content, 'utf8') > ARTIFACT_MAX_BYTES)
       throw new HttpError(413, 'Artifact exceeds the 100 MB limit')
     return this.db.transaction(() => {
@@ -392,6 +403,7 @@ export class Artifacts {
         title: input.title,
         format: input.format,
         content,
+        source,
         files: input.files,
         entrypoint,
         fileCount: input.files?.length,
@@ -400,7 +412,7 @@ export class Artifacts {
         createdAt: previous?.createdAt ?? now,
         updatedAt: now,
       })
-      const { content: _, files: _files, ...metadata } = artifact
+      const { content: _, source: _source, files: _files, ...metadata } = artifact
       this.db
         .prepare('INSERT INTO artifacts VALUES (?,?,?,?,?)')
         .run(

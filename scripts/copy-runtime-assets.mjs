@@ -22,6 +22,13 @@ await cp(
   new URL('../packages/runtime/dist/sandbox-image/', import.meta.url),
   { recursive: true },
 )
+
+// Bundle the official Cua Driver skill pack with the runtime for offline, version-locked turns.
+await cp(
+  new URL('../packages/runtime/cua-skill/', import.meta.url),
+  new URL('../packages/runtime/dist/cua-skill/', import.meta.url),
+  { recursive: true },
+)
 const { build: bundle } = await import('esbuild')
 await bundle({
   entryPoints: [

@@ -11,12 +11,15 @@ import {
 } from 'react'
 import {
   canContainFlowDiagram,
+  isMdxUiBlockLanguage,
   isRichCardLanguage,
   isSvgBlockLanguage,
   parseFlowDiagram,
+  parseMdxUiBlock,
   parseRichCardList,
   parseSourceCitationLink,
   parseSvgDiagram,
+  splitMdxUiMarkdown,
   resolveMarkdownLink,
   parseStudioLink,
   studioNavigationURL,
@@ -38,6 +41,7 @@ import { useAppPreferences } from '@dovo/studio-core'
 import { cn } from '../../lib/utils'
 import { FileTypeIcon } from '../../file-tree'
 import { FlowDiagramView } from './flow-diagram'
+import { MdxUiBlockView } from './mdx-ui-blocks'
 import { InlineSourceCitationPill, RichCardListView, SvgDiagramView } from './rich-ui-blocks'
 import { markdownPluginsForLinks } from './markdown-plugins'
 
@@ -240,6 +244,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
           if (
             isSvgBlockLanguage(language) ||
             isRichCardLanguage(language) ||
+            isMdxUiBlockLanguage(language) ||
             canContainFlowDiagram(language)
           ) {
             const rawCode = extractCodeText(codeProps.children)
@@ -251,6 +256,31 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
               if (isRichCardLanguage(language)) {
                 const cards = parseRichCardList(rawCode, language)
                 if (cards) return <RichCardListView list={cards} />
+              }
+              if (isMdxUiBlockLanguage(language)) {
+                const mdxUi = parseMdxUiBlock(rawCode)
+                if (mdxUi) {
+                  return (
+                    <MdxUiBlockView
+                      block={mdxUi}
+                      source={rawCode}
+                      onOpenFile={localFiles?.open}
+                      renderMarkdown={(nested) => (
+                        <MessageResponseImpl
+                          preserveLineBreaks={preserveLineBreaks}
+                          baseURL={baseURL}
+                          fileBaseURL={fileBaseURL}
+                          localFiles={localFiles}
+                          referenceResources={referenceResources}
+                          studioOnly={studioOnly}
+                          previewLink={previewLink}
+                        >
+                          {nested}
+                        </MessageResponseImpl>
+                      )}
+                    />
+                  )
+                }
               }
               if (canContainFlowDiagram(language)) {
                 const diagram = parseFlowDiagram(rawCode, language)
@@ -305,33 +335,95 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
         return <DefaultCode {...codeProps} />
       },
     }),
-    [localFiles, previewLink, referenced.chips],
+    [
+      baseURL,
+      fileBaseURL,
+      localFiles,
+      preserveLineBreaks,
+      previewLink,
+      referenceResources,
+      referenced.chips,
+      studioOnly,
+    ],
   )
-  const props = {
-    className: cn(
-      'studio-markdown min-w-0 max-w-full',
-      preserveLineBreaks && '[&_p]:whitespace-pre-wrap',
+  const mdxSegments = useMemo(() => splitMdxUiMarkdown(referenced.text), [referenced.text])
+  const hasInlineMdxUi = useMemo(
+    () => mdxSegments.some((segment) => segment.kind === 'mdx-ui'),
+    [mdxSegments],
+  )
+  const renderNestedMarkdown = useCallback(
+    (nested: string) => (
+      <MessageResponseImpl
+        preserveLineBreaks={preserveLineBreaks}
+        baseURL={baseURL}
+        fileBaseURL={fileBaseURL}
+        localFiles={localFiles}
+        referenceResources={referenceResources}
+        studioOnly={studioOnly}
+        previewLink={previewLink}
+      >
+        {nested}
+      </MessageResponseImpl>
     ),
-    plugins: markdownPlugins,
-    controls: markdownControls,
-    linkSafety: markdownLinkSafety,
-    codeBlockMaxHeight: 400,
-    tableMaxHeight: 'min(65vh, 36rem)',
-    lineNumbers: false,
-    urlTransform,
-    rehypePlugins,
-    mode: isStreaming ? ('streaming' as const) : ('static' as const),
-    isAnimating: isStreaming,
-    children: referenced.text,
-    components,
+    [
+      baseURL,
+      fileBaseURL,
+      localFiles,
+      preserveLineBreaks,
+      previewLink,
+      referenceResources,
+      studioOnly,
+    ],
+  )
+  const renderMarkdownBlock = (text: string, streaming: boolean) => {
+    const props = {
+      className: cn(
+        'studio-markdown min-w-0 max-w-full',
+        preserveLineBreaks && '[&_p]:whitespace-pre-wrap',
+      ),
+      plugins: markdownPlugins,
+      controls: markdownControls,
+      linkSafety: markdownLinkSafety,
+      codeBlockMaxHeight: 400,
+      tableMaxHeight: 'min(65vh, 36rem)',
+      lineNumbers: false,
+      urlTransform,
+      rehypePlugins,
+      mode: streaming ? ('streaming' as const) : ('static' as const),
+      isAnimating: streaming,
+      children: text,
+      components,
+    }
+    const markdown = <Streamdown {...props} />
+    return /(?:^|\n) {0,3}(?:`{3,}|~{3,})mermaid(?:\s|$)/i.test(text) ? (
+      <Suspense fallback={markdown}>
+        <MermaidResponse {...props} />
+      </Suspense>
+    ) : (
+      markdown
+    )
   }
-  const markdown = <Streamdown {...props} />
-  return /(?:^|\n) {0,3}(?:`{3,}|~{3,})mermaid(?:\s|$)/i.test(children) ? (
-    <Suspense fallback={markdown}>
-      <MermaidResponse {...props} />
-    </Suspense>
-  ) : (
-    markdown
+  if (!hasInlineMdxUi) {
+    return renderMarkdownBlock(referenced.text, isStreaming)
+  }
+  return (
+    <div className="min-w-0 max-w-full">
+      {mdxSegments.map((segment, index) =>
+        segment.kind === 'mdx-ui' ? (
+          <MdxUiBlockView
+            key={`mdx-${segment.offset}`}
+            block={segment.block}
+            source={segment.source}
+            onOpenFile={localFiles?.open}
+            renderMarkdown={renderNestedMarkdown}
+          />
+        ) : (
+          <div key={`md-${segment.offset}`}>
+            {renderMarkdownBlock(segment.text, isStreaming && index === mdxSegments.length - 1)}
+          </div>
+        ),
+      )}
+    </div>
   )
 })
 

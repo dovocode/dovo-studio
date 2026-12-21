@@ -59,6 +59,9 @@ export async function stageDesktopWorkspace(root, target, targetInfo) {
   const dependencies = {
     ws: manifest.dependencies.ws,
     'electron-updater': manifest.dependencies['electron-updater'],
+    ...(manifest.dependencies['@trycua/cua-driver']
+      ? { '@trycua/cua-driver': manifest.dependencies['@trycua/cua-driver'] }
+      : {}),
   }
   await writeFile(file, JSON.stringify({ ...manifest, dependencies }, null, 2))
   return dependencies
