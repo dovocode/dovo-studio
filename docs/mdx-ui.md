@@ -96,6 +96,39 @@ Dovo Studio supports MDX in two places:
 - `<Changelog title="v0.10.0" date="2026-12-21"><Change type="added|changed|fixed|removed|security" scope="desktop">Summary</Change></Changelog>`
 - `<GitCommit hash="9eabc1bd8" message="Fix Cua host" author="Dominic" date="Today" branch="main" files={4} additions={80} deletions={12} />`
 
+### Extended primitives, ops, analytics & product components
+
+- `<Pill label="Region" value="eu-west-1" tone="info" />`
+- `<CopyText label="Token" value="dovo_live_123" masked />`
+- `<Timestamp label="Deployed" value="2026-12-21 11:30" timezone="UTC" relative="2m ago" />`
+- `<Breadcrumb><Crumb label="Workspace" href="https://..." /><Crumb label="Settings" /></Breadcrumb>`
+- `<ColorSwatch hex="#3B82F6" name="Accent" token="--accent-primary" contrast="4.6:1" usage="Primary actions" />`
+- `<Pipeline title="CI" status="pass" duration="4m 12s"><Stage name="Build" status="pass" duration="1m" /><Stage name="Test" status="pass" duration="3m" /></Pipeline>`
+- `<ServiceStatus title="Core"><Service name="API" status="operational" latency="24ms" uptime="99.98%" region="eu-west" /></ServiceStatus>`
+- `<AlertRule name="High 5xx" severity="high" condition="rate(http_5xx[5m]) > 0.02" threshold="2%" window="5m" status="active" runbookHref="https://..." />`
+- `<DependencyList title="Packages"><Dep name="react" version="19.3.1" latest="19.3.1" kind="prod" status="ok" license="MIT" /></DependencyList>`
+- `<PermissionMatrix title="RBAC" columns={["Read", "Write", "Admin"]}><PermRow role="Owner" permissions={["yes", "yes", "yes"]} /></PermissionMatrix>`
+- `<Benchmark title="Decode" unit="ms" lowerIsBetter><BenchRow name="v2" value={14} baseline={42} tone="success" /></Benchmark>`
+- `<Trace title="POST /tasks" totalMs={120}><Span name="auth" start={0} duration={12} service="api" /><Span name="db.insert" start={12} duration={48} service="postgres" depth={1} /></Trace>`
+- `<SqlQuery title="Active threads" dialect="postgres" duration="4.2ms" rows={18} plan="Index Scan">SELECT id, title FROM threads WHERE archived = false LIMIT 20;</SqlQuery>`
+- `<Vulnerability id="CVE-2026-1234" title="Path traversal" severity="high" cvss={8.1} package="tar" fixedIn="7.5.2" href="https://...">Upgrade to 7.5.2.</Vulnerability>`
+- `<Migration title="20261221_mdx"><MigStep order="01" title="Add index" reversible status="applied">Concurrent index creation.</MigStep></Migration>`
+- `<StatRow title="Today"><StatItem label="Runs" value="142" delta="+12%" tone="success" /><StatItem label="Failures" value="1" tone="warning" /></StatRow>`
+- `<StackedBar title="Bundle" unit="KB"><Segment label="Core" value={120} tone="info" /><Segment label="UI" value={80} tone="success" /></StackedBar>`
+- `<Funnel title="Pairing"><FunnelStep label="Opened" value={1000} /><FunnelStep label="Paired" value={840} tone="success" /></Funnel>`
+- `<Scorecard title="Release readiness" grade="A"><ScoreRow label="Tests" score={98} max={100} weight="40%" tone="success" /></Scorecard>`
+- `<Matrix title="Risk" rows={["High", "Low"]} cols={["Near", "Far"]}><MatrixCell row={0} col={0} label="Auth" tone="danger" /></Matrix>`
+- `<Kanban title="Sprint"><KanbanColumn title="Doing" tone="info"><KanbanCard title="Ship MDX" tag="ui" assignee="dominic" priority="P1" /></KanbanColumn></Kanban>`
+- `<DecisionRecord id="ADR-14" title="Zero-JS inline MDX" status="accepted" date="2026-12-21" owner="Dominic" context="..." decision="..." consequences="..." />`
+- `<ReleaseNotes version="v0.10.0" channel="nightly" date="2026-12-21"><ReleaseItem kind="feature" title="30 new MDX components" pr="#58" /></ReleaseNotes>`
+- `<IssueCard key="DOVO-42" title="Stabilize PiP" state="in-progress" priority="P1" assignee="dominic" labels={["desktop", "pip"]} href="https://..." />`
+- `<PullRequest number="58" title="Add 30 MDX components" state="open" author="DominicVonk" sourceBranch="feat/mdx" targetBranch="main" additions={900} deletions={20} checks="19/19" href="https://..." />`
+- `<EmptyState title="No alerts" description="All systems are healthy." badge="Clear" tone="success" actionLabel="View docs" href="https://..." />`
+- `<FeatureGrid title="Highlights" cols={2}><Feature title="Zero JS" badge="Safe" tone="success">Strict AST parsing.</Feature></FeatureGrid>`
+- `<PricingTable title="Plans"><Plan name="Local" price="$0" period="mo" badge="Default" highlighted features={["Self-hosted", "Unlimited runs"]} /></PricingTable>`
+- `<ApiParamList title="POST /api/artifacts"><Param name="title" type="string" in="body" required>Artifact title.</Param></ApiParamList>`
+- `<KeyboardShortcuts title="Navigation"><Shortcut keys={["⌘", "K"]} action="Command palette" scope="Global" /></KeyboardShortcuts>`
+
 ## Sandboxed MDX artifacts (`format: "mdx"`)
 
 When creating an artifact with `artifact_create`, `format` defaults to `"mdx"`. The runtime compiles
@@ -104,7 +137,7 @@ single-file `.mdx` or multi-file folders (`entrypoint: "index.mdx"` + relative
 
 - Allowed imports: `'react'`, `'dovo/ui'`, and relative files inside the artifact folder. External
   npm packages and host filesystem imports (`node:fs`, etc.) are rejected.
-- All 49 inline components above are pre-injected into MDX scope (including helper components
+- All 79 inline components above are pre-injected into MDX scope (including helper components
   declared inside `.mdx` files), plus interactive artifact-only components from `dovo/ui`:
   - `<DataTable columns={[...]} rows={[...]} searchable />` — Sortable, searchable table.
   - `<JsonViewer title="Payload" data={obj} defaultExpandDepth={2} />` — Collapsible, searchable

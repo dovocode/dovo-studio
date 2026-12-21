@@ -24,6 +24,18 @@ export type MdxUiStatusDotKind = 'online' | 'active' | 'idle' | 'warning' | 'err
 export type MdxUiTestStatus = 'pass' | 'fail' | 'skip'
 export type MdxUiChangeType = 'added' | 'changed' | 'fixed' | 'removed' | 'security'
 export type MdxUiMilestoneStatus = 'done' | 'active' | 'planned' | 'blocked'
+export type MdxUiPipelineStageStatus = 'pass' | 'fail' | 'running' | 'pending' | 'skipped'
+export type MdxUiServiceHealth = 'operational' | 'degraded' | 'outage' | 'maintenance'
+export type MdxUiAlertRuleStatus = 'active' | 'firing' | 'silenced' | 'ok'
+export type MdxUiDepKind = 'prod' | 'dev' | 'peer' | 'optional'
+export type MdxUiDepStatus = 'ok' | 'outdated' | 'vulnerable'
+export type MdxUiTraceSpanStatus = 'ok' | 'error' | 'slow'
+export type MdxUiMigrationStatus = 'pending' | 'applied' | 'rolled-back' | 'failed'
+export type MdxUiDecisionStatus = 'proposed' | 'accepted' | 'deprecated' | 'superseded'
+export type MdxUiReleaseItemKind = 'feature' | 'fix' | 'breaking' | 'perf' | 'security'
+export type MdxUiIssueState = 'open' | 'in-progress' | 'closed' | 'merged'
+export type MdxUiPrState = 'open' | 'merged' | 'closed' | 'draft'
+export type MdxUiApiParamLocation = 'query' | 'path' | 'header' | 'body' | 'cookie'
 
 export type MdxUiNode =
   | { readonly kind: 'text'; readonly text: string }
@@ -357,6 +369,219 @@ export type MdxUiNode =
       readonly title?: string
       readonly milestones: readonly MdxUiMilestone[]
     }
+  | {
+      readonly kind: 'pill'
+      readonly label: string
+      readonly value?: string
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'copy-text'
+      readonly value: string
+      readonly label?: string
+      readonly masked: boolean
+      readonly monospace: boolean
+    }
+  | {
+      readonly kind: 'timestamp'
+      readonly value: string
+      readonly label?: string
+      readonly relative?: string
+      readonly timezone?: string
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'breadcrumb'
+      readonly items: readonly MdxUiCrumb[]
+    }
+  | {
+      readonly kind: 'color-swatch'
+      readonly hex: string
+      readonly name?: string
+      readonly token?: string
+      readonly usage?: string
+      readonly contrast?: string
+    }
+  | {
+      readonly kind: 'pipeline'
+      readonly title?: string
+      readonly status?: MdxUiPipelineStageStatus
+      readonly duration?: string
+      readonly stages: readonly MdxUiPipelineStage[]
+    }
+  | {
+      readonly kind: 'service-status'
+      readonly title?: string
+      readonly services: readonly MdxUiServiceItem[]
+    }
+  | {
+      readonly kind: 'alert-rule'
+      readonly name: string
+      readonly severity: MdxUiFindingSeverity
+      readonly condition: string
+      readonly threshold?: string
+      readonly window?: string
+      readonly status: MdxUiAlertRuleStatus
+      readonly runbookHref?: string
+    }
+  | {
+      readonly kind: 'dependency-list'
+      readonly title?: string
+      readonly items: readonly MdxUiDependencyItem[]
+    }
+  | {
+      readonly kind: 'permission-matrix'
+      readonly title?: string
+      readonly columns: readonly string[]
+      readonly rows: readonly MdxUiPermissionRow[]
+    }
+  | {
+      readonly kind: 'benchmark'
+      readonly title?: string
+      readonly unit?: string
+      readonly lowerIsBetter: boolean
+      readonly rows: readonly MdxUiBenchmarkRow[]
+    }
+  | {
+      readonly kind: 'trace'
+      readonly title?: string
+      readonly totalMs: number
+      readonly spans: readonly MdxUiTraceSpan[]
+    }
+  | {
+      readonly kind: 'sql-query'
+      readonly title?: string
+      readonly dialect?: string
+      readonly duration?: string
+      readonly rows?: number
+      readonly query: string
+      readonly plan?: string
+    }
+  | {
+      readonly kind: 'vulnerability'
+      readonly id: string
+      readonly title: string
+      readonly severity: MdxUiFindingSeverity
+      readonly cvss?: number
+      readonly pkg?: string
+      readonly fixedIn?: string
+      readonly href?: string
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'migration'
+      readonly title?: string
+      readonly steps: readonly MdxUiMigrationStep[]
+    }
+  | {
+      readonly kind: 'stat-row'
+      readonly title?: string
+      readonly items: readonly MdxUiStatRowItem[]
+    }
+  | {
+      readonly kind: 'stacked-bar'
+      readonly title?: string
+      readonly unit?: string
+      readonly segments: readonly MdxUiStackedSegment[]
+    }
+  | {
+      readonly kind: 'funnel'
+      readonly title?: string
+      readonly unit?: string
+      readonly steps: readonly MdxUiFunnelStep[]
+    }
+  | {
+      readonly kind: 'scorecard'
+      readonly title?: string
+      readonly grade?: string
+      readonly rows: readonly MdxUiScoreRow[]
+    }
+  | {
+      readonly kind: 'matrix'
+      readonly title?: string
+      readonly rows: readonly string[]
+      readonly cols: readonly string[]
+      readonly cells: readonly MdxUiMatrixCell[]
+    }
+  | {
+      readonly kind: 'kanban'
+      readonly title?: string
+      readonly columns: readonly MdxUiKanbanColumn[]
+    }
+  | {
+      readonly kind: 'decision-record'
+      readonly id?: string
+      readonly title: string
+      readonly status: MdxUiDecisionStatus
+      readonly date?: string
+      readonly owner?: string
+      readonly context?: string
+      readonly decision?: string
+      readonly consequences?: string
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'release-notes'
+      readonly version: string
+      readonly date?: string
+      readonly channel?: string
+      readonly items: readonly MdxUiReleaseItem[]
+    }
+  | {
+      readonly kind: 'issue-card'
+      readonly key: string
+      readonly title: string
+      readonly state: MdxUiIssueState
+      readonly priority?: string
+      readonly assignee?: string
+      readonly labels: readonly string[]
+      readonly href?: string
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'pull-request'
+      readonly number: string
+      readonly title: string
+      readonly state: MdxUiPrState
+      readonly author?: string
+      readonly sourceBranch?: string
+      readonly targetBranch?: string
+      readonly additions?: number
+      readonly deletions?: number
+      readonly checks?: string
+      readonly href?: string
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'empty-state'
+      readonly title: string
+      readonly description?: string
+      readonly badge?: string
+      readonly tone: MdxUiTone
+      readonly actionLabel?: string
+      readonly href?: string
+    }
+  | {
+      readonly kind: 'feature-grid'
+      readonly title?: string
+      readonly cols: 2 | 3
+      readonly items: readonly MdxUiFeatureItem[]
+    }
+  | {
+      readonly kind: 'pricing-table'
+      readonly title?: string
+      readonly plans: readonly MdxUiPricingPlan[]
+    }
+  | {
+      readonly kind: 'api-param-list'
+      readonly title?: string
+      readonly params: readonly MdxUiApiParam[]
+    }
+  | {
+      readonly kind: 'keyboard-shortcuts'
+      readonly title?: string
+      readonly shortcuts: readonly MdxUiShortcutItem[]
+    }
 
 export type MdxUiFindingNode = Extract<MdxUiNode, { readonly kind: 'finding' }>
 
@@ -506,6 +731,152 @@ export interface MdxUiMilestone {
   readonly children: readonly MdxUiNode[]
 }
 
+export interface MdxUiCrumb {
+  readonly label: string
+  readonly href?: string
+}
+
+export interface MdxUiPipelineStage {
+  readonly name: string
+  readonly status: MdxUiPipelineStageStatus
+  readonly duration?: string
+  readonly detail?: string
+}
+
+export interface MdxUiServiceItem {
+  readonly name: string
+  readonly status: MdxUiServiceHealth
+  readonly latency?: string
+  readonly uptime?: string
+  readonly region?: string
+}
+
+export interface MdxUiDependencyItem {
+  readonly name: string
+  readonly version: string
+  readonly latest?: string
+  readonly license?: string
+  readonly kind: MdxUiDepKind
+  readonly status: MdxUiDepStatus
+}
+
+export interface MdxUiPermissionRow {
+  readonly role: string
+  readonly permissions: readonly string[]
+}
+
+export interface MdxUiBenchmarkRow {
+  readonly name: string
+  readonly value: number
+  readonly baseline?: number
+  readonly unit?: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiTraceSpan {
+  readonly name: string
+  readonly startMs: number
+  readonly durationMs: number
+  readonly service?: string
+  readonly status: MdxUiTraceSpanStatus
+  readonly depth: number
+}
+
+export interface MdxUiMigrationStep {
+  readonly order?: string
+  readonly title: string
+  readonly reversible: boolean
+  readonly status: MdxUiMigrationStatus
+  readonly children: readonly MdxUiNode[]
+}
+
+export interface MdxUiStatRowItem {
+  readonly label: string
+  readonly value: string
+  readonly delta?: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiStackedSegment {
+  readonly label: string
+  readonly value: number
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiFunnelStep {
+  readonly label: string
+  readonly value: number
+  readonly note?: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiScoreRow {
+  readonly label: string
+  readonly score: number
+  readonly max: number
+  readonly weight?: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiMatrixCell {
+  readonly row: number
+  readonly col: number
+  readonly label: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiKanbanCard {
+  readonly title: string
+  readonly tag?: string
+  readonly assignee?: string
+  readonly priority?: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiKanbanColumn {
+  readonly title: string
+  readonly tone: MdxUiTone
+  readonly cards: readonly MdxUiKanbanCard[]
+}
+
+export interface MdxUiReleaseItem {
+  readonly kind: MdxUiReleaseItemKind
+  readonly title: string
+  readonly pr?: string
+  readonly detail?: string
+}
+
+export interface MdxUiFeatureItem {
+  readonly title: string
+  readonly badge?: string
+  readonly tone: MdxUiTone
+  readonly children: readonly MdxUiNode[]
+}
+
+export interface MdxUiPricingPlan {
+  readonly name: string
+  readonly price: string
+  readonly period?: string
+  readonly badge?: string
+  readonly highlighted: boolean
+  readonly features: readonly string[]
+}
+
+export interface MdxUiApiParam {
+  readonly name: string
+  readonly type: string
+  readonly location?: MdxUiApiParamLocation
+  readonly required: boolean
+  readonly defaultValue?: string
+  readonly description?: string
+}
+
+export interface MdxUiShortcutItem {
+  readonly keys: readonly string[]
+  readonly action: string
+  readonly scope?: string
+}
+
 export interface MdxUiBlock {
   readonly nodes: readonly MdxUiNode[]
 }
@@ -520,9 +891,9 @@ export type MdxUiMarkdownSegment =
     }
 
 const MDX_UI_LANGUAGES = new Set(['mdx', 'mdx-ui', 'dovo-ui'])
-const MAX_SOURCE_BYTES = 64_000
+const MAX_SOURCE_BYTES = 128_000
 const MAX_DEPTH = 8
-const MAX_NODES = 120
+const MAX_NODES = 300
 
 const TOP_LEVEL_TAGS = new Set([
   'Callout',
@@ -576,6 +947,36 @@ const TOP_LEVEL_TAGS = new Set([
   'Gauge',
   'Heatmap',
   'Roadmap',
+  'Pill',
+  'CopyText',
+  'Timestamp',
+  'Breadcrumb',
+  'ColorSwatch',
+  'Pipeline',
+  'ServiceStatus',
+  'AlertRule',
+  'DependencyList',
+  'PermissionMatrix',
+  'Benchmark',
+  'Trace',
+  'SqlQuery',
+  'Vulnerability',
+  'Migration',
+  'StatRow',
+  'StackedBar',
+  'Funnel',
+  'Scorecard',
+  'Matrix',
+  'Kanban',
+  'DecisionRecord',
+  'ReleaseNotes',
+  'IssueCard',
+  'PullRequest',
+  'EmptyState',
+  'FeatureGrid',
+  'PricingTable',
+  'ApiParamList',
+  'KeyboardShortcuts',
 ])
 
 const ALL_ALLOWED_TAGS = new Set([
@@ -605,12 +1006,40 @@ const ALL_ALLOWED_TAGS = new Set([
   'Change',
   'HeatRow',
   'Milestone',
+  'Crumb',
+  'Stage',
+  'Service',
+  'Dep',
+  'PermRow',
+  'BenchRow',
+  'Span',
+  'MigStep',
+  'StatItem',
+  'Segment',
+  'FunnelStep',
+  'ScoreRow',
+  'MatrixCell',
+  'KanbanColumn',
+  'KanbanCard',
+  'ReleaseItem',
+  'Feature',
+  'Plan',
+  'Param',
+  'Shortcut',
 ])
 
-const RAW_TEXT_TAGS = new Set(['Mermaid', 'Diff', 'CodeBlock', 'Terminal', 'Request', 'Response'])
+const RAW_TEXT_TAGS = new Set([
+  'Mermaid',
+  'Diff',
+  'CodeBlock',
+  'Terminal',
+  'Request',
+  'Response',
+  'SqlQuery',
+])
 
 const TOP_LEVEL_TAG_HINT =
-  /<(?:Callout|Card|Metric|Badge|Progress|Grid|Stack|Row|Tabs|Details|Steps|KeyValue|BarChart|Mermaid|Diff|CodeBlock|Terminal|Timeline|FileTree|Compare|Table|ReviewList|Finding|Checklist|Http|Endpoint|Log|Sparkline|DonutChart|Command|FileRef|Kbd|StatusDot|TagList|Rating|Avatar|LinkCard|Banner|Accordion|Quote|Divider|ProsCons|DefinitionList|TestResults|EnvVars|Schema|Changelog|GitCommit|Gauge|Heatmap|Roadmap)(?=[\s/>])/
+  /<(?:Callout|Card|Metric|Badge|Progress|Grid|Stack|Row|Tabs|Details|Steps|KeyValue|BarChart|Mermaid|Diff|CodeBlock|Terminal|Timeline|FileTree|Compare|Table|ReviewList|Finding|Checklist|Http|Endpoint|Log|Sparkline|DonutChart|Command|FileRef|Kbd|StatusDot|TagList|Rating|Avatar|LinkCard|Banner|Accordion|Quote|Divider|ProsCons|DefinitionList|TestResults|EnvVars|Schema|Changelog|GitCommit|Gauge|Heatmap|Roadmap|Pill|CopyText|Timestamp|Breadcrumb|ColorSwatch|Pipeline|ServiceStatus|AlertRule|DependencyList|PermissionMatrix|Benchmark|Trace|SqlQuery|Vulnerability|Migration|StatRow|StackedBar|Funnel|Scorecard|Matrix|Kanban|DecisionRecord|ReleaseNotes|IssueCard|PullRequest|EmptyState|FeatureGrid|PricingTable|ApiParamList|KeyboardShortcuts)(?=[\s/>])/
 
 const STATUS_DOT_KINDS = new Set<MdxUiStatusDotKind>([
   'online',
@@ -623,6 +1052,52 @@ const STATUS_DOT_KINDS = new Set<MdxUiStatusDotKind>([
 const TEST_STATUSES = new Set<MdxUiTestStatus>(['pass', 'fail', 'skip'])
 const CHANGE_TYPES = new Set<MdxUiChangeType>(['added', 'changed', 'fixed', 'removed', 'security'])
 const MILESTONE_STATUSES = new Set<MdxUiMilestoneStatus>(['done', 'active', 'planned', 'blocked'])
+const PIPELINE_STAGE_STATUSES = new Set<MdxUiPipelineStageStatus>([
+  'pass',
+  'fail',
+  'running',
+  'pending',
+  'skipped',
+])
+const SERVICE_HEALTHS = new Set<MdxUiServiceHealth>([
+  'operational',
+  'degraded',
+  'outage',
+  'maintenance',
+])
+const ALERT_RULE_STATUSES = new Set<MdxUiAlertRuleStatus>(['active', 'firing', 'silenced', 'ok'])
+const DEP_KINDS = new Set<MdxUiDepKind>(['prod', 'dev', 'peer', 'optional'])
+const DEP_STATUSES = new Set<MdxUiDepStatus>(['ok', 'outdated', 'vulnerable'])
+const TRACE_SPAN_STATUSES = new Set<MdxUiTraceSpanStatus>(['ok', 'error', 'slow'])
+const MIGRATION_STATUSES = new Set<MdxUiMigrationStatus>([
+  'pending',
+  'applied',
+  'rolled-back',
+  'failed',
+])
+const DECISION_STATUSES = new Set<MdxUiDecisionStatus>([
+  'proposed',
+  'accepted',
+  'deprecated',
+  'superseded',
+])
+const RELEASE_ITEM_KINDS = new Set<MdxUiReleaseItemKind>([
+  'feature',
+  'fix',
+  'breaking',
+  'perf',
+  'security',
+])
+const ISSUE_STATES = new Set<MdxUiIssueState>(['open', 'in-progress', 'closed', 'merged'])
+const PR_STATES = new Set<MdxUiPrState>(['open', 'merged', 'closed', 'draft'])
+const API_PARAM_LOCATIONS = new Set<MdxUiApiParamLocation>([
+  'query',
+  'path',
+  'header',
+  'body',
+  'cookie',
+])
+const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
 
 const TONES = new Set<MdxUiTone>(['neutral', 'info', 'success', 'warning', 'danger'])
 const CALLOUT_VARIANTS = new Set<MdxUiCalloutVariant>([
@@ -2117,6 +2592,658 @@ function convertElement(el: RawElement): MdxUiNode | null {
       }
       if (milestones.length === 0) return null
       return { kind: 'roadmap', title: asString(el.attrs.title), milestones }
+    }
+    case 'Pill': {
+      const label = asString(el.attrs.label) ?? plainTextOf(el.children)
+      if (!label) return null
+      return {
+        kind: 'pill',
+        label,
+        value: asString(el.attrs.value),
+        tone: asTone(el.attrs.tone, 'neutral'),
+      }
+    }
+    case 'CopyText': {
+      const value = asString(el.attrs.value ?? el.attrs.text) ?? plainTextOf(el.children)
+      if (!value) return null
+      return {
+        kind: 'copy-text',
+        value,
+        label: asString(el.attrs.label),
+        masked: asBoolean(el.attrs.masked ?? el.attrs.secret, false),
+        monospace: asBoolean(el.attrs.monospace ?? el.attrs.mono, true),
+      }
+    }
+    case 'Timestamp': {
+      const value =
+        asString(el.attrs.value ?? el.attrs.time ?? el.attrs.date) ?? plainTextOf(el.children)
+      if (!value) return null
+      return {
+        kind: 'timestamp',
+        value,
+        label: asString(el.attrs.label),
+        relative: asString(el.attrs.relative),
+        timezone: asString(el.attrs.timezone ?? el.attrs.tz),
+        tone: asTone(el.attrs.tone, 'neutral'),
+      }
+    }
+    case 'Breadcrumb': {
+      const items: MdxUiCrumb[] = []
+      const attrItems = asStringArray(el.attrs.items)
+      if (attrItems) {
+        for (const label of attrItems) items.push({ label })
+      }
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Crumb' && child.tag !== 'Item') return null
+        const label =
+          asString(child.attrs.label ?? child.attrs.title) ?? plainTextOf(child.children)
+        if (!label) return null
+        const rawHref = asString(child.attrs.href)
+        const href = rawHref !== undefined ? safeHttpUrl(rawHref) : undefined
+        if (rawHref !== undefined && !href) return null
+        items.push({ label, href })
+      }
+      if (items.length === 0) return null
+      return { kind: 'breadcrumb', items }
+    }
+    case 'ColorSwatch': {
+      const hex = (asString(el.attrs.hex ?? el.attrs.color ?? el.attrs.value) ?? '').trim()
+      if (!hex || !SAFE_HEX_COLOR_RE.test(hex)) return null
+      return {
+        kind: 'color-swatch',
+        hex,
+        name: asString(el.attrs.name ?? el.attrs.label),
+        token: asString(el.attrs.token),
+        usage: asString(el.attrs.usage),
+        contrast: asString(el.attrs.contrast),
+      }
+    }
+    case 'Pipeline': {
+      const stages: MdxUiPipelineStage[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Stage' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name ?? child.attrs.label ?? child.attrs.title)
+        if (!name) return null
+        const rawStatus = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiPipelineStageStatus =
+          rawStatus && PIPELINE_STAGE_STATUSES.has(rawStatus as MdxUiPipelineStageStatus)
+            ? (rawStatus as MdxUiPipelineStageStatus)
+            : 'pending'
+        stages.push({
+          name,
+          status,
+          duration: asString(child.attrs.duration),
+          detail: asString(child.attrs.detail) ?? (plainTextOf(child.children) || undefined),
+        })
+      }
+      if (stages.length === 0) return null
+      const rawOverall = asString(el.attrs.status)?.toLowerCase()
+      const status =
+        rawOverall && PIPELINE_STAGE_STATUSES.has(rawOverall as MdxUiPipelineStageStatus)
+          ? (rawOverall as MdxUiPipelineStageStatus)
+          : undefined
+      return {
+        kind: 'pipeline',
+        title: asString(el.attrs.title),
+        status,
+        duration: asString(el.attrs.duration),
+        stages,
+      }
+    }
+    case 'ServiceStatus': {
+      const services: MdxUiServiceItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Service' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name ?? child.attrs.label ?? child.attrs.title)
+        if (!name) return null
+        const rawStatus = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiServiceHealth =
+          rawStatus && SERVICE_HEALTHS.has(rawStatus as MdxUiServiceHealth)
+            ? (rawStatus as MdxUiServiceHealth)
+            : 'operational'
+        services.push({
+          name,
+          status,
+          latency: asString(child.attrs.latency),
+          uptime: asString(child.attrs.uptime),
+          region: asString(child.attrs.region),
+        })
+      }
+      if (services.length === 0) return null
+      return { kind: 'service-status', title: asString(el.attrs.title), services }
+    }
+    case 'AlertRule': {
+      const name = asString(el.attrs.name ?? el.attrs.title)
+      const condition = asString(el.attrs.condition ?? el.attrs.expr) ?? plainTextOf(el.children)
+      if (!name || !condition) return null
+      const rawSev = asString(el.attrs.severity)?.toLowerCase()
+      const severity: MdxUiFindingSeverity =
+        rawSev && FINDING_SEVERITIES.has(rawSev as MdxUiFindingSeverity)
+          ? (rawSev as MdxUiFindingSeverity)
+          : 'medium'
+      const rawStatus = asString(el.attrs.status)?.toLowerCase()
+      const status: MdxUiAlertRuleStatus =
+        rawStatus && ALERT_RULE_STATUSES.has(rawStatus as MdxUiAlertRuleStatus)
+          ? (rawStatus as MdxUiAlertRuleStatus)
+          : 'active'
+      const rawHref = asString(el.attrs.runbookHref ?? el.attrs.href)
+      const runbookHref = rawHref !== undefined ? safeHttpUrl(rawHref) : undefined
+      if (rawHref !== undefined && !runbookHref) return null
+      return {
+        kind: 'alert-rule',
+        name,
+        severity,
+        condition,
+        threshold: asString(el.attrs.threshold),
+        window: asString(el.attrs.window),
+        status,
+        runbookHref,
+      }
+    }
+    case 'DependencyList': {
+      const items: MdxUiDependencyItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Dep' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name ?? child.attrs.package)
+        const version = asString(child.attrs.version)
+        if (!name || !version) return null
+        const rawKind = asString(child.attrs.kind)?.toLowerCase()
+        const kind: MdxUiDepKind =
+          rawKind && DEP_KINDS.has(rawKind as MdxUiDepKind) ? (rawKind as MdxUiDepKind) : 'prod'
+        const rawStatus = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiDepStatus =
+          rawStatus && DEP_STATUSES.has(rawStatus as MdxUiDepStatus)
+            ? (rawStatus as MdxUiDepStatus)
+            : 'ok'
+        items.push({
+          name,
+          version,
+          latest: asString(child.attrs.latest),
+          license: asString(child.attrs.license),
+          kind,
+          status,
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'dependency-list', title: asString(el.attrs.title), items }
+    }
+    case 'PermissionMatrix': {
+      const columns = asStringArray(el.attrs.columns ?? el.attrs.cols) ?? []
+      const rows: MdxUiPermissionRow[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'PermRow' && child.tag !== 'Row' && child.tag !== 'Item') return null
+        const role = asString(child.attrs.role ?? child.attrs.label ?? child.attrs.name)
+        const permissions = asStringArray(child.attrs.permissions ?? child.attrs.values) ?? []
+        if (!role || permissions.length === 0) return null
+        rows.push({ role, permissions })
+      }
+      if (columns.length === 0 || rows.length === 0) return null
+      return { kind: 'permission-matrix', title: asString(el.attrs.title), columns, rows }
+    }
+    case 'Benchmark': {
+      const rows: MdxUiBenchmarkRow[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'BenchRow' && child.tag !== 'Row' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name ?? child.attrs.label)
+        const value = asNumber(child.attrs.value)
+        if (!name || value === undefined) return null
+        rows.push({
+          name,
+          value,
+          baseline: asNumber(child.attrs.baseline),
+          unit: asString(child.attrs.unit),
+          tone: asTone(child.attrs.tone, 'info'),
+        })
+      }
+      if (rows.length === 0) return null
+      return {
+        kind: 'benchmark',
+        title: asString(el.attrs.title),
+        unit: asString(el.attrs.unit),
+        lowerIsBetter: asBoolean(el.attrs.lowerIsBetter, true),
+        rows,
+      }
+    }
+    case 'Trace': {
+      const spans: MdxUiTraceSpan[] = []
+      let maxEnd = 0
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Span' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name ?? child.attrs.label)
+        const startMs = asNumber(child.attrs.start ?? child.attrs.startMs) ?? 0
+        const durationMs = asNumber(child.attrs.duration ?? child.attrs.durationMs)
+        if (!name || durationMs === undefined || durationMs < 0 || startMs < 0) return null
+        const rawStatus = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiTraceSpanStatus =
+          rawStatus && TRACE_SPAN_STATUSES.has(rawStatus as MdxUiTraceSpanStatus)
+            ? (rawStatus as MdxUiTraceSpanStatus)
+            : 'ok'
+        const depth = Math.max(0, Math.min(8, Math.round(asNumber(child.attrs.depth) ?? 0)))
+        maxEnd = Math.max(maxEnd, startMs + durationMs)
+        spans.push({
+          name,
+          startMs,
+          durationMs,
+          service: asString(child.attrs.service),
+          status,
+          depth,
+        })
+      }
+      if (spans.length === 0) return null
+      const totalMs = Math.max(asNumber(el.attrs.totalMs ?? el.attrs.total) ?? maxEnd, maxEnd, 1)
+      return { kind: 'trace', title: asString(el.attrs.title), totalMs, spans }
+    }
+    case 'SqlQuery': {
+      const query = asString(el.attrs.query) ?? dedent(plainTextOf(el.children))
+      if (!query) return null
+      return {
+        kind: 'sql-query',
+        title: asString(el.attrs.title),
+        dialect: asString(el.attrs.dialect ?? el.attrs.engine),
+        duration: asString(el.attrs.duration),
+        rows: asNumber(el.attrs.rows),
+        query,
+        plan: asString(el.attrs.plan),
+      }
+    }
+    case 'Vulnerability': {
+      const id = asString(el.attrs.id ?? el.attrs.cve)
+      const title = asString(el.attrs.title)
+      if (!id || !title) return null
+      const rawSev = asString(el.attrs.severity)?.toLowerCase()
+      const severity: MdxUiFindingSeverity =
+        rawSev && FINDING_SEVERITIES.has(rawSev as MdxUiFindingSeverity)
+          ? (rawSev as MdxUiFindingSeverity)
+          : 'high'
+      const rawHref = asString(el.attrs.href)
+      const href = rawHref !== undefined ? safeHttpUrl(rawHref) : undefined
+      if (rawHref !== undefined && !href) return null
+      const children = convertChildren(el.children)
+      if (!children) return null
+      const cvss = asNumber(el.attrs.cvss)
+      return {
+        kind: 'vulnerability',
+        id,
+        title,
+        severity,
+        cvss: cvss !== undefined ? Math.max(0, Math.min(10, cvss)) : undefined,
+        pkg: asString(el.attrs.package ?? el.attrs.pkg),
+        fixedIn: asString(el.attrs.fixedIn),
+        href,
+        children,
+      }
+    }
+    case 'Migration': {
+      const steps: MdxUiMigrationStep[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'MigStep' && child.tag !== 'Step' && child.tag !== 'Item') return null
+        const title = asString(child.attrs.title ?? child.attrs.label)
+        if (!title) return null
+        const rawStatus = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiMigrationStatus =
+          rawStatus && MIGRATION_STATUSES.has(rawStatus as MdxUiMigrationStatus)
+            ? (rawStatus as MdxUiMigrationStatus)
+            : 'pending'
+        const stepChildren = convertChildren(child.children)
+        if (!stepChildren) return null
+        steps.push({
+          order: asString(child.attrs.order ?? child.attrs.id),
+          title,
+          reversible: asBoolean(child.attrs.reversible, true),
+          status,
+          children: stepChildren,
+        })
+      }
+      if (steps.length === 0) return null
+      return { kind: 'migration', title: asString(el.attrs.title), steps }
+    }
+    case 'StatRow': {
+      const items: MdxUiStatRowItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'StatItem' && child.tag !== 'Item') return null
+        const label = asString(child.attrs.label)
+        const value = asString(child.attrs.value) ?? plainTextOf(child.children)
+        if (!label || !value) return null
+        items.push({
+          label,
+          value,
+          delta: asString(child.attrs.delta),
+          tone: asTone(child.attrs.tone, 'neutral'),
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'stat-row', title: asString(el.attrs.title), items }
+    }
+    case 'StackedBar': {
+      const segments: MdxUiStackedSegment[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Segment' && child.tag !== 'Slice' && child.tag !== 'Item') return null
+        const label = asString(child.attrs.label)
+        const value = asNumber(child.attrs.value)
+        if (!label || value === undefined || value < 0) return null
+        segments.push({ label, value, tone: asTone(child.attrs.tone, 'info') })
+      }
+      if (segments.length === 0) return null
+      return {
+        kind: 'stacked-bar',
+        title: asString(el.attrs.title),
+        unit: asString(el.attrs.unit),
+        segments,
+      }
+    }
+    case 'Funnel': {
+      const steps: MdxUiFunnelStep[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'FunnelStep' && child.tag !== 'Step' && child.tag !== 'Item') return null
+        const label = asString(child.attrs.label ?? child.attrs.title)
+        const value = asNumber(child.attrs.value)
+        if (!label || value === undefined || value < 0) return null
+        steps.push({
+          label,
+          value,
+          note: asString(child.attrs.note) ?? (plainTextOf(child.children) || undefined),
+          tone: asTone(child.attrs.tone, 'info'),
+        })
+      }
+      if (steps.length === 0) return null
+      return {
+        kind: 'funnel',
+        title: asString(el.attrs.title),
+        unit: asString(el.attrs.unit),
+        steps,
+      }
+    }
+    case 'Scorecard': {
+      const rows: MdxUiScoreRow[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'ScoreRow' && child.tag !== 'Row' && child.tag !== 'Item') return null
+        const label = asString(child.attrs.label ?? child.attrs.name)
+        const score = asNumber(child.attrs.score ?? child.attrs.value)
+        const max = asNumber(child.attrs.max) ?? 100
+        if (!label || score === undefined || max <= 0) return null
+        rows.push({
+          label,
+          score: Math.max(0, Math.min(max, score)),
+          max,
+          weight: asString(child.attrs.weight),
+          tone: asTone(child.attrs.tone, 'info'),
+        })
+      }
+      if (rows.length === 0) return null
+      return {
+        kind: 'scorecard',
+        title: asString(el.attrs.title),
+        grade: asString(el.attrs.grade),
+        rows,
+      }
+    }
+    case 'Matrix': {
+      const rows = asStringArray(el.attrs.rows) ?? []
+      const cols = asStringArray(el.attrs.cols ?? el.attrs.columns) ?? []
+      const cells: MdxUiMatrixCell[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'MatrixCell' && child.tag !== 'Item') return null
+        const row = asNumber(child.attrs.row)
+        const col = asNumber(child.attrs.col)
+        const label = asString(child.attrs.label) ?? plainTextOf(child.children)
+        if (row === undefined || col === undefined || !label) return null
+        cells.push({
+          row: Math.round(row),
+          col: Math.round(col),
+          label,
+          tone: asTone(child.attrs.tone, 'neutral'),
+        })
+      }
+      if (rows.length === 0 || cols.length === 0 || cells.length === 0) return null
+      return { kind: 'matrix', title: asString(el.attrs.title), rows, cols, cells }
+    }
+    case 'Kanban': {
+      const columns: MdxUiKanbanColumn[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'KanbanColumn') return null
+        const title = asString(child.attrs.title ?? child.attrs.label)
+        if (!title) return null
+        const cards: MdxUiKanbanCard[] = []
+        for (const cardEl of child.children) {
+          if (cardEl.kind === 'text') continue
+          if (cardEl.tag !== 'KanbanCard' && cardEl.tag !== 'Item') return null
+          const cardTitle =
+            asString(cardEl.attrs.title ?? cardEl.attrs.label) ?? plainTextOf(cardEl.children)
+          if (!cardTitle) return null
+          cards.push({
+            title: cardTitle,
+            tag: asString(cardEl.attrs.tag ?? cardEl.attrs.badge),
+            assignee: asString(cardEl.attrs.assignee),
+            priority: asString(cardEl.attrs.priority),
+            tone: asTone(cardEl.attrs.tone, 'neutral'),
+          })
+        }
+        columns.push({ title, tone: asTone(child.attrs.tone, 'neutral'), cards })
+      }
+      if (columns.length === 0) return null
+      return { kind: 'kanban', title: asString(el.attrs.title), columns }
+    }
+    case 'DecisionRecord': {
+      const title = asString(el.attrs.title)
+      if (!title) return null
+      const rawStatus = asString(el.attrs.status)?.toLowerCase()
+      const status: MdxUiDecisionStatus =
+        rawStatus && DECISION_STATUSES.has(rawStatus as MdxUiDecisionStatus)
+          ? (rawStatus as MdxUiDecisionStatus)
+          : 'proposed'
+      const children = convertChildren(el.children)
+      if (!children) return null
+      return {
+        kind: 'decision-record',
+        id: asString(el.attrs.id),
+        title,
+        status,
+        date: asString(el.attrs.date),
+        owner: asString(el.attrs.owner ?? el.attrs.author),
+        context: asString(el.attrs.context),
+        decision: asString(el.attrs.decision),
+        consequences: asString(el.attrs.consequences),
+        children,
+      }
+    }
+    case 'ReleaseNotes': {
+      const version = asString(el.attrs.version ?? el.attrs.title)
+      if (!version) return null
+      const items: MdxUiReleaseItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'ReleaseItem' && child.tag !== 'Item') return null
+        const title = asString(child.attrs.title) ?? plainTextOf(child.children)
+        if (!title) return null
+        const rawKind = asString(child.attrs.kind ?? child.attrs.type)?.toLowerCase()
+        const kind: MdxUiReleaseItemKind =
+          rawKind && RELEASE_ITEM_KINDS.has(rawKind as MdxUiReleaseItemKind)
+            ? (rawKind as MdxUiReleaseItemKind)
+            : 'feature'
+        const detailText = asString(child.attrs.title) ? plainTextOf(child.children) : ''
+        items.push({
+          kind,
+          title,
+          pr: asString(child.attrs.pr),
+          detail: detailText || undefined,
+        })
+      }
+      if (items.length === 0) return null
+      return {
+        kind: 'release-notes',
+        version,
+        date: asString(el.attrs.date),
+        channel: asString(el.attrs.channel),
+        items,
+      }
+    }
+    case 'IssueCard': {
+      const key = asString(el.attrs.key ?? el.attrs.id)
+      const title = asString(el.attrs.title)
+      if (!key || !title) return null
+      const rawState = asString(el.attrs.state ?? el.attrs.status)?.toLowerCase()
+      const state: MdxUiIssueState =
+        rawState && ISSUE_STATES.has(rawState as MdxUiIssueState)
+          ? (rawState as MdxUiIssueState)
+          : 'open'
+      const rawHref = asString(el.attrs.href)
+      const href = rawHref !== undefined ? safeHttpUrl(rawHref) : undefined
+      if (rawHref !== undefined && !href) return null
+      const children = convertChildren(el.children)
+      if (!children) return null
+      return {
+        kind: 'issue-card',
+        key,
+        title,
+        state,
+        priority: asString(el.attrs.priority),
+        assignee: asString(el.attrs.assignee),
+        labels: asStringArray(el.attrs.labels) ?? [],
+        href,
+        children,
+      }
+    }
+    case 'PullRequest': {
+      const number = asString(el.attrs.number ?? el.attrs.id)
+      const title = asString(el.attrs.title)
+      if (!number || !title) return null
+      const rawState = asString(el.attrs.state ?? el.attrs.status)?.toLowerCase()
+      const state: MdxUiPrState =
+        rawState && PR_STATES.has(rawState as MdxUiPrState) ? (rawState as MdxUiPrState) : 'open'
+      const rawHref = asString(el.attrs.href)
+      const href = rawHref !== undefined ? safeHttpUrl(rawHref) : undefined
+      if (rawHref !== undefined && !href) return null
+      const children = convertChildren(el.children)
+      if (!children) return null
+      return {
+        kind: 'pull-request',
+        number,
+        title,
+        state,
+        author: asString(el.attrs.author),
+        sourceBranch: asString(el.attrs.sourceBranch ?? el.attrs.head),
+        targetBranch: asString(el.attrs.targetBranch ?? el.attrs.base),
+        additions: asNumber(el.attrs.additions),
+        deletions: asNumber(el.attrs.deletions),
+        checks: asString(el.attrs.checks),
+        href,
+        children,
+      }
+    }
+    case 'EmptyState': {
+      const title = asString(el.attrs.title)
+      if (!title) return null
+      const rawHref = asString(el.attrs.href)
+      const href = rawHref !== undefined ? safeHttpUrl(rawHref) : undefined
+      if (rawHref !== undefined && !href) return null
+      return {
+        kind: 'empty-state',
+        title,
+        description: asString(el.attrs.description) ?? (plainTextOf(el.children) || undefined),
+        badge: asString(el.attrs.badge),
+        tone: asTone(el.attrs.tone, 'neutral'),
+        actionLabel: asString(el.attrs.actionLabel),
+        href,
+      }
+    }
+    case 'FeatureGrid': {
+      const rawCols = asNumber(el.attrs.cols)
+      const cols: 2 | 3 = rawCols === 3 ? 3 : 2
+      const items: MdxUiFeatureItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Feature' && child.tag !== 'Item') return null
+        const title = asString(child.attrs.title ?? child.attrs.label)
+        if (!title) return null
+        const featChildren = convertChildren(child.children)
+        if (!featChildren) return null
+        items.push({
+          title,
+          badge: asString(child.attrs.badge),
+          tone: asTone(child.attrs.tone, 'neutral'),
+          children: featChildren,
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'feature-grid', title: asString(el.attrs.title), cols, items }
+    }
+    case 'PricingTable': {
+      const plans: MdxUiPricingPlan[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Plan' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name ?? child.attrs.title)
+        const price = asString(child.attrs.price)
+        if (!name || !price) return null
+        plans.push({
+          name,
+          price,
+          period: asString(child.attrs.period),
+          badge: asString(child.attrs.badge),
+          highlighted: asBoolean(child.attrs.highlighted ?? child.attrs.featured, false),
+          features: asStringArray(child.attrs.features) ?? [],
+        })
+      }
+      if (plans.length === 0) return null
+      return { kind: 'pricing-table', title: asString(el.attrs.title), plans }
+    }
+    case 'ApiParamList': {
+      const params: MdxUiApiParam[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Param' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name)
+        const type = asString(child.attrs.type)
+        if (!name || !type) return null
+        const rawLoc = asString(child.attrs.in ?? child.attrs.location)?.toLowerCase()
+        const location =
+          rawLoc && API_PARAM_LOCATIONS.has(rawLoc as MdxUiApiParamLocation)
+            ? (rawLoc as MdxUiApiParamLocation)
+            : undefined
+        params.push({
+          name,
+          type,
+          location,
+          required: asBoolean(child.attrs.required, false),
+          defaultValue: asString(child.attrs.defaultValue ?? child.attrs.default),
+          description:
+            asString(child.attrs.description) ?? (plainTextOf(child.children) || undefined),
+        })
+      }
+      if (params.length === 0) return null
+      return { kind: 'api-param-list', title: asString(el.attrs.title), params }
+    }
+    case 'KeyboardShortcuts': {
+      const shortcuts: MdxUiShortcutItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Shortcut' && child.tag !== 'Item') return null
+        const keys = asStringArray(child.attrs.keys) ?? []
+        const action =
+          asString(child.attrs.action ?? child.attrs.label) ?? plainTextOf(child.children)
+        if (keys.length === 0 || !action) return null
+        shortcuts.push({
+          keys,
+          action,
+          scope: asString(child.attrs.scope),
+        })
+      }
+      if (shortcuts.length === 0) return null
+      return { kind: 'keyboard-shortcuts', title: asString(el.attrs.title), shortcuts }
     }
     default:
       return null

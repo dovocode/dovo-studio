@@ -300,4 +300,51 @@ export function Simulator() {
     expect(html).toContain('Deploys')
     expect(html).toContain('Ship')
   })
+
+  it('compiles all 30 additional declarative UI components from dovo/ui', async () => {
+    const source = `
+# Full Component Showcase
+
+<Pill label="Region" value="eu-west-1" tone="info" />
+<CopyText label="Token" value="secret" masked />
+<Timestamp label="Deployed" value="2026-12-21 11:30" timezone="UTC" />
+<Breadcrumb><Crumb label="Workspace" /><Crumb label="Settings" /></Breadcrumb>
+<ColorSwatch hex="#3B82F6" name="Accent" token="--accent" />
+<Pipeline title="CI" status="pass"><Stage name="Build" status="pass" /></Pipeline>
+<ServiceStatus title="Services"><Service name="API" status="operational" latency="24ms" /></ServiceStatus>
+<AlertRule name="High 5xx" severity="high" condition="rate(http_5xx[5m]) > 0.02" status="active" />
+<DependencyList title="Packages"><Dep name="react" version="19.3.1" status="ok" /></DependencyList>
+<PermissionMatrix title="RBAC" columns={['Read', 'Write']}><PermRow role="Owner" permissions={['yes', 'yes']} /></PermissionMatrix>
+<Benchmark title="Decode" unit="ms"><BenchRow name="v2" value={14} baseline={42} /></Benchmark>
+<Trace title="POST /tasks" totalMs={120}><Span name="auth" start={0} duration={12} service="api" /></Trace>
+<SqlQuery title="Threads" dialect="postgres" query="SELECT id FROM threads LIMIT 10;" rows={10} />
+<Vulnerability id="CVE-2026-1234" title="Path traversal" severity="high" cvss={8.1} fixedIn="7.5.2" />
+<Migration title="20261221_mdx"><MigStep order="01" title="Add index" status="applied" /></Migration>
+<StatRow title="Today"><StatItem label="Runs" value="142" /></StatRow>
+<StackedBar title="Bundle" unit="KB"><Segment label="Core" value={120} /></StackedBar>
+<Funnel title="Pairing"><FunnelStep label="Opened" value={1000} /><FunnelStep label="Paired" value={840} /></Funnel>
+<Scorecard title="Readiness" grade="A"><ScoreRow label="Tests" score={98} max={100} /></Scorecard>
+<Matrix title="Risk" rows={['High']} cols={['Near']}><MatrixCell row={0} col={0} label="Auth" /></Matrix>
+<Kanban title="Sprint"><KanbanColumn title="Doing"><KanbanCard title="Ship MDX" /></KanbanColumn></Kanban>
+<DecisionRecord id="ADR-14" title="Zero-JS MDX" status="accepted" />
+<ReleaseNotes version="v0.10.0"><ReleaseItem kind="feature" title="30 components" /></ReleaseNotes>
+<IssueCard issueKey="DOVO-42" title="Keep PiP sticky" state="in-progress" />
+<PullRequest number="58" title="Add 30 MDX components" state="open" />
+<EmptyState title="No alerts" description="All systems healthy." />
+<FeatureGrid title="Highlights" cols={2}><Feature title="Zero JS" /></FeatureGrid>
+<PricingTable title="Plans"><Plan name="Local" price="$0" features={['Self-hosted']} /></PricingTable>
+<ApiParamList title="POST /artifacts"><Param name="title" type="string" in="body" required /></ApiParamList>
+<KeyboardShortcuts title="Shortcuts"><Shortcut keys={['⌘', 'K']} action="Command palette" /></KeyboardShortcuts>
+`
+    const html = await compileMdxArtifact({ source })
+    expect(html).toContain('Full Component Showcase')
+    expect(html).toContain('eu-west-1')
+    expect(html).toContain('#3B82F6')
+    expect(html).toContain('High 5xx')
+    expect(html).toContain('CVE-2026-1234')
+    expect(html).toContain('ADR-14')
+    expect(html).toContain('DOVO-42')
+    expect(html).toContain('No alerts')
+    expect(html).toContain('Command palette')
+  })
 })

@@ -2732,6 +2732,1487 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
         </View>
       )
     }
+
+    case 'pill': {
+      const accent = toneColor(colors, node.tone)
+      return (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            alignSelf: 'flex-start',
+            gap: 6,
+            borderRadius: 999,
+            borderWidth,
+            borderColor: accent,
+            backgroundColor: colors.surface,
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '600', color: accent }}>{node.label}</Text>
+          {node.value ? (
+            <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+              {node.value}
+            </Text>
+          ) : null}
+        </View>
+      )
+    }
+
+    case 'copy-text':
+      return (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 6,
+            borderRadius: 10,
+            borderWidth,
+            borderColor: colors.border,
+            backgroundColor: colors.surface,
+            paddingHorizontal: 10,
+            paddingVertical: 7,
+          }}
+        >
+          {node.label ? (
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.muted }}>
+              {node.label}
+            </Text>
+          ) : null}
+          <Text
+            selectable
+            style={{
+              fontFamily: node.monospace ? monoFont : undefined,
+              fontSize: 12.5,
+              color: colors.text,
+            }}
+          >
+            {node.masked ? '••••••••' : node.value}
+          </Text>
+        </View>
+      )
+
+    case 'timestamp': {
+      const accent = toneColor(colors, node.tone)
+      return (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            alignSelf: 'flex-start',
+            flexWrap: 'wrap',
+            gap: 6,
+            borderRadius: 8,
+            borderWidth,
+            borderColor: colors.border,
+            backgroundColor: colors.surface,
+            paddingHorizontal: 9,
+            paddingVertical: 4,
+          }}
+        >
+          {node.label ? (
+            <Text style={{ fontSize: 12, fontWeight: '600', color: accent }}>{node.label}</Text>
+          ) : null}
+          <Text selectable style={{ fontFamily: monoFont, fontSize: 12, color: colors.text }}>
+            {node.value}
+          </Text>
+          {node.timezone ? (
+            <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+              {node.timezone}
+            </Text>
+          ) : null}
+          {node.relative ? (
+            <Text style={{ fontSize: 11.5, color: colors.muted }}>({node.relative})</Text>
+          ) : null}
+        </View>
+      )
+    }
+
+    case 'breadcrumb':
+      return (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+          {node.items.map((item, idx) => {
+            const isLast = idx === node.items.length - 1
+            const labelNode = (
+              <Text
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: isLast ? '700' : '500',
+                  color: isLast ? colors.text : colors.muted,
+                }}
+              >
+                {item.label}
+              </Text>
+            )
+            return (
+              <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                {idx > 0 ? <Text style={{ fontSize: 12, color: colors.muted }}>/</Text> : null}
+                {item.href && !isLast ? (
+                  <Pressable onPress={() => void openAppLink(item.href!)}>{labelNode}</Pressable>
+                ) : (
+                  labelNode
+                )}
+              </View>
+            )
+          })}
+        </View>
+      )
+
+    case 'color-swatch':
+      return (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            borderRadius: 10,
+            borderWidth,
+            borderColor: colors.border,
+            backgroundColor: colors.surface,
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+          }}
+        >
+          <View
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 6,
+              borderWidth: 0.5,
+              borderColor: colors.border,
+              backgroundColor: node.hex,
+            }}
+          />
+          <View style={{ flex: 1, gap: 2 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {node.name ? (
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
+                  {node.name}
+                </Text>
+              ) : null}
+              <Text selectable style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
+                {node.hex}
+              </Text>
+              {node.token ? (
+                <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                  {node.token}
+                </Text>
+              ) : null}
+            </View>
+            {node.usage || node.contrast ? (
+              <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                {[node.contrast, node.usage].filter(Boolean).join(' · ')}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      )
+
+    case 'pipeline': {
+      const stageColor = (status: string) =>
+        status === 'pass'
+          ? colors.success
+          : status === 'fail'
+            ? colors.error
+            : status === 'running'
+              ? colors.accent
+              : colors.muted
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              {
+                borderBottomColor: colors.border,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {node.title ?? uiText('Pipeline')}
+            </Text>
+            {node.duration || node.status ? (
+              <Text
+                style={{
+                  fontFamily: monoFont,
+                  fontSize: 11.5,
+                  color: node.status ? stageColor(node.status) : colors.muted,
+                }}
+              >
+                {[node.status, node.duration].filter(Boolean).join(' · ')}
+              </Text>
+            ) : null}
+          </View>
+          <View style={{ padding: 12, gap: 8 }}>
+            {node.stages.map((stage, idx) => (
+              <View
+                key={idx}
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
+                    {stage.name}
+                  </Text>
+                  {stage.detail ? (
+                    <Text style={{ fontSize: 11.5, color: colors.muted }}>{stage.detail}</Text>
+                  ) : null}
+                </View>
+                <Text
+                  style={{
+                    fontFamily: monoFont,
+                    fontSize: 11.5,
+                    fontWeight: '600',
+                    color: stageColor(stage.status),
+                  }}
+                >
+                  {stage.status}
+                  {stage.duration ? ` · ${stage.duration}` : ''}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      )
+    }
+
+    case 'service-status': {
+      const healthColor = (status: string) =>
+        status === 'operational'
+          ? colors.success
+          : status === 'degraded'
+            ? colors.warning
+            : status === 'outage'
+              ? colors.error
+              : colors.accent
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.services.map((svc, idx) => (
+            <View
+              key={idx}
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                padding: 12,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
+                  {svc.name}
+                </Text>
+                {svc.region || svc.latency || svc.uptime ? (
+                  <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                    {[svc.region, svc.latency, svc.uptime].filter(Boolean).join(' · ')}
+                  </Text>
+                ) : null}
+              </View>
+              <Text style={{ fontSize: 11.5, fontWeight: '600', color: healthColor(svc.status) }}>
+                {svc.status}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )
+    }
+
+    case 'alert-rule': {
+      const accent = severityColor(colors, node.severity)
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              {
+                borderBottomColor: colors.border,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+              },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>{node.name}</Text>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: accent }}>
+              {node.severity.toUpperCase()} · {node.status.toUpperCase()}
+            </Text>
+          </View>
+          <View style={{ padding: 12, gap: 8 }}>
+            <Text
+              selectable
+              style={{
+                fontFamily: monoFont,
+                fontSize: 12,
+                color: colors.text,
+                backgroundColor: colors.elevated,
+                padding: 8,
+                borderRadius: 8,
+              }}
+            >
+              {node.condition}
+            </Text>
+            {node.threshold || node.window ? (
+              <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                {[node.threshold, node.window].filter(Boolean).join(' · ')}
+              </Text>
+            ) : null}
+            {node.runbookHref ? (
+              <Pressable onPress={() => void openAppLink(node.runbookHref!)}>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
+                  {uiText('Runbook')}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      )
+    }
+
+    case 'dependency-list': {
+      const depColor = (status: string) =>
+        status === 'ok' ? colors.success : status === 'outdated' ? colors.warning : colors.error
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.items.map((dep, idx) => (
+            <View
+              key={idx}
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                padding: 12,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={{
+                    fontFamily: monoFont,
+                    fontSize: 12.5,
+                    fontWeight: '600',
+                    color: colors.text,
+                  }}
+                >
+                  {dep.name}
+                </Text>
+                <Text style={{ fontSize: 11, color: colors.muted }}>
+                  {[dep.kind, dep.license].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.text }}>
+                  {dep.version}
+                  {dep.latest && dep.latest !== dep.version ? ` → ${dep.latest}` : ''}
+                </Text>
+                <Text style={{ fontSize: 11, fontWeight: '600', color: depColor(dep.status) }}>
+                  {dep.status}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      )
+    }
+
+    case 'permission-matrix':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={{ padding: 10, gap: 6 }}>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Text style={{ width: 96, fontSize: 11.5, fontWeight: '700', color: colors.muted }}>
+                  {uiText('Role')}
+                </Text>
+                {node.columns.map((col, idx) => (
+                  <Text
+                    key={idx}
+                    style={{
+                      width: 68,
+                      textAlign: 'center',
+                      fontSize: 11.5,
+                      fontWeight: '700',
+                      color: colors.muted,
+                    }}
+                  >
+                    {col}
+                  </Text>
+                ))}
+              </View>
+              {node.rows.map((row, rIdx) => (
+                <View key={rIdx} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                  <Text style={{ width: 96, fontSize: 12, fontWeight: '600', color: colors.text }}>
+                    {row.role}
+                  </Text>
+                  {node.columns.map((_, cIdx) => {
+                    const raw = (row.permissions[cIdx] ?? '').trim().toLowerCase()
+                    const allowed = ['yes', 'true', 'allow', '✓', '1', 'full'].includes(raw)
+                    const denied = ['no', 'false', 'deny', '✕', '0', 'none', '-'].includes(raw)
+                    return (
+                      <Text
+                        key={cIdx}
+                        style={{
+                          width: 68,
+                          textAlign: 'center',
+                          fontFamily: monoFont,
+                          fontSize: 12,
+                          color: allowed ? colors.success : colors.muted,
+                        }}
+                      >
+                        {allowed ? '✓' : denied ? '—' : (row.permissions[cIdx] ?? '—')}
+                      </Text>
+                    )
+                  })}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+      )
+
+    case 'benchmark': {
+      const maxVal = Math.max(...node.rows.map((r) => Math.max(r.value, r.baseline ?? 0)), 1)
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          <View style={{ padding: 12, gap: 10 }}>
+            {node.rows.map((row, idx) => {
+              const unit = row.unit ?? node.unit ?? ''
+              const pct = Math.max(4, Math.min(100, Math.round((row.value / maxVal) * 100)))
+              const delta =
+                row.baseline && row.baseline !== 0
+                  ? Math.round(((row.value - row.baseline) / row.baseline) * 100)
+                  : undefined
+              return (
+                <View key={idx} style={{ gap: 4 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
+                      {row.name}
+                    </Text>
+                    <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.text }}>
+                      {row.value}
+                      {unit ? ` ${unit}` : ''}
+                      {delta !== undefined ? ` (${delta > 0 ? `+${delta}%` : `${delta}%`})` : ''}
+                    </Text>
+                  </View>
+                  <View style={[styles.progressTrack, { backgroundColor: colors.elevated }]}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${pct}%`, backgroundColor: toneColor(colors, row.tone) },
+                      ]}
+                    />
+                  </View>
+                </View>
+              )
+            })}
+          </View>
+        </View>
+      )
+    }
+
+    case 'trace':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              {
+                borderBottomColor: colors.border,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {node.title ?? uiText('Trace')}
+            </Text>
+            <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+              {`${node.totalMs} ms`}
+            </Text>
+          </View>
+          <View style={{ padding: 12, gap: 8 }}>
+            {node.spans.map((span, idx) => {
+              const leftPct = Math.min(96, (span.startMs / node.totalMs) * 100)
+              const widthPct = Math.max(
+                4,
+                Math.min(100 - leftPct, (span.durationMs / node.totalMs) * 100),
+              )
+              const color =
+                span.status === 'error'
+                  ? colors.error
+                  : span.status === 'slow'
+                    ? colors.warning
+                    : colors.accent
+              return (
+                <View key={idx} style={{ gap: 3, paddingLeft: span.depth * 10 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
+                      {span.name}
+                      {span.service ? ` · ${span.service}` : ''}
+                    </Text>
+                    <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                      {`${span.durationMs}ms`}
+                    </Text>
+                  </View>
+                  <View
+                    style={{
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: colors.elevated,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <View
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        bottom: 0,
+                        left: `${leftPct}%`,
+                        width: `${widthPct}%`,
+                        borderRadius: 3,
+                        backgroundColor: color,
+                      }}
+                    />
+                  </View>
+                </View>
+              )
+            })}
+          </View>
+        </View>
+      )
+
+    case 'sql-query':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              {
+                borderBottomColor: colors.border,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {node.title ?? uiText('SQL Query')}
+              {node.dialect ? ` (${node.dialect})` : ''}
+            </Text>
+            {node.duration || node.rows !== undefined ? (
+              <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                {[
+                  node.duration,
+                  node.rows !== undefined
+                    ? uiText('{count} rows', { count: node.rows })
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            ) : null}
+          </View>
+          <CodeBlock content={node.query} language={node.dialect ?? 'sql'} />
+          {node.plan ? (
+            <View style={{ padding: 10, borderTopWidth: 0.5, borderTopColor: colors.border }}>
+              <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                {node.plan}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      )
+
+    case 'vulnerability': {
+      const accent = severityColor(colors, node.severity)
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              {
+                borderBottomColor: colors.border,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              },
+            ]}
+          >
+            <Text
+              style={{ fontFamily: monoFont, fontSize: 12.5, fontWeight: '700', color: accent }}
+            >
+              {node.severity.toUpperCase()} · {node.id}
+            </Text>
+            {node.cvss !== undefined ? (
+              <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                {uiText('CVSS {score}', { score: node.cvss.toFixed(1) })}
+              </Text>
+            ) : null}
+          </View>
+          <View style={{ padding: 12, gap: 6 }}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            {node.pkg || node.fixedIn ? (
+              <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                {[node.pkg, node.fixedIn ? `→ ${node.fixedIn}` : undefined]
+                  .filter(Boolean)
+                  .join(' ')}
+              </Text>
+            ) : null}
+            {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
+            {node.href ? (
+              <Pressable onPress={() => void openAppLink(node.href!)}>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
+                  {uiText('Advisory')}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      )
+    }
+
+    case 'migration': {
+      const migColor = (status: string) =>
+        status === 'applied'
+          ? colors.success
+          : status === 'failed'
+            ? colors.error
+            : status === 'rolled-back'
+              ? colors.warning
+              : colors.accent
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.steps.map((step, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 4,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text, flex: 1 }}>
+                  {step.order ? `${step.order} · ` : ''}
+                  {step.title}
+                </Text>
+                <Text style={{ fontSize: 11.5, fontWeight: '600', color: migColor(step.status) }}>
+                  {step.status}
+                </Text>
+              </View>
+              {!step.reversible ? (
+                <Text style={{ fontSize: 11, fontWeight: '600', color: colors.warning }}>
+                  {uiText('irreversible')}
+                </Text>
+              ) : null}
+              {step.children.length > 0 ? <MobileChildren nodes={step.children} /> : null}
+            </View>
+          ))}
+        </View>
+      )
+    }
+
+    case 'stat-row':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', padding: 10, gap: 12 }}>
+            {node.items.map((item, idx) => (
+              <View key={idx} style={{ minWidth: 96, flex: 1 }}>
+                <Text style={{ fontSize: 11, color: colors.muted }}>{item.label}</Text>
+                <Text
+                  style={{ fontSize: 16, fontWeight: '700', color: toneColor(colors, item.tone) }}
+                >
+                  {item.value}
+                </Text>
+                {item.delta ? (
+                  <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                    {item.delta}
+                  </Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        </View>
+      )
+
+    case 'stacked-bar': {
+      const total = node.segments.reduce((sum, s) => sum + s.value, 0) || 1
+      return (
+        <View
+          style={[
+            styles.panel,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+              padding: 12,
+              gap: 8,
+            },
+          ]}
+        >
+          {node.title ? (
+            <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+          ) : null}
+          <View
+            style={{
+              flexDirection: 'row',
+              height: 10,
+              borderRadius: 5,
+              overflow: 'hidden',
+              backgroundColor: colors.elevated,
+            }}
+          >
+            {node.segments.map((seg, idx) => (
+              <View
+                key={idx}
+                style={{
+                  width: `${(seg.value / total) * 100}%`,
+                  backgroundColor: toneColor(colors, seg.tone),
+                }}
+              />
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {node.segments.map((seg, idx) => (
+              <Text key={idx} style={{ fontSize: 11.5, color: colors.muted }}>
+                {seg.label}: {seg.value}
+                {node.unit ? ` ${node.unit}` : ''} ({Math.round((seg.value / total) * 100)}%)
+              </Text>
+            ))}
+          </View>
+        </View>
+      )
+    }
+
+    case 'funnel': {
+      const top = Math.max(node.steps[0]?.value ?? 1, ...node.steps.map((s) => s.value), 1)
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          <View style={{ padding: 12, gap: 8 }}>
+            {node.steps.map((step, idx) => {
+              const pct = Math.max(6, Math.round((step.value / top) * 100))
+              return (
+                <View key={idx} style={{ gap: 4 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
+                      {step.label}
+                    </Text>
+                    <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                      {step.value}
+                      {node.unit ? ` ${node.unit}` : ''} ({pct}%)
+                    </Text>
+                  </View>
+                  <View style={[styles.progressTrack, { backgroundColor: colors.elevated }]}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        {
+                          width: `${pct}%`,
+                          alignSelf: 'center',
+                          backgroundColor: toneColor(colors, step.tone),
+                        },
+                      ]}
+                    />
+                  </View>
+                  {step.note ? (
+                    <Text style={{ fontSize: 11, color: colors.muted }}>{step.note}</Text>
+                  ) : null}
+                </View>
+              )
+            })}
+          </View>
+        </View>
+      )
+    }
+
+    case 'scorecard': {
+      const totalScore = node.rows.reduce((sum, r) => sum + r.score, 0)
+      const totalMax = node.rows.reduce((sum, r) => sum + r.max, 0) || 1
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              {
+                borderBottomColor: colors.border,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {node.title ?? uiText('Scorecard')}
+            </Text>
+            <Text
+              style={{
+                fontFamily: monoFont,
+                fontSize: 12,
+                fontWeight: '700',
+                color: colors.success,
+              }}
+            >
+              {Math.round((totalScore / totalMax) * 100)}%{node.grade ? ` · ${node.grade}` : ''}
+            </Text>
+          </View>
+          <View style={{ padding: 12, gap: 8 }}>
+            {node.rows.map((row, idx) => (
+              <View key={idx} style={{ gap: 4 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
+                    {row.label}
+                    {row.weight ? ` (${row.weight})` : ''}
+                  </Text>
+                  <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                    {row.score}/{row.max}
+                  </Text>
+                </View>
+                <View style={[styles.progressTrack, { backgroundColor: colors.elevated }]}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width: `${Math.round((row.score / row.max) * 100)}%`,
+                        backgroundColor: toneColor(colors, row.tone),
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      )
+    }
+
+    case 'matrix':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={{ padding: 10, gap: 6 }}>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Text style={{ width: 84 }} />
+                {node.cols.map((col, idx) => (
+                  <Text
+                    key={idx}
+                    style={{
+                      width: 84,
+                      textAlign: 'center',
+                      fontSize: 11.5,
+                      fontWeight: '700',
+                      color: colors.muted,
+                    }}
+                  >
+                    {col}
+                  </Text>
+                ))}
+              </View>
+              {node.rows.map((rowLabel, rIdx) => (
+                <View key={rIdx} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                  <Text style={{ width: 84, fontSize: 12, fontWeight: '600', color: colors.text }}>
+                    {rowLabel}
+                  </Text>
+                  {node.cols.map((_, cIdx) => {
+                    const match = node.cells.find((cell) => cell.row === rIdx && cell.col === cIdx)
+                    return (
+                      <Text
+                        key={cIdx}
+                        style={{
+                          width: 84,
+                          textAlign: 'center',
+                          fontSize: 11.5,
+                          fontWeight: match ? '600' : '400',
+                          color: match ? toneColor(colors, match.tone) : colors.muted,
+                        }}
+                      >
+                        {match ? match.label : '—'}
+                      </Text>
+                    )
+                  })}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+      )
+
+    case 'kanban':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          <View style={{ padding: 12, gap: 10 }}>
+            {node.columns.map((col, idx) => (
+              <View key={idx} style={{ gap: 6 }}>
+                <Text
+                  style={{ fontSize: 12, fontWeight: '700', color: toneColor(colors, col.tone) }}
+                >
+                  {col.title} ({col.cards.length})
+                </Text>
+                {col.cards.map((card, cIdx) => (
+                  <View
+                    key={cIdx}
+                    style={{
+                      borderRadius: 8,
+                      borderWidth,
+                      borderColor: colors.border,
+                      backgroundColor: colors.elevated,
+                      padding: 9,
+                      gap: 3,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
+                      {card.title}
+                    </Text>
+                    {card.tag || card.priority || card.assignee ? (
+                      <Text style={{ fontSize: 11, color: colors.muted }}>
+                        {[card.tag, card.priority, card.assignee ? `@${card.assignee}` : undefined]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Text>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
+        </View>
+      )
+
+    case 'decision-record':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              {
+                borderBottomColor: colors.border,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+              },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>
+              {node.id ? `${node.id}: ` : ''}
+              {node.title}
+            </Text>
+            <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.accent }}>
+              {node.status}
+            </Text>
+          </View>
+          <View style={{ padding: 12, gap: 6 }}>
+            {node.context ? (
+              <Text style={[styles.bodyText, { color: colors.text }]}>{node.context}</Text>
+            ) : null}
+            {node.decision ? (
+              <Text style={[styles.bodyText, { color: colors.text, fontWeight: '600' }]}>
+                {node.decision}
+              </Text>
+            ) : null}
+            {node.consequences ? (
+              <Text style={[styles.captionText, { color: colors.muted }]}>{node.consequences}</Text>
+            ) : null}
+            {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
+          </View>
+        </View>
+      )
+
+    case 'release-notes':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              {
+                borderBottomColor: colors.border,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {node.version}
+              {node.channel ? ` (${node.channel})` : ''}
+            </Text>
+            {node.date ? (
+              <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                {node.date}
+              </Text>
+            ) : null}
+          </View>
+          <View style={{ padding: 12, gap: 8 }}>
+            {node.items.map((item, idx) => (
+              <View key={idx} style={{ gap: 2 }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
+                  [{item.kind.toUpperCase()}] {item.title}
+                  {item.pr ? ` (${item.pr})` : ''}
+                </Text>
+                {item.detail ? (
+                  <Text style={{ fontSize: 12, color: colors.muted }}>{item.detail}</Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        </View>
+      )
+
+    case 'issue-card':
+      return (
+        <View
+          style={[
+            styles.panel,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+              padding: 12,
+              gap: 6,
+            },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+            <Text
+              style={{ fontFamily: monoFont, fontSize: 12, fontWeight: '700', color: colors.muted }}
+            >
+              {node.key}
+            </Text>
+            <Text style={{ fontSize: 11.5, fontWeight: '600', color: colors.accent }}>
+              {node.state}
+              {node.priority ? ` · ${node.priority}` : ''}
+            </Text>
+          </View>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+          {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
+          {node.assignee || node.labels.length > 0 ? (
+            <Text style={{ fontSize: 11.5, color: colors.muted }}>
+              {[node.assignee ? `@${node.assignee}` : undefined, ...node.labels]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          ) : null}
+          {node.href ? (
+            <Pressable onPress={() => void openAppLink(node.href!)}>
+              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
+                {uiText('Open issue')}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )
+
+    case 'pull-request':
+      return (
+        <View
+          style={[
+            styles.panel,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth,
+              padding: 12,
+              gap: 6,
+            },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+            <Text
+              style={{
+                fontFamily: monoFont,
+                fontSize: 12,
+                fontWeight: '700',
+                color: colors.accent,
+              }}
+            >
+              {node.number.startsWith('#') ? node.number : `#${node.number}`} · {node.state}
+            </Text>
+            {node.additions !== undefined || node.deletions !== undefined ? (
+              <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                {node.additions !== undefined ? `+${node.additions} ` : ''}
+                {node.deletions !== undefined ? `-${node.deletions}` : ''}
+              </Text>
+            ) : null}
+          </View>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+          {node.sourceBranch || node.targetBranch ? (
+            <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+              {node.sourceBranch ?? 'head'} → {node.targetBranch ?? 'main'}
+            </Text>
+          ) : null}
+          {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
+          {node.href ? (
+            <Pressable onPress={() => void openAppLink(node.href!)}>
+              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
+                {uiText('Open pull request')}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )
+
+    case 'empty-state':
+      return (
+        <View
+          style={{
+            borderRadius: 12,
+            borderWidth: 1,
+            borderStyle: 'dashed',
+            borderColor: colors.border,
+            backgroundColor: colors.surface,
+            padding: 18,
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          {node.badge ? (
+            <Text style={{ fontSize: 11, fontWeight: '700', color: toneColor(colors, node.tone) }}>
+              {node.badge}
+            </Text>
+          ) : null}
+          <Text style={[styles.cardTitle, { color: colors.text, textAlign: 'center' }]}>
+            {node.title}
+          </Text>
+          {node.description ? (
+            <Text style={[styles.captionText, { color: colors.muted, textAlign: 'center' }]}>
+              {node.description}
+            </Text>
+          ) : null}
+          {node.actionLabel && node.href ? (
+            <Pressable onPress={() => void openAppLink(node.href!)}>
+              <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.accent }}>
+                {node.actionLabel}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )
+
+    case 'feature-grid':
+      return (
+        <View style={{ gap: 8 }}>
+          {node.title ? (
+            <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+          ) : null}
+          {node.items.map((item, idx) => (
+            <View
+              key={idx}
+              style={[
+                styles.panel,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  borderWidth,
+                  padding: 12,
+                  gap: 4,
+                },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>
+                  {item.title}
+                </Text>
+                {item.badge ? (
+                  <Text
+                    style={{ fontSize: 11, fontWeight: '600', color: toneColor(colors, item.tone) }}
+                  >
+                    {item.badge}
+                  </Text>
+                ) : null}
+              </View>
+              {item.children.length > 0 ? <MobileChildren nodes={item.children} /> : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'pricing-table':
+      return (
+        <View style={{ gap: 8 }}>
+          {node.title ? (
+            <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+          ) : null}
+          {node.plans.map((plan, idx) => (
+            <View
+              key={idx}
+              style={[
+                styles.panel,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: plan.highlighted ? colors.accent : colors.border,
+                  borderWidth: plan.highlighted ? 1.5 : borderWidth,
+                  padding: 12,
+                  gap: 6,
+                },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>{plan.name}</Text>
+                {plan.badge ? (
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: colors.accent }}>
+                    {plan.badge}
+                  </Text>
+                ) : null}
+              </View>
+              <Text style={{ fontSize: 18, fontWeight: '700', color: colors.text }}>
+                {plan.price}
+                {plan.period ? `/${plan.period}` : ''}
+              </Text>
+              {plan.features.map((feat, fIdx) => (
+                <Text key={fIdx} style={{ fontSize: 12, color: colors.muted }}>
+                  ✓ {feat}
+                </Text>
+              ))}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'api-param-list':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.params.map((param, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 4,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View
+                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}
+              >
+                <Text
+                  style={{
+                    fontFamily: monoFont,
+                    fontSize: 12.5,
+                    fontWeight: '700',
+                    color: colors.text,
+                  }}
+                >
+                  {param.name}
+                </Text>
+                <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
+                  {param.type}
+                </Text>
+                {param.location ? (
+                  <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                    {param.location}
+                  </Text>
+                ) : null}
+                {param.required ? (
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: colors.warning }}>
+                    {uiText('required')}
+                  </Text>
+                ) : null}
+              </View>
+              {param.description ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>{param.description}</Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'keyboard-shortcuts':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.shortcuts.map((item, idx) => (
+            <View
+              key={idx}
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                padding: 12,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <Text style={{ fontSize: 12.5, color: colors.text, flex: 1 }}>
+                {item.action}
+                {item.scope ? ` (${item.scope})` : ''}
+              </Text>
+              <Text
+                style={{
+                  fontFamily: monoFont,
+                  fontSize: 12,
+                  fontWeight: '600',
+                  color: colors.muted,
+                }}
+              >
+                {item.keys.join(' + ')}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )
   }
 }
 
@@ -2933,6 +4414,11 @@ const styles = {
     gap: 12,
     paddingHorizontal: 12,
     paddingVertical: 9,
+  } as ViewStyle,
+  panel: {
+    borderRadius: 12,
+    borderWidth: 0.5,
+    overflow: 'hidden',
   } as ViewStyle,
   panelHeader: {
     flexDirection: 'row',

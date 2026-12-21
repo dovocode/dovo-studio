@@ -492,4 +492,156 @@ export async function load(): Promise<string> {
     expect(mdText).toContain('```tsx')
     expect(mdText).toContain('<Badge label="Literal" tone="neutral" />')
   })
+
+  it('parses all 30 additional declarative MDX components and rejects unsafe colors and URLs', () => {
+    const parsed = parseMdxUiBlock(`
+<Pill label="Region" value="eu-west-1" tone="info" />
+<CopyText label="Token" value="dovo_live_secret" masked />
+<Timestamp label="Deployed" value="2026-12-21 11:30" timezone="UTC" relative="2m ago" tone="success" />
+<Breadcrumb>
+  <Crumb label="Workspace" href="https://dovo.dev/workspace" />
+  <Crumb label="Settings" />
+</Breadcrumb>
+<ColorSwatch hex="#3B82F6" name="Accent" token="--accent-primary" contrast="4.6:1" usage="Primary actions" />
+<Pipeline title="CI" status="pass" duration="4m 12s">
+  <Stage name="Build" status="pass" duration="1m" />
+  <Stage name="Test" status="pass" duration="3m" detail="37 suites" />
+</Pipeline>
+<ServiceStatus title="Core Services">
+  <Service name="API" status="operational" latency="24ms" uptime="99.98%" region="eu-west" />
+  <Service name="Relay" status="degraded" latency="140ms" />
+</ServiceStatus>
+<AlertRule name="High 5xx" severity="high" condition="rate(http_5xx[5m]) > 0.02" threshold="2%" window="5m" status="active" runbookHref="https://dovo.dev/runbooks/5xx" />
+<DependencyList title="Packages">
+  <Dep name="react" version="19.3.1" latest="19.3.1" license="MIT" kind="prod" status="ok" />
+  <Dep name="tar" version="6.2.0" latest="7.5.2" kind="prod" status="vulnerable" />
+</DependencyList>
+<PermissionMatrix title="RBAC" columns={["Read", "Write", "Admin"]}>
+  <PermRow role="Owner" permissions={["yes", "yes", "yes"]} />
+  <PermRow role="Viewer" permissions={["yes", "no", "no"]} />
+</PermissionMatrix>
+<Benchmark title="Decode latency" unit="ms" lowerIsBetter>
+  <BenchRow name="v2 parser" value={14} baseline={42} tone="success" />
+  <BenchRow name="v1 parser" value={42} tone="warning" />
+</Benchmark>
+<Trace title="POST /api/tasks" totalMs={120}>
+  <Span name="auth" start={0} duration={12} service="api" />
+  <Span name="db.insert" start={12} duration={48} service="postgres" depth={1} status="slow" />
+</Trace>
+<SqlQuery title="Active threads" dialect="postgres" duration="4.2ms" rows={18} plan="Index Scan">
+SELECT id, title FROM threads WHERE archived = false AND priority > 1 LIMIT 20;
+</SqlQuery>
+<Vulnerability id="CVE-2026-1234" title="Path traversal" severity="high" cvss={8.1} package="tar" fixedIn="7.5.2" href="https://nvd.nist.gov/vuln/detail/CVE-2026-1234">
+  Upgrade to 7.5.2 or newer.
+</Vulnerability>
+<Migration title="20261221_mdx">
+  <MigStep order="01" title="Add index" reversible status="applied">Concurrent index creation.</MigStep>
+  <MigStep order="02" title="Drop legacy table" reversible={false} status="pending">Cleanup.</MigStep>
+</Migration>
+<StatRow title="Today">
+  <StatItem label="Runs" value="142" delta="+12%" tone="success" />
+  <StatItem label="Failures" value="1" tone="warning" />
+</StatRow>
+<StackedBar title="Bundle size" unit="KB">
+  <Segment label="Core" value={120} tone="info" />
+  <Segment label="UI" value={80} tone="success" />
+</StackedBar>
+<Funnel title="Pairing flow">
+  <FunnelStep label="Opened" value={1000} />
+  <FunnelStep label="Paired" value={840} note="84% conversion" tone="success" />
+</Funnel>
+<Scorecard title="Release readiness" grade="A">
+  <ScoreRow label="Tests" score={98} max={100} weight="40%" tone="success" />
+  <ScoreRow label="Docs" score={90} max={100} weight="20%" tone="info" />
+</Scorecard>
+<Matrix title="Risk" rows={["High", "Low"]} cols={["Near", "Far"]}>
+  <MatrixCell row={0} col={0} label="Auth" tone="danger" />
+  <MatrixCell row={1} col={1} label="Docs" tone="success" />
+</Matrix>
+<Kanban title="Sprint">
+  <KanbanColumn title="Doing" tone="info">
+    <KanbanCard title="Ship 30 MDX components" tag="ui" assignee="dominic" priority="P1" />
+  </KanbanColumn>
+</Kanban>
+<DecisionRecord id="ADR-14" title="Zero-JS inline MDX" status="accepted" date="2026-12-21" owner="Dominic" context="Inline chat safety" decision="Parse static AST" consequences="No custom hooks inline" />
+<ReleaseNotes version="v0.10.0" channel="nightly" date="2026-12-21">
+  <ReleaseItem kind="feature" title="Added 30 MDX components" pr="#58">Across desktop, web, and mobile.</ReleaseItem>
+</ReleaseNotes>
+<IssueCard key="DOVO-42" title="Keep Linux PiP sticky" state="in-progress" priority="P1" assignee="dominic" labels={["desktop", "pip"]} href="https://github.com/dovocode/dovo-studio/issues/42">
+  Verify across workspaces.
+</IssueCard>
+<PullRequest number="58" title="Add 30 MDX components" state="open" author="DominicVonk" sourceBranch="feat/mdx" targetBranch="main" additions={900} deletions={20} checks="19/19" href="https://github.com/dovocode/dovo-studio/pull/58">
+  Full parity across clients.
+</PullRequest>
+<EmptyState title="No alerts" description="All systems are healthy." badge="Clear" tone="success" actionLabel="View docs" href="https://dovo.dev/docs" />
+<FeatureGrid title="Highlights" cols={2}>
+  <Feature title="Zero JS" badge="Safe" tone="success">Strict allowlist parser.</Feature>
+  <Feature title="Backtick support" badge="Inline" tone="info">Renders inside backticks.</Feature>
+</FeatureGrid>
+<PricingTable title="Plans">
+  <Plan name="Local" price="$0" period="mo" badge="Default" highlighted features={["Self-hosted", "Unlimited runs"]} />
+</PricingTable>
+<ApiParamList title="POST /api/artifacts">
+  <Param name="title" type="string" in="body" required defaultValue="Untitled">Artifact title.</Param>
+</ApiParamList>
+<KeyboardShortcuts title="Navigation">
+  <Shortcut keys={["⌘", "K"]} action="Command palette" scope="Global" />
+</KeyboardShortcuts>
+`)
+    expect(parsed).not.toBeNull()
+    expect(parsed?.nodes).toHaveLength(30)
+    expect(parsed?.nodes.map((node) => node.kind)).toEqual([
+      'pill',
+      'copy-text',
+      'timestamp',
+      'breadcrumb',
+      'color-swatch',
+      'pipeline',
+      'service-status',
+      'alert-rule',
+      'dependency-list',
+      'permission-matrix',
+      'benchmark',
+      'trace',
+      'sql-query',
+      'vulnerability',
+      'migration',
+      'stat-row',
+      'stacked-bar',
+      'funnel',
+      'scorecard',
+      'matrix',
+      'kanban',
+      'decision-record',
+      'release-notes',
+      'issue-card',
+      'pull-request',
+      'empty-state',
+      'feature-grid',
+      'pricing-table',
+      'api-param-list',
+      'keyboard-shortcuts',
+    ])
+
+    // Security rejections on unsafe URLs and invalid CSS color strings
+    expect(parseMdxUiBlock('<ColorSwatch hex="red; background-image: url(evil)" />')).toBeNull()
+    expect(
+      parseMdxUiBlock('<Breadcrumb><Crumb label="Bad" href="javascript:alert(1)" /></Breadcrumb>'),
+    ).toBeNull()
+    expect(
+      parseMdxUiBlock(
+        '<AlertRule name="Bad" condition="x > 1" runbookHref="javascript:alert(1)" />',
+      ),
+    ).toBeNull()
+    expect(
+      parseMdxUiBlock('<Vulnerability id="CVE-1" title="Bad" href="javascript:alert(1)" />'),
+    ).toBeNull()
+    expect(
+      parseMdxUiBlock('<IssueCard key="D-1" title="Bad" href="javascript:alert(1)" />'),
+    ).toBeNull()
+    expect(
+      parseMdxUiBlock('<PullRequest number="1" title="Bad" href="javascript:alert(1)" />'),
+    ).toBeNull()
+    expect(parseMdxUiBlock('<EmptyState title="Bad" href="javascript:alert(1)" />')).toBeNull()
+  })
 })

@@ -2316,7 +2316,1418 @@ function MdxNodeView({
         </section>
       )
     }
+
+    case 'pill':
+      return (
+        <span
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+            toneBadgeClass[node.tone],
+          )}
+        >
+          <span>{node.label}</span>
+          {node.value && (
+            <span className="border-l border-current/20 pl-1.5 font-mono text-[11px] opacity-85">
+              {node.value}
+            </span>
+          )}
+        </span>
+      )
+
+    case 'copy-text':
+      return <MdxCopyTextNode node={node} />
+
+    case 'timestamp':
+      return (
+        <span
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs',
+            toneBadgeClass[node.tone],
+          )}
+        >
+          {node.label && <span className="font-medium opacity-80">{node.label}</span>}
+          <time className="font-mono text-[11.5px] tabular-nums">{node.value}</time>
+          {node.timezone && (
+            <span className="font-mono text-[10.5px] opacity-70">{node.timezone}</span>
+          )}
+          {node.relative && <span className="text-[11px] opacity-75">({node.relative})</span>}
+        </span>
+      )
+
+    case 'breadcrumb':
+      return (
+        <nav aria-label="Breadcrumb" className="inline-flex flex-wrap items-center gap-1 text-xs">
+          {node.items.map((item, idx) => {
+            const isLast = idx === node.items.length - 1
+            return (
+              <span key={idx} className="inline-flex items-center gap-1">
+                {idx > 0 && (
+                  <ChevronRight className="size-3 text-ink-tertiary" aria-hidden="true" />
+                )}
+                {item.href && !isLast ? (
+                  <a
+                    href={item.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded px-1 py-0.5 text-ink-secondary no-underline hover:bg-surface-l2 hover:text-ink-primary"
+                  >
+                    {item.label}
+                  </a>
+                ) : (
+                  <span
+                    className={cn(
+                      'rounded px-1 py-0.5',
+                      isLast ? 'font-semibold text-ink-primary' : 'text-ink-secondary',
+                    )}
+                  >
+                    {item.label}
+                  </span>
+                )}
+              </span>
+            )
+          })}
+        </nav>
+      )
+
+    case 'color-swatch':
+      return (
+        <span className="inline-flex items-center gap-2 rounded-lg border border-border-hairline bg-surface-l1 px-2.5 py-1.5 text-xs">
+          <span
+            className="size-5 shrink-0 rounded-md border border-border-strong/40 shadow-2xs"
+            style={{ backgroundColor: node.hex }}
+            aria-hidden="true"
+          />
+          <span className="flex flex-wrap items-baseline gap-1.5">
+            {node.name && <span className="font-semibold text-ink-primary">{node.name}</span>}
+            <code className="font-mono text-[11px] text-ink-secondary">{node.hex}</code>
+            {node.token && (
+              <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-tertiary">
+                {node.token}
+              </span>
+            )}
+            {node.contrast && (
+              <span className="text-[10.5px] text-ink-tertiary">AA {node.contrast}</span>
+            )}
+            {node.usage && <span className="text-ink-secondary">· {node.usage}</span>}
+          </span>
+        </span>
+      )
+
+    case 'pipeline': {
+      const stageBadge: Record<string, string> = {
+        pass: toneBadgeClass.success,
+        fail: toneBadgeClass.danger,
+        running: toneBadgeClass.info,
+        pending: toneBadgeClass.neutral,
+        skipped: toneBadgeClass.neutral,
+      }
+      const stageGlyph: Record<string, string> = {
+        pass: '✓',
+        fail: '✕',
+        running: '◉',
+        pending: '○',
+        skipped: '—',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {(node.title || node.status || node.duration) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+              <span className="font-semibold text-ink-primary">{node.title ?? 'Pipeline'}</span>
+              <div className="flex items-center gap-2">
+                {node.duration && (
+                  <span className="font-mono text-[11px] text-ink-tertiary">{node.duration}</span>
+                )}
+                {node.status && (
+                  <span
+                    className={cn(
+                      'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                      stageBadge[node.status],
+                    )}
+                  >
+                    {node.status}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="flex flex-wrap items-stretch gap-2 p-3">
+            {node.stages.map((stage, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                {idx > 0 && (
+                  <ChevronRight
+                    className="size-3.5 shrink-0 text-ink-tertiary"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="min-w-[110px] rounded-lg border border-border-hairline bg-surface-l2/40 px-2.5 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-ink-primary">{stage.name}</span>
+                    <span
+                      className={cn(
+                        'rounded-full border px-1.5 py-px font-mono text-[10px] font-semibold',
+                        stageBadge[stage.status],
+                      )}
+                    >
+                      {stageGlyph[stage.status]}
+                    </span>
+                  </div>
+                  {(stage.duration || stage.detail) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-secondary">
+                      {stage.duration && <span className="font-mono">{stage.duration}</span>}
+                      {stage.detail && <span>{stage.detail}</span>}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'service-status': {
+      const healthTone: Record<string, MdxUiTone> = {
+        operational: 'success',
+        degraded: 'warning',
+        outage: 'danger',
+        maintenance: 'info',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.services.map((svc, idx) => {
+              const tone = healthTone[svc.status] ?? 'neutral'
+              return (
+                <div
+                  key={idx}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cn('size-2 rounded-full', toneBarClass[tone])}
+                      aria-hidden="true"
+                    />
+                    <span className="font-medium text-ink-primary">{svc.name}</span>
+                    {svc.region && (
+                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-tertiary">
+                        {svc.region}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    {svc.latency && (
+                      <span className="font-mono text-[11px] text-ink-secondary">
+                        {svc.latency}
+                      </span>
+                    )}
+                    {svc.uptime && (
+                      <span className="font-mono text-[11px] text-ink-tertiary">{svc.uptime}</span>
+                    )}
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10.5px] font-semibold capitalize',
+                        toneBadgeClass[tone],
+                      )}
+                    >
+                      {svc.status}
+                    </span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )
+    }
+
+    case 'alert-rule': {
+      const statusTone: Record<string, MdxUiTone> = {
+        firing: 'danger',
+        active: 'info',
+        silenced: 'neutral',
+        ok: 'success',
+      }
+      const sevTone: Record<string, MdxUiTone> = {
+        critical: 'danger',
+        high: 'danger',
+        medium: 'warning',
+        low: 'info',
+        info: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-ink-primary">{node.name}</span>
+              <span
+                className={cn(
+                  'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                  toneBadgeClass[sevTone[node.severity] ?? 'warning'],
+                )}
+              >
+                {node.severity}
+              </span>
+            </div>
+            <span
+              className={cn(
+                'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                toneBadgeClass[statusTone[node.status] ?? 'info'],
+              )}
+            >
+              {node.status}
+            </span>
+          </div>
+          <div className="space-y-2 p-3.5 text-xs">
+            <pre className="m-0 overflow-x-auto rounded-lg border border-border-hairline bg-surface-l2/70 px-3 py-2 font-mono text-[11.5px] text-ink-primary">
+              {node.condition}
+            </pre>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-ink-secondary">
+              <div className="flex flex-wrap items-center gap-3">
+                {node.threshold && (
+                  <span>
+                    Threshold:{' '}
+                    <strong className="font-mono text-ink-primary">{node.threshold}</strong>
+                  </span>
+                )}
+                {node.window && (
+                  <span>
+                    Window: <strong className="font-mono text-ink-primary">{node.window}</strong>
+                  </span>
+                )}
+              </div>
+              {node.runbookHref && (
+                <a
+                  href={node.runbookHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-accent-primary no-underline hover:underline"
+                >
+                  Runbook
+                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          </div>
+        </section>
+      )
+    }
+
+    case 'dependency-list': {
+      const depTone: Record<string, MdxUiTone> = {
+        ok: 'success',
+        outdated: 'warning',
+        vulnerable: 'danger',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.items.map((dep, idx) => (
+              <div
+                key={idx}
+                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="font-mono font-semibold text-ink-primary">{dep.name}</code>
+                  <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-tertiary">
+                    {dep.kind}
+                  </span>
+                  {dep.license && (
+                    <span className="text-[11px] text-ink-tertiary">{dep.license}</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11.5px] text-ink-secondary">
+                    {dep.version}
+                    {dep.latest && dep.latest !== dep.version ? ` → ${dep.latest}` : ''}
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded-full border px-2 py-px text-[10.5px] font-semibold capitalize',
+                      toneBadgeClass[depTone[dep.status] ?? 'neutral'],
+                    )}
+                  >
+                    {dep.status}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'permission-matrix':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="overflow-x-auto">
+            <table className="m-0 w-full border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border-hairline bg-surface-l2/40">
+                  <th className="px-3 py-2 text-left font-semibold text-ink-secondary">Role</th>
+                  {node.columns.map((col, idx) => (
+                    <th
+                      key={idx}
+                      className="px-3 py-2 text-center font-semibold text-ink-secondary"
+                    >
+                      {col}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-hairline">
+                {node.rows.map((row, rIdx) => (
+                  <tr key={rIdx}>
+                    <td className="px-3 py-2 font-medium text-ink-primary">{row.role}</td>
+                    {node.columns.map((_, cIdx) => {
+                      const raw = (row.permissions[cIdx] ?? '').trim().toLowerCase()
+                      const allowed = ['yes', 'true', 'allow', '✓', '1', 'full'].includes(raw)
+                      const denied = ['no', 'false', 'deny', '✕', '0', 'none', '-'].includes(raw)
+                      return (
+                        <td key={cIdx} className="px-3 py-2 text-center font-mono">
+                          {allowed ? (
+                            <span className="font-semibold text-status-success">✓</span>
+                          ) : denied ? (
+                            <span className="text-ink-tertiary">—</span>
+                          ) : (
+                            <span className="rounded bg-surface-l2 px-1.5 py-px text-[10.5px] text-ink-secondary">
+                              {row.permissions[cIdx] ?? '—'}
+                            </span>
+                          )}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )
+
+    case 'benchmark': {
+      const maxValue = Math.max(...node.rows.map((r) => Math.max(r.value, r.baseline ?? 0)), 1)
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+              <span className="font-semibold text-ink-primary">{node.title}</span>
+              <span className="text-[11px] text-ink-tertiary">
+                {node.lowerIsBetter ? 'Lower is better' : 'Higher is better'}
+              </span>
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.rows.map((row, idx) => {
+              const unit = row.unit ?? node.unit ?? ''
+              const pct = Math.max(4, Math.min(100, Math.round((row.value / maxValue) * 100)))
+              const deltaPct =
+                row.baseline && row.baseline !== 0
+                  ? Math.round(((row.value - row.baseline) / row.baseline) * 100)
+                  : undefined
+              const improved =
+                deltaPct !== undefined
+                  ? node.lowerIsBetter
+                    ? deltaPct < 0
+                    : deltaPct > 0
+                  : undefined
+              return (
+                <div key={idx} className="space-y-1.5 px-3.5 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-ink-primary">{row.name}</span>
+                    <div className="flex items-center gap-2 font-mono tabular-nums">
+                      <span className="font-semibold text-ink-primary">
+                        {row.value}
+                        {unit ? ` ${unit}` : ''}
+                      </span>
+                      {deltaPct !== undefined && (
+                        <span
+                          className={cn(
+                            'rounded-full border px-1.5 py-px text-[10.5px] font-semibold',
+                            improved ? toneBadgeClass.success : toneBadgeClass.danger,
+                          )}
+                        >
+                          {deltaPct > 0 ? `+${deltaPct}%` : `${deltaPct}%`}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-l2">
+                    <div
+                      className={cn('h-full rounded-full', toneBarClass[row.tone])}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )
+    }
+
+    case 'trace': {
+      const spanColor: Record<string, string> = {
+        ok: 'bg-status-info',
+        slow: 'bg-status-warning',
+        error: 'bg-status-danger',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-ink-primary">{node.title ?? 'Trace'}</span>
+            <span className="font-mono text-[11px] tabular-nums text-ink-tertiary">
+              {node.totalMs} ms total
+            </span>
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.spans.map((span, idx) => {
+              const leftPct = Math.min(98, (span.startMs / node.totalMs) * 100)
+              const widthPct = Math.max(
+                2,
+                Math.min(100 - leftPct, (span.durationMs / node.totalMs) * 100),
+              )
+              return (
+                <div
+                  key={idx}
+                  className="grid grid-cols-[minmax(120px,1fr)_minmax(140px,1.5fr)_64px] items-center gap-2 px-3.5 py-2 text-xs"
+                >
+                  <div className="min-w-0 truncate" style={{ paddingLeft: `${span.depth * 12}px` }}>
+                    <span className="font-medium text-ink-primary">{span.name}</span>
+                    {span.service && (
+                      <span className="ml-1.5 text-[10.5px] text-ink-tertiary">{span.service}</span>
+                    )}
+                  </div>
+                  <div className="relative h-2.5 overflow-hidden rounded-full bg-surface-l2">
+                    <div
+                      className={cn('absolute top-0 bottom-0 rounded-full', spanColor[span.status])}
+                      style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                    />
+                  </div>
+                  <span className="text-right font-mono text-[11px] tabular-nums text-ink-secondary">
+                    {span.durationMs}ms
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )
+    }
+
+    case 'sql-query':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-ink-primary">{node.title ?? 'SQL Query'}</span>
+              {node.dialect && (
+                <span className="rounded bg-surface-l1 px-1.5 py-px font-mono text-[10.5px] uppercase text-ink-secondary">
+                  {node.dialect}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 font-mono text-[11px] text-ink-tertiary">
+              {node.duration && <span>{node.duration}</span>}
+              {node.rows !== undefined && <span>{node.rows} rows</span>}
+            </div>
+          </div>
+          <pre className="m-0 overflow-x-auto bg-surface-l2/40 p-3.5 font-mono text-xs leading-relaxed text-ink-primary">
+            <code>{node.query}</code>
+          </pre>
+          {node.plan && (
+            <div className="border-t border-border-hairline bg-surface-l1 px-3.5 py-2 text-xs text-ink-secondary">
+              <span className="font-semibold text-ink-primary">Plan: </span>
+              <span className="font-mono text-[11.5px]">{node.plan}</span>
+            </div>
+          )}
+        </section>
+      )
+
+    case 'vulnerability': {
+      const sevTone: Record<string, MdxUiTone> = {
+        critical: 'danger',
+        high: 'danger',
+        medium: 'warning',
+        low: 'info',
+        info: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={cn(
+                  'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                  toneBadgeClass[sevTone[node.severity] ?? 'danger'],
+                )}
+              >
+                {node.severity}
+              </span>
+              <code className="font-mono font-semibold text-ink-primary">{node.id}</code>
+              {node.cvss !== undefined && (
+                <span className="font-mono text-[11px] text-ink-secondary">
+                  CVSS {node.cvss.toFixed(1)}
+                </span>
+              )}
+            </div>
+            {node.href && (
+              <a
+                href={node.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-primary no-underline hover:underline"
+              >
+                Advisory
+                <ArrowUpRight className="size-3" aria-hidden="true" />
+              </a>
+            )}
+          </div>
+          <div className="space-y-2 p-3.5 text-xs">
+            <div className="text-sm font-semibold text-ink-primary">{node.title}</div>
+            {(node.pkg || node.fixedIn) && (
+              <div className="flex flex-wrap items-center gap-3 text-ink-secondary">
+                {node.pkg && (
+                  <span>
+                    Package: <code className="font-mono text-ink-primary">{node.pkg}</code>
+                  </span>
+                )}
+                {node.fixedIn && (
+                  <span>
+                    Fixed in: <code className="font-mono text-status-success">{node.fixedIn}</code>
+                  </span>
+                )}
+              </div>
+            )}
+            {node.children.length > 0 && (
+              <div className="space-y-1 text-ink-secondary">
+                <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+              </div>
+            )}
+          </div>
+        </section>
+      )
+    }
+
+    case 'migration': {
+      const migTone: Record<string, MdxUiTone> = {
+        applied: 'success',
+        pending: 'info',
+        'rolled-back': 'warning',
+        failed: 'danger',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.steps.map((step, idx) => (
+              <div key={idx} className="space-y-1.5 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-tertiary">
+                      {step.order ?? String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span className="font-semibold text-ink-primary">{step.title}</span>
+                    {!step.reversible && (
+                      <span
+                        className={cn(
+                          'rounded-full border px-1.5 py-px text-[10px] font-semibold',
+                          toneBadgeClass.warning,
+                        )}
+                      >
+                        irreversible
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={cn(
+                      'rounded-full border px-2 py-px text-[10.5px] font-semibold',
+                      toneBadgeClass[migTone[step.status] ?? 'neutral'],
+                    )}
+                  >
+                    {step.status}
+                  </span>
+                </div>
+                {step.children.length > 0 && (
+                  <div className="pl-7 text-ink-secondary">
+                    <MdxChildren nodes={step.children} renderMarkdown={renderMarkdown} />
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'stat-row':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="grid grid-cols-2 divide-x divide-y divide-border-hairline sm:grid-cols-4 sm:divide-y-0">
+            {node.items.map((item, idx) => (
+              <div key={idx} className="space-y-0.5 px-3.5 py-2.5">
+                <div className="text-[11px] text-ink-tertiary">{item.label}</div>
+                <div
+                  className={cn('text-base font-semibold tabular-nums', toneTextClass[item.tone])}
+                >
+                  {item.value}
+                </div>
+                {item.delta && (
+                  <div className="font-mono text-[11px] text-ink-secondary">{item.delta}</div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'stacked-bar': {
+      const total = node.segments.reduce((sum, s) => sum + s.value, 0) || 1
+      return (
+        <section className="space-y-2.5 rounded-xl border border-border-hairline bg-surface-l1 p-3.5">
+          {node.title && (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-ink-primary">{node.title}</span>
+              <span className="font-mono text-[11px] text-ink-tertiary">
+                {total}
+                {node.unit ? ` ${node.unit}` : ''}
+              </span>
+            </div>
+          )}
+          <div className="flex h-3 w-full overflow-hidden rounded-full bg-surface-l2">
+            {node.segments.map((seg, idx) => (
+              <div
+                key={idx}
+                className={cn('h-full', toneBarClass[seg.tone])}
+                style={{ width: `${(seg.value / total) * 100}%` }}
+                title={`${seg.label}: ${seg.value}${node.unit ? ` ${node.unit}` : ''}`}
+              />
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            {node.segments.map((seg, idx) => (
+              <span key={idx} className="inline-flex items-center gap-1.5 text-ink-secondary">
+                <span
+                  className={cn('size-2 rounded-full', toneBarClass[seg.tone])}
+                  aria-hidden="true"
+                />
+                <span className="font-medium text-ink-primary">{seg.label}</span>
+                <span className="font-mono text-[11px] tabular-nums">
+                  {seg.value}
+                  {node.unit ? ` ${node.unit}` : ''} ({Math.round((seg.value / total) * 100)}%)
+                </span>
+              </span>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'funnel': {
+      const top = Math.max(node.steps[0]?.value ?? 1, ...node.steps.map((s) => s.value), 1)
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="space-y-2 p-3.5 text-xs">
+            {node.steps.map((step, idx) => {
+              const pct = Math.max(6, Math.round((step.value / top) * 100))
+              return (
+                <div key={idx} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-ink-primary">{step.label}</span>
+                    <span className="font-mono text-[11px] tabular-nums text-ink-secondary">
+                      {step.value}
+                      {node.unit ? ` ${node.unit}` : ''} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-l2">
+                    <div
+                      className={cn('mx-auto h-full rounded-full', toneBarClass[step.tone])}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  {step.note && <div className="text-[11px] text-ink-tertiary">{step.note}</div>}
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )
+    }
+
+    case 'scorecard': {
+      const totalScore = node.rows.reduce((sum, r) => sum + r.score, 0)
+      const totalMax = node.rows.reduce((sum, r) => sum + r.max, 0) || 1
+      const totalPct = Math.round((totalScore / totalMax) * 100)
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-ink-primary">{node.title ?? 'Scorecard'}</span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] tabular-nums text-ink-secondary">
+                {totalPct}%
+              </span>
+              {node.grade && (
+                <span
+                  className={cn(
+                    'rounded-full border px-2 py-px text-[11px] font-bold',
+                    toneBadgeClass.success,
+                  )}
+                >
+                  {node.grade}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.rows.map((row, idx) => {
+              const pct = Math.round((row.score / row.max) * 100)
+              return (
+                <div key={idx} className="space-y-1.5 px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-ink-primary">{row.label}</span>
+                      {row.weight && (
+                        <span className="text-[10.5px] text-ink-tertiary">{row.weight}</span>
+                      )}
+                    </div>
+                    <span className="font-mono text-[11px] tabular-nums text-ink-secondary">
+                      {row.score} / {row.max}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-l2">
+                    <div
+                      className={cn('h-full rounded-full', toneBarClass[row.tone])}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )
+    }
+
+    case 'matrix':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="overflow-x-auto">
+            <table className="m-0 w-full border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border-hairline bg-surface-l2/40">
+                  <th className="px-3 py-2 text-left font-semibold text-ink-tertiary" />
+                  {node.cols.map((col, idx) => (
+                    <th
+                      key={idx}
+                      className="px-3 py-2 text-center font-semibold text-ink-secondary"
+                    >
+                      {col}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-hairline">
+                {node.rows.map((rowLabel, rIdx) => (
+                  <tr key={rIdx}>
+                    <td className="px-3 py-2 font-medium text-ink-primary">{rowLabel}</td>
+                    {node.cols.map((_, cIdx) => {
+                      const matches = node.cells.filter(
+                        (cell) => cell.row === rIdx && cell.col === cIdx,
+                      )
+                      return (
+                        <td key={cIdx} className="px-2.5 py-2 text-center">
+                          <div className="flex flex-wrap justify-center gap-1">
+                            {matches.length > 0 ? (
+                              matches.map((cell, mIdx) => (
+                                <span
+                                  key={mIdx}
+                                  className={cn(
+                                    'rounded-md border px-2 py-0.5 text-[11px] font-medium',
+                                    toneBadgeClass[cell.tone],
+                                  )}
+                                >
+                                  {cell.label}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-ink-tertiary">—</span>
+                            )}
+                          </div>
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )
+
+    case 'kanban':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-3">
+            {node.columns.map((col, idx) => (
+              <div
+                key={idx}
+                className="space-y-2 rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className={cn('font-semibold', toneTextClass[col.tone])}>{col.title}</span>
+                  <span className="rounded-full bg-surface-l1 px-1.5 py-px font-mono text-[10.5px] text-ink-tertiary">
+                    {col.cards.length}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {col.cards.map((card, cIdx) => (
+                    <div
+                      key={cIdx}
+                      className="space-y-1 rounded-lg border border-border-hairline bg-surface-l1 p-2 text-xs"
+                    >
+                      <div className="font-medium text-ink-primary">{card.title}</div>
+                      {(card.tag || card.assignee || card.priority) && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-ink-tertiary">
+                          {card.tag && (
+                            <span
+                              className={cn(
+                                'rounded-full border px-1.5 py-px font-medium',
+                                toneBadgeClass[card.tone],
+                              )}
+                            >
+                              {card.tag}
+                            </span>
+                          )}
+                          {card.priority && <span className="font-mono">{card.priority}</span>}
+                          {card.assignee && <span>@{card.assignee}</span>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'decision-record': {
+      const adrTone: Record<string, MdxUiTone> = {
+        accepted: 'success',
+        proposed: 'info',
+        deprecated: 'warning',
+        superseded: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              {node.id && (
+                <code className="rounded bg-surface-l1 px-1.5 py-px font-mono text-[11px] font-semibold text-ink-secondary">
+                  {node.id}
+                </code>
+              )}
+              <span className="font-semibold text-ink-primary">{node.title}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {node.owner && <span className="text-ink-tertiary">{node.owner}</span>}
+              {node.date && (
+                <span className="font-mono text-[11px] text-ink-tertiary">{node.date}</span>
+              )}
+              <span
+                className={cn(
+                  'rounded-full border px-2 py-px text-[10.5px] font-semibold capitalize',
+                  toneBadgeClass[adrTone[node.status] ?? 'info'],
+                )}
+              >
+                {node.status}
+              </span>
+            </div>
+          </div>
+          <div className="space-y-2.5 p-3.5 text-xs">
+            {node.context && (
+              <div>
+                <div className="font-semibold text-ink-secondary">Context</div>
+                <div className="mt-0.5 text-ink-primary">{node.context}</div>
+              </div>
+            )}
+            {node.decision && (
+              <div>
+                <div className="font-semibold text-ink-secondary">Decision</div>
+                <div className="mt-0.5 text-ink-primary">{node.decision}</div>
+              </div>
+            )}
+            {node.consequences && (
+              <div>
+                <div className="font-semibold text-ink-secondary">Consequences</div>
+                <div className="mt-0.5 text-ink-primary">{node.consequences}</div>
+              </div>
+            )}
+            {node.children.length > 0 && (
+              <div className="space-y-1 text-ink-primary">
+                <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+              </div>
+            )}
+          </div>
+        </section>
+      )
+    }
+
+    case 'release-notes': {
+      const itemTone: Record<string, MdxUiTone> = {
+        feature: 'info',
+        fix: 'success',
+        breaking: 'danger',
+        perf: 'success',
+        security: 'warning',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-mono font-semibold text-ink-primary">{node.version}</span>
+              {node.channel && (
+                <span
+                  className={cn(
+                    'rounded-full border px-2 py-px text-[10.5px] font-semibold',
+                    toneBadgeClass.info,
+                  )}
+                >
+                  {node.channel}
+                </span>
+              )}
+            </div>
+            {node.date && (
+              <span className="font-mono text-[11px] text-ink-tertiary">{node.date}</span>
+            )}
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.items.map((item, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={cn(
+                      'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                      toneBadgeClass[itemTone[item.kind] ?? 'neutral'],
+                    )}
+                  >
+                    {item.kind}
+                  </span>
+                  <span className="font-medium text-ink-primary">{item.title}</span>
+                  {item.pr && (
+                    <span className="font-mono text-[11px] text-ink-tertiary">{item.pr}</span>
+                  )}
+                </div>
+                {item.detail && <div className="text-ink-secondary">{item.detail}</div>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'issue-card': {
+      const stateTone: Record<string, MdxUiTone> = {
+        open: 'success',
+        'in-progress': 'info',
+        closed: 'neutral',
+        merged: 'info',
+      }
+      return (
+        <section className="space-y-2 rounded-xl border border-border-hairline bg-surface-l1 p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="font-mono font-semibold text-ink-secondary">{node.key}</code>
+              <span
+                className={cn(
+                  'rounded-full border px-2 py-px text-[10.5px] font-semibold capitalize',
+                  toneBadgeClass[stateTone[node.state] ?? 'neutral'],
+                )}
+              >
+                {node.state}
+              </span>
+              {node.priority && (
+                <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-secondary">
+                  {node.priority}
+                </span>
+              )}
+            </div>
+            {node.href && (
+              <a
+                href={node.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-accent-primary no-underline hover:underline"
+              >
+                Open
+                <ArrowUpRight className="size-3" aria-hidden="true" />
+              </a>
+            )}
+          </div>
+          <div className="text-sm font-semibold text-ink-primary">{node.title}</div>
+          {node.children.length > 0 && (
+            <div className="text-ink-secondary">
+              <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+            </div>
+          )}
+          {(node.assignee || node.labels.length > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {node.assignee && (
+                <span className="text-[11px] text-ink-tertiary">@{node.assignee}</span>
+              )}
+              {node.labels.map((label, idx) => (
+                <span
+                  key={idx}
+                  className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-[10.5px] text-ink-secondary"
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
+      )
+    }
+
+    case 'pull-request': {
+      const prTone: Record<string, MdxUiTone> = {
+        open: 'success',
+        merged: 'info',
+        closed: 'danger',
+        draft: 'neutral',
+      }
+      return (
+        <section className="space-y-2 rounded-xl border border-border-hairline bg-surface-l1 p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={cn(
+                  'rounded-full border px-2 py-px text-[10.5px] font-semibold capitalize',
+                  toneBadgeClass[prTone[node.state] ?? 'neutral'],
+                )}
+              >
+                {node.state}
+              </span>
+              <code className="font-mono font-semibold text-ink-secondary">
+                {node.number.startsWith('#') ? node.number : `#${node.number}`}
+              </code>
+              {node.author && <span className="text-ink-tertiary">by {node.author}</span>}
+            </div>
+            <div className="flex items-center gap-2 font-mono text-[11px]">
+              {node.additions !== undefined && (
+                <span className="text-status-success">+{node.additions}</span>
+              )}
+              {node.deletions !== undefined && (
+                <span className="text-status-danger">-{node.deletions}</span>
+              )}
+              {node.checks && (
+                <span className="rounded bg-surface-l2 px-1.5 py-px text-[10.5px] text-ink-secondary">
+                  {node.checks}
+                </span>
+              )}
+              {node.href && (
+                <a
+                  href={node.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 text-accent-primary no-underline hover:underline"
+                >
+                  PR
+                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          </div>
+          <div className="text-sm font-semibold text-ink-primary">{node.title}</div>
+          {(node.sourceBranch || node.targetBranch) && (
+            <div className="font-mono text-[11px] text-ink-tertiary">
+              {node.sourceBranch ?? 'head'} → {node.targetBranch ?? 'main'}
+            </div>
+          )}
+          {node.children.length > 0 && (
+            <div className="text-ink-secondary">
+              <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+            </div>
+          )}
+        </section>
+      )
+    }
+
+    case 'empty-state':
+      return (
+        <section className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong/70 bg-surface-l1/70 px-6 py-7 text-center">
+          {node.badge && (
+            <span
+              className={cn(
+                'rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold',
+                toneBadgeClass[node.tone],
+              )}
+            >
+              {node.badge}
+            </span>
+          )}
+          <div className="text-sm font-semibold text-ink-primary">{node.title}</div>
+          {node.description && (
+            <p className="m-0 max-w-md text-xs leading-relaxed text-ink-secondary">
+              {node.description}
+            </p>
+          )}
+          {node.actionLabel &&
+            (node.href ? (
+              <a
+                href={node.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 inline-flex items-center gap-1 rounded-lg border border-border-hairline bg-surface-l2 px-3 py-1.5 text-xs font-medium text-ink-primary no-underline hover:bg-control-hover"
+              >
+                {node.actionLabel}
+                <ArrowUpRight className="size-3" aria-hidden="true" />
+              </a>
+            ) : (
+              <span className="mt-1 rounded-lg border border-border-hairline bg-surface-l2 px-3 py-1.5 text-xs font-medium text-ink-secondary">
+                {node.actionLabel}
+              </span>
+            ))}
+        </section>
+      )
+
+    case 'feature-grid':
+      return (
+        <section className="space-y-2.5">
+          {node.title && <div className="text-xs font-semibold text-ink-primary">{node.title}</div>}
+          <div
+            className={cn(
+              'grid grid-cols-1 gap-2.5',
+              node.cols === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2',
+            )}
+          >
+            {node.items.map((item, idx) => (
+              <div
+                key={idx}
+                className="space-y-1.5 rounded-xl border border-border-hairline bg-surface-l1 p-3.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-ink-primary">{item.title}</span>
+                  {item.badge && (
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold',
+                        toneBadgeClass[item.tone],
+                      )}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+                {item.children.length > 0 && (
+                  <div className="text-ink-secondary">
+                    <MdxChildren nodes={item.children} renderMarkdown={renderMarkdown} />
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'pricing-table':
+      return (
+        <section className="space-y-2.5">
+          {node.title && <div className="text-xs font-semibold text-ink-primary">{node.title}</div>}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {node.plans.map((plan, idx) => (
+              <div
+                key={idx}
+                className={cn(
+                  'space-y-3 rounded-xl border p-4 text-xs',
+                  plan.highlighted
+                    ? 'border-accent-primary/60 bg-surface-l2/60'
+                    : 'border-border-hairline bg-surface-l1',
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-ink-primary">{plan.name}</span>
+                  {plan.badge && (
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold',
+                        plan.highlighted ? toneBadgeClass.info : toneBadgeClass.neutral,
+                      )}
+                    >
+                      {plan.badge}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-baseline gap-1">
+                  <span className="text-xl font-bold tabular-nums text-ink-primary">
+                    {plan.price}
+                  </span>
+                  {plan.period && <span className="text-ink-tertiary">/{plan.period}</span>}
+                </div>
+                {plan.features.length > 0 && (
+                  <ul className="m-0 list-none space-y-1.5 p-0 text-ink-secondary">
+                    {plan.features.map((feat, fIdx) => (
+                      <li key={fIdx} className="flex items-start gap-1.5">
+                        <span className="text-status-success">✓</span>
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'api-param-list':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.params.map((param, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="font-mono font-semibold text-ink-primary">{param.name}</code>
+                  <code className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-secondary">
+                    {param.type}
+                  </code>
+                  {param.location && (
+                    <span className="rounded-full border border-border-hairline px-1.5 py-px font-mono text-[10px] uppercase text-ink-tertiary">
+                      {param.location}
+                    </span>
+                  )}
+                  {param.required && (
+                    <span className="text-[10.5px] font-semibold text-status-warning">
+                      required
+                    </span>
+                  )}
+                  {param.defaultValue && (
+                    <span className="font-mono text-[10.5px] text-ink-tertiary">
+                      default: {param.defaultValue}
+                    </span>
+                  )}
+                </div>
+                {param.description && <div className="text-ink-secondary">{param.description}</div>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'keyboard-shortcuts':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.shortcuts.map((item, idx) => (
+              <div
+                key={idx}
+                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-ink-primary">{item.action}</span>
+                  {item.scope && (
+                    <span className="rounded bg-surface-l2 px-1.5 py-px text-[10.5px] text-ink-tertiary">
+                      {item.scope}
+                    </span>
+                  )}
+                </div>
+                <span className="inline-flex items-center gap-1">
+                  {item.keys.map((key, kIdx) => (
+                    <kbd
+                      key={kIdx}
+                      className="rounded border border-border-strong/60 bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-primary shadow-2xs"
+                    >
+                      {key}
+                    </kbd>
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )
   }
+}
+
+function MdxCopyTextNode({ node }: { node: Extract<MdxUiNode, { kind: 'copy-text' }> }) {
+  const [copied, setCopied] = useState(false)
+  const display = node.masked ? '••••••••' : node.value
+  const handleCopy = () => {
+    void navigator.clipboard?.writeText(node.value).then(() => {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    })
+  }
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border-hairline bg-surface-l1 px-2.5 py-1 text-xs">
+      {node.label && <span className="font-medium text-ink-secondary">{node.label}</span>}
+      <span
+        className={cn('truncate text-ink-primary', node.monospace && 'font-mono text-[11.5px]')}
+      >
+        {display}
+      </span>
+      <button
+        type="button"
+        onClick={handleCopy}
+        aria-label={copied ? 'Copied' : 'Copy text'}
+        className="inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-control-hover text-ink-secondary hover:text-ink-primary"
+      >
+        {copied ? (
+          <Check className="size-3 text-status-success" aria-hidden="true" />
+        ) : (
+          <Copy className="size-3" aria-hidden="true" />
+        )}
+      </button>
+    </span>
+  )
 }
 
 function MdxAccordionNode({
@@ -2391,6 +3802,11 @@ const INLINE_FRIENDLY_NODE_KINDS = new Set<MdxUiNode['kind']>([
   'rating',
   'avatar',
   'tag-list',
+  'pill',
+  'copy-text',
+  'timestamp',
+  'color-swatch',
+  'breadcrumb',
 ])
 
 export function MdxUiBlockView({
