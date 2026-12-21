@@ -39,6 +39,31 @@ await test('packaging rejects a runtime import that resolves in the workspace bu
     await verifyDesktopImports(application)
     await writeFile(main, "import './missing-chunk.js'")
     await assert.rejects(verifyDesktopImports(application), /missing-chunk.js/)
+    const esmOnly = join(application, 'node_modules/@trycua/cua-driver')
+    await mkdir(join(esmOnly, 'dist'), { recursive: true })
+    await writeFile(
+      join(esmOnly, 'package.json'),
+      JSON.stringify({
+        name: '@trycua/cua-driver',
+        type: 'module',
+        exports: {
+          '.': { types: './dist/index.d.ts', import: './dist/index.js' },
+          './electron': { types: './dist/electron.d.ts', import: './dist/electron.js' },
+        },
+      }),
+    )
+    await writeFile(join(esmOnly, 'dist/index.js'), 'export const driver = true')
+    await writeFile(join(esmOnly, 'dist/electron.js'), 'export const electron = true')
+    await writeFile(
+      main,
+      "import '@trycua/cua-driver'; export const load = () => import('@trycua/cua-driver/electron')",
+    )
+    await verifyDesktopImports(application)
+    await writeFile(main, "const mod = require('@trycua/cua-driver')")
+    await assert.rejects(
+      verifyDesktopImports(application),
+      /Packaged desktop import is missing: @trycua\/cua-driver/,
+    )
   } finally {
     await rm(resources, { recursive: true, force: true })
   }

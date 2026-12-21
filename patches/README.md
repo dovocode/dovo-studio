@@ -28,6 +28,9 @@ without checking the applied patch and its fixture.
   `apps/mobile/android` directory with JDK 17. Recheck the toolchain version on React Native
   upgrades.
 - **expo-modules-core 58.2.3:** retains the local compatibility patch ported cleanly from 58.2.1.
+- **expo-quick-actions 6.0.2:** specify explicit `<Any?, String?>` type arguments on
+  `Function("setIcon")` in `ExpoAppIconModule.kt` so Kotlin 2.x does not fail reified type inference
+  on the `String`/`Boolean`/`null` return union during Android release compilation.
 - **@electron/osx-sign 1.3.3:** add opt-in bounded signing concurrency (Dovo uses four), retaining
   the upstream per-file signer and validation. Canonicalize and deduplicate framework symlink paths,
   finish each depth before parents, sign the root app last, and drain active tasks on failure before

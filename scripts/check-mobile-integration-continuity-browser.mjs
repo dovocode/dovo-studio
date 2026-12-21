@@ -213,7 +213,11 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
     },
     { path: 'expo-clipboard', contents: 'export const setStringAsync=async()=>{};' },
     { path: 'react-native-webview', contents: 'export default ()=>null;' },
-    { path: 'react-native-svg', contents: 'export const SvgXml=()=>null;' },
+    {
+      path: 'react-native-svg',
+      contents:
+        'const Svg=({children})=>children??null;export default Svg;export const SvgXml=()=>null;export const Circle=()=>null;export const Polygon=()=>null;export const Polyline=()=>null;',
+    },
     {
       path: 'expo-router',
       contents: `export const usePathname=()=>'/pull';export const router={push:href=>window.nav.push(href),canGoBack:()=>true,back:()=>window.nav.push('back'),replace:href=>window.nav.push(href)};`,

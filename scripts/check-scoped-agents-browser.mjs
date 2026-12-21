@@ -458,23 +458,21 @@ try {
     await editor.getByLabel('Name', { exact: true }).fill('Cursor worker')
     if (!mobile) await editor.getByRole('button', { name: 'Next', exact: true }).click()
     if (mobile) {
-      assert.equal(
-        await editor.getByLabel('Access mode', { exact: true }).inputValue(),
-        'read-only',
-      )
+      assert.equal(await editor.getByLabel('Access mode', { exact: true }).inputValue(), 'ask')
       assert.deepEqual(
         await editor
           .getByLabel('Access mode', { exact: true })
           .locator('option')
           .evaluateAll((rows) => rows.map((row) => row.value)),
-        ['read-only', 'auto', 'full-access'],
+        ['ask', 'workspace-write', 'auto', 'full-access'],
       )
     } else {
       const access = editor.getByRole('combobox', { name: 'Access mode', exact: true })
-      assert.match(await access.textContent(), /Read/)
+      assert.match(await access.textContent(), /Supervised/)
       await access.click()
       assert.deepEqual(await page.getByRole('option').allTextContents(), [
-        'Read only',
+        'Supervised',
+        'Auto-accept edits',
         'Auto-review',
         'Full access',
       ])
@@ -513,7 +511,7 @@ try {
           .after.agents.find((agent) => agent.name === 'Cursor worker')
         return { provider: agent.provider, permission: agent.permission }
       }),
-      { provider: 'cursor', permission: 'read-only' },
+      { provider: 'cursor', permission: 'ask' },
     )
     if (!mobile) {
       const researchRow = page
