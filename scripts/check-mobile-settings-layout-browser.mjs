@@ -774,7 +774,10 @@ try {
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await search.fill('general memory')
     await row('Memory').waitFor()
-    await page.getByText('Agents & tools', { exact: true }).waitFor()
+    await page
+      .locator('[role="header"]')
+      .filter({ hasText: /^Agents & tools$/ })
+      .waitFor()
     assert.equal(await row('Threads').count(), 0, 'Memory lives with agent tools')
     await page.getByRole('button', { name: 'Clear search', exact: true }).click()
     assert.equal(await row('Memory').count(), 1, 'Clearing search keeps every submenu expanded')

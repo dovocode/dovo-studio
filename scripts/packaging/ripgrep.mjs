@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { access, chmod, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, chmod, cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
@@ -97,57 +97,75 @@ export async function prepareRipgrep(
   const fingerprint = await ripgrepFingerprint(target)
   if (await cachedBundle(bundle, asset.binaryName, fingerprint)) return bundle
 
-  const extractDir = join(directory, 'extract')
-  const archivePath = join(directory, asset.filename)
-  for (const path of [bundle, extractDir, archivePath])
-    await rm(path, { recursive: true, force: true })
+  const staging = join(directory, `staging-${process.pid}-${randomUUID()}`)
+  const extractDir = join(staging, 'extract')
+  const stagingBundle = join(staging, 'bundle')
+  const archivePath = join(staging, asset.filename)
   await mkdir(extractDir, { recursive: true })
-  await mkdir(bundle, { recursive: true })
+  await mkdir(stagingBundle, { recursive: true })
 
-  const response = await fetchImpl(asset.url, { signal: AbortSignal.timeout(180_000) })
-  if (!response.ok) throw new Error(`ripgrep download failed (${asset.url}): ${response.status}`)
-  const bytes = Buffer.from(await response.arrayBuffer())
-  const actualHash = createHash('sha256').update(bytes).digest('hex')
-  if (actualHash !== asset.sha256)
-    throw new Error(
-      `ripgrep integrity check failed for ${asset.filename}: expected ${asset.sha256}, got ${actualHash}`,
+  try {
+    const response = await fetchImpl(asset.url, { signal: AbortSignal.timeout(180_000) })
+    if (!response.ok) throw new Error(`ripgrep download failed (${asset.url}): ${response.status}`)
+    const bytes = Buffer.from(await response.arrayBuffer())
+    const actualHash = createHash('sha256').update(bytes).digest('hex')
+    if (actualHash !== asset.sha256)
+      throw new Error(
+        `ripgrep integrity check failed for ${asset.filename}: expected ${asset.sha256}, got ${actualHash}`,
+      )
+
+    await writeFile(archivePath, bytes)
+    extractArchive(archivePath, extractDir, asset.format, run)
+
+    const extractedRoot = asset.topDir ? join(extractDir, asset.topDir) : extractDir
+    const destBinary = join(stagingBundle, asset.binaryName)
+    await cp(join(extractedRoot, asset.binaryName), destBinary)
+    if (platform === 'win32') {
+      if (!(await isWindowsPe(destBinary)))
+        throw new Error(`Extracted ${asset.binaryName} is not a valid Windows PE executable`)
+    } else {
+      await chmod(destBinary, 0o755)
+    }
+
+    for (const notice of NOTICES) {
+      await cp(join(extractedRoot, notice), join(stagingBundle, notice))
+    }
+
+    const binarySha256 = await fileHash(destBinary)
+    await writeFile(
+      join(stagingBundle, 'build.json'),
+      JSON.stringify(
+        {
+          version: RIPGREP_VERSION,
+          platform,
+          arch,
+          fingerprint,
+          sha256: binarySha256,
+        },
+        null,
+        2,
+      ),
     )
 
-  await writeFile(archivePath, bytes)
-  extractArchive(archivePath, extractDir, asset.format, run)
-
-  const extractedRoot = asset.topDir ? join(extractDir, asset.topDir) : extractDir
-  const destBinary = join(bundle, asset.binaryName)
-  await cp(join(extractedRoot, asset.binaryName), destBinary)
-  if (platform === 'win32') {
-    if (!(await isWindowsPe(destBinary)))
-      throw new Error(`Extracted ${asset.binaryName} is not a valid Windows PE executable`)
-  } else {
-    await chmod(destBinary, 0o755)
+    // Atomically publish the staged bundle so parallel desktop + server builds never collide.
+    if (await cachedBundle(bundle, asset.binaryName, fingerprint)) return bundle
+    try {
+      await rename(stagingBundle, bundle)
+    } catch (error) {
+      if (await cachedBundle(bundle, asset.binaryName, fingerprint)) return bundle
+      await rm(bundle, { recursive: true, force: true })
+      try {
+        await rename(stagingBundle, bundle)
+      } catch (retryError) {
+        if (await cachedBundle(bundle, asset.binaryName, fingerprint)) return bundle
+        throw retryError
+      }
+      error
+    }
+    return bundle
+  } finally {
+    await rm(staging, { recursive: true, force: true })
   }
-
-  for (const notice of NOTICES) {
-    await cp(join(extractedRoot, notice), join(bundle, notice))
-  }
-
-  const binarySha256 = await fileHash(destBinary)
-  await writeFile(
-    join(bundle, 'build.json'),
-    JSON.stringify(
-      {
-        version: RIPGREP_VERSION,
-        platform,
-        arch,
-        fingerprint,
-        sha256: binarySha256,
-      },
-      null,
-      2,
-    ),
-  )
-
-  for (const path of [extractDir, archivePath]) await rm(path, { recursive: true, force: true })
-  return bundle
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
