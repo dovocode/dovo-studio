@@ -295,4 +295,42 @@ describe('installDocumentPictureInPicture', () => {
     expect(env.enterVideo).not.toHaveBeenCalled()
     expect(env.openedChildren).toHaveLength(0)
   })
+
+  it('rejects a stale awaited enterpictureinpicture handler after returning even when userActivation is active', async () => {
+    const authorize = vi.fn<(automatic: boolean) => Promise<string | null>>(
+      async () => `${DOCUMENT_PIP_NAME}:ticket-1`,
+    )
+    const env = setupMainWorld({ authorize })
+    let releaseHandler: (() => void) | undefined
+    let attempts = 0
+    let opened = 0
+
+    env.nav.mediaSession.setActionHandler('enterpictureinpicture', async () => {
+      attempts++
+      await new Promise<void>((resolve) => {
+        releaseHandler = resolve
+      })
+      await env.pip.requestWindow({ width: 320, height: 220 })
+      opened++
+    })
+
+    env.setHidden(true)
+    await env.flushMicrotasks()
+    expect(attempts).toBe(1)
+
+    // User returns to the tab and has active user activation (e.g. clicked back to the tab).
+    env.nav.userActivation.isActive = true
+    env.setHidden(false)
+    releaseHandler?.()
+    await env.flushMicrotasks()
+
+    expect(opened).toBe(0)
+    expect(env.pip.window).toBeNull()
+    expect(authorize).not.toHaveBeenCalled()
+
+    // Leaving again starts a fresh automatic PiP attempt.
+    env.setHidden(true)
+    await env.flushMicrotasks()
+    expect(attempts).toBe(2)
+  })
 })

@@ -137,6 +137,7 @@ export function installDocumentPictureInPicture(
   const HANDLER_FALLBACK_DELAY_MS = 350
   let current: Window | null = null
   let visibilityRevision = 0
+  let handlerRevision: number | undefined
   let automaticRevision: number | undefined
   let automaticActivationTimer: number | undefined
   let automaticFallbackTimer: number | undefined
@@ -197,7 +198,14 @@ export function installDocumentPictureInPicture(
           'Opening a PiP window from a PiP window is not allowed.',
           'NotAllowedError',
         )
-      const revision = automaticActive() ? automaticRevision : undefined
+      const revision =
+        handlerRevision !== undefined
+          ? handlerRevision
+          : automaticActive()
+            ? automaticRevision
+            : undefined
+      if (revision !== undefined && (revision !== visibilityRevision || !document.hidden))
+        throw new DOMException('The tab became visible before PiP could open.', 'AbortError')
       if (!navigator.userActivation.isActive && revision === undefined)
         throw new DOMException('Document PiP requires a user gesture.', 'NotAllowedError')
       const width = Number(options.width ?? 0)
@@ -323,12 +331,15 @@ export function installDocumentPictureInPicture(
       grantAutomaticActivation(revision)
       if (handler) {
         try {
+          handlerRevision = revision
           await handler({ reason: 'contentoccluded' })
         } catch (error) {
           if (!automaticActive()) return
           // Native video requests from a site's handler lack activation in Electron.
           if (!(error instanceof DOMException) || error.name !== 'NotAllowedError') throw error
           if (api.window || !(await enterVideo())) throw error
+        } finally {
+          if (handlerRevision === revision) handlerRevision = undefined
         }
         if (
           automaticActive() &&
