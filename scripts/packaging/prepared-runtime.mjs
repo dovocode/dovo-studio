@@ -82,6 +82,8 @@ export async function verifyWindowsRuntimeBinaries(runtimeDir, arch) {
   const sharpDir = dirname(runtimeRequire.resolve(`${sharpPkg}/package`))
   const esbuildPkg = `@esbuild/win32-${arch}`
   const esbuildDir = dirname(runtimeRequire.resolve(`${esbuildPkg}/package.json`))
+  const astGrepPkg = `@ast-grep/napi-win32-${arch}-msvc`
+  const astGrepDir = dirname(runtimeRequire.resolve(`${astGrepPkg}/package.json`))
 
   const sharpLibFiles = (await readdir(join(sharpDir, 'lib'))).filter((name) =>
     name.endsWith('.node'),
@@ -96,6 +98,7 @@ export async function verifyWindowsRuntimeBinaries(runtimeDir, arch) {
     join(onnxDir, `bin/napi-v6/win32/${arch}/onnxruntime.dll`),
     join(sharpDir, 'lib', sharpLibFiles[0]),
     join(esbuildDir, 'esbuild.exe'),
+    join(astGrepDir, `ast-grep-napi.win32-${arch}-msvc.node`),
   ]
   for (const file of expected) {
     if (!(await isWindowsPe(file)))

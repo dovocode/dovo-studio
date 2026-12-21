@@ -9,12 +9,7 @@ import { DailyErgonomicsStore } from '../runtime-daily-ergonomics.js'
 import { McpGatewayStore } from '../mcp-oauth/gateway.js'
 import { LineAttributionStore } from '../scm/reviews/line-attribution.js'
 import { RevisionCheckStore } from '../storage/revision-checks.js'
-import {
-  findAstGrepBinary,
-  runCodeIntelTool,
-  runSemanticSearchTool,
-  runVerifyRunTool,
-} from './code-intel-tools.js'
+import { runCodeIntelTool, runSemanticSearchTool, runVerifyRunTool } from './code-intel-tools.js'
 import {
   runCodeReviewTool,
   runContextControlTool,
@@ -180,28 +175,48 @@ describe('MCP efficiency tools end-to-end runtime handlers', () => {
 
     const servers = (await runCodeIntelTool(s, 'task-1', {
       action: 'servers',
-    })) as { servers: Array<{ id: string }>; astGrepAvailable: boolean }
+    })) as {
+      servers: Array<{ id: string }>
+      astGrepAvailable: boolean
+      astGrepNapiAvailable: boolean
+    }
     expect(servers.servers.length).toBeGreaterThanOrEqual(18)
+    expect(servers.astGrepAvailable).toBe(true)
+    expect(servers.astGrepNapiAvailable).toBe(true)
   })
 
-  it.runIf(Boolean(findAstGrepBinary()))(
-    'runs structural ast-grep pattern search via code_intel action="pattern"',
-    async () => {
-      const { s } = createHarness()
-      const astMatches = (await runCodeIntelTool(s, 'task-1', {
-        action: 'pattern',
-        pattern: 'items.reduce($$$ARGS)',
-        lang: 'ts',
-      })) as {
-        provider: string
-        matchCount: number
-        matches: Array<{ file: string; line: number }>
-      }
-      expect(astMatches.provider).toBe('ast-grep')
-      expect(astMatches.matchCount).toBe(1)
-      expect(astMatches.matches[0]).toMatchObject({ file: 'sample.ts', line: 3 })
-    },
-  )
+  it('runs structural ast-grep pattern search via bundled @ast-grep/napi in code_intel action="pattern"', async () => {
+    const { s } = createHarness()
+    const astMatches = (await runCodeIntelTool(s, 'task-1', {
+      action: 'pattern',
+      pattern: 'items.reduce($$$ARGS)',
+      lang: 'ts',
+    })) as {
+      provider: string
+      engine: string
+      matchCount: number
+      matches: Array<{ file: string; line: number }>
+    }
+    expect(astMatches.provider).toBe('ast-grep')
+    expect(astMatches.engine).toBe('napi')
+    expect(astMatches.matchCount).toBe(1)
+    expect(astMatches.matches[0]).toMatchObject({ file: 'sample.ts', line: 3 })
+
+    const inferredMatches = (await runCodeIntelTool(s, 'task-1', {
+      action: 'pattern',
+      pattern: 'items.reduce($$$ARGS)',
+      path: 'sample.ts',
+    })) as {
+      provider: string
+      engine: string
+      matchCount: number
+      matches: Array<{ file: string; line: number }>
+    }
+    expect(inferredMatches.provider).toBe('ast-grep')
+    expect(inferredMatches.engine).toBe('napi')
+    expect(inferredMatches.matchCount).toBe(1)
+    expect(inferredMatches.matches[0]).toMatchObject({ file: 'sample.ts', line: 3 })
+  })
 
   it('runs verify_run and returns structured pass/fail output', async () => {
     const { s } = createHarness()

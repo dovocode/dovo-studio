@@ -42,6 +42,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         },
       ],
       './plugins/with-cocoapods-uuids.ts',
+      './plugins/with-rn89-compat.ts',
       ...(process.env.DOVO_MOBILE_DISTRIBUTION === '1'
         ? ['./plugins/with-distribution-signing.ts']
         : []),

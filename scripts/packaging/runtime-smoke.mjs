@@ -34,6 +34,12 @@ try {
     { path: 'label.js', content: 'export const label="Packaged folder ready";' },
   ], 'index.html');
   if (!preview.includes('Packaged folder ready')) throw new Error('Packaged artifact compiler failed');
+  // Structural AST search runs in-process through the bundled @ast-grep/napi addon.
+  const { loadAstGrepNapi } = await import(new URL('./agent-tools/code-intel-tools.js', import.meta.resolve('@dovo/runtime')));
+  const astGrep = await loadAstGrepNapi();
+  if (!astGrep) throw new Error('Packaged @ast-grep/napi native binding failed to load');
+  const astMatch = astGrep.parse(astGrep.Lang.TypeScript, 'const answer = compute(42)').root().find('compute($ARG)')?.getMatch('ARG')?.text();
+  if (astMatch !== '42') throw new Error('Packaged @ast-grep/napi pattern match failed: ' + String(astMatch));
   for (const provider of ['codex', 'claude', 'opencode', 'hermes', 'copilot', 'grok', 'muse', 'cursor', 'acp']) await runtime.services.agents.get(provider);
   const terminal = runtime.services.terminals.createCommand('packaging-check', process.cwd(), {
     command: process.execPath,

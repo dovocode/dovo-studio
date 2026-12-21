@@ -76,6 +76,176 @@ async function readContainedUtf8(
 
 let cachedAstGrepBin: string | null | undefined
 
+type AstGrepNapiModule = typeof import('@ast-grep/napi')
+let cachedAstGrepNapi: Promise<AstGrepNapiModule | null> | undefined
+
+export async function loadAstGrepNapi(): Promise<AstGrepNapiModule | null> {
+  if (!cachedAstGrepNapi) {
+    cachedAstGrepNapi = import('@ast-grep/napi').catch(() => null)
+  }
+  return cachedAstGrepNapi
+}
+
+function resolveAstGrepNapiLang(
+  napi: AstGrepNapiModule,
+  lang?: string,
+): AstGrepNapiModule['Lang'][keyof AstGrepNapiModule['Lang']] | null {
+  if (!lang) return null
+  switch (lang.trim().toLowerCase()) {
+    case 'ts':
+    case 'typescript':
+    case 'mts':
+    case 'cts':
+      return napi.Lang.TypeScript
+    case 'tsx':
+      return napi.Lang.Tsx
+    case 'js':
+    case 'javascript':
+    case 'jsx':
+    case 'mjs':
+    case 'cjs':
+      return napi.Lang.JavaScript
+    case 'html':
+    case 'htm':
+      return napi.Lang.Html
+    case 'css':
+      return napi.Lang.Css
+    default:
+      return null
+  }
+}
+
+function inferAstGrepNapiLangsFromPaths(
+  napi: AstGrepNapiModule,
+  absPaths: string[],
+): Array<AstGrepNapiModule['Lang'][keyof AstGrepNapiModule['Lang']]> | null {
+  if (!absPaths.length) return null
+  const inferred = new Set<AstGrepNapiModule['Lang'][keyof AstGrepNapiModule['Lang']]>()
+  for (const absPath of absPaths) {
+    let st
+    try {
+      st = lstatSync(absPath)
+    } catch {
+      return null
+    }
+    if (!st.isFile()) return null
+    const lower = absPath.toLowerCase()
+    if (lower.endsWith('.tsx')) inferred.add(napi.Lang.Tsx)
+    else if (lower.endsWith('.ts') || lower.endsWith('.mts') || lower.endsWith('.cts'))
+      inferred.add(napi.Lang.TypeScript)
+    else if (
+      lower.endsWith('.js') ||
+      lower.endsWith('.jsx') ||
+      lower.endsWith('.mjs') ||
+      lower.endsWith('.cjs')
+    )
+      inferred.add(napi.Lang.JavaScript)
+    else if (lower.endsWith('.html') || lower.endsWith('.htm')) inferred.add(napi.Lang.Html)
+    else if (lower.endsWith('.css')) inferred.add(napi.Lang.Css)
+    else return null
+  }
+  return inferred.size > 0 ? [...inferred] : null
+}
+
+async function runAstGrepNapiPattern(
+  napi: AstGrepNapiModule,
+  root: string,
+  absPaths: string[],
+  pattern: string,
+  langs: Array<AstGrepNapiModule['Lang'][keyof AstGrepNapiModule['Lang']]>,
+  limit: number,
+  strictLang: boolean,
+) {
+  const matches: Array<{ file: string; line: number; column: number; match: string }> = []
+  const seen = new Set<string>()
+  let truncated = false
+  let lastError: unknown
+  let succeededLangs = 0
+
+  for (const lang of langs) {
+    try {
+      // @ast-grep/napi resolves findInFiles with the dispatched callback count before all
+      // N-API ThreadsafeFunction callbacks have drained on the JS event loop.
+      let receivedCallbacks = 0
+      let expectedCallbacks: number | null = null
+      let resolveDrain: (() => void) | undefined
+      const drain = new Promise<void>((resolve) => {
+        resolveDrain = resolve
+      })
+
+      const dispatched = await napi.findInFiles(
+        lang,
+        { paths: absPaths, matcher: { rule: { pattern } } },
+        (err, nodes) => {
+          try {
+            if (err) {
+              lastError = err
+              return
+            }
+            for (const node of nodes) {
+              const filePath = node.getRoot().filename()
+              const relFile = isAbsolute(filePath)
+                ? relative(root, filePath).replaceAll('\\', '/')
+                : filePath.replace(/^\.\//, '').replaceAll('\\', '/')
+              const start = node.range().start
+              const line = start.line + 1
+              const column = start.column + 1
+              const key = `${relFile}:${line}:${column}`
+              if (seen.has(key)) continue
+              seen.add(key)
+              if (matches.length >= limit) {
+                truncated = true
+                continue
+              }
+              matches.push({
+                file: relFile,
+                line,
+                column,
+                match: node.text().replace(/\s+/g, ' ').trim().slice(0, 220),
+              })
+            }
+          } finally {
+            receivedCallbacks++
+            if (expectedCallbacks !== null && receivedCallbacks >= expectedCallbacks) {
+              resolveDrain?.()
+            }
+          }
+        },
+      )
+      expectedCallbacks = dispatched
+      if (receivedCallbacks < expectedCallbacks) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          await Promise.race([
+            drain,
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 2000)
+              timer.unref?.()
+            }),
+          ])
+        } finally {
+          if (timer) clearTimeout(timer)
+        }
+      }
+      succeededLangs++
+    } catch (error) {
+      lastError = error
+      if (strictLang) {
+        const msg = error instanceof Error ? error.message : String(error)
+        throw new HttpError(400, `ast-grep failed: ${msg.slice(0, 300)}`)
+      }
+    }
+  }
+
+  if (succeededLangs === 0 && lastError) {
+    const msg = lastError instanceof Error ? lastError.message : String(lastError)
+    throw new HttpError(400, `ast-grep failed: ${msg.slice(0, 300)}`)
+  }
+
+  matches.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column)
+  return { matches, truncated }
+}
+
 /**
  * Locate the real `ast-grep` binary. On Linux/Ubuntu, `/usr/bin/sg` is shadow-utils
  * `sg` (set-group-id), not `ast-grep`, so we verify `sg --version` mentions `ast-grep`.
@@ -329,9 +499,13 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
 
   if (command.action === 'servers') {
     const servers = listInstalledLspServers(root)
+    const astGrepBinaryAvailable = Boolean(findAstGrepBinary(root))
+    const astGrepNapiAvailable = Boolean(await loadAstGrepNapi())
     return {
       installedCount: servers.filter((srv) => srv.installed).length,
-      astGrepAvailable: Boolean(findAstGrepBinary(root)),
+      astGrepAvailable: astGrepBinaryAvailable || astGrepNapiAvailable,
+      astGrepNapiAvailable,
+      astGrepBinaryAvailable,
       servers,
     }
   }
@@ -340,11 +514,56 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
     if (!command.pattern) {
       throw new HttpError(400, 'Provide pattern for action="pattern" (structural AST search).')
     }
+    const targetRelPaths = command.paths?.length
+      ? command.paths
+      : command.path
+        ? [command.path]
+        : ['.']
+    const absPaths = targetRelPaths.map((rel) => resolveContainedPath(root, rel))
+    const limit = command.limit ?? 50
+    const napi = await loadAstGrepNapi()
+    const explicitNapiLang = napi ? resolveAstGrepNapiLang(napi, command.lang) : null
+    const inferredNapiLangs =
+      napi && !command.lang ? inferAstGrepNapiLangsFromPaths(napi, absPaths) : null
     const bin = findAstGrepBinary(root)
+
+    if (napi && (explicitNapiLang || inferredNapiLangs || (!command.lang && !bin))) {
+      const langs = explicitNapiLang
+        ? [explicitNapiLang]
+        : (inferredNapiLangs ?? [
+            napi.Lang.TypeScript,
+            napi.Lang.Tsx,
+            napi.Lang.JavaScript,
+            napi.Lang.Html,
+            napi.Lang.Css,
+          ])
+      const { matches, truncated } = await runAstGrepNapiPattern(
+        napi,
+        root,
+        absPaths,
+        command.pattern,
+        langs,
+        limit,
+        Boolean(explicitNapiLang),
+      )
+      return {
+        action: 'pattern' as const,
+        provider: 'ast-grep' as const,
+        engine: 'napi' as const,
+        pattern: command.pattern,
+        ...(command.lang ? { lang: command.lang } : {}),
+        matchCount: matches.length,
+        truncated,
+        matches,
+      }
+    }
+
     if (!bin) {
       throw new HttpError(
         409,
-        'ast-grep (sg) is not installed on PATH. Install ast-grep for structural AST pattern search, or use action="references".',
+        command.lang && napi
+          ? `Bundled @ast-grep/napi supports ts, tsx, js, html, and css. Install the ast-grep CLI on PATH to search lang="${command.lang}", or use action="references".`
+          : 'ast-grep (sg) is not installed on PATH. Install ast-grep for structural AST pattern search, or use action="references".',
       )
     }
     const args = [
@@ -353,7 +572,7 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
       command.pattern,
       '--json=compact',
       ...(command.lang ? ['--lang', command.lang] : []),
-      ...(command.paths?.length ? command.paths : command.path ? [command.path] : ['.']),
+      ...targetRelPaths,
     ]
     let stdout = ''
     try {
@@ -376,7 +595,6 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
         )
       }
     }
-    const limit = command.limit ?? 50
     let parsed: Array<{
       file?: string
       text?: string
@@ -397,6 +615,7 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
     return {
       action: 'pattern' as const,
       provider: 'ast-grep' as const,
+      engine: 'cli' as const,
       pattern: command.pattern,
       ...(command.lang ? { lang: command.lang } : {}),
       matchCount: matches.length,

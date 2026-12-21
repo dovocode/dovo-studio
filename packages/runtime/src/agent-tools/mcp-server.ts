@@ -1434,7 +1434,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'code_intel',
       description:
-        'Multi-language code intel (LSP + 20-language fallback): outline, read_symbol, definition, references, hover, diagnostics, servers.',
+        'Multi-language code intel (LSP + bundled @ast-grep/napi + 20-language fallback): outline, read_symbol, definition, references, hover, pattern, diagnostics, servers.',
       inputSchema: strictCommandInput(codeIntelToolInputSchema),
     },
     {
