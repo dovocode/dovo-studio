@@ -81,6 +81,10 @@ const NO_REFERENCE_STATE = {
   repositories: undefined,
   defaults: undefined,
 } as const
+const NO_MDX_SIGNAL_SNAPSHOT = {
+  supported: false,
+  entries: undefined,
+} as const
 
 function TaskImage({
   taskId,
@@ -364,11 +368,11 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
   )
   const openRepository = useRepositoryOpen()
   const hasMdxMarkup =
-    children.includes('<') || children.includes('$signal:') || children.includes('{{signal:')
+    /<[A-Z]/.test(children) || children.includes('$signal:') || children.includes('{{signal:')
   const mdxSignalSnapshot = useWorkspaceSelector(
     useCallback(
       (value: ReturnType<typeof useWorkspace>) => {
-        if (!hasMdxMarkup) return { supported: false, entries: undefined }
+        if (!hasMdxMarkup) return NO_MDX_SIGNAL_SNAPSHOT
         return {
           supported: Boolean(value.snapshot?.mdxSignalsSupported),
           entries: value.snapshot?.mdxSignals,
@@ -378,14 +382,16 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
     ),
     sameWorkspaceFields,
   )
+  const mdxSignalsSupported = mdxSignalSnapshot.supported
+  const mdxSignalEntries = mdxSignalSnapshot.entries
   const mdxSignals = useMemo(() => {
-    if (!hasMdxMarkup || !mdxSignalSnapshot) return undefined
-    const signals = indexTaskMdxSignals(mdxSignalSnapshot.entries, taskId)
+    if (!hasMdxMarkup) return undefined
+    const signals = indexTaskMdxSignals(mdxSignalEntries, taskId)
     return {
       signals,
-      supported: mdxSignalSnapshot.supported && connected,
+      supported: mdxSignalsSupported && connected,
       dispatch:
-        mdxSignalSnapshot.supported && connected
+        mdxSignalsSupported && connected
           ? (req: { key: string; event: string; payload?: unknown; confirmed?: boolean }) =>
               request(
                 '/api/mdx-signals/dispatch',
@@ -394,7 +400,7 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
               )
           : undefined,
     }
-  }, [hasMdxMarkup, mdxSignalSnapshot, taskId, connected, request])
+  }, [hasMdxMarkup, mdxSignalsSupported, mdxSignalEntries, taskId, connected, request])
   const parts = useMemo(
     () => markdownParts(children, true, props.isStreaming),
     [children, props.isStreaming],

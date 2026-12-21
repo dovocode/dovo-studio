@@ -5,6 +5,7 @@ import {
   isValidElement,
   Suspense,
   useCallback,
+  useContext,
   useMemo,
   type ReactNode,
   type ComponentProps,
@@ -41,7 +42,7 @@ import { useAppPreferences } from '@dovo/studio-core'
 import { cn } from '../../lib/utils'
 import { FileTypeIcon } from '../../file-tree'
 import { FlowDiagramView } from './flow-diagram'
-import { MdxUiBlockView, type MdxSignalsRuntime } from './mdx-ui-blocks'
+import { MdxSignalsContext, MdxUiBlockView, type MdxSignalsRuntime } from './mdx-ui-blocks'
 import { InlineSourceCitationPill, RichCardListView, SvgDiagramView } from './rich-ui-blocks'
 import { markdownPluginsForLinks } from './markdown-plugins'
 
@@ -94,6 +95,8 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
   previewLink,
   mdxSignals,
 }: MessageResponseProps) {
+  const inheritedMdxSignals = useContext(MdxSignalsContext)
+  const effectiveMdxSignals = mdxSignals ?? inheritedMdxSignals
   const { themePalette, codeTheme, importedCodeThemes } = useAppPreferences(messageCodeThemeKeys)
   const referenced = useMemo(() => {
     const hasStudioToken = children.includes('studio:') || children.includes('runtime:')
@@ -268,7 +271,6 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
                       block={mdxUi}
                       source={rawCode}
                       onOpenFile={localFiles?.open}
-                      mdxSignals={mdxSignals}
                       renderMarkdown={(nested) => (
                         <MessageResponseImpl
                           preserveLineBreaks={preserveLineBreaks}
@@ -278,7 +280,6 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
                           referenceResources={referenceResources}
                           studioOnly={studioOnly}
                           previewLink={previewLink}
-                          mdxSignals={mdxSignals}
                         >
                           {nested}
                         </MessageResponseImpl>
@@ -305,7 +306,6 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
                   source={inlineText}
                   inline
                   onOpenFile={localFiles?.open}
-                  mdxSignals={mdxSignals}
                   renderMarkdown={(nested) => (
                     <MessageResponseImpl
                       preserveLineBreaks={preserveLineBreaks}
@@ -315,7 +315,6 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
                       referenceResources={referenceResources}
                       studioOnly={studioOnly}
                       previewLink={previewLink}
-                      mdxSignals={mdxSignals}
                     >
                       {nested}
                     </MessageResponseImpl>
@@ -372,7 +371,6 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
       baseURL,
       fileBaseURL,
       localFiles,
-      mdxSignals,
       preserveLineBreaks,
       previewLink,
       referenceResources,
@@ -395,7 +393,6 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
         referenceResources={referenceResources}
         studioOnly={studioOnly}
         previewLink={previewLink}
-        mdxSignals={mdxSignals}
       >
         {nested}
       </MessageResponseImpl>
@@ -404,7 +401,6 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
       baseURL,
       fileBaseURL,
       localFiles,
-      mdxSignals,
       preserveLineBreaks,
       previewLink,
       referenceResources,
@@ -439,10 +435,9 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
       markdown
     )
   }
-  if (!hasInlineMdxUi) {
-    return renderMarkdownBlock(referenced.text, isStreaming)
-  }
-  return (
+  const content = !hasInlineMdxUi ? (
+    renderMarkdownBlock(referenced.text, isStreaming)
+  ) : (
     <div className="min-w-0 max-w-full">
       {mdxSegments.map((segment, index) =>
         segment.kind === 'mdx-ui' ? (
@@ -451,7 +446,6 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
             block={segment.block}
             source={segment.source}
             onOpenFile={localFiles?.open}
-            mdxSignals={mdxSignals}
             renderMarkdown={renderNestedMarkdown}
           />
         ) : (
@@ -461,6 +455,9 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
         ),
       )}
     </div>
+  )
+  return (
+    <MdxSignalsContext.Provider value={effectiveMdxSignals}>{content}</MdxSignalsContext.Provider>
   )
 })
 

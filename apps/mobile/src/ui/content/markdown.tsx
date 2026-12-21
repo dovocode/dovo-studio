@@ -44,6 +44,10 @@ const MermaidDiagram = lazy(() =>
   import('./mermaid-diagram').then((module) => ({ default: module.MermaidDiagram })),
 )
 const monospace = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
+const NO_MDX_SIGNAL_SNAPSHOT = {
+  supported: false,
+  entries: undefined,
+} as const
 function createMarkdownStyles({ colors, styles, code, typography, highContrast }: MobileTheme) {
   const monoFont = typography?.monospaceFontFamily ?? monospace
   const scale = typography?.textScale ?? 1
@@ -376,7 +380,8 @@ export const Markdown = memo(function Markdown({
   const uiText = useInterfaceText()
 
   const hasStudioReference = text.includes('studio:') || text.includes('runtime:')
-  const hasMdxMarkup = text.includes('<') || text.includes('$signal:') || text.includes('{{signal:')
+  const hasMdxMarkup =
+    /<[A-Z]/.test(text) || text.includes('$signal:') || text.includes('{{signal:')
   const { connection, connected, studioItemsSig } = useRuntimeSelector(
     (value) => selectMarkdownConnection(value, hasStudioReference),
     sameRuntimeFields,
@@ -388,17 +393,19 @@ export const Markdown = memo(function Markdown({
             supported: Boolean(value.snapshot?.mdxSignalsSupported),
             entries: value.snapshot?.mdxSignals,
           }
-        : undefined,
+        : NO_MDX_SIGNAL_SNAPSHOT,
     sameRuntimeFields,
   )
+  const mdxSignalsSupported = mdxSignalSnapshot.supported
+  const mdxSignalEntries = mdxSignalSnapshot.entries
   const mdxSignals = useMemo(() => {
-    if (!hasMdxMarkup || !mdxSignalSnapshot || !taskId) return undefined
-    const signals = indexTaskMdxSignals(mdxSignalSnapshot.entries, taskId)
+    if (!hasMdxMarkup || !taskId) return undefined
+    const signals = indexTaskMdxSignals(mdxSignalEntries, taskId)
     return {
       signals,
-      supported: mdxSignalSnapshot.supported && connected && Boolean(connection),
+      supported: mdxSignalsSupported && connected && Boolean(connection),
       dispatch:
-        mdxSignalSnapshot.supported && connected && connection
+        mdxSignalsSupported && connected && connection
           ? (req: { key: string; event: string; payload?: unknown; confirmed?: boolean }) =>
               createRuntimeClient(connection).request(
                 '/api/mdx-signals/dispatch',
@@ -407,7 +414,7 @@ export const Markdown = memo(function Markdown({
               )
           : undefined,
     }
-  }, [hasMdxMarkup, mdxSignalSnapshot, taskId, connected, connection])
+  }, [hasMdxMarkup, mdxSignalsSupported, mdxSignalEntries, taskId, connected, connection])
   const studioItems = useMemo(() => parseStudioItemsSignature(studioItemsSig), [studioItemsSig])
   const origin = useLinkOrigin(taskId)
   const navigateAfterSheet = useSheetNavigation()

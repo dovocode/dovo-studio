@@ -65,7 +65,7 @@ export interface MdxSignalsRuntime {
 }
 
 const MdxUiOpenFileContext = createContext<((path: string) => void) | undefined>(undefined)
-const MdxSignalsContext = createContext<MdxSignalsRuntime | undefined>(undefined)
+export const MdxSignalsContext = createContext<MdxSignalsRuntime | undefined>(undefined)
 
 const toneTextClass: Record<MdxUiTone, string> = {
   neutral: 'text-ink-primary',
