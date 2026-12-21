@@ -37,6 +37,8 @@ import { registerUpdates } from './updates.js'
 import { registerRemoteUpdates } from './remote-updates.js'
 import { configureMacPasskeys } from './browser-passkeys.js'
 import { registerBrowser } from './browser.js'
+import { registerBrowserStorageIpc } from './browser-storage-ipc.js'
+import { registerBrowserFolderSyncIpc } from './browser-folder-sync-ipc.js'
 import {
   setLinkReceiver,
   offerLink,
@@ -240,6 +242,18 @@ registerFileDrag(rendererPath)
 const browserWindows = registerBrowserWindows(rendererPath, join(__dirname, 'preload.mjs'))
 app.once('will-quit', () => browserWindows.dispose())
 let taskLauncherRef: ReturnType<typeof registerTaskLauncher> | undefined
+const browserStorageIpc = registerBrowserStorageIpc(
+  join(__dirname, '../dist/index.html'),
+  dataDirectory,
+)
+const browserFolderSyncIpc = registerBrowserFolderSyncIpc(
+  join(__dirname, '../dist/index.html'),
+  dataDirectory,
+)
+app.once('will-quit', () => {
+  browserStorageIpc.dispose()
+  browserFolderSyncIpc.dispose()
+})
 const browserBridge = registerBrowser(
   join(__dirname, '../dist/index.html'),
   dataDirectory,

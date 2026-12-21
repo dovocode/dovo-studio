@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vite-plus/test'
 import type { BrowserTab } from './shared-browser-tabs'
 import {
   boundedEditDistance,
+  browserAddressInlineCompletion,
   browserAddressSuggestions,
   parseBrowserAddressInput,
+  shouldPreventInlineCompletion,
 } from './browser-address-suggestions'
 
 const PRIVATE_A = 'private-00000000-0000-4000-8000-000000000001'
@@ -519,5 +521,85 @@ describe('browserAddressSuggestions', () => {
     expect(browserAddressSuggestions('netbrdi', [lan, vpn], [], [], 'default')[0]?.tab.id).toBe(
       'vpn',
     )
+  })
+})
+
+describe('browserAddressInlineCompletion', () => {
+  const visits = [
+    makeTab({
+      id: 'gh-repo',
+      url: 'https://github.com/dovo/studio',
+      title: 'Dovo Studio',
+      visitedAt: 500,
+    }),
+    makeTab({
+      id: 'gh-query',
+      url: 'https://github.com/search?q=dovo',
+      title: 'GitHub Search',
+      visitedAt: 900,
+    }),
+    makeTab({
+      id: 'gh-hash',
+      url: 'https://github.com/dovo/studio#readme',
+      title: 'Studio Readme',
+      visitedAt: 950,
+    }),
+    makeTab({
+      id: 'lan-http',
+      url: 'http://100.64.0.10:8080/dashboard',
+      title: 'LAN Dashboard',
+      visitedAt: 400,
+    }),
+    makeTab({
+      id: 'private-visit',
+      url: 'https://secret.example.test/',
+      title: 'Secret',
+      profileId: PRIVATE_A,
+      visitedAt: 1000,
+    }),
+  ]
+
+  it('completes visited hosts first, preserves typed casing, and completes clean paths only after slash', () => {
+    expect(browserAddressInlineCompletion('GIT', visits, 'default')).toEqual({
+      typed: 'GIT',
+      completion: 'GIThub.com',
+      suffix: 'hub.com',
+      url: 'https://github.com/',
+    })
+
+    // Path completion activates only once the user types "/", and skips URLs with query or hash.
+    expect(browserAddressInlineCompletion('github.com/d', visits, 'default')).toEqual({
+      typed: 'github.com/d',
+      completion: 'github.com/dovo/studio',
+      suffix: 'ovo/studio',
+      url: 'https://github.com/dovo/studio',
+    })
+    expect(browserAddressInlineCompletion('github.com/s', visits, 'default')).toBeUndefined()
+
+    // Explicit HTTP LAN addresses keep HTTP scheme.
+    expect(browserAddressInlineCompletion('http://100.64', visits, 'default')).toEqual({
+      typed: 'http://100.64',
+      completion: 'http://100.64.0.10:8080',
+      suffix: '.0.10:8080',
+      url: 'http://100.64.0.10:8080/',
+    })
+  })
+
+  it('suppresses completion for private profiles, scoped input, whitespace, or preventInline', () => {
+    expect(browserAddressInlineCompletion('git', visits, 'default', true)).toBeUndefined()
+    expect(browserAddressInlineCompletion('git', visits, PRIVATE_A)).toBeUndefined()
+    expect(browserAddressInlineCompletion('secret', visits, 'default')).toBeUndefined()
+    expect(browserAddressInlineCompletion('@tabs', visits, 'default')).toBeUndefined()
+    expect(browserAddressInlineCompletion('git ', visits, 'default')).toBeUndefined()
+    expect(browserAddressInlineCompletion('react', [], 'default')).toBeUndefined()
+  })
+
+  it('suppresses inline completion on paste, delete, cut, and multi-char bulk inserts', () => {
+    expect(shouldPreventInlineCompletion('git', 'gi')).toBe(true)
+    expect(shouldPreventInlineCompletion('gi', 'g', { deleted: true })).toBe(true)
+    expect(shouldPreventInlineCompletion('', 'git', { pasted: true })).toBe(true)
+    expect(shouldPreventInlineCompletion('g', 'git')).toBe(true)
+    expect(shouldPreventInlineCompletion('g', 'gi')).toBe(false)
+    expect(shouldPreventInlineCompletion('gi', 'git')).toBe(false)
   })
 })

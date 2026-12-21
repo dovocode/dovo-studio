@@ -1,0 +1,2 @@
+# Strictly-shrinking allowlist of render/UI entries reaching blocking I/O within 4 hops.
+# Format: <relative-file>:<entryName>-><sinkName>

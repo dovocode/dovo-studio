@@ -1,0 +1,17 @@
+id: flex-text-without-min-width
+language: Tsx
+severity: warning
+message: Flex item with truncate/overflow-hidden should include min-w-0 so long text shrinks cleanly.
+rule:
+  kind: jsx_attribute
+  all:
+    - has:
+        kind: property_identifier
+        regex: '^className$'
+    - has:
+        kind: string
+        regex: "\\bflex-1\\b.*\\btruncate\\b|\\btruncate\\b.*\\bflex-1\\b"
+    - not:
+        has:
+          kind: string
+          regex: "\\bmin-w-0\\b"

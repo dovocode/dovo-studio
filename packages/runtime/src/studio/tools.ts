@@ -57,6 +57,8 @@ import { formatStudioValidationError, normalizeStudioCommand } from './tool-defi
 import {
   DESKTOP_BROWSER_PREFIX,
   desktopBrowserCommand,
+  desktopBrowserConsoleDelta,
+  desktopBrowserFocusedFrameOrigin,
   desktopBrowserList,
 } from '../previews/desktop-browser.js'
 import { studioSessions } from './ui-sessions.js'
@@ -264,6 +266,7 @@ export function studioReadAction(part: string, action: unknown, input?: Record<s
         ...readBrowserActions.filter((entry) => entry !== 'close'),
         'list',
         'logs',
+        'focus_origin',
         'certificate',
         'capabilities',
       ].includes(String(action))) ||
@@ -1499,7 +1502,16 @@ export async function studioTool(
         'wait',
         'batch',
         ...(selected.certificateSupported ? ['certificate'] : []),
-        ...(desktop ? [] : ['logs', 'network']),
+        ...(desktop
+          ? [
+              ...('consoleDeltaSupported' in selected && selected.consoleDeltaSupported
+                ? ['logs']
+                : []),
+              ...('focusedFrameOriginSupported' in selected && selected.focusedFrameOriginSupported
+                ? ['focus_origin']
+                : []),
+            ]
+          : ['logs', 'network']),
         ...(!policy?.readOnly ? interactive : []),
         ...(!policy?.readOnly
           ? ['select', 'scroll_into_view', ...(desktop ? [] : ['hover', 'drag'])]
@@ -1568,8 +1580,36 @@ export async function studioTool(
       )
     }
     if (command.id.startsWith(DESKTOP_BROWSER_PREFIX)) {
-      if (command.action === 'logs')
-        return { entries: [], note: 'Console logs are not captured for desktop browser tabs.' }
+      if (command.action === 'logs') {
+        const opts = decode(
+          mutableStruct({
+            after: Schema.optional(Schema.Number),
+            generation: Schema.optional(Schema.Number),
+            clear: Schema.optional(Schema.Boolean),
+          }),
+          value,
+        )
+        try {
+          return await desktopBrowserConsoleDelta(command.id, opts, check)
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 409)
+            return {
+              entries: [],
+              note: 'Update the desktop app on this computer to capture console deltas.',
+            }
+          throw error
+        }
+      }
+      if (command.action === 'focus_origin') {
+        const opts = decode(
+          mutableStruct({
+            expectedOrigin: Schema.optional(Schema.String),
+            requireMatch: Schema.optional(Schema.Boolean),
+          }),
+          value,
+        )
+        return desktopBrowserFocusedFrameOrigin(command.id, opts, check)
+      }
       return desktopBrowserCommand(command.id, decode(agentBrowserCommandSchema, value), check)
     }
     if (command.action === 'logs') return s.browsers.studioLogs(command.id)

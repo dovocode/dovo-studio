@@ -64,7 +64,7 @@
     "verify:ci": "pnpm exec playwright install chromium && pnpm verify && pnpm test:ci:scripts && node scripts/check-runtime-sync.mjs && pnpm --filter @dovo/mobile exec expo config --type public && node scripts/check-mobile-metro-modules.mjs && node scripts/run-browser-suites.mjs --prepared",
     "check:mobile-copy": "pnpm exec vp test apps/mobile/src/interface-copy.test.ts",
     "check:interface-catalogs": "pnpm exec vp test packages/studio-core/src/interface-language.test.ts",
-    "test:ci:scripts": "node --test scripts/packaging/*.test.mjs scripts/ci/*.test.mjs scripts/changelog/*.test.mjs scripts/generated-assets-cache.test.mjs scripts/prepare-mobile-markdown.test.mjs scripts/prove.test.mjs tools/chrome-tab-export/chrome-tab-export.test.mjs",
+    "test:ci:scripts": "node --test scripts/packaging/*.test.mjs scripts/ci/*.test.mjs scripts/changelog/*.test.mjs scripts/security/*.test.mjs scripts/benchmarks/perf-gate.test.mjs scripts/lint-pipefail-readers.test.mjs scripts/lint-render-reach.test.mjs scripts/check-desktop-update-carryover.test.mjs scripts/generated-assets-cache.test.mjs scripts/prepare-mobile-markdown.test.mjs scripts/prove.test.mjs tools/chrome-tab-export/chrome-tab-export.test.mjs",
     "changelog:check": "node scripts/changelog/check-fragments.mjs",
     "changelog:preview": "node scripts/changelog/assemble-fragments.mjs preview",
     "changelog:release": "node scripts/changelog/assemble-fragments.mjs release",

@@ -1,0 +1,552 @@
+[
+  {
+    "file": "apps/desktop/electron/account-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "account:read"
+  },
+  {
+    "file": "apps/desktop/electron/account-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "account:write"
+  },
+  {
+    "file": "apps/desktop/electron/account-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "sharing-key:read"
+  },
+  {
+    "file": "apps/desktop/electron/account-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "sharing-key:write"
+  },
+  {
+    "file": "apps/desktop/electron/browser-cdp.ts",
+    "kind": "http.createServer",
+    "name": "local-cdp"
+  },
+  {
+    "file": "apps/desktop/electron/browser-cdp.ts",
+    "kind": "ws.WebSocketServer",
+    "name": "local-cdp-ws"
+  },
+  {
+    "file": "apps/desktop/electron/browser-folder-sync-ipc.ts",
+    "kind": "ipcMain.handle",
+    "name": "browser:folder-sync"
+  },
+  {
+    "file": "apps/desktop/electron/browser-storage-ipc.ts",
+    "kind": "ipcMain.handle",
+    "name": "browser:storage"
+  },
+  {
+    "file": "apps/desktop/electron/browser-visibility.ts",
+    "kind": "ipcMain.on",
+    "name": "browser:visibility-state"
+  },
+  {
+    "file": "apps/desktop/electron/browser-window.ts",
+    "kind": "ipcMain.handle",
+    "name": "browser:new-window"
+  },
+  {
+    "file": "apps/desktop/electron/browser.ts",
+    "kind": "ipcMain.handle",
+    "name": "browser:extensions"
+  },
+  {
+    "file": "apps/desktop/electron/browser.ts",
+    "kind": "ipcMain.handle",
+    "name": "preview:browser"
+  },
+  {
+    "file": "apps/desktop/electron/browser.ts",
+    "kind": "ipcMain.on",
+    "name": "app:settings-write"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:registry-read"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:registry-write"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.on",
+    "name": "app:settings-read"
+  },
+  {
+    "file": "apps/desktop/electron/connection-storage.ts",
+    "kind": "ipcMain.on",
+    "name": "app:settings-write"
+  },
+  {
+    "file": "apps/desktop/electron/default-browser.ts",
+    "kind": "app.setAsDefaultProtocolClient",
+    "name": "<dynamic>"
+  },
+  {
+    "file": "apps/desktop/electron/default-browser.ts",
+    "kind": "ipcMain.handle",
+    "name": "browser:default-request"
+  },
+  {
+    "file": "apps/desktop/electron/default-browser.ts",
+    "kind": "ipcMain.handle",
+    "name": "browser:default-status"
+  },
+  {
+    "file": "apps/desktop/electron/dictation.ts",
+    "kind": "ipcMain.handle",
+    "name": "dictation:cancel"
+  },
+  {
+    "file": "apps/desktop/electron/dictation.ts",
+    "kind": "ipcMain.handle",
+    "name": "dictation:feed"
+  },
+  {
+    "file": "apps/desktop/electron/dictation.ts",
+    "kind": "ipcMain.handle",
+    "name": "dictation:finish"
+  },
+  {
+    "file": "apps/desktop/electron/dictation.ts",
+    "kind": "ipcMain.handle",
+    "name": "dictation:install"
+  },
+  {
+    "file": "apps/desktop/electron/dictation.ts",
+    "kind": "ipcMain.handle",
+    "name": "dictation:start"
+  },
+  {
+    "file": "apps/desktop/electron/dictation.ts",
+    "kind": "ipcMain.handle",
+    "name": "dictation:status"
+  },
+  {
+    "file": "apps/desktop/electron/file-drag.ts",
+    "kind": "ipcMain.handle",
+    "name": "files:prepare-drag"
+  },
+  {
+    "file": "apps/desktop/electron/file-drag.ts",
+    "kind": "ipcMain.on",
+    "name": "files:start-drag"
+  },
+  {
+    "file": "apps/desktop/electron/input-preview.ts",
+    "kind": "ipcMain.handle",
+    "name": "input-preview:answer"
+  },
+  {
+    "file": "apps/desktop/electron/input-preview.ts",
+    "kind": "ipcMain.handle",
+    "name": "input-preview:current"
+  },
+  {
+    "file": "apps/desktop/electron/input-preview.ts",
+    "kind": "ipcMain.handle",
+    "name": "input-preview:dismiss"
+  },
+  {
+    "file": "apps/desktop/electron/input-preview.ts",
+    "kind": "ipcMain.handle",
+    "name": "input-preview:open"
+  },
+  {
+    "file": "apps/desktop/electron/input-preview.ts",
+    "kind": "ipcMain.handle",
+    "name": "input-preview:sync"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "app.on",
+    "name": "open-url"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "app.on",
+    "name": "second-instance"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "clipboard:read-text"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "clipboard:write-text"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "links:browser"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "links:external"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "links:ready"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "os:notify-approval"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "os:set-attention-badge"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "repositories:pick-directory"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:activate"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:connection"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:list-extensions"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:log-tail"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:network"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:recover"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:windows-connection"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:windows-read"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:windows-save"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:windows-security"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "updates:channel"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "updates:check"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "updates:install"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "updates:state"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "window:colors"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "window:tooltip-visible"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.on",
+    "name": "app:info"
+  },
+  {
+    "file": "apps/desktop/electron/port-forwards.ts",
+    "kind": "ipcMain.handle",
+    "name": "port-forwards:list"
+  },
+  {
+    "file": "apps/desktop/electron/port-forwards.ts",
+    "kind": "ipcMain.handle",
+    "name": "port-forwards:start"
+  },
+  {
+    "file": "apps/desktop/electron/port-forwards.ts",
+    "kind": "ipcMain.handle",
+    "name": "port-forwards:stop"
+  },
+  {
+    "file": "apps/desktop/electron/preload.ts",
+    "kind": "contextBridge.exposeInMainWorld",
+    "name": "dovo"
+  },
+  {
+    "file": "apps/desktop/electron/preload.ts",
+    "kind": "contextBridge.exposeInMainWorld",
+    "name": "dovoCopyText"
+  },
+  {
+    "file": "apps/desktop/electron/preload.ts",
+    "kind": "contextBridge.exposeInMainWorld",
+    "name": "dovoReadText"
+  },
+  {
+    "file": "apps/desktop/electron/preload.ts",
+    "kind": "contextBridge.exposeInMainWorld",
+    "name": "dovoTerminalFilePath"
+  },
+  {
+    "file": "apps/desktop/electron/repository-openers.ts",
+    "kind": "ipcMain.handle",
+    "name": "repositories:local-open"
+  },
+  {
+    "file": "apps/desktop/electron/repository-openers.ts",
+    "kind": "ipcMain.handle",
+    "name": "repositories:local-openers"
+  },
+  {
+    "file": "apps/desktop/electron/runtime-sync.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:sync-prepare"
+  },
+  {
+    "file": "apps/desktop/electron/runtime-sync.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:sync-refresh"
+  },
+  {
+    "file": "apps/desktop/electron/runtime-sync.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:sync-unwatch"
+  },
+  {
+    "file": "apps/desktop/electron/runtime-sync.ts",
+    "kind": "ipcMain.handle",
+    "name": "runtime:sync-watch"
+  },
+  {
+    "file": "apps/desktop/electron/settings-window.ts",
+    "kind": "ipcMain.handle",
+    "name": "settings-window:open"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:blur-policy"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:browse"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:capture"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:clips"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:configure"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:context"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:currency"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:current"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:dismiss"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:file"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:files"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:layouts"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:open"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:open-settings"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:palette"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:paste-text"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:publish"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:ready"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:replace"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:resize-mode"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:run"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:selection"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:settings"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:show-palette"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:sync"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:system"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:target"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:targets"
+  },
+  {
+    "file": "apps/desktop/electron/task-launcher.ts",
+    "kind": "ipcMain.handle",
+    "name": "task-launcher:window"
+  },
+  {
+    "file": "apps/desktop/electron/terminal-ports.ts",
+    "kind": "ipcMain.on",
+    "name": "terminal:cancel"
+  },
+  {
+    "file": "apps/desktop/electron/terminal-ports.ts",
+    "kind": "ipcMain.on",
+    "name": "terminal:connect"
+  },
+  {
+    "file": "apps/desktop/electron/thread-window.ts",
+    "kind": "ipcMain.handle",
+    "name": "thread:pop-out"
+  },
+  {
+    "file": "apps/mobile/src/shell/companion-deep-links.ts",
+    "kind": "Linking.addEventListener",
+    "name": "url"
+  },
+  {
+    "file": "apps/mobile/src/shell/shortcuts.ts",
+    "kind": "Linking.addEventListener",
+    "name": "url"
+  },
+  {
+    "file": "packages/runtime/src/http/server.ts",
+    "kind": "http.createServer",
+    "name": "runtime-http"
+  },
+  {
+    "file": "packages/runtime/src/http/server.ts",
+    "kind": "ws.WebSocketServer",
+    "name": "runtime-ws"
+  }
+]

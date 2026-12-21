@@ -989,6 +989,12 @@ export const snapshotSchema = mutableStruct({
   gitPushCancelSupported: Schema.optional(Schema.Literal(true)),
   /** Separate User & Agent thread panes with settled-only User projection and cached mid-turn prefix fork. */
   userAgentThreadsSupported: Schema.optional(Schema.Literal(true)),
+  /** Engine-side bounded console delta ring (`Dovo.consoleDelta`) on desktop browser tabs. */
+  desktopBrowserConsoleDeltaSupported: Schema.optional(Schema.Literal(true)),
+  /** Authoritative main-process focused-frame origin fencing (`Dovo.focusedFrameOrigin`). */
+  desktopBrowserFocusOriginSupported: Schema.optional(Schema.Literal(true)),
+  /** Unified zero-knowledge browser sync v2 (HKDF/HLC/AAD/folder adapter); falls back to passphrase transfer on older runtimes. */
+  browserSyncV2Supported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),
   projectWorktreeTransfersSupported: Schema.optional(Schema.Boolean),

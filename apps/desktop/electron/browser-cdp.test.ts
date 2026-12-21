@@ -4,7 +4,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, existsSync, statSync } fr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WebSocket } from 'ws'
-import { createBrowserCdp } from './browser-cdp'
+import {
+  assertSafeCdpJsonValue,
+  createBrowserCdp,
+  createBrowserConsoleRing,
+  isAllowedLoopbackHost,
+  parseCdpCommand,
+} from './browser-cdp'
+import { request as httpRequest } from 'node:http'
 import { decode, desktopBrowserHostSchema } from '@dovo/protocol'
 
 async function expectRejectedSocket(endpoint: string, origin?: string) {
@@ -258,6 +265,244 @@ it('cleans up after the first registration fails without publishing a failed tar
     bridge.remove(key)
     expect(existsSync(path)).toBe(false)
   } finally {
+    await bridge.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it('rejects DNS-rebinding Host headers and Sec-Fetch/Origin headers before token checks on HTTP and WS', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-cdp-headers-'))
+  const bridge = await createBrowserCdp(directory)
+  const contents = createContents()
+  try {
+    const endpoint = bridge.register('tab-1', 'studio:browser', 'work', contents, 'tab-1')
+    const url = new URL(endpoint)
+    const token = url.pathname.split('/')[1]!
+    const port = Number(url.port)
+    expect(isAllowedLoopbackHost(`127.0.0.1:${port}`, port)).toBe(true)
+    expect(isAllowedLoopbackHost(`localhost:${port}`, port)).toBe(true)
+    expect(isAllowedLoopbackHost(`evil.example:${port}`, port)).toBe(false)
+    expect(isAllowedLoopbackHost(`127.0.0.1:${port + 1}`, port)).toBe(false)
+
+    const rawHttpStatus = (headers: Record<string, string>) =>
+      new Promise<number>((resolve, reject) => {
+        const req = httpRequest(
+          { hostname: '127.0.0.1', port, path: `/${token}/json/list`, method: 'GET', headers },
+          (res) => {
+            res.resume()
+            resolve(res.statusCode ?? 0)
+          },
+        )
+        req.on('error', reject)
+        req.end()
+      })
+
+    expect(await rawHttpStatus({ Host: `evil.example:${port}` })).toBe(403)
+    expect(await rawHttpStatus({ Host: `127.0.0.1:${port}`, Origin: 'https://evil.example' })).toBe(
+      403,
+    )
+    expect(await rawHttpStatus({ Host: `127.0.0.1:${port}`, 'Sec-Fetch-Site': 'cross-site' })).toBe(
+      403,
+    )
+    expect(await rawHttpStatus({ Host: `127.0.0.1:${port}`, 'Sec-Fetch-Dest': 'empty' })).toBe(403)
+    expect(await rawHttpStatus({ Host: `127.0.0.1:${port}` })).toBe(200)
+
+    const expectWsRejected = (headers: Record<string, string>) =>
+      new Promise<void>((resolve, reject) => {
+        const ws = new WebSocket(endpoint, { headers })
+        ws.once('error', () => resolve())
+        ws.once('open', () => {
+          ws.terminate()
+          reject(new Error('Expected WebSocket rejection'))
+        })
+      })
+    await expectWsRejected({ Host: `evil.example:${port}` })
+    await expectWsRejected({ 'Sec-Fetch-Site': 'same-origin' })
+    await expectWsRejected({ 'Sec-Fetch-Dest': 'websocket' })
+  } finally {
+    await bridge.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it('rejects prototype keys, non-finite numbers, caps in-flight replies, and fences revoked consent', async () => {
+  expect(() =>
+    parseCdpCommand('{"id":1,"method":"Runtime.evaluate","params":{"__proto__":{}}}'),
+  ).toThrow(/forbidden key/i)
+  expect(() =>
+    parseCdpCommand('{"id":1,"method":"Runtime.evaluate","params":{"constructor":{}}}'),
+  ).toThrow(/forbidden key/i)
+  expect(() => assertSafeCdpJsonValue({ x: Number.NaN })).toThrow(/non-finite/i)
+  expect(() => assertSafeCdpJsonValue({ x: Number.POSITIVE_INFINITY })).toThrow(/non-finite/i)
+
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-cdp-fence-'))
+  const bridge = await createBrowserCdp(directory, undefined, { maxInFlightReplies: 2 })
+  const pendingResolvers: Array<(value: { result: { type: string; value: number } }) => void> = []
+  const contents = createContents()
+  contents.debugger.sendCommand.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        pendingResolvers.push(resolve)
+      }),
+  )
+  let client: WebSocket | undefined
+  try {
+    const endpoint = bridge.register('tab-fence', 'studio:browser', 'work', contents, 'tab-fence')
+    client = new WebSocket(endpoint)
+    await new Promise<void>((resolve, reject) => {
+      client!.once('open', resolve)
+      client!.once('error', reject)
+    })
+    const messages: unknown[] = []
+    client.on('message', (raw) => {
+      messages.push(JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : 'null'))
+    })
+    // Fill the 2-slot in-flight cap and verify the 3rd request is rejected with -32001.
+    client.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: {} }))
+    client.send(JSON.stringify({ id: 2, method: 'Runtime.evaluate', params: {} }))
+    client.send(JSON.stringify({ id: 3, method: 'Runtime.evaluate', params: {} }))
+    await vi.waitFor(() =>
+      expect(messages).toContainEqual(
+        expect.objectContaining({ error: expect.objectContaining({ code: -32001 }) }),
+      ),
+    )
+    const closed = new Promise<number>((resolve) => client!.once('close', (code) => resolve(code)))
+    const generation = bridge.revokeConsent()
+    expect(generation).toBe(1)
+    expect(await closed).toBe(4001)
+    // Resolving in-flight promises after revocation must not throw or send late replies.
+    for (const resolve of pendingResolvers) resolve({ result: { type: 'number', value: 99 } })
+    const host = decode(
+      desktopBrowserHostSchema,
+      JSON.parse(readFileSync(join(directory, 'desktop-browser-host.json'), 'utf8')),
+    )
+    expect(host.targets[0]?.epoch).toBe(2)
+  } finally {
+    client?.terminate()
+    await bridge.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it('serves bounded Dovo.consoleDelta watermarks and authoritative Dovo.focusedFrameOrigin', async () => {
+  const ring = createBrowserConsoleRing(3)
+  ring.record({ level: 'info', text: 'one' })
+  ring.record({ level: 'warning', text: 'two' })
+  ring.record({ level: 'error', text: 'three' })
+  ring.record({ level: 'info', text: 'four' })
+  const overflow = ring.readDelta({ after: 1, generation: 1 })
+  expect(overflow).toMatchObject({
+    generation: 1,
+    latestSeq: 4,
+    reset: false,
+    dropped: 0,
+  })
+  expect(overflow.entries.map((entry) => entry.text)).toEqual(['two', 'three', 'four'])
+  ring.record({ level: 'info', text: 'five' })
+  const droppedDelta = ring.readDelta({ after: 1, generation: 1 })
+  expect(droppedDelta.dropped).toBe(1)
+  expect(droppedDelta.entries.map((entry) => entry.text)).toEqual(['three', 'four', 'five'])
+
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-cdp-dovo-methods-'))
+  const bridge = await createBrowserCdp(directory, undefined, { consoleCapacity: 3 })
+  const emitter = new EventEmitter()
+  const mainFrame = {
+    url: 'https://app.example/dashboard',
+    processId: 7,
+    routingId: 1,
+    frameTreeNodeId: 10,
+  }
+  let focusedFrame: typeof mainFrame | null = mainFrame
+  const contents = {
+    ...createContents(),
+    getURL: () => mainFrame.url,
+    get mainFrame() {
+      return mainFrame
+    },
+    get focusedFrame() {
+      return focusedFrame
+    },
+    on: emitter.on.bind(emitter),
+    removeListener: emitter.removeListener.bind(emitter),
+  }
+  let client: WebSocket | undefined
+  try {
+    const endpoint = bridge.register(
+      'tab-console',
+      'studio:browser',
+      'work',
+      contents,
+      'tab-console',
+    )
+    client = new WebSocket(endpoint)
+    await new Promise<void>((resolve, reject) => {
+      client!.once('open', resolve)
+      client!.once('error', reject)
+    })
+    const send = (id: number, method: string, params?: Record<string, unknown>) =>
+      new Promise<Record<string, unknown>>((resolve) => {
+        client!.once('message', (raw) =>
+          resolve(JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : 'null')),
+        )
+        client!.send(JSON.stringify({ id, method, params }))
+      })
+
+    emitter.emit('console-message', {
+      level: 'error',
+      message: 'boom 1',
+      lineNumber: 12,
+      sourceId: 'app.js',
+    })
+    emitter.emit('console-message', {}, 2, 'warn 2', 34, 'lib.js')
+    const first = await send(1, 'Dovo.consoleDelta', { after: 0 })
+    expect(first.result).toMatchObject({
+      generation: 1,
+      latestSeq: 2,
+      reset: false,
+      dropped: 0,
+      entries: [
+        expect.objectContaining({ seq: 1, level: 'error', text: 'boom 1', line: 12 }),
+        expect.objectContaining({ seq: 2, level: 'warning', text: 'warn 2', line: 34 }),
+      ],
+    })
+
+    // Main-frame navigation resets the console generation.
+    emitter.emit('did-navigate')
+    emitter.emit('console-message', { level: 'info', message: 'after nav' })
+    const afterNav = await send(2, 'Dovo.consoleDelta', { after: 2, generation: 1 })
+    expect(afterNav.result).toMatchObject({
+      generation: 2,
+      reset: true,
+      entries: [expect.objectContaining({ text: 'after nav' })],
+    })
+
+    // Focused frame origin reports main frame and detects cross-origin iframe focus shift.
+    const mainFocus = await send(3, 'Dovo.focusedFrameOrigin', {
+      expectedOrigin: 'https://app.example',
+      requireMatch: true,
+    })
+    expect(mainFocus.result).toMatchObject({
+      origin: 'https://app.example',
+      isMainFrame: true,
+      matched: true,
+      documentId: '7:1:10:nav2',
+    })
+
+    focusedFrame = {
+      url: 'https://payments.other/card',
+      processId: 9,
+      routingId: 3,
+      frameTreeNodeId: 22,
+    }
+    const mismatch = await send(4, 'Dovo.focusedFrameOrigin', {
+      expectedOrigin: 'https://app.example',
+      requireMatch: true,
+    })
+    expect(mismatch.error).toMatchObject({
+      message: expect.stringContaining('Focused frame origin mismatch'),
+    })
+  } finally {
+    client?.terminate()
     await bridge.close()
     rmSync(directory, { recursive: true, force: true })
   }

@@ -1,6 +1,11 @@
 import { requireOptionalNativeModule } from 'expo'
 import * as ExpoLinking from 'expo-linking'
 import { useEffect } from 'react'
+import {
+  isInternalDeepLink,
+  verifySessionInternalDeepLink,
+  type SignedDeepLinkPayload,
+} from '../browser/signed-deep-link'
 import { parseCompanionDeepLink } from './companion-links'
 import { claimLaunchRoute } from './launch-route'
 import { openQuickOpen } from './quick-open'
@@ -17,11 +22,21 @@ type ExpoLinkingNativeModule = {
  * from iOS App Shortcuts/Siri, iOS Home Screen Quick Actions, Widgets, and Android App Shortcuts.
  * Always opens the launcher for review; never submits prompts automatically.
  */
-export function useCompanionDeepLinks() {
+export function useCompanionDeepLinks(options?: {
+  onInternalDeepLink?: (payload: SignedDeepLinkPayload) => void
+}) {
   useEffect(() => {
     let active = true
     const handleUrl = (url: string | null | undefined) => {
       if (!active || !url) return
+      if (isInternalDeepLink(url)) {
+        void verifySessionInternalDeepLink(url).then((result) => {
+          if (!active || !result.ok) return
+          claimLaunchRoute()
+          options?.onInternalDeepLink?.(result.payload)
+        })
+        return
+      }
       const target = parseCompanionDeepLink(url)
       if (!target) return
       claimLaunchRoute()

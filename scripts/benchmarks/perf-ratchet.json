@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "description": "Per-journey render, IPC, and frame-budget ceilings for Dovo Studio browser UX. Raising any ceiling requires Perf-Ceiling-Justification in the PR body.",
+  "journeys": {
+    "tab-switch": {
+      "maxRenderCount": 3,
+      "maxIpcCalls": 2,
+      "maxP95Ms": 16.0,
+      "maxRegressionPct": 10
+    },
+    "omnibox-keystroke": {
+      "maxRenderCount": 2,
+      "maxIpcCalls": 0,
+      "maxP95Ms": 8.0,
+      "maxRegressionPct": 10
+    },
+    "peek-open-dismiss": {
+      "maxRenderCount": 4,
+      "maxIpcCalls": 3,
+      "maxP95Ms": 24.0,
+      "maxRegressionPct": 10
+    },
+    "pane-drag-resize": {
+      "maxRenderCount": 2,
+      "maxIpcCalls": 1,
+      "maxP95Ms": 16.0,
+      "maxRegressionPct": 10
+    }
+  }
+}

@@ -268,6 +268,47 @@ await test('Chrome-like @tabs, @bookmarks, @history scopes, typo ranking, Enter 
     await input.press('Enter')
     events = await page.evaluate(() => window.events)
     assert.deepEqual(events, [{ type: 'form-submit', value: 'what is rust' }])
+
+    // 7. Inline completion: visited hosts complete with preserved casing, never bookmark-only,
+    //    suppressed on Backspace and Paste, and re-enabled on next typed character.
+    await page.evaluate(() => {
+      window.events = []
+      window.setAddress('')
+    })
+    await input.click()
+    await input.type('GI')
+    assert.equal(await input.inputValue(), 'GIthub.com')
+    assert.deepEqual(await input.evaluate((el) => [el.selectionStart, el.selectionEnd]), [2, 10])
+
+    // Backspace deletes highlighted completion suffix and does NOT re-complete immediately.
+    await input.press('Backspace')
+    assert.equal(await input.inputValue(), 'GI')
+    await input.press('Backspace')
+    assert.equal(await input.inputValue(), 'G')
+
+    // Typing again re-enables inline completion.
+    await input.type('i')
+    assert.equal(await input.inputValue(), 'Github.com')
+
+    // ArrowRight accepts the completion cleanly.
+    await input.press('ArrowRight')
+    assert.deepEqual(await input.evaluate((el) => [el.selectionStart, el.selectionEnd]), [10, 10])
+
+    // Bookmark-only host ("react.dev") is never inline-completed.
+    await page.evaluate(() => window.setAddress(''))
+    await input.click()
+    await input.type('rea')
+    assert.equal(await input.inputValue(), 'rea')
+
+    // Pasting does not inline-complete.
+    await page.evaluate(() => window.setAddress(''))
+    await input.click()
+    await input.evaluate((el) => {
+      const paste = new Event('paste', { bubbles: true, cancelable: true })
+      el.dispatchEvent(paste)
+    })
+    await input.fill('git')
+    assert.equal(await input.inputValue(), 'git')
   } finally {
     await browser.close()
   }

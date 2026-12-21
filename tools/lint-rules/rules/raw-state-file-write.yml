@@ -1,0 +1,10 @@
+id: raw-state-file-write
+language: TypeScript
+severity: warning
+message: Avoid writing JSON state directly with writeFileSync; write to a temp file and atomically rename instead.
+rule:
+  pattern: writeFileSync($PATH, JSON.stringify($$$), $$$)
+  not:
+    has:
+      field: arguments
+      regex: "\\.tmp"

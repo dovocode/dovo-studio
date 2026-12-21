@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron'
-import { isBrowserLocalFileUrl } from '@dovo/protocol'
+import { isBrowserLocalFileUrl, validateBrowserUrl, type UrlSource } from '@dovo/protocol'
 import { studioContents } from './studio-window.js'
 
 /** Renderer rectangles are CSS pixels; native sibling views use window DIPs. */
@@ -18,15 +18,12 @@ export function browserViewBounds(window: BrowserWindow, requested: Electron.Rec
 }
 
 /** Absolute HTTP(S) only, without credentials; other schemes never reach a tab or popup. */
-export function openableUrl(input: string) {
+export function openableUrl(input: string, source: UrlSource = 'external') {
   if (input.length > 4096) return
-  try {
-    const url = new URL(input)
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return
-    return url.href
-  } catch {
-    return
-  }
+  const result = validateBrowserUrl(input, source)
+  if (!result.ok) return
+  if (result.protocol !== 'http:' && result.protocol !== 'https:') return
+  return result.url
 }
 
 /** Local HTML, PDF, or image `file://` URLs allowed inside Desktop Browser workspace tabs. */

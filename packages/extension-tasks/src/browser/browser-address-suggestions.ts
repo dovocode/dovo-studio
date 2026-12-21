@@ -680,3 +680,124 @@ export function browserAddressSuggestions(
     .slice(0, limit)
     .map(({ candidate }) => ({ tab: candidate.tab, source: candidate.source }))
 }
+
+export type BrowserAddressInlineCompletion = {
+  typed: string
+  completion: string
+  suffix: string
+  url: string
+}
+
+/** Suppress inline completion on paste, deletion, cut, or multi-character bulk edits. */
+export function shouldPreventInlineCompletion(
+  previousTyped: string,
+  nextValue: string,
+  options?: { pasted?: boolean; deleted?: boolean },
+): boolean {
+  if (options?.pasted || options?.deleted) return true
+  if (nextValue.length <= previousTyped.length) return true
+  if (nextValue.length - previousTyped.length > 1) return true
+  return false
+}
+
+export function browserAddressInlineCompletion(
+  rawInput: string,
+  visits: readonly BrowserTab[],
+  profileId: string,
+  preventInline = false,
+): BrowserAddressInlineCompletion | undefined {
+  if (preventInline || !rawInput || /\s/.test(rawInput) || rawInput.startsWith('@'))
+    return undefined
+  if (isPrivateBrowserProfile(profileId)) return undefined
+
+  const lowerInput = rawInput.toLowerCase()
+  const schemeMatch = /^(https?:\/\/)/i.exec(rawInput)
+  const schemePrefix = schemeMatch ? schemeMatch[1]!.toLowerCase() : ''
+  const afterScheme = schemePrefix ? rawInput.slice(schemePrefix.length) : rawInput
+  if (!afterScheme) return undefined
+
+  const wantsPath = afterScheme.includes('/')
+  const keepWww = afterScheme.toLowerCase().startsWith('www.')
+
+  type Candidate = {
+    completion: string
+    suffix: string
+    url: string
+    sameProfile: boolean
+    visitedAt: number
+    inputOrder: number
+  }
+
+  let best: Candidate | undefined
+  let inputOrder = 0
+  for (const tab of visits) {
+    if (!tab.url || tab.previewOf || isPrivateBrowserProfile(tab.profileId)) continue
+    if (!/^https?:\/\//i.test(tab.url)) continue
+    let parsed: URL
+    try {
+      parsed = new URL(tab.url)
+    } catch {
+      continue
+    }
+    const protocolPrefix = `${parsed.protocol.toLowerCase()}//`
+    if (schemePrefix && protocolPrefix !== schemePrefix) continue
+
+    const hostPort = parsed.host.toLowerCase()
+    const matchHost = keepWww
+      ? hostPort
+      : hostPort.startsWith('www.')
+        ? hostPort.slice(4)
+        : hostPort
+    if (!matchHost) continue
+
+    let target: string
+    let targetUrl: string
+    if (wantsPath) {
+      // Only inline-complete path URLs without query or fragment.
+      if (parsed.search || parsed.hash) continue
+      const path = parsed.pathname === '/' ? '/' : parsed.pathname.replace(/\/+$/, '')
+      target = `${schemePrefix}${matchHost}${path}`
+      targetUrl = `${parsed.protocol}//${parsed.host}${parsed.pathname}`
+    } else {
+      target = `${schemePrefix}${matchHost}`
+      targetUrl = `${parsed.protocol}//${parsed.host}/`
+    }
+
+    const lowerTarget = target.toLowerCase()
+    if (!lowerTarget.startsWith(lowerInput) || target.length <= rawInput.length) continue
+
+    const suffix = target.slice(rawInput.length)
+    const candidate: Candidate = {
+      completion: `${rawInput}${suffix}`,
+      suffix,
+      url: targetUrl,
+      sameProfile: tab.profileId === profileId,
+      visitedAt:
+        typeof tab.visitedAt === 'number' && Number.isFinite(tab.visitedAt) ? tab.visitedAt : 0,
+      inputOrder: inputOrder++,
+    }
+
+    if (
+      !best ||
+      (candidate.sameProfile && !best.sameProfile) ||
+      (candidate.sameProfile === best.sameProfile && candidate.visitedAt > best.visitedAt) ||
+      (candidate.sameProfile === best.sameProfile &&
+        candidate.visitedAt === best.visitedAt &&
+        candidate.completion.length < best.completion.length) ||
+      (candidate.sameProfile === best.sameProfile &&
+        candidate.visitedAt === best.visitedAt &&
+        candidate.completion.length === best.completion.length &&
+        candidate.inputOrder < best.inputOrder)
+    ) {
+      best = candidate
+    }
+  }
+
+  if (!best) return undefined
+  return {
+    typed: rawInput,
+    completion: best.completion,
+    suffix: best.suffix,
+    url: best.url,
+  }
+}
