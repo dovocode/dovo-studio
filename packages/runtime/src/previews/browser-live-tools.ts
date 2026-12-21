@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
+import { findRipgrepBinary } from '../agent-tools/ripgrep.js'
 import {
   TabRewindBuffer,
   buildLivePageTextEditDraft,
@@ -170,8 +171,10 @@ export class BrowserLiveTools {
     const needle = input.beforeText.trim()
     if (needle.length >= 2 && needle.length <= 120) {
       try {
+        const rg = findRipgrepBinary(input.repoCwd)
+        if (!rg) throw new Error('ripgrep unavailable')
         const { stdout } = await runExec(
-          'rg',
+          rg.binary,
           [
             '-n',
             '-F',

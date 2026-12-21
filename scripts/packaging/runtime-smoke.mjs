@@ -34,12 +34,17 @@ try {
     { path: 'label.js', content: 'export const label="Packaged folder ready";' },
   ], 'index.html');
   if (!preview.includes('Packaged folder ready')) throw new Error('Packaged artifact compiler failed');
-  // Structural AST search runs in-process through the bundled @ast-grep/napi addon.
+  // Structural AST search runs in-process through the bundled @ast-grep/napi addon and dynamic grammars.
   const { loadAstGrepNapi } = await import(new URL('./agent-tools/code-intel-tools.js', import.meta.resolve('@dovo/runtime')));
   const astGrep = await loadAstGrepNapi();
   if (!astGrep) throw new Error('Packaged @ast-grep/napi native binding failed to load');
-  const astMatch = astGrep.parse(astGrep.Lang.TypeScript, 'const answer = compute(42)').root().find('compute($ARG)')?.getMatch('ARG')?.text();
+  const astMatch = astGrep.napi.parse(astGrep.napi.Lang.TypeScript, 'const answer = compute(42)').root().find('compute($ARG)')?.getMatch('ARG')?.text();
   if (astMatch !== '42') throw new Error('Packaged @ast-grep/napi pattern match failed: ' + String(astMatch));
+  if (!(process.platform === 'win32' && process.arch === 'arm64')) {
+    if (!astGrep.dynamicLangs.has('python')) throw new Error('Packaged @ast-grep/lang-python dynamic grammar failed to load');
+    const pyMatch = astGrep.napi.parse('python', 'def compute(x):\\n    return x + 1\\n').root().find('def $NAME($ARG): return $EXPR')?.getMatch('NAME')?.text();
+    if (pyMatch !== 'compute') throw new Error('Packaged @ast-grep/lang-python pattern match failed: ' + String(pyMatch));
+  }
   for (const provider of ['codex', 'claude', 'opencode', 'hermes', 'copilot', 'grok', 'muse', 'cursor', 'acp']) await runtime.services.agents.get(provider);
   const terminal = runtime.services.terminals.createCommand('packaging-check', process.cwd(), {
     command: process.execPath,

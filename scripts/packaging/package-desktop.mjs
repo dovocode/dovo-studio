@@ -1,5 +1,6 @@
 import { appleSpeechBinary, prepareDictationEngine } from './dictation-engine.mjs'
 import { prepareCuaDriver } from './cua-driver.mjs'
+import { prepareRipgrep } from './ripgrep.mjs'
 import { verifyMacIconToolchain } from './mac-icon-toolchain.mjs'
 import { runtimeSmoke } from './runtime-smoke.mjs'
 import { deploy } from './deploy.mjs'
@@ -9,6 +10,7 @@ import { verifyDesktopImports } from './desktop-imports.mjs'
 import { verifyDesktopBuild } from './desktop-build-stamp.mjs'
 import {
   copyPreparedRuntime,
+  pruneAstGrepLangPackages,
   pruneWindowsIllegalPaths,
   verifyWindowsRuntimeBinaries,
 } from './prepared-runtime.mjs'
@@ -85,7 +87,7 @@ try {
     await prepareWorkspaceRouterModel(join(root, 'packages/runtime/dist/models/workspace-router'))
   const dependencies = await stageDesktopWorkspace(root, source, target)
   if (process.env.DOVO_PREPARED_RUNTIME) await copyPreparedRuntime(root, runtime, target)
-  else
+  else {
     deploy(
       [
         '--config.allow-unused-patches=true',
@@ -101,6 +103,8 @@ try {
       ],
       source,
     )
+    await pruneAstGrepLangPackages(runtime, target)
+  }
   await mkdir(join(runtime, 'bin'))
   await cp(nodeBinary, join(runtime, 'bin', nodeName))
   await chmod(join(runtime, 'bin', nodeName), 0o755)
@@ -169,6 +173,7 @@ try {
     prepareDictationEngine(root, target),
   )
   const cuaBundle = await timing.measure('Bundled Cua Driver', () => prepareCuaDriver(root, target))
+  const ripgrepBundle = await timing.measure('Bundled ripgrep', () => prepareRipgrep(root, target))
   let endElectronPack, endArtifacts
   const endBuilder = timing.start('electron-builder total')
   await build({
@@ -193,6 +198,7 @@ try {
       extraResources: [
         { from: dictationBundle, to: 'dictation' },
         { from: cuaBundle, to: 'cua' },
+        { from: ripgrepBundle, to: 'ripgrep' },
         ...(target.platform === 'linux'
           ? [{ from: join(root, 'apps/desktop/build/icon.png'), to: 'icon.png' }]
           : []),
@@ -277,6 +283,7 @@ try {
           `Contents/Resources/dictation/${appleSpeechBinary}`,
           'Contents/Resources/cua/cua-driver',
           'Contents/Resources/cua/cua-cursor-theme',
+          'Contents/Resources/ripgrep/rg',
         ],
         extendInfo: {
           NSMicrophoneUsageDescription:

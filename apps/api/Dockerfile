@@ -36,6 +36,7 @@ COPY --from=archive /opt/dovo-server /opt/dovo-server
 COPY --chmod=755 apps/api/docker-start.sh /usr/local/bin/dovo-runtime
 # Nightly archives name their launcher dovo-server-nightly. Use one command name in the container.
 RUN ln -s /opt/dovo-server/bin/dovo-server* /usr/local/bin/dovo-server \
+ && ln -s /opt/dovo-server/libexec/ripgrep/rg /usr/local/bin/rg \
  && mkdir -p /home/node/.dovo /home/node/.local/bin /projects \
  && chown node:node /home/node/.dovo /home/node/.local /home/node/.local/bin /projects \
  && chmod 700 /home/node/.dovo

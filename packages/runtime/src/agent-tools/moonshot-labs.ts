@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import type { RevisionVerificationState } from '@dovo/protocol'
+import { findRipgrepBinary } from './ripgrep.js'
 
 const runExec = promisify(execFile)
 
@@ -164,8 +165,10 @@ export async function locateComponentsFromVisionOcr(
 
   for (const needle of needles) {
     try {
+      const rg = findRipgrepBinary(repoCwd)
+      if (!rg) throw new Error('ripgrep unavailable')
       const { stdout } = await runExec(
-        'rg',
+        rg.binary,
         ['-n', '--fixed-strings', '--max-count', '3', '--glob', '*.{ts,tsx,js,jsx}', needle, '.'],
         { cwd: repoCwd, timeout: 8000, maxBuffer: 256 * 1024 },
       )

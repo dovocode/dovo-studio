@@ -1,10 +1,10 @@
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, symlink, rename, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, readdir, symlink, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildDigest } from './build-fingerprint.mjs'
-import { copyPreparedRuntime } from './prepared-runtime.mjs'
+import { copyPreparedRuntime, pruneAstGrepLangPackages } from './prepared-runtime.mjs'
 
 const releaseEnvironment = new Map()
 beforeEach(() => {
@@ -58,6 +58,40 @@ await test('shared runtime copies survive relocation and reject incompatible bui
   } finally {
     if (previous === undefined) delete process.env.DOVO_PREPARED_RUNTIME
     else process.env.DOVO_PREPARED_RUNTIME = previous
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
+
+await test('pruneAstGrepLangPackages removes src and non-target prebuilds only', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-ast-grep-prune-'))
+  try {
+    const langDir = join(root, 'node_modules/@ast-grep/lang-python')
+    const prebuilds = [
+      'prebuild-Linux-ARM64',
+      'prebuild-Linux-X64',
+      'prebuild-Windows-X64',
+      'prebuild-macOS-ARM64',
+      'prebuild-macOS-X64',
+    ]
+    await mkdir(join(langDir, 'src'), { recursive: true })
+    await writeFile(join(langDir, 'src/parser.c'), '/* large generated grammar */')
+    await writeFile(join(langDir, 'index.js'), 'module.exports = {}')
+    for (const dir of prebuilds) {
+      await mkdir(join(langDir, 'prebuilds', dir), { recursive: true })
+      await writeFile(join(langDir, 'prebuilds', dir, 'parser.so'), 'binary')
+    }
+
+    const result = await pruneAstGrepLangPackages(root, { platform: 'darwin', arch: 'arm64' })
+    assert.equal(result.prunedPackages, 1)
+    assert.deepEqual(await readdir(join(langDir, 'prebuilds')), ['prebuild-macOS-ARM64'])
+    assert.equal(await readFile(join(langDir, 'index.js'), 'utf8'), 'module.exports = {}')
+    await assert.rejects(() => readdir(join(langDir, 'src')))
+
+    // Windows arm64 has no upstream prebuild: pruning leaves no wrong-arch binaries behind.
+    const winArm = await pruneAstGrepLangPackages(root, { platform: 'win32', arch: 'arm64' })
+    assert.equal(winArm.prunedPackages, 1)
+    assert.deepEqual(await readdir(join(langDir, 'prebuilds')), [])
+  } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 })

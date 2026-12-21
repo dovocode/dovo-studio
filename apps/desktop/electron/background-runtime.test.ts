@@ -154,6 +154,7 @@ it('keeps desktop release metadata in launchd without putting it in the credenti
           DOVO_RELEASE_VERSION: '0.0.7-nightly.76',
           DOVO_DICTATION_BINARY:
             '/Applications/Dovo Studio.app/Contents/Resources/dictation/dovo-dictation',
+          DOVO_RIPGREP_BINARY: '/Applications/Dovo Studio.app/Contents/Resources/ripgrep/rg',
         },
       },
       command,
@@ -165,6 +166,9 @@ it('keeps desktop release metadata in launchd without putting it in the credenti
   expect(plist).toContain('<key>DOVO_RELEASE_VERSION</key><string>0.0.7-nightly.76</string>')
   expect(plist).toContain(
     '<key>DOVO_DICTATION_BINARY</key><string>/Applications/Dovo Studio.app/Contents/Resources/dictation/dovo-dictation</string>',
+  )
+  expect(plist).toContain(
+    '<key>DOVO_RIPGREP_BINARY</key><string>/Applications/Dovo Studio.app/Contents/Resources/ripgrep/rg</string>',
   )
   expect(
     JSON.parse(await readFile(join(options.directory, 'runtime-environment.json'), 'utf8')),

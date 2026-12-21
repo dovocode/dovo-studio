@@ -110,9 +110,12 @@ export function ensureBackgroundRuntime(
         ),
       )
       const releaseEnvironment = Object.fromEntries(
-        ['DOVO_RELEASE_DISTRIBUTION', 'DOVO_RELEASE_VERSION', 'DOVO_DICTATION_BINARY'].flatMap(
-          (key) => (options.environment?.[key] ? [[key, options.environment[key]]] : []),
-        ),
+        [
+          'DOVO_RELEASE_DISTRIBUTION',
+          'DOVO_RELEASE_VERSION',
+          'DOVO_DICTATION_BINARY',
+          'DOVO_RIPGREP_BINARY',
+        ].flatMap((key) => (options.environment?.[key] ? [[key, options.environment[key]]] : [])),
       )
       const { plist } = backgroundRuntimeDefinition({
         ...options,

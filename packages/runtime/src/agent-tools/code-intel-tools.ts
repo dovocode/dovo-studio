@@ -19,8 +19,18 @@ import {
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
+import {
+  inferAstGrepNapiLangsFromPaths,
+  loadAstGrepNapi,
+  resolveAstGrepNapiLang,
+  type AstGrepNapiLang,
+  type AstGrepNapiModule,
+} from './ast-grep-langs.js'
 import { findExecutableOnPath, listInstalledLspServers, sharedLspPool } from './lsp-client.js'
 import { agentPrimitiveStore } from './operation-store.js'
+import { findRipgrepBinary } from './ripgrep.js'
+
+export { loadAstGrepNapi }
 
 const runExec = promisify(execFile)
 
@@ -76,83 +86,12 @@ async function readContainedUtf8(
 
 let cachedAstGrepBin: string | null | undefined
 
-type AstGrepNapiModule = typeof import('@ast-grep/napi')
-let cachedAstGrepNapi: Promise<AstGrepNapiModule | null> | undefined
-
-export async function loadAstGrepNapi(): Promise<AstGrepNapiModule | null> {
-  if (!cachedAstGrepNapi) {
-    cachedAstGrepNapi = import('@ast-grep/napi').catch(() => null)
-  }
-  return cachedAstGrepNapi
-}
-
-function resolveAstGrepNapiLang(
-  napi: AstGrepNapiModule,
-  lang?: string,
-): AstGrepNapiModule['Lang'][keyof AstGrepNapiModule['Lang']] | null {
-  if (!lang) return null
-  switch (lang.trim().toLowerCase()) {
-    case 'ts':
-    case 'typescript':
-    case 'mts':
-    case 'cts':
-      return napi.Lang.TypeScript
-    case 'tsx':
-      return napi.Lang.Tsx
-    case 'js':
-    case 'javascript':
-    case 'jsx':
-    case 'mjs':
-    case 'cjs':
-      return napi.Lang.JavaScript
-    case 'html':
-    case 'htm':
-      return napi.Lang.Html
-    case 'css':
-      return napi.Lang.Css
-    default:
-      return null
-  }
-}
-
-function inferAstGrepNapiLangsFromPaths(
-  napi: AstGrepNapiModule,
-  absPaths: string[],
-): Array<AstGrepNapiModule['Lang'][keyof AstGrepNapiModule['Lang']]> | null {
-  if (!absPaths.length) return null
-  const inferred = new Set<AstGrepNapiModule['Lang'][keyof AstGrepNapiModule['Lang']]>()
-  for (const absPath of absPaths) {
-    let st
-    try {
-      st = lstatSync(absPath)
-    } catch {
-      return null
-    }
-    if (!st.isFile()) return null
-    const lower = absPath.toLowerCase()
-    if (lower.endsWith('.tsx')) inferred.add(napi.Lang.Tsx)
-    else if (lower.endsWith('.ts') || lower.endsWith('.mts') || lower.endsWith('.cts'))
-      inferred.add(napi.Lang.TypeScript)
-    else if (
-      lower.endsWith('.js') ||
-      lower.endsWith('.jsx') ||
-      lower.endsWith('.mjs') ||
-      lower.endsWith('.cjs')
-    )
-      inferred.add(napi.Lang.JavaScript)
-    else if (lower.endsWith('.html') || lower.endsWith('.htm')) inferred.add(napi.Lang.Html)
-    else if (lower.endsWith('.css')) inferred.add(napi.Lang.Css)
-    else return null
-  }
-  return inferred.size > 0 ? [...inferred] : null
-}
-
 async function runAstGrepNapiPattern(
   napi: AstGrepNapiModule,
   root: string,
   absPaths: string[],
   pattern: string,
-  langs: Array<AstGrepNapiModule['Lang'][keyof AstGrepNapiModule['Lang']]>,
+  langs: AstGrepNapiLang[],
   limit: number,
   strictLang: boolean,
 ) {
@@ -411,8 +350,10 @@ async function runRipgrep(
   args: string[],
   timeoutMs = 15_000,
 ): Promise<{ stdout: string; exitCode: number }> {
+  const rg = findRipgrepBinary(cwd)
+  if (!rg) return fallbackRegexSearch(cwd, args, timeoutMs)
   try {
-    const { stdout } = await runExec('rg', args, {
+    const { stdout } = await runExec(rg.binary, args, {
       cwd,
       timeout: timeoutMs,
       maxBuffer: 2 * 1024 * 1024,
@@ -500,12 +441,17 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
   if (command.action === 'servers') {
     const servers = listInstalledLspServers(root)
     const astGrepBinaryAvailable = Boolean(findAstGrepBinary(root))
-    const astGrepNapiAvailable = Boolean(await loadAstGrepNapi())
+    const loadedAstGrep = await loadAstGrepNapi()
+    const astGrepNapiAvailable = Boolean(loadedAstGrep)
+    const rg = findRipgrepBinary(root)
     return {
       installedCount: servers.filter((srv) => srv.installed).length,
       astGrepAvailable: astGrepBinaryAvailable || astGrepNapiAvailable,
       astGrepNapiAvailable,
       astGrepBinaryAvailable,
+      astGrepLanguages: loadedAstGrep ? [...loadedAstGrep.supportedLanguages] : [],
+      ripgrepAvailable: Boolean(rg),
+      ripgrepBundled: Boolean(rg?.bundled),
       servers,
     }
   }
@@ -521,24 +467,28 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
         : ['.']
     const absPaths = targetRelPaths.map((rel) => resolveContainedPath(root, rel))
     const limit = command.limit ?? 50
-    const napi = await loadAstGrepNapi()
-    const explicitNapiLang = napi ? resolveAstGrepNapiLang(napi, command.lang) : null
+    const loadedAstGrep = await loadAstGrepNapi()
+    const explicitNapiLang = loadedAstGrep
+      ? resolveAstGrepNapiLang(loadedAstGrep, command.lang)
+      : null
     const inferredNapiLangs =
-      napi && !command.lang ? inferAstGrepNapiLangsFromPaths(napi, absPaths) : null
+      loadedAstGrep && !command.lang
+        ? inferAstGrepNapiLangsFromPaths(loadedAstGrep, absPaths, SKIP_DIRS)
+        : null
     const bin = findAstGrepBinary(root)
 
-    if (napi && (explicitNapiLang || inferredNapiLangs || (!command.lang && !bin))) {
+    if (loadedAstGrep && (explicitNapiLang || inferredNapiLangs || (!command.lang && !bin))) {
       const langs = explicitNapiLang
         ? [explicitNapiLang]
         : (inferredNapiLangs ?? [
-            napi.Lang.TypeScript,
-            napi.Lang.Tsx,
-            napi.Lang.JavaScript,
-            napi.Lang.Html,
-            napi.Lang.Css,
+            loadedAstGrep.napi.Lang.TypeScript,
+            loadedAstGrep.napi.Lang.Tsx,
+            loadedAstGrep.napi.Lang.JavaScript,
+            loadedAstGrep.napi.Lang.Html,
+            loadedAstGrep.napi.Lang.Css,
           ])
       const { matches, truncated } = await runAstGrepNapiPattern(
-        napi,
+        loadedAstGrep.napi,
         root,
         absPaths,
         command.pattern,
@@ -561,8 +511,8 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
     if (!bin) {
       throw new HttpError(
         409,
-        command.lang && napi
-          ? `Bundled @ast-grep/napi supports ts, tsx, js, html, and css. Install the ast-grep CLI on PATH to search lang="${command.lang}", or use action="references".`
+        command.lang && loadedAstGrep
+          ? `Bundled @ast-grep/napi supports ${loadedAstGrep.supportedLanguages.join(', ')}. Install the ast-grep CLI on PATH to search lang="${command.lang}", or use action="references".`
           : 'ast-grep (sg) is not installed on PATH. Install ast-grep for structural AST pattern search, or use action="references".',
       )
     }

@@ -1,11 +1,13 @@
 import { prepareDictationEngine } from './dictation-engine.mjs'
 import { prepareCuaDriver } from './cua-driver.mjs'
+import { prepareRipgrep } from './ripgrep.mjs'
 import { runtimeSmoke } from './runtime-smoke.mjs'
 import { deploy } from './deploy.mjs'
 import { stageWorkspace } from './stage-workspace.mjs'
 import { releaseVariant } from './release-variant.mjs'
 import {
   copyPreparedRuntime,
+  pruneAstGrepLangPackages,
   pruneWindowsIllegalPaths,
   verifyWindowsRuntimeBinaries,
 } from './prepared-runtime.mjs'
@@ -54,6 +56,7 @@ try {
     )
     // Materialize pnpm symlinks/junctions before archiving; ZIPs must not reference the build machine.
     if (windows) await cp(join(stage, 'deployed'), server, { recursive: true, dereference: true })
+    await pruneAstGrepLangPackages(server, target)
   }
   await cp(nodeBinary, join(archive, 'libexec', nodeName))
   await chmod(join(archive, 'libexec', nodeName), 0o755)
@@ -68,6 +71,9 @@ try {
     recursive: true,
   })
   await cp(await prepareCuaDriver(root, target), join(archive, 'libexec/cua'), {
+    recursive: true,
+  })
+  await cp(await prepareRipgrep(root, target), join(archive, 'libexec/ripgrep'), {
     recursive: true,
   })
   await mkdir(join(archive, 'bin'))

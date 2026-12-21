@@ -15,6 +15,33 @@ allowBuilds:
   protobufjs: true
   msgpackr-extract: false
   koffi: true
+  # Prebuilt parser.so binaries are shipped inside each tarball; skip postinstall tree-sitter builds.
+  '@ast-grep/lang-angular': false
+  '@ast-grep/lang-bash': false
+  '@ast-grep/lang-bicep': false
+  '@ast-grep/lang-c': false
+  '@ast-grep/lang-cpp': false
+  '@ast-grep/lang-csharp': false
+  '@ast-grep/lang-dart': false
+  '@ast-grep/lang-elixir': false
+  '@ast-grep/lang-glimmer-javascript': false
+  '@ast-grep/lang-glimmer-typescript': false
+  '@ast-grep/lang-go': false
+  '@ast-grep/lang-haskell': false
+  '@ast-grep/lang-java': false
+  '@ast-grep/lang-json': false
+  '@ast-grep/lang-kotlin': false
+  '@ast-grep/lang-lua': false
+  '@ast-grep/lang-markdown': false
+  '@ast-grep/lang-php': false
+  '@ast-grep/lang-python': false
+  '@ast-grep/lang-ruby': false
+  '@ast-grep/lang-rust': false
+  '@ast-grep/lang-scala': false
+  '@ast-grep/lang-sql': false
+  '@ast-grep/lang-swift': false
+  '@ast-grep/lang-toml': false
+  '@ast-grep/lang-yaml': false
 
 minimumReleaseAgeExclude:
   - expo-glass-effect@58.0.4

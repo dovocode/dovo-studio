@@ -1245,6 +1245,84 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.353
         version: 0.3.353(@anthropic-ai/sdk@1.9.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)))(@modelcontextprotocol/sdk@1.32.3(supports-color@8.1.1)(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)))(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))
+      '@ast-grep/lang-angular':
+        specifier: 0.0.11
+        version: 0.0.11
+      '@ast-grep/lang-bash':
+        specifier: 0.0.9
+        version: 0.0.9
+      '@ast-grep/lang-bicep':
+        specifier: 0.0.3
+        version: 0.0.3
+      '@ast-grep/lang-c':
+        specifier: 0.0.7
+        version: 0.0.7
+      '@ast-grep/lang-cpp':
+        specifier: 0.0.7
+        version: 0.0.7
+      '@ast-grep/lang-csharp':
+        specifier: 0.0.7
+        version: 0.0.7
+      '@ast-grep/lang-dart':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-elixir':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-glimmer-javascript':
+        specifier: 0.0.3
+        version: 0.0.3
+      '@ast-grep/lang-glimmer-typescript':
+        specifier: 0.0.3
+        version: 0.0.3
+      '@ast-grep/lang-go':
+        specifier: 0.0.7
+        version: 0.0.7
+      '@ast-grep/lang-haskell':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-java':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-json':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-kotlin':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-lua':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-markdown':
+        specifier: 0.0.7
+        version: 0.0.7
+      '@ast-grep/lang-php':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-python':
+        specifier: 0.0.7
+        version: 0.0.7
+      '@ast-grep/lang-ruby':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-rust':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-scala':
+        specifier: 0.0.8
+        version: 0.0.8
+      '@ast-grep/lang-sql':
+        specifier: 0.0.9
+        version: 0.0.9
+      '@ast-grep/lang-swift':
+        specifier: 0.0.9
+        version: 0.0.9
+      '@ast-grep/lang-toml':
+        specifier: 0.0.10
+        version: 0.0.10
+      '@ast-grep/lang-yaml':
+        specifier: 0.0.7
+        version: 0.0.7
       '@ast-grep/napi':
         specifier: 0.51.4
         version: 0.51.4
@@ -1809,6 +1887,214 @@ packages:
       react:
         optional: true
 
+  '@ast-grep/lang-angular@0.0.11':
+    resolution: {integrity: sha512-/DvBdqjej/zxHjJcF5uHNcHKgmoQgzFSyj7Y8eLeWwTP02BIcLKaIjzxs9CVasdiQ/E2ZOuq4twXot0lGPqROQ==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-bash@0.0.9':
+    resolution: {integrity: sha512-VO4EkTFBWiv9f1raid9DwSC1dN+nHCl6pBXe4MFTI3D+tce3KcWZQUBDBIPdsfYgvmiR+4hNZqCtSJjgknuYmA==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-bicep@0.0.3':
+    resolution: {integrity: sha512-FJs3INXh4F7lRkY1e+5tqejlheqyBtL28LfCOUzqnLLUFRJ5fC+I9rf1m9SjR0Eg67BJXQ3UhPabzF/jyTPyRA==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-c@0.0.7':
+    resolution: {integrity: sha512-1+AOL8xCLug6dBFtrX1OF6LYNqDDud48kEkNChpuVsPMCIbEjZPAi9ErkmUas+5EkQsav9ZvjhsLyW8+SwSJmQ==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-cpp@0.0.7':
+    resolution: {integrity: sha512-aAH0VA+nP7vDo7/2JF2QjHGGjHFiFa/rqtvq/NdH+dkEBBGFITOKB9Ycd5GCQkVgn4B5Pr/H3vmJ37qhGg+x0Q==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-csharp@0.0.7':
+    resolution: {integrity: sha512-X/LP6B72o/+1+09EnYdEk7tkTSBniDdCZDVi+Ercxu3mOO7Nk+Gi2dB7SbPxO8qmpkfGoMffOpfzvdgFS7MeVg==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-dart@0.0.8':
+    resolution: {integrity: sha512-j7CW8vV3wy6ij3prdEQMMI44a3eosDka+oD9FAPTJy2HOS6ctT0T0io5IMpFPmexxgRv495b7EuojsX0pIqwOg==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-elixir@0.0.8':
+    resolution: {integrity: sha512-wFoFjXI93ttqi2pKyoioM9k7A+VcZ/hzZN3SFxaznXgSuTop1je0PDEZHIi+iY9XQ80lcCax5TOqRFaUt14Txg==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-glimmer-javascript@0.0.3':
+    resolution: {integrity: sha512-GCT3jBjhfhYsIGD/9uRsYwwxXM8ac5ffIezV4WXAI3eUQog8+Q0pNhxLi3laQr6U0A2PYRrhWFsezKI/BQa1ow==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-glimmer-typescript@0.0.3':
+    resolution: {integrity: sha512-9yjoHHIUEEBCGRBltPC6/ZgGZlEJV3AdNvtsHfpN2PRtUTRJTsn1P+ar9YH9l7flf4STnrY2/Lv521tBDaFgBQ==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-go@0.0.7':
+    resolution: {integrity: sha512-kBSyO8yDSbgUUW3jXhJkoOibqfMIDd0vOwJfnqXVFWMzvl8/zOFVNxdVj3oYfYullq9UR+JHBxX7O81VWwpY2w==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-haskell@0.0.8':
+    resolution: {integrity: sha512-g3gaFxx6NSealFDmQwGcsv3SBoFyrodxc94AUZd3/zLsXWKXihpaZ28uaGEpASPQPkBnYwwFkyI1J8Qi1G6zkA==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-java@0.0.8':
+    resolution: {integrity: sha512-KpAsT3EjlkDKdGBB2JVEONQsM9SnuMvQpq9KRdgTRAbUh7zkU3etfdDgFiuKaw692dDlvtGft7492uUxyfJufA==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-json@0.0.8':
+    resolution: {integrity: sha512-zI6jC4+92lBEvqHZJxy6th4oHGghb47/wRbXCszTbZBIOns5q4LOs217dc6MIWFwL/IO5QqZ1ysGO1gdgejVlQ==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-kotlin@0.0.8':
+    resolution: {integrity: sha512-YAtlY5rczorgXZykKVuhGXq5pXe1psg6KC2NmPWvvg12NPpE3xU/FC/Iw5Y7FVPs6dEtH/MEOjFo64lGHfctAw==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-lua@0.0.8':
+    resolution: {integrity: sha512-Vw+MH6AFPPPcjFwb0C38UOs9ERv1dyiJ2sN3Y/PeVrzcDPQ3dY1s/rx+ZDWF/gQnm5fzj+mUiQH024PV6bcBpg==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-markdown@0.0.7':
+    resolution: {integrity: sha512-yYra9ClcM+YIW2kfHDm2Wb88wlMevQpk2VqiSO/mTnuzkrIdoUw2jA9xh+zPc4/IfZyT9QkFAEfOaEPrMKULBw==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-php@0.0.8':
+    resolution: {integrity: sha512-DZcrHXee6n1D625FRZqgqEbh/Y9T1MBll8ic6EzhnhyZZVdJk3p7yS2efN7ubO7jq7KYSpr+24whrEtJSkNwLg==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-python@0.0.7':
+    resolution: {integrity: sha512-GtD5tvK/tUvN1bFZUqZxvgoqMSg06zmxq1srBY8aCX0KATJgPaIiJwqhy6EuZo3z6DQPBXmzxBBhkjagpsL1MA==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-ruby@0.0.8':
+    resolution: {integrity: sha512-ga5HTfBmdfbrAGZCel4GdDaYVZzEeLqJ7BUQPLDSRDFSJOZW5Ct7EIns0Emv5IRY+rkHKSY9pQ1JvqfopGTEbQ==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-rust@0.0.8':
+    resolution: {integrity: sha512-jtTUUjW7Vpyx10eGwtAbgYsfmoS3DIVsAlL7XTX2tUjMBQh9XC0udH727SZsUQ029uRRbsfpbrxMt/ghSkjtjA==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-scala@0.0.8':
+    resolution: {integrity: sha512-uHRCjSF6zlLrEZUOpsE1OCd5ZcAc73uoJ+0kU7KxsSbsp5oMl43l7aFbW1bHG++YQ9fEotzIMETjz73QCaxp8g==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-sql@0.0.9':
+    resolution: {integrity: sha512-hvAU1KZ24F6c0XBxZARQb02ZLCUbc0jKkW36E8eLZ8j/y80JaS9eLStmAQJ4fkh+PD7Ck+Pse89H7/0X3wrtfA==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-swift@0.0.9':
+    resolution: {integrity: sha512-/wz6PC+qLBQ1xpSX+z0b9O8zQtdxHqEY/flgr2aRNMw1AcLFsZvS6Sx4yxAPM+6+Z+gFH02/k9/fzSGr5SkdPw==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-toml@0.0.10':
+    resolution: {integrity: sha512-qWdMI8V6FCJFWrtkJQdcMMHmkTJvC7XaLInVBodu7nBB78fIaAOb3avZdBA7Ocw2BpktbUihEAbZxpTEh3b6Qw==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
+  '@ast-grep/lang-yaml@0.0.7':
+    resolution: {integrity: sha512-2Ku+YNnbkbS3mTuQwVQBDzqU3TOo3BEzS/4Tn2F8GIXGBTBGbXZz2XOmH+TYXcdp7YIAPk44gzPwlOnIWn2Wlg==}
+    peerDependencies:
+      tree-sitter-cli: 0.26.7
+    peerDependenciesMeta:
+      tree-sitter-cli:
+        optional: true
+
   '@ast-grep/napi-darwin-arm64@0.51.4':
     resolution: {integrity: sha512-Zz3z0CLONPsbciTtAsmZaKl6EKQbnOX5f0qoJCwDoXNf0BsdMOKkctukJtmCB3lZZ2eE3ALDo6styqNhwedxhw==}
     engines: {node: '>= 20.0.0'}
@@ -1870,6 +2156,9 @@ packages:
   '@ast-grep/napi@0.51.4':
     resolution: {integrity: sha512-iB9e0z0bQXIwU5yy6yBXNvWzIpY90uOE3pCGW5/gs2ycIWBevofG+dXrIAxqmzVyQ0HJr1zBcaR5/EHmA+25dA==}
     engines: {node: '>= 20.0.0'}
+
+  '@ast-grep/setup-lang@0.0.7':
+    resolution: {integrity: sha512-rl+SjaIl94zdF/QSVeOCtYfFjpfNn4XO0pv92WyJNNc6S3Mi1qS4JTUuvJ266rXKjzjMmdcpzDfkTQgXgNjHqg==}
 
   '@atlaskit/adf-schema-generator@4.0.4':
     resolution: {integrity: sha512-uFVUN81FHtcRl6zZUf7FhaFhSsAvPpeHo4nQlCXznJEqtTN/KAYJ+9nH1eMSUDoy///LyQBct1lrw/Iyvu/SnA==}
@@ -11058,6 +11347,110 @@ snapshots:
       '@types/react': 19.3.4
       react: 19.3.1
 
+  '@ast-grep/lang-angular@0.0.11':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-bash@0.0.9':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-bicep@0.0.3':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-c@0.0.7':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-cpp@0.0.7':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-csharp@0.0.7':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-dart@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-elixir@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-glimmer-javascript@0.0.3':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-glimmer-typescript@0.0.3':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-go@0.0.7':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-haskell@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-java@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-json@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-kotlin@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-lua@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-markdown@0.0.7':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-php@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-python@0.0.7':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-ruby@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-rust@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-scala@0.0.8':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-sql@0.0.9':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-swift@0.0.9':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-toml@0.0.10':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
+  '@ast-grep/lang-yaml@0.0.7':
+    dependencies:
+      '@ast-grep/setup-lang': 0.0.7
+
   '@ast-grep/napi-darwin-arm64@0.51.4':
     optional: true
 
@@ -11096,6 +11489,8 @@ snapshots:
       '@ast-grep/napi-win32-arm64-msvc': 0.51.4
       '@ast-grep/napi-win32-ia32-msvc': 0.51.4
       '@ast-grep/napi-win32-x64-msvc': 0.51.4
+
+  '@ast-grep/setup-lang@0.0.7': {}
 
   '@atlaskit/adf-schema-generator@4.0.4':
     dependencies:

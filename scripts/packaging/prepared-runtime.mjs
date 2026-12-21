@@ -69,6 +69,64 @@ export async function pruneWindowsIllegalPaths(directory, root = directory) {
   return removed
 }
 
+const astGrepPrebuildOs = {
+  darwin: 'macOS',
+  linux: 'Linux',
+  win32: 'Windows',
+}
+
+const astGrepPrebuildArch = {
+  x64: 'X64',
+  arm64: 'ARM64',
+}
+
+/**
+ * Strip C grammar sources (`src/`) and non-target platform prebuilds from deployed
+ * `@ast-grep/lang-*` packages so installers only ship native grammars for the target OS/arch.
+ */
+export async function pruneAstGrepLangPackages(runtimeDir, target = targetPlatform()) {
+  const scopeDir = join(runtimeDir, 'node_modules/@ast-grep')
+  let entries
+  try {
+    entries = await readdir(scopeDir, { withFileTypes: true })
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { prunedPackages: 0, removedEntries: 0 }
+    throw error
+  }
+  const osLabel = astGrepPrebuildOs[target.platform]
+  const archLabel = astGrepPrebuildArch[target.arch]
+  const keepPrebuild = osLabel && archLabel ? `prebuild-${osLabel}-${archLabel}` : null
+
+  let prunedPackages = 0
+  let removedEntries = 0
+  for (const entry of entries) {
+    if (!entry.name.startsWith('lang-')) continue
+    const pkgDir = join(scopeDir, entry.name)
+    let touched = false
+    const srcDir = join(pkgDir, 'src')
+    try {
+      await rm(srcDir, { recursive: true, force: true })
+      removedEntries++
+      touched = true
+    } catch {
+      /* ignore missing src dir */
+    }
+    const prebuildsDir = join(pkgDir, 'prebuilds')
+    try {
+      for (const prebuild of await readdir(prebuildsDir, { withFileTypes: true })) {
+        if (keepPrebuild && prebuild.name === keepPrebuild) continue
+        await rm(join(prebuildsDir, prebuild.name), { recursive: true, force: true })
+        removedEntries++
+        touched = true
+      }
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+    }
+    if (touched) prunedPackages++
+  }
+  return { prunedPackages, removedEntries }
+}
+
 /** Verify cross-deployed Windows native addons exist and are valid PE binaries before archiving. */
 export async function verifyWindowsRuntimeBinaries(runtimeDir, arch) {
   const runtimeRequire = createRequire(
@@ -100,6 +158,10 @@ export async function verifyWindowsRuntimeBinaries(runtimeDir, arch) {
     join(esbuildDir, 'esbuild.exe'),
     join(astGrepDir, `ast-grep-napi.win32-${arch}-msvc.node`),
   ]
+  if (arch === 'x64') {
+    const astGrepPythonDir = dirname(runtimeRequire.resolve('@ast-grep/lang-python/package.json'))
+    expected.push(join(astGrepPythonDir, 'prebuilds/prebuild-Windows-X64/parser.so'))
+  }
   for (const file of expected) {
     if (!(await isWindowsPe(file)))
       throw new Error(`Expected Windows PE native binary is missing or invalid: ${file}`)
@@ -128,6 +190,7 @@ export async function prepareRuntime(root, targetDir, target = targetPlatform())
       ],
       source,
     )
+    await pruneAstGrepLangPackages(targetDir, target)
     if (target.platform === 'darwin') {
       const require = createRequire(
         await realpath(join(targetDir, 'node_modules/@dovo/runtime/package.json')),

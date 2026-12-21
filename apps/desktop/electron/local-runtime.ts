@@ -394,6 +394,11 @@ const runtimeOptions = () =>
                 process.platform === 'win32' ? 'dovo-dictation.exe' : 'dovo-dictation',
               )
             : undefined),
+        DOVO_RIPGREP_BINARY:
+          process.env.DOVO_RIPGREP_BINARY ??
+          (app.isPackaged
+            ? join(process.resourcesPath, 'ripgrep', process.platform === 'win32' ? 'rg.exe' : 'rg')
+            : undefined),
         ...cuaHostEnvironment?.(),
         ...(process.env.DOVO_CUA_BINARY ? { DOVO_CUA_BINARY: process.env.DOVO_CUA_BINARY } : {}),
         DOVO_DESKTOP_DUAL_LISTENER: '1',

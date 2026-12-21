@@ -45,6 +45,20 @@ export function verifyDictationHelper(executablePath, spawn = spawnSync) {
     )
 }
 
+export function verifyRipgrepHelper(executablePath, spawn = spawnSync) {
+  const result = spawn(executablePath, ['--version'], {
+    encoding: 'utf8',
+    timeout: 30_000,
+    windowsHide: true,
+  })
+  if (result.error) throw result.error
+  const stdout = result.stdout ?? ''
+  if (result.status !== 0 || !stdout.includes('ripgrep'))
+    throw new Error(
+      `ripgrep smoke failed for ${executablePath} (status=${result.status}): ${(result.stderr ?? stdout).slice(0, 1000)}`,
+    )
+}
+
 function verifySignaturesWithSignTool(files, expectedPublisher, stageDir) {
   if (!expectedPublisher?.trim()) throw new Error('Missing AZURE_SIGNING_PUBLISHER')
   const listPath = join(stageDir, 'verify-files.json')
@@ -173,8 +187,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const appRuntimeDir = join(appExtract, 'resources', 'runtime')
     const appNode = join(appRuntimeDir, 'bin', 'node.exe')
     const appDictation = join(appExtract, 'resources', 'dictation', 'dovo-dictation.exe')
+    const appRipgrep = join(appExtract, 'resources', 'ripgrep', 'rg.exe')
     const appElevate = join(appExtract, 'resources', 'elevate.exe')
-    for (const required of [appNode, appDictation, appElevate]) {
+    for (const required of [appNode, appDictation, appRipgrep, appElevate]) {
       if (!appPeFiles.includes(resolve(required)))
         throw new Error(
           `Expected packaged Windows PE binary missing from installer payload: ${required}`,
@@ -194,9 +209,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       timeout: 120_000,
     })
 
-    // 4. Exercise the MinGW cross-compiled dictation binary on Windows.
+    // 4. Exercise the MinGW cross-compiled dictation binary and bundled ripgrep on Windows.
     console.log('Smoke-testing desktop dovo-dictation.exe...')
     verifyDictationHelper(appDictation)
+    console.log('Smoke-testing desktop rg.exe...')
+    verifyRipgrepHelper(appRipgrep)
 
     // 5. Verify Dovo-Server ZIP launcher lifecycle, runtimeSmoke, and dictation binary.
     console.log('Running Windows server archive lifecycle smoke...')
@@ -221,6 +238,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const serverNode = join(serverExtract, 'libexec', 'node.exe')
     const serverRuntime = join(serverExtract, 'libexec', 'server')
     const serverDictation = join(serverExtract, 'libexec', 'dictation', 'dovo-dictation.exe')
+    const serverRipgrep = join(serverExtract, 'libexec', 'ripgrep', 'rg.exe')
     console.log('Running server runtimeSmoke on extracted Windows server archive...')
     execFileSync(serverNode, ['--input-type=module', '--eval', runtimeSmoke], {
       cwd: serverRuntime,
@@ -229,6 +247,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     })
     console.log('Smoke-testing server dovo-dictation.exe...')
     verifyDictationHelper(serverDictation)
+    console.log('Smoke-testing server rg.exe...')
+    verifyRipgrepHelper(serverRipgrep)
     console.log('Windows release verification passed.')
   } finally {
     await rm(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

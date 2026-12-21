@@ -127,6 +127,7 @@ describe('MCP efficiency tools end-to-end runtime handlers', () => {
     writeFileSync(join(dir, 'decision.md'), 'Payments retry policy\nPayments history')
     writeFileSync(join(dir, 'other.txt'), 'payments')
     vi.stubEnv('PATH', dir)
+    vi.stubEnv('DOVO_RIPGREP_BINARY', join(dir, 'missing-rg'))
     try {
       const result = await runSemanticSearchTool(s, 'task-1', {
         scope: 'code',
@@ -179,14 +180,23 @@ describe('MCP efficiency tools end-to-end runtime handlers', () => {
       servers: Array<{ id: string }>
       astGrepAvailable: boolean
       astGrepNapiAvailable: boolean
+      astGrepLanguages: string[]
+      ripgrepAvailable: boolean
+      ripgrepBundled: boolean
     }
     expect(servers.servers.length).toBeGreaterThanOrEqual(18)
     expect(servers.astGrepAvailable).toBe(true)
     expect(servers.astGrepNapiAvailable).toBe(true)
+    expect(servers.astGrepLanguages).toEqual(
+      expect.arrayContaining(['typescript', 'tsx', 'javascript', 'html', 'css']),
+    )
+    expect(typeof servers.ripgrepAvailable).toBe('boolean')
+    expect(typeof servers.ripgrepBundled).toBe('boolean')
   })
 
   it('runs structural ast-grep pattern search via bundled @ast-grep/napi in code_intel action="pattern"', async () => {
     const { s } = createHarness()
+
     const astMatches = (await runCodeIntelTool(s, 'task-1', {
       action: 'pattern',
       pattern: 'items.reduce($$$ARGS)',
@@ -217,6 +227,52 @@ describe('MCP efficiency tools end-to-end runtime handlers', () => {
     expect(inferredMatches.matchCount).toBe(1)
     expect(inferredMatches.matches[0]).toMatchObject({ file: 'sample.ts', line: 3 })
   })
+
+  it.skipIf(process.platform === 'win32' && process.arch === 'arm64')(
+    'supports all 26 bundled @ast-grep/lang-* dynamic grammars in code_intel',
+    async () => {
+      const { s, dir } = createHarness()
+      writeFileSync(join(dir, 'worker.py'), 'def handle(req):\n    return req.body\n')
+      writeFileSync(join(dir, 'lib.rs'), 'pub fn compute(x: i32) -> i32 { x + 1 }\n')
+
+      const servers = (await runCodeIntelTool(s, 'task-1', {
+        action: 'servers',
+      })) as { astGrepLanguages: string[] }
+      expect(servers.astGrepLanguages).toEqual(
+        expect.arrayContaining(['python', 'rust', 'go', 'swift', 'yaml', 'bash']),
+      )
+      expect(servers.astGrepLanguages.length).toBe(31)
+
+      const pyMatches = (await runCodeIntelTool(s, 'task-1', {
+        action: 'pattern',
+        pattern: 'def $NAME($ARG): return $EXPR',
+        lang: 'py',
+      })) as {
+        provider: string
+        engine: string
+        matchCount: number
+        matches: Array<{ file: string; line: number }>
+      }
+      expect(pyMatches.provider).toBe('ast-grep')
+      expect(pyMatches.engine).toBe('napi')
+      expect(pyMatches.matchCount).toBe(1)
+      expect(pyMatches.matches[0]).toMatchObject({ file: 'worker.py', line: 1 })
+
+      const rsInferred = (await runCodeIntelTool(s, 'task-1', {
+        action: 'pattern',
+        pattern: 'pub fn $NAME($$$ARGS) -> $RET { $$$BODY }',
+      })) as {
+        provider: string
+        engine: string
+        matchCount: number
+        matches: Array<{ file: string; line: number }>
+      }
+      expect(rsInferred.provider).toBe('ast-grep')
+      expect(rsInferred.engine).toBe('napi')
+      expect(rsInferred.matchCount).toBe(1)
+      expect(rsInferred.matches[0]).toMatchObject({ file: 'lib.rs', line: 1 })
+    },
+  )
 
   it('runs verify_run and returns structured pass/fail output', async () => {
     const { s } = createHarness()
