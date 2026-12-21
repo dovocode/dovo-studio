@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  compactCoreToolsForProfile,
   findActionOwnerTools,
   formatDeferredToolsDirectory,
   formatToolSchemaHint,
+  lazyCompactDeferredToolsNotice,
   searchCodeCatalog,
   summarizeCodeTool,
   type CodeCatalogTool,
@@ -180,5 +182,60 @@ describe('code-catalog ranked tool discovery', () => {
     expect(dir).toContain('[Git/PR/Review]')
     expect(dir).toContain('[Docs/Media/Env]')
     expect(dir).toContain('[Other] custom_future_tool')
+  })
+
+  it('builds a compact lazy deferred notice filtered by active features and excludes core tools', () => {
+    const notice = lazyCompactDeferredToolsNotice({
+      isSubagent: false,
+      readOnly: false,
+      terminalsDisabled: false,
+      deviceHubEnabled: true,
+      artifactsEnabled: true,
+      linkedProjectsEnabled: true,
+      pipelineWatchingEnabled: true,
+      memoryScopes: ['project', 'system'],
+      studioTools: {
+        threads: true,
+        automations: true,
+        browsers: true,
+        ui: true,
+        diagnostics: true,
+      },
+    })
+    expect(notice.length).toBeLessThan(900)
+    expect(notice).toContain('workspace_intel')
+    expect(notice).toContain('dashboards')
+    expect(notice).toContain('memory_delete')
+    expect(notice).not.toContain('bot_mcp')
+    expect(notice).not.toContain('bot_ask')
+    const listBody = notice.slice(notice.indexOf(': ') + 2)
+    for (const coreTool of compactCoreToolsForProfile('lazy', false)) {
+      expect(listBody).not.toMatch(new RegExp(`\\b${coreTool}\\b`))
+    }
+
+    const readOnlySubagentNotice = lazyCompactDeferredToolsNotice({
+      isSubagent: true,
+      readOnly: true,
+      terminalsDisabled: true,
+      deviceHubEnabled: false,
+      artifactsEnabled: false,
+      linkedProjectsEnabled: false,
+      pipelineWatchingEnabled: false,
+      memoryScopes: ['bot'],
+      studioTools: {
+        threads: false,
+        automations: false,
+        browsers: false,
+        ui: false,
+        diagnostics: false,
+      },
+    })
+    expect(readOnlySubagentNotice).toContain('bot_mcp')
+    expect(readOnlySubagentNotice).toContain('bot_ask')
+    expect(readOnlySubagentNotice).not.toContain('memory_delete')
+    expect(readOnlySubagentNotice).not.toContain('terminal_query')
+    expect(readOnlySubagentNotice).not.toContain('device_forward')
+    expect(readOnlySubagentNotice).not.toContain('pipeline_ci')
+    expect(readOnlySubagentNotice).not.toContain('artifact_list')
   })
 })

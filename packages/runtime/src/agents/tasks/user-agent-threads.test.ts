@@ -355,3 +355,71 @@ it('injects live in-flight context into mid-turn forks and automatically hands o
     releaseParent.resolve()
   }
 })
+
+it('falls back to normal queueing instead of emitting a placeholder reply when a mid-turn fork returns empty output', async () => {
+  const s = await setup()
+  const parentStarted = barrier()
+  const releaseParent = barrier()
+  const prompts: string[] = []
+  let turnNumber = 0
+
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run: AgentRun) => {
+      if (run.forkSession) {
+        // Simulate a read-only fork that emits no text (e.g., tool denial or empty provider output).
+        run.onSession('empty-fork-session')
+        return
+      }
+      turnNumber += 1
+      prompts.push(run.prompt)
+      run.onSession('warm-session-empty-fork')
+      if (turnNumber === 1) {
+        run.onText('Initialized.')
+        return
+      }
+      if (turnNumber === 2) {
+        parentStarted.resolve()
+        await releaseParent.promise
+        run.onText('Turn 2 complete.')
+        return
+      }
+      run.onText('Handled queued request cleanly.')
+    },
+  })
+
+  const task = s.tasks.create({
+    title: 'Empty fork fallback task',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Init',
+  })
+
+  try {
+    await (
+      await s.tasks.start(task.id)
+    ).done
+    await s.tasks.send(task.id, 'u-2', 'Run long step')
+    await parentStarted.promise
+
+    const result = await s.tasks.midTurnAnswer(
+      task.id,
+      'u-empty-fork',
+      'Investigate why tools are missing',
+    )
+    expect(result.mode).toBe('queued')
+    expect(result.assistantMessageId).toBeUndefined()
+
+    const messagesBeforeRelease = s.store.task(task.id).messages
+    expect(
+      messagesBeforeRelease.some((m) => m.text.includes('Noted — the active Agent turn')),
+    ).toBe(false)
+
+    releaseParent.resolve()
+    await waitForRuntime(() => expect(turnNumber).toBe(3))
+    await waitForRuntime(() => expect(s.store.taskSummary(task.id).status).not.toBe('running'))
+    expect(prompts[2]).toContain('Investigate why tools are missing')
+  } finally {
+    releaseParent.resolve()
+  }
+})

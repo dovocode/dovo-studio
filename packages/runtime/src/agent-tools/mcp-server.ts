@@ -1,7 +1,11 @@
 import { visionToolDefinition } from '../vision/schema.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { codeToolDefinition, executeCodeTool } from './code-dispatch.js'
-import { formatDeferredToolsDirectory } from './code-catalog.js'
+import {
+  compactCoreToolsForProfile,
+  formatDeferredToolsDirectory,
+  type CompactToolsProfile,
+} from './code-catalog.js'
 import { CodeResults } from './code-results.js'
 import { secureInputCommand } from './secure-input-command.js'
 import { secureInputToolResult } from './secure-input-result.js'
@@ -124,6 +128,7 @@ export interface TaskToolsMcpScope {
   pullRequestWatchingEnabled: boolean
   skillsEnabled: boolean
   compactToolsEnabled: boolean
+  compactToolsProfile?: CompactToolsProfile
   isSubagent?: boolean
   botSuggestEnabled?: boolean
   schemaProfile?: string
@@ -243,56 +248,6 @@ const number = (value: unknown, name: string) => {
 }
 const codeMode = new AsyncLocalStorage<boolean>()
 const callSignal = new AsyncLocalStorage<AbortSignal>()
-const compactCoreTools = new Set([
-  'code',
-  'vision',
-  'code_intel',
-  'verify_run',
-  'ask_question',
-  'secure_input',
-  'todos',
-  'task_checkpoint',
-  'browser',
-  'terminal_run',
-  'terminal_read',
-  'terminal_input',
-  'subagent_spawn',
-  'subagent_list',
-  'subagent_read',
-  'subagent_wait',
-  'a2ui',
-  'skill_read',
-  'bot_item',
-  'bot_suggest',
-  'bot_wakeup',
-  'bot_history',
-  'propose_skill',
-  'memory_list',
-  'memory_read',
-  'memory_write',
-  'pipeline_watch',
-  'pull_request_watch',
-  'devices',
-  'studio_discover',
-])
-const subagentCompactCoreTools = new Set([
-  'code',
-  'code_intel',
-  'verify_run',
-  'ask_question',
-  'todos',
-  'terminal_run',
-  'terminal_read',
-  'terminal_input',
-  'subagent_spawn',
-  'subagent_list',
-  'subagent_read',
-  'subagent_wait',
-  'skill_read',
-  'memory_list',
-  'memory_read',
-  'memory_write',
-])
 const strictInputs = new Set([
   'studio_extensions',
   'dashboards',
@@ -323,6 +278,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
   const pullRequestWatchingEnabled = scope.pullRequestWatchingEnabled
   const skillsEnabled = scope.skillsEnabled
   const compactToolsEnabled = scope.compactToolsEnabled
+  const compactToolsProfile: CompactToolsProfile = scope.compactToolsProfile ?? 'standard'
   const isSubagent = scope.isSubagent ?? false
   const botSuggestEnabled = scope.botSuggestEnabled ?? memoryScopes.includes('bot')
   const schemaProfile = scope.schemaProfile
@@ -465,10 +421,6 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     return { ...document.schema, type: 'object' as const, $defs: document.definitions }
   }
 
-  const server = new McpServer(
-    { name: 'dovo-task', version: '0.1.0' },
-    { maxToolInputElements: 10_000 },
-  )
   const tools: Array<
     Omit<Tool, 'inputSchema'> & {
       inputSchema: JSONSchema.JSONSchema & { type: 'object' }
@@ -3352,6 +3304,21 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     (tool) =>
       !LEGACY_ALIAS_TOOLS.has(tool.name) && (labsEnabled || tool.name !== 'guardrails_bench'),
   )
+  const coreSet = compactCoreToolsForProfile(compactToolsProfile, isSubagent)
+  const deferred = compactToolsEnabled
+    ? discoverableTools.filter((tool) => !coreSet.has(tool.name)).map((tool) => tool.name)
+    : []
+  const deferredDirectory = deferred.length ? formatDeferredToolsDirectory(deferred) : ''
+  const serverInstructions = deferredDirectory
+    ? `Deferred dovo_task tools (call via code -> tools.dovo.NAME(args); inspect schemas with tools.search({query:"..."})): ${deferredDirectory}.`
+    : undefined
+  const server = new McpServer(
+    { name: 'dovo-task', version: '0.1.0' },
+    {
+      maxToolInputElements: 10_000,
+      ...(serverInstructions ? { instructions: serverInstructions } : {}),
+    },
+  )
   for (const tool of enabledTools) {
     const inputSchema = { ...tool.inputSchema }
     // The converter drops root object constraints when it chooses a union.
@@ -3365,17 +3332,13 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
   }
   const advertisedTools = (() => {
     if (!compactToolsEnabled) return discoverableTools
-    const coreSet = isSubagent ? subagentCompactCoreTools : compactCoreTools
     const core = discoverableTools.filter((tool) => coreSet.has(tool.name))
-    const deferred = discoverableTools
-      .filter((tool) => !coreSet.has(tool.name))
-      .map((tool) => tool.name)
-    if (!deferred.length) return core
+    if (!deferredDirectory) return core
     return core.map((tool) =>
       tool.name === 'code'
         ? {
             ...tool,
-            description: `${tool.description} IMPORTANT: prefer these deferred dovo tools over raw shell commands (call via tools.dovo.NAME(args); inspect schemas with tools.search({query:"..."})): ${formatDeferredToolsDirectory(deferred)}.`,
+            description: `${tool.description} IMPORTANT: prefer these deferred dovo tools over raw shell commands (call via tools.dovo.NAME(args); inspect schemas with tools.search({query:"..."})): ${deferredDirectory}.`,
           }
         : tool,
     )

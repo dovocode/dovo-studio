@@ -644,4 +644,320 @@ SELECT id, title FROM threads WHERE archived = false AND priority > 1 LIMIT 20;
     ).toBeNull()
     expect(parseMdxUiBlock('<EmptyState title="Bad" href="javascript:alert(1)" />')).toBeNull()
   })
+
+  it('parses all 11 ideation and feasibility MDX components cleanly', () => {
+    const parsed = parseMdxUiBlock(`
+<IdeaCard title="Live preview diff strip" summary="Show visual before/after thumbnails inline on UI PRs" stage="recommended" impact="high" effort="s" confidence="high" audience="Reviewers" nextStep="Prototype on desktop preview pane">
+  Reduces branch-switching during UI review.
+</IdeaCard>
+<Feasibility title="Inline visual diff" verdict="conditional" effort="m" summary="Feasible with existing screenshot capture">
+  <FeasibilityItem dimension="Desktop UI" verdict="feasible" effort="s" detail="Reuses preview snapshot pipeline" />
+  <FeasibilityItem dimension="Mobile" verdict="conditional" effort="m" detail="Needs thumbnail compression" mitigation="Downscale to 480px JPEG on runtime" />
+</Feasibility>
+<ScopeFence title="MVP boundary">
+  <InScope>Static desktop + mobile screenshots</InScope>
+  <OutOfScope>Interactive pixel-by-pixel scrubber</OutOfScope>
+  <Later>Video timeline scrubbing</Later>
+</ScopeFence>
+<AssumptionList title="Key assumptions">
+  <Assumption statement="Reviewers trust 480px thumbnails for layout checks" status="unvalidated" risk="high" test="Run 5 PR reviews with Dominic" owner="Dominic" />
+  <Assumption statement="Runtime storage can hold 50 thumbnails per repo" status="validated" risk="low" />
+</AssumptionList>
+<Hypothesis title="Faster UI sign-off" status="proposed" belief="Reviewers skip checking mobile viewports because setup takes 3 minutes" change="Embed desktop + mobile screenshots right in the thread" outcome="Mobile regressions get caught before merge" metric="Review turnaround time" confidence="high" effort="s" killCriteria="Less than 20% usage after 2 weeks" />
+<OpenQuestions title="Decisions needed">
+  <Question question="Store snapshots in SQLite or filesystem cache?" blocking owner="Dominic" defaultOption="Filesystem cache" options={["SQLite blob", "Filesystem cache"]}>
+    Filesystem cache keeps DB backups small.
+  </Question>
+</OpenQuestions>
+<TradeoffMatrix title="Capture transport" options={["Playwright", "Cua", "Native WebView"]} recommended="Playwright">
+  <TradeoffRow criterion="Determinism" weight="High" values={["High", "Medium", "Medium"]} winner="Playwright" />
+  <TradeoffRow criterion="Setup cost" weight="Medium" values={["Low", "Medium", "High"]} winner="Playwright" />
+</TradeoffMatrix>
+<UserJourney title="Reviewing a UI tweak" persona="Lead dev">
+  <JourneyStage stage="Open thread" touchpoint="Desktop" pain="Only sees raw git diff" opportunity="Attach inline wireframe + preview" outcome="Understands intent in 5s" tone="info" />
+  <JourneyStage stage="Approve" touchpoint="Mobile" outcome="Approves from phone" tone="success" />
+</UserJourney>
+<PriorityMap title="Ideation triage">
+  <PriorityItem title="Inline Wireframe tag" quadrant="quick-wins" tag="MDX" note="Zero-JS layout sketch" recommended />
+  <PriorityItem title="Live collaborative canvas" quadrant="big-bets" tag="Canvas" />
+  <PriorityItem title="Custom theme picker" impact="low" effort="low" />
+  <PriorityItem title="3D graph explorer" impact="low" effort="high" />
+</PriorityMap>
+<ConceptShift title="Ideation handoff" beforeLabel="Today" afterLabel="With Ideation MDX">
+  <ShiftItem area="Scope" before="Buried in paragraph 4 of prose" after="Explicit In / Out / Later ScopeFence" impact="Prevents scope creep" />
+</ConceptShift>
+<Wireframe title="Ideation Workspace" device="desktop" caption="Proposed split ideation view">
+  <WireRegion label="Top Bar" area="header" badge="v1" items={["Title", "Stage pill", "Approve"]} />
+  <WireRegion label="Ideas" area="sidebar" items={["Idea A", "Idea B"]} />
+  <WireRegion label="Feasibility & Tradeoffs" area="main" tone="info" note="Primary evaluation canvas" />
+  <WireRegion label="Open Questions" area="aside" tone="warning" items={["Storage?", "Auth?"]} />
+  <WireRegion label="Action Bar" area="footer" items={["Ship Tracer Bullet", "Park"]} />
+</Wireframe>
+`)
+    expect(parsed).not.toBeNull()
+    expect(parsed?.nodes).toHaveLength(11)
+    expect(parsed?.nodes.map((node) => node.kind)).toEqual([
+      'idea-card',
+      'feasibility',
+      'scope-fence',
+      'assumption-list',
+      'hypothesis',
+      'open-questions',
+      'tradeoff-matrix',
+      'user-journey',
+      'priority-map',
+      'concept-shift',
+      'wireframe',
+    ])
+
+    // Verify PriorityMap infers quadrants from impact + effort when quadrant is omitted.
+    const priorityMap = parsed?.nodes.find((n) => n.kind === 'priority-map')
+    expect(
+      priorityMap?.kind === 'priority-map' && priorityMap.items.map((i) => i.quadrant),
+    ).toEqual(['quick-wins', 'big-bets', 'fill-ins', 'defer'])
+
+    // Verify ScopeFence prop shorthand works too.
+    const scopeShort = parseMdxUiBlock(
+      '<ScopeFence title="v1" inScope={["Auth"]} outOfScope={["Billing"]} later={["SSO"]} />',
+    )
+    expect(scopeShort?.nodes[0]).toMatchObject({
+      kind: 'scope-fence',
+      inScope: ['Auth'],
+      outOfScope: ['Billing'],
+      later: ['SSO'],
+    })
+
+    // Verify splitMdxUiMarkdown detects new top-level ideation tags in prose.
+    const segments = splitMdxUiMarkdown(
+      'Here is the concept:\n\n<IdeaCard title="Fast path" stage="spark" />\n\nLet me know.',
+    )
+    expect(segments.map((s) => s.kind)).toEqual(['markdown', 'mdx-ui', 'markdown'])
+  })
+
+  it('parses all 15 additional ideation and feasibility MDX components cleanly', () => {
+    const parsed = parseMdxUiBlock(`
+<ProblemFrame title="Slow mobile PR triage" who="Freelance lead devs" problem="Reviewers cannot judge UI changes from raw git diffs on mobile" rootCause="No visual preview or structured trade-off summary" costOfInaction="Merges stall until back at a desk" evidence="3 blocked PRs this week" urgency="high">
+  Needs a lightweight inline summary format.
+</ProblemFrame>
+<Persona name="Dominic" role="Full-stack lead" goal="Approve UI ideas in 30 seconds" pain="Long prose hides scope and risk" context="Often reviews from iPhone between meetings" quote="Show me what changes and how we verify it." needs={["Clear scope", "Concrete next step"]} tone="info" />
+<Scenario title="Offline reconnect recovery" actor="Mobile reviewer" given="Draft note is open on unstable Wi-Fi" when="Connection drops mid-edit and returns" then="Draft survives and syncs cleanly" edgeCase="Server revision changed while offline" outcome="Zero lost edits" tone="success" />
+<DecisionTree title="Transport selection" root="Does the harness support local HTTP MCP?">
+  <Branch condition="Yes (Claude, Codex, ACP)" outcome="Use in-process Streamable HTTP MCP" action="Skip stdio child spawn" recommended tone="success" />
+  <Branch condition="No (legacy stdio only)" outcome="Spawn node server.js subprocess" tone="neutral" />
+</DecisionTree>
+<NonGoals title="Explicitly excluded from v1">
+  <NonGoal item="Drag-and-drop wireframe editor" reason="Inline chat must remain zero-JS declarative MDX" revisitWhen="Users ask to author wireframes manually" />
+</NonGoals>
+<RiskRegister title="Delivery risks">
+  <RiskItem risk="Mobile text truncation on narrow screens" likelihood="medium" impact="medium" mitigation="Stack columns vertically on mobile" fallback="Horizontal scroll for wide matrices" owner="Dominic" />
+</RiskRegister>
+<TracerBullet title="End-to-end ideation render slice" goal="Prove parser -> desktop -> mobile -> artifact pipeline" effort="s" proves="Zero-JS AST parses cleanly across all clients" cuts={["Skip custom animations"]} layers={["@dovo/protocol", "@dovo/studio-ui", "@dovo/mobile", "@dovo/runtime"]} demo="Render an ideation thread in desktop + mobile" exitCriteria="All 5 package test suites green" />
+<SlicePlan title="Incremental delivery">
+  <SliceItem slice="v1" title="Protocol AST + Desktop" value="Immediate readability in desktop threads" effort="s" verification="Unit + SSR render tests" status="now" />
+  <SliceItem slice="v2" title="Mobile + Artifact parity" value="Same ideation cards everywhere" effort="s" verification="Mobile copy + artifact compile tests" status="next" />
+</SlicePlan>
+<SystemFlow title="Ideation MDX pipeline">
+  <FlowHop from="Agent reply" to="Protocol parser" label="parseMdxUiBlock" protocol="Static AST" data="MdxUiBlock" tone="info" />
+  <FlowHop from="Protocol parser" to="Web & Mobile UI" label="Render" data="Declarative cards" tone="success" />
+</SystemFlow>
+<BlastRadius title="MDX component expansion" risk="low" rollback="Revert single commit; unknown tags fall back cleanly to code">
+  <AffectedSurface surface="@dovo/protocol" change="Add 15 AST node kinds" impact="low" compat="Backward compatible with older clients" />
+  <AffectedSurface surface="@dovo/mobile" change="Add React Native render cases + i18n keys" impact="medium" compat="Requires studio-core copy list update" />
+</BlastRadius>
+<DependencyMap title="Prerequisites & unlocks">
+  <DepLink item="Protocol AST types" kind="requires" status="ready" owner="Runtime" />
+  <DepLink item="Richer RFC & brainstorm threads" kind="unlocks" status="pending" note="Available immediately once rendered" />
+</DependencyMap>
+<SuccessCriteria title="Definition of done">
+  <Criterion metric="Parser safety" baseline="0 JS eval" target="0 JS eval across all 107 tags" method="Protocol security unit tests" mustHave />
+  <Criterion metric="Cross-client parity" baseline="92 tags" target="107 tags on web, mobile, and artifacts" method="Client render + compile suites" mustHave />
+</SuccessCriteria>
+<RolloutPlan title="Safe rollout" flag="none (additive tags)" rollback="Revert branch; older runtimes keep static Markdown fallback">
+  <RolloutPhase phase="Phase 1" audience="Local dev worktree" gate="All 5 test suites pass" duration="Today" status="active" />
+  <RolloutPhase phase="Phase 2" audience="Main release" gate="CI green + mobile install check" duration="Next release" status="planned" />
+</RolloutPlan>
+<EffortBreakdown title="Implementation sizing" total="~2h" confidence="high">
+  <EffortTask area="Protocol AST & tests" size="s" estimate="30m" />
+  <EffortTask area="Web + Mobile + Artifact renderers" size="m" estimate="90m" />
+</EffortBreakdown>
+<StateFlow title="Idea lifecycle" initial="spark">
+  <StateNode state="spark" description="Raw concept" transitions={["exploring", "parked"]} tone="info" />
+  <StateNode state="exploring" description="Feasibility & scope check" transitions={["recommended", "parked"]} tone="warning" />
+  <StateNode state="recommended" description="Ready for tracer bullet" transitions={["validated"]} tone="success" />
+  <StateNode state="validated" description="Shipped & proven" terminal tone="success" />
+</StateFlow>
+`)
+    expect(parsed).not.toBeNull()
+    expect(parsed?.nodes).toHaveLength(15)
+    expect(parsed?.nodes.map((node) => node.kind)).toEqual([
+      'problem-frame',
+      'persona',
+      'scenario',
+      'decision-tree',
+      'non-goals',
+      'risk-register',
+      'tracer-bullet',
+      'slice-plan',
+      'system-flow',
+      'blast-radius',
+      'dependency-map',
+      'success-criteria',
+      'rollout-plan',
+      'effort-breakdown',
+      'state-flow',
+    ])
+
+    const segments = splitMdxUiMarkdown(
+      'Start with a slice:\n\n<TracerBullet title="Vertical slice" effort="s" proves="Works end to end" />\n\nDone.',
+    )
+    expect(segments.map((s) => s.kind)).toEqual(['markdown', 'mdx-ui', 'markdown'])
+  })
+
+  it('parses all 43 dynamic interactive MDX components safely with zero JS execution', () => {
+    const parsed = parseMdxUiBlock(`
+<Poll question="Which cache layer?" signal="vote" event="cast">
+  <PollOption label="SQLite WAL" votes={4} note="Local-first" />
+  <PollOption label="Redis" votes={2} />
+</Poll>
+<Ranker title="Top priorities" items={["Reliability", "Speed", "DX"]} />
+<OptionPicker title="Sync mode" options={["Push", "Poll", "Hybrid"]} descriptions={["Instant", "Simple", "Resilient"]} selected="Hybrid" />
+<ProsConsVoter title="SQLite vs Postgres" pros={["Zero setup", "Fast local"]} cons={["Single writer"]} />
+<ConfidenceSlider label="Launch readiness" value={75} signal="readiness" event="set" />
+<ImpactEstimator title="RICE score" reach={1200} impact={2} confidence={80} effort={3} />
+<ScopeToggle title="v1 scope" items={["Parser", "Web UI", "Mobile UI", "Animations"]} defaultIncluded={["Parser", "Web UI", "Mobile UI"]} />
+<EffortSizer title="Sprint sizing" tasks={["Protocol", "Desktop", "Mobile"]} sizes={["s", "m", "m"]} />
+<RiskSlider label="Error rate ceiling" min={0} max={10} value={2} step={0.5} unit="%" safeMax={2} warnMax={5} />
+<BudgetAllocator title="Engineering split" total={100} unit="%" categories={["Core", "UI", "Tests"]} values={[40, 40, 20]} />
+<WhatIf title="Cache hit rate" label="Hit rate" baseValue={60} min={0} max={100} step={5} unit="%" multiplier={2.5} resultLabel="Saved queries/s" resultUnit="qps" />
+<CostCalculator title="Seat pricing" unitLabel="seats" unitPrice={15} quantity={12} min={1} max={100} currency="$" period="mo" fixedCost={20} />
+<LatencyBudget title="API budget" budgetMs={200}>
+  <BudgetStage name="Auth" ms={25} tone="info" />
+  <BudgetStage name="Query" ms={90} tone="warning" />
+</LatencyBudget>
+<CapacityPlanner title="Worker pool" rps={800} perNodeRps={300} nodes={4} maxNodes={16} unit="req/s" />
+<RolloutDial title="Canary rollout" percent={10} totalUsers={25000} flag="dynamic-mdx" />
+<ABTestCalc title="Onboarding flow" metric="Activation" controlRate={18} variantRate={22} visitors={4000} />
+<SLACalculator title="Availability target" target={99.9} />
+<UnitConverter title="Payload size" value={512} fromUnit="KB">
+  <ConvertOption label="Megabytes" factor={0.001} unit="MB" />
+  <ConvertOption label="Bytes" factor={1024} unit="B" />
+</UnitConverter>
+<FilterableList title="Endpoints" placeholder="Filter endpoints">
+  <FilterItem label="GET /tasks" tag="read" detail="List threads" tone="info" />
+  <FilterItem label="POST /signals" tag="write" detail="Update signal" tone="success" />
+</FilterableList>
+<SortableTable title="Benchmarks" columns={["Engine", "ms"]} searchable>
+  <TableRow cells={["V8", "12"]} />
+  <TableRow cells={["JSC", "15"]} />
+</SortableTable>
+<SearchableGlossary title="Terms">
+  <GlossaryEntry term="AST" definition="Abstract syntax tree" tag="compiler" />
+  <GlossaryEntry term="WAL" definition="Write-ahead log" tag="db" />
+</SearchableGlossary>
+<ExpandableJson title="Signal payload">
+{"ok": true, "revision": 3, "tags": ["mdx", "live"]}
+</ExpandableJson>
+<DiffToggle title="Config change" before="timeout=5s" after="timeout=15s" />
+<VariantSwitch title="Target platform">
+  <Variant label="Desktop" badge="React">Desktop layout details.</Variant>
+  <Variant label="Mobile" badge="RN">Mobile layout details.</Variant>
+</VariantSwitch>
+<InspectDrawer title="Components">
+  <InspectItem label="Parser" badge="AST" tone="info">Zero-JS allowlist parser.</InspectItem>
+  <InspectItem label="Signals" badge="Live" tone="success">Runtime-backed state.</InspectItem>
+</InspectDrawer>
+<ComparisonSlider title="Density" leftLabel="Compact" rightLabel="Spacious" leftText="More rows visible" rightText="More breathing room" initial={40} />
+<InteractiveChecklist title="Release checklist">
+  <CheckTask label="Build protocol" checked />
+  <CheckTask label="Run mobile tests" note="Includes i18n check" />
+</InteractiveChecklist>
+<GuidedTour title="Quick tour">
+  <TourStop title="Parse" badge="Step 1">Strict allowlist parser.</TourStop>
+  <TourStop title="Render" badge="Step 2">Native web and mobile UI.</TourStop>
+</GuidedTour>
+<DecisionWizard title="Need a new runtime flag?">
+  <WizardStep prompt="Does it require a new runtime endpoint?" yesLabel="Yes" noLabel="No" yesResult="Gate with snapshot capability flag" noResult="Ship purely client-side" />
+</DecisionWizard>
+<QuizCard question="Does inline MDX execute JavaScript?" options={["Yes", "No, static AST only"]} answerIndex={1} explanation="Inline tags are strictly parsed with zero JS eval." />
+<Spoiler label="Root cause details" revealLabel="Show root cause" hideLabel="Hide">Stale cache key prevented re-render.</Spoiler>
+<Flashcard front="What is a tracer bullet?" back="A narrow end-to-end slice proving all layers connect." badge="Concept" tone="info" />
+<StateSimulator title="PR lifecycle" initial="draft">
+  <SimState state="draft" description="Work in progress" next={["review", "closed"]} tone="neutral" />
+  <SimState state="review" description="Awaiting approval" next={["merged", "draft"]} tone="info" />
+  <SimState state="merged" description="Landed on main" next={[]} tone="success" />
+</StateSimulator>
+<PlaybookRunner title="Hotfix runbook">
+  <PlaybookStep title="Run tests" command="pnpm test" check="Exit code 0" />
+  <PlaybookStep title="Deploy" note="Verify canary health" />
+</PlaybookRunner>
+<LiveCounter label="Retries" value={3} step={1} min={0} max={10} unit="x" />
+<Stopwatch label="Demo timer" />
+<Countdown label="Canary bake" seconds={300} tone="warning" />
+<LiveToggle label="Auto-resume" checked activeLabel="Enabled" inactiveLabel="Paused" description="Resume after rate limit" />
+<LiveSelect label="Environment" options={["local", "staging", "prod"]} value="staging" />
+<LiveRange label="Concurrency" min={1} max={16} step={1} value={4} unit="workers" />
+<LiveFeed title="Recent events" maxItems={10}>
+  <FeedEvent time="15:20" label="Build passed" detail="0 errors" tone="success" />
+  <FeedEvent time="15:21" label="Canary active" tone="info" />
+</LiveFeed>
+<ApprovalGate title="Ship v1.2" summary="All checks green" status="pending" signal="release" approveEvent="approve" rejectEvent="reject" />
+<QuickForm title="Feedback" submitLabel="Send" signal="feedback" event="submit">
+  <FormField name="owner" label="Owner" kind="text" placeholder="Dominic" />
+  <FormField name="priority" label="Priority" kind="select" options={["P0", "P1", "P2"]} defaultValue="P1" />
+  <FormField name="notify" label="Notify channel" kind="toggle" defaultValue="true" />
+</QuickForm>
+`)
+    expect(parsed).not.toBeNull()
+    expect(parsed?.nodes).toHaveLength(43)
+    expect(parsed?.nodes.map((node) => node.kind)).toEqual([
+      'poll',
+      'ranker',
+      'option-picker',
+      'pros-cons-voter',
+      'confidence-slider',
+      'impact-estimator',
+      'scope-toggle',
+      'effort-sizer',
+      'risk-slider',
+      'budget-allocator',
+      'what-if',
+      'cost-calculator',
+      'latency-budget',
+      'capacity-planner',
+      'rollout-dial',
+      'ab-test-calc',
+      'sla-calculator',
+      'unit-converter',
+      'filterable-list',
+      'sortable-table',
+      'searchable-glossary',
+      'expandable-json',
+      'diff-toggle',
+      'variant-switch',
+      'inspect-drawer',
+      'comparison-slider',
+      'interactive-checklist',
+      'guided-tour',
+      'decision-wizard',
+      'quiz-card',
+      'spoiler',
+      'flashcard',
+      'state-simulator',
+      'playbook-runner',
+      'live-counter',
+      'stopwatch',
+      'countdown',
+      'live-toggle',
+      'live-select',
+      'live-range',
+      'live-feed',
+      'approval-gate',
+      'quick-form',
+    ])
+
+    const segments = splitMdxUiMarkdown(
+      'Try this:\n\n<LiveCounter label="Seats" value={5} min={1} max={20} />\n\nDone.',
+    )
+    expect(segments.map((s) => s.kind)).toEqual(['markdown', 'mdx-ui', 'markdown'])
+  })
 })

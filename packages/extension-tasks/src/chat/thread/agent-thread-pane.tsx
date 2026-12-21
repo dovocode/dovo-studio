@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowDown,
   ArrowRight,
   Bot,
   CheckCircle2,
@@ -7,9 +8,11 @@ import {
   ChevronRight,
   GitBranch,
   HelpCircle,
+  LoaderCircle,
   MessageSquareCode,
   Sparkles,
   Wrench,
+  X,
 } from 'lucide-react'
 import {
   agentThreadPageSchema,
@@ -24,6 +27,8 @@ import { sameWorkspaceFields, useStudioHost, useWorkspaceSelector } from '@dovo/
 import { Button } from '@dovo/studio-ui'
 import { selectConversationConnection } from './workspace-selection'
 import { TaskActivity, useTaskActivity } from './task-activity'
+
+type AgentFeedFilter = 'all' | 'subagents' | 'syncs' | 'replies'
 
 type AgentThreadPaneProps = {
   task: Pick<
@@ -58,6 +63,8 @@ type AgentThreadPaneProps = {
   onPullLink?: (url: string) => boolean
   onManagePulls?: () => void
   onOpenAgents?: () => void
+  onRevealMessage?: (messageId: string) => void
+  onClose?: () => void
 }
 
 type AgentFeedItem =
@@ -97,6 +104,7 @@ type AgentFeedItem =
       sortTime: number
       order: number
       kind: 'published-to-user'
+      messageId: string
       preview: string
       createdAt?: string
     }
@@ -114,10 +122,27 @@ function formatClock(value?: string) {
   return parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+function isLongText(text: string): boolean {
+  return text.length > 260 || text.split('\n').length > 4
+}
+
+function matchesFilter(item: AgentFeedItem, filter: AgentFeedFilter): boolean {
+  if (filter === 'all') return true
+  if (filter === 'subagents')
+    return (
+      item.kind === 'child-result' ||
+      item.kind === 'child-question' ||
+      item.kind === 'watch-update' ||
+      item.kind === 'agent-message'
+    )
+  if (filter === 'syncs') return item.kind === 'mid-turn-sync'
+  return item.kind === 'published-to-user'
+}
+
 /**
  * Complementary Agent mission-control feed: shows behind-the-scenes orchestration
  * (subagent dispatches, completions, parent-resolved questions, intermediate wakeups,
- * mid-turn context syncs/handoffs, and tool runs) without duplicating the User-facing replies.
+ * mid-turn context syncs/handoffs, and live tool runs) without duplicating User replies.
  */
 export function AgentThreadPane({
   task,
@@ -127,6 +152,8 @@ export function AgentThreadPane({
   needsApproval,
   needsInput,
   onOpenAgents,
+  onRevealMessage,
+  onClose,
 }: AgentThreadPaneProps) {
   const host = useStudioHost()
   const { request, connected, activeRuntimeId } = useWorkspaceSelector(
@@ -134,9 +161,26 @@ export function AgentThreadPane({
     sameWorkspaceFields,
   )
   const [events, setEvents] = useState<AgentThreadEvent[]>([])
+  const [beforeCursor, setBeforeCursor] = useState<string | undefined>(undefined)
+  const [loadingOlder, setLoadingOlder] = useState(false)
   const [totalEvents, setTotalEvents] = useState(task.agentThreadEventCount ?? 0)
-  const [toolsOpen, setToolsOpen] = useState(false)
+  const [toolsToggle, setToolsToggle] = useState<boolean | null>(null)
+  const [filter, setFilter] = useState<AgentFeedFilter>('all')
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [nearBottom, setNearBottom] = useState(true)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const activity = useTaskActivity(task.id, task.status === 'running')
+
+  // Reset per-task view state when switching threads.
+  useEffect(() => {
+    setEvents([])
+    setBeforeCursor(undefined)
+    setTotalEvents(task.agentThreadEventCount ?? 0)
+    setFilter('all')
+    setExpandedIds(new Set())
+    setToolsToggle(null)
+    setNearBottom(true)
+  }, [task.id])
 
   useEffect(() => {
     if (!connected || !active) return
@@ -144,7 +188,13 @@ export function AgentThreadPane({
     void request('/api/tasks/agent-thread', { id: task.id, limit: 60 }, agentThreadPageSchema)
       .then((page) => {
         if (!live) return
-        setEvents(page.events)
+        setEvents((previous) => {
+          if (!previous.length) return page.events
+          const seen = new Set(page.events.map((event) => event.id))
+          const older = previous.filter((event) => !seen.has(event.id))
+          return [...older, ...page.events]
+        })
+        setBeforeCursor((current) => current ?? page.before)
         setTotalEvents(page.total)
       })
       .catch(() => {})
@@ -153,8 +203,39 @@ export function AgentThreadPane({
     }
   }, [connected, active, request, task.id, task.agentThreadRevision, task.agentThreadEventCount])
 
+  const loadOlderEvents = useCallback(() => {
+    if (!connected || !beforeCursor || loadingOlder) return
+    setLoadingOlder(true)
+    void request(
+      '/api/tasks/agent-thread',
+      { id: task.id, before: beforeCursor, limit: 60 },
+      agentThreadPageSchema,
+    )
+      .then((page) => {
+        setEvents((previous) => {
+          const seen = new Set(previous.map((event) => event.id))
+          const older = page.events.filter((event) => !seen.has(event.id))
+          return [...older, ...previous]
+        })
+        setBeforeCursor(page.before)
+        setTotalEvents(page.total)
+      })
+      .catch(() => {})
+      .finally(() => setLoadingOlder(false))
+  }, [connected, beforeCursor, loadingOlder, request, task.id])
+
+  const toggleExpanded = useCallback((id: string) => {
+    setExpandedIds((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
+  const working = task.status === 'running' || activeSubagents > 0
   const statusLine = agentThreadStatusLine({
-    working: task.status === 'running' || activeSubagents > 0,
+    working,
     activeSubagents,
     fileCount: fileCount ?? task.files?.length ?? 0,
     needsApproval,
@@ -214,6 +295,7 @@ export function AgentThreadPane({
           sortTime,
           order: order++,
           kind: 'published-to-user',
+          messageId: message.id,
           preview: firstLine.slice(0, 110),
           createdAt: message.createdAt ?? turn?.finishedAt,
         })
@@ -277,17 +359,79 @@ export function AgentThreadPane({
     return items.sort((a, b) => a.sortTime - b.sortTime || a.order - b.order)
   }, [task, events, activeRuntimeId])
 
+  const filterCounts = useMemo(() => {
+    let subagents = 0
+    let syncs = 0
+    let replies = 0
+    for (const item of feed) {
+      if (
+        item.kind === 'child-result' ||
+        item.kind === 'child-question' ||
+        item.kind === 'watch-update' ||
+        item.kind === 'agent-message'
+      ) {
+        subagents += 1
+      } else if (item.kind === 'mid-turn-sync') {
+        syncs += 1
+      } else if (item.kind === 'published-to-user') {
+        replies += 1
+      }
+    }
+    return { all: feed.length, subagents, syncs, replies }
+  }, [feed])
+
+  const visibleFeed = useMemo(
+    () => (filter === 'all' ? feed : feed.filter((item) => matchesFilter(item, filter))),
+    [feed, filter],
+  )
+
+  const toolsOpen = toolsToggle ?? (task.status === 'running' || feed.length === 0)
   const subagents = task.subagents ?? []
+  const hasOlderEvents = Boolean(beforeCursor) && events.length < totalEvents
+
+  const handleScroll = useCallback(() => {
+    const node = scrollRef.current
+    if (!node) return
+    const distance = node.scrollHeight - node.scrollTop - node.clientHeight
+    setNearBottom(distance < 48)
+  }, [])
+
+  const scrollToLatest = useCallback(() => {
+    const node = scrollRef.current
+    if (!node) return
+    node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
+    setNearBottom(true)
+  }, [])
+
+  useEffect(() => {
+    if (!nearBottom || !working) return
+    const node = scrollRef.current
+    if (!node) return
+    node.scrollTop = node.scrollHeight
+  }, [feed.length, activity.tools.length, nearBottom, working])
+
+  const showFilterBar =
+    feed.length > 0 &&
+    [filterCounts.subagents, filterCounts.syncs, filterCounts.replies].filter((n) => n > 0).length >
+      1
 
   return (
     <section
       aria-label="Agent thread"
       data-thread-lane="agent"
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/15"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-muted/15"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2 text-xs">
         <div className="flex min-w-0 items-center gap-2">
-          <Bot className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="relative inline-flex shrink-0 items-center justify-center">
+            <Bot className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            {working && (
+              <span
+                aria-hidden="true"
+                className="absolute -right-0.5 -top-0.5 size-1.5 animate-pulse rounded-full bg-sky-400"
+              />
+            )}
+          </span>
           <span className="font-medium text-foreground">Agent</span>
           {statusLine && (
             <span className="truncate font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -300,29 +444,58 @@ export function AgentThreadPane({
             </span>
           )}
         </div>
-        {onOpenAgents && (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-6 px-2 text-[11px]"
-            onClick={onOpenAgents}
-          >
-            Subagents
-          </Button>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {onOpenAgents && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-[11px]"
+              onClick={onOpenAgents}
+            >
+              Subagents
+            </Button>
+          )}
+          {onClose && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="size-6 p-0 text-muted-foreground hover:text-foreground"
+              aria-label="Close Agent pane"
+              title="Close Agent pane"
+              onClick={onClose}
+            >
+              <X className="size-3.5" />
+            </Button>
+          )}
+        </div>
       </div>
+
+      {task.status === 'running' && task.activity && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-sky-500/5 px-3.5 py-1.5 text-[11px] text-foreground/90"
+        >
+          <LoaderCircle
+            className="size-3 shrink-0 animate-spin text-sky-400 motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          <span className="truncate">{task.activity}</span>
+        </div>
+      )}
 
       {subagents.length > 0 && (
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/60 bg-background/40 px-3.5 py-2">
           {subagents.map((worker) => {
-            const working = nativeAgentWorking(worker) || worker.status === 'working'
+            const workerRunning = nativeAgentWorking(worker) || worker.status === 'working'
             const targetId = worker.taskId
             return (
               <button
                 key={worker.id}
                 type="button"
                 disabled={!targetId}
+                title={worker.activity || `${worker.name} (${worker.status})`}
                 onClick={() => {
                   if (targetId && host.openThread) {
                     void host.openThread({
@@ -336,7 +509,7 @@ export function AgentThreadPane({
               >
                 <span
                   className={`size-1.5 shrink-0 rounded-full ${
-                    working
+                    workerRunning
                       ? 'animate-pulse bg-sky-400'
                       : worker.status === 'failed'
                         ? 'bg-destructive'
@@ -351,205 +524,319 @@ export function AgentThreadPane({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3">
-        {feed.length === 0 ? (
+      {showFilterBar && (
+        <div
+          role="tablist"
+          aria-label="Filter Agent events"
+          className="flex shrink-0 items-center gap-1 border-b border-border/60 px-3.5 py-1.5 text-[11px]"
+        >
+          {(
+            [
+              ['all', 'All', filterCounts.all],
+              ['subagents', 'Orchestration', filterCounts.subagents],
+              ['syncs', 'Mid-turn syncs', filterCounts.syncs],
+              ['replies', 'Published', filterCounts.replies],
+            ] as const
+          )
+            .filter(([key, , count]) => key === 'all' || count > 0)
+            .map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={filter === key}
+                onClick={() => setFilter(key)}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors ${
+                  filter === key
+                    ? 'bg-background text-foreground shadow-2xs ring-1 ring-border/70'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <span>{label}</span>
+                <span className="font-mono text-[10px] tabular-nums opacity-70">{count}</span>
+              </button>
+            ))}
+        </div>
+      )}
+
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3"
+      >
+        {hasOlderEvents && (
+          <div className="mb-3 flex justify-center">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loadingOlder}
+              className="h-6 px-2.5 text-[11px]"
+              onClick={loadOlderEvents}
+            >
+              {loadingOlder
+                ? 'Loading older events…'
+                : `Load older events (${totalEvents - events.length} more)`}
+            </Button>
+          </div>
+        )}
+
+        {visibleFeed.length === 0 && activity.tools.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center text-xs text-muted-foreground">
             <MessageSquareCode className="size-4 opacity-60" />
-            <p className="font-medium text-foreground/80">No background coordination yet</p>
+            <p className="font-medium text-foreground/80">
+              {feed.length === 0 ? 'No Agent activity yet' : 'No matching events'}
+            </p>
             <p className="max-w-xs text-[11px] leading-relaxed">
-              Subagent dispatches, worker results, internal wakeups, and mid-turn context syncs
-              appear here while your User thread stays clean.
+              {feed.length === 0
+                ? 'Tool runs, subagent dispatches, worker results, internal wakeups, and mid-turn context syncs appear here while your User thread stays clean.'
+                : 'Switch the filter above to inspect other coordination events.'}
             </p>
           </div>
         ) : (
-          <ol className="relative space-y-2.5 border-l border-border/60 pl-3.5">
-            {feed.map((item) => {
-              const clock = formatClock(item.createdAt)
-              if (item.kind === 'agent-message') {
-                return (
-                  <li key={item.id} className="relative">
-                    <span
-                      aria-hidden="true"
-                      className="absolute -left-[19px] top-2.5 size-2 rounded-full border border-border bg-background"
-                    />
-                    <div className="rounded-lg border border-border/70 bg-background/85 px-3 py-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                          <Bot className="size-3 text-muted-foreground" />
-                          {item.label}
-                        </span>
-                        {clock && (
-                          <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
-                            {clock}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 whitespace-pre-wrap leading-relaxed text-muted-foreground">
-                        {item.text}
-                      </p>
-                    </div>
-                  </li>
-                )
-              }
-
-              if (
-                item.kind === 'child-result' ||
-                item.kind === 'child-question' ||
-                item.kind === 'watch-update'
-              ) {
-                const Icon = item.kind === 'child-question' ? HelpCircle : GitBranch
-                return (
-                  <li key={item.id} className="relative">
-                    <span
-                      aria-hidden="true"
-                      className="absolute -left-[19px] top-2.5 size-2 rounded-full border border-border bg-muted"
-                    />
-                    <div className="rounded-lg border border-border/70 bg-card/70 px-3 py-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          className="inline-flex min-w-0 items-center gap-1.5 truncate font-medium text-foreground hover:underline"
-                          onClick={() =>
-                            host.openThread?.({
-                              runtimeId: item.runtimeId ?? null,
-                              threadId: item.threadId,
-                              title: item.title,
-                            })
-                          }
-                        >
-                          <Icon className="size-3 shrink-0 text-muted-foreground" />
-                          <span className="truncate">{item.title}</span>
-                        </button>
-                        <div className="flex shrink-0 items-center gap-2">
-                          {item.status && (
-                            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                              {item.status}
+          <>
+            {visibleFeed.length > 0 && (
+              <ol className="relative space-y-2.5 border-l border-border/60 pl-3.5">
+                {visibleFeed.map((item) => {
+                  const clock = formatClock(item.createdAt)
+                  if (item.kind === 'agent-message') {
+                    const long = isLongText(item.text)
+                    const expanded = expandedIds.has(item.id)
+                    return (
+                      <li key={item.id} className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-[19px] top-2.5 size-2 rounded-full border border-border bg-background"
+                        />
+                        <div className="rounded-lg border border-border/70 bg-background/85 px-3 py-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                              <Bot className="size-3 text-muted-foreground" />
+                              {item.label}
                             </span>
-                          )}
-                          {clock && (
-                            <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
-                              {clock}
-                            </span>
+                            {clock && (
+                              <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                                {clock}
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`mt-1 whitespace-pre-wrap leading-relaxed text-muted-foreground ${
+                              long && !expanded ? 'line-clamp-4' : ''
+                            }`}
+                          >
+                            {item.text}
+                          </p>
+                          {long && (
+                            <button
+                              type="button"
+                              onClick={() => toggleExpanded(item.id)}
+                              className="mt-1 text-[11px] font-medium text-foreground/80 hover:text-foreground hover:underline"
+                            >
+                              {expanded ? 'Show less' : 'Show more'}
+                            </button>
                           )}
                         </div>
-                      </div>
-                      {item.text && (
-                        <p className="mt-1 line-clamp-4 whitespace-pre-wrap leading-relaxed text-muted-foreground">
-                          {item.text}
-                        </p>
-                      )}
-                    </div>
-                  </li>
-                )
-              }
+                      </li>
+                    )
+                  }
 
-              if (item.kind === 'mid-turn-sync') {
-                return (
-                  <li key={item.id} className="relative">
-                    <span
-                      aria-hidden="true"
-                      className={`absolute -left-[19px] top-2 size-2 rounded-full ${
-                        item.steered ? 'bg-sky-400' : 'bg-muted-foreground/50'
-                      }`}
-                    />
-                    <div
-                      className={`rounded-lg border px-3 py-1.5 text-[11px] ${
-                        item.steered
-                          ? 'border-sky-500/30 bg-sky-500/10 text-foreground'
-                          : 'border-border/60 bg-background/50 text-muted-foreground'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-medium">
-                          {item.steered ? (
-                            <ArrowRight className="size-3 text-sky-400" />
-                          ) : (
-                            <Sparkles className="size-3 text-muted-foreground" />
+                  if (
+                    item.kind === 'child-result' ||
+                    item.kind === 'child-question' ||
+                    item.kind === 'watch-update'
+                  ) {
+                    const Icon = item.kind === 'child-question' ? HelpCircle : GitBranch
+                    const long = Boolean(item.text) && isLongText(item.text)
+                    const expanded = expandedIds.has(item.id)
+                    return (
+                      <li key={item.id} className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-[19px] top-2.5 size-2 rounded-full border border-border bg-muted"
+                        />
+                        <div className="rounded-lg border border-border/70 bg-card/70 px-3 py-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              className="inline-flex min-w-0 items-center gap-1.5 truncate font-medium text-foreground hover:underline"
+                              onClick={() =>
+                                host.openThread?.({
+                                  runtimeId: item.runtimeId ?? null,
+                                  threadId: item.threadId,
+                                  title: item.title,
+                                })
+                              }
+                            >
+                              <Icon className="size-3 shrink-0 text-muted-foreground" />
+                              <span className="truncate">{item.title}</span>
+                            </button>
+                            <div className="flex shrink-0 items-center gap-2">
+                              {item.status && (
+                                <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                                  {item.status}
+                                </span>
+                              )}
+                              {clock && (
+                                <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                                  {clock}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {item.text && (
+                            <>
+                              <p
+                                className={`mt-1 whitespace-pre-wrap leading-relaxed text-muted-foreground ${
+                                  long && !expanded ? 'line-clamp-4' : ''
+                                }`}
+                              >
+                                {item.text}
+                              </p>
+                              {long && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpanded(item.id)}
+                                  className="mt-1 text-[11px] font-medium text-foreground/80 hover:text-foreground hover:underline"
+                                >
+                                  {expanded ? 'Show less' : 'Show more'}
+                                </button>
+                              )}
+                            </>
                           )}
-                          {item.steered
-                            ? 'Mid-turn update passed to Agent'
-                            : 'Mid-turn Q&A synced to next turn'}
+                        </div>
+                      </li>
+                    )
+                  }
+
+                  if (item.kind === 'mid-turn-sync') {
+                    return (
+                      <li key={item.id} className="relative">
+                        <span
+                          aria-hidden="true"
+                          className={`absolute -left-[19px] top-2 size-2 rounded-full ${
+                            item.steered ? 'bg-sky-400' : 'bg-muted-foreground/50'
+                          }`}
+                        />
+                        <div
+                          className={`rounded-lg border px-3 py-1.5 text-[11px] ${
+                            item.steered
+                              ? 'border-sky-500/30 bg-sky-500/10 text-foreground'
+                              : 'border-border/60 bg-background/50 text-muted-foreground'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-medium">
+                              {item.steered ? (
+                                <ArrowRight className="size-3 text-sky-400" />
+                              ) : (
+                                <Sparkles className="size-3 text-muted-foreground" />
+                              )}
+                              {item.steered
+                                ? 'Mid-turn update passed to Agent'
+                                : 'Mid-turn Q&A synced to next turn'}
+                            </span>
+                            {clock && (
+                              <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                                {clock}
+                              </span>
+                            )}
+                          </div>
+                          {item.directive && (
+                            <p className="mt-0.5 leading-snug text-muted-foreground">
+                              {item.directive}
+                            </p>
+                          )}
+                        </div>
+                      </li>
+                    )
+                  }
+
+                  if (item.kind !== 'published-to-user') return null
+                  const canReveal = Boolean(onRevealMessage)
+                  return (
+                    <li key={item.id} className="relative">
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-[19px] top-2 size-2 rounded-full bg-emerald-400"
+                      />
+                      <button
+                        type="button"
+                        disabled={!canReveal}
+                        onClick={() => onRevealMessage?.(item.messageId)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/5 px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+                          canReveal ? 'hover:border-emerald-500/45 hover:bg-emerald-500/10' : ''
+                        }`}
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-1.5 text-foreground/90">
+                          <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
+                          <span className="shrink-0 font-medium">Published to User</span>
+                          {item.preview && (
+                            <span className="truncate text-muted-foreground">· {item.preview}</span>
+                          )}
                         </span>
                         {clock && (
-                          <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                          <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
                             {clock}
                           </span>
                         )}
-                      </div>
-                      {item.directive && (
-                        <p className="mt-0.5 leading-snug text-muted-foreground">
-                          {item.directive}
-                        </p>
-                      )}
-                    </div>
-                  </li>
-                )
-              }
+                      </button>
+                    </li>
+                  )
+                })}
+              </ol>
+            )}
 
-              if (item.kind !== 'published-to-user') return null
-              return (
-                <li key={item.id} className="relative">
-                  <span
-                    aria-hidden="true"
-                    className="absolute -left-[19px] top-2 size-2 rounded-full bg-emerald-400"
-                  />
-                  <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/5 px-2.5 py-1.5 text-[11px]">
-                    <span className="inline-flex min-w-0 items-center gap-1.5 text-foreground/90">
-                      <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
-                      <span className="shrink-0 font-medium">Published to User</span>
-                      {item.preview && (
-                        <span className="truncate text-muted-foreground">· {item.preview}</span>
-                      )}
-                    </span>
-                    {clock && (
-                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
-                        {clock}
-                      </span>
-                    )}
+            {activity.tools.length > 0 && (
+              <div className={visibleFeed.length > 0 ? 'mt-4 border-t border-border/60 pt-3' : ''}>
+                <button
+                  type="button"
+                  onClick={() => setToolsToggle(!toolsOpen)}
+                  className="flex w-full items-center gap-1.5 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                >
+                  {toolsOpen ? (
+                    <ChevronDown className="size-3 shrink-0" />
+                  ) : (
+                    <ChevronRight className="size-3 shrink-0" />
+                  )}
+                  <Wrench className="size-3 shrink-0" />
+                  <span>Tools &amp; commands ({activity.tools.length})</span>
+                </button>
+                {toolsOpen && (
+                  <div className="mt-2">
+                    <TaskActivity
+                      tools={activity.tools}
+                      showReasoning={task.status === 'running'}
+                      working={connected && task.status === 'running'}
+                      status={
+                        task.status === 'running'
+                          ? 'running'
+                          : task.status === 'failed'
+                            ? 'failed'
+                            : task.status === 'cancelled'
+                              ? 'cancelled'
+                              : 'completed'
+                      }
+                      error={activity.error}
+                    />
                   </div>
-                </li>
-              )
-            })}
-          </ol>
-        )}
-
-        {activity.tools.length > 0 && (
-          <div className="mt-4 border-t border-border/60 pt-3">
-            <button
-              type="button"
-              onClick={() => setToolsOpen((open) => !open)}
-              className="flex w-full items-center gap-1.5 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
-            >
-              {toolsOpen ? (
-                <ChevronDown className="size-3 shrink-0" />
-              ) : (
-                <ChevronRight className="size-3 shrink-0" />
-              )}
-              <Wrench className="size-3 shrink-0" />
-              <span>Tools &amp; commands ({activity.tools.length})</span>
-            </button>
-            {toolsOpen && (
-              <div className="mt-2">
-                <TaskActivity
-                  tools={activity.tools}
-                  showReasoning={task.status === 'running'}
-                  working={connected && task.status === 'running'}
-                  status={
-                    task.status === 'running'
-                      ? 'running'
-                      : task.status === 'failed'
-                        ? 'failed'
-                        : task.status === 'cancelled'
-                          ? 'cancelled'
-                          : 'completed'
-                  }
-                  error={activity.error}
-                />
+                )}
               </div>
             )}
-          </div>
+          </>
         )}
       </div>
+
+      {!nearBottom && (feed.length > 0 || activity.tools.length > 0) && (
+        <button
+          type="button"
+          onClick={scrollToLatest}
+          className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full border border-border bg-background/95 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-sm backdrop-blur-xs hover:bg-muted"
+        >
+          <ArrowDown className="size-3" />
+          <span>Latest</span>
+        </button>
+      )}
     </section>
   )
 }

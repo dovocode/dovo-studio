@@ -217,4 +217,202 @@ describe('MdxUiBlockView and backtick MDX rendering', () => {
     expect(fallbackHtml).toContain('pending')
     expect(fallbackHtml).toContain('disabled=""')
   })
+
+  it('renders all 11 ideation and feasibility MDX components cleanly', () => {
+    const source = `
+<IdeaCard title="Inline layout sketch" summary="Let agents draw low-fi layouts right in chat" stage="recommended" impact="high" effort="s" confidence="high" audience="Product devs" nextStep="Ship protocol + web + mobile">
+  Helps readers react to concrete structure.
+</IdeaCard>
+<Feasibility title="Visual sketch" verdict="feasible" effort="s" summary="Zero external dependencies">
+  <FeasibilityItem dimension="Parser" verdict="feasible" effort="s" detail="Static AST tags" />
+  <FeasibilityItem dimension="Mobile" verdict="conditional" effort="s" detail="Single-column stack" mitigation="Collapse sidebar under main" />
+</Feasibility>
+<ScopeFence title="v1 boundaries" inScope={["11 ideation tags"]} outOfScope={["Drag-and-drop editor"]} later={["Export to Figma"]} />
+<AssumptionList title="Assumptions">
+  <Assumption statement="Readers prefer visual wireframes over ASCII boxes" status="unvalidated" risk="medium" test="Try on 3 design threads" owner="Dominic" />
+</AssumptionList>
+<Hypothesis title="Faster alignment" status="proposed" belief="Walls of text hide trade-offs" change="Use TradeoffMatrix and ScopeFence" outcome="Decisions resolve in one turn" metric="Turns to approval" confidence="high" effort="s" killCriteria="Unused after 2 weeks" />
+<OpenQuestions title="Open decisions">
+  <Question question="Default wireframe device?" blocking owner="Dominic" defaultOption="desktop" options={["desktop", "mobile"]}>
+    Desktop fits wide panes best.
+  </Question>
+</OpenQuestions>
+<TradeoffMatrix title="Layout syntax" options={["Declarative tags", "ASCII art"]} recommended="Declarative tags">
+  <TradeoffRow criterion="Mobile readability" weight="High" values={["Responsive", "Wraps badly"]} winner="Declarative tags" />
+</TradeoffMatrix>
+<UserJourney title="Feature pitch" persona="Lead dev">
+  <JourneyStage stage="Read proposal" touchpoint="Chat" pain="Too much prose" opportunity="Scan IdeaCard + ScopeFence" outcome="Approves v1 scope" tone="success" />
+</UserJourney>
+<PriorityMap title="Backlog">
+  <PriorityItem title="Wireframe block" quadrant="quick-wins" tag="MDX" recommended />
+  <PriorityItem title="Collaborative whiteboard" quadrant="big-bets" />
+</PriorityMap>
+<ConceptShift title="Before & After">
+  <ShiftItem area="Options" before="Long bullet lists" after="Highlighted TradeoffMatrix" impact="Instant decision" />
+</ConceptShift>
+<Wireframe title="Split review" device="desktop" caption="Proposed review layout">
+  <WireRegion label="Header" area="header" items={["Branch", "Status"]} />
+  <WireRegion label="Files" area="sidebar" items={["app.tsx"]} />
+  <WireRegion label="Canvas" area="main" tone="info" note="Main preview" />
+  <WireRegion label="Footer" area="footer" items={["Approve"]} />
+</Wireframe>
+`
+    const block = parseMdxUiBlock(source)
+    expect(block).not.toBeNull()
+    expect(block?.nodes).toHaveLength(11)
+
+    const html = renderToStaticMarkup(createElement(MdxUiBlockView, { block: block!, source }))
+    expect(html).toContain('Inline layout sketch')
+    expect(html).toContain('Collapse sidebar under main')
+    expect(html).toContain('11 ideation tags')
+    expect(html).toContain('Drag-and-drop editor')
+    expect(html).toContain('Export to Figma')
+    expect(html).toContain('Try on 3 design threads')
+    expect(html).toContain('Turns to approval')
+    expect(html).toContain('Blocking')
+    expect(html).toContain('Recommended: Declarative tags')
+    expect(html).toContain('Approves v1 scope')
+    expect(html).toContain('Quick wins')
+    expect(html).toContain('Instant decision')
+    expect(html).toContain('Proposed review layout')
+  })
+
+  it('renders all 15 extended ideation and delivery-feasibility MDX components cleanly', () => {
+    const source = `
+<ProblemFrame title="Slow thread ideation" who="Lead devs" problem="Design tradeoffs get buried in prose" rootCause="No compact visual blocks" costOfInaction="Extra back-and-forth turns" evidence="4 threads took 6+ replies" urgency="high">
+  Start with high-signal blocks.
+</ProblemFrame>
+<Persona name="Dominic" role="Full-stack lead" goal="Decide scope in one pass" pain="Reading walls of text" context="Desktop + iOS" quote="Show me the diff and the blast radius." needs={["Fast scan", "Clear rollback"]} tone="info" />
+<Scenario title="Offline reconnect" actor="Mobile user" given="Draft message typed" when="Phone regains signal" then="Draft survives and sends once" edgeCase="Token expired mid-send" outcome="No lost draft" tone="success" />
+<DecisionTree title="Storage choice" root="Need cross-device sync?">
+  <Branch condition="Yes, multi-device" outcome="Server-backed SQLite" action="Sync via snapshot" recommended tone="success" />
+  <Branch condition="Local only" outcome="AsyncStorage" tone="neutral" />
+</DecisionTree>
+<NonGoals title="Explicit non-goals">
+  <NonGoal item="Visual drag-and-drop editor" reason="High UI maintenance" revisitWhen="Users edit diagrams weekly" />
+</NonGoals>
+<RiskRegister title="Delivery risks">
+  <RiskItem risk="Mobile text overflow" likelihood="medium" impact="high" mitigation="Stack multi-column cards" fallback="Scrollable table" owner="UI" />
+</RiskRegister>
+<TracerBullet title="End-to-end ProblemFrame" goal="Prove parser through UI" effort="s" proves="AST to desktop/mobile render" layers={["protocol", "studio-ui", "mobile"]} cuts={["Animations"]} demo="Render in live thread" exitCriteria="All unit tests green" />
+<SlicePlan title="Delivery slices">
+  <SliceItem slice="S1" title="Protocol + Web" value="Desktop preview works" effort="s" verification="vp test" status="now" />
+  <SliceItem slice="S2" title="Mobile + Artifacts" value="Full parity" effort="m" status="next" />
+</SlicePlan>
+<SystemFlow title="MDX pipeline">
+  <FlowHop from="Agent" to="Protocol" label="Parse tags" protocol="AST" data="MdxUiBlock" tone="info" />
+  <FlowHop from="Protocol" to="Renderer" label="Paint cards" tone="success" />
+</SystemFlow>
+<BlastRadius title="Change impact" risk="low" rollback="Revert MDX commits">
+  <AffectedSurface surface="Desktop chat" change="15 new renderers" impact="low" compat="Additive" />
+</BlastRadius>
+<DependencyMap title="Dependencies">
+  <DepLink item="protocol build" kind="requires" status="ready" owner="Core" note="Exports new node kinds" />
+  <DepLink item="i18n copy keys" kind="blocks" status="pending" owner="Mobile" />
+</DependencyMap>
+<SuccessCriteria title="Success metrics">
+  <Criterion metric="Render errors" baseline="0" target="0" method="SSR tests" mustHave />
+</SuccessCriteria>
+<RolloutPlan title="Ship plan" flag="mdx-ideation-v2" rollback="Disable flag">
+  <RolloutPhase phase="Internal" audience="Team threads" gate="Zero layout bugs" duration="2d" status="active" />
+</RolloutPlan>
+<EffortBreakdown title="Estimate" total="1 day" confidence="high">
+  <EffortTask area="Protocol + Web" size="s" estimate="3h" owner="Agent" note="Strict AST + Tailwind" />
+</EffortBreakdown>
+<StateFlow title="Proposal lifecycle" initial="draft">
+  <StateNode state="draft" description="Exploring options" transitions={["review", "dropped"]} tone="info" />
+  <StateNode state="approved" description="Ready to build" terminal tone="success" />
+</StateFlow>
+`
+    const block = parseMdxUiBlock(source)
+    expect(block).not.toBeNull()
+    expect(block?.nodes).toHaveLength(15)
+
+    const html = renderToStaticMarkup(createElement(MdxUiBlockView, { block: block!, source }))
+    expect(html).toContain('Slow thread ideation')
+    expect(html).toContain('Show me the diff and the blast radius.')
+    expect(html).toContain('Offline reconnect')
+    expect(html).toContain('Server-backed SQLite')
+    expect(html).toContain('Visual drag-and-drop editor')
+    expect(html).toContain('Mobile text overflow')
+    expect(html).toContain('End-to-end ProblemFrame')
+    expect(html).toContain('Desktop preview works')
+    expect(html).toContain('MdxUiBlock')
+    expect(html).toContain('Revert MDX commits')
+    expect(html).toContain('protocol build')
+    expect(html).toContain('must-have')
+    expect(html).toContain('mdx-ideation-v2')
+    expect(html).toContain('high confidence')
+    expect(html).toContain('Proposal lifecycle')
+  })
+
+  it('renders all 43 dynamic interactive MDX components cleanly', () => {
+    const source = `
+<Poll question="Which cache layer?" signal="vote" event="cast">
+  <PollOption label="SQLite WAL" votes={4} note="Local-first" />
+  <PollOption label="Redis" votes={2} />
+</Poll>
+<Ranker title="Top priorities" items={["Reliability", "Speed", "DX"]} />
+<OptionPicker title="Sync mode" options={["Push", "Poll"]} descriptions={["Instant", "Simple"]} selected="Push" />
+<ProsConsVoter title="SQLite vs Postgres" pros={["Zero setup"]} cons={["Single writer"]} />
+<ConfidenceSlider label="Launch readiness" value={75} />
+<ImpactEstimator title="RICE score" reach={1200} impact={2} confidence={80} effort={3} />
+<ScopeToggle title="v1 scope" items={["Parser", "Web UI"]} defaultIncluded={["Parser"]} />
+<EffortSizer title="Sprint sizing" tasks={["Protocol", "Desktop"]} sizes={["s", "m"]} />
+<RiskSlider label="Error rate ceiling" min={0} max={10} value={2} step={0.5} unit="%" safeMax={2} warnMax={5} />
+<BudgetAllocator title="Engineering split" total={100} unit="%" categories={["Core", "UI"]} values={[60, 40]} />
+<WhatIf title="Cache hit rate" label="Hit rate" baseValue={60} min={0} max={100} step={5} unit="%" multiplier={2.5} resultLabel="Saved queries/s" resultUnit="qps" />
+<CostCalculator title="Seat pricing" unitLabel="seats" unitPrice={15} quantity={12} min={1} max={100} currency="$" period="mo" fixedCost={20} />
+<LatencyBudget title="API budget" budgetMs={200}><BudgetStage name="Auth" ms={25} tone="info" /></LatencyBudget>
+<CapacityPlanner title="Worker pool" rps={800} perNodeRps={300} nodes={4} maxNodes={16} unit="req/s" />
+<RolloutDial title="Canary rollout" percent={10} totalUsers={25000} flag="dynamic-mdx" />
+<ABTestCalc title="Onboarding flow" metric="Activation" controlRate={18} variantRate={22} visitors={4000} />
+<SLACalculator title="Availability target" target={99.9} />
+<UnitConverter title="Payload size" value={512} fromUnit="KB"><ConvertOption label="Megabytes" factor={0.001} unit="MB" /></UnitConverter>
+<FilterableList title="Endpoints"><FilterItem label="GET /tasks" tag="read" detail="List threads" tone="info" /></FilterableList>
+<SortableTable title="Benchmarks" columns={["Engine", "ms"]} searchable><TableRow cells={["V8", "12"]} /></SortableTable>
+<SearchableGlossary title="Terms"><GlossaryEntry term="AST" definition="Abstract syntax tree" tag="compiler" /></SearchableGlossary>
+<ExpandableJson title="Signal payload">
+{"ok": true, "revision": 3}
+</ExpandableJson>
+<DiffToggle title="Config change" before="timeout=5s" after="timeout=15s" />
+<VariantSwitch title="Target platform"><Variant label="Desktop" badge="React">Desktop layout</Variant></VariantSwitch>
+<InspectDrawer title="Components"><InspectItem label="Parser" badge="AST" tone="info">Zero-JS allowlist</InspectItem></InspectDrawer>
+<ComparisonSlider title="Density" leftLabel="Compact" rightLabel="Spacious" leftText="More rows" rightText="More space" initial={40} />
+<InteractiveChecklist title="Release checklist"><CheckTask label="Build protocol" checked /></InteractiveChecklist>
+<GuidedTour title="Quick tour"><TourStop title="Parse" badge="Step 1">Strict allowlist</TourStop></GuidedTour>
+<DecisionWizard title="Need a flag?"><WizardStep prompt="New endpoint?" yesResult="Gate with capability flag" noResult="Ship client-side" /></DecisionWizard>
+<QuizCard question="Does inline MDX run JS?" options={["Yes", "No"]} answerIndex={1} explanation="Static AST only." />
+<Spoiler label="Root cause details" revealLabel="Show root cause" hideLabel="Hide">Stale cache key.</Spoiler>
+<Flashcard front="What is a tracer bullet?" back="Narrow vertical slice." badge="Concept" tone="info" />
+<StateSimulator title="PR lifecycle" initial="draft"><SimState state="draft" description="WIP" next={["merged"]} /><SimState state="merged" next={[]} tone="success" /></StateSimulator>
+<PlaybookRunner title="Hotfix runbook"><PlaybookStep title="Run tests" command="pnpm test" check="Exit 0" /></PlaybookRunner>
+<LiveCounter label="Retries" value={3} step={1} min={0} max={10} unit="x" />
+<Stopwatch label="Demo timer" />
+<Countdown label="Canary bake" seconds={300} tone="warning" />
+<LiveToggle label="Auto-resume" checked activeLabel="Enabled" inactiveLabel="Paused" description="Resume automatically" />
+<LiveSelect label="Environment" options={["local", "staging", "prod"]} value="staging" />
+<LiveRange label="Concurrency" min={1} max={16} step={1} value={4} unit="workers" />
+<LiveFeed title="Recent events"><FeedEvent time="15:20" label="Build passed" detail="0 errors" tone="success" /></LiveFeed>
+<ApprovalGate title="Ship v1.2" summary="All checks green" status="pending" />
+<QuickForm title="Feedback" submitLabel="Send"><FormField name="owner" label="Owner" kind="text" placeholder="Dominic" /></QuickForm>
+`
+    const block = parseMdxUiBlock(source)
+    expect(block).not.toBeNull()
+    expect(block?.nodes).toHaveLength(43)
+
+    const html = renderToStaticMarkup(createElement(MdxUiBlockView, { block: block!, source }))
+    expect(html).toContain('Which cache layer?')
+    expect(html).toContain('Launch readiness')
+    expect(html).toContain('Seat pricing')
+    expect(html).toContain('Canary rollout')
+    expect(html).toContain('Availability target')
+    expect(html).toContain('Signal payload')
+    expect(html).toContain('Release checklist')
+    expect(html).toContain('What is a tracer bullet?')
+    expect(html).toContain('PR lifecycle')
+    expect(html).toContain('Auto-resume')
+    expect(html).toContain('Ship v1.2')
+    expect(html).toContain('Feedback')
+  })
 })

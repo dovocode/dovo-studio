@@ -36,6 +36,29 @@ export type MdxUiReleaseItemKind = 'feature' | 'fix' | 'breaking' | 'perf' | 'se
 export type MdxUiIssueState = 'open' | 'in-progress' | 'closed' | 'merged'
 export type MdxUiPrState = 'open' | 'merged' | 'closed' | 'draft'
 export type MdxUiApiParamLocation = 'query' | 'path' | 'header' | 'body' | 'cookie'
+export type MdxUiIdeaStage = 'spark' | 'exploring' | 'recommended' | 'validated' | 'parked'
+export type MdxUiImpactLevel = 'high' | 'medium' | 'low'
+export type MdxUiEffortSize = 'xs' | 's' | 'm' | 'l' | 'xl'
+export type MdxUiFeasibilityVerdict = 'feasible' | 'conditional' | 'risky' | 'blocked'
+export type MdxUiAssumptionStatus = 'unvalidated' | 'validating' | 'validated' | 'invalidated'
+export type MdxUiHypothesisStatus = 'draft' | 'proposed' | 'testing' | 'proven' | 'disproven'
+export type MdxUiQuestionStatus = 'open' | 'answered' | 'deferred'
+export type MdxUiPriorityQuadrant = 'quick-wins' | 'big-bets' | 'fill-ins' | 'defer'
+export type MdxUiWireframeDevice = 'desktop' | 'mobile' | 'modal' | 'panel'
+export type MdxUiWireRegionArea =
+  | 'header'
+  | 'sidebar'
+  | 'main'
+  | 'aside'
+  | 'footer'
+  | 'banner'
+  | 'actions'
+export type MdxUiSliceStatus = 'now' | 'next' | 'later' | 'optional'
+export type MdxUiDepLinkKind = 'requires' | 'blocks' | 'unlocks' | 'external'
+export type MdxUiDepLinkStatus = 'ready' | 'pending' | 'blocked' | 'unknown'
+export type MdxUiRolloutPhaseStatus = 'ready' | 'active' | 'planned'
+export type MdxUiApprovalStatus = 'pending' | 'approved' | 'changes-requested' | 'on-hold'
+export type MdxUiFormFieldKind = 'text' | 'select' | 'toggle'
 
 export type MdxUiNode =
   | { readonly kind: 'text'; readonly text: string }
@@ -601,6 +624,533 @@ export type MdxUiNode =
       readonly payload?: unknown
       readonly confirm: boolean
     }
+  | {
+      readonly kind: 'idea-card'
+      readonly title: string
+      readonly summary?: string
+      readonly stage: MdxUiIdeaStage
+      readonly impact?: MdxUiImpactLevel
+      readonly effort?: MdxUiEffortSize
+      readonly confidence?: MdxUiImpactLevel
+      readonly audience?: string
+      readonly nextStep?: string
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'feasibility'
+      readonly title?: string
+      readonly verdict: MdxUiFeasibilityVerdict
+      readonly effort?: MdxUiEffortSize
+      readonly summary?: string
+      readonly items: readonly MdxUiFeasibilityItem[]
+    }
+  | {
+      readonly kind: 'scope-fence'
+      readonly title?: string
+      readonly inScope: readonly string[]
+      readonly outOfScope: readonly string[]
+      readonly later: readonly string[]
+    }
+  | {
+      readonly kind: 'assumption-list'
+      readonly title?: string
+      readonly items: readonly MdxUiAssumptionItem[]
+    }
+  | {
+      readonly kind: 'hypothesis'
+      readonly title?: string
+      readonly status: MdxUiHypothesisStatus
+      readonly belief?: string
+      readonly change?: string
+      readonly outcome?: string
+      readonly metric?: string
+      readonly confidence?: MdxUiImpactLevel
+      readonly effort?: MdxUiEffortSize
+      readonly killCriteria?: string
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'open-questions'
+      readonly title?: string
+      readonly items: readonly MdxUiOpenQuestion[]
+    }
+  | {
+      readonly kind: 'tradeoff-matrix'
+      readonly title?: string
+      readonly options: readonly string[]
+      readonly recommended?: string
+      readonly rows: readonly MdxUiTradeoffRow[]
+    }
+  | {
+      readonly kind: 'user-journey'
+      readonly title?: string
+      readonly persona?: string
+      readonly stages: readonly MdxUiJourneyStage[]
+    }
+  | {
+      readonly kind: 'priority-map'
+      readonly title?: string
+      readonly items: readonly MdxUiPriorityItem[]
+    }
+  | {
+      readonly kind: 'concept-shift'
+      readonly title?: string
+      readonly beforeLabel: string
+      readonly afterLabel: string
+      readonly items: readonly MdxUiShiftItem[]
+    }
+  | {
+      readonly kind: 'wireframe'
+      readonly title?: string
+      readonly device: MdxUiWireframeDevice
+      readonly caption?: string
+      readonly regions: readonly MdxUiWireRegion[]
+    }
+  | {
+      readonly kind: 'problem-frame'
+      readonly title: string
+      readonly who?: string
+      readonly problem?: string
+      readonly rootCause?: string
+      readonly costOfInaction?: string
+      readonly evidence?: string
+      readonly urgency: MdxUiImpactLevel
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'persona'
+      readonly name: string
+      readonly role?: string
+      readonly goal?: string
+      readonly pain?: string
+      readonly context?: string
+      readonly quote?: string
+      readonly needs: readonly string[]
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'scenario'
+      readonly title: string
+      readonly actor?: string
+      readonly given?: string
+      readonly when?: string
+      readonly then?: string
+      readonly edgeCase?: string
+      readonly outcome?: string
+      readonly tone: MdxUiTone
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'decision-tree'
+      readonly title?: string
+      readonly root: string
+      readonly branches: readonly MdxUiDecisionBranch[]
+    }
+  | {
+      readonly kind: 'non-goals'
+      readonly title?: string
+      readonly items: readonly MdxUiNonGoalItem[]
+    }
+  | {
+      readonly kind: 'risk-register'
+      readonly title?: string
+      readonly items: readonly MdxUiRiskItem[]
+    }
+  | {
+      readonly kind: 'tracer-bullet'
+      readonly title: string
+      readonly goal?: string
+      readonly effort?: MdxUiEffortSize
+      readonly proves?: string
+      readonly cuts: readonly string[]
+      readonly layers: readonly string[]
+      readonly demo?: string
+      readonly exitCriteria?: string
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'slice-plan'
+      readonly title?: string
+      readonly slices: readonly MdxUiSlicePlanItem[]
+    }
+  | {
+      readonly kind: 'system-flow'
+      readonly title?: string
+      readonly hops: readonly MdxUiSystemFlowHop[]
+    }
+  | {
+      readonly kind: 'blast-radius'
+      readonly title?: string
+      readonly risk: MdxUiImpactLevel
+      readonly rollback?: string
+      readonly surfaces: readonly MdxUiAffectedSurface[]
+    }
+  | {
+      readonly kind: 'dependency-map'
+      readonly title?: string
+      readonly links: readonly MdxUiDepLink[]
+    }
+  | {
+      readonly kind: 'success-criteria'
+      readonly title?: string
+      readonly items: readonly MdxUiSuccessCriterion[]
+    }
+  | {
+      readonly kind: 'rollout-plan'
+      readonly title?: string
+      readonly flag?: string
+      readonly rollback?: string
+      readonly phases: readonly MdxUiRolloutPhase[]
+    }
+  | {
+      readonly kind: 'effort-breakdown'
+      readonly title?: string
+      readonly total?: string
+      readonly confidence?: MdxUiImpactLevel
+      readonly tasks: readonly MdxUiEffortTask[]
+    }
+  | {
+      readonly kind: 'state-flow'
+      readonly title?: string
+      readonly initial?: string
+      readonly states: readonly MdxUiStateFlowNode[]
+    }
+  | MdxUiDynamicNode
+
+export type MdxUiDynamicNode =
+  | {
+      readonly kind: 'poll'
+      readonly question: string
+      readonly multi: boolean
+      readonly signal?: string
+      readonly event?: string
+      readonly options: readonly MdxUiPollOption[]
+    }
+  | {
+      readonly kind: 'ranker'
+      readonly title?: string
+      readonly items: readonly string[]
+      readonly signal?: string
+      readonly event?: string
+    }
+  | {
+      readonly kind: 'option-picker'
+      readonly title?: string
+      readonly options: readonly string[]
+      readonly descriptions: readonly string[]
+      readonly selected?: string
+      readonly multi: boolean
+      readonly signal?: string
+      readonly event?: string
+    }
+  | {
+      readonly kind: 'pros-cons-voter'
+      readonly title?: string
+      readonly pros: readonly string[]
+      readonly cons: readonly string[]
+    }
+  | {
+      readonly kind: 'confidence-slider'
+      readonly label: string
+      readonly value: number
+      readonly lowLabel: string
+      readonly midLabel: string
+      readonly highLabel: string
+      readonly signal?: string
+      readonly event?: string
+    }
+  | {
+      readonly kind: 'impact-estimator'
+      readonly title?: string
+      readonly reach: number
+      readonly impact: number
+      readonly confidence: number
+      readonly effort: number
+    }
+  | {
+      readonly kind: 'scope-toggle'
+      readonly title?: string
+      readonly items: readonly string[]
+      readonly defaultIncluded: readonly string[]
+      readonly signal?: string
+      readonly event?: string
+    }
+  | {
+      readonly kind: 'effort-sizer'
+      readonly title?: string
+      readonly tasks: readonly string[]
+      readonly defaultSizes: readonly string[]
+    }
+  | {
+      readonly kind: 'risk-slider'
+      readonly label: string
+      readonly min: number
+      readonly max: number
+      readonly value: number
+      readonly step: number
+      readonly unit?: string
+      readonly safeMax: number
+      readonly warnMax: number
+    }
+  | {
+      readonly kind: 'budget-allocator'
+      readonly title?: string
+      readonly total: number
+      readonly unit: string
+      readonly categories: readonly string[]
+      readonly values: readonly number[]
+    }
+  | {
+      readonly kind: 'what-if'
+      readonly title?: string
+      readonly label: string
+      readonly baseValue: number
+      readonly min: number
+      readonly max: number
+      readonly step: number
+      readonly unit?: string
+      readonly multiplier: number
+      readonly resultLabel: string
+      readonly resultUnit?: string
+    }
+  | {
+      readonly kind: 'cost-calculator'
+      readonly title?: string
+      readonly unitLabel: string
+      readonly unitPrice: number
+      readonly quantity: number
+      readonly min: number
+      readonly max: number
+      readonly step: number
+      readonly currency: string
+      readonly period: string
+      readonly fixedCost: number
+    }
+  | {
+      readonly kind: 'latency-budget'
+      readonly title?: string
+      readonly budgetMs: number
+      readonly stages: readonly MdxUiBudgetStage[]
+    }
+  | {
+      readonly kind: 'capacity-planner'
+      readonly title?: string
+      readonly rps: number
+      readonly perNodeRps: number
+      readonly nodes: number
+      readonly maxNodes: number
+      readonly unit: string
+    }
+  | {
+      readonly kind: 'rollout-dial'
+      readonly title?: string
+      readonly percent: number
+      readonly totalUsers: number
+      readonly flag?: string
+      readonly signal?: string
+      readonly event?: string
+    }
+  | {
+      readonly kind: 'ab-test-calc'
+      readonly title?: string
+      readonly metric: string
+      readonly controlRate: number
+      readonly variantRate: number
+      readonly visitors: number
+    }
+  | {
+      readonly kind: 'sla-calculator'
+      readonly title?: string
+      readonly target: number
+    }
+  | {
+      readonly kind: 'unit-converter'
+      readonly title?: string
+      readonly value: number
+      readonly fromUnit: string
+      readonly options: readonly MdxUiConvertOption[]
+    }
+  | {
+      readonly kind: 'filterable-list'
+      readonly title?: string
+      readonly placeholder?: string
+      readonly items: readonly MdxUiFilterItem[]
+    }
+  | {
+      readonly kind: 'sortable-table'
+      readonly title?: string
+      readonly searchable: boolean
+      readonly headers: readonly string[]
+      readonly rows: readonly (readonly string[])[]
+    }
+  | {
+      readonly kind: 'searchable-glossary'
+      readonly title?: string
+      readonly entries: readonly MdxUiGlossaryEntry[]
+    }
+  | {
+      readonly kind: 'expandable-json'
+      readonly title?: string
+      readonly collapsed: boolean
+      readonly raw: string
+    }
+  | {
+      readonly kind: 'diff-toggle'
+      readonly title?: string
+      readonly beforeLabel: string
+      readonly afterLabel: string
+      readonly before: string
+      readonly after: string
+    }
+  | {
+      readonly kind: 'variant-switch'
+      readonly title?: string
+      readonly variants: readonly MdxUiVariantItem[]
+    }
+  | {
+      readonly kind: 'inspect-drawer'
+      readonly title?: string
+      readonly items: readonly MdxUiInspectItem[]
+    }
+  | {
+      readonly kind: 'comparison-slider'
+      readonly title?: string
+      readonly leftLabel: string
+      readonly rightLabel: string
+      readonly leftText: string
+      readonly rightText: string
+      readonly initial: number
+    }
+  | {
+      readonly kind: 'interactive-checklist'
+      readonly title?: string
+      readonly signal?: string
+      readonly event?: string
+      readonly items: readonly MdxUiCheckTask[]
+    }
+  | {
+      readonly kind: 'guided-tour'
+      readonly title?: string
+      readonly stops: readonly MdxUiTourStop[]
+    }
+  | {
+      readonly kind: 'decision-wizard'
+      readonly title?: string
+      readonly steps: readonly MdxUiWizardStep[]
+    }
+  | {
+      readonly kind: 'quiz-card'
+      readonly question: string
+      readonly options: readonly string[]
+      readonly answerIndex: number
+      readonly explanation?: string
+    }
+  | {
+      readonly kind: 'spoiler'
+      readonly label: string
+      readonly revealLabel: string
+      readonly hideLabel: string
+      readonly children: readonly MdxUiNode[]
+    }
+  | {
+      readonly kind: 'flashcard'
+      readonly front: string
+      readonly back: string
+      readonly badge?: string
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'state-simulator'
+      readonly title?: string
+      readonly initial: string
+      readonly states: readonly MdxUiSimState[]
+    }
+  | {
+      readonly kind: 'playbook-runner'
+      readonly title?: string
+      readonly steps: readonly MdxUiPlaybookStep[]
+    }
+  | {
+      readonly kind: 'live-counter'
+      readonly label: string
+      readonly value: number
+      readonly step: number
+      readonly min?: number
+      readonly max?: number
+      readonly unit?: string
+      readonly tone: MdxUiTone
+      readonly signal?: string
+      readonly event?: string
+    }
+  | {
+      readonly kind: 'stopwatch'
+      readonly label: string
+      readonly autoStart: boolean
+    }
+  | {
+      readonly kind: 'countdown'
+      readonly label: string
+      readonly seconds: number
+      readonly autoStart: boolean
+      readonly tone: MdxUiTone
+    }
+  | {
+      readonly kind: 'live-toggle'
+      readonly label: string
+      readonly checked: boolean
+      readonly activeLabel: string
+      readonly inactiveLabel: string
+      readonly description?: string
+      readonly tone: MdxUiTone
+      readonly signal?: string
+      readonly event?: string
+    }
+  | {
+      readonly kind: 'live-select'
+      readonly label: string
+      readonly options: readonly string[]
+      readonly value: string
+      readonly tone: MdxUiTone
+      readonly signal?: string
+      readonly event?: string
+    }
+  | {
+      readonly kind: 'live-range'
+      readonly label: string
+      readonly min: number
+      readonly max: number
+      readonly step: number
+      readonly value: number
+      readonly unit?: string
+      readonly tone: MdxUiTone
+      readonly signal?: string
+      readonly event?: string
+    }
+  | {
+      readonly kind: 'live-feed'
+      readonly title?: string
+      readonly maxItems: number
+      readonly signal?: string
+      readonly entries: readonly MdxUiFeedEvent[]
+    }
+  | {
+      readonly kind: 'approval-gate'
+      readonly title: string
+      readonly summary?: string
+      readonly status: MdxUiApprovalStatus
+      readonly signal?: string
+      readonly approveEvent: string
+      readonly rejectEvent: string
+      readonly confirm: boolean
+    }
+  | {
+      readonly kind: 'quick-form'
+      readonly title?: string
+      readonly submitLabel: string
+      readonly signal?: string
+      readonly event?: string
+      readonly fields: readonly MdxUiFormField[]
+    }
 
 export type MdxUiFindingNode = Extract<MdxUiNode, { readonly kind: 'finding' }>
 
@@ -896,6 +1446,256 @@ export interface MdxUiShortcutItem {
   readonly scope?: string
 }
 
+export interface MdxUiFeasibilityItem {
+  readonly dimension: string
+  readonly verdict: MdxUiFeasibilityVerdict
+  readonly effort?: MdxUiEffortSize
+  readonly detail?: string
+  readonly mitigation?: string
+}
+
+export interface MdxUiAssumptionItem {
+  readonly statement: string
+  readonly status: MdxUiAssumptionStatus
+  readonly risk: MdxUiImpactLevel
+  readonly test?: string
+  readonly owner?: string
+}
+
+export interface MdxUiOpenQuestion {
+  readonly question: string
+  readonly blocking: boolean
+  readonly status: MdxUiQuestionStatus
+  readonly owner?: string
+  readonly defaultOption?: string
+  readonly options: readonly string[]
+  readonly children: readonly MdxUiNode[]
+}
+
+export interface MdxUiTradeoffRow {
+  readonly criterion: string
+  readonly weight?: string
+  readonly values: readonly string[]
+  readonly winner?: string
+}
+
+export interface MdxUiJourneyStage {
+  readonly stage: string
+  readonly actor?: string
+  readonly touchpoint?: string
+  readonly pain?: string
+  readonly opportunity?: string
+  readonly outcome?: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiPriorityItem {
+  readonly title: string
+  readonly quadrant: MdxUiPriorityQuadrant
+  readonly tag?: string
+  readonly note?: string
+  readonly recommended: boolean
+}
+
+export interface MdxUiShiftItem {
+  readonly area?: string
+  readonly before: string
+  readonly after: string
+  readonly impact?: string
+}
+
+export interface MdxUiWireRegion {
+  readonly label: string
+  readonly area: MdxUiWireRegionArea
+  readonly badge?: string
+  readonly note?: string
+  readonly tone: MdxUiTone
+  readonly items: readonly string[]
+}
+
+export interface MdxUiDecisionBranch {
+  readonly condition: string
+  readonly outcome: string
+  readonly action?: string
+  readonly recommended: boolean
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiNonGoalItem {
+  readonly item: string
+  readonly reason?: string
+  readonly revisitWhen?: string
+}
+
+export interface MdxUiRiskItem {
+  readonly risk: string
+  readonly likelihood: MdxUiImpactLevel
+  readonly impact: MdxUiImpactLevel
+  readonly mitigation?: string
+  readonly fallback?: string
+  readonly owner?: string
+}
+
+export interface MdxUiSlicePlanItem {
+  readonly slice: string
+  readonly title: string
+  readonly value?: string
+  readonly effort?: MdxUiEffortSize
+  readonly verification?: string
+  readonly status: MdxUiSliceStatus
+}
+
+export interface MdxUiSystemFlowHop {
+  readonly from: string
+  readonly to: string
+  readonly label?: string
+  readonly protocol?: string
+  readonly data?: string
+  readonly note?: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiAffectedSurface {
+  readonly surface: string
+  readonly change?: string
+  readonly impact: MdxUiImpactLevel
+  readonly compat?: string
+}
+
+export interface MdxUiDepLink {
+  readonly item: string
+  readonly kind: MdxUiDepLinkKind
+  readonly status: MdxUiDepLinkStatus
+  readonly owner?: string
+  readonly note?: string
+}
+
+export interface MdxUiSuccessCriterion {
+  readonly metric: string
+  readonly baseline?: string
+  readonly target: string
+  readonly method?: string
+  readonly mustHave: boolean
+}
+
+export interface MdxUiRolloutPhase {
+  readonly phase: string
+  readonly audience?: string
+  readonly gate?: string
+  readonly duration?: string
+  readonly status: MdxUiRolloutPhaseStatus
+}
+
+export interface MdxUiEffortTask {
+  readonly area: string
+  readonly size?: MdxUiEffortSize
+  readonly estimate?: string
+  readonly owner?: string
+  readonly note?: string
+}
+
+export interface MdxUiStateFlowNode {
+  readonly state: string
+  readonly description?: string
+  readonly transitions: readonly string[]
+  readonly terminal: boolean
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiPollOption {
+  readonly label: string
+  readonly votes: number
+  readonly note?: string
+}
+
+export interface MdxUiBudgetStage {
+  readonly name: string
+  readonly ms: number
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiConvertOption {
+  readonly label: string
+  readonly factor: number
+  readonly unit: string
+}
+
+export interface MdxUiFilterItem {
+  readonly label: string
+  readonly tag?: string
+  readonly detail?: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiGlossaryEntry {
+  readonly term: string
+  readonly definition: string
+  readonly tag?: string
+}
+
+export interface MdxUiVariantItem {
+  readonly label: string
+  readonly badge?: string
+  readonly children: readonly MdxUiNode[]
+}
+
+export interface MdxUiInspectItem {
+  readonly label: string
+  readonly badge?: string
+  readonly tone: MdxUiTone
+  readonly children: readonly MdxUiNode[]
+}
+
+export interface MdxUiCheckTask {
+  readonly label: string
+  readonly checked: boolean
+  readonly note?: string
+}
+
+export interface MdxUiTourStop {
+  readonly title: string
+  readonly badge?: string
+  readonly children: readonly MdxUiNode[]
+}
+
+export interface MdxUiWizardStep {
+  readonly prompt: string
+  readonly yesLabel: string
+  readonly noLabel: string
+  readonly yesResult?: string
+  readonly noResult?: string
+}
+
+export interface MdxUiSimState {
+  readonly state: string
+  readonly description?: string
+  readonly next: readonly string[]
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiPlaybookStep {
+  readonly title: string
+  readonly command?: string
+  readonly check?: string
+  readonly note?: string
+}
+
+export interface MdxUiFeedEvent {
+  readonly time?: string
+  readonly label: string
+  readonly detail?: string
+  readonly tone: MdxUiTone
+}
+
+export interface MdxUiFormField {
+  readonly name: string
+  readonly label: string
+  readonly kind: MdxUiFormFieldKind
+  readonly placeholder?: string
+  readonly defaultValue?: string
+  readonly options: readonly string[]
+}
+
 export interface MdxUiBlock {
   readonly nodes: readonly MdxUiNode[]
 }
@@ -998,6 +1798,75 @@ const TOP_LEVEL_TAGS = new Set([
   'KeyboardShortcuts',
   'Slot',
   'SignalAction',
+  'IdeaCard',
+  'Feasibility',
+  'ScopeFence',
+  'AssumptionList',
+  'Hypothesis',
+  'OpenQuestions',
+  'TradeoffMatrix',
+  'UserJourney',
+  'PriorityMap',
+  'ConceptShift',
+  'Wireframe',
+  'ProblemFrame',
+  'Persona',
+  'Scenario',
+  'DecisionTree',
+  'NonGoals',
+  'RiskRegister',
+  'TracerBullet',
+  'SlicePlan',
+  'SystemFlow',
+  'BlastRadius',
+  'DependencyMap',
+  'SuccessCriteria',
+  'RolloutPlan',
+  'EffortBreakdown',
+  'StateFlow',
+  'Poll',
+  'Ranker',
+  'OptionPicker',
+  'ProsConsVoter',
+  'ConfidenceSlider',
+  'ImpactEstimator',
+  'ScopeToggle',
+  'EffortSizer',
+  'RiskSlider',
+  'BudgetAllocator',
+  'WhatIf',
+  'CostCalculator',
+  'LatencyBudget',
+  'CapacityPlanner',
+  'RolloutDial',
+  'ABTestCalc',
+  'SLACalculator',
+  'UnitConverter',
+  'FilterableList',
+  'SortableTable',
+  'SearchableGlossary',
+  'ExpandableJson',
+  'DiffToggle',
+  'VariantSwitch',
+  'InspectDrawer',
+  'ComparisonSlider',
+  'InteractiveChecklist',
+  'GuidedTour',
+  'DecisionWizard',
+  'QuizCard',
+  'Spoiler',
+  'Flashcard',
+  'StateSimulator',
+  'PlaybookRunner',
+  'LiveCounter',
+  'Stopwatch',
+  'Countdown',
+  'LiveToggle',
+  'LiveSelect',
+  'LiveRange',
+  'LiveFeed',
+  'ApprovalGate',
+  'QuickForm',
 ])
 
 const ALL_ALLOWED_TAGS = new Set([
@@ -1047,6 +1916,43 @@ const ALL_ALLOWED_TAGS = new Set([
   'Plan',
   'Param',
   'Shortcut',
+  'FeasibilityItem',
+  'InScope',
+  'OutOfScope',
+  'Later',
+  'Assumption',
+  'Question',
+  'TradeoffRow',
+  'JourneyStage',
+  'PriorityItem',
+  'ShiftItem',
+  'WireRegion',
+  'Region',
+  'Branch',
+  'NonGoal',
+  'RiskItem',
+  'SliceItem',
+  'FlowHop',
+  'AffectedSurface',
+  'DepLink',
+  'Criterion',
+  'RolloutPhase',
+  'EffortTask',
+  'StateNode',
+  'PollOption',
+  'BudgetStage',
+  'ConvertOption',
+  'FilterItem',
+  'GlossaryEntry',
+  'Variant',
+  'InspectItem',
+  'CheckTask',
+  'TourStop',
+  'WizardStep',
+  'SimState',
+  'PlaybookStep',
+  'FeedEvent',
+  'FormField',
 ])
 
 const RAW_TEXT_TAGS = new Set([
@@ -1057,10 +1963,11 @@ const RAW_TEXT_TAGS = new Set([
   'Request',
   'Response',
   'SqlQuery',
+  'ExpandableJson',
 ])
 
 const TOP_LEVEL_TAG_HINT =
-  /<(?:Callout|Card|Metric|Badge|Progress|Grid|Stack|Row|Tabs|Details|Steps|KeyValue|BarChart|Mermaid|Diff|CodeBlock|Terminal|Timeline|FileTree|Compare|Table|ReviewList|Finding|Checklist|Http|Endpoint|Log|Sparkline|DonutChart|Command|FileRef|Kbd|StatusDot|TagList|Rating|Avatar|LinkCard|Banner|Accordion|Quote|Divider|ProsCons|DefinitionList|TestResults|EnvVars|Schema|Changelog|GitCommit|Gauge|Heatmap|Roadmap|Pill|CopyText|Timestamp|Breadcrumb|ColorSwatch|Pipeline|ServiceStatus|AlertRule|DependencyList|PermissionMatrix|Benchmark|Trace|SqlQuery|Vulnerability|Migration|StatRow|StackedBar|Funnel|Scorecard|Matrix|Kanban|DecisionRecord|ReleaseNotes|IssueCard|PullRequest|EmptyState|FeatureGrid|PricingTable|ApiParamList|KeyboardShortcuts|Slot|SignalAction)(?=[\s/>])/
+  /<(?:Callout|Card|Metric|Badge|Progress|Grid|Stack|Row|Tabs|Details|Steps|KeyValue|BarChart|Mermaid|Diff|CodeBlock|Terminal|Timeline|FileTree|Compare|Table|ReviewList|Finding|Checklist|Http|Endpoint|Log|Sparkline|DonutChart|Command|FileRef|Kbd|StatusDot|TagList|Rating|Avatar|LinkCard|Banner|Accordion|Quote|Divider|ProsCons|DefinitionList|TestResults|EnvVars|Schema|Changelog|GitCommit|Gauge|Heatmap|Roadmap|Pill|CopyText|Timestamp|Breadcrumb|ColorSwatch|Pipeline|ServiceStatus|AlertRule|DependencyList|PermissionMatrix|Benchmark|Trace|SqlQuery|Vulnerability|Migration|StatRow|StackedBar|Funnel|Scorecard|Matrix|Kanban|DecisionRecord|ReleaseNotes|IssueCard|PullRequest|EmptyState|FeatureGrid|PricingTable|ApiParamList|KeyboardShortcuts|Slot|SignalAction|IdeaCard|Feasibility|ScopeFence|AssumptionList|Hypothesis|OpenQuestions|TradeoffMatrix|UserJourney|PriorityMap|ConceptShift|Wireframe|ProblemFrame|Persona|Scenario|DecisionTree|NonGoals|RiskRegister|TracerBullet|SlicePlan|SystemFlow|BlastRadius|DependencyMap|SuccessCriteria|RolloutPlan|EffortBreakdown|StateFlow|Poll|Ranker|OptionPicker|ProsConsVoter|ConfidenceSlider|ImpactEstimator|ScopeToggle|EffortSizer|RiskSlider|BudgetAllocator|WhatIf|CostCalculator|LatencyBudget|CapacityPlanner|RolloutDial|ABTestCalc|SLACalculator|UnitConverter|FilterableList|SortableTable|SearchableGlossary|ExpandableJson|DiffToggle|VariantSwitch|InspectDrawer|ComparisonSlider|InteractiveChecklist|GuidedTour|DecisionWizard|QuizCard|Spoiler|Flashcard|StateSimulator|PlaybookRunner|LiveCounter|Stopwatch|Countdown|LiveToggle|LiveSelect|LiveRange|LiveFeed|ApprovalGate|QuickForm)(?=[\s/>])/
 
 const STATUS_DOT_KINDS = new Set<MdxUiStatusDotKind>([
   'online',
@@ -1118,6 +2025,62 @@ const API_PARAM_LOCATIONS = new Set<MdxUiApiParamLocation>([
   'body',
   'cookie',
 ])
+const IDEA_STAGES = new Set<MdxUiIdeaStage>([
+  'spark',
+  'exploring',
+  'recommended',
+  'validated',
+  'parked',
+])
+const IMPACT_LEVELS = new Set<MdxUiImpactLevel>(['high', 'medium', 'low'])
+const EFFORT_SIZES = new Set<MdxUiEffortSize>(['xs', 's', 'm', 'l', 'xl'])
+const FEASIBILITY_VERDICTS = new Set<MdxUiFeasibilityVerdict>([
+  'feasible',
+  'conditional',
+  'risky',
+  'blocked',
+])
+const ASSUMPTION_STATUSES = new Set<MdxUiAssumptionStatus>([
+  'unvalidated',
+  'validating',
+  'validated',
+  'invalidated',
+])
+const HYPOTHESIS_STATUSES = new Set<MdxUiHypothesisStatus>([
+  'draft',
+  'proposed',
+  'testing',
+  'proven',
+  'disproven',
+])
+const QUESTION_STATUSES = new Set<MdxUiQuestionStatus>(['open', 'answered', 'deferred'])
+const PRIORITY_QUADRANTS = new Set<MdxUiPriorityQuadrant>([
+  'quick-wins',
+  'big-bets',
+  'fill-ins',
+  'defer',
+])
+const WIREFRAME_DEVICES = new Set<MdxUiWireframeDevice>(['desktop', 'mobile', 'modal', 'panel'])
+const WIRE_REGION_AREAS = new Set<MdxUiWireRegionArea>([
+  'header',
+  'sidebar',
+  'main',
+  'aside',
+  'footer',
+  'banner',
+  'actions',
+])
+const SLICE_STATUSES = new Set<MdxUiSliceStatus>(['now', 'next', 'later', 'optional'])
+const DEP_LINK_KINDS = new Set<MdxUiDepLinkKind>(['requires', 'blocks', 'unlocks', 'external'])
+const DEP_LINK_STATUSES = new Set<MdxUiDepLinkStatus>(['ready', 'pending', 'blocked', 'unknown'])
+const ROLLOUT_PHASE_STATUSES = new Set<MdxUiRolloutPhaseStatus>(['ready', 'active', 'planned'])
+const APPROVAL_STATUSES = new Set<MdxUiApprovalStatus>([
+  'pending',
+  'approved',
+  'changes-requested',
+  'on-hold',
+])
+const FORM_FIELD_KINDS = new Set<MdxUiFormFieldKind>(['text', 'select', 'toggle'])
 const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
 
 const TONES = new Set<MdxUiTone>(['neutral', 'info', 'success', 'warning', 'danger'])
@@ -3314,6 +4277,1465 @@ function convertElement(el: RawElement): MdxUiNode | null {
         tone: asTone(el.attrs.tone),
         ...(payload !== undefined ? { payload } : {}),
         confirm: asBoolean(el.attrs.confirm, false),
+      }
+    }
+    case 'IdeaCard': {
+      const title = asString(el.attrs.title)
+      if (!title) return null
+      const rawStage = asString(el.attrs.stage ?? el.attrs.status)?.toLowerCase()
+      const stage: MdxUiIdeaStage =
+        rawStage && IDEA_STAGES.has(rawStage as MdxUiIdeaStage)
+          ? (rawStage as MdxUiIdeaStage)
+          : 'exploring'
+      const rawImpact = asString(el.attrs.impact)?.toLowerCase()
+      const impact =
+        rawImpact && IMPACT_LEVELS.has(rawImpact as MdxUiImpactLevel)
+          ? (rawImpact as MdxUiImpactLevel)
+          : undefined
+      const rawEffort = asString(el.attrs.effort)?.toLowerCase()
+      const effort =
+        rawEffort && EFFORT_SIZES.has(rawEffort as MdxUiEffortSize)
+          ? (rawEffort as MdxUiEffortSize)
+          : undefined
+      const rawConfidence = asString(el.attrs.confidence)?.toLowerCase()
+      const confidence =
+        rawConfidence && IMPACT_LEVELS.has(rawConfidence as MdxUiImpactLevel)
+          ? (rawConfidence as MdxUiImpactLevel)
+          : undefined
+      const children = convertChildren(el.children)
+      if (!children) return null
+      return {
+        kind: 'idea-card',
+        title,
+        summary: asString(el.attrs.summary ?? el.attrs.thesis),
+        stage,
+        impact,
+        effort,
+        confidence,
+        audience: asString(el.attrs.audience ?? el.attrs.for),
+        nextStep: asString(el.attrs.nextStep ?? el.attrs.next),
+        children,
+      }
+    }
+    case 'Feasibility': {
+      const items: MdxUiFeasibilityItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'FeasibilityItem' && child.tag !== 'Item') return null
+        const dimension = asString(child.attrs.dimension ?? child.attrs.area ?? child.attrs.label)
+        if (!dimension) return null
+        const rawV = asString(child.attrs.verdict ?? child.attrs.status)?.toLowerCase()
+        const verdict: MdxUiFeasibilityVerdict =
+          rawV && FEASIBILITY_VERDICTS.has(rawV as MdxUiFeasibilityVerdict)
+            ? (rawV as MdxUiFeasibilityVerdict)
+            : 'feasible'
+        const rawEff = asString(child.attrs.effort)?.toLowerCase()
+        const effort =
+          rawEff && EFFORT_SIZES.has(rawEff as MdxUiEffortSize)
+            ? (rawEff as MdxUiEffortSize)
+            : undefined
+        items.push({
+          dimension,
+          verdict,
+          effort,
+          detail: asString(child.attrs.detail) ?? (plainTextOf(child.children) || undefined),
+          mitigation: asString(child.attrs.mitigation ?? child.attrs.blocker),
+        })
+      }
+      if (items.length === 0) return null
+      const rawVerdict = asString(el.attrs.verdict ?? el.attrs.status)?.toLowerCase()
+      const derivedVerdict: MdxUiFeasibilityVerdict = items.some((i) => i.verdict === 'blocked')
+        ? 'blocked'
+        : items.some((i) => i.verdict === 'risky')
+          ? 'risky'
+          : items.some((i) => i.verdict === 'conditional')
+            ? 'conditional'
+            : 'feasible'
+      const verdict: MdxUiFeasibilityVerdict =
+        rawVerdict && FEASIBILITY_VERDICTS.has(rawVerdict as MdxUiFeasibilityVerdict)
+          ? (rawVerdict as MdxUiFeasibilityVerdict)
+          : derivedVerdict
+      const rawEffort = asString(el.attrs.effort)?.toLowerCase()
+      const effort =
+        rawEffort && EFFORT_SIZES.has(rawEffort as MdxUiEffortSize)
+          ? (rawEffort as MdxUiEffortSize)
+          : undefined
+      return {
+        kind: 'feasibility',
+        title: asString(el.attrs.title),
+        verdict,
+        effort,
+        summary: asString(el.attrs.summary),
+        items,
+      }
+    }
+    case 'ScopeFence': {
+      const inScope: string[] = [...(asStringArray(el.attrs.inScope ?? el.attrs.in) ?? [])]
+      const outOfScope: string[] = [...(asStringArray(el.attrs.outOfScope ?? el.attrs.out) ?? [])]
+      const later: string[] = [...(asStringArray(el.attrs.later ?? el.attrs.stretch) ?? [])]
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        const text = asString(child.attrs.label ?? child.attrs.text) ?? plainTextOf(child.children)
+        if (!text) return null
+        if (child.tag === 'InScope') inScope.push(text)
+        else if (child.tag === 'OutOfScope') outOfScope.push(text)
+        else if (child.tag === 'Later') later.push(text)
+        else return null
+      }
+      if (inScope.length === 0 && outOfScope.length === 0 && later.length === 0) return null
+      return {
+        kind: 'scope-fence',
+        title: asString(el.attrs.title),
+        inScope,
+        outOfScope,
+        later,
+      }
+    }
+    case 'AssumptionList': {
+      const items: MdxUiAssumptionItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Assumption' && child.tag !== 'Item') return null
+        const statement =
+          asString(child.attrs.statement ?? child.attrs.title) ?? plainTextOf(child.children)
+        if (!statement) return null
+        const rawStatus = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiAssumptionStatus =
+          rawStatus && ASSUMPTION_STATUSES.has(rawStatus as MdxUiAssumptionStatus)
+            ? (rawStatus as MdxUiAssumptionStatus)
+            : 'unvalidated'
+        const rawRisk = asString(child.attrs.risk ?? child.attrs.impact)?.toLowerCase()
+        const risk: MdxUiImpactLevel =
+          rawRisk && IMPACT_LEVELS.has(rawRisk as MdxUiImpactLevel)
+            ? (rawRisk as MdxUiImpactLevel)
+            : 'medium'
+        items.push({
+          statement,
+          status,
+          risk,
+          test: asString(child.attrs.test ?? child.attrs.check ?? child.attrs.validation),
+          owner: asString(child.attrs.owner),
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'assumption-list', title: asString(el.attrs.title), items }
+    }
+    case 'Hypothesis': {
+      const title = asString(el.attrs.title)
+      const belief = asString(el.attrs.belief)
+      const change = asString(el.attrs.change ?? el.attrs.if)
+      const outcome = asString(el.attrs.outcome ?? el.attrs.then)
+      const metric = asString(el.attrs.metric ?? el.attrs.measure)
+      const children = convertChildren(el.children)
+      if (!children) return null
+      if (!title && !belief && !change && !outcome && children.length === 0) return null
+      const rawStatus = asString(el.attrs.status)?.toLowerCase()
+      const status: MdxUiHypothesisStatus =
+        rawStatus && HYPOTHESIS_STATUSES.has(rawStatus as MdxUiHypothesisStatus)
+          ? (rawStatus as MdxUiHypothesisStatus)
+          : 'proposed'
+      const rawConfidence = asString(el.attrs.confidence)?.toLowerCase()
+      const confidence =
+        rawConfidence && IMPACT_LEVELS.has(rawConfidence as MdxUiImpactLevel)
+          ? (rawConfidence as MdxUiImpactLevel)
+          : undefined
+      const rawEffort = asString(el.attrs.effort)?.toLowerCase()
+      const effort =
+        rawEffort && EFFORT_SIZES.has(rawEffort as MdxUiEffortSize)
+          ? (rawEffort as MdxUiEffortSize)
+          : undefined
+      return {
+        kind: 'hypothesis',
+        title,
+        status,
+        belief,
+        change,
+        outcome,
+        metric,
+        confidence,
+        effort,
+        killCriteria: asString(el.attrs.killCriteria ?? el.attrs.stopIf),
+        children,
+      }
+    }
+    case 'OpenQuestions': {
+      const items: MdxUiOpenQuestion[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Question' && child.tag !== 'Item') return null
+        const explicitQuestion = asString(child.attrs.question ?? child.attrs.title)
+        const question = explicitQuestion ?? plainTextOf(child.children)
+        if (!question) return null
+        const qChildren = explicitQuestion ? convertChildren(child.children) : []
+        if (!qChildren) return null
+        const rawStatus = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiQuestionStatus =
+          rawStatus && QUESTION_STATUSES.has(rawStatus as MdxUiQuestionStatus)
+            ? (rawStatus as MdxUiQuestionStatus)
+            : 'open'
+        items.push({
+          question,
+          blocking: asBoolean(child.attrs.blocking, false),
+          status,
+          owner: asString(child.attrs.owner),
+          defaultOption: asString(child.attrs.defaultOption ?? child.attrs.default),
+          options: asStringArray(child.attrs.options) ?? [],
+          children: qChildren,
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'open-questions', title: asString(el.attrs.title), items }
+    }
+    case 'TradeoffMatrix': {
+      const options = asStringArray(el.attrs.options ?? el.attrs.columns) ?? []
+      if (options.length === 0) return null
+      const rows: MdxUiTradeoffRow[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'TradeoffRow' && child.tag !== 'Row' && child.tag !== 'Item') return null
+        const criterion = asString(child.attrs.criterion ?? child.attrs.label ?? child.attrs.name)
+        const values = asStringArray(child.attrs.values ?? child.attrs.cells) ?? []
+        if (!criterion || values.length === 0) return null
+        rows.push({
+          criterion,
+          weight: asString(child.attrs.weight),
+          values,
+          winner: asString(child.attrs.winner),
+        })
+      }
+      if (rows.length === 0) return null
+      return {
+        kind: 'tradeoff-matrix',
+        title: asString(el.attrs.title),
+        options,
+        recommended: asString(el.attrs.recommended),
+        rows,
+      }
+    }
+    case 'UserJourney': {
+      const stages: MdxUiJourneyStage[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'JourneyStage' && child.tag !== 'Stage' && child.tag !== 'Item')
+          return null
+        const stage = asString(child.attrs.stage ?? child.attrs.title ?? child.attrs.label)
+        if (!stage) return null
+        const body = plainTextOf(child.children) || undefined
+        stages.push({
+          stage,
+          actor: asString(child.attrs.actor),
+          touchpoint: asString(child.attrs.touchpoint ?? child.attrs.surface),
+          pain: asString(child.attrs.pain ?? child.attrs.friction),
+          opportunity: asString(child.attrs.opportunity ?? child.attrs.idea),
+          outcome: asString(child.attrs.outcome) ?? body,
+          tone: asTone(child.attrs.tone, 'neutral'),
+        })
+      }
+      if (stages.length === 0) return null
+      return {
+        kind: 'user-journey',
+        title: asString(el.attrs.title),
+        persona: asString(el.attrs.persona ?? el.attrs.actor),
+        stages,
+      }
+    }
+    case 'PriorityMap': {
+      const items: MdxUiPriorityItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'PriorityItem' && child.tag !== 'Item') return null
+        const title =
+          asString(child.attrs.title ?? child.attrs.label) ?? plainTextOf(child.children)
+        if (!title) return null
+        const rawQuad = asString(child.attrs.quadrant ?? child.attrs.bucket)?.toLowerCase()
+        let quadrant: MdxUiPriorityQuadrant = 'quick-wins'
+        if (rawQuad && PRIORITY_QUADRANTS.has(rawQuad as MdxUiPriorityQuadrant)) {
+          quadrant = rawQuad as MdxUiPriorityQuadrant
+        } else {
+          const impact = asString(child.attrs.impact)?.toLowerCase()
+          const effort = asString(child.attrs.effort)?.toLowerCase()
+          const highImpact = impact !== 'low'
+          const highEffort = effort === 'high' || effort === 'l' || effort === 'xl'
+          quadrant = highImpact
+            ? highEffort
+              ? 'big-bets'
+              : 'quick-wins'
+            : highEffort
+              ? 'defer'
+              : 'fill-ins'
+        }
+        const explicitNote = asString(child.attrs.note ?? child.attrs.detail)
+        const note =
+          explicitNote ??
+          (asString(child.attrs.title) ? plainTextOf(child.children) || undefined : undefined)
+        items.push({
+          title,
+          quadrant,
+          tag: asString(child.attrs.tag ?? child.attrs.badge),
+          note,
+          recommended: asBoolean(child.attrs.recommended, false),
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'priority-map', title: asString(el.attrs.title), items }
+    }
+    case 'ConceptShift': {
+      const items: MdxUiShiftItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'ShiftItem' && child.tag !== 'Item') return null
+        const before = asString(child.attrs.before ?? child.attrs.from ?? child.attrs.today)
+        const after = asString(child.attrs.after ?? child.attrs.to ?? child.attrs.proposed)
+        if (!before || !after) return null
+        items.push({
+          area: asString(child.attrs.area ?? child.attrs.label),
+          before,
+          after,
+          impact:
+            asString(child.attrs.impact ?? child.attrs.why) ??
+            (plainTextOf(child.children) || undefined),
+        })
+      }
+      if (items.length === 0) return null
+      return {
+        kind: 'concept-shift',
+        title: asString(el.attrs.title),
+        beforeLabel: asString(el.attrs.beforeLabel) ?? 'Today',
+        afterLabel: asString(el.attrs.afterLabel) ?? 'Proposed',
+        items,
+      }
+    }
+    case 'Wireframe': {
+      const rawDevice = asString(el.attrs.device ?? el.attrs.frame)?.toLowerCase()
+      const device: MdxUiWireframeDevice =
+        rawDevice && WIREFRAME_DEVICES.has(rawDevice as MdxUiWireframeDevice)
+          ? (rawDevice as MdxUiWireframeDevice)
+          : 'desktop'
+      const regions: MdxUiWireRegion[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'WireRegion' && child.tag !== 'Region' && child.tag !== 'Item')
+          return null
+        const label = asString(child.attrs.label ?? child.attrs.title)
+        if (!label) return null
+        const rawArea = asString(child.attrs.area ?? child.attrs.slot)?.toLowerCase()
+        const area: MdxUiWireRegionArea =
+          rawArea && WIRE_REGION_AREAS.has(rawArea as MdxUiWireRegionArea)
+            ? (rawArea as MdxUiWireRegionArea)
+            : 'main'
+        regions.push({
+          label,
+          area,
+          badge: asString(child.attrs.badge),
+          note: asString(child.attrs.note) ?? (plainTextOf(child.children) || undefined),
+          tone: asTone(child.attrs.tone, 'neutral'),
+          items: asStringArray(child.attrs.items) ?? [],
+        })
+      }
+      if (regions.length === 0) return null
+      return {
+        kind: 'wireframe',
+        title: asString(el.attrs.title),
+        device,
+        caption: asString(el.attrs.caption),
+        regions,
+      }
+    }
+    case 'ProblemFrame': {
+      const title = asString(el.attrs.title)
+      if (!title) return null
+      const children = convertChildren(el.children)
+      if (!children) return null
+      const rawUrg = asString(el.attrs.urgency ?? el.attrs.priority)?.toLowerCase()
+      const urgency: MdxUiImpactLevel =
+        rawUrg && IMPACT_LEVELS.has(rawUrg as MdxUiImpactLevel)
+          ? (rawUrg as MdxUiImpactLevel)
+          : 'medium'
+      return {
+        kind: 'problem-frame',
+        title,
+        who: asString(el.attrs.who ?? el.attrs.audience),
+        problem: asString(el.attrs.problem ?? el.attrs.symptom),
+        rootCause: asString(el.attrs.rootCause ?? el.attrs.cause),
+        costOfInaction: asString(el.attrs.costOfInaction ?? el.attrs.cost),
+        evidence: asString(el.attrs.evidence),
+        urgency,
+        children,
+      }
+    }
+    case 'Persona': {
+      const name = asString(el.attrs.name ?? el.attrs.title)
+      if (!name) return null
+      return {
+        kind: 'persona',
+        name,
+        role: asString(el.attrs.role),
+        goal: asString(el.attrs.goal),
+        pain: asString(el.attrs.pain ?? el.attrs.friction),
+        context: asString(el.attrs.context) ?? (plainTextOf(el.children) || undefined),
+        quote: asString(el.attrs.quote),
+        needs: asStringArray(el.attrs.needs) ?? [],
+        tone: asTone(el.attrs.tone, 'info'),
+      }
+    }
+    case 'Scenario': {
+      const title = asString(el.attrs.title)
+      if (!title) return null
+      const children = convertChildren(el.children)
+      if (!children) return null
+      return {
+        kind: 'scenario',
+        title,
+        actor: asString(el.attrs.actor ?? el.attrs.persona),
+        given: asString(el.attrs.given),
+        when: asString(el.attrs.when),
+        then: asString(el.attrs.then),
+        edgeCase: asString(el.attrs.edgeCase ?? el.attrs.edge),
+        outcome: asString(el.attrs.outcome),
+        tone: asTone(el.attrs.tone, 'info'),
+        children,
+      }
+    }
+    case 'DecisionTree': {
+      const root = asString(el.attrs.root ?? el.attrs.question ?? el.attrs.prompt)
+      if (!root) return null
+      const branches: MdxUiDecisionBranch[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Branch' && child.tag !== 'Option' && child.tag !== 'Item') return null
+        const condition = asString(child.attrs.condition ?? child.attrs.if ?? child.attrs.when)
+        const outcome =
+          asString(child.attrs.outcome ?? child.attrs.then ?? child.attrs.choose) ??
+          plainTextOf(child.children)
+        if (!condition || !outcome) return null
+        branches.push({
+          condition,
+          outcome,
+          action: asString(child.attrs.action ?? child.attrs.next),
+          recommended: asBoolean(child.attrs.recommended, false),
+          tone: asTone(child.attrs.tone, 'neutral'),
+        })
+      }
+      if (branches.length === 0) return null
+      return {
+        kind: 'decision-tree',
+        title: asString(el.attrs.title),
+        root,
+        branches,
+      }
+    }
+    case 'NonGoals': {
+      const items: MdxUiNonGoalItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'NonGoal' && child.tag !== 'Item') return null
+        const explicitItem = asString(child.attrs.item ?? child.attrs.title ?? child.attrs.label)
+        const item = explicitItem ?? plainTextOf(child.children)
+        if (!item) return null
+        const reason =
+          asString(child.attrs.reason ?? child.attrs.why) ??
+          (explicitItem ? plainTextOf(child.children) || undefined : undefined)
+        items.push({
+          item,
+          reason,
+          revisitWhen: asString(child.attrs.revisitWhen ?? child.attrs.revisit),
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'non-goals', title: asString(el.attrs.title), items }
+    }
+    case 'RiskRegister': {
+      const items: MdxUiRiskItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'RiskItem' && child.tag !== 'Item') return null
+        const risk = asString(child.attrs.risk ?? child.attrs.title) ?? plainTextOf(child.children)
+        if (!risk) return null
+        const rawL = asString(child.attrs.likelihood ?? child.attrs.probability)?.toLowerCase()
+        const likelihood: MdxUiImpactLevel =
+          rawL && IMPACT_LEVELS.has(rawL as MdxUiImpactLevel)
+            ? (rawL as MdxUiImpactLevel)
+            : 'medium'
+        const rawI = asString(child.attrs.impact ?? child.attrs.severity)?.toLowerCase()
+        const impact: MdxUiImpactLevel =
+          rawI && IMPACT_LEVELS.has(rawI as MdxUiImpactLevel)
+            ? (rawI as MdxUiImpactLevel)
+            : 'medium'
+        items.push({
+          risk,
+          likelihood,
+          impact,
+          mitigation: asString(child.attrs.mitigation),
+          fallback: asString(child.attrs.fallback ?? child.attrs.planB),
+          owner: asString(child.attrs.owner),
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'risk-register', title: asString(el.attrs.title), items }
+    }
+    case 'TracerBullet': {
+      const title = asString(el.attrs.title)
+      if (!title) return null
+      const children = convertChildren(el.children)
+      if (!children) return null
+      const rawEff = asString(el.attrs.effort)?.toLowerCase()
+      const effort =
+        rawEff && EFFORT_SIZES.has(rawEff as MdxUiEffortSize)
+          ? (rawEff as MdxUiEffortSize)
+          : undefined
+      return {
+        kind: 'tracer-bullet',
+        title,
+        goal: asString(el.attrs.goal ?? el.attrs.summary),
+        effort,
+        proves: asString(el.attrs.proves ?? el.attrs.validates),
+        cuts: asStringArray(el.attrs.cuts ?? el.attrs.shortcuts) ?? [],
+        layers: asStringArray(el.attrs.layers) ?? [],
+        demo: asString(el.attrs.demo ?? el.attrs.check),
+        exitCriteria: asString(el.attrs.exitCriteria ?? el.attrs.doneWhen),
+        children,
+      }
+    }
+    case 'SlicePlan': {
+      const slices: MdxUiSlicePlanItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'SliceItem' && child.tag !== 'Item') return null
+        const slice = asString(child.attrs.slice ?? child.attrs.id) ?? `v${slices.length + 1}`
+        const title = asString(child.attrs.title ?? child.attrs.label)
+        if (!title) return null
+        const rawEff = asString(child.attrs.effort)?.toLowerCase()
+        const effort =
+          rawEff && EFFORT_SIZES.has(rawEff as MdxUiEffortSize)
+            ? (rawEff as MdxUiEffortSize)
+            : undefined
+        const rawSt = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiSliceStatus =
+          rawSt && SLICE_STATUSES.has(rawSt as MdxUiSliceStatus)
+            ? (rawSt as MdxUiSliceStatus)
+            : 'next'
+        slices.push({
+          slice,
+          title,
+          value: asString(child.attrs.value) ?? (plainTextOf(child.children) || undefined),
+          effort,
+          verification: asString(child.attrs.verification ?? child.attrs.check),
+          status,
+        })
+      }
+      if (slices.length === 0) return null
+      return { kind: 'slice-plan', title: asString(el.attrs.title), slices }
+    }
+    case 'SystemFlow': {
+      const hops: MdxUiSystemFlowHop[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'FlowHop' && child.tag !== 'Item') return null
+        const from = asString(child.attrs.from)
+        const to = asString(child.attrs.to)
+        if (!from || !to) return null
+        hops.push({
+          from,
+          to,
+          label: asString(child.attrs.label ?? child.attrs.action),
+          protocol: asString(child.attrs.protocol ?? child.attrs.transport),
+          data: asString(child.attrs.data ?? child.attrs.payload),
+          note: asString(child.attrs.note) ?? (plainTextOf(child.children) || undefined),
+          tone: asTone(child.attrs.tone, 'info'),
+        })
+      }
+      if (hops.length === 0) return null
+      return { kind: 'system-flow', title: asString(el.attrs.title), hops }
+    }
+    case 'BlastRadius': {
+      const surfaces: MdxUiAffectedSurface[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'AffectedSurface' && child.tag !== 'Item') return null
+        const surface = asString(child.attrs.surface ?? child.attrs.area ?? child.attrs.name)
+        if (!surface) return null
+        const rawImp = asString(child.attrs.impact ?? child.attrs.risk)?.toLowerCase()
+        const impact: MdxUiImpactLevel =
+          rawImp && IMPACT_LEVELS.has(rawImp as MdxUiImpactLevel)
+            ? (rawImp as MdxUiImpactLevel)
+            : 'medium'
+        surfaces.push({
+          surface,
+          change: asString(child.attrs.change) ?? (plainTextOf(child.children) || undefined),
+          impact,
+          compat: asString(child.attrs.compat ?? child.attrs.compatibility),
+        })
+      }
+      if (surfaces.length === 0) return null
+      const rawRisk = asString(el.attrs.risk ?? el.attrs.impact)?.toLowerCase()
+      const derivedRisk: MdxUiImpactLevel = surfaces.some((s) => s.impact === 'high')
+        ? 'high'
+        : surfaces.some((s) => s.impact === 'medium')
+          ? 'medium'
+          : 'low'
+      const risk: MdxUiImpactLevel =
+        rawRisk && IMPACT_LEVELS.has(rawRisk as MdxUiImpactLevel)
+          ? (rawRisk as MdxUiImpactLevel)
+          : derivedRisk
+      return {
+        kind: 'blast-radius',
+        title: asString(el.attrs.title),
+        risk,
+        rollback: asString(el.attrs.rollback),
+        surfaces,
+      }
+    }
+    case 'DependencyMap': {
+      const links: MdxUiDepLink[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'DepLink' && child.tag !== 'Item') return null
+        const item = asString(child.attrs.item ?? child.attrs.name ?? child.attrs.title)
+        if (!item) return null
+        const rawKind = asString(child.attrs.kind ?? child.attrs.relation)?.toLowerCase()
+        const kind: MdxUiDepLinkKind =
+          rawKind && DEP_LINK_KINDS.has(rawKind as MdxUiDepLinkKind)
+            ? (rawKind as MdxUiDepLinkKind)
+            : 'requires'
+        const rawStatus = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiDepLinkStatus =
+          rawStatus && DEP_LINK_STATUSES.has(rawStatus as MdxUiDepLinkStatus)
+            ? (rawStatus as MdxUiDepLinkStatus)
+            : 'pending'
+        links.push({
+          item,
+          kind,
+          status,
+          owner: asString(child.attrs.owner),
+          note: asString(child.attrs.note) ?? (plainTextOf(child.children) || undefined),
+        })
+      }
+      if (links.length === 0) return null
+      return { kind: 'dependency-map', title: asString(el.attrs.title), links }
+    }
+    case 'SuccessCriteria': {
+      const items: MdxUiSuccessCriterion[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Criterion' && child.tag !== 'Item') return null
+        const metric = asString(child.attrs.metric ?? child.attrs.label ?? child.attrs.name)
+        const target = asString(child.attrs.target) ?? plainTextOf(child.children)
+        if (!metric || !target) return null
+        items.push({
+          metric,
+          baseline: asString(child.attrs.baseline ?? child.attrs.current),
+          target,
+          method: asString(child.attrs.method ?? child.attrs.how),
+          mustHave: asBoolean(child.attrs.mustHave ?? child.attrs.required, false),
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'success-criteria', title: asString(el.attrs.title), items }
+    }
+    case 'RolloutPlan': {
+      const phases: MdxUiRolloutPhase[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'RolloutPhase' && child.tag !== 'Phase' && child.tag !== 'Item')
+          return null
+        const phase = asString(child.attrs.phase ?? child.attrs.title ?? child.attrs.name)
+        if (!phase) return null
+        const rawSt = asString(child.attrs.status)?.toLowerCase()
+        const status: MdxUiRolloutPhaseStatus =
+          rawSt && ROLLOUT_PHASE_STATUSES.has(rawSt as MdxUiRolloutPhaseStatus)
+            ? (rawSt as MdxUiRolloutPhaseStatus)
+            : 'planned'
+        phases.push({
+          phase,
+          audience: asString(child.attrs.audience ?? child.attrs.cohort),
+          gate: asString(child.attrs.gate) ?? (plainTextOf(child.children) || undefined),
+          duration: asString(child.attrs.duration),
+          status,
+        })
+      }
+      if (phases.length === 0) return null
+      return {
+        kind: 'rollout-plan',
+        title: asString(el.attrs.title),
+        flag: asString(el.attrs.flag),
+        rollback: asString(el.attrs.rollback),
+        phases,
+      }
+    }
+    case 'EffortBreakdown': {
+      const tasks: MdxUiEffortTask[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'EffortTask' && child.tag !== 'Item') return null
+        const area = asString(child.attrs.area ?? child.attrs.label ?? child.attrs.title)
+        if (!area) return null
+        const rawSz = asString(child.attrs.size ?? child.attrs.effort)?.toLowerCase()
+        const size =
+          rawSz && EFFORT_SIZES.has(rawSz as MdxUiEffortSize)
+            ? (rawSz as MdxUiEffortSize)
+            : undefined
+        tasks.push({
+          area,
+          size,
+          estimate: asString(child.attrs.estimate ?? child.attrs.time),
+          owner: asString(child.attrs.owner),
+          note: asString(child.attrs.note) ?? (plainTextOf(child.children) || undefined),
+        })
+      }
+      if (tasks.length === 0) return null
+      const rawConf = asString(el.attrs.confidence)?.toLowerCase()
+      const confidence =
+        rawConf && IMPACT_LEVELS.has(rawConf as MdxUiImpactLevel)
+          ? (rawConf as MdxUiImpactLevel)
+          : undefined
+      return {
+        kind: 'effort-breakdown',
+        title: asString(el.attrs.title),
+        total: asString(el.attrs.total),
+        confidence,
+        tasks,
+      }
+    }
+    case 'StateFlow': {
+      const states: MdxUiStateFlowNode[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'StateNode' && child.tag !== 'Item') return null
+        const state = asString(child.attrs.state ?? child.attrs.name ?? child.attrs.label)
+        if (!state) return null
+        states.push({
+          state,
+          description:
+            asString(child.attrs.description ?? child.attrs.note) ??
+            (plainTextOf(child.children) || undefined),
+          transitions: asStringArray(child.attrs.transitions ?? child.attrs.to) ?? [],
+          terminal: asBoolean(child.attrs.terminal, false),
+          tone: asTone(child.attrs.tone, 'neutral'),
+        })
+      }
+      if (states.length === 0) return null
+      return {
+        kind: 'state-flow',
+        title: asString(el.attrs.title),
+        initial: asString(el.attrs.initial),
+        states,
+      }
+    }
+    case 'Poll': {
+      const question = asString(el.attrs.question ?? el.attrs.title ?? el.attrs.prompt)
+      if (!question) return null
+      const options: MdxUiPollOption[] = []
+      const attrOpts = asStringArray(el.attrs.options)
+      if (attrOpts && attrOpts.length > 0) {
+        for (const label of attrOpts) options.push({ label, votes: 0 })
+      }
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'PollOption' && child.tag !== 'Option' && child.tag !== 'Item')
+          return null
+        const label =
+          asString(child.attrs.label ?? child.attrs.title) ?? plainTextOf(child.children)
+        if (!label) return null
+        options.push({
+          label,
+          votes: Math.max(0, Math.round(asNumber(child.attrs.votes) ?? 0)),
+          note: asString(child.attrs.note),
+        })
+      }
+      if (options.length === 0) return null
+      return {
+        kind: 'poll',
+        question,
+        multi: asBoolean(el.attrs.multi, false),
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+        options,
+      }
+    }
+    case 'Ranker': {
+      const items = asStringArray(el.attrs.items) ?? []
+      if (items.length === 0) return null
+      return {
+        kind: 'ranker',
+        title: asString(el.attrs.title),
+        items,
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+      }
+    }
+    case 'OptionPicker': {
+      const options = asStringArray(el.attrs.options) ?? []
+      if (options.length === 0) return null
+      return {
+        kind: 'option-picker',
+        title: asString(el.attrs.title),
+        options,
+        descriptions: asStringArray(el.attrs.descriptions) ?? [],
+        selected: asString(el.attrs.selected ?? el.attrs.defaultValue),
+        multi: asBoolean(el.attrs.multi, false),
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+      }
+    }
+    case 'ProsConsVoter': {
+      const pros = asStringArray(el.attrs.pros) ?? []
+      const cons = asStringArray(el.attrs.cons) ?? []
+      if (pros.length === 0 && cons.length === 0) return null
+      return {
+        kind: 'pros-cons-voter',
+        title: asString(el.attrs.title),
+        pros,
+        cons,
+      }
+    }
+    case 'ConfidenceSlider': {
+      const label = asString(el.attrs.label ?? el.attrs.title) ?? 'Confidence'
+      const rawVal = asNumber(el.attrs.value ?? el.attrs.defaultValue) ?? 65
+      return {
+        kind: 'confidence-slider',
+        label,
+        value: Math.max(0, Math.min(100, Math.round(rawVal))),
+        lowLabel: asString(el.attrs.lowLabel) ?? 'Low',
+        midLabel: asString(el.attrs.midLabel) ?? 'Moderate',
+        highLabel: asString(el.attrs.highLabel) ?? 'High',
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+      }
+    }
+    case 'ImpactEstimator': {
+      return {
+        kind: 'impact-estimator',
+        title: asString(el.attrs.title),
+        reach: Math.max(1, asNumber(el.attrs.reach) ?? 500),
+        impact: Math.max(0.25, Math.min(3, asNumber(el.attrs.impact) ?? 2)),
+        confidence: Math.max(10, Math.min(100, asNumber(el.attrs.confidence) ?? 80)),
+        effort: Math.max(0.5, asNumber(el.attrs.effort) ?? 2),
+      }
+    }
+    case 'ScopeToggle': {
+      const items = asStringArray(el.attrs.items) ?? []
+      if (items.length === 0) return null
+      const defaultIncluded = asStringArray(el.attrs.defaultIncluded ?? el.attrs.included) ?? items
+      return {
+        kind: 'scope-toggle',
+        title: asString(el.attrs.title),
+        items,
+        defaultIncluded,
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+      }
+    }
+    case 'EffortSizer': {
+      const tasks = asStringArray(el.attrs.tasks ?? el.attrs.items) ?? []
+      if (tasks.length === 0) return null
+      return {
+        kind: 'effort-sizer',
+        title: asString(el.attrs.title),
+        tasks,
+        defaultSizes: asStringArray(el.attrs.sizes ?? el.attrs.defaultSizes) ?? [],
+      }
+    }
+    case 'RiskSlider': {
+      const label = asString(el.attrs.label ?? el.attrs.title) ?? 'Risk threshold'
+      const min = asNumber(el.attrs.min) ?? 0
+      const max = asNumber(el.attrs.max) ?? 100
+      if (max <= min) return null
+      const value = Math.max(
+        min,
+        Math.min(max, asNumber(el.attrs.value) ?? Math.round((min + max) / 2)),
+      )
+      const safeMax = asNumber(el.attrs.safeMax) ?? Math.round(min + (max - min) * 0.4)
+      const warnMax = asNumber(el.attrs.warnMax) ?? Math.round(min + (max - min) * 0.75)
+      return {
+        kind: 'risk-slider',
+        label,
+        min,
+        max,
+        value,
+        step: Math.max(0.1, asNumber(el.attrs.step) ?? 1),
+        unit: asString(el.attrs.unit),
+        safeMax,
+        warnMax,
+      }
+    }
+    case 'BudgetAllocator': {
+      const categories = asStringArray(el.attrs.categories ?? el.attrs.items) ?? []
+      if (categories.length === 0) return null
+      const total = Math.max(1, asNumber(el.attrs.total) ?? 100)
+      const rawValues = asNumberList(el.attrs.values)
+      const defaultShare = Math.floor(total / categories.length)
+      const values = categories.map((_, idx) =>
+        rawValues[idx] !== undefined ? Math.max(0, rawValues[idx]!) : defaultShare,
+      )
+      return {
+        kind: 'budget-allocator',
+        title: asString(el.attrs.title),
+        total,
+        unit: asString(el.attrs.unit) ?? '%',
+        categories,
+        values,
+      }
+    }
+    case 'WhatIf': {
+      const label = asString(el.attrs.label) ?? 'Input'
+      const baseValue = asNumber(el.attrs.baseValue ?? el.attrs.value) ?? 10
+      const min = asNumber(el.attrs.min) ?? 0
+      const max = asNumber(el.attrs.max) ?? Math.max(baseValue * 3, min + 10)
+      if (max <= min) return null
+      return {
+        kind: 'what-if',
+        title: asString(el.attrs.title),
+        label,
+        baseValue: Math.max(min, Math.min(max, baseValue)),
+        min,
+        max,
+        step: Math.max(0.1, asNumber(el.attrs.step) ?? 1),
+        unit: asString(el.attrs.unit),
+        multiplier: asNumber(el.attrs.multiplier) ?? 1,
+        resultLabel: asString(el.attrs.resultLabel) ?? 'Projected result',
+        resultUnit: asString(el.attrs.resultUnit),
+      }
+    }
+    case 'CostCalculator': {
+      const unitLabel = asString(el.attrs.unitLabel ?? el.attrs.unit) ?? 'seats'
+      const unitPrice = Math.max(0, asNumber(el.attrs.unitPrice ?? el.attrs.price) ?? 10)
+      const quantity = Math.max(0, asNumber(el.attrs.quantity ?? el.attrs.value) ?? 10)
+      const min = Math.max(0, asNumber(el.attrs.min) ?? 0)
+      const max = Math.max(min + 1, asNumber(el.attrs.max) ?? Math.max(quantity * 5, 100))
+      return {
+        kind: 'cost-calculator',
+        title: asString(el.attrs.title),
+        unitLabel,
+        unitPrice,
+        quantity: Math.max(min, Math.min(max, quantity)),
+        min,
+        max,
+        step: Math.max(1, asNumber(el.attrs.step) ?? 1),
+        currency: asString(el.attrs.currency) ?? '$',
+        period: asString(el.attrs.period) ?? 'mo',
+        fixedCost: Math.max(0, asNumber(el.attrs.fixedCost) ?? 0),
+      }
+    }
+    case 'LatencyBudget': {
+      const budgetMs = Math.max(1, asNumber(el.attrs.budgetMs ?? el.attrs.budget) ?? 200)
+      const stages: MdxUiBudgetStage[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'BudgetStage' && child.tag !== 'Stage' && child.tag !== 'Item')
+          return null
+        const name = asString(child.attrs.name ?? child.attrs.label)
+        const ms = asNumber(child.attrs.ms ?? child.attrs.value)
+        if (!name || ms === undefined) return null
+        stages.push({ name, ms: Math.max(0, ms), tone: asTone(child.attrs.tone, 'info') })
+      }
+      if (stages.length === 0) return null
+      return { kind: 'latency-budget', title: asString(el.attrs.title), budgetMs, stages }
+    }
+    case 'CapacityPlanner': {
+      const rps = Math.max(1, asNumber(el.attrs.rps ?? el.attrs.load) ?? 500)
+      const perNodeRps = Math.max(1, asNumber(el.attrs.perNodeRps ?? el.attrs.capacity) ?? 250)
+      const nodes = Math.max(1, Math.round(asNumber(el.attrs.nodes) ?? 3))
+      const maxNodes = Math.max(nodes, Math.round(asNumber(el.attrs.maxNodes) ?? 20))
+      return {
+        kind: 'capacity-planner',
+        title: asString(el.attrs.title),
+        rps,
+        perNodeRps,
+        nodes,
+        maxNodes,
+        unit: asString(el.attrs.unit) ?? 'req/s',
+      }
+    }
+    case 'RolloutDial': {
+      const percent = Math.max(
+        0,
+        Math.min(100, Math.round(asNumber(el.attrs.percent ?? el.attrs.value) ?? 5)),
+      )
+      const totalUsers = Math.max(
+        1,
+        Math.round(asNumber(el.attrs.totalUsers ?? el.attrs.users) ?? 10000),
+      )
+      return {
+        kind: 'rollout-dial',
+        title: asString(el.attrs.title),
+        percent,
+        totalUsers,
+        flag: asString(el.attrs.flag),
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+      }
+    }
+    case 'ABTestCalc': {
+      return {
+        kind: 'ab-test-calc',
+        title: asString(el.attrs.title),
+        metric: asString(el.attrs.metric) ?? 'Conversion',
+        controlRate: Math.max(
+          0.1,
+          Math.min(100, asNumber(el.attrs.controlRate ?? el.attrs.control) ?? 10),
+        ),
+        variantRate: Math.max(
+          0.1,
+          Math.min(100, asNumber(el.attrs.variantRate ?? el.attrs.variant) ?? 12),
+        ),
+        visitors: Math.max(100, Math.round(asNumber(el.attrs.visitors ?? el.attrs.sample) ?? 5000)),
+      }
+    }
+    case 'SLACalculator': {
+      const target = Math.max(
+        90,
+        Math.min(99.999, asNumber(el.attrs.target ?? el.attrs.value) ?? 99.9),
+      )
+      return {
+        kind: 'sla-calculator',
+        title: asString(el.attrs.title),
+        target,
+      }
+    }
+    case 'UnitConverter': {
+      const value = asNumber(el.attrs.value) ?? 1
+      const fromUnit = asString(el.attrs.fromUnit ?? el.attrs.unit) ?? 'units'
+      const options: MdxUiConvertOption[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'ConvertOption' && child.tag !== 'Option' && child.tag !== 'Item')
+          return null
+        const label = asString(child.attrs.label ?? child.attrs.unit)
+        const factor = asNumber(child.attrs.factor)
+        const unit = asString(child.attrs.unit ?? child.attrs.label)
+        if (!label || !unit || factor === undefined) return null
+        options.push({ label, factor, unit })
+      }
+      if (options.length === 0) return null
+      return { kind: 'unit-converter', title: asString(el.attrs.title), value, fromUnit, options }
+    }
+    case 'FilterableList': {
+      const items: MdxUiFilterItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'FilterItem' && child.tag !== 'Item') return null
+        const label =
+          asString(child.attrs.label ?? child.attrs.title) ?? plainTextOf(child.children)
+        if (!label) return null
+        items.push({
+          label,
+          tag: asString(child.attrs.tag ?? child.attrs.category),
+          detail:
+            asString(child.attrs.detail ?? child.attrs.note) ??
+            (child.attrs.label || child.attrs.title
+              ? plainTextOf(child.children) || undefined
+              : undefined),
+          tone: asTone(child.attrs.tone, 'neutral'),
+        })
+      }
+      if (items.length === 0) return null
+      return {
+        kind: 'filterable-list',
+        title: asString(el.attrs.title),
+        placeholder: asString(el.attrs.placeholder),
+        items,
+      }
+    }
+    case 'SortableTable': {
+      const headers = asStringArray(el.attrs.columns ?? el.attrs.headers) ?? []
+      if (headers.length === 0) return null
+      const rows: string[][] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'TableRow') return null
+        const cells = asStringArray(child.attrs.cells ?? child.attrs.values)
+        if (!cells || cells.length === 0) return null
+        rows.push(cells)
+      }
+      if (rows.length === 0) return null
+      return {
+        kind: 'sortable-table',
+        title: asString(el.attrs.title),
+        searchable: asBoolean(el.attrs.searchable, true),
+        headers,
+        rows,
+      }
+    }
+    case 'SearchableGlossary': {
+      const entries: MdxUiGlossaryEntry[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'GlossaryEntry' && child.tag !== 'Def' && child.tag !== 'Item')
+          return null
+        const term = asString(child.attrs.term ?? child.attrs.title ?? child.attrs.label)
+        const definition =
+          asString(child.attrs.definition ?? child.attrs.meaning) ?? plainTextOf(child.children)
+        if (!term || !definition) return null
+        entries.push({ term, definition, tag: asString(child.attrs.tag) })
+      }
+      if (entries.length === 0) return null
+      return { kind: 'searchable-glossary', title: asString(el.attrs.title), entries }
+    }
+    case 'ExpandableJson': {
+      const raw = asString(el.attrs.json ?? el.attrs.value) ?? dedent(plainTextOf(el.children))
+      if (!raw) return null
+      return {
+        kind: 'expandable-json',
+        title: asString(el.attrs.title),
+        collapsed: asBoolean(el.attrs.collapsed, false),
+        raw,
+      }
+    }
+    case 'DiffToggle': {
+      const before = asString(el.attrs.before)
+      const after = asString(el.attrs.after)
+      if (before === undefined || after === undefined) return null
+      return {
+        kind: 'diff-toggle',
+        title: asString(el.attrs.title),
+        beforeLabel: asString(el.attrs.beforeLabel) ?? 'Before',
+        afterLabel: asString(el.attrs.afterLabel) ?? 'After',
+        before,
+        after,
+      }
+    }
+    case 'VariantSwitch': {
+      const variants: MdxUiVariantItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'Variant' && child.tag !== 'Option' && child.tag !== 'Tab') return null
+        const label = asString(child.attrs.label ?? child.attrs.title)
+        if (!label) return null
+        const children = convertChildren(child.children)
+        if (!children) return null
+        variants.push({ label, badge: asString(child.attrs.badge), children })
+      }
+      if (variants.length === 0) return null
+      return { kind: 'variant-switch', title: asString(el.attrs.title), variants }
+    }
+    case 'InspectDrawer': {
+      const items: MdxUiInspectItem[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'InspectItem' && child.tag !== 'Item') return null
+        const label = asString(child.attrs.label ?? child.attrs.title)
+        if (!label) return null
+        const children = convertChildren(child.children)
+        if (!children) return null
+        items.push({
+          label,
+          badge: asString(child.attrs.badge),
+          tone: asTone(child.attrs.tone, 'neutral'),
+          children,
+        })
+      }
+      if (items.length === 0) return null
+      return { kind: 'inspect-drawer', title: asString(el.attrs.title), items }
+    }
+    case 'ComparisonSlider': {
+      const leftText = asString(el.attrs.leftText ?? el.attrs.before)
+      const rightText = asString(el.attrs.rightText ?? el.attrs.after)
+      if (!leftText || !rightText) return null
+      return {
+        kind: 'comparison-slider',
+        title: asString(el.attrs.title),
+        leftLabel: asString(el.attrs.leftLabel ?? el.attrs.beforeLabel) ?? 'Option A',
+        rightLabel: asString(el.attrs.rightLabel ?? el.attrs.afterLabel) ?? 'Option B',
+        leftText,
+        rightText,
+        initial: Math.max(0, Math.min(100, Math.round(asNumber(el.attrs.initial) ?? 50))),
+      }
+    }
+    case 'InteractiveChecklist': {
+      const items: MdxUiCheckTask[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'CheckTask' && child.tag !== 'CheckItem' && child.tag !== 'Item')
+          return null
+        const label =
+          asString(child.attrs.label ?? child.attrs.title) ?? plainTextOf(child.children)
+        if (!label) return null
+        items.push({
+          label,
+          checked: asBoolean(child.attrs.checked ?? child.attrs.done, false),
+          note: asString(child.attrs.note),
+        })
+      }
+      if (items.length === 0) return null
+      return {
+        kind: 'interactive-checklist',
+        title: asString(el.attrs.title),
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+        items,
+      }
+    }
+    case 'GuidedTour': {
+      const stops: MdxUiTourStop[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'TourStop' && child.tag !== 'Step' && child.tag !== 'Item') return null
+        const title = asString(child.attrs.title ?? child.attrs.label)
+        if (!title) return null
+        const children = convertChildren(child.children)
+        if (!children) return null
+        stops.push({ title, badge: asString(child.attrs.badge), children })
+      }
+      if (stops.length === 0) return null
+      return { kind: 'guided-tour', title: asString(el.attrs.title), stops }
+    }
+    case 'DecisionWizard': {
+      const steps: MdxUiWizardStep[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'WizardStep' && child.tag !== 'Question' && child.tag !== 'Item')
+          return null
+        const prompt =
+          asString(child.attrs.prompt ?? child.attrs.question) ?? plainTextOf(child.children)
+        if (!prompt) return null
+        steps.push({
+          prompt,
+          yesLabel: asString(child.attrs.yesLabel) ?? 'Yes',
+          noLabel: asString(child.attrs.noLabel) ?? 'No',
+          yesResult: asString(child.attrs.yesResult),
+          noResult: asString(child.attrs.noResult),
+        })
+      }
+      if (steps.length === 0) return null
+      return { kind: 'decision-wizard', title: asString(el.attrs.title), steps }
+    }
+    case 'QuizCard': {
+      const question = asString(el.attrs.question ?? el.attrs.title)
+      const options = asStringArray(el.attrs.options) ?? []
+      if (!question || options.length < 2) return null
+      const rawAnswer = Math.round(asNumber(el.attrs.answerIndex ?? el.attrs.answer) ?? 0)
+      return {
+        kind: 'quiz-card',
+        question,
+        options,
+        answerIndex: Math.max(0, Math.min(options.length - 1, rawAnswer)),
+        explanation: asString(el.attrs.explanation) ?? (plainTextOf(el.children) || undefined),
+      }
+    }
+    case 'Spoiler': {
+      const children = convertChildren(el.children)
+      if (!children || children.length === 0) return null
+      return {
+        kind: 'spoiler',
+        label: asString(el.attrs.label ?? el.attrs.title) ?? 'Hidden details',
+        revealLabel: asString(el.attrs.revealLabel) ?? 'Reveal',
+        hideLabel: asString(el.attrs.hideLabel) ?? 'Hide',
+        children,
+      }
+    }
+    case 'Flashcard': {
+      const front = asString(el.attrs.front ?? el.attrs.prompt)
+      const back = asString(el.attrs.back ?? el.attrs.answer) ?? plainTextOf(el.children)
+      if (!front || !back) return null
+      return {
+        kind: 'flashcard',
+        front,
+        back,
+        badge: asString(el.attrs.badge),
+        tone: asTone(el.attrs.tone, 'info'),
+      }
+    }
+    case 'StateSimulator': {
+      const states: MdxUiSimState[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'SimState' && child.tag !== 'StateNode' && child.tag !== 'Item')
+          return null
+        const state = asString(child.attrs.state ?? child.attrs.name ?? child.attrs.label)
+        if (!state) return null
+        states.push({
+          state,
+          description:
+            asString(child.attrs.description ?? child.attrs.note) ??
+            (plainTextOf(child.children) || undefined),
+          next: asStringArray(child.attrs.next ?? child.attrs.transitions) ?? [],
+          tone: asTone(child.attrs.tone, 'info'),
+        })
+      }
+      if (states.length === 0) return null
+      return {
+        kind: 'state-simulator',
+        title: asString(el.attrs.title),
+        initial: asString(el.attrs.initial) ?? states[0]!.state,
+        states,
+      }
+    }
+    case 'PlaybookRunner': {
+      const steps: MdxUiPlaybookStep[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'PlaybookStep' && child.tag !== 'Step' && child.tag !== 'Item')
+          return null
+        const title = asString(child.attrs.title ?? child.attrs.label)
+        if (!title) return null
+        steps.push({
+          title,
+          command: asString(child.attrs.command),
+          check: asString(child.attrs.check),
+          note: asString(child.attrs.note) ?? (plainTextOf(child.children) || undefined),
+        })
+      }
+      if (steps.length === 0) return null
+      return { kind: 'playbook-runner', title: asString(el.attrs.title), steps }
+    }
+    case 'LiveCounter': {
+      const label = asString(el.attrs.label ?? el.attrs.title) ?? 'Counter'
+      return {
+        kind: 'live-counter',
+        label,
+        value: asNumber(el.attrs.value) ?? 0,
+        step: asNumber(el.attrs.step) ?? 1,
+        min: asNumber(el.attrs.min),
+        max: asNumber(el.attrs.max),
+        unit: asString(el.attrs.unit),
+        tone: asTone(el.attrs.tone, 'info'),
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+      }
+    }
+    case 'Stopwatch': {
+      return {
+        kind: 'stopwatch',
+        label: asString(el.attrs.label ?? el.attrs.title) ?? 'Stopwatch',
+        autoStart: asBoolean(el.attrs.autoStart, false),
+      }
+    }
+    case 'Countdown': {
+      const seconds = Math.max(1, Math.round(asNumber(el.attrs.seconds ?? el.attrs.duration) ?? 60))
+      return {
+        kind: 'countdown',
+        label: asString(el.attrs.label ?? el.attrs.title) ?? 'Countdown',
+        seconds,
+        autoStart: asBoolean(el.attrs.autoStart, false),
+        tone: asTone(el.attrs.tone, 'info'),
+      }
+    }
+    case 'LiveToggle': {
+      const label = asString(el.attrs.label ?? el.attrs.title)
+      if (!label) return null
+      return {
+        kind: 'live-toggle',
+        label,
+        checked: asBoolean(el.attrs.checked ?? el.attrs.defaultChecked, false),
+        activeLabel: asString(el.attrs.activeLabel ?? el.attrs.trueLabel) ?? 'On',
+        inactiveLabel: asString(el.attrs.inactiveLabel ?? el.attrs.falseLabel) ?? 'Off',
+        description: asString(el.attrs.description) ?? (plainTextOf(el.children) || undefined),
+        tone: asTone(el.attrs.tone, 'success'),
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+      }
+    }
+    case 'LiveSelect': {
+      const label = asString(el.attrs.label ?? el.attrs.title) ?? 'Select'
+      const options = asStringArray(el.attrs.options) ?? []
+      if (options.length === 0) return null
+      const initial = asString(el.attrs.value ?? el.attrs.defaultValue)
+      return {
+        kind: 'live-select',
+        label,
+        options,
+        value: initial && options.includes(initial) ? initial : options[0]!,
+        tone: asTone(el.attrs.tone, 'info'),
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+      }
+    }
+    case 'LiveRange': {
+      const label = asString(el.attrs.label ?? el.attrs.title) ?? 'Value'
+      const min = asNumber(el.attrs.min) ?? 0
+      const max = asNumber(el.attrs.max) ?? 100
+      if (max <= min) return null
+      const value = Math.max(min, Math.min(max, asNumber(el.attrs.value) ?? min))
+      return {
+        kind: 'live-range',
+        label,
+        min,
+        max,
+        step: Math.max(0.1, asNumber(el.attrs.step) ?? 1),
+        value,
+        unit: asString(el.attrs.unit),
+        tone: asTone(el.attrs.tone, 'info'),
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+      }
+    }
+    case 'LiveFeed': {
+      const entries: MdxUiFeedEvent[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'FeedEvent' && child.tag !== 'Event' && child.tag !== 'Item') return null
+        const label =
+          asString(child.attrs.label ?? child.attrs.title) ?? plainTextOf(child.children)
+        if (!label) return null
+        entries.push({
+          time: asString(child.attrs.time),
+          label,
+          detail:
+            asString(child.attrs.detail ?? child.attrs.note) ??
+            (child.attrs.label || child.attrs.title
+              ? plainTextOf(child.children) || undefined
+              : undefined),
+          tone: asTone(child.attrs.tone, 'neutral'),
+        })
+      }
+      if (entries.length === 0) return null
+      return {
+        kind: 'live-feed',
+        title: asString(el.attrs.title),
+        maxItems: Math.max(1, Math.round(asNumber(el.attrs.maxItems) ?? 20)),
+        signal: asString(el.attrs.signal),
+        entries,
+      }
+    }
+    case 'ApprovalGate': {
+      const title = asString(el.attrs.title)
+      if (!title) return null
+      const rawStatus = asString(el.attrs.status)?.toLowerCase()
+      const status: MdxUiApprovalStatus =
+        rawStatus && APPROVAL_STATUSES.has(rawStatus as MdxUiApprovalStatus)
+          ? (rawStatus as MdxUiApprovalStatus)
+          : 'pending'
+      return {
+        kind: 'approval-gate',
+        title,
+        summary: asString(el.attrs.summary) ?? (plainTextOf(el.children) || undefined),
+        status,
+        signal: asString(el.attrs.signal),
+        approveEvent: asString(el.attrs.approveEvent) ?? 'approve',
+        rejectEvent: asString(el.attrs.rejectEvent) ?? 'request-changes',
+        confirm: asBoolean(el.attrs.confirm, false),
+      }
+    }
+    case 'QuickForm': {
+      const fields: MdxUiFormField[] = []
+      for (const child of el.children) {
+        if (child.kind === 'text') continue
+        if (child.tag !== 'FormField' && child.tag !== 'Field' && child.tag !== 'Item') return null
+        const name = asString(child.attrs.name)
+        const label = asString(child.attrs.label) ?? name
+        if (!name || !label) return null
+        const rawKind = asString(child.attrs.kind ?? child.attrs.type)?.toLowerCase()
+        const kind: MdxUiFormFieldKind =
+          rawKind && FORM_FIELD_KINDS.has(rawKind as MdxUiFormFieldKind)
+            ? (rawKind as MdxUiFormFieldKind)
+            : 'text'
+        fields.push({
+          name,
+          label,
+          kind,
+          placeholder: asString(child.attrs.placeholder),
+          defaultValue: asString(child.attrs.defaultValue ?? child.attrs.value),
+          options: asStringArray(child.attrs.options) ?? [],
+        })
+      }
+      if (fields.length === 0) return null
+      return {
+        kind: 'quick-form',
+        title: asString(el.attrs.title),
+        submitLabel: asString(el.attrs.submitLabel) ?? 'Submit',
+        signal: asString(el.attrs.signal),
+        event: asString(el.attrs.event),
+        fields,
       }
     }
     default:

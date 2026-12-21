@@ -1,4 +1,11 @@
-import { acpHarnessName, analyzeThreadContext, nativeGoalSchema } from '@dovo/protocol'
+import {
+  acpHarnessName,
+  analyzeThreadContext,
+  isAntigravityAcp,
+  isAntigravityHarness,
+  nativeGoalSchema,
+  type HarnessBrandTarget,
+} from '@dovo/protocol'
 import { containerSandboxEnabled, type Agent, type ContainerSandbox } from '@dovo/protocol'
 import { threadContainerSandbox } from '../../sandbox/thread-terminal.js'
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
@@ -91,6 +98,10 @@ import type { Questions } from './questions.js'
 import { createHash, randomUUID } from 'node:crypto'
 import type { McpApps } from '../../mcp-apps/bridge.js'
 import { taskToolsServer } from '../../agent-tools/config.js'
+import {
+  lazyCompactDeferredToolsNotice,
+  type CompactToolsProfile,
+} from '../../agent-tools/code-catalog.js'
 import type { Activity, RetainedToolOutput } from '../../storage/activity.js'
 import type { Commands } from '../../storage/commands.js'
 import type { WorkspaceStore } from '../../storage/workspace.js'
@@ -114,6 +125,27 @@ export class TurnStoreFailure extends Error {
 }
 
 export type CompletedCommand = { taskId: string; turnId: string; tool: HookTool }
+
+/** Decide whether `dovo_task` should compact advertised tools and which profile to apply.
+ * Antigravity ACP (`agy acp`) natively lazy-loads MCP tool schemas into per-tool files and only
+ * lists bare tool names under `<mcp_servers>` without descriptions. When compact tools are enabled
+ * on Antigravity ACP, use the `lazy` profile: advertise curated everyday tools directly (cheap bare
+ * names, zero schema tokens until read), keep niche tools deferred behind `code`, and expose the
+ * deferred index via MCP `InitializeResult.instructions` plus a compact prompt notice. */
+export function resolveCompactTaskTools(
+  compactAgentToolsEnabled: boolean,
+  agent: HarnessBrandTarget,
+  acpLaunch?: Pick<AcpLaunch, 'command' | 'args'>,
+): { enabled: boolean; profile: CompactToolsProfile } {
+  if (!compactAgentToolsEnabled) return { enabled: false, profile: 'standard' }
+  const isAntigravity =
+    isAntigravityHarness(agent) ||
+    (agent.provider === 'acp' &&
+      Boolean(acpLaunch) &&
+      isAntigravityAcp(agent.acpInstallationId, acpLaunch!.command, acpLaunch!.args))
+  return { enabled: true, profile: isAntigravity ? 'lazy' : 'standard' }
+}
+
 export class TaskTurnRunner {
   serverEnvironment: (taskId: string) => Record<string, string> = () => ({})
   serverProcessTracker?: (taskId: string, child: import('node:child_process').ChildProcess) => void
@@ -592,7 +624,7 @@ export class TaskTurnRunner {
         const orchestratorGuidance = activePreset
           ? `Dual-model orchestrator preset active: plan with ${activePreset.planner.provider}/${activePreset.planner.model} (${activePreset.planner.effort}), execute with ${activePreset.executor.provider}/${activePreset.executor.model} (${activePreset.executor.effort}), max ${activePreset.maxExecutorStepsPerPlan} executor steps per plan${activePreset.escalateOnTestFailure ? ', escalate back to planner on test failure' : ''}.`
           : ''
-        const instructions = [
+        const baseTurnInstructions = [
           baseInstructions,
           resources.additionalInstructions,
           ...hostProfileParts,
@@ -605,14 +637,45 @@ export class TaskTurnRunner {
           .filter(Boolean)
           .join('\n\n')
         const appContext = this.mcpApps?.context(id)
-        const agent = this.registry.configure({ ...configured, resources, instructions })
-        if (!supportsAccess(agent.provider, agent.permission))
+        const configuredAgent = this.registry.configure({
+          ...configured,
+          resources,
+          instructions: baseTurnInstructions,
+        })
+        if (!supportsAccess(configuredAgent.provider, configuredAgent.permission))
           throw new HttpError(
             400,
-            `${agent.provider} does not support access mode ${agent.permission}`,
+            `${configuredAgent.provider} does not support access mode ${configuredAgent.permission}`,
           )
         const commands = this.commands.get()
         const branch = inspectedCheckout?.branch
+        const acpLaunch = this.registry.launch(configuredAgent)
+        const compactTools = resolveCompactTaskTools(
+          this.compactAgentToolsEnabled(),
+          configuredAgent,
+          acpLaunch,
+        )
+        const deferredToolsNotice =
+          this.taskTools && compactTools.enabled && compactTools.profile === 'lazy'
+            ? lazyCompactDeferredToolsNotice({
+                isSubagent: task.origin === 'dovo-subagent' || Boolean(task.delegation),
+                readOnly:
+                  configured.permission === 'read-only' || configured.sandboxMode === 'read-only',
+                terminalsDisabled:
+                  Boolean(configured.sandboxMode) &&
+                  configured.sandboxMode !== 'danger-full-access',
+                deviceHubEnabled: this.deviceHubEnabled(),
+                artifactsEnabled,
+                linkedProjectsEnabled,
+                pipelineWatchingEnabled,
+                memoryScopes,
+                studioTools,
+              })
+            : ''
+        const instructions = deferredToolsNotice
+          ? [baseTurnInstructions, deferredToolsNotice].filter(Boolean).join('\n\n')
+          : baseTurnInstructions
+        const agent = deferredToolsNotice ? { ...configuredAgent, instructions } : configuredAgent
         let assistantId = randomUUID()
         const fingerprint = createHash('sha256')
           .update(
@@ -639,11 +702,15 @@ export class TaskTurnRunner {
                 pullRequestWatchingEnabled,
                 ...(pullRequestBabysittingEnabled ? { pullRequestBabysittingEnabled } : {}),
                 pipelineWatchingEnabled,
+                compactToolsEnabled: compactTools.enabled,
+                ...(compactTools.enabled && compactTools.profile !== 'standard'
+                  ? { compactToolsProfile: compactTools.profile }
+                  : {}),
                 ...(this.briefs ? { briefsEnabled: true } : {}),
                 ...(memoryScopes.length ? { memoryScopes } : {}),
               },
               branch,
-              acpLaunch: this.registry.launch(agent),
+              acpLaunch,
             }),
           )
           .digest('hex')
@@ -803,7 +870,8 @@ export class TaskTurnRunner {
               deviceHub: this.deviceHubEnabled(),
               linkedProjects: linkedProjectsEnabled,
               skillsEnabled: scopedSkillReads && enabledSkills.length > 0,
-              compactTools: this.compactAgentToolsEnabled(),
+              compactTools: compactTools.enabled,
+              compactToolsProfile: compactTools.profile,
               isSubagent: task.origin === 'dovo-subagent' || Boolean(task.delegation),
               botSuggestEnabled: Boolean(task.bot || task.botJob),
               schemaProfile: configured.provider === 'muse' ? 'muse' : undefined,
@@ -835,9 +903,10 @@ export class TaskTurnRunner {
               studioTools,
               linkedProjectsEnabled,
               scopedSkillReads && enabledSkills.length > 0,
-              this.compactAgentToolsEnabled(),
+              compactTools.enabled,
               Boolean(task.bot || task.botJob),
               task.origin === 'dovo-subagent' || Boolean(task.delegation),
+              compactTools.profile,
             ),
           )
           if (sandboxes)

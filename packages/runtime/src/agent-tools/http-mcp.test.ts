@@ -10,6 +10,7 @@ import { runtimeIntegration, waitForRuntime } from '../testing/integration.js'
 import type { AgentAdapter, AgentRun } from '../agents/execution/types.js'
 import { taskToolsHttpServer } from './config.js'
 import { snapshotTag } from '../http/support/body.js'
+import { resolveCompactTaskTools } from '../agents/execution/run-turn.js'
 
 vi.setConfig(runtimeIntegration)
 
@@ -478,4 +479,348 @@ it('normalizes Accept headers, returns 405 on GET/DELETE, and runs ask_question,
 
   finish()
   await execution.done
+})
+
+it('applies the smart lazy compact tools profile to Antigravity ACP and respects the compactAgentTools toggle', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'http-mcp-antigravity-token-at-least-32-chars',
+    port: 0,
+  })
+  cleanups.push(() => runtime.close())
+  const s = runtime.services
+  s.preferences.save({
+    compactAgentTools: true,
+    enableStudioThreads: true,
+    enableStudioDiagnostics: true,
+  })
+  s.deviceHosts.settings.save({ enabled: true, hosts: [] })
+  const baseAgent = f.workspace.agents[0]!
+  s.store.update(() => ({
+    ...f.workspace,
+    agents: [
+      {
+        ...baseAgent,
+        id: 'dovo:antigravity',
+        name: 'Antigravity',
+        provider: 'acp',
+        executablePath: '/usr/local/bin/agy',
+        args: ['acp'],
+        permission: 'full-access',
+        resources: { ...baseAgent.resources, mcpServers: [], skills: [] },
+      },
+      {
+        ...baseAgent,
+        id: 'generic-acp',
+        name: 'Generic ACP',
+        provider: 'acp',
+        executablePath: '/usr/local/bin/other-acp',
+        permission: 'full-access',
+        resources: { ...baseAgent.resources, mcpServers: [], skills: [] },
+      },
+    ],
+  }))
+
+  const runs: AgentRun[] = []
+  let finishAgyLazy!: () => void
+  let finishAgyFull!: () => void
+  let finishGeneric!: () => void
+  const agyLazyGate = new Promise<void>((resolve) => {
+    finishAgyLazy = resolve
+  })
+  const agyFullGate = new Promise<void>((resolve) => {
+    finishAgyFull = resolve
+  })
+  const genericGate = new Promise<void>((resolve) => {
+    finishGeneric = resolve
+  })
+  cleanups.push(async () => {
+    finishAgyLazy()
+    finishAgyFull()
+    finishGeneric()
+  })
+  let agyRunCount = 0
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      runs.push(run)
+      if (run.agent.id === 'dovo:antigravity') {
+        agyRunCount += 1
+        await (agyRunCount === 1 ? agyLazyGate : agyFullGate)
+      } else {
+        await genericGate
+      }
+      run.onText('Done')
+    },
+  })
+
+  const mcpPost = async (
+    server: NonNullable<typeof agyLazyServer>,
+    body: Record<string, unknown>,
+  ) => {
+    const res = await fetch(server.url!, {
+      method: 'POST',
+      headers: {
+        ...server.headerValues,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+    expect(res.status).toBe(200)
+    return (await res.json()) as Record<string, unknown>
+  }
+
+  const scratch = await s.scratch.ensure()
+  const agyLazyTask = s.tasks.create({
+    title: 'Antigravity ACP smart lazy compact catalog',
+    repositoryId: scratch.id,
+    agentId: 'dovo:antigravity',
+    objective: 'Verify lazy compact profile on Antigravity ACP',
+  })
+  const agyLazyExecution = await s.tasks.start(agyLazyTask.id)
+  await waitForRuntime(() => expect(runs).toHaveLength(1))
+
+  const agyLazyServer = runs[0].agent.resources?.mcpServers.find(
+    (server) => server.name === 'dovo_task',
+  )
+  expect(agyLazyServer?.envValues?.DOVO_TASK_COMPACT_TOOLS).toBe('1')
+  expect(agyLazyServer?.envValues?.DOVO_TASK_COMPACT_PROFILE).toBe('lazy')
+
+  // 1. MCP InitializeResult.instructions lists deferred niche tools for <appDataDir>/mcp/.../instructions.md.
+  const agyLazyInit = (await mcpPost(agyLazyServer!, {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'agy-test', version: '1.0.0' },
+    },
+  })) as { result: { instructions?: string } }
+  expect(agyLazyInit.result.instructions).toContain('Deferred dovo_task tools')
+  expect(agyLazyInit.result.instructions).toContain('workspace_intel')
+  expect(agyLazyInit.result.instructions).toContain('dashboards')
+  expect(agyLazyInit.result.instructions).toContain('operation')
+  expect(agyLazyInit.result.instructions).not.toContain('device_deploy')
+  expect(agyLazyInit.result.instructions).not.toContain('studio_threads')
+
+  // 2. tools/list advertises curated high-signal tools directly while deferring niche tools.
+  const agyLazyList = (await mcpPost(agyLazyServer!, {
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/list',
+  })) as { result: { tools: Array<{ name: string; description?: string }> } }
+  const agyLazyNames = agyLazyList.result.tools.map((tool) => tool.name)
+  expect(agyLazyNames).toEqual(
+    expect.arrayContaining([
+      'code',
+      'devices',
+      'device',
+      'device_deploy',
+      'device_install',
+      'studio_discover',
+      'studio_threads',
+      'studio_diagnostics',
+      'desktop_cua',
+      'git_context',
+      'forge_work',
+      'semantic_search',
+    ]),
+  )
+  expect(agyLazyNames).not.toContain('workspace_intel')
+  expect(agyLazyNames).not.toContain('dashboards')
+  expect(agyLazyNames).not.toContain('operation')
+  expect(agyLazyNames).not.toContain('brief')
+  expect(agyLazyNames).not.toContain('room')
+  expect(agyLazyNames).not.toContain('analyze_blast_radius')
+  expect(agyLazyNames).not.toContain('recall_context')
+
+  // 3. Deferred tools remain discoverable via dovo_task:code tools.search.
+  const agyLazySearch = (await mcpPost(agyLazyServer!, {
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: {
+      name: 'code',
+      arguments: {
+        code: 'return await tools.search({ source: "dovo", query: "workspace_intel" })',
+      },
+    },
+  })) as { result: { isError?: boolean; content: Array<{ type: string; text?: string }> } }
+  expect(agyLazySearch.result.isError).not.toBe(true)
+  const searchPayload = JSON.parse(agyLazySearch.result.content[0]?.text ?? '{}') as {
+    result?: { tools?: Array<{ name: string }> }
+  }
+  expect((searchPayload.result?.tools ?? []).map((tool) => tool.name)).toContain('workspace_intel')
+
+  // 4. Deferred prompt index is appended to agent.instructions without duplicating direct tools.
+  expect(runs[0].agent.instructions).toContain('Deferred dovo_task tools')
+  expect(runs[0].agent.instructions).toContain('workspace_intel')
+  expect(runs[0].agent.instructions).toContain('dashboards')
+  expect(runs[0].agent.instructions).toContain('operation')
+  const deferredLine =
+    runs[0].agent.instructions
+      .split('\n')
+      .find((line) => line.startsWith('Deferred dovo_task tools')) ?? ''
+  expect(deferredLine).not.toContain('device_deploy')
+  expect(deferredLine).not.toContain('studio_threads')
+  expect(deferredLine).not.toContain('semantic_search')
+
+  finishAgyLazy()
+  await agyLazyExecution.done
+
+  // 5. Turning compactAgentTools off gives Antigravity ACP the full discoverable catalog and omits deferred notices.
+  s.preferences.save({ compactAgentTools: false })
+  const agyFullTask = s.tasks.create({
+    title: 'Antigravity ACP full catalog when compactAgentTools is off',
+    repositoryId: scratch.id,
+    agentId: 'dovo:antigravity',
+    objective: 'Verify compactAgentTools=false disables lazy compaction on Antigravity ACP',
+  })
+  const agyFullExecution = await s.tasks.start(agyFullTask.id)
+  await waitForRuntime(() => expect(runs).toHaveLength(2))
+
+  const agyFullServer = runs[1].agent.resources?.mcpServers.find(
+    (server) => server.name === 'dovo_task',
+  )
+  expect(agyFullServer?.envValues?.DOVO_TASK_COMPACT_TOOLS).toBeUndefined()
+  expect(agyFullServer?.envValues?.DOVO_TASK_COMPACT_PROFILE).toBeUndefined()
+  const agyFullInit = (await mcpPost(agyFullServer!, {
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'agy-test', version: '1.0.0' },
+    },
+  })) as { result: { instructions?: string } }
+  expect(agyFullInit.result.instructions).toBeUndefined()
+
+  const agyFullList = (await mcpPost(agyFullServer!, {
+    jsonrpc: '2.0',
+    id: 5,
+    method: 'tools/list',
+  })) as { result: { tools: Array<{ name: string }> } }
+  const agyFullNames = agyFullList.result.tools.map((tool) => tool.name)
+  expect(agyFullNames.length).toBeGreaterThan(agyLazyNames.length)
+  expect(agyFullNames).toEqual(
+    expect.arrayContaining([
+      'device_deploy',
+      'studio_threads',
+      'workspace_intel',
+      'dashboards',
+      'operation',
+      'brief',
+      'room',
+    ]),
+  )
+  expect(agyFullNames).not.toContain('analyze_blast_radius')
+  expect(agyFullNames).not.toContain('recall_context')
+  expect(runs[1].agent.instructions).not.toContain('Deferred dovo_task tools')
+  finishAgyFull()
+  await agyFullExecution.done
+
+  // 6. Non-Antigravity ACP harnesses stay on the standard compact profile when compactAgentTools is true.
+  s.preferences.save({ compactAgentTools: true })
+  const genericTask = s.tasks.create({
+    title: 'Generic ACP compact catalog',
+    repositoryId: scratch.id,
+    agentId: 'generic-acp',
+    objective: 'Verify non-Antigravity ACP keeps standard compact mode',
+  })
+  const genericExecution = await s.tasks.start(genericTask.id)
+  await waitForRuntime(() => expect(runs).toHaveLength(3))
+
+  const genericServer = runs[2].agent.resources?.mcpServers.find(
+    (server) => server.name === 'dovo_task',
+  )
+  expect(genericServer?.envValues?.DOVO_TASK_COMPACT_TOOLS).toBe('1')
+  expect(genericServer?.envValues?.DOVO_TASK_COMPACT_PROFILE).toBeUndefined()
+  const genericInit = (await mcpPost(genericServer!, {
+    jsonrpc: '2.0',
+    id: 6,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'generic-acp-test', version: '1.0.0' },
+    },
+  })) as { result: { instructions?: string } }
+  expect(genericInit.result.instructions).toContain('device_deploy')
+  expect(genericInit.result.instructions).toContain('studio_threads')
+  expect(genericInit.result.instructions).toContain('workspace_intel')
+
+  const genericList = (await mcpPost(genericServer!, {
+    jsonrpc: '2.0',
+    id: 7,
+    method: 'tools/list',
+  })) as { result: { tools: Array<{ name: string; description?: string }> } }
+  const genericNames = genericList.result.tools.map((tool) => tool.name)
+  expect(genericNames.length).toBeLessThan(agyLazyNames.length)
+  expect(genericNames).toContain('devices')
+  expect(genericNames).toContain('studio_discover')
+  expect(genericNames).not.toContain('device_deploy')
+  expect(genericNames).not.toContain('studio_threads')
+  expect(genericNames).not.toContain('workspace_intel')
+  expect(runs[2].agent.instructions).not.toContain('Deferred dovo_task tools')
+  finishGeneric()
+  await genericExecution.done
+})
+
+it('resolveCompactTaskTools selects lazy profile for Antigravity ACP, standard for other harnesses, and disables when preference is off', () => {
+  expect(
+    resolveCompactTaskTools(true, {
+      id: 'dovo:antigravity',
+      provider: 'acp',
+    }),
+  ).toEqual({ enabled: true, profile: 'lazy' })
+  expect(
+    resolveCompactTaskTools(true, {
+      id: 'custom-acp',
+      provider: 'acp',
+      acpInstallationId: 'antigravity-acp',
+    }),
+  ).toEqual({ enabled: true, profile: 'lazy' })
+  expect(
+    resolveCompactTaskTools(
+      true,
+      {
+        id: 'custom-agy',
+        provider: 'acp',
+      },
+      { command: '/home/user/.local/bin/agy', args: ['acp'] },
+    ),
+  ).toEqual({ enabled: true, profile: 'lazy' })
+  expect(
+    resolveCompactTaskTools(
+      true,
+      {
+        id: 'generic-acp',
+        provider: 'acp',
+      },
+      { command: '/usr/local/bin/other-acp', args: ['serve'] },
+    ),
+  ).toEqual({ enabled: true, profile: 'standard' })
+  expect(
+    resolveCompactTaskTools(true, {
+      id: 'dovo:codex',
+      provider: 'codex',
+    }),
+  ).toEqual({ enabled: true, profile: 'standard' })
+  expect(
+    resolveCompactTaskTools(false, {
+      id: 'dovo:antigravity',
+      provider: 'acp',
+    }),
+  ).toEqual({ enabled: false, profile: 'standard' })
+  expect(
+    resolveCompactTaskTools(false, {
+      id: 'dovo:codex',
+      provider: 'codex',
+    }),
+  ).toEqual({ enabled: false, profile: 'standard' })
 })

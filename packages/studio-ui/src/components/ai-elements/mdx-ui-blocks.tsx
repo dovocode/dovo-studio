@@ -52,6 +52,7 @@ import {
 } from '@dovo/protocol'
 import { cn } from '../../lib/utils'
 import { FileTypeIcon } from '../../file-tree'
+import { MdxDynamicNodeView } from './mdx-dynamic-blocks'
 
 export interface MdxSignalsRuntime {
   readonly signals: ReadonlyMap<string, MdxSignalEntry>
@@ -3735,6 +3736,1698 @@ function MdxNodeView({
 
     case 'signal-action':
       return <MdxSignalActionNode node={node} />
+
+    case 'idea-card': {
+      const stageTone: Record<typeof node.stage, MdxUiTone> = {
+        spark: 'info',
+        exploring: 'neutral',
+        recommended: 'success',
+        validated: 'success',
+        parked: 'warning',
+      }
+      const impactTone: Record<'high' | 'medium' | 'low', MdxUiTone> = {
+        high: 'success',
+        medium: 'info',
+        low: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="space-y-2.5 p-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Sparkles className="size-3.5 shrink-0 text-status-info" aria-hidden="true" />
+                  <h4 className="m-0 text-sm font-semibold text-ink-primary">{node.title}</h4>
+                </div>
+                {node.summary && (
+                  <p className="m-0 text-xs leading-relaxed text-ink-secondary">{node.summary}</p>
+                )}
+              </div>
+              <span
+                className={cn(
+                  'shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide',
+                  toneBadgeClass[stageTone[node.stage]],
+                )}
+              >
+                {node.stage}
+              </span>
+            </div>
+            {(node.impact || node.effort || node.confidence || node.audience) && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {node.impact && (
+                  <span
+                    className={cn(
+                      'rounded-md border px-2 py-0.5 font-medium',
+                      toneBadgeClass[impactTone[node.impact]],
+                    )}
+                  >
+                    Impact: {node.impact}
+                  </span>
+                )}
+                {node.effort && (
+                  <span className="rounded-md border border-border-hairline bg-surface-l2 px-2 py-0.5 font-medium uppercase text-ink-secondary">
+                    Effort: {node.effort}
+                  </span>
+                )}
+                {node.confidence && (
+                  <span className="rounded-md border border-border-hairline bg-surface-l2 px-2 py-0.5 font-medium text-ink-secondary">
+                    Confidence: {node.confidence}
+                  </span>
+                )}
+                {node.audience && (
+                  <span className="rounded-md border border-border-hairline bg-surface-l2 px-2 py-0.5 text-ink-secondary">
+                    For: {node.audience}
+                  </span>
+                )}
+              </div>
+            )}
+            {node.children.length > 0 && (
+              <div className="space-y-1.5 text-[13px] leading-relaxed text-ink-primary">
+                <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+              </div>
+            )}
+          </div>
+          {node.nextStep && (
+            <div className="border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs text-ink-secondary">
+              <span className="font-semibold text-ink-primary">Next step:</span> {node.nextStep}
+            </div>
+          )}
+        </section>
+      )
+    }
+
+    case 'feasibility': {
+      const verdictTone: Record<typeof node.verdict, MdxUiTone> = {
+        feasible: 'success',
+        conditional: 'warning',
+        risky: 'danger',
+        blocked: 'danger',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
+            <div className="min-w-0 space-y-0.5">
+              <div className="text-xs font-semibold text-ink-primary">
+                {node.title ?? 'Feasibility'}
+              </div>
+              {node.summary && (
+                <div className="text-[11.5px] text-ink-secondary">{node.summary}</div>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {node.effort && (
+                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-0.5 text-[10.5px] font-semibold uppercase text-ink-secondary">
+                  Effort {node.effort}
+                </span>
+              )}
+              <span
+                className={cn(
+                  'rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide',
+                  toneBadgeClass[verdictTone[node.verdict]],
+                )}
+              >
+                {node.verdict}
+              </span>
+            </div>
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.items.map((item, idx) => (
+              <div key={idx} className="space-y-1.5 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-ink-primary">{item.dimension}</span>
+                  <div className="flex items-center gap-1.5">
+                    {item.effort && (
+                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] uppercase text-ink-tertiary">
+                        {item.effort}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        toneBadgeClass[verdictTone[item.verdict]],
+                      )}
+                    >
+                      {item.verdict}
+                    </span>
+                  </div>
+                </div>
+                {item.detail && <div className="text-ink-secondary">{item.detail}</div>}
+                {item.mitigation && (
+                  <div className="rounded-lg border border-status-info/25 bg-status-info/10 px-2.5 py-1.5 text-[11.5px] text-ink-primary">
+                    <span className="font-semibold text-status-info">Mitigation:</span>{' '}
+                    {item.mitigation}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'scope-fence': {
+      const cols = [
+        node.inScope.length > 0
+          ? { label: 'In scope (v1)', items: node.inScope, tone: 'success' as const, mark: '+' }
+          : null,
+        node.outOfScope.length > 0
+          ? {
+              label: 'Out of scope / Non-goals',
+              items: node.outOfScope,
+              tone: 'danger' as const,
+              mark: '−',
+            }
+          : null,
+        node.later.length > 0
+          ? { label: 'Later / Stretch', items: node.later, tone: 'info' as const, mark: '→' }
+          : null,
+      ].filter((col): col is NonNullable<typeof col> => col !== null)
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div
+            className={cn(
+              'grid grid-cols-1 divide-y divide-border-hairline sm:divide-x sm:divide-y-0',
+              cols.length === 3 ? 'sm:grid-cols-3' : cols.length === 2 ? 'sm:grid-cols-2' : '',
+            )}
+          >
+            {cols.map((col) => (
+              <div key={col.label} className="space-y-2 p-3.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={cn(
+                      'text-[11px] font-semibold uppercase tracking-wide',
+                      toneTextClass[col.tone],
+                    )}
+                  >
+                    {col.label}
+                  </span>
+                  <span className="text-[10.5px] tabular-nums text-ink-tertiary">
+                    {col.items.length}
+                  </span>
+                </div>
+                <ul className="m-0 list-none space-y-1.5 p-0 text-ink-primary">
+                  {col.items.map((item, idx) => (
+                    <li key={idx} className="flex items-start gap-2 leading-relaxed">
+                      <span
+                        className={cn('shrink-0 font-mono font-bold', toneTextClass[col.tone])}
+                        aria-hidden="true"
+                      >
+                        {col.mark}
+                      </span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'assumption-list': {
+      const statusTone: Record<(typeof node.items)[number]['status'], MdxUiTone> = {
+        unvalidated: 'warning',
+        validating: 'info',
+        validated: 'success',
+        invalidated: 'danger',
+      }
+      const riskTone: Record<'high' | 'medium' | 'low', MdxUiTone> = {
+        high: 'danger',
+        medium: 'warning',
+        low: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+            {node.title ?? 'Assumptions'}
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.items.map((item, idx) => (
+              <div key={idx} className="space-y-1.5 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={cn(
+                      'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                      toneBadgeClass[statusTone[item.status]],
+                    )}
+                  >
+                    {item.status}
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                      toneBadgeClass[riskTone[item.risk]],
+                    )}
+                  >
+                    {item.risk} risk
+                  </span>
+                  {item.owner && (
+                    <span className="text-[11px] text-ink-tertiary">Owner: {item.owner}</span>
+                  )}
+                </div>
+                <div className="font-medium leading-relaxed text-ink-primary">{item.statement}</div>
+                {item.test && (
+                  <div className="text-[11.5px] text-ink-secondary">
+                    <span className="font-semibold text-ink-primary">Validation test:</span>{' '}
+                    {item.test}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'hypothesis': {
+      const statusTone: Record<typeof node.status, MdxUiTone> = {
+        draft: 'neutral',
+        proposed: 'info',
+        testing: 'warning',
+        proven: 'success',
+        disproven: 'danger',
+      }
+      const rows = [
+        node.belief ? { label: 'We believe', text: node.belief } : null,
+        node.change ? { label: 'If we', text: node.change } : null,
+        node.outcome ? { label: 'Then', text: node.outcome } : null,
+        node.metric ? { label: 'Measured by', text: node.metric } : null,
+      ].filter((r): r is { label: string; text: string } => r !== null)
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
+            <span className="text-xs font-semibold text-ink-primary">
+              {node.title ?? 'Hypothesis'}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {node.confidence && (
+                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-[10px] font-medium text-ink-secondary">
+                  Confidence: {node.confidence}
+                </span>
+              )}
+              {node.effort && (
+                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-[10px] font-medium uppercase text-ink-secondary">
+                  Effort: {node.effort}
+                </span>
+              )}
+              <span
+                className={cn(
+                  'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                  toneBadgeClass[statusTone[node.status]],
+                )}
+              >
+                {node.status}
+              </span>
+            </div>
+          </div>
+          <div className="space-y-2 p-3.5 text-xs">
+            {rows.map((row) => (
+              <div key={row.label} className="grid grid-cols-1 gap-1 sm:grid-cols-[96px_1fr]">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                  {row.label}
+                </span>
+                <span className="leading-relaxed text-ink-primary">{row.text}</span>
+              </div>
+            ))}
+            {node.children.length > 0 && (
+              <div className="pt-1 text-ink-secondary">
+                <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+              </div>
+            )}
+            {node.killCriteria && (
+              <div className="rounded-lg border border-status-warning/30 bg-status-warning/10 px-2.5 py-1.5 text-[11.5px] text-ink-primary">
+                <span className="font-semibold text-status-warning">Stop / Kill criteria:</span>{' '}
+                {node.killCriteria}
+              </div>
+            )}
+          </div>
+        </section>
+      )
+    }
+
+    case 'open-questions': {
+      const statusTone: Record<(typeof node.items)[number]['status'], MdxUiTone> = {
+        open: 'info',
+        answered: 'success',
+        deferred: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+            <span>{node.title ?? 'Open questions'}</span>
+            <span className="text-[11px] font-normal tabular-nums text-ink-tertiary">
+              {node.items.length}
+            </span>
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.items.map((item, idx) => (
+              <div key={idx} className="space-y-2 px-3.5 py-3 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {item.blocking && (
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        toneBadgeClass.danger,
+                      )}
+                    >
+                      Blocking
+                    </span>
+                  )}
+                  <span
+                    className={cn(
+                      'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                      toneBadgeClass[statusTone[item.status]],
+                    )}
+                  >
+                    {item.status}
+                  </span>
+                  {item.owner && (
+                    <span className="text-[11px] text-ink-tertiary">Owner: {item.owner}</span>
+                  )}
+                </div>
+                <div className="font-semibold leading-snug text-ink-primary">{item.question}</div>
+                {item.children.length > 0 && (
+                  <div className="text-ink-secondary">
+                    <MdxChildren nodes={item.children} renderMarkdown={renderMarkdown} />
+                  </div>
+                )}
+                {item.options.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {item.options.map((opt, oIdx) => (
+                      <span
+                        key={oIdx}
+                        className={cn(
+                          'rounded-md border px-2 py-0.5 text-[11px]',
+                          item.defaultOption === opt
+                            ? 'border-status-info/40 bg-status-info/10 font-medium text-status-info'
+                            : 'border-border-hairline bg-surface-l2 text-ink-secondary',
+                        )}
+                      >
+                        {opt}
+                        {item.defaultOption === opt ? ' (default)' : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {item.defaultOption && !item.options.includes(item.defaultOption) && (
+                  <div className="text-[11px] text-ink-tertiary">
+                    Default if unanswered:{' '}
+                    <span className="font-medium text-ink-primary">{item.defaultOption}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'tradeoff-matrix': {
+      const hasWeights = node.rows.some((row) => Boolean(row.weight))
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              <span>{node.title}</span>
+              {node.recommended && (
+                <span
+                  className={cn(
+                    'rounded-full border px-2 py-px text-[10px] font-semibold',
+                    toneBadgeClass.success,
+                  )}
+                >
+                  Recommended: {node.recommended}
+                </span>
+              )}
+            </div>
+          )}
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-border-hairline bg-surface-l2/40 text-[11px] uppercase tracking-wide text-ink-tertiary">
+                  <th className="px-3 py-2 font-semibold">Criterion</th>
+                  {hasWeights && <th className="px-3 py-2 font-semibold">Weight</th>}
+                  {node.options.map((opt) => {
+                    const isRec = node.recommended === opt
+                    return (
+                      <th
+                        key={opt}
+                        className={cn(
+                          'px-3 py-2 font-semibold',
+                          isRec && 'bg-status-success/10 text-status-success',
+                        )}
+                      >
+                        {opt}
+                        {isRec ? ' ★' : ''}
+                      </th>
+                    )
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-hairline">
+                {node.rows.map((row, idx) => (
+                  <tr key={idx}>
+                    <td className="px-3 py-2 font-medium text-ink-primary">{row.criterion}</td>
+                    {hasWeights && (
+                      <td className="px-3 py-2 text-[11px] text-ink-tertiary">
+                        {row.weight ?? '—'}
+                      </td>
+                    )}
+                    {node.options.map((opt, colIdx) => {
+                      const val = row.values[colIdx] ?? '—'
+                      const isWinner = row.winner === opt
+                      const isRec = node.recommended === opt
+                      return (
+                        <td
+                          key={opt}
+                          className={cn(
+                            'px-3 py-2 text-ink-secondary',
+                            isRec && 'bg-status-success/5',
+                            isWinner && 'font-semibold text-ink-primary',
+                          )}
+                        >
+                          {val}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )
+    }
+
+    case 'user-journey':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+            <span>{node.title ?? 'User journey'}</span>
+            {node.persona && (
+              <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-[10.5px] font-medium text-ink-secondary">
+                {node.persona}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2 lg:grid-cols-3">
+            {node.stages.map((stage, idx) => (
+              <div
+                key={idx}
+                className="flex flex-col gap-2 rounded-lg border border-border-hairline bg-surface-l2/40 p-3 text-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-hairline bg-surface-l1 text-[10.5px] font-semibold tabular-nums text-ink-secondary">
+                      {idx + 1}
+                    </span>
+                    <span className="font-semibold text-ink-primary">{stage.stage}</span>
+                  </div>
+                  {stage.touchpoint && (
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-full border px-1.5 py-px text-[10px] font-medium',
+                        toneBadgeClass[stage.tone],
+                      )}
+                    >
+                      {stage.touchpoint}
+                    </span>
+                  )}
+                </div>
+                {stage.actor && (
+                  <div className="text-[11px] text-ink-tertiary">Actor: {stage.actor}</div>
+                )}
+                {stage.pain && (
+                  <div className="rounded-md border border-status-warning/25 bg-status-warning/10 px-2 py-1 text-[11.5px] text-ink-primary">
+                    <span className="font-semibold text-status-warning">Pain:</span> {stage.pain}
+                  </div>
+                )}
+                {stage.opportunity && (
+                  <div className="rounded-md border border-status-info/25 bg-status-info/10 px-2 py-1 text-[11.5px] text-ink-primary">
+                    <span className="font-semibold text-status-info">Idea:</span>{' '}
+                    {stage.opportunity}
+                  </div>
+                )}
+                {stage.outcome && (
+                  <div className="text-[11.5px] text-ink-secondary">
+                    <span className="font-semibold text-status-success">Outcome:</span>{' '}
+                    {stage.outcome}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'priority-map': {
+      const quadrants: Array<{
+        key: (typeof node.items)[number]['quadrant']
+        label: string
+        subtitle: string
+        tone: MdxUiTone
+      }> = [
+        {
+          key: 'quick-wins',
+          label: 'Quick wins',
+          subtitle: 'High impact · Low effort',
+          tone: 'success',
+        },
+        {
+          key: 'big-bets',
+          label: 'Big bets',
+          subtitle: 'High impact · High effort',
+          tone: 'info',
+        },
+        {
+          key: 'fill-ins',
+          label: 'Fill-ins',
+          subtitle: 'Low impact · Low effort',
+          tone: 'neutral',
+        },
+        {
+          key: 'defer',
+          label: 'Defer / Avoid',
+          subtitle: 'Low impact · High effort',
+          tone: 'warning',
+        },
+      ]
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2">
+            {quadrants.map((q) => {
+              const qItems = node.items.filter((item) => item.quadrant === q.key)
+              return (
+                <div
+                  key={q.key}
+                  className="space-y-2 rounded-lg border border-border-hairline bg-surface-l2/40 p-3 text-xs"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className={cn('font-semibold', toneTextClass[q.tone])}>{q.label}</span>
+                    <span className="text-[10.5px] text-ink-tertiary">{q.subtitle}</span>
+                  </div>
+                  {qItems.length === 0 ? (
+                    <div className="text-[11px] italic text-ink-tertiary">None</div>
+                  ) : (
+                    <ul className="m-0 list-none space-y-1.5 p-0">
+                      {qItems.map((item, idx) => (
+                        <li
+                          key={idx}
+                          className="rounded-md border border-border-hairline bg-surface-l1 px-2.5 py-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="font-medium text-ink-primary">
+                              {item.recommended ? '★ ' : ''}
+                              {item.title}
+                            </span>
+                            {item.tag && (
+                              <span
+                                className={cn(
+                                  'rounded-full border px-1.5 py-px text-[10px] font-medium',
+                                  toneBadgeClass[q.tone],
+                                )}
+                              >
+                                {item.tag}
+                              </span>
+                            )}
+                          </div>
+                          {item.note && (
+                            <div className="mt-0.5 text-[11px] text-ink-secondary">{item.note}</div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )
+    }
+
+    case 'concept-shift':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.items.map((item, idx) => (
+              <div key={idx} className="space-y-2 p-3.5 text-xs">
+                {item.area && <div className="font-semibold text-ink-primary">{item.area}</div>}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="rounded-lg border border-border-hairline border-l-[3px] border-l-status-warning bg-surface-l2/40 p-2.5">
+                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                      {node.beforeLabel}
+                    </div>
+                    <div className="leading-relaxed text-ink-secondary">{item.before}</div>
+                  </div>
+                  <div className="rounded-lg border border-border-hairline border-l-[3px] border-l-status-success bg-status-success/5 p-2.5">
+                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-status-success">
+                      {node.afterLabel}
+                    </div>
+                    <div className="leading-relaxed text-ink-primary">{item.after}</div>
+                  </div>
+                </div>
+                {item.impact && (
+                  <div className="text-[11.5px] text-ink-secondary">
+                    <span className="font-semibold text-ink-primary">Why it matters:</span>{' '}
+                    {item.impact}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'wireframe': {
+      const topRegions = node.regions.filter((r) => r.area === 'header' || r.area === 'banner')
+      const sidebarRegions = node.regions.filter((r) => r.area === 'sidebar')
+      const mainRegions = node.regions.filter((r) => r.area === 'main')
+      const asideRegions = node.regions.filter((r) => r.area === 'aside')
+      const bottomRegions = node.regions.filter((r) => r.area === 'footer' || r.area === 'actions')
+      const renderZone = (region: (typeof node.regions)[number], key: string) => (
+        <div
+          key={key}
+          className={cn(
+            'space-y-1.5 rounded-lg border border-dashed p-2.5 text-xs',
+            region.tone === 'neutral'
+              ? 'border-border-strong/70 bg-surface-l2/45'
+              : toneBadgeClass[region.tone],
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="font-mono text-[11px] font-semibold text-ink-primary">
+              {region.label}
+            </span>
+            <div className="flex items-center gap-1">
+              {region.badge && (
+                <span className="rounded border border-border-hairline bg-surface-l1 px-1.5 py-px text-[10px] text-ink-secondary">
+                  {region.badge}
+                </span>
+              )}
+              <span className="font-mono text-[9.5px] uppercase text-ink-tertiary">
+                {region.area}
+              </span>
+            </div>
+          </div>
+          {region.note && <div className="text-[11px] text-ink-secondary">{region.note}</div>}
+          {region.items.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {region.items.map((item, iIdx) => (
+                <span
+                  key={iIdx}
+                  className="rounded border border-border-hairline bg-surface-l1/90 px-2 py-0.5 text-[10.5px] text-ink-primary"
+                >
+                  {item}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )
+      const middleCols =
+        node.device === 'mobile'
+          ? 'grid-cols-1'
+          : sidebarRegions.length > 0 && asideRegions.length > 0
+            ? 'grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)]'
+            : sidebarRegions.length > 0
+              ? 'grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,2.4fr)]'
+              : asideRegions.length > 0
+                ? 'grid-cols-1 sm:grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)]'
+                : 'grid-cols-1'
+      return (
+        <figure
+          className={cn(
+            'm-0 overflow-hidden rounded-xl border border-border-hairline bg-surface-l1',
+            node.device === 'mobile' && 'mx-auto max-w-xs',
+            node.device === 'modal' && 'mx-auto max-w-lg shadow-sm',
+            node.device === 'panel' && 'max-w-md',
+          )}
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/70 px-3 py-1.5">
+            <div className="flex items-center gap-2">
+              {node.device === 'desktop' && (
+                <span className="inline-flex items-center gap-1" aria-hidden="true">
+                  <span className="size-2 rounded-full bg-border-strong" />
+                  <span className="size-2 rounded-full bg-border-strong" />
+                  <span className="size-2 rounded-full bg-border-strong" />
+                </span>
+              )}
+              <span className="text-xs font-semibold text-ink-primary">
+                {node.title ?? 'Wireframe'}
+              </span>
+            </div>
+            <span className="rounded bg-surface-l1 px-1.5 py-px font-mono text-[10px] uppercase text-ink-tertiary">
+              {node.device}
+            </span>
+          </div>
+          <div className="space-y-2 p-3">
+            {topRegions.map((r, i) => renderZone(r, `top-${i}`))}
+            {(sidebarRegions.length > 0 || mainRegions.length > 0 || asideRegions.length > 0) && (
+              <div className={cn('grid gap-2', middleCols)}>
+                {sidebarRegions.length > 0 && (
+                  <div className="space-y-2">
+                    {sidebarRegions.map((r, i) => renderZone(r, `side-${i}`))}
+                  </div>
+                )}
+                {mainRegions.length > 0 && (
+                  <div className="space-y-2">
+                    {mainRegions.map((r, i) => renderZone(r, `main-${i}`))}
+                  </div>
+                )}
+                {asideRegions.length > 0 && (
+                  <div className="space-y-2">
+                    {asideRegions.map((r, i) => renderZone(r, `aside-${i}`))}
+                  </div>
+                )}
+              </div>
+            )}
+            {bottomRegions.map((r, i) => renderZone(r, `bot-${i}`))}
+          </div>
+          {node.caption && (
+            <figcaption className="border-t border-border-hairline bg-surface-l2/40 px-3 py-1.5 text-[11px] text-ink-tertiary">
+              {node.caption}
+            </figcaption>
+          )}
+        </figure>
+      )
+    }
+
+    case 'problem-frame': {
+      const urgencyTone: Record<string, MdxUiTone> = {
+        high: 'danger',
+        medium: 'warning',
+        low: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-ink-primary">{node.title}</span>
+            <span
+              className={cn(
+                'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                toneBadgeClass[urgencyTone[node.urgency] ?? 'warning'],
+              )}
+            >
+              {node.urgency} urgency
+            </span>
+          </div>
+          <div className="space-y-2.5 p-3.5 text-xs">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {node.who && (
+                <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
+                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                    Affected
+                  </div>
+                  <div className="text-ink-primary">{node.who}</div>
+                </div>
+              )}
+              {node.problem && (
+                <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
+                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                    Problem
+                  </div>
+                  <div className="text-ink-primary">{node.problem}</div>
+                </div>
+              )}
+              {node.rootCause && (
+                <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
+                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                    Root cause
+                  </div>
+                  <div className="text-ink-primary">{node.rootCause}</div>
+                </div>
+              )}
+              {node.costOfInaction && (
+                <div className="rounded-lg border border-status-warning/25 bg-status-warning/10 p-2.5">
+                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-status-warning">
+                    Cost of inaction
+                  </div>
+                  <div className="text-ink-primary">{node.costOfInaction}</div>
+                </div>
+              )}
+            </div>
+            {node.evidence && (
+              <div className="text-[11.5px] text-ink-secondary">
+                <span className="font-semibold text-ink-primary">Evidence:</span> {node.evidence}
+              </div>
+            )}
+            {node.children.length > 0 && (
+              <div className="space-y-1.5 text-[13px] leading-relaxed text-ink-primary">
+                <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+              </div>
+            )}
+          </div>
+        </section>
+      )
+    }
+
+    case 'persona':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={cn(
+                  'inline-flex size-6 items-center justify-center rounded-full border text-[11px] font-semibold uppercase',
+                  toneBadgeClass[node.tone],
+                )}
+              >
+                {node.name.slice(0, 2)}
+              </span>
+              <span className="font-semibold text-ink-primary">{node.name}</span>
+              {node.role && <span className="text-ink-tertiary">· {node.role}</span>}
+            </div>
+            {node.context && (
+              <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-[10.5px] text-ink-secondary">
+                {node.context}
+              </span>
+            )}
+          </div>
+          <div className="space-y-2.5 p-3.5 text-xs">
+            {node.quote && (
+              <blockquote className="m-0 border-l-2 border-border-strong pl-2.5 italic text-ink-secondary">
+                “{node.quote}”
+              </blockquote>
+            )}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {node.goal && (
+                <div className="rounded-lg border border-status-success/25 bg-status-success/5 p-2.5">
+                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-status-success">
+                    Goal
+                  </div>
+                  <div className="text-ink-primary">{node.goal}</div>
+                </div>
+              )}
+              {node.pain && (
+                <div className="rounded-lg border border-status-warning/25 bg-status-warning/10 p-2.5">
+                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-status-warning">
+                    Friction
+                  </div>
+                  <div className="text-ink-primary">{node.pain}</div>
+                </div>
+              )}
+            </div>
+            {node.needs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                  Needs:
+                </span>
+                {node.needs.map((need, idx) => (
+                  <span
+                    key={idx}
+                    className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] text-ink-primary"
+                  >
+                    {need}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )
+
+    case 'scenario':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-ink-primary">{node.title}</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {node.actor && (
+                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-[10.5px] text-ink-secondary">
+                  {node.actor}
+                </span>
+              )}
+              {node.outcome && (
+                <span
+                  className={cn(
+                    'rounded-full border px-2 py-px text-[10.5px] font-semibold',
+                    toneBadgeClass[node.tone],
+                  )}
+                >
+                  {node.outcome}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="space-y-2 p-3.5 text-xs">
+            <dl className="m-0 space-y-1.5">
+              {node.given && (
+                <div className="grid grid-cols-[64px_1fr] gap-2">
+                  <dt className="font-mono text-[10.5px] font-semibold uppercase text-ink-tertiary">
+                    Given
+                  </dt>
+                  <dd className="m-0 text-ink-primary">{node.given}</dd>
+                </div>
+              )}
+              {node.when && (
+                <div className="grid grid-cols-[64px_1fr] gap-2">
+                  <dt className="font-mono text-[10.5px] font-semibold uppercase text-status-info">
+                    When
+                  </dt>
+                  <dd className="m-0 text-ink-primary">{node.when}</dd>
+                </div>
+              )}
+              {node.then && (
+                <div className="grid grid-cols-[64px_1fr] gap-2">
+                  <dt className="font-mono text-[10.5px] font-semibold uppercase text-status-success">
+                    Then
+                  </dt>
+                  <dd className="m-0 text-ink-primary">{node.then}</dd>
+                </div>
+              )}
+            </dl>
+            {node.edgeCase && (
+              <div className="rounded-md border border-status-warning/25 bg-status-warning/10 px-2.5 py-1.5 text-[11.5px] text-ink-primary">
+                <span className="font-semibold text-status-warning">Edge case:</span>{' '}
+                {node.edgeCase}
+              </div>
+            )}
+            {node.children.length > 0 && (
+              <div className="space-y-1.5 text-[13px] leading-relaxed text-ink-primary">
+                <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+              </div>
+            )}
+          </div>
+        </section>
+      )
+
+    case 'decision-tree':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="space-y-2.5 p-3.5 text-xs">
+            <div className="rounded-lg border border-border-strong/60 bg-surface-l2/60 px-3 py-2 font-semibold text-ink-primary">
+              {node.root}
+            </div>
+            <div className="space-y-1.5 border-l-2 border-border-hairline pl-3">
+              {node.branches.map((branch, idx) => (
+                <div
+                  key={idx}
+                  className={cn(
+                    'space-y-1 rounded-lg border p-2.5',
+                    branch.recommended
+                      ? 'border-status-success/40 bg-status-success/5'
+                      : 'border-border-hairline bg-surface-l2/30',
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-ink-primary">If {branch.condition}</span>
+                    <div className="flex items-center gap-1.5">
+                      {branch.recommended && (
+                        <span
+                          className={cn(
+                            'rounded-full border px-2 py-px text-[10px] font-semibold',
+                            toneBadgeClass.success,
+                          )}
+                        >
+                          Recommended
+                        </span>
+                      )}
+                      <span
+                        className={cn(
+                          'rounded-full border px-2 py-px text-[10.5px] font-semibold',
+                          toneBadgeClass[branch.tone],
+                        )}
+                      >
+                        → {branch.outcome}
+                      </span>
+                    </div>
+                  </div>
+                  {branch.action && (
+                    <div className="text-[11.5px] text-ink-secondary">
+                      <span className="font-semibold text-ink-primary">Next:</span> {branch.action}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )
+
+    case 'non-goals':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+            <span>{node.title ?? 'Non-goals'}</span>
+            <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px font-mono text-[10.5px] text-ink-tertiary">
+              {node.items.length} excluded
+            </span>
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.items.map((item, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
+                <div className="flex items-start gap-2">
+                  <span
+                    className="mt-0.5 font-mono text-[11px] font-bold text-status-danger"
+                    aria-hidden="true"
+                  >
+                    ✕
+                  </span>
+                  <span className="font-medium text-ink-primary">{item.item}</span>
+                </div>
+                {item.reason && (
+                  <div className="pl-5 text-[11.5px] text-ink-secondary">{item.reason}</div>
+                )}
+                {item.revisitWhen && (
+                  <div className="pl-5 text-[11px] text-ink-tertiary">
+                    <span className="font-semibold text-ink-secondary">Revisit when:</span>{' '}
+                    {item.revisitWhen}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'risk-register': {
+      const lvlTone: Record<string, MdxUiTone> = {
+        high: 'danger',
+        medium: 'warning',
+        low: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.items.map((item, idx) => (
+              <div key={idx} className="space-y-1.5 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-ink-primary">{item.risk}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        toneBadgeClass[lvlTone[item.likelihood] ?? 'warning'],
+                      )}
+                    >
+                      L:{item.likelihood}
+                    </span>
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        toneBadgeClass[lvlTone[item.impact] ?? 'warning'],
+                      )}
+                    >
+                      I:{item.impact}
+                    </span>
+                    {item.owner && (
+                      <span className="text-[11px] text-ink-tertiary">{item.owner}</span>
+                    )}
+                  </div>
+                </div>
+                {item.mitigation && (
+                  <div className="text-[11.5px] text-ink-secondary">
+                    <span className="font-semibold text-ink-primary">Mitigation:</span>{' '}
+                    {item.mitigation}
+                  </div>
+                )}
+                {item.fallback && (
+                  <div className="text-[11.5px] text-ink-secondary">
+                    <span className="font-semibold text-status-warning">Fallback:</span>{' '}
+                    {item.fallback}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'tracer-bullet':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-ink-primary">{node.title}</span>
+            {node.effort && (
+              <span className="rounded bg-surface-l1 px-1.5 py-px font-mono text-[10.5px] uppercase text-ink-secondary">
+                Effort {node.effort}
+              </span>
+            )}
+          </div>
+          <div className="space-y-2.5 p-3.5 text-xs">
+            {node.goal && <div className="text-[13px] text-ink-primary">{node.goal}</div>}
+            {node.layers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                  Path:
+                </span>
+                {node.layers.map((layer, idx) => (
+                  <span key={idx} className="inline-flex items-center gap-1.5">
+                    <span className="rounded-md border border-status-info/30 bg-status-info/10 px-2 py-0.5 font-mono text-[11px] font-medium text-ink-primary">
+                      {layer}
+                    </span>
+                    {idx < node.layers.length - 1 && (
+                      <span className="text-ink-tertiary" aria-hidden="true">
+                        →
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {node.proves && (
+                <div className="rounded-lg border border-status-success/25 bg-status-success/5 p-2.5">
+                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-status-success">
+                    Proves
+                  </div>
+                  <div className="text-ink-primary">{node.proves}</div>
+                </div>
+              )}
+              {node.demo && (
+                <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
+                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                    Demo
+                  </div>
+                  <div className="text-ink-primary">{node.demo}</div>
+                </div>
+              )}
+            </div>
+            {node.cuts.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                  Stubbed / cut:
+                </span>
+                {node.cuts.map((cut, idx) => (
+                  <span
+                    key={idx}
+                    className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] text-ink-secondary"
+                  >
+                    {cut}
+                  </span>
+                ))}
+              </div>
+            )}
+            {node.exitCriteria && (
+              <div className="text-[11.5px] text-ink-secondary">
+                <span className="font-semibold text-ink-primary">Exit criteria:</span>{' '}
+                {node.exitCriteria}
+              </div>
+            )}
+            {node.children.length > 0 && (
+              <div className="space-y-1.5 text-[13px] leading-relaxed text-ink-primary">
+                <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+              </div>
+            )}
+          </div>
+        </section>
+      )
+
+    case 'slice-plan': {
+      const sliceTone: Record<string, MdxUiTone> = {
+        now: 'success',
+        next: 'info',
+        later: 'warning',
+        optional: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.slices.map((slice, idx) => (
+              <div key={idx} className="space-y-1.5 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] font-semibold text-ink-secondary">
+                      {slice.slice}
+                    </span>
+                    <span className="font-semibold text-ink-primary">{slice.title}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {slice.effort && (
+                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] uppercase text-ink-secondary">
+                        {slice.effort}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                        toneBadgeClass[sliceTone[slice.status] ?? 'info'],
+                      )}
+                    >
+                      {slice.status}
+                    </span>
+                  </div>
+                </div>
+                {slice.value && (
+                  <div className="text-[11.5px] text-ink-secondary">
+                    <span className="font-semibold text-ink-primary">Value:</span> {slice.value}
+                  </div>
+                )}
+                {slice.verification && (
+                  <div className="text-[11.5px] text-ink-secondary">
+                    <span className="font-semibold text-status-success">Verify:</span>{' '}
+                    {slice.verification}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'system-flow':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.hops.map((hop, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 font-mono text-[10px] text-ink-tertiary">
+                    {idx + 1}
+                  </span>
+                  <span className="rounded-md border border-border-hairline bg-surface-l2/60 px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-primary">
+                    {hop.from}
+                  </span>
+                  <span className="text-ink-tertiary" aria-hidden="true">
+                    →
+                  </span>
+                  <span className="rounded-md border border-border-hairline bg-surface-l2/60 px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-primary">
+                    {hop.to}
+                  </span>
+                  {hop.protocol && (
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px font-mono text-[10px] font-semibold',
+                        toneBadgeClass[hop.tone],
+                      )}
+                    >
+                      {hop.protocol}
+                    </span>
+                  )}
+                  {hop.label && <span className="font-medium text-ink-primary">{hop.label}</span>}
+                </div>
+                {(hop.data || hop.note) && (
+                  <div className="pl-7 text-[11.5px] text-ink-secondary">
+                    {hop.data && (
+                      <span>
+                        <span className="font-semibold text-ink-primary">Payload:</span>{' '}
+                        <code className="font-mono text-[11px]">{hop.data}</code>
+                      </span>
+                    )}
+                    {hop.data && hop.note && <span> · </span>}
+                    {hop.note && <span>{hop.note}</span>}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+
+    case 'blast-radius': {
+      const impactTone: Record<string, MdxUiTone> = {
+        high: 'danger',
+        medium: 'warning',
+        low: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-ink-primary">{node.title ?? 'Blast radius'}</span>
+            <span
+              className={cn(
+                'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                toneBadgeClass[impactTone[node.risk] ?? 'warning'],
+              )}
+            >
+              {node.risk} risk
+            </span>
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.surfaces.map((surface, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-ink-primary">{surface.surface}</span>
+                  <div className="flex items-center gap-1.5">
+                    {surface.compat && (
+                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-secondary">
+                        {surface.compat}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        toneBadgeClass[impactTone[surface.impact] ?? 'warning'],
+                      )}
+                    >
+                      {surface.impact}
+                    </span>
+                  </div>
+                </div>
+                {surface.change && (
+                  <div className="text-[11.5px] text-ink-secondary">{surface.change}</div>
+                )}
+              </div>
+            ))}
+          </div>
+          {node.rollback && (
+            <div className="border-t border-border-hairline bg-surface-l2/40 px-3.5 py-2 text-[11.5px] text-ink-secondary">
+              <span className="font-semibold text-ink-primary">Rollback:</span> {node.rollback}
+            </div>
+          )}
+        </section>
+      )
+    }
+
+    case 'dependency-map': {
+      const kindTone: Record<string, MdxUiTone> = {
+        requires: 'info',
+        blocks: 'danger',
+        unlocks: 'success',
+        external: 'warning',
+      }
+      const statusTone: Record<string, MdxUiTone> = {
+        ready: 'success',
+        pending: 'warning',
+        blocked: 'danger',
+        unknown: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="divide-y divide-border-hairline">
+            {node.links.map((link, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        toneBadgeClass[kindTone[link.kind] ?? 'info'],
+                      )}
+                    >
+                      {link.kind}
+                    </span>
+                    <span className="font-semibold text-ink-primary">{link.item}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {link.owner && (
+                      <span className="text-[11px] text-ink-tertiary">{link.owner}</span>
+                    )}
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        toneBadgeClass[statusTone[link.status] ?? 'neutral'],
+                      )}
+                    >
+                      {link.status}
+                    </span>
+                  </div>
+                </div>
+                {link.note && <div className="text-[11.5px] text-ink-secondary">{link.note}</div>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'success-criteria':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          {node.title && (
+            <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
+              {node.title}
+            </div>
+          )}
+          <div className="overflow-x-auto">
+            <table className="m-0 w-full border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border-hairline bg-surface-l2/40 text-left text-[11px] text-ink-tertiary">
+                  <th className="px-3 py-2 font-semibold">Metric</th>
+                  <th className="px-3 py-2 font-semibold">Baseline</th>
+                  <th className="px-3 py-2 font-semibold">Target</th>
+                  <th className="px-3 py-2 font-semibold">Measurement</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-hairline">
+                {node.items.map((item, idx) => (
+                  <tr key={idx}>
+                    <td className="px-3 py-2 font-medium text-ink-primary">
+                      <span>{item.metric}</span>
+                      {item.mustHave && (
+                        <span
+                          className={cn(
+                            'ml-1.5 rounded-full border px-1.5 py-px text-[9.5px] font-semibold uppercase',
+                            toneBadgeClass.info,
+                          )}
+                        >
+                          must-have
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[11.5px] text-ink-secondary">
+                      {item.baseline ?? '—'}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[11.5px] font-semibold text-status-success">
+                      {item.target}
+                    </td>
+                    <td className="px-3 py-2 text-ink-secondary">{item.method ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )
+
+    case 'rollout-plan': {
+      const phaseTone: Record<string, MdxUiTone> = {
+        ready: 'info',
+        active: 'success',
+        planned: 'neutral',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-ink-primary">{node.title ?? 'Rollout plan'}</span>
+            {node.flag && (
+              <code className="rounded border border-border-hairline bg-surface-l1 px-2 py-px font-mono text-[10.5px] text-ink-secondary">
+                flag: {node.flag}
+              </code>
+            )}
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.phases.map((phase, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex size-5 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 font-mono text-[10px] text-ink-tertiary">
+                      {idx + 1}
+                    </span>
+                    <span className="font-semibold text-ink-primary">{phase.phase}</span>
+                    {phase.audience && (
+                      <span className="text-[11px] text-ink-secondary">· {phase.audience}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {phase.duration && (
+                      <span className="font-mono text-[11px] text-ink-tertiary">
+                        {phase.duration}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        toneBadgeClass[phaseTone[phase.status] ?? 'neutral'],
+                      )}
+                    >
+                      {phase.status}
+                    </span>
+                  </div>
+                </div>
+                {phase.gate && (
+                  <div className="pl-7 text-[11.5px] text-ink-secondary">
+                    <span className="font-semibold text-ink-primary">Gate:</span> {phase.gate}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          {node.rollback && (
+            <div className="border-t border-border-hairline bg-surface-l2/40 px-3.5 py-2 text-[11.5px] text-ink-secondary">
+              <span className="font-semibold text-status-warning">Rollback:</span> {node.rollback}
+            </div>
+          )}
+        </section>
+      )
+    }
+
+    case 'effort-breakdown': {
+      const confTone: Record<string, MdxUiTone> = {
+        high: 'success',
+        medium: 'warning',
+        low: 'danger',
+      }
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-ink-primary">
+              {node.title ?? 'Effort breakdown'}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {node.total && (
+                <span className="rounded bg-surface-l1 px-2 py-px font-mono text-[11px] font-semibold text-ink-primary">
+                  {node.total}
+                </span>
+              )}
+              {node.confidence && (
+                <span
+                  className={cn(
+                    'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                    toneBadgeClass[confTone[node.confidence] ?? 'warning'],
+                  )}
+                >
+                  {node.confidence} confidence
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="divide-y divide-border-hairline">
+            {node.tasks.map((task, idx) => (
+              <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-ink-primary">{task.area}</span>
+                  <div className="flex items-center gap-1.5">
+                    {task.owner && (
+                      <span className="text-[11px] text-ink-tertiary">{task.owner}</span>
+                    )}
+                    {task.size && (
+                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] uppercase text-ink-secondary">
+                        {task.size}
+                      </span>
+                    )}
+                    {task.estimate && (
+                      <span className="font-mono text-[11px] font-semibold text-ink-primary">
+                        {task.estimate}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {task.note && <div className="text-[11.5px] text-ink-secondary">{task.note}</div>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    case 'state-flow':
+      return (
+        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
+            <span className="font-semibold text-ink-primary">{node.title ?? 'State flow'}</span>
+            {node.initial && (
+              <span className="font-mono text-[11px] text-ink-tertiary">
+                start: <strong className="text-ink-primary">{node.initial}</strong>
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-2 lg:grid-cols-3">
+            {node.states.map((st, idx) => {
+              const isInitial = node.initial === st.state
+              return (
+                <div
+                  key={idx}
+                  className="space-y-1.5 rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span
+                      className={cn(
+                        'rounded-full border px-2 py-px font-mono text-[11px] font-semibold',
+                        toneBadgeClass[st.tone],
+                      )}
+                    >
+                      {st.state}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {isInitial && (
+                        <span className="rounded bg-surface-l1 px-1.5 py-px text-[9.5px] font-semibold uppercase text-ink-secondary">
+                          start
+                        </span>
+                      )}
+                      {st.terminal && (
+                        <span className="rounded bg-surface-l1 px-1.5 py-px text-[9.5px] font-semibold uppercase text-ink-tertiary">
+                          end
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {st.description && (
+                    <div className="text-[11.5px] text-ink-secondary">{st.description}</div>
+                  )}
+                  {st.transitions.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                      <span className="text-[10.5px] text-ink-tertiary">→</span>
+                      {st.transitions.map((next, nIdx) => (
+                        <span
+                          key={nIdx}
+                          className="rounded border border-border-hairline bg-surface-l1 px-1.5 py-px font-mono text-[10.5px] text-ink-primary"
+                        >
+                          {next}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )
+
+    default:
+      return (
+        <MdxDynamicNodeView
+          node={node}
+          renderChildren={(children) => (
+            <MdxChildren nodes={children} renderMarkdown={renderMarkdown} />
+          )}
+        />
+      )
   }
 }
 

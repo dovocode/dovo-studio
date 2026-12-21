@@ -18,11 +18,11 @@ Dovo Studio supports MDX in two places:
   string/number array props (`values={[1, 2, 3]}`, `columns={["A", "B"]}`) are accepted.
 - Any `import`/`export`, event handler (`onClick`), inline `style`, raw HTML (`<script>`,
   `<iframe>`), or unknown tag falls back cleanly to syntax-highlighted code or plain Markdown.
-- Raw-body tags (`<Mermaid>`, `<Diff>`, `<CodeBlock>`, `<Terminal>`, `<Request>`, `<Response>`) read
-  verbatim content up to their closing tag so TypeScript generics, JSX, diff hunks, JSON, and
-  Mermaid arrows work without escaping.
+- Raw-body tags (`<Mermaid>`, `<Diff>`, `<CodeBlock>`, `<Terminal>`, `<Request>`, `<Response>`,
+  `<ExpandableJson>`) read verbatim content up to their closing tag so TypeScript generics, JSX,
+  diff hunks, JSON, and Mermaid arrows work without escaping.
 
-## Inline component reference (81 components)
+## Inline component reference (150 components)
 
 ### Dynamic live signals (MCP & runtime-backed)
 
@@ -155,6 +155,175 @@ can be bound directly to a signal so external events update MDX UI automatically
 - `<ApiParamList title="POST /api/artifacts"><Param name="title" type="string" in="body" required>Artifact title.</Param></ApiParamList>`
 - `<KeyboardShortcuts title="Navigation"><Shortcut keys={["⌘", "K"]} action="Command palette" scope="Global" /></KeyboardShortcuts>`
 
+### Ideation, feasibility & product discovery
+
+Structured components designed to make agent brainstorms, RFCs, and design explorations concrete,
+bounded, testable, and decision-ready for the reader:
+
+- `<IdeaCard title="..." summary="..." stage="spark|exploring|recommended|validated|parked" impact="high|medium|low" effort="xs|s|m|l|xl" confidence="high|medium|low" audience="..." nextStep="...">...</IdeaCard>`
+  — Scannable concept pitch card with stage/impact/effort/confidence pills and concrete next step.
+- `<Feasibility title="..." verdict="feasible|conditional|risky|blocked" effort="xs|s|m|l|xl" summary="..."><FeasibilityItem dimension="Mobile" verdict="conditional" effort="m" detail="..." mitigation="..." /></Feasibility>`
+  — Multi-dimension buildability check with explicit mitigations for conditional or risky areas.
+- `<ScopeFence title="MVP boundary" inScope={["..."]} outOfScope={["..."]} later={["..."]} />` (or
+  `<InScope>`, `<OutOfScope>`, `<Later>` children) — Crisp v1 / Non-Goals / Later scope fence.
+- `<AssumptionList title="Key assumptions"><Assumption statement="..." status="unvalidated|validating|validated|invalidated" risk="high|medium|low" test="How to falsify" owner="..." /></AssumptionList>`
+  — Turns hidden ideation claims into falsifiable validation checks.
+- `<Hypothesis title="..." status="draft|proposed|testing|proven|disproven" belief="..." change="..." outcome="..." metric="..." confidence="high|medium|low" effort="xs|s|m|l|xl" killCriteria="..." />`
+  — Experiment / tracer-bullet card ("We believe / If we / Then / Measured by").
+- `<OpenQuestions title="Decisions needed"><Question question="..." blocking owner="..." defaultOption="..." options={["Option A", "Option B"]}>Context.</Question></OpenQuestions>`
+  — Highlights blocking unresolved questions, candidate options, and default fallback.
+- `<TradeoffMatrix title="..." options={["Option A", "Option B"]} recommended="Option A"><TradeoffRow criterion="Complexity" weight="High" values={["Low", "High"]} winner="Option A" /></TradeoffMatrix>`
+  — Side-by-side option comparison table with highlighted recommended column and per-row winners.
+- `<UserJourney title="..." persona="Lead dev"><JourneyStage stage="Discover" actor="..." touchpoint="Desktop" pain="..." opportunity="..." outcome="..." tone="info" /></UserJourney>`
+  — Stepped experience storyboard showing pain points, ideas, and outcomes at each touchpoint.
+- `<PriorityMap title="Triage"><PriorityItem title="..." quadrant="quick-wins|big-bets|fill-ins|defer" tag="..." note="..." recommended /></PriorityMap>`
+  — 2×2 Impact × Effort grid (also infers quadrant from `impact` + `effort` when `quadrant` is
+  omitted).
+- `<ConceptShift title="..." beforeLabel="Today" afterLabel="Proposed"><ShiftItem area="Scope" before="..." after="..." impact="..." /></ConceptShift>`
+  — Side-by-side "Today → Proposed" experience contrast.
+- `<Wireframe title="..." device="desktop|mobile|modal|panel" caption="..."><WireRegion label="Sidebar" area="sidebar" badge="v1" tone="info" items={["Item A", "Item B"]} /></Wireframe>`
+  — Low-fidelity declarative UI layout blueprint
+  (`area="header|banner|sidebar|main|aside|footer|actions"`).
+- `<ProblemFrame title="..." who="..." problem="..." rootCause="..." costOfInaction="..." evidence="..." urgency="high|medium|low">...</ProblemFrame>`
+  — Sharp problem statement framing who is affected, root cause, cost of inaction, and supporting
+  evidence before proposing solutions.
+- `<Persona name="..." role="..." goal="..." pain="..." context="..." quote="..." needs={["..."]} tone="info" />`
+  — Grounded user persona card anchoring who benefits from an idea and what friction they hit.
+- `<Scenario title="..." actor="..." given="..." when="..." then="..." edgeCase="..." outcome="..." tone="success">...</Scenario>`
+  — Concrete Given / When / Then behavioral walkthrough with explicit edge case and expected
+  outcome.
+- `<DecisionTree title="..." root="..."><Branch condition="..." outcome="..." action="..." recommended tone="success" /></DecisionTree>`
+  — Branching decision flow mapping conditions to outcomes, next actions, and recommended paths.
+- `<NonGoals title="..."><NonGoal item="..." reason="..." revisitWhen="..." /></NonGoals>` —
+  Dedicated exclusion list recording why items are out of scope and the concrete trigger to revisit
+  them.
+- `<RiskRegister title="..."><RiskItem risk="..." likelihood="high|medium|low" impact="high|medium|low" mitigation="..." fallback="..." owner="..." /></RiskRegister>`
+  — Risk log pairing likelihood/impact ratings with concrete mitigations and fallback plans.
+- `<TracerBullet title="..." goal="..." effort="xs|s|m|l|xl" proves="..." layers={["protocol", "web", "mobile"]} cuts={["..."]} demo="..." exitCriteria="...">...</TracerBullet>`
+  — Narrow vertical-slice proof card showing which layers are exercised, what is intentionally cut,
+  and how to demo completion.
+- `<SlicePlan title="..."><SliceItem slice="S1" title="..." value="..." effort="s" verification="..." status="now|next|later|optional" /></SlicePlan>`
+  — Ordered shippable vertical slices with standalone user value and verification checks.
+- `<SystemFlow title="..."><FlowHop from="Client" to="Runtime" label="..." protocol="HTTP" data="..." note="..." tone="info" /></SystemFlow>`
+  — Step-by-step data and control flow across system boundaries with protocol and payload notes.
+- `<BlastRadius title="..." risk="high|medium|low" rollback="..."><AffectedSurface surface="..." change="..." impact="high|medium|low" compat="..." /></BlastRadius>`
+  — Change impact map listing affected surfaces, backwards-compatibility notes, and rollback path.
+- `<DependencyMap title="..."><DepLink item="..." kind="requires|blocks|unlocks|external" status="ready|pending|blocked|unknown" owner="..." note="..." /></DependencyMap>`
+  — Upstream/downstream dependency tracker highlighting blockers and unlocked work.
+- `<SuccessCriteria title="..."><Criterion metric="..." baseline="..." target="..." method="..." mustHave /></SuccessCriteria>`
+  — Measurable baseline → target table with measurement method and must-have tags.
+- `<RolloutPlan title="..." flag="..." rollback="..."><RolloutPhase phase="Canary" audience="..." gate="..." duration="2d" status="ready|active|planned" /></RolloutPlan>`
+  — Staged release plan with feature flag, promotion gates, and rollback instructions.
+- `<EffortBreakdown title="..." total="..." confidence="high|medium|low"><EffortTask area="..." size="xs|s|m|l|xl" estimate="..." owner="..." note="..." /></EffortBreakdown>`
+  — Workstream effort breakdown with t-shirt sizes, estimates, and overall confidence.
+- `<StateFlow title="..." initial="draft"><StateNode state="draft" description="..." transitions={["review", "dropped"]} terminal={false} tone="info" /></StateFlow>`
+  — Explicit state machine overview listing initial/terminal states and allowed transitions.
+
+### Dynamic & interactive controls
+
+43 client-interactive components that work directly in inline chat (desktop, web, and mobile) with
+zero arbitrary JavaScript execution—all interactivity runs in Dovo's trusted React renderers and can
+optionally dispatch live thread signals via `signal` + `event` props:
+
+**Voting, ranking & scoping**
+
+- `<Poll question="..." multi={false} signal="..." event="..."><PollOption label="..." votes={0} note="..." /></Poll>`
+  — Interactive single- or multi-choice vote counter with live percentages.
+- `<Ranker title="..." items={["A", "B", "C"]} signal="..." event="..." />` — Reorderable priority
+  list with move up/down controls.
+- `<OptionPicker title="..." options={["A", "B"]} defaultValue="A" signal="..." event="..." />` —
+  Segmented radio/chip selector for quick option alignment.
+- `<ProsConsVoter title="..." pros={["..."]} cons={["..."]} />` — Upvotable pros/cons list with live
+  net score.
+- `<ConfidenceSlider label="..." value={70} min={0} max={100} signal="..." event="..." />` —
+  Interactive confidence percentage slider.
+- `<ImpactEstimator title="..." reach={1000} impact={2} confidence={80} effort={4} />` — Live RICE
+  score calculator with adjustable sliders.
+- `<ScopeToggle title="..." items={["Parser", "Web", "Export"]} excluded={["Export"]} />` — Toggle
+  individual deliverables in or out of MVP scope.
+- `<EffortSizer title="..." items={["Protocol", "Web", "Mobile"]} />` — Interactive t-shirt sizer
+  (`XS`–`XL`) that sums total story points live.
+- `<RiskSlider title="..." likelihood={2} impact={4} />` — Adjustable likelihood × impact risk
+  scorer.
+- `<BudgetAllocator title="..." total={100} unit="pts" items={["Core", "Tests", "Docs"]} />` —
+  Interactive budget split sliders with remaining-allocation indicator.
+
+**Calculators, sizing & live modeling**
+
+- `<WhatIf title="..." baseLabel="Users" base={500} multiplierLabel="Conversion" multiplier={1.5} unit="signups" />`
+  — Two-input what-if sensitivity calculator.
+- `<CostCalculator title="..." unitLabel="seats" unitPrice={12} quantity={25} currency="$" />` —
+  Adjustable quantity/unit-price cost estimator.
+- `<LatencyBudget title="..." budgetMs={200}><BudgetStage name="Auth" ms={15} /><BudgetStage name="Query" ms={85} /></LatencyBudget>`
+  — Interactive per-stage latency sliders showing budget headroom or overrun.
+- `<CapacityPlanner title="..." rps={400} perInstance={120} headroom={25} />` — Calculates required
+  instances from RPS, per-instance capacity, and headroom %.
+- `<RolloutDial title="..." percent={25} totalUsers={10000} />` — Canary rollout percentage slider
+  computing affected user count.
+- `<ABTestCalc title="..." visitorsA={5000} conversionsA={250} visitorsB={5000} conversionsB={310} />`
+  — Live A/B conversion rate and relative lift calculator.
+- `<SLACalculator title="..." target={99.95} />` — Computes allowed daily, monthly, and yearly
+  downtime from an SLA percentage.
+- `<UnitConverter title="..." value={2048}><ConvertOption label="Bytes" factor={1} /><ConvertOption label="KB" factor={1024} /></UnitConverter>`
+  — Interactive multi-unit converter.
+
+**Filtering, inspection & comparison**
+
+- `<FilterableList title="..."><FilterItem title="..." tag="runtime" note="..." /></FilterableList>`
+  — Searchable, tag-filterable item list.
+- `<SortableTable title="..." columns={["Col A", "Col B"]}><TableRow cells={["1", "2"]} /></SortableTable>`
+  — Clickable column headers to sort ascending/descending.
+- `<SearchableGlossary title="..."><GlossaryEntry term="AST" definition="..." category="Compiler" /></SearchableGlossary>`
+  — Instant-search glossary card.
+- `<ExpandableJson title="...">{"ok": true}</ExpandableJson>` — Collapsible JSON viewer with raw
+  text body (in full `.mdx` artifacts pass `json='{"ok": true}'` to avoid MDX `{...}` expression
+  parsing).
+- `<DiffToggle title="..." before="..." after="..." />` — Interactive switch between before, after,
+  and unified views.
+- `<VariantSwitch title="..."><Variant label="Desktop">...</Variant><Variant label="Mobile">...</Variant></VariantSwitch>`
+  — Interactive variant switcher wrapping arbitrary nested MDX blocks.
+- `<InspectDrawer title="..."><InspectItem label="..." summary="..." detail="..." /></InspectDrawer>`
+  — Master-detail expandable inspector panel.
+- `<ComparisonSlider title="..." leftLabel="Old" rightLabel="New" leftValue="420ms" rightValue="110ms" />`
+  — Adjustable before/after comparison scrubber.
+
+**Interactive workflows, learning & playbooks**
+
+- `<InteractiveChecklist title="..."><CheckTask label="..." done={false} /></InteractiveChecklist>`
+  — Checkable task list with live completion counter.
+- `<GuidedTour title="..."><TourStop title="Step 1" caption="...">...</TourStop></GuidedTour>` —
+  Step-by-step Next/Prev walkthrough wrapping nested MDX content.
+- `<DecisionWizard title="..."><WizardStep question="..." options={["Yes", "No"]} /></DecisionWizard>`
+  — Multi-step interactive decision wizard collecting answers.
+- `<QuizCard question="..." options={["A", "B"]} answer={1} explanation="..." />` — Self-check
+  multiple-choice card with answer reveal.
+- `<Spoiler label="Show details">...</Spoiler>` — Click-to-reveal hidden content block.
+- `<Flashcard front="..." back="..." />` — Click-to-flip study/review card.
+- `<StateSimulator title="..." initial="draft"><SimState name="draft" description="..." next={["review"]} /></StateSimulator>`
+  — Clickable state-machine simulator stepping through allowed transitions.
+- `<PlaybookRunner title="..."><PlaybookStep title="..." command="..." check="..." /></PlaybookRunner>`
+  — Step-by-step interactive runbook tracker with completion progress.
+
+**Live controls, timers, feeds & forms**
+
+- `<LiveCounter label="Replicas" value={3} step={1} min={1} max={10} unit="" signal="..." event="..." />`
+  — Inline increment/decrement counter.
+- `<Stopwatch label="Deploy timer" autoStart={false} />` — Live start/pause/reset elapsed timer.
+- `<Countdown label="Canary bake" seconds={120} autoStart={false} />` — Live countdown timer.
+- `<LiveToggle label="..." checked={false} activeLabel="On" inactiveLabel="Off" description="..." signal="..." event="..." />`
+  — Interactive boolean toggle (uses `activeLabel`/`inactiveLabel` because `on*` attributes are
+  blocked by the inline parser).
+- `<LiveSelect label="..." options={["eu-west", "us-east"]} value="eu-west" signal="..." event="..." />`
+  — Interactive option selector with signal dispatch.
+- `<LiveRange label="..." min={0} max={100} step={1} value={50} unit="%" signal="..." event="..." />`
+  — Interactive range slider with signal dispatch.
+- `<LiveFeed title="..." maxItems={20}><FeedEvent time="12:00" label="..." detail="..." /></LiveFeed>`
+  — Pausable event feed list.
+- `<ApprovalGate title="..." summary="..." status="pending" signal="..." approveEvent="approve" rejectEvent="request-changes" />`
+  — Interactive Approve / Request changes / Hold decision card.
+- `<QuickForm title="..." submitLabel="Submit" signal="..." event="..."><FormField name="note" label="Note" kind="text|textarea|select|checkbox" placeholder="..." /></QuickForm>`
+  — Compact inline form with controlled fields and signal dispatch on submit.
+
 ## Sandboxed MDX artifacts (`format: "mdx"`)
 
 When creating an artifact with `artifact_create`, `format` defaults to `"mdx"`. The runtime compiles
@@ -163,7 +332,7 @@ single-file `.mdx` or multi-file folders (`entrypoint: "index.mdx"` + relative
 
 - Allowed imports: `'react'`, `'dovo/ui'`, and relative files inside the artifact folder. External
   npm packages and host filesystem imports (`node:fs`, etc.) are rejected.
-- All 79 inline components above are pre-injected into MDX scope (including helper components
+- All 148 inline components above are pre-injected into MDX scope (including helper components
   declared inside `.mdx` files), plus interactive artifact-only components from `dovo/ui`:
   - `<DataTable columns={[...]} rows={[...]} searchable />` — Sortable, searchable table.
   - `<JsonViewer title="Payload" data={obj} defaultExpandDepth={2} />` — Collapsible, searchable

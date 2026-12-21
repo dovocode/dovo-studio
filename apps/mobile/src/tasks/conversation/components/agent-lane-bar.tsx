@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native'
 import {
   agentThreadPageSchema,
   agentThreadStatusLine,
+  nativeAgentWorking,
   type AgentThreadEvent,
   type Task,
   type ThreadLane,
@@ -11,6 +12,7 @@ import { Effect } from 'effect'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 import { triggerSelectionHaptic } from '../../../ui/haptics'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 
 function formatEventSummary(event: AgentThreadEvent): { label: string; body: string } {
   switch (event.kind) {
@@ -70,14 +72,23 @@ export function AgentLaneBar({
   onToggleLane: (next: ThreadLane) => void
 }) {
   const { colors, styles } = useTheme()
+  const uiText = useInterfaceText()
   const [events, setEvents] = useState<readonly AgentThreadEvent[]>([])
   const [expanded, setExpanded] = useState(true)
+  const [showAllEvents, setShowAllEvents] = useState(false)
+  const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set())
+
+  useEffect(() => {
+    setEvents([])
+    setShowAllEvents(false)
+    setExpandedEventIds(new Set())
+  }, [task.id])
 
   useEffect(() => {
     if (lane !== 'agent' || !connected) return
     let live = true
     void Effect.runPromise(
-      callEffect('/api/tasks/agent-thread', { id: task.id, limit: 30 }, agentThreadPageSchema),
+      callEffect('/api/tasks/agent-thread', { id: task.id, limit: 40 }, agentThreadPageSchema),
     )
       .then((page) => {
         if (live) setEvents(page.events)
@@ -88,8 +99,9 @@ export function AgentLaneBar({
     }
   }, [lane, connected, callEffect, task.id, task.agentThreadRevision, task.agentThreadEventCount])
 
+  const working = task.status === 'running' || activeSubagents > 0
   const statusLine = agentThreadStatusLine({
-    working: task.status === 'running' || activeSubagents > 0,
+    working,
     activeSubagents,
     fileCount: task.files.length,
     needsApproval,
@@ -97,45 +109,154 @@ export function AgentLaneBar({
     status: task.status,
     activity: task.activity,
   })
+  const subagents = task.subagents ?? []
+  const agentBadge = activeSubagents > 0 ? activeSubagents : (task.agentThreadEventCount ?? 0)
+  const visibleEvents = showAllEvents ? events : events.slice(-8)
 
-  const nextLane: ThreadLane = lane === 'user' ? 'agent' : 'user'
-  const pillLabel =
-    lane === 'user'
-      ? `Agent · ${connected ? statusLine || 'Activity' : 'Offline'}`
-      : 'Agent view · Return to User thread'
+  const toggleEventExpanded = (id: string) => {
+    setExpandedEventIds((previous) => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   return (
     <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={pillLabel}
-        onPress={() => {
-          triggerSelectionHaptic()
-          onToggleLane(nextLane)
-        }}
+      <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 8,
+          gap: 10,
           borderRadius: 12,
           borderWidth: 1,
           borderColor: colors.border,
           backgroundColor: colors.surface,
-          paddingHorizontal: 12,
-          paddingVertical: 8,
+          paddingHorizontal: 8,
+          paddingVertical: 6,
         }}
       >
+        <View
+          accessibilityRole="tablist"
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            borderRadius: 8,
+            backgroundColor: colors.background,
+            borderWidth: 1,
+            borderColor: colors.border,
+            padding: 2,
+            gap: 2,
+          }}
+        >
+          {(['user', 'agent'] as const).map((target) => {
+            const selected = lane === target
+            const label = target === 'user' ? 'User' : 'Agent'
+            return (
+              <Pressable
+                key={target}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                accessibilityLabel={
+                  target === 'user' ? uiText('User thread') : uiText('Agent thread')
+                }
+                onPress={() => {
+                  if (lane === target) return
+                  triggerSelectionHaptic()
+                  onToggleLane(target)
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  borderRadius: 6,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  backgroundColor: selected ? colors.surface : 'transparent',
+                }}
+              >
+                {target === 'agent' && working && (
+                  <View
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: colors.accent,
+                    }}
+                  />
+                )}
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: selected ? '600' : '500',
+                    color: selected ? colors.text : colors.muted,
+                  }}
+                >
+                  {label}
+                </Text>
+                {target === 'agent' && agentBadge > 0 && !selected && (
+                  <Text style={[styles.muted, { fontSize: 10, fontWeight: '600' }]}>
+                    {agentBadge}
+                  </Text>
+                )}
+              </Pressable>
+            )
+          })}
+        </View>
         <Text
           numberOfLines={1}
-          style={[styles.muted, { flex: 1, fontSize: 12, fontWeight: '600', color: colors.text }]}
+          style={[styles.muted, { flex: 1, textAlign: 'right', fontSize: 11 }]}
         >
-          {pillLabel}
+          {connected ? statusLine || 'Ready' : 'Offline'}
         </Text>
-        <Text style={[styles.muted, { fontSize: 12 }]}>
-          {lane === 'user' ? 'Inspect ›' : 'User ‹'}
-        </Text>
-      </Pressable>
+      </View>
+
+      {lane === 'agent' && subagents.length > 0 && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {subagents.map((worker) => {
+            const workerWorking = nativeAgentWorking(worker) || worker.status === 'working'
+            return (
+              <View
+                key={worker.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.surface,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                }}
+              >
+                <View
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: workerWorking
+                      ? colors.accent
+                      : worker.status === 'failed'
+                        ? colors.error
+                        : colors.success,
+                  }}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 11, fontWeight: '600', color: colors.text, maxWidth: 140 }}
+                >
+                  {worker.name}
+                </Text>
+                <Text style={[styles.muted, { fontSize: 10 }]}>{worker.status}</Text>
+              </View>
+            )
+          })}
+        </View>
+      )}
+
       {lane === 'agent' && events.length > 0 && (
         <View
           style={{
@@ -164,11 +285,26 @@ export function AgentLaneBar({
           </Pressable>
           {expanded && (
             <View style={{ paddingHorizontal: 12, paddingBottom: 10, gap: 6 }}>
-              {events.slice(-8).map((event) => {
+              {events.length > 8 && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setShowAllEvents((value) => !value)}
+                  style={{ paddingVertical: 2 }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}>
+                    {showAllEvents ? 'Show latest 8 events' : `Show all ${events.length} events`}
+                  </Text>
+                </Pressable>
+              )}
+              {visibleEvents.map((event) => {
                 const { label, body } = formatEventSummary(event)
+                const isExpanded = expandedEventIds.has(event.id)
+                const long = body.length > 160
                 return (
-                  <View
+                  <Pressable
                     key={event.id}
+                    disabled={!long}
+                    onPress={() => toggleEventExpanded(event.id)}
                     style={{
                       borderTopWidth: 1,
                       borderTopColor: colors.border,
@@ -179,14 +315,41 @@ export function AgentLaneBar({
                     <Text style={{ fontSize: 11, fontWeight: '600', color: colors.text }}>
                       {label}
                     </Text>
-                    <Text numberOfLines={3} style={[styles.muted, { fontSize: 11 }]}>
+                    <Text
+                      numberOfLines={long && !isExpanded ? 3 : undefined}
+                      style={[styles.muted, { fontSize: 11 }]}
+                    >
                       {body}
                     </Text>
-                  </View>
+                    {long && (
+                      <Text style={{ fontSize: 10, fontWeight: '600', color: colors.accent }}>
+                        {isExpanded ? 'Show less' : 'Show more'}
+                      </Text>
+                    )}
+                  </Pressable>
                 )
               })}
             </View>
           )}
+        </View>
+      )}
+
+      {lane === 'agent' && events.length === 0 && subagents.length === 0 && (
+        <View
+          style={{
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.surface,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+          }}
+        >
+          <Text style={[styles.muted, { fontSize: 11 }]}>
+            {uiText(
+              'No coordination events yet. Subagent updates and mid-turn syncs appear here while full Agent turns show above.',
+            )}
+          </Text>
         </View>
       )}
     </View>

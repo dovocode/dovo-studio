@@ -817,6 +817,121 @@ const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
   device_deploy: 'start/status',
 }
 
+export type CompactToolsProfile = 'standard' | 'lazy'
+
+/** Core `dovo_task` tools always advertised directly in compact mode. */
+export const compactCoreTools: ReadonlySet<string> = new Set([
+  'code',
+  'vision',
+  'code_intel',
+  'verify_run',
+  'ask_question',
+  'secure_input',
+  'todos',
+  'task_checkpoint',
+  'browser',
+  'terminal_run',
+  'terminal_read',
+  'terminal_input',
+  'subagent_spawn',
+  'subagent_list',
+  'subagent_read',
+  'subagent_wait',
+  'a2ui',
+  'skill_read',
+  'bot_item',
+  'bot_suggest',
+  'bot_wakeup',
+  'bot_history',
+  'propose_skill',
+  'memory_list',
+  'memory_read',
+  'memory_write',
+  'pipeline_watch',
+  'pull_request_watch',
+  'devices',
+  'studio_discover',
+])
+
+export const subagentCompactCoreTools: ReadonlySet<string> = new Set([
+  'code',
+  'code_intel',
+  'verify_run',
+  'ask_question',
+  'todos',
+  'terminal_run',
+  'terminal_read',
+  'terminal_input',
+  'subagent_spawn',
+  'subagent_list',
+  'subagent_read',
+  'subagent_wait',
+  'skill_read',
+  'memory_list',
+  'memory_read',
+  'memory_write',
+])
+
+/**
+ * Curated everyday tool set for harnesses that natively lazy-load MCP schemas (such as Antigravity
+ * ACP): advertising these high-signal operational tools directly costs only ~15 bytes per bare name
+ * in `<mcp_servers>`, while keeping specialized/rare tools cleanly deferred behind `dovo_task:code`.
+ */
+export const lazyHarnessCompactCoreTools: ReadonlySet<string> = new Set([
+  ...compactCoreTools,
+  'device',
+  'device_deploy',
+  'device_install',
+  'device_forward',
+  'studio_threads',
+  'studio_automations',
+  'studio_browsers',
+  'studio_diagnostics',
+  'studio_ui',
+  'studio_extensions',
+  'artifact_list',
+  'artifact_read',
+  'artifact_create',
+  'artifact_update',
+  'linked_projects',
+  'subagent_spawn_many',
+  'subagent_answer',
+  'subagent_send',
+  'subagent_cancel',
+  'desktop_cua',
+  'git_context',
+  'forge_work',
+  'pipeline_ci',
+  'workspace_bundle',
+  'dev_servers',
+  'semantic_search',
+])
+
+export const subagentLazyCompactCoreTools: ReadonlySet<string> = new Set([
+  ...subagentCompactCoreTools,
+  'devices',
+  'device',
+  'device_deploy',
+  'device_install',
+  'studio_discover',
+  'studio_threads',
+  'studio_diagnostics',
+  'git_context',
+  'forge_work',
+  'linked_projects',
+  'semantic_search',
+])
+
+export function compactCoreToolsForProfile(
+  profile: CompactToolsProfile,
+  isSubagent: boolean,
+): ReadonlySet<string> {
+  if (profile === 'lazy') {
+    return isSubagent ? subagentLazyCompactCoreTools : lazyHarnessCompactCoreTools
+  }
+  return isSubagent ? subagentCompactCoreTools : compactCoreTools
+}
+
 export function formatDeferredToolsDirectory(deferred: readonly string[]): string {
   const remaining = new Set(deferred)
   const formatName = (name: string) =>
@@ -830,4 +945,75 @@ export function formatDeferredToolsDirectory(deferred: readonly string[]): strin
     sections.push(`[Other] ${[...remaining].map(formatName).join(', ')}`)
   }
   return sections.join(' | ')
+}
+
+/** Ultra-compact grouped list of deferred tool names (no argument hints) for system prompts on
+ * lazy-loading MCP harnesses that strip tool descriptions from `<mcp_servers>`. */
+export function formatCompactDeferredToolNames(deferred: readonly string[]): string {
+  const remaining = new Set(deferred)
+  const sections: string[] = []
+  for (const group of DEFERRED_TOOL_GROUPS) {
+    const present = group.names.filter((name) => remaining.delete(name))
+    if (present.length) sections.push(`[${group.label}] ${present.join(', ')}`)
+  }
+  if (remaining.size) {
+    sections.push(`[Other] ${[...remaining].join(', ')}`)
+  }
+  return sections.join(' | ')
+}
+
+/** Compute the compact prompt notice of deferred `dovo_task` tools for lazy-loading harnesses so
+ * the model always knows every deferred tool exists without reading `code.json` first. */
+export function lazyCompactDeferredToolsNotice(options: {
+  isSubagent: boolean
+  readOnly: boolean
+  terminalsDisabled: boolean
+  deviceHubEnabled: boolean
+  artifactsEnabled: boolean
+  linkedProjectsEnabled: boolean
+  pipelineWatchingEnabled?: boolean
+  memoryScopes: readonly string[]
+  studioTools: {
+    threads?: boolean
+    automations?: boolean
+    browsers?: boolean
+    ui?: boolean
+    diagnostics?: boolean
+  }
+}): string {
+  const coreSet = compactCoreToolsForProfile('lazy', options.isSubagent)
+  const deviceReadSet = new Set(['device'])
+  const deviceWriteSet = new Set(['device_install', 'device_deploy', 'device_forward'])
+  const artifactSet = new Set([
+    'artifact_list',
+    'artifact_read',
+    'artifact_create',
+    'artifact_update',
+  ])
+  const botMemoryOnly = new Set(['bot_mcp', 'bot_ask'])
+  const hasBotMemory = options.memoryScopes.includes('bot')
+  const deferred: string[] = []
+  for (const group of DEFERRED_TOOL_GROUPS) {
+    for (const name of group.names) {
+      if (coreSet.has(name)) continue
+      if (!options.deviceHubEnabled && (deviceReadSet.has(name) || deviceWriteSet.has(name)))
+        continue
+      if (options.readOnly && deviceWriteSet.has(name)) continue
+      if (!options.artifactsEnabled && artifactSet.has(name)) continue
+      if (options.readOnly && (name === 'artifact_create' || name === 'artifact_update')) continue
+      if (!options.linkedProjectsEnabled && name === 'linked_projects') continue
+      if (options.terminalsDisabled && name.startsWith('terminal_')) continue
+      if (!options.pipelineWatchingEnabled && name === 'pipeline_ci') continue
+      if (name === 'memory_delete' && (options.readOnly || !options.memoryScopes.length)) continue
+      if (botMemoryOnly.has(name) && !hasBotMemory) continue
+      if (name === 'studio_threads' && !options.studioTools.threads) continue
+      if (name === 'studio_automations' && !options.studioTools.automations) continue
+      if (name === 'studio_browsers' && !options.studioTools.browsers) continue
+      if (name === 'studio_ui' && !options.studioTools.ui) continue
+      if (name === 'studio_diagnostics' && !options.studioTools.diagnostics) continue
+      deferred.push(name)
+    }
+  }
+  if (!deferred.length) return ''
+  return `Deferred dovo_task tools (call via dovo_task code -> tools.dovo.NAME(args); inspect schemas with tools.search): ${formatCompactDeferredToolNames(deferred)}.`
 }

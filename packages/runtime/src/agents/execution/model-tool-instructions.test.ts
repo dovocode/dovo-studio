@@ -166,5 +166,35 @@ it('defaults thread replies and artifacts to MDX and indexes mdx-ui in dovo_help
     action: 'search',
     query: 'mdx JsonViewer BeforeAfter',
   })
-  expect('results' in help && help.results.some((r) => r.source === 'docs/mdx-ui.md')).toBe(true)
+  expect(
+    'results' in help &&
+      help.results.some((r: { source: string }) => r.source === 'docs/mdx-ui.md'),
+  ).toBe(true)
+  const ideationHelp = productHelp({
+    taskId: 'test-task',
+    action: 'search',
+    query: 'IdeaCard ScopeFence Wireframe TradeoffMatrix',
+  })
+  expect(
+    'results' in ideationHelp &&
+      ideationHelp.results.some((r: { source: string }) => r.source === 'docs/mdx-ui.md'),
+  ).toBe(true)
+  const deliveryHelp = productHelp({
+    taskId: 'test-task',
+    action: 'search',
+    query: 'ProblemFrame TracerBullet RiskRegister StateFlow',
+  })
+  expect(
+    'results' in deliveryHelp &&
+      deliveryHelp.results.some((r: { source: string }) => r.source === 'docs/mdx-ui.md'),
+  ).toBe(true)
+  const dynamicHelp = productHelp({
+    taskId: 'test-task',
+    action: 'search',
+    query: 'Poll LatencyBudget StateSimulator ApprovalGate',
+  })
+  expect(
+    'results' in dynamicHelp &&
+      dynamicHelp.results.some((r: { source: string }) => r.source === 'docs/mdx-ui.md'),
+  ).toBe(true)
 })

@@ -313,7 +313,7 @@ function resolveNodeList(
     for (const [k, v] of Object.entries(node)) {
       if (k === 'children' && Array.isArray(v)) {
         nextRecord[k] = resolveNodeList(v as MdxUiNode[], signals, depth, ancestors)
-      } else if (k === 'tabs' && Array.isArray(v)) {
+      } else if ((k === 'tabs' || k === 'variants' || k === 'stops') && Array.isArray(v)) {
         nextRecord[k] = v.map((tab) =>
           tab && typeof tab === 'object' && Array.isArray((tab as { children?: unknown }).children)
             ? {
@@ -327,7 +327,13 @@ function resolveNodeList(
               }
             : resolvePlainValue(tab, signals),
         )
-      } else if (k === 'items' && Array.isArray(v) && node.kind === 'accordion') {
+      } else if (
+        k === 'items' &&
+        Array.isArray(v) &&
+        (node.kind === 'accordion' ||
+          node.kind === 'open-questions' ||
+          node.kind === 'inspect-drawer')
+      ) {
         nextRecord[k] = v.map((item) =>
           item &&
           typeof item === 'object' &&

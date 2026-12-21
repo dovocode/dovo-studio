@@ -4586,14 +4586,21 @@ export class Tasks {
       }
       throw error
     }
-    ensureMessages()
     const parsedHandoff = parseMidTurnHandoff(accumulated)
     const directive = parsedHandoff.directive
+    if (!parsedHandoff.visibleText.trim() && !directive) {
+      if (appended) {
+        this.store.updateTaskHistory(id, (task) => ({
+          ...task,
+          messages: task.messages.filter((m) => m.id !== messageId && m.id !== assistantMessageId),
+        }))
+      }
+      await this.send(id, messageId, text)
+      return { mode: 'queued', userMessageId: messageId }
+    }
+    ensureMessages()
     const finalText =
-      parsedHandoff.visibleText.trim() ||
-      (directive
-        ? 'Got it — passing that update to the running Agent.'
-        : 'Noted — the active Agent turn is still running.')
+      parsedHandoff.visibleText.trim() || 'Got it — passing that update to the running Agent.'
     const completedAt = new Date().toISOString()
     let handedOff = false
     if (directive) {

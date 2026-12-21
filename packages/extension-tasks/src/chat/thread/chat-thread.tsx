@@ -1159,9 +1159,10 @@ const ChatTurnSection = memo(function ChatTurnSection({
                     {(() => {
                       const anchor = hiddenAnchors?.get(message.id)
                       if (!anchor) return null
-                      const summary =
-                        agentAnchorLabel ||
-                        `${anchor.hiddenStepCount} background ${anchor.hiddenStepCount === 1 ? 'step' : 'steps'}`
+                      const stepSummary = `${anchor.hiddenStepCount} background ${anchor.hiddenStepCount === 1 ? 'step' : 'steps'}`
+                      const summary = agentAnchorLabel
+                        ? `${stepSummary} · ${agentAnchorLabel}`
+                        : stepSummary
                       return (
                         <button
                           type="button"

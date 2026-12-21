@@ -14,7 +14,7 @@ export interface ModelToolInstructionOptions {
 }
 
 export const DEFAULT_THREAD_MDX_INSTRUCTION =
-  'Thread replies default to MDX: write prose with safe declarative tags (<Callout>, <Card>, <Metric>, <Mermaid>, <Diff>, <Finding>, <Checklist>, <FileRef>, etc.; no JS/imports). Search dovo_help for "mdx" for all tags.'
+  'Thread replies default to MDX: write prose with safe declarative tags (<Callout>, <Card>, <Metric>, <Mermaid>, <Diff>, <Finding>, <Checklist>, <IdeaCard>, <ScopeFence>, <TradeoffMatrix>, <Wireframe>, etc.; no JS/imports). Search dovo_help for "mdx".'
 
 /** Shared guidance for the tools actually offered to this run. */
 export function modelToolInstructions({

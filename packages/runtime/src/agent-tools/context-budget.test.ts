@@ -814,14 +814,49 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     false,
     true,
   )
+  const lazyCompactConfig = taskToolsServer(
+    'compact-lazy-test',
+    1,
+    'not-a-live-credential',
+    '127.0.0.1',
+    false,
+    true,
+    'run',
+    true,
+    true,
+    ['system'],
+    true,
+    undefined,
+    undefined,
+    { threads: true, automations: true, browsers: true, ui: true, diagnostics: true },
+    true,
+    true,
+    true,
+    false,
+    false,
+    'lazy',
+  )
   const full = await listFor(fullConfig)
   const compact = await listFor(compactConfig)
+  const lazyCompact = await listFor(lazyCompactConfig)
   const subagentCompact = await listFor(subagentCompactConfig)
   try {
     const fullChars = JSON.stringify(full.tools).length
     const compactChars = JSON.stringify(compact.tools).length
     expect(compact.tools.length).toBeLessThanOrEqual(25)
     expect(compactChars).toBeLessThan(fullChars * 0.35)
+    expect(lazyCompact.tools.length).toBeGreaterThan(compact.tools.length)
+    expect(lazyCompact.tools.length).toBeLessThan(full.tools.length)
+    expect(full.client.getInstructions()).toBeUndefined()
+    expect(compact.client.getInstructions()).toContain('device_deploy')
+    expect(lazyCompact.client.getInstructions()).toContain('workspace_intel')
+    expect(lazyCompact.client.getInstructions()).not.toContain('device_deploy')
+    const lazyNames = lazyCompact.tools.map((tool) => tool.name)
+    expect(lazyNames).toEqual(
+      expect.arrayContaining(['device_deploy', 'studio_threads', 'semantic_search', 'git_context']),
+    )
+    expect(lazyNames).not.toContain('workspace_intel')
+    expect(lazyNames).not.toContain('dashboards')
     const compactNames = compact.tools.map((tool) => tool.name)
     expect(compactNames).toContain('pipeline_watch')
     expect(compactNames).toContain('pull_request_watch')
@@ -885,6 +920,8 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     await full.transport.close()
     await compact.client.close()
     await compact.transport.close()
+    await lazyCompact.client.close()
+    await lazyCompact.transport.close()
     await subagentCompact.client.close()
     await subagentCompact.transport.close()
   }

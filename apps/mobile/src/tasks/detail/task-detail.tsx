@@ -888,10 +888,7 @@ function TaskDetailContent({
   const showAgentLaneBar =
     userAgentThreadsSupported &&
     !startup?.temporary &&
-    (task.status === 'running' ||
-      activeSubagentCount > 0 ||
-      (task.agentThreadEventCount ?? 0) > 0 ||
-      threadLane === 'agent')
+    (task.status !== 'draft' || task.messages.length > 0 || (task.turns?.length ?? 0) > 0)
   const [transferring, setTransferring] = useState(false)
   const [continuing, setContinuing] = useState<'choose' | 'machine' | null>(null)
   const account = useOptionalMobileAccount()

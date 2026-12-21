@@ -29,6 +29,7 @@ import { CodeBlock } from './code-block'
 import { openAppLink } from './open-link'
 import { Text } from './text'
 import { useTheme, type MobileTheme } from '../theme'
+import { MobileMdxDynamicNode } from './mdx-dynamic-blocks'
 
 export interface MobileMdxSignalsRuntime {
   readonly signals: ReadonlyMap<string, MdxSignalEntry>
@@ -42,7 +43,7 @@ export interface MobileMdxSignalsRuntime {
 }
 
 const MobileOpenFileContext = createContext<((path: string) => void) | undefined>(undefined)
-const MobileMdxSignalsContext = createContext<MobileMdxSignalsRuntime | undefined>(undefined)
+export const MobileMdxSignalsContext = createContext<MobileMdxSignalsRuntime | undefined>(undefined)
 
 const MermaidDiagram = lazy(() =>
   import('./mermaid-diagram').then((module) => ({ default: module.MermaidDiagram })),
@@ -4241,6 +4242,1694 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
 
     case 'signal-action':
       return <MobileSignalActionNode node={node} />
+
+    case 'idea-card': {
+      const stageColor =
+        node.stage === 'recommended' || node.stage === 'validated'
+          ? colors.success
+          : node.stage === 'spark'
+            ? colors.accent
+            : node.stage === 'parked'
+              ? colors.warning
+              : colors.muted
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View style={{ padding: 12, gap: 8 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: 8,
+              }}
+            >
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+                {node.summary ? (
+                  <Text style={[styles.captionText, { color: colors.muted }]}>{node.summary}</Text>
+                ) : null}
+              </View>
+              <View
+                style={[
+                  styles.badgePill,
+                  { borderColor: `${stageColor}55`, backgroundColor: `${stageColor}1a` },
+                ]}
+              >
+                <Text style={[styles.badgeText, { color: stageColor, textTransform: 'uppercase' }]}>
+                  {node.stage}
+                </Text>
+              </View>
+            </View>
+            {node.impact || node.effort || node.confidence || node.audience ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {node.impact ? (
+                  <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                    {uiText('Impact: {value}', { value: node.impact })}
+                  </Text>
+                ) : null}
+                {node.effort ? (
+                  <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                    {uiText('Effort: {value}', { value: node.effort.toUpperCase() })}
+                  </Text>
+                ) : null}
+                {node.confidence ? (
+                  <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                    {uiText('Confidence: {value}', { value: node.confidence })}
+                  </Text>
+                ) : null}
+                {node.audience ? (
+                  <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                    {uiText('For: {value}', { value: node.audience })}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+            {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
+          </View>
+          {node.nextStep ? (
+            <View
+              style={{
+                borderTopWidth: 0.5,
+                borderTopColor: colors.border,
+                backgroundColor: colors.elevated,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+              }}
+            >
+              <Text style={{ fontSize: 12, color: colors.muted }}>
+                <Text style={{ fontWeight: '700', color: colors.text }}>
+                  {uiText('Next step:')}{' '}
+                </Text>
+                {node.nextStep}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      )
+    }
+
+    case 'feasibility': {
+      const verdictColor = (v: typeof node.verdict) =>
+        v === 'feasible' ? colors.success : v === 'conditional' ? colors.warning : colors.error
+      const headColor = verdictColor(node.verdict)
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              {
+                borderBottomColor: colors.border,
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+              },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>
+                {node.title ?? uiText('Feasibility')}
+              </Text>
+              {node.summary ? (
+                <Text style={{ fontSize: 11.5, color: colors.muted }}>{node.summary}</Text>
+              ) : null}
+            </View>
+            <View
+              style={[
+                styles.badgePill,
+                { borderColor: `${headColor}55`, backgroundColor: `${headColor}1a` },
+              ]}
+            >
+              <Text style={[styles.badgeText, { color: headColor, textTransform: 'uppercase' }]}>
+                {node.effort ? `${node.verdict} · ${node.effort.toUpperCase()}` : node.verdict}
+              </Text>
+            </View>
+          </View>
+          {node.items.map((item, idx) => {
+            const c = verdictColor(item.verdict)
+            return (
+              <View
+                key={idx}
+                style={{
+                  padding: 12,
+                  gap: 4,
+                  borderTopWidth: idx > 0 ? 0.5 : 0,
+                  borderTopColor: colors.border,
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text, flex: 1 }}>
+                    {item.dimension}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '700',
+                      color: c,
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {item.effort ? `${item.verdict} · ${item.effort}` : item.verdict}
+                  </Text>
+                </View>
+                {item.detail ? (
+                  <Text style={{ fontSize: 12.5, color: colors.muted }}>{item.detail}</Text>
+                ) : null}
+                {item.mitigation ? (
+                  <Text style={{ fontSize: 12, color: colors.accent }}>
+                    {uiText('Mitigation: {value}', { value: item.mitigation })}
+                  </Text>
+                ) : null}
+              </View>
+            )
+          })}
+        </View>
+      )
+    }
+
+    case 'scope-fence': {
+      const sections = [
+        node.inScope.length > 0
+          ? {
+              label: uiText('In scope (v1)'),
+              items: node.inScope,
+              color: colors.success,
+              mark: '+',
+            }
+          : null,
+        node.outOfScope.length > 0
+          ? {
+              label: uiText('Out of scope / Non-goals'),
+              items: node.outOfScope,
+              color: colors.error,
+              mark: '−',
+            }
+          : null,
+        node.later.length > 0
+          ? {
+              label: uiText('Later / Stretch'),
+              items: node.later,
+              color: colors.accent,
+              mark: '→',
+            }
+          : null,
+      ].filter((section): section is NonNullable<typeof section> => section !== null)
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {sections.map((section, sIdx) => (
+            <View
+              key={section.label}
+              style={{
+                padding: 12,
+                gap: 6,
+                borderTopWidth: sIdx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: '700',
+                  color: section.color,
+                  textTransform: 'uppercase',
+                }}
+              >
+                {section.label}
+              </Text>
+              {section.items.map((item, idx) => (
+                <Text key={idx} style={{ fontSize: 13, lineHeight: 19, color: colors.text }}>
+                  <Text style={{ fontWeight: '700', color: section.color }}>{section.mark} </Text>
+                  {item}
+                </Text>
+              ))}
+            </View>
+          ))}
+        </View>
+      )
+    }
+
+    case 'assumption-list':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {node.title ?? uiText('Assumptions')}
+            </Text>
+          </View>
+          {node.items.map((item, idx) => {
+            const statusColor =
+              item.status === 'validated'
+                ? colors.success
+                : item.status === 'invalidated'
+                  ? colors.error
+                  : item.status === 'validating'
+                    ? colors.accent
+                    : colors.warning
+            return (
+              <View
+                key={idx}
+                style={{
+                  padding: 12,
+                  gap: 4,
+                  borderTopWidth: idx > 0 ? 0.5 : 0,
+                  borderTopColor: colors.border,
+                }}
+              >
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '700',
+                      color: statusColor,
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {item.status}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: colors.muted }}>
+                    {uiText('{level} risk', { level: item.risk })}
+                  </Text>
+                  {item.owner ? (
+                    <Text style={{ fontSize: 11, color: colors.muted }}>{item.owner}</Text>
+                  ) : null}
+                </View>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
+                  {item.statement}
+                </Text>
+                {item.test ? (
+                  <Text style={{ fontSize: 12, color: colors.muted }}>
+                    {uiText('Validation test: {value}', { value: item.test })}
+                  </Text>
+                ) : null}
+              </View>
+            )
+          })}
+        </View>
+      )
+
+    case 'hypothesis': {
+      const statusColor =
+        node.status === 'proven'
+          ? colors.success
+          : node.status === 'disproven'
+            ? colors.error
+            : node.status === 'testing'
+              ? colors.warning
+              : colors.accent
+      const rows = [
+        node.belief ? { label: uiText('We believe'), value: node.belief } : null,
+        node.change ? { label: uiText('If we'), value: node.change } : null,
+        node.outcome ? { label: uiText('Then'), value: node.outcome } : null,
+        node.metric ? { label: uiText('Measured by'), value: node.metric } : null,
+      ].filter((r): r is { label: string; value: string } => r !== null)
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>
+              {node.title ?? uiText('Hypothesis')}
+            </Text>
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '700',
+                color: statusColor,
+                textTransform: 'uppercase',
+              }}
+            >
+              {node.status}
+            </Text>
+          </View>
+          <View style={{ padding: 12, gap: 6 }}>
+            {rows.map((row) => (
+              <Text key={row.label} style={{ fontSize: 13, lineHeight: 19, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.muted }}>{row.label}: </Text>
+                {row.value}
+              </Text>
+            ))}
+            {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
+            {node.killCriteria ? (
+              <Text style={{ fontSize: 12, color: colors.warning }}>
+                {uiText('Stop / Kill criteria: {value}', { value: node.killCriteria })}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      )
+    }
+
+    case 'open-questions':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {node.title ?? uiText('Open questions')}
+            </Text>
+          </View>
+          {node.items.map((item, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 6,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {item.blocking ? (
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '700',
+                      color: colors.error,
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {uiText('Blocking')}
+                  </Text>
+                ) : null}
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '600',
+                    color: item.status === 'answered' ? colors.success : colors.accent,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {item.status}
+                </Text>
+                {item.owner ? (
+                  <Text style={{ fontSize: 11, color: colors.muted }}>{item.owner}</Text>
+                ) : null}
+              </View>
+              <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.text }}>
+                {item.question}
+              </Text>
+              {item.children.length > 0 ? <MobileChildren nodes={item.children} /> : null}
+              {item.options.length > 0 ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {item.options.map((opt, oIdx) => {
+                    const isDef = item.defaultOption === opt
+                    return (
+                      <View
+                        key={oIdx}
+                        style={{
+                          borderRadius: 6,
+                          borderWidth: 0.5,
+                          borderColor: isDef ? colors.accent : colors.border,
+                          backgroundColor: colors.elevated,
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: isDef ? '600' : '400',
+                            color: isDef ? colors.accent : colors.text,
+                          }}
+                        >
+                          {isDef ? uiText('{option} (default)', { option: opt }) : opt}
+                        </Text>
+                      </View>
+                    )
+                  })}
+                </View>
+              ) : null}
+              {item.defaultOption && !item.options.includes(item.defaultOption) ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>
+                  {uiText('Default: {value}', { value: item.defaultOption })}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'tradeoff-matrix':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title || node.recommended ? (
+            <View
+              style={[
+                styles.panelHeader,
+                {
+                  borderBottomColor: colors.border,
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                },
+              ]}
+            >
+              <Text style={[styles.cardTitle, { color: colors.text }]}>
+                {node.title ?? uiText('Trade-offs')}
+              </Text>
+              {node.recommended ? (
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.success }}>
+                  {uiText('Recommended: {value}', { value: node.recommended })}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+          {node.rows.map((row, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 6,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
+                  {row.criterion}
+                </Text>
+                {row.weight ? (
+                  <Text style={{ fontSize: 11.5, color: colors.muted }}>{row.weight}</Text>
+                ) : null}
+              </View>
+              {node.options.map((opt, colIdx) => {
+                const isWinner = row.winner === opt
+                const isRec = node.recommended === opt
+                return (
+                  <View
+                    key={opt}
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: isRec ? '700' : '500',
+                        color: isRec ? colors.success : colors.muted,
+                      }}
+                    >
+                      {isRec ? `★ ${opt}` : opt}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: isWinner ? '700' : '400',
+                        color: colors.text,
+                        flexShrink: 1,
+                        textAlign: 'right',
+                      }}
+                    >
+                      {row.values[colIdx] ?? '—'}
+                    </Text>
+                  </View>
+                )
+              })}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'user-journey':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {node.title ?? uiText('User journey')}
+            </Text>
+            {node.persona ? (
+              <Text style={{ fontSize: 11.5, color: colors.muted }}>{node.persona}</Text>
+            ) : null}
+          </View>
+          {node.stages.map((stage, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 4,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text, flex: 1 }}>
+                  {`${idx + 1}. ${stage.stage}`}
+                </Text>
+                {stage.touchpoint ? (
+                  <Text style={{ fontSize: 11.5, color: toneColor(colors, stage.tone) }}>
+                    {stage.touchpoint}
+                  </Text>
+                ) : null}
+              </View>
+              {stage.pain ? (
+                <Text style={{ fontSize: 12, color: colors.warning }}>
+                  {uiText('Pain: {value}', { value: stage.pain })}
+                </Text>
+              ) : null}
+              {stage.opportunity ? (
+                <Text style={{ fontSize: 12, color: colors.accent }}>
+                  {uiText('Idea: {value}', { value: stage.opportunity })}
+                </Text>
+              ) : null}
+              {stage.outcome ? (
+                <Text style={{ fontSize: 12, color: colors.success }}>
+                  {uiText('Outcome: {value}', { value: stage.outcome })}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'priority-map': {
+      const quads: Array<{
+        key: (typeof node.items)[number]['quadrant']
+        label: string
+        color: string
+      }> = [
+        { key: 'quick-wins', label: uiText('Quick wins'), color: colors.success },
+        { key: 'big-bets', label: uiText('Big bets'), color: colors.accent },
+        { key: 'fill-ins', label: uiText('Fill-ins'), color: colors.muted },
+        { key: 'defer', label: uiText('Defer / Avoid'), color: colors.warning },
+      ]
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {quads.map((q, qIdx) => {
+            const qItems = node.items.filter((item) => item.quadrant === q.key)
+            if (qItems.length === 0) return null
+            return (
+              <View
+                key={q.key}
+                style={{
+                  padding: 12,
+                  gap: 6,
+                  borderTopWidth: qIdx > 0 ? 0.5 : 0,
+                  borderTopColor: colors.border,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: '700',
+                    color: q.color,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {q.label}
+                </Text>
+                {qItems.map((item, idx) => (
+                  <View key={idx} style={{ gap: 2 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
+                      {item.recommended ? `★ ${item.title}` : item.title}
+                      {item.tag ? ` · ${item.tag}` : ''}
+                    </Text>
+                    {item.note ? (
+                      <Text style={{ fontSize: 12, color: colors.muted }}>{item.note}</Text>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            )
+          })}
+        </View>
+      )
+    }
+
+    case 'concept-shift':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.items.map((item, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 6,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              {item.area ? (
+                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                  {item.area}
+                </Text>
+              ) : null}
+              <Text style={{ fontSize: 12.5, color: colors.muted }}>
+                <Text style={{ fontWeight: '700', color: colors.warning }}>
+                  {node.beforeLabel}:{' '}
+                </Text>
+                {item.before}
+              </Text>
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.success }}>
+                  {node.afterLabel}:{' '}
+                </Text>
+                {item.after}
+              </Text>
+              {item.impact ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>{item.impact}</Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'wireframe':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {node.title ?? uiText('Wireframe')}
+            </Text>
+            <Text
+              style={{
+                fontFamily: monoFont,
+                fontSize: 11,
+                color: colors.muted,
+                textTransform: 'uppercase',
+              }}
+            >
+              {node.device}
+            </Text>
+          </View>
+          <View style={{ padding: 10, gap: 8 }}>
+            {node.regions.map((region, idx) => (
+              <View
+                key={idx}
+                style={{
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderStyle: 'dashed',
+                  borderColor:
+                    region.tone === 'neutral' ? colors.border : toneColor(colors, region.tone),
+                  backgroundColor: colors.elevated,
+                  padding: 10,
+                  gap: 4,
+                }}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                  <Text
+                    style={{
+                      fontFamily: monoFont,
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: colors.text,
+                    }}
+                  >
+                    {region.label}
+                  </Text>
+                  <Text
+                    style={{
+                      fontFamily: monoFont,
+                      fontSize: 10.5,
+                      color: colors.muted,
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {region.badge ? `${region.badge} · ${region.area}` : region.area}
+                  </Text>
+                </View>
+                {region.note ? (
+                  <Text style={{ fontSize: 12, color: colors.muted }}>{region.note}</Text>
+                ) : null}
+                {region.items.length > 0 ? (
+                  <Text style={{ fontSize: 12, color: colors.text }}>
+                    {region.items.join(' · ')}
+                  </Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
+          {node.caption ? (
+            <View
+              style={{
+                borderTopWidth: 0.5,
+                borderTopColor: colors.border,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+              }}
+            >
+              <Text style={{ fontSize: 11.5, color: colors.muted }}>{node.caption}</Text>
+            </View>
+          ) : null}
+        </View>
+      )
+
+    case 'problem-frame': {
+      const urgencyColor =
+        node.urgency === 'high'
+          ? colors.error
+          : node.urgency === 'medium'
+            ? colors.warning
+            : colors.muted
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>{node.title}</Text>
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '700',
+                color: urgencyColor,
+                textTransform: 'uppercase',
+              }}
+            >
+              {node.urgency}
+            </Text>
+          </View>
+          <View style={{ padding: 12, gap: 6 }}>
+            {node.who ? (
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.muted }}>
+                  {uiText('Affected:')}{' '}
+                </Text>
+                {node.who}
+              </Text>
+            ) : null}
+            {node.problem ? (
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.muted }}>
+                  {uiText('Problem:')}{' '}
+                </Text>
+                {node.problem}
+              </Text>
+            ) : null}
+            {node.rootCause ? (
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.muted }}>
+                  {uiText('Root cause:')}{' '}
+                </Text>
+                {node.rootCause}
+              </Text>
+            ) : null}
+            {node.costOfInaction ? (
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.warning }}>
+                  {uiText('Cost of inaction:')}{' '}
+                </Text>
+                {node.costOfInaction}
+              </Text>
+            ) : null}
+            {node.evidence ? (
+              <Text style={{ fontSize: 12, color: colors.muted }}>
+                {uiText('Evidence:')} {node.evidence}
+              </Text>
+            ) : null}
+            {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
+          </View>
+        </View>
+      )
+    }
+
+    case 'persona':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>
+              {node.name}
+              {node.role ? ` · ${node.role}` : ''}
+            </Text>
+            {node.context ? (
+              <Text style={{ fontSize: 11, color: colors.muted }}>{node.context}</Text>
+            ) : null}
+          </View>
+          <View style={{ padding: 12, gap: 6 }}>
+            {node.quote ? (
+              <Text style={{ fontSize: 12.5, fontStyle: 'italic', color: colors.muted }}>
+                “{node.quote}”
+              </Text>
+            ) : null}
+            {node.goal ? (
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.success }}>{uiText('Goal:')} </Text>
+                {node.goal}
+              </Text>
+            ) : null}
+            {node.pain ? (
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.warning }}>
+                  {uiText('Friction:')}{' '}
+                </Text>
+                {node.pain}
+              </Text>
+            ) : null}
+            {node.needs.length > 0 ? (
+              <Text style={{ fontSize: 12, color: colors.muted }}>
+                {uiText('Needs:')} {node.needs.join(' · ')}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      )
+
+    case 'scenario':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>{node.title}</Text>
+            {node.outcome ? (
+              <Text
+                style={{ fontSize: 11, fontWeight: '700', color: toneColor(colors, node.tone) }}
+              >
+                {node.outcome}
+              </Text>
+            ) : null}
+          </View>
+          <View style={{ padding: 12, gap: 6 }}>
+            {node.actor ? (
+              <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                {uiText('Actor:')} {node.actor}
+              </Text>
+            ) : null}
+            {node.given ? (
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.muted }}>{uiText('Given:')} </Text>
+                {node.given}
+              </Text>
+            ) : null}
+            {node.when ? (
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.accent }}>{uiText('When:')} </Text>
+                {node.when}
+              </Text>
+            ) : null}
+            {node.then ? (
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.success }}>{uiText('Then:')} </Text>
+                {node.then}
+              </Text>
+            ) : null}
+            {node.edgeCase ? (
+              <Text style={{ fontSize: 12, color: colors.warning }}>
+                {uiText('Edge case:')} {node.edgeCase}
+              </Text>
+            ) : null}
+            {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
+          </View>
+        </View>
+      )
+
+    case 'decision-tree':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          <View style={{ padding: 12, gap: 8 }}>
+            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>{node.root}</Text>
+            {node.branches.map((branch, idx) => (
+              <View
+                key={idx}
+                style={{
+                  borderLeftWidth: 2,
+                  borderLeftColor: branch.recommended
+                    ? colors.success
+                    : toneColor(colors, branch.tone),
+                  paddingLeft: 10,
+                  gap: 2,
+                }}
+              >
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
+                  {branch.condition} → {branch.outcome}
+                  {branch.recommended ? ` (${uiText('Recommended')})` : ''}
+                </Text>
+                {branch.action ? (
+                  <Text style={{ fontSize: 12, color: colors.muted }}>{branch.action}</Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        </View>
+      )
+
+    case 'non-goals':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              {node.title ?? uiText('Non-goals')}
+            </Text>
+          </View>
+          {node.items.map((item, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 4,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
+                ✕ {item.item}
+              </Text>
+              {item.reason ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>{item.reason}</Text>
+              ) : null}
+              {item.revisitWhen ? (
+                <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                  {uiText('Revisit when:')} {item.revisitWhen}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'risk-register':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.items.map((item, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 4,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text, flex: 1 }}>
+                  {item.risk}
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: monoFont,
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color: item.impact === 'high' ? colors.error : colors.warning,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {item.likelihood}/{item.impact}
+                </Text>
+              </View>
+              {item.mitigation ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>
+                  {uiText('Mitigation:')} {item.mitigation}
+                </Text>
+              ) : null}
+              {item.fallback ? (
+                <Text style={{ fontSize: 12, color: colors.warning }}>
+                  {uiText('Fallback:')} {item.fallback}
+                </Text>
+              ) : null}
+              {item.owner ? (
+                <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                  {uiText('Owner:')} {item.owner}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'tracer-bullet':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>{node.title}</Text>
+            {node.effort ? (
+              <Text
+                style={{
+                  fontFamily: monoFont,
+                  fontSize: 11,
+                  color: colors.muted,
+                  textTransform: 'uppercase',
+                }}
+              >
+                {node.effort}
+              </Text>
+            ) : null}
+          </View>
+          <View style={{ padding: 12, gap: 6 }}>
+            {node.goal ? (
+              <Text style={[styles.bodyText, { color: colors.text }]}>{node.goal}</Text>
+            ) : null}
+            {node.layers.length > 0 ? (
+              <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.accent }}>
+                {node.layers.join(' → ')}
+              </Text>
+            ) : null}
+            {node.proves ? (
+              <Text style={{ fontSize: 12.5, color: colors.text }}>
+                <Text style={{ fontWeight: '700', color: colors.success }}>
+                  {uiText('Proves:')}{' '}
+                </Text>
+                {node.proves}
+              </Text>
+            ) : null}
+            {node.demo ? (
+              <Text style={{ fontSize: 12, color: colors.muted }}>
+                {uiText('Demo:')} {node.demo}
+              </Text>
+            ) : null}
+            {node.cuts.length > 0 ? (
+              <Text style={{ fontSize: 12, color: colors.muted }}>
+                {uiText('Cut:')} {node.cuts.join(' · ')}
+              </Text>
+            ) : null}
+            {node.exitCriteria ? (
+              <Text style={{ fontSize: 12, color: colors.muted }}>
+                {uiText('Exit criteria:')} {node.exitCriteria}
+              </Text>
+            ) : null}
+            {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
+          </View>
+        </View>
+      )
+
+    case 'slice-plan':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.slices.map((slice, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 4,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text, flex: 1 }}>
+                  {slice.slice} · {slice.title}
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: monoFont,
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color:
+                      slice.status === 'now'
+                        ? colors.success
+                        : slice.status === 'next'
+                          ? colors.accent
+                          : colors.muted,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {slice.status}
+                  {slice.effort ? ` · ${slice.effort}` : ''}
+                </Text>
+              </View>
+              {slice.value ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>{slice.value}</Text>
+              ) : null}
+              {slice.verification ? (
+                <Text style={{ fontSize: 12, color: colors.success }}>
+                  {uiText('Verify:')} {slice.verification}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'system-flow':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.hops.map((hop, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 3,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <Text
+                style={{
+                  fontFamily: monoFont,
+                  fontSize: 12,
+                  fontWeight: '700',
+                  color: colors.text,
+                }}
+              >
+                {idx + 1}. {hop.from} → {hop.to}
+                {hop.protocol ? ` [${hop.protocol}]` : ''}
+              </Text>
+              {hop.label ? (
+                <Text style={{ fontSize: 12.5, color: colors.text }}>{hop.label}</Text>
+              ) : null}
+              {hop.data || hop.note ? (
+                <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                  {[hop.data, hop.note].filter(Boolean).join(' · ')}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'blast-radius': {
+      const riskColor =
+        node.risk === 'high' ? colors.error : node.risk === 'medium' ? colors.warning : colors.muted
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>
+              {node.title ?? uiText('Blast radius')}
+            </Text>
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '700',
+                color: riskColor,
+                textTransform: 'uppercase',
+              }}
+            >
+              {node.risk}
+            </Text>
+          </View>
+          {node.surfaces.map((surface, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 3,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text, flex: 1 }}>
+                  {surface.surface}
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: monoFont,
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color: surface.impact === 'high' ? colors.error : colors.warning,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {surface.impact}
+                  {surface.compat ? ` · ${surface.compat}` : ''}
+                </Text>
+              </View>
+              {surface.change ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>{surface.change}</Text>
+              ) : null}
+            </View>
+          ))}
+          {node.rollback ? (
+            <View
+              style={{
+                borderTopWidth: 0.5,
+                borderTopColor: colors.border,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+              }}
+            >
+              <Text style={{ fontSize: 12, color: colors.muted }}>
+                {uiText('Rollback:')} {node.rollback}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      )
+    }
+
+    case 'dependency-map':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.links.map((link, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 3,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text, flex: 1 }}>
+                  [{link.kind}] {link.item}
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: monoFont,
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color:
+                      link.status === 'ready'
+                        ? colors.success
+                        : link.status === 'blocked'
+                          ? colors.error
+                          : colors.warning,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {link.status}
+                </Text>
+              </View>
+              {link.note || link.owner ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>
+                  {[link.owner, link.note].filter(Boolean).join(' · ')}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'success-criteria':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          {node.title ? (
+            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            </View>
+          ) : null}
+          {node.items.map((item, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 3,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text, flex: 1 }}>
+                  {item.metric}
+                  {item.mustHave ? ` (${uiText('Must-have')})` : ''}
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: monoFont,
+                    fontSize: 12,
+                    fontWeight: '700',
+                    color: colors.success,
+                  }}
+                >
+                  {item.baseline ? `${item.baseline} → ${item.target}` : item.target}
+                </Text>
+              </View>
+              {item.method ? (
+                <Text style={{ fontSize: 11.5, color: colors.muted }}>{item.method}</Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'rollout-plan':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>
+              {node.title ?? uiText('Rollout plan')}
+            </Text>
+            {node.flag ? (
+              <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                {node.flag}
+              </Text>
+            ) : null}
+          </View>
+          {node.phases.map((phase, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 3,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text, flex: 1 }}>
+                  {idx + 1}. {phase.phase}
+                  {phase.audience ? ` · ${phase.audience}` : ''}
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: monoFont,
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color:
+                      phase.status === 'active'
+                        ? colors.success
+                        : phase.status === 'ready'
+                          ? colors.accent
+                          : colors.muted,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {phase.status}
+                  {phase.duration ? ` · ${phase.duration}` : ''}
+                </Text>
+              </View>
+              {phase.gate ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>
+                  {uiText('Gate:')} {phase.gate}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+          {node.rollback ? (
+            <View
+              style={{
+                borderTopWidth: 0.5,
+                borderTopColor: colors.border,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+              }}
+            >
+              <Text style={{ fontSize: 12, color: colors.warning }}>
+                {uiText('Rollback:')} {node.rollback}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      )
+
+    case 'effort-breakdown':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>
+              {node.title ?? uiText('Effort breakdown')}
+            </Text>
+            {node.total || node.confidence ? (
+              <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                {[node.total, node.confidence].filter(Boolean).join(' · ')}
+              </Text>
+            ) : null}
+          </View>
+          {node.tasks.map((task, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 3,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text, flex: 1 }}>
+                  {task.area}
+                </Text>
+                <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.text }}>
+                  {[task.size?.toUpperCase(), task.estimate].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+              {task.owner || task.note ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>
+                  {[task.owner, task.note].filter(Boolean).join(' · ')}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    case 'state-flow':
+      return (
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.panelHeader,
+              { borderBottomColor: colors.border, justifyContent: 'space-between' },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>
+              {node.title ?? uiText('State flow')}
+            </Text>
+            {node.initial ? (
+              <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                {node.initial}
+              </Text>
+            ) : null}
+          </View>
+          {node.states.map((st, idx) => (
+            <View
+              key={idx}
+              style={{
+                padding: 12,
+                gap: 3,
+                borderTopWidth: idx > 0 ? 0.5 : 0,
+                borderTopColor: colors.border,
+              }}
+            >
+              <Text
+                style={{
+                  fontFamily: monoFont,
+                  fontSize: 12.5,
+                  fontWeight: '700',
+                  color: toneColor(colors, st.tone),
+                }}
+              >
+                {st.state}
+                {st.terminal ? ` (${uiText('Terminal')})` : ''}
+              </Text>
+              {st.description ? (
+                <Text style={{ fontSize: 12, color: colors.muted }}>{st.description}</Text>
+              ) : null}
+              {st.transitions.length > 0 ? (
+                <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.text }}>
+                  → {st.transitions.join(', ')}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      )
+
+    default:
+      return (
+        <MobileMdxDynamicNode
+          node={node}
+          renderChildren={(children) => <MobileChildren nodes={children} />}
+        />
+      )
   }
 }
 

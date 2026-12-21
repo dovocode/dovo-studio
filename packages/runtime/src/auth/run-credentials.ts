@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import type { WorkspaceStore } from '../storage/workspace.js'
+import type { CompactToolsProfile } from '../agent-tools/code-catalog.js'
 import { HttpError } from '../errors.js'
 import { hashSecret, newSecret } from './devices.js'
 
@@ -30,6 +31,7 @@ export interface RunPolicy {
   linkedProjects?: boolean
   skillsEnabled?: boolean
   compactTools?: boolean
+  compactToolsProfile?: CompactToolsProfile
   isSubagent?: boolean
   botSuggestEnabled?: boolean
   schemaProfile?: string

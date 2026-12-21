@@ -376,4 +376,224 @@ export function Simulator() {
     expect(html).toContain('No alerts')
     expect(html).toContain('Command palette')
   })
+
+  it('compiles all 11 ideation and feasibility components from dovo/ui', async () => {
+    const source = `
+# Ideation RFC
+
+<IdeaCard title="Inline layout sketch" summary="Low-fi sketches inside chat" stage="recommended" impact="high" effort="s" confidence="high" nextStep="Build tracer bullet">
+  Makes proposals concrete before coding.
+</IdeaCard>
+<Feasibility title="Inline sketch" verdict="feasible" effort="s">
+  <FeasibilityItem dimension="Parser" verdict="feasible" effort="s" detail="Static AST tags" />
+</Feasibility>
+<ScopeFence title="MVP fence" inScope={['11 ideation tags']} outOfScope={['Drag editor']} later={['Figma export']} />
+<AssumptionList title="Assumptions">
+  <Assumption statement="Readers prefer visual wireframes" status="unvalidated" risk="medium" test="Run 3 design threads" />
+</AssumptionList>
+<Hypothesis title="Faster sign-off" status="proposed" belief="Prose hides trade-offs" change="Use TradeoffMatrix" outcome="Faster decisions" metric="Turns to approve" />
+<OpenQuestions title="Open decisions">
+  <Question question="Default wireframe frame?" blocking defaultOption="desktop" options={['desktop', 'mobile']} />
+</OpenQuestions>
+<TradeoffMatrix title="Syntax" options={['Tags', 'ASCII']} recommended="Tags">
+  <TradeoffRow criterion="Mobile layout" weight="High" values={['Responsive', 'Wraps']} winner="Tags" />
+</TradeoffMatrix>
+<UserJourney title="Review pitch" persona="Lead dev">
+  <JourneyStage stage="Scan" touchpoint="Chat" pain="Long prose" opportunity="IdeaCard" outcome="Quick decision" />
+</UserJourney>
+<PriorityMap title="Triage">
+  <PriorityItem title="Wireframe" quadrant="quick-wins" tag="MDX" recommended />
+</PriorityMap>
+<ConceptShift title="Workflow shift">
+  <ShiftItem area="Scope" before="Buried in prose" after="ScopeFence" impact="No scope creep" />
+</ConceptShift>
+<Wireframe title="Review pane" device="desktop" caption="Proposed layout">
+  <WireRegion label="Header" area="header" items={['Title', 'Approve']} />
+  <WireRegion label="Canvas" area="main" note="Primary ideation view" />
+</Wireframe>
+`
+    const html = await compileMdxArtifact({ source })
+    expect(html).toContain('Ideation RFC')
+    expect(html).toContain('Inline layout sketch')
+    expect(html).toContain('11 ideation tags')
+    expect(html).toContain('Readers prefer visual wireframes')
+    expect(html).toContain('Turns to approve')
+    expect(html).toContain('Default wireframe frame?')
+    expect(html).toContain('recommended:"Tags"')
+    expect(html).toContain('Quick decision')
+    expect(html).toContain('ScopeFence')
+    expect(html).toContain('Proposed layout')
+  })
+
+  it('compiles all 15 extended ideation and delivery-feasibility components from dovo/ui', async () => {
+    const source = `
+# Delivery Ideation RFC
+
+<ProblemFrame title="Slow thread ideation" who="Lead devs" problem="Tradeoffs buried in prose" rootCause="No visual blocks" costOfInaction="Extra turns" evidence="4 threads" urgency="high">
+  Start small.
+</ProblemFrame>
+<Persona name="Dominic" role="Full-stack lead" goal="Decide scope fast" pain="Walls of text" context="Desktop + iOS" quote="Show the blast radius." needs={['Fast scan', 'Rollback']} />
+<Scenario title="Offline reconnect" actor="Mobile user" given="Draft typed" when="Signal returns" then="Draft sends once" edgeCase="Expired token" outcome="No lost draft" tone="success" />
+<DecisionTree title="Storage choice" root="Need cross-device sync?">
+  <Branch condition="Multi-device" outcome="Server SQLite" action="Snapshot sync" recommended tone="success" />
+</DecisionTree>
+<NonGoals title="Non-goals">
+  <NonGoal item="Drag editor" reason="Too costly" revisitWhen="Weekly edits" />
+</NonGoals>
+<RiskRegister title="Risks">
+  <RiskItem risk="Mobile overflow" likelihood="medium" impact="high" mitigation="Stack cards" fallback="Scroll" owner="UI" />
+</RiskRegister>
+<TracerBullet title="End-to-end ProblemFrame" goal="Prove vertical slice" effort="s" proves="Parser to UI" layers={['protocol', 'web', 'mobile']} cuts={['Animations']} demo="Live thread" exitCriteria="Green tests" />
+<SlicePlan title="Slices">
+  <SliceItem slice="S1" title="Protocol + Web" value="Desktop works" effort="s" verification="vp test" status="now" />
+</SlicePlan>
+<SystemFlow title="Pipeline">
+  <FlowHop from="Agent" to="Protocol" label="Parse" protocol="AST" data="MdxUiBlock" />
+</SystemFlow>
+<BlastRadius title="Impact" risk="low" rollback="Revert commits">
+  <AffectedSurface surface="Desktop chat" change="15 components" impact="low" compat="Additive" />
+</BlastRadius>
+<DependencyMap title="Dependencies">
+  <DepLink item="protocol build" kind="requires" status="ready" owner="Core" note="Exports types" />
+</DependencyMap>
+<SuccessCriteria title="Success">
+  <Criterion metric="Render errors" baseline="0" target="0" method="SSR tests" mustHave />
+</SuccessCriteria>
+<RolloutPlan title="Rollout" flag="mdx-ideation-v2" rollback="Disable flag">
+  <RolloutPhase phase="Internal" audience="Team" gate="Zero bugs" duration="2d" status="active" />
+</RolloutPlan>
+<EffortBreakdown title="Estimate" total="1 day" confidence="high">
+  <EffortTask area="Protocol + Web" size="s" estimate="3h" owner="Agent" note="Strict AST" />
+</EffortBreakdown>
+<StateFlow title="Proposal lifecycle" initial="draft">
+  <StateNode state="draft" description="Exploring" transitions={['review']} tone="info" />
+  <StateNode state="approved" description="Ready" terminal tone="success" />
+</StateFlow>
+`
+    const html = await compileMdxArtifact({ source })
+    expect(html).toContain('Delivery Ideation RFC')
+    expect(html).toContain('Slow thread ideation')
+    expect(html).toContain('Show the blast radius.')
+    expect(html).toContain('Offline reconnect')
+    expect(html).toContain('Server SQLite')
+    expect(html).toContain('Drag editor')
+    expect(html).toContain('Mobile overflow')
+    expect(html).toContain('End-to-end ProblemFrame')
+    expect(html).toContain('Protocol + Web')
+    expect(html).toContain('MdxUiBlock')
+    expect(html).toContain('Revert commits')
+    expect(html).toContain('protocol build')
+    expect(html).toContain('Render errors')
+    expect(html).toContain('mdx-ideation-v2')
+    expect(html).toContain('Proposal lifecycle')
+  })
+
+  it('compiles all 43 dynamic interactive components from dovo/ui', async () => {
+    const source = `
+# Dynamic Interactive Showcase
+
+<Poll question="Pick rollout strategy" signal="rollout" event="vote">
+  <PollOption label="Canary" votes={3} note="Lowest risk" />
+  <PollOption label="Blue/green" votes={1} />
+</Poll>
+<Ranker title="Priority order" items={['Reliability', 'Speed', 'Polish']} />
+<OptionPicker title="Cache tier" options={['Memory', 'SQLite', 'Redis']} defaultValue="SQLite" />
+<ProsConsVoter title="Inline tags" pros={['Zero JS', 'Mobile parity']} cons={['Static AST']} />
+<ConfidenceSlider label="Launch confidence" value={75} />
+<ImpactEstimator title="Scope impact" reach={1000} impact={2} confidence={80} effort={4} />
+<ScopeToggle title="MVP cuts" items={['Parser', 'Web', 'Mobile', 'Export']} excluded={['Export']} />
+<EffortSizer title="Workstreams" items={['Protocol', 'Web', 'Mobile']} />
+<RiskSlider title="Migration risk" likelihood={2} impact={4} />
+<BudgetAllocator title="Sprint budget" total={100} unit="pts" items={['Core', 'Tests', 'Docs']} />
+<WhatIf title="Growth model" baseLabel="Users" base={500} multiplierLabel="Conversion" multiplier={1.5} unit="signups" />
+<CostCalculator title="Infra estimate" unitLabel="seats" unitPrice={12} quantity={25} currency="$" />
+<LatencyBudget title="Request p95" budgetMs={200}>
+  <BudgetStage name="Auth" ms={15} />
+  <BudgetStage name="Query" ms={85} />
+  <BudgetStage name="Render" ms={40} />
+</LatencyBudget>
+<CapacityPlanner title="Worker pool" rps={400} perInstance={120} headroom={25} />
+<RolloutDial title="Feature rollout" percent={25} totalUsers={10000} />
+<ABTestCalc title="Checkout experiment" visitorsA={5000} conversionsA={250} visitorsB={5000} conversionsB={310} />
+<SLACalculator title="API SLA" target={99.95} />
+<UnitConverter title="Byte converter" value={2048}>
+  <ConvertOption label="Bytes" factor={1} />
+  <ConvertOption label="KB" factor={1024} />
+  <ConvertOption label="MB" factor={1048576} />
+</UnitConverter>
+<FilterableList title="Tasks">
+  <FilterItem title="Wire artifacts" tag="runtime" note="57 exports" />
+  <FilterItem title="Update docs" tag="docs" />
+</FilterableList>
+<SortableTable title="Benchmarks" columns={['Engine', 'Latency']}>
+  <TableRow cells={['SQLite', '4ms']} />
+  <TableRow cells={['Postgres', '12ms']} />
+</SortableTable>
+<SearchableGlossary title="Terms">
+  <GlossaryEntry term="AST" definition="Abstract syntax tree" category="Compiler" />
+</SearchableGlossary>
+<ExpandableJson title="Snapshot" json='{"ok": true, "revision": 3}' />
+<DiffToggle title="Config change" before="timeout: 5s" after="timeout: 15s" />
+<VariantSwitch title="Runtime output">
+  <Variant label="Desktop">Rendered on desktop</Variant>
+  <Variant label="Mobile">Rendered on mobile</Variant>
+</VariantSwitch>
+<InspectDrawer title="Deep dive">
+  <InspectItem label="Parser" summary="Zero JS" detail="Static AST allowlist" />
+</InspectDrawer>
+<ComparisonSlider title="Before / After" leftLabel="Old" rightLabel="New" leftValue="420ms" rightValue="110ms" />
+<InteractiveChecklist title="Ship gates">
+  <CheckTask label="Build protocol" done />
+  <CheckTask label="Run tests" />
+</InteractiveChecklist>
+<GuidedTour title="Quick tour">
+  <TourStop title="Parse" caption="Step 1">Strict AST check</TourStop>
+  <TourStop title="Render" caption="Step 2">Interactive controls</TourStop>
+</GuidedTour>
+<DecisionWizard title="Storage picker">
+  <WizardStep question="Need local offline?" options={['Yes', 'No']} />
+  <WizardStep question="Need multi-device?" options={['Yes', 'No']} />
+</DecisionWizard>
+<QuizCard question="Does inline MDX run user JS?" options={['Yes', 'No']} answer={1} explanation="Inline tags are strictly static." />
+<Spoiler label="Show root cause">Attribute names starting with on are blocked.</Spoiler>
+<Flashcard front="What does vp check run?" back="Format, lint, and type checks." />
+<StateSimulator title="PR lifecycle" initial="draft">
+  <SimState name="draft" description="Work in progress" next={['review']} />
+  <SimState name="review" description="Ready for review" next={['merged']} />
+  <SimState name="merged" description="Landed" />
+</StateSimulator>
+<PlaybookRunner title="Release playbook">
+  <PlaybookStep title="Run suite" command="pnpm test" check="All green" />
+</PlaybookRunner>
+<LiveCounter label="Replicas" value={3} min={1} max={10} />
+<Stopwatch label="Deploy timer" />
+<Countdown label="Canary bake" seconds={120} />
+<LiveToggle label="Verbose logs" activeLabel="Enabled" inactiveLabel="Disabled" />
+<LiveSelect label="Region" options={['eu-west', 'us-east', 'ap-south']} value="eu-west" />
+<LiveRange label="Batch size" min={10} max={200} step={10} value={50} unit="rows" />
+<LiveFeed title="Recent events">
+  <FeedEvent time="12:00" label="Build green" detail="All suites passed" />
+</LiveFeed>
+<ApprovalGate title="Production deploy" summary="Ready to promote canary" />
+<QuickForm title="Feedback" submitLabel="Send">
+  <FormField name="note" label="Note" placeholder="Short note" />
+</QuickForm>
+`
+    const html = await compileMdxArtifact({ source })
+    expect(html).toContain('Dynamic Interactive Showcase')
+    expect(html).toContain('Pick rollout strategy')
+    expect(html).toContain('Priority order')
+    expect(html).toContain('Request p95')
+    expect(html).toContain('Worker pool')
+    expect(html).toContain('Byte converter')
+    expect(html).toContain('Benchmarks')
+    expect(html).toContain('Abstract syntax tree')
+    expect(html).toContain('Rendered on desktop')
+    expect(html).toContain('Ship gates')
+    expect(html).toContain('Storage picker')
+    expect(html).toContain('PR lifecycle')
+    expect(html).toContain('Release playbook')
+    expect(html).toContain('Production deploy')
+    expect(html).toContain('Quick form')
+  })
 })

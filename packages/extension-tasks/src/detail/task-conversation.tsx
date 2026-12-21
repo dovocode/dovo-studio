@@ -254,6 +254,7 @@ export function TaskConversation({
   const [linkParentError, setLinkParentError] = useState('')
   const [splitGridMode, setSplitGridMode] = useState(false)
   const [threadSplitMode, setThreadSplitMode] = useState<ThreadSplitMode>('user')
+  const [localRevealMessage, setLocalRevealMessage] = useState<string | undefined>(undefined)
   const [dismissedReasoningWarnTurn, setDismissedReasoningWarnTurn] = useState('')
   const viewerClientId = useRef(sharedViewerClientId)
   const [followRequest, setFollowRequest] = useState(0)
@@ -436,12 +437,12 @@ export function TaskConversation({
   const hasAgentLaneActivity =
     userAgentThreadsSupported &&
     !temporary &&
-    (status !== 'draft' || messages.length > 0 || (turns?.length ?? 0) > 0) &&
-    (status === 'running' ||
-      activeSubagentCount > 0 ||
-      (task.agentThreadEventCount ?? 0) > 0 ||
-      (userProjection?.hiddenAssistantCount ?? 0) > 0 ||
-      threadSplitMode !== 'user')
+    (status !== 'draft' || messages.length > 0 || (turns?.length ?? 0) > 0)
+  const agentLaneWorking = status === 'running' || activeSubagentCount > 0
+  const agentTabBadge =
+    activeSubagentCount > 0
+      ? activeSubagentCount
+      : Math.max(task.agentThreadEventCount ?? 0, userProjection?.hiddenAssistantCount ?? 0)
   const agentAnchorLabel = useMemo(() => {
     const names = (task.subagents ?? []).map((worker) => worker.name).filter(Boolean)
     if (!names.length) return undefined
@@ -884,6 +885,7 @@ export function TaskConversation({
                   <div
                     role="tablist"
                     aria-label="Thread view"
+                    title="Switch between User, Split, and Agent views (⌘⌥← / ⌘⌥→)"
                     className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5"
                   >
                     {(
@@ -899,13 +901,24 @@ export function TaskConversation({
                         role="tab"
                         aria-selected={threadSplitMode === mode}
                         onClick={() => setThreadSplitMode(mode)}
-                        className={`h-6 rounded px-2.5 text-[11px] font-medium transition-colors ${
+                        className={`inline-flex h-6 items-center gap-1.5 rounded px-2.5 text-[11px] font-medium transition-colors ${
                           threadSplitMode === mode
                             ? 'bg-background text-foreground shadow-2xs'
                             : 'text-muted-foreground hover:text-foreground'
                         }`}
                       >
-                        {label}
+                        {mode === 'agent' && agentLaneWorking && (
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 shrink-0 animate-pulse rounded-full bg-sky-400"
+                          />
+                        )}
+                        <span>{label}</span>
+                        {mode === 'agent' && agentTabBadge > 0 && threadSplitMode !== 'agent' && (
+                          <span className="rounded bg-muted px-1 py-px font-mono text-[10px] leading-none tabular-nums text-muted-foreground">
+                            {agentTabBadge}
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -915,10 +928,16 @@ export function TaskConversation({
                       onClick={() =>
                         setThreadSplitMode((current) => (current === 'user' ? 'split' : 'user'))
                       }
-                      className="min-w-0 truncate font-mono text-[11px] tabular-nums text-muted-foreground hover:text-foreground"
+                      className="inline-flex min-w-0 items-center gap-1.5 truncate font-mono text-[11px] tabular-nums text-muted-foreground hover:text-foreground"
                       title="Toggle Agent pane beside User thread"
                     >
-                      {pairStatusLine}
+                      {agentLaneWorking && (
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 shrink-0 animate-pulse rounded-full bg-sky-400"
+                        />
+                      )}
+                      <span className="truncate">{pairStatusLine}</span>
                     </button>
                   )}
                 </div>
@@ -980,8 +999,11 @@ export function TaskConversation({
                     onTerminal={onTerminal}
                     onBrowser={onBrowser}
                     onPullLink={onPullLink}
-                    revealMessage={revealMessage}
-                    onRevealHandled={onRevealHandled}
+                    revealMessage={localRevealMessage ?? revealMessage}
+                    onRevealHandled={() => {
+                      setLocalRevealMessage(undefined)
+                      onRevealHandled?.()
+                    }}
                     pending={threadPending.length ? threadPending : undefined}
                   />
                 )
@@ -989,11 +1011,13 @@ export function TaskConversation({
                 return (
                   <div className="flex min-h-0 flex-1">
                     {threadSplitMode === 'split' && (
-                      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{chatThread}</div>
+                      <div className="flex min-h-0 min-w-0 flex-[1.35] flex-col">{chatThread}</div>
                     )}
                     <div
                       className={`flex min-h-0 min-w-0 flex-1 flex-col ${
-                        threadSplitMode === 'split' ? 'border-l border-border/70' : ''
+                        threadSplitMode === 'split'
+                          ? 'min-w-[300px] max-w-[560px] border-l border-border/70'
+                          : ''
                       }`}
                     >
                       <AgentThreadPane
@@ -1008,6 +1032,13 @@ export function TaskConversation({
                         onPullLink={onPullLink}
                         onManagePulls={() => setManagePullTask(task.id)}
                         onOpenAgents={onOpenAgents}
+                        onRevealMessage={(messageId) => {
+                          if (threadSplitMode === 'agent') setThreadSplitMode('split')
+                          setLocalRevealMessage(messageId)
+                        }}
+                        onClose={
+                          threadSplitMode === 'split' ? () => setThreadSplitMode('user') : undefined
+                        }
                       />
                     </div>
                   </div>
