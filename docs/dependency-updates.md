@@ -6,31 +6,31 @@ container pins, and the iOS Device Hub Cargo lockfile. Added bundled Cua Driver
 capabilities introduced by the upgraded agent, MCP Apps, and WebRTC SDKs. `pnpm outdated -r` reports
 zero outdated packages.
 
-| Component             | Previous          | Updated           |
-| --------------------- | ----------------- | ----------------- |
-| Node pin & container  | 26.13.1           | 26.15.1           |
-| pnpm & container pnpm | 12.29.0           | 12.30.1           |
-| TypeScript            | 7.0.2             | 7.1.2             |
-| Vite+ / Vite core     | 1.10.0 / 8.4.2000 | 1.11.1 / 8.4.4001 |
-| Electron              | 45.7.0            | 45.8.2            |
-| Next.js               | 16.5.1            | 16.5.3            |
-| Storybook             | 11.0.4            | 11.0.7            |
+| Component             | Previous          | Updated                              |
+| --------------------- | ----------------- | ------------------------------------ |
+| Node pin & container  | 26.13.1           | 26.15.1                              |
+| pnpm & container pnpm | 12.29.0           | 12.30.1                              |
+| TypeScript            | 7.0.2             | 7.1.2                                |
+| Vite+ / Vite core     | 1.10.0 / 8.4.2000 | 1.11.1 / 8.4.4001                    |
+| Electron              | 45.7.0            | 45.8.2                               |
+| Next.js               | 16.5.1            | 16.5.3                               |
+| Storybook             | 11.0.4            | 11.0.7                               |
 | React Native / Expo   | 0.88.2 / 58.1.2   | 0.88.2 (pinned for Expo 58) / 58.1.4 |
-| react-native-web      | 0.21.4            | 0.22.0            |
-| ACP SDK               | 2.14.0            | 2.15.0            |
-| Claude Agent SDK      | 0.3.341           | 0.3.353           |
-| Copilot SDK           | 2.0.12            | 2.0.16            |
-| Cursor SDK            | 1.5.7             | 1.6.1             |
-| Muse SDK              | 1.4.28            | 1.5.1             |
-| OpenCode client       | 2.5.1             | 2.6.5             |
-| MCP SDK / MCP Apps    | 1.32.2 / 2.0.4    | 1.32.3 / 2.2.0    |
-| Werift                | 0.29.3            | 0.29.4            |
-| Better Auth           | 1.7.30            | 1.7.31            |
-| Playwright            | 1.66.0            | 1.66.1            |
-| Cua Driver (bundled)  | external CLI      | 0.81.1            |
-| dompurify override    | 3.4.17            | 3.5.2             |
-| node-forge override   | 1.4.3             | 1.4.5             |
-| minimatch override    | 11.0.1            | 11.0.19           |
+| react-native-web      | 0.21.4            | 0.22.0                               |
+| ACP SDK               | 2.14.0            | 2.15.0                               |
+| Claude Agent SDK      | 0.3.341           | 0.3.353                              |
+| Copilot SDK           | 2.0.12            | 2.0.16                               |
+| Cursor SDK            | 1.5.7             | 1.6.1                                |
+| Muse SDK              | 1.4.28            | 1.5.1                                |
+| OpenCode client       | 2.5.1             | 2.6.5                                |
+| MCP SDK / MCP Apps    | 1.32.2 / 2.0.4    | 1.32.3 / 2.2.0                       |
+| Werift                | 0.29.3            | 0.29.4                               |
+| Better Auth           | 1.7.30            | 1.7.31                               |
+| Playwright            | 1.66.0            | 1.66.1                               |
+| Cua Driver (bundled)  | external CLI      | 0.81.1                               |
+| dompurify override    | 3.4.17            | 3.5.2                                |
+| node-forge override   | 1.4.3             | 1.4.5                                |
+| minimatch override    | 11.0.1            | 11.0.19                              |
 
 ## Feature and compatibility changes
 
@@ -57,10 +57,10 @@ zero outdated packages.
 - **Retired `patches/werift@0.29.3.patch`**: Adopted `werift@0.29.4` native
   `iceGatheringCompletion: 'standard'` and RFC 8838 §8 late end-of-candidates failure completion.
 - **Ported native patches and Storybook compatibility**: Kept `@react-native/gradle-plugin@0.88.2`
-  pinned to Expo 58's supported React Native version and ported the `expo-modules-core@58.2.3` patch. Added
-  `apps/design-system/.storybook/react-native-web-compat.ts` and a role-aware `createDOMProps` ARIA
-  guard in `apps/design-system/.storybook/main.ts` so `react-native-web@0.22.0` keeps valid WAI-ARIA
-  roles across all mobile Storybook stories.
+  pinned to Expo 58's supported React Native version and ported the `expo-modules-core@58.2.3`
+  patch. Added `apps/design-system/.storybook/react-native-web-compat.ts` and a role-aware
+  `createDOMProps` ARIA guard in `apps/design-system/.storybook/main.ts` so
+  `react-native-web@0.22.0` keeps valid WAI-ARIA roles across all mobile Storybook stories.
 - **Security overrides & remaining audit notes**: Updated overrides for `dompurify` (`3.5.2`),
   `node-forge` (`1.4.5`), `minimatch` (`11.0.19`), `markdown-it` (`^15.1.1`), `cross-spawn`
   (`7.1.2`), `websocket-driver` (`0.8.3`), `terser` (`5.51.4`), and `semver` (`7.8.6`).
