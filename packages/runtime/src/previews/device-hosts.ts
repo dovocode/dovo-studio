@@ -459,7 +459,7 @@ export class DeviceHosts {
           return undefined
         })
         const readiness = preflight && decode(previewResultSchema, preflight).readiness
-        if (readiness) requireInstallReady(readiness.state)
+        if (readiness) requireInstallReady(readiness)
       }
       const artifact = await stageDeviceArtifact(input.artifactPath, checkoutRoot)
       try {

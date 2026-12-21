@@ -94,12 +94,18 @@ export class IosDeviceDeploy {
     })
   }
 
-  private async deviceBlocker(id: string, signal: AbortSignal, authorize: () => void) {
+  private async deviceStatus(id: string, signal: AbortSignal, authorize: () => void) {
     authorize()
     const device = (await previewDevices(id)).devices.find((entry) => entry.id === id)
-    if (!device) return 'unavailable' as const
-    const { state } = await deviceReadiness(device, signal, authorize)
-    return state === 'ready' ? undefined : state === 'trust_required' ? 'unavailable' : state
+    if (!device) return { blocker: 'unavailable' as const, installReady: false }
+    const { state, installReady } = await deviceReadiness(device, signal, authorize)
+    const blocker =
+      state === 'ready' ? undefined : state === 'trust_required' ? 'unavailable' : state
+    return { blocker, installReady }
+  }
+
+  private async deviceBlocker(id: string, signal: AbortSignal, authorize: () => void) {
+    return (await this.deviceStatus(id, signal, authorize)).blocker
   }
 
   private async installedBuild(id: string, signal: AbortSignal, authorize: () => void) {
@@ -170,15 +176,15 @@ export class IosDeviceDeploy {
       }
       signedBuild = true
       authorize()
-      const blocker = await this.deviceBlocker(device.id, signal, authorize)
-      if (blocker)
+      const readiness = await this.deviceStatus(device.id, signal, authorize)
+      if (!readiness.installReady)
         return {
           installed: build.installedOn.has(device.id),
           launched: false,
-          blocker,
+          blocker: readiness.blocker ?? 'unavailable',
           message:
-            blocker === 'locked'
-              ? 'Signed app is ready. Unlock the iPhone and resume.'
+            readiness.blocker === 'locked'
+              ? 'Signed app is ready. Unlock the iPhone after restarting and resume.'
               : 'Signed app is ready. Connect the iPhone and resume.',
         }
       if (
@@ -191,6 +197,16 @@ export class IosDeviceDeploy {
       installed = true
       if ((await this.installedBuild(device.id, signal, authorize)) !== String(build.buildNumber))
         throw new HttpError(409, 'The iPhone did not report the expected build after installation.')
+      if (readiness.blocker)
+        return {
+          installed: true,
+          launched: false,
+          blocker: readiness.blocker,
+          message:
+            readiness.blocker === 'locked'
+              ? 'Installed Dovo Studio while the iPhone was locked. Unlock the iPhone and resume to launch it.'
+              : 'Installed Dovo Studio. Connect the iPhone and resume to launch it.',
+        }
       authorize()
       await previewDeviceAction(
         { taskId: input.taskId, id: input.id, action: 'relaunch', bundleId },

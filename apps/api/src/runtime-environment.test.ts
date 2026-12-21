@@ -56,3 +56,20 @@ it('preserves relay connection settings in the managed runtime environment', () 
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+it('preserves and clears iPhone deployment settings in runtime-environment.json', () => {
+  const directory = fixture()
+  const path = persistRuntimeEnvironment(directory, {
+    DOVO_IOS_DEPLOY_REPOSITORY: '/Users/dominic/Code/dovo-studio',
+    DOVO_APPLE_TEAM_ID: 'ABCDE12345',
+  })
+  expect(readRuntimeEnvironment(path)).toEqual({
+    DOVO_IOS_DEPLOY_REPOSITORY: '/Users/dominic/Code/dovo-studio',
+    DOVO_APPLE_TEAM_ID: 'ABCDE12345',
+  })
+  persistRuntimeEnvironment(directory, { DOVO_IOS_DEPLOY_REPOSITORY: '' })
+  expect(readRuntimeEnvironment(path)).toEqual({
+    DOVO_IOS_DEPLOY_REPOSITORY: '',
+    DOVO_APPLE_TEAM_ID: 'ABCDE12345',
+  })
+})

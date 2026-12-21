@@ -85,10 +85,10 @@ it('checks iOS build platform and physical signing before known devicectl/simctl
   const app = join(root, 'Test.app')
   await mkdir(app)
   try {
-    const platform = (target: string, locked = false) =>
+    const platform = (target: string, locked = false, unlockedSinceBoot = true) =>
       commands.run.mockImplementation(async (_file, args) => ({
         stdout: args.includes('lockState')
-          ? JSON.stringify({ result: { passcodeRequired: locked, unlockedSinceBoot: true } })
+          ? JSON.stringify({ result: { passcodeRequired: locked, unlockedSinceBoot } })
           : JSON.stringify({ CFBundleSupportedPlatforms: [target] }),
         stderr: '',
       }))
@@ -105,11 +105,16 @@ it('checks iOS build platform and physical signing before known devicectl/simctl
       ['simctl', 'install', 'uuid', app],
       expect.anything(),
     )
-    platform('iPhoneOS', true)
-    await expect(installNative('physical-ios:phone', app)).rejects.toThrow('Unlock the iPhone')
+    platform('iPhoneOS', true, false)
+    await expect(installNative('physical-ios:phone', app)).rejects.toThrow(
+      'Unlock the iPhone after restarting',
+    )
     platform('iPhoneOS')
     await expect(installNative('physical-ios:phone', app)).rejects.toThrow('signed .app')
     await writeFile(join(app, 'embedded.mobileprovision'), 'profile')
+    platform('iPhoneOS', true, true)
+    await expect(installNative('physical-ios:phone', app)).resolves.toEqual({ ok: true })
+    platform('iPhoneOS', false, true)
     await expect(installNative('physical-ios:phone', app)).resolves.toEqual({ ok: true })
     expect(commands.run).toHaveBeenCalledWith(
       'codesign',

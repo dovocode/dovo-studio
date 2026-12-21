@@ -25,21 +25,24 @@ export async function deviceReadiness(
 ) {
   authorize()
   signal?.throwIfAborted()
-  if (device.kind !== 'physical')
-    return { state: device.state === 'booted' ? 'ready' : 'unavailable' } as const
-  if (device.platform !== 'ios')
-    return {
-      state:
-        device.state === 'booted'
-          ? 'ready'
-          : device.connection === 'unauthorized'
-            ? 'trust_required'
-            : 'unavailable',
-    } as const
+  if (device.kind !== 'physical') {
+    const state = device.state === 'booted' ? ('ready' as const) : ('unavailable' as const)
+    return { state, installReady: state === 'ready' } as const
+  }
+  if (device.platform !== 'ios') {
+    const state =
+      device.state === 'booted'
+        ? ('ready' as const)
+        : device.connection === 'unauthorized'
+          ? ('trust_required' as const)
+          : ('unavailable' as const)
+    return { state, installReady: state === 'ready' } as const
+  }
   const deployConfigured = iosDeploymentConfigured()
   if (!['paired', 'connected', 'available'].includes(device.connection ?? ''))
-    return { state: 'unavailable', deployConfigured } as const
+    return { state: 'unavailable', installReady: false, deployConfigured } as const
   let state: 'ready' | 'locked' | 'unknown' = 'unknown'
+  let installReady = false
   try {
     const { stdout } = await appleDeviceCommand(
       'xcrun',
@@ -60,20 +63,30 @@ export async function deviceReadiness(
     )
     const { result } = decode(lockStateSchema, JSON.parse(stdout))
     state = result.passcodeRequired || !result.unlockedSinceBoot ? 'locked' : 'ready'
+    installReady = result.unlockedSinceBoot
   } catch {
     // Pairing can outlive a reachable device. Leave that uncertainty visible to the caller.
   }
   authorize()
   signal?.throwIfAborted()
-  return { state, deployConfigured }
+  return { state, installReady, deployConfigured }
 }
 
-export function requireInstallReady(state: Awaited<ReturnType<typeof deviceReadiness>>['state']) {
-  if (state === 'ready') return
+type DeviceReadinessState = Awaited<ReturnType<typeof deviceReadiness>>['state']
+
+export function requireInstallReady(
+  readiness: DeviceReadinessState | { state: DeviceReadinessState; installReady?: boolean },
+) {
+  const state = typeof readiness === 'string' ? readiness : readiness.state
+  const installReady =
+    typeof readiness === 'string'
+      ? state === 'ready'
+      : (readiness.installReady ?? state === 'ready')
+  if (installReady) return
   throw new HttpError(
     409,
     state === 'locked'
-      ? 'Unlock the iPhone on the device, then resume installation.'
+      ? 'Unlock the iPhone after restarting, then resume installation.'
       : state === 'trust_required'
         ? 'Accept USB debugging on the Android device, then resume installation.'
         : 'Connect the device and check its readiness before installing.',

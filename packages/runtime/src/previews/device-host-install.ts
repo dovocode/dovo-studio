@@ -50,7 +50,7 @@ export async function installNative(
 ) {
   const device = (await previewDevices(id)).devices.find((device) => device.id === id)
   if (!device) throw new HttpError(404, 'Device is no longer available')
-  requireInstallReady((await deviceReadiness(device, signal, authorize)).state)
+  requireInstallReady(await deviceReadiness(device, signal, authorize))
   authorize()
   const extension = extname(file)
   if (device.platform === 'android') {

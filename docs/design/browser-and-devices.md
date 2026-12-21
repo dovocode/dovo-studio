@@ -420,16 +420,19 @@ The `device_deploy` agent tool is available to writable runs with Device Hub ena
 Studio on the owning Mac, updates `com.dovo.studio` in place, and launches the installed app. Set up
 the Mac once by supplying an absolute path to its local Dovo Studio repository in
 `DOVO_IOS_DEPLOY_REPOSITORY` and the existing signing team in `DOVO_APPLE_TEAM_ID` in the runtime's
-environment. Restart that runtime after changing its environment. Keep Xcode, CocoaPods, Node, pnpm,
-and the Apple Development identity available to the signed-in Mac account. Remove
-`DOVO_IOS_DEPLOY_REPOSITORY` and restart the runtime to turn off builds on that host.
+environment (or in `runtime-environment.json` for packaged Mac desktop). Restart that runtime after
+changing its environment. Keep Xcode, CocoaPods, Node, pnpm, and the Apple Development identity
+available to the signed-in Mac account. Remove or clear `DOVO_IOS_DEPLOY_REPOSITORY` and restart the
+runtime to turn off builds on that host.
 
 1. Call `devices` and choose a physical iPhone with `iosDeploySupported`. Remote device hosts need
    agent access enabled. An older host can still install an existing signed artifact.
 2. Call `device_deploy` with `action: "start"`, the exact device `id`, a stable `requestId`, the
    full `revision` from Dovo Studio's upstream `main`, and the intended integer `buildNumber`.
 3. Call `device_deploy` with `action: "status"`, the same `requestId`, and optionally
-   `waitMs: 30000`. Treat install and launch as separate confirmations.
+   `waitMs: 30000`. Treat install and launch as separate confirmations. When the iPhone has been
+   unlocked since boot (`installReady: true`) but its screen is passcode-locked, installation still
+   completes and launch waits in `waiting_for_unlock` (`installed: true, launched: false`).
 
 The build runs the project's fixed iPhone build command in an isolated checkout in the signed-in
 desktop session. Use the same request ID after a lost response. Use a new request ID after a failed

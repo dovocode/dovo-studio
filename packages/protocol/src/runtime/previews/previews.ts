@@ -436,6 +436,7 @@ export const previewResultSchema = mutableStruct({
   readiness: Schema.optional(
     mutableStruct({
       state: Schema.Literals(['ready', 'locked', 'trust_required', 'unavailable', 'unknown']),
+      installReady: Schema.optional(Schema.Boolean),
       deployConfigured: Schema.optional(Schema.Boolean),
     }),
   ),
