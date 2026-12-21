@@ -8,6 +8,8 @@ import {
   isPrivateBrowserProfile,
   remoteBrowserInputSchema,
   browserPageCertificateSchema,
+  browserConsoleDeltaSchema,
+  browserFocusedFrameOriginSchema,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { HttpError } from '../errors.js'
@@ -72,6 +74,8 @@ export async function desktopBrowserList() {
         id: `${DESKTOP_BROWSER_PREFIX}${target.tabId}`,
         kind: 'desktop' as const,
         ...(target.certificateSupported ? { certificateSupported: true } : {}),
+        ...(target.consoleDeltaSupported ? { consoleDeltaSupported: true } : {}),
+        ...(target.focusedFrameOriginSupported ? { focusedFrameOriginSupported: true } : {}),
         tabId: target.tabId as string,
         profileId: target.profileId,
         url,
@@ -419,6 +423,80 @@ async function actOnElement(
   }
 }
 
+/** Read bounded engine-side console entries since `(after, generation)` from a desktop tab. */
+export async function desktopBrowserConsoleDelta(
+  id: string,
+  options: { after?: number; generation?: number; clear?: boolean },
+  authorize: () => void,
+) {
+  authorize()
+  const target = desktopBrowserTarget(id)
+  if (!target)
+    throw new HttpError(
+      404,
+      'Desktop browser tab not found. Open the tab in the desktop Browser workspace, then list sessions again.',
+    )
+  if (!target.consoleDeltaSupported)
+    throw new HttpError(409, 'Update the desktop app on this computer to read console deltas.')
+  const expectedEpoch = target.epoch
+  const cdp = await PageCdp.open(target.endpoint)
+  try {
+    authorize()
+    const delta = decode(browserConsoleDeltaSchema, await cdp.send('Dovo.consoleDelta', options))
+    authorize()
+    const latest = desktopBrowserTarget(id)
+    if (
+      !latest ||
+      latest.endpoint !== target.endpoint ||
+      (expectedEpoch !== undefined && latest.epoch !== expectedEpoch)
+    )
+      throw new HttpError(409, 'The desktop tab changed while reading console deltas.')
+    return { ok: true as const, delta }
+  } finally {
+    cdp.close()
+  }
+}
+
+/** Read the authoritative main-process focused-frame origin and documentId for a desktop tab. */
+export async function desktopBrowserFocusedFrameOrigin(
+  id: string,
+  options: { expectedOrigin?: string; requireMatch?: boolean },
+  authorize: () => void,
+) {
+  authorize()
+  const target = desktopBrowserTarget(id)
+  if (!target)
+    throw new HttpError(
+      404,
+      'Desktop browser tab not found. Open the tab in the desktop Browser workspace, then list sessions again.',
+    )
+  if (!target.focusedFrameOriginSupported)
+    throw new HttpError(
+      409,
+      'Update the desktop app on this computer to verify the focused frame origin.',
+    )
+  const expectedEpoch = target.epoch
+  const cdp = await PageCdp.open(target.endpoint)
+  try {
+    authorize()
+    const focus = decode(
+      browserFocusedFrameOriginSchema,
+      await cdp.send('Dovo.focusedFrameOrigin', options),
+    )
+    authorize()
+    const latest = desktopBrowserTarget(id)
+    if (
+      !latest ||
+      latest.endpoint !== target.endpoint ||
+      (expectedEpoch !== undefined && latest.epoch !== expectedEpoch)
+    )
+      throw new HttpError(409, 'The desktop tab changed while checking the focused frame origin.')
+    return { ok: true as const, focus }
+  } finally {
+    cdp.close()
+  }
+}
+
 /** Run one agent browser command against a live desktop Browser-workspace tab. */
 export async function desktopBrowserCommand(
   id: string,
@@ -432,8 +510,9 @@ export async function desktopBrowserCommand(
       404,
       'Desktop browser tab not found. Open the tab in the desktop Browser workspace, then list sessions again.',
     )
+  const expectedEpoch = target.epoch
   const operation = (commands.get(target.endpoint) ?? Promise.resolve()).then(() =>
-    runDesktopBrowserCommand(id, command, authorize, target.endpoint),
+    runDesktopBrowserCommand(id, command, authorize, target.endpoint, expectedEpoch),
   )
   const settled = operation.then(
     () => {},
@@ -452,10 +531,15 @@ async function runDesktopBrowserCommand(
   command: AgentBrowserCommand | { action: 'certificate' },
   authorize: () => void,
   endpoint: string,
+  expectedEpoch?: number,
 ) {
   authorize()
   const target = desktopBrowserTarget(id)
-  if (!target || target.endpoint !== endpoint)
+  if (
+    !target ||
+    target.endpoint !== endpoint ||
+    (expectedEpoch !== undefined && target.epoch !== expectedEpoch)
+  )
     throw new HttpError(
       404,
       'Desktop browser tab not found. Open the tab in the desktop Browser workspace, then list sessions again.',

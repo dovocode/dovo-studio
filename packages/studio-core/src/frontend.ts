@@ -162,6 +162,8 @@ export interface StudioHostApi {
     }) => void,
   ) => () => void
   browserExtensions?: import('@dovo/protocol').BrowserExtensionBridge
+  browserStorage?: import('@dovo/protocol').BrowserStorageBridge
+  browserFolderSync?: import('@dovo/protocol').BrowserFolderSyncBridge
   /** Opens a recognized forge PR in native details; false leaves normal link handling. */
   openPullLink?: (url: string, origin?: { runtimeId?: string; repositoryId?: string }) => boolean
   /** A handoff is valid only while its initiating view and navigation are still current. */

@@ -970,8 +970,13 @@ export const browserCommandSchema = Schema.Union([
     background: Schema.optional(browserPreviewBackgroundSchema),
   }),
   mutableStruct({
+    action: Schema.Literal('close'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    /** Run `beforeunload` before destroying the view (used when dismissing a link preview). */
+    confirmBeforeUnload: Schema.optional(Schema.Boolean),
+  }),
+  mutableStruct({
     action: Schema.Literals([
-      'close',
       'back',
       'forward',
       'navigation-history',
@@ -1461,11 +1466,52 @@ export type BrowserBridge = (command: BrowserCommand) => Promise<
       translation?: BrowserTranslationState
       translateSegments?: { id: number; text: string }[]
       pdfDocument?: { url: string; filename: string; dataBase64: string }
+      /** Returned by `close` when `confirmBeforeUnload: true`: `false` if the page stayed open. */
+      closed?: boolean
       back: boolean
       forward: boolean
     }
   | undefined
 >
+
+/** Engine-side bounded console delta entry returned by `Dovo.consoleDelta`. */
+export const browserConsoleEntrySchema = mutableStruct({
+  seq: Schema.Number.pipe(Schema.check(Schema.isInt()), Schema.check(Schema.isGreaterThan(0))),
+  level: Schema.Literals(['verbose', 'info', 'warning', 'error']),
+  text: maxValue(Schema.String, 4096),
+  timestamp: Schema.Number,
+  source: Schema.optional(maxValue(Schema.String, 2048)),
+  line: Schema.optional(Schema.Number.pipe(Schema.check(Schema.isInt()))),
+})
+export type BrowserConsoleEntry = Schema.Schema.Type<typeof browserConsoleEntrySchema>
+
+export const browserConsoleDeltaSchema = mutableStruct({
+  generation: Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+  ),
+  latestSeq: Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+  ),
+  reset: Schema.Boolean,
+  dropped: Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+  ),
+  entries: mutableArray(browserConsoleEntrySchema),
+})
+export type BrowserConsoleDelta = Schema.Schema.Type<typeof browserConsoleDeltaSchema>
+
+/** Authoritative main-process focused-frame origin returned by `Dovo.focusedFrameOrigin`. */
+export const browserFocusedFrameOriginSchema = mutableStruct({
+  origin: Schema.String,
+  url: Schema.String,
+  documentId: Schema.String,
+  isMainFrame: Schema.Boolean,
+  matched: Schema.optional(Schema.Boolean),
+})
+export type BrowserFocusedFrameOrigin = Schema.Schema.Type<typeof browserFocusedFrameOriginSchema>
 
 /** Private desktop discovery for task-scoped, page-only CDP endpoints. */
 export const desktopBrowserHostSchema = mutableStruct({
@@ -1476,6 +1522,15 @@ export const desktopBrowserHostSchema = mutableStruct({
       /** Browser workspace tab ID when `taskId` is the shared-browser scope. */
       tabId: Schema.optional(Schema.String),
       certificateSupported: Schema.optional(Schema.Literal(true)),
+      /** Monotonic target generation incremented on registration and consent revocation. */
+      epoch: Schema.optional(
+        Schema.Number.pipe(
+          Schema.check(Schema.isInt()),
+          Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+        ),
+      ),
+      consoleDeltaSupported: Schema.optional(Schema.Literal(true)),
+      focusedFrameOriginSupported: Schema.optional(Schema.Literal(true)),
       profileId: Schema.String,
       endpoint: Schema.String.pipe(
         Schema.check(
@@ -1631,3 +1686,102 @@ export interface DefaultBrowserBridge {
   status: () => Promise<DefaultBrowserStatus>
   request: () => Promise<void>
 }
+
+export type BrowserStorageTabRecord = {
+  id: string
+  windowId: string
+  position: number
+  url: string
+  title: string
+  kind: 'web' | 'remote'
+  profileId: string
+  runtimeId?: string
+  folder?: string
+  favicon?: string
+  homeUrl?: string
+  pinned?: boolean
+  visitedAt?: number
+  updatedAt: number
+  payloadJson?: string
+}
+
+export type BrowserStorageBookmarkRecord = {
+  id: string
+  url: string
+  title: string
+  folder?: string
+  favicon?: string
+  position: number
+  updatedAt: number
+  payloadJson?: string
+}
+
+export type BrowserStorageHistoryMatch = {
+  url: string
+  title: string
+  visitCount: number
+  lastVisitedAt: number
+  frecency: number
+}
+
+export type BrowserStorageTieredSnapshot = {
+  activeWindowId: string
+  activeTabId: string | null
+  tabs: BrowserStorageTabRecord[]
+  totalWindowCount: number
+  totalTabCount: number
+  hasMoreWindows: boolean
+  schemaVersion: number
+  appliedSeq: number
+  recoveredFromCorruption: boolean
+  quarantinedPath?: string
+}
+
+export type BrowserStorageFullSnapshot = {
+  windows: Array<{ id: string; activeTabId: string | null; isActive: boolean; updatedAt: number }>
+  tabs: BrowserStorageTabRecord[]
+  bookmarks: BrowserStorageBookmarkRecord[]
+  schemaVersion: number
+  appliedSeq: number
+}
+
+export type BrowserStorageCommand =
+  | { action: 'boot'; activeWindowId?: string }
+  | { action: 'load-full' }
+  | {
+      action: 'save-window'
+      windowId: string
+      activeTabId: string | null
+      tabs: BrowserStorageTabRecord[]
+      markActiveWindow?: boolean
+    }
+  | { action: 'save-bookmarks'; bookmarks: BrowserStorageBookmarkRecord[] }
+  | { action: 'record-visit'; url: string; title?: string }
+  | { action: 'search-history'; query: string; limit?: number }
+  | { action: 'flush' }
+  | { action: 'stats' }
+
+export type BrowserStorageBridge = (command: BrowserStorageCommand) => Promise<unknown>
+
+export type BrowserFolderSyncStatus = {
+  enabled: boolean
+  folderPath: string | null
+  hasPhrase: boolean
+  lastSyncedAt: number | null
+  lastMergedCount: number
+  deviceId: string
+}
+
+export type BrowserFolderSyncCommand =
+  | { action: 'status' }
+  | { action: 'pick-folder' }
+  | { action: 'generate-phrase' }
+  | { action: 'configure'; folderPath: string | null; phrase?: string; enabled: boolean }
+  | {
+      action: 'sync-now'
+      bookmarks: Array<{ id: string; payload: unknown; deleted?: boolean; updatedAt?: number }>
+      pins: Array<{ id: string; payload: unknown; deleted?: boolean; updatedAt?: number }>
+    }
+  | { action: 'disable' }
+
+export type BrowserFolderSyncBridge = (command: BrowserFolderSyncCommand) => Promise<unknown>

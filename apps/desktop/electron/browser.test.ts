@@ -161,6 +161,9 @@ const mocks = vi.hoisted(() => {
       vi.fn<
         (window: unknown, options: Electron.MessageBoxOptions) => Promise<{ response: number }>
       >(),
+    showMessageBoxSync: vi.fn<(window: unknown, options: Electron.MessageBoxSyncOptions) => number>(
+      () => 0,
+    ),
     searchUrl: vi.fn<(profileId: string, text: string) => string>(
       (_profileId, text) => `http://search.lan/?q=${encodeURIComponent(text)}`,
     ),
@@ -273,7 +276,7 @@ vi.mock('./browser-language.js', () => ({
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => visibilityDirectory },
   Menu: { buildFromTemplate: mocks.menu },
-  dialog: { showMessageBox: mocks.chooseAccount },
+  dialog: { showMessageBox: mocks.chooseAccount, showMessageBoxSync: mocks.showMessageBoxSync },
   clipboard: { writeText: mocks.clipboard },
   BrowserWindow: { fromWebContents: () => mocks.windowFor ?? mocks.window },
   WebContentsView: class {
@@ -832,6 +835,8 @@ it('does not re-enable agent access when a pending bridge startup finishes after
     register: vi.fn<() => string>(() => 'ws://unused'),
     remove: vi.fn<(id: string) => void>(),
     close: vi.fn<() => Promise<void>>(async () => {}),
+    consentGeneration: () => 0,
+    revokeConsent: () => 0,
   }
   let ready: ((value: typeof bridge) => void) | undefined
   mocks.cdpCreate.mockImplementationOnce(
@@ -857,6 +862,35 @@ it('does not re-enable agent access when a pending bridge startup finishes after
   ready(bridge)
   await enabling
   expect(bridge.register).not.toHaveBeenCalled()
+})
+
+it('revokes CDP consent immediately when agent access is disabled on a tab', async () => {
+  const bridge = {
+    connected: vi.fn<(id: string) => boolean>(() => true),
+    register: vi.fn<() => string>(() => 'ws://127.0.0.1:1234/tok'),
+    remove: vi.fn<(id: string) => void>(),
+    close: vi.fn<() => Promise<void>>(async () => {}),
+    consentGeneration: () => 0,
+    revokeConsent: vi.fn<(id?: string) => number>(() => 1),
+  }
+  mocks.cdpCreate.mockResolvedValueOnce(bridge)
+  registrations.push(registerBrowser('/app/index.html', '/tmp/browser-revoke-consent'))
+  const call = mocks.handle.mock.calls.at(-1)?.[1]
+  if (!call) throw new Error('Missing handler')
+  const command = {
+    action: 'show',
+    key: 'task-consent',
+    taskId: 'task-consent',
+    url: 'https://example.com',
+    bounds: { x: 0, y: 0, width: 400, height: 300 },
+    agentAccess: true,
+  }
+  await call(event, command)
+  expect(bridge.register).toHaveBeenCalledOnce()
+  await call(event, { ...command, agentAccess: false })
+  expect(bridge.revokeConsent).toHaveBeenCalledWith(JSON.stringify([1, 'task-consent']))
+  expect(bridge.revokeConsent).toHaveBeenCalledWith()
+  expect(bridge.remove).toHaveBeenCalledWith(JSON.stringify([1, 'task-consent']))
 })
 
 it('closes one tab without destroying the remaining tab or reloading it on activation', async () => {
@@ -996,6 +1030,8 @@ it('keeps hidden views while an agent is connected and evicts them after it disc
   let connected = true
   const bridge = {
     connected: () => connected,
+    consentGeneration: () => 0,
+    revokeConsent: () => 0,
     register: () => 'ws://unused',
     remove: vi.fn<(id: string) => void>(),
     close: async () => {},
@@ -1027,6 +1063,8 @@ it('runs connected agents without throttling or focus promotion and restores idl
   let changed: Parameters<typeof import('./browser-cdp').createBrowserCdp>[1]
   const bridge = {
     connected: () => connected,
+    consentGeneration: () => 0,
+    revokeConsent: () => 0,
     register: () => 'ws://unused',
     remove: vi.fn<(id: string) => void>(),
     close: async () => {},
@@ -5168,4 +5206,122 @@ it('computes host memory headroom using reclaimable macOS/Linux memory instead o
     maxGlobal: 6,
     idleMs: 90_000,
   })
+})
+
+it('runs beforeunload when dismissing a link preview, keeps view on Stay, closes on Leave, and skips modal when window is hidden', async () => {
+  const call = handler()
+  const listeners = new Map<string, Set<(...args: unknown[]) => void>>()
+  mocks.contents.on.mockImplementation((name: unknown, fn: unknown) => {
+    const key = String(name)
+    const set = listeners.get(key) ?? new Set()
+    set.add(fn as (...args: unknown[]) => void)
+    listeners.set(key, set)
+  })
+  mocks.contents.once.mockImplementation((name: unknown, fn: unknown) => {
+    const key = String(name)
+    const set = listeners.get(key) ?? new Set()
+    const wrapper = (...args: unknown[]) => {
+      set.delete(wrapper)
+      ;(fn as (...args: unknown[]) => void)(...args)
+    }
+    set.add(wrapper)
+    listeners.set(key, set)
+  })
+  mocks.contents.removeListener.mockImplementation((name: unknown, fn: unknown) => {
+    listeners.get(String(name))?.delete(fn as (...args: unknown[]) => void)
+  })
+  const emit = (name: string, ...args: unknown[]) => {
+    for (const fn of [...(listeners.get(name) ?? [])]) fn(...args)
+  }
+
+  await call(event, {
+    action: 'show',
+    key: 'preview-tab',
+    url: 'https://example.com/form',
+    workspaceBrowser: true,
+    profileId: 'default',
+    bounds: { x: 0, y: 40, width: 600, height: 500 },
+  })
+
+  // Case 1: Page has beforeunload and user chooses Stay (button index 0).
+  mocks.showMessageBoxSync.mockReset()
+  mocks.showMessageBoxSync.mockReturnValue(0)
+  mocks.contents.close.mockImplementationOnce((options?: unknown) => {
+    expect(options).toEqual({ waitForBeforeUnload: true })
+    const unloadEvent = {
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true
+      },
+    }
+    emit('will-prevent-unload', unloadEvent)
+  })
+  const stayed = await call(event, {
+    action: 'close',
+    key: 'preview-tab',
+    confirmBeforeUnload: true,
+  })
+  expect(stayed).toMatchObject({ closed: false })
+  expect(mocks.showMessageBoxSync).toHaveBeenCalledOnce()
+  expect(mocks.window.contentView.removeChildView).not.toHaveBeenCalled()
+
+  // Case 2: User chooses Leave (button index 1) -> permits unload and destroys view.
+  mocks.showMessageBoxSync.mockReset()
+  mocks.showMessageBoxSync.mockReturnValue(1)
+  mocks.contents.close.mockImplementationOnce((options?: unknown) => {
+    expect(options).toEqual({ waitForBeforeUnload: true })
+    const unloadEvent = {
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true
+      },
+    }
+    emit('will-prevent-unload', unloadEvent)
+    expect(unloadEvent.defaultPrevented).toBe(true)
+    emit('destroyed')
+  })
+  const left = await call(event, {
+    action: 'close',
+    key: 'preview-tab',
+    confirmBeforeUnload: true,
+  })
+  expect(left).toMatchObject({ closed: true })
+  expect(mocks.showMessageBoxSync).toHaveBeenCalledOnce()
+  expect(mocks.window.contentView.removeChildView).toHaveBeenCalledOnce()
+
+  // Case 3: Hidden window (onlyIfShown) never opens a blocking native dialog and permits unload.
+  listeners.clear()
+  mocks.window.contentView.removeChildView.mockClear()
+  mocks.showMessageBoxSync.mockReset()
+  await call(event, {
+    action: 'show',
+    key: 'hidden-preview',
+    url: 'https://example.com/hidden',
+    workspaceBrowser: true,
+    profileId: 'default',
+    bounds: { x: 0, y: 40, width: 600, height: 500 },
+  })
+  const hiddenSpy = vi.spyOn(mocks.window, 'isVisible').mockReturnValue(false)
+  try {
+    mocks.contents.close.mockImplementationOnce(() => {
+      const unloadEvent = {
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true
+        },
+      }
+      emit('will-prevent-unload', unloadEvent)
+      expect(unloadEvent.defaultPrevented).toBe(true)
+      emit('destroyed')
+    })
+    const closedHidden = await call(event, {
+      action: 'close',
+      key: 'hidden-preview',
+      confirmBeforeUnload: true,
+    })
+    expect(closedHidden).toMatchObject({ closed: true })
+    expect(mocks.showMessageBoxSync).not.toHaveBeenCalled()
+  } finally {
+    hiddenSpy.mockRestore()
+  }
 })

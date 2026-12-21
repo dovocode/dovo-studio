@@ -1,0 +1,7 @@
+# Strictly-shrinking ast-grep rule ceilings (ruleId maxAllowedMatches).
+# Lower numbers as violations are eliminated; never raise without justification.
+no-kill-by-name 0
+unbounded-retained-cache 0
+raw-state-file-write 14
+flex-text-without-min-width 0
+doctor-free-text 0

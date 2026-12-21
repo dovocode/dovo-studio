@@ -2,6 +2,7 @@ import { WebApps } from './browser-web-apps'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { useBrowserPinSync } from '@dovo/studio-core/browser-pin-sync'
 import { BrowserPinSharing } from './browser-pin-sharing'
+import { BrowserFolderSyncPanel } from './browser-folder-sync-panel'
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { DensityMenu } from '../unified/density-menu'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -55,6 +56,9 @@ import {
   updateSharedBrowserLibrary,
   SHARED_BROWSER_LIBRARY_KEY,
   saveSharedBrowserTabs,
+  hydrateSharedBrowserStorage,
+  recordSharedBrowserStorageVisit,
+  flushSharedBrowserStorage,
   recentBrowserTabs,
   reorderBrowserTabs,
   browserTabDragGroup,
@@ -92,6 +96,7 @@ import {
   remoteBrowserCloseResultSchema,
   previewPresetSafeAreaInsets,
   normalizeBrowserThemeColor,
+  stripOAuthSensitiveParams,
   browserThemeColorTone,
   externalAppHandoffUrl,
   isBrowserLocalFileUrl,
@@ -498,6 +503,8 @@ function BrowserContent({
   const { connection, request, connected, snapshot, runtimes, activeRuntimeId } = store,
     {
       browser,
+      browserStorage,
+      browserFolderSync,
       browserWindowId,
       browserPageOnly,
       openBrowserWindow,
@@ -1476,6 +1483,7 @@ function BrowserContent({
           runtimeId: activeRuntimeId ?? undefined,
         }),
         storageWindowId,
+        browserStorage,
       )
       persisted = true
     } catch {
@@ -1516,7 +1524,44 @@ function BrowserContent({
     return () => window.removeEventListener('storage', changed)
   }, [shared])
   useEffect(() => {
-    if (shared && selectedTab.url && restorableTab(selectedTab))
+    if (!shared || !browserStorage) return
+    let cancelled = false
+    void hydrateSharedBrowserStorage(storageWindowId, browserStorage)
+      .then((hydrated) => {
+        if (cancelled) return
+        if (
+          hydrated.tabs &&
+          hydrated.tabs.tabs.length > 0 &&
+          !restored.state &&
+          currentTabs.current.length <= 1 &&
+          !currentTabs.current[0]?.url
+        ) {
+          currentTabs.current = hydrated.tabs.tabs
+          setTabs(hydrated.tabs.tabs)
+          setActiveTab(hydrated.tabs.active)
+          const hydratedActive = hydrated.tabs.tabs.find((tab) => tab.id === hydrated.tabs!.active)
+          if (hydratedActive?.url) {
+            setUrl(hydratedActive.url)
+            setInput(hydratedActive.url)
+          }
+        }
+        if (hydrated.bookmarks && hydrated.bookmarks.length > 0) {
+          setLibrary((current) =>
+            current.bookmarks.length > 0 ? current : { ...current, bookmarks: hydrated.bookmarks! },
+          )
+        }
+      })
+      .catch(() => {})
+    const onUnload = () => flushSharedBrowserStorage(browserStorage)
+    window.addEventListener('beforeunload', onUnload)
+    return () => {
+      cancelled = true
+      window.removeEventListener('beforeunload', onUnload)
+    }
+  }, [shared, browserStorage, storageWindowId])
+  useEffect(() => {
+    if (shared && selectedTab.url && restorableTab(selectedTab)) {
+      recordSharedBrowserStorageVisit(selectedTab.url, selectedTab.title, browserStorage)
       changeLibrary((state) => ({
         ...state,
         visits: rememberBrowserVisit(state.visits, {
@@ -1524,8 +1569,10 @@ function BrowserContent({
           visitedAt: selectedTab.visitedAt || Date.now(),
         }),
       }))
+    }
   }, [
     shared,
+    browserStorage,
     selectedTab.id,
     selectedTab.url,
     selectedTab.title,
@@ -2552,6 +2599,7 @@ function BrowserContent({
           }),
         )
     })
+  const confirmingPreviewClose = useRef(new Set<string>())
   const disposeTab = async (tab: BrowserTab, whenIdle?: true) => {
     if (tab.kind === 'remote') {
       const owner = runtimesRef.current.find((entry) => entry.profile.id === tab.runtimeId)
@@ -2581,6 +2629,37 @@ function BrowserContent({
       await browser({ action: 'close', key })
     }
   }
+  const dismissPreviewTab = async (tab: BrowserTab, returnToOpenerId?: string) => {
+    if (!tab.previewOf || tab.kind !== 'web' || !browser) {
+      const opener = returnToOpenerId
+        ? currentTabs.current.find((item) => item.id === returnToOpenerId && !item.detached)
+        : undefined
+      if (opener) selectTab(opener)
+      else removeTab(tab)
+      return
+    }
+    if (confirmingPreviewClose.current.has(tab.id)) return
+    confirmingPreviewClose.current.add(tab.id)
+    try {
+      const key = nativeKey(tab.id)
+      const result = await browser({ action: 'close', key, confirmBeforeUnload: true })
+      if (!mount.current) return
+      // Keep the preview tab open and focused when the page's beforeunload prompt chose Stay.
+      if (result?.closed === false) return
+      nativeTabKeys.delete(`${scope}:${tab.id}`)
+      removeTab(tab, false)
+      if (returnToOpenerId && activeTabRef.current !== returnToOpenerId) {
+        const opener = currentTabs.current.find(
+          (item) => item.id === returnToOpenerId && !item.detached,
+        )
+        if (opener) selectTab(opener)
+      }
+    } catch (cause) {
+      if (mount.current) setError(`Could not close preview: ${String(cause)}`)
+    } finally {
+      confirmingPreviewClose.current.delete(tab.id)
+    }
+  }
   const removeTab = (tab: BrowserTab, dispose = true) => {
     if (tab.pinned && dispose) return
     const key = nativeKey(tab.id)
@@ -2593,7 +2672,9 @@ function BrowserContent({
       return next
     })
     if (dispose && shared && restorableTab(tab))
-      setClosed((previous) => [tab, ...previous].slice(0, 20))
+      setClosed((previous) =>
+        [{ ...tab, url: stripOAuthSensitiveParams(tab.url) }, ...previous].slice(0, 20),
+      )
     const current = currentTabs.current
     const remaining = current.filter((item) => item.id !== tab.id)
     const next: BrowserTab[] = remaining.some((item) => !item.detached)
@@ -2731,18 +2812,49 @@ function BrowserContent({
       ).filter((tab) => legacy.includes(tab))
       if (!candidates.length) return
       const closing = candidates.filter((tab) => !protectedIds.has(tab.id))
+      const webClosing = browser ? closing.filter((tab) => tab.kind === 'web') : []
+      const directClosing = closing.filter((tab) => !webClosing.includes(tab))
+      const webClosingSet = new Set(webClosing)
       const affected = new Set(candidates)
       const updated = current.flatMap((tab) =>
         !affected.has(tab)
           ? [tab]
           : protectedIds.has(tab.id)
             ? [{ ...tab, previewOf: undefined }]
-            : [],
+            : webClosingSet.has(tab)
+              ? [tab]
+              : [],
       )
       currentTabs.current = updated
       setTabs(updated)
-      for (const tab of closing)
+      for (const tab of directClosing)
         void disposeTab(tab).catch((cause) => setError(`Could not close preview: ${String(cause)}`))
+      for (const tab of webClosing) {
+        if (confirmingPreviewClose.current.has(tab.id)) continue
+        confirmingPreviewClose.current.add(tab.id)
+        void browser!({
+          action: 'close',
+          key: nativeKey(tab.id),
+          confirmBeforeUnload: true,
+        })
+          .then((result) => {
+            if (!mount.current) return
+            if (result?.closed === false) {
+              setTabs((live) =>
+                live.map((item) => (item.id === tab.id ? { ...item, previewOf: undefined } : item)),
+              )
+              return
+            }
+            nativeTabKeys.delete(`${scope}:${tab.id}`)
+            setTabs((live) => live.filter((item) => item.id !== tab.id))
+          })
+          .catch((cause) => {
+            if (mount.current) setError(`Could not close preview: ${String(cause)}`)
+          })
+          .finally(() => {
+            confirmingPreviewClose.current.delete(tab.id)
+          })
+      }
     })
     return () => {
       cancelled = true
@@ -3926,6 +4038,14 @@ function BrowserContent({
                             variant="ghost"
                             size="sm"
                             className="h-7 px-2 text-xs"
+                            title={
+                              (localOverview?.snapshot?.desktopBrowserConsoleDeltaSupported ||
+                                snapshot?.desktopBrowserConsoleDeltaSupported) &&
+                              (localOverview?.snapshot?.desktopBrowserFocusOriginSupported ||
+                                snapshot?.desktopBrowserFocusOriginSupported)
+                                ? 'CDP bridge with console deltas and focused-frame origin fencing'
+                                : 'Legacy CDP bridge (update runtime for console deltas and origin fencing)'
+                            }
                             onClick={() =>
                               void copyTextToClipboard(history.cdp ?? '').catch((cause) =>
                                 setError(String(cause)),
@@ -5015,16 +5135,12 @@ function BrowserContent({
               background: previewBackground,
               backgroundRef: previewSlot,
               onPlacementChange: (placement) =>
-                placement === 'inline' ? closeTab(selectedTab) : setPreviewPlacement(placement),
-              onClose: () => closeTab(selectedTab),
+                placement === 'inline'
+                  ? void dismissPreviewTab(selectedTab)
+                  : setPreviewPlacement(placement),
+              onClose: () => void dismissPreviewTab(selectedTab),
               promoteLabel: browserPageOnly ? 'Open in another window' : 'Open in new tab',
-              onReturnToOpener: () => {
-                const opener = currentTabs.current.find(
-                  (tab) => tab.id === previewBackground?.tabId,
-                )
-                if (opener) selectTab(opener)
-                else closeTab(selectedTab)
-              },
+              onReturnToOpener: () => void dismissPreviewTab(selectedTab, previewBackground?.tabId),
               onPromote: () =>
                 setTabs((previous) =>
                   previous.map((tab) =>
@@ -5263,6 +5379,17 @@ function BrowserContent({
                 key={activeRuntimeId}
                 pins={pins}
                 computer={snapshot?.runtimeHost ?? 'the active computer'}
+              />
+              <BrowserFolderSyncPanel
+                bridge={browserFolderSync}
+                bookmarks={bookmarks}
+                pins={tabs.filter((tab) => tab.pinned)}
+                onMergeBookmarks={(incoming) =>
+                  changeLibrary((state) => ({
+                    ...state,
+                    bookmarks: mergeBookmarks(state.bookmarks, incoming, selectedTab),
+                  }))
+                }
               />
             </>
           }

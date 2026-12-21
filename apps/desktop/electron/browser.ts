@@ -1708,6 +1708,14 @@ export function registerBrowser(
     )
     view.webContents.on('will-prevent-unload', (event) => {
       if (!created.workspace || typeof dialog.showMessageBoxSync !== 'function') return
+      // Never block an invisible/headless window with a native modal dialog; permit unload.
+      if (
+        created.window.isDestroyed() ||
+        (typeof created.window.isVisible === 'function' && !created.window.isVisible())
+      ) {
+        event.preventDefault()
+        return
+      }
       const response = dialog.showMessageBoxSync(created.window, {
         type: 'warning',
         message: 'Leave site?',
@@ -3634,6 +3642,38 @@ export function registerBrowser(
       return { url: '', back: false, forward: false, detachedTabs: detachedTabKeys(window.id) }
     }
     if (command.action === 'close') {
+      if (command.confirmBeforeUnload && entry && !entry.contents.isDestroyed()) {
+        const targetEntry = entry
+        const closed = await new Promise<boolean>((resolve) => {
+          let settled = false
+          const finish = (didClose: boolean) => {
+            if (settled) return
+            settled = true
+            clearTimeout(fallbackTimer)
+            targetEntry.contents.removeListener('destroyed', onDestroyed)
+            targetEntry.contents.removeListener('will-prevent-unload', onPrevented)
+            resolve(didClose)
+          }
+          const onDestroyed = () => finish(true)
+          const onPrevented = (unloadEvent: Electron.Event) => {
+            if (!unloadEvent.defaultPrevented) finish(false)
+          }
+          // Safety bound in case a renderer hangs without dispatching beforeunload or destroyed.
+          const fallbackTimer = setTimeout(() => finish(true), 2000)
+          targetEntry.contents.once('destroyed', onDestroyed)
+          targetEntry.contents.on('will-prevent-unload', onPrevented)
+          targetEntry.contents.close({ waitForBeforeUnload: true })
+          if (targetEntry.contents.isDestroyed()) finish(true)
+        })
+        if (!closed) {
+          return {
+            url: targetEntry.url,
+            back: targetEntry.contents.navigationHistory.canGoBack(),
+            forward: targetEntry.contents.navigationHistory.canGoForward(),
+            closed: false,
+          }
+        }
+      }
       if (detachedPinnedTabs.get(command.key)?.target === window)
         detachedPinnedTabs.delete(command.key)
       awakeRequests.delete(viewKey)
@@ -3645,6 +3685,9 @@ export function registerBrowser(
         }
       }
       releaseView(viewKey)
+      if (command.confirmBeforeUnload) {
+        return { url: '', back: false, forward: false, closed: true }
+      }
       return
     }
     if (command.action === 'hide') {
@@ -3782,7 +3825,9 @@ export function registerBrowser(
         other.mediaActive = hasActiveMedia(other)
         if (other.mediaActive) other.mediaEndedAt = undefined
         if (other.taskId === command.taskId && !command.agentAccess && !workspace) {
+          const hadCdp = !!other.cdp
           other.agentAccess = false
+          if (hadCdp) cdp?.revokeConsent(key)
           cdp?.remove(key)
           other.cdp = undefined
         }
@@ -3839,8 +3884,11 @@ export function registerBrowser(
           entry.certificate,
         )
       } else if (entry.cdp) {
+        cdp?.revokeConsent(viewKey)
         cdp?.remove(viewKey)
         entry.cdp = undefined
+        const anyAgentAccess = [...views.values()].some((candidate) => candidate.agentAccess)
+        if (!anyAgentAccess) cdp?.revokeConsent()
       }
       if (activeViews.get(window.id) !== showing) return
       const bounds = browserViewBounds(window, command.bounds)

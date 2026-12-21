@@ -12,7 +12,11 @@ import { mkdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Schema } from 'effect'
-import { browserProfileIdSchema, isPrivateBrowserProfile } from '@dovo/protocol'
+import {
+  browserProfileIdSchema,
+  isPrivateBrowserProfile,
+  stripOAuthSensitiveParams,
+} from '@dovo/protocol'
 import { damagedBrowserStoreSuffix, readBrowserProfileStore } from './browser-profile-store.js'
 
 const visitSchema = Schema.Struct({
@@ -171,7 +175,7 @@ export const historyURL = (raw: string) => {
   const url = new URL(raw)
   if (!['http:', 'https:'].includes(url.protocol))
     throw new Error('Only web URLs can be added to history.')
-  return url.href
+  return stripOAuthSensitiveParams(url.href)
 }
 const describe = ({ visits: _visits, ...item }: Item): HistoryItem => item
 const historyDirectory = () => join(app.getPath('userData'), 'browser-history')

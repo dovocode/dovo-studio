@@ -343,6 +343,12 @@ contextBridge.exposeInMainWorld('dovo', {
     command: import('@dovo/protocol').BrowserCommand,
   ): ReturnType<import('@dovo/protocol').BrowserBridge> =>
     ipcRenderer.invoke('preview:browser', command),
+  browserStorage: (
+    command: import('./browser-storage-ipc.js').BrowserStorageIpcCommand,
+  ): Promise<unknown> => ipcRenderer.invoke('browser:storage', command),
+  browserFolderSync: (
+    command: import('@dovo/protocol').BrowserFolderSyncCommand,
+  ): Promise<unknown> => ipcRenderer.invoke('browser:folder-sync', command),
   updates: {
     state: (): Promise<import('@dovo/protocol').DesktopUpdateState> =>
       ipcRenderer.invoke('updates:state'),

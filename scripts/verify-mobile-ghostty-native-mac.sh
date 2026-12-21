@@ -54,7 +54,8 @@ echo '== pod install'
 grep -E 'ExpoLibghostty|GhosttyKit|GhosttyTerminal|MSDisplayLink' logs/pods.log || true
 
 echo '== xcodebuild (simulator, unsigned)'
-workspace=\$(ls -d apps/mobile/ios/*.xcworkspace | head -1)
+workspaces=(apps/mobile/ios/*.xcworkspace)
+workspace="\${workspaces[0]}"
 scheme=\$(basename "\$workspace" .xcworkspace)
 set +e
 xcodebuild -workspace "\$workspace" -scheme "\$scheme" -configuration Debug -sdk iphonesimulator \
@@ -62,9 +63,11 @@ xcodebuild -workspace "\$workspace" -scheme "\$scheme" -configuration Debug -sdk
   CODE_SIGNING_ALLOWED=NO build > logs/xcodebuild.log 2>&1
 status=\$?
 set -e
-grep -E 'ExpoLibghostty(View|Module)\.swift|error:' logs/xcodebuild.log | head -40
+grep -m 40 -E 'ExpoLibghostty(View|Module)\.swift|error:' logs/xcodebuild.log || true
 tail -5 logs/xcodebuild.log
-app=\$(ls -d DerivedData/Build/Products/Debug-iphonesimulator/*.app 2>/dev/null | head -1)
+apps=(DerivedData/Build/Products/Debug-iphonesimulator/*.app)
+app=""
+if [ -e "\${apps[0]}" ]; then app="\${apps[0]}"; fi
 echo "xcodebuild status=\$status app=\${app:-none}"
 exit \$status
 EOF

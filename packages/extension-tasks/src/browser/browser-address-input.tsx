@@ -1,5 +1,13 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import {
   History,
   Star,
@@ -19,16 +27,22 @@ import {
 } from '@dovo/protocol'
 import { browserAddressIntent, browserPageKey, type BrowserTab } from './shared-browser-tabs'
 import {
+  browserAddressInlineCompletion,
   browserAddressScopeOption,
   browserAddressSuggestions,
   parseBrowserAddressInput,
+  shouldPreventInlineCompletion,
+  type BrowserAddressInlineCompletion,
   type BrowserAddressScope,
   type BrowserAddressSource,
 } from './browser-address-suggestions'
 
 export {
+  browserAddressInlineCompletion,
   browserAddressSuggestions,
   parseBrowserAddressInput,
+  shouldPreventInlineCompletion,
+  type BrowserAddressInlineCompletion,
   type BrowserAddressScope,
   type BrowserAddressScopeOption,
   type BrowserAddressSource,
@@ -93,9 +107,32 @@ export function BrowserAddressInput({
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState(false)
   const [active, setActive] = useState(-1)
+  const [inlineState, setInlineState] = useState<BrowserAddressInlineCompletion | undefined>(
+    undefined,
+  )
+  const pastedRef = useRef(false)
+  const deletedRef = useRef(false)
+  const composingRef = useRef(false)
+  const previousTypedRef = useRef(value)
+  const activeInline =
+    shared && inlineState && inlineState.completion === value ? inlineState : undefined
+
+  useLayoutEffect(() => {
+    const element = inputRef.current
+    if (!element || !activeInline || document.activeElement !== element) return
+    const start = activeInline.typed.length
+    const end = activeInline.completion.length
+    if (element.selectionStart !== start || element.selectionEnd !== end) {
+      element.setSelectionRange(start, end)
+    }
+  }, [activeInline, inputRef])
+
+  useEffect(() => {
+    if (!activeInline) previousTypedRef.current = value
+  }, [activeInline, value])
 
   const parsed = shared
-    ? parseBrowserAddressInput(value, profileId)
+    ? parseBrowserAddressInput(activeInline ? activeInline.typed : value, profileId)
     : ({ kind: 'unscoped', query: value } as const)
   const isScoped = parsed.kind === 'scoped'
   const isScopePicker = parsed.kind === 'scope-picker'
@@ -106,13 +143,14 @@ export function BrowserAddressInput({
   const showScopedDropdown = shared && open && isScopeActiveOrPicker
   const showUnscopedDropdown = shared && open && !isScopeActiveOrPicker && (suggestOnFocus || typed)
 
+  const suggestionQuery = activeInline ? activeInline.typed : value
   const scopeOptions = showScopedDropdown && isScopePicker ? parsed.options : []
   const suggestions = showScopedDropdown
     ? isScoped
       ? browserAddressSuggestions(value, tabs, bookmarks, visits, profileId)
       : []
     : showUnscopedDropdown
-      ? browserAddressSuggestions(typed ? value : '', tabs, bookmarks, visits, profileId)
+      ? browserAddressSuggestions(typed ? suggestionQuery : '', tabs, bookmarks, visits, profileId)
       : []
 
   const query = !isScopeActiveOrPicker ? value.trim() : ''
@@ -335,33 +373,96 @@ export function BrowserAddressInput({
         onFocus={(event) => {
           onEditing(true)
           event.currentTarget.select()
+          setInlineState(undefined)
+          previousTypedRef.current = value
           setTyped(isScopeActiveOrPicker)
           setActive(isScopeActiveOrPicker ? 0 : -1)
           setOpen(true)
         }}
         onBlur={() => {
+          setInlineState(undefined)
           onEditing(false)
           setOpen(false)
         }}
+        onPaste={() => {
+          pastedRef.current = true
+        }}
+        onCut={() => {
+          deletedRef.current = true
+        }}
+        onCompositionStart={() => {
+          composingRef.current = true
+          setInlineState(undefined)
+        }}
+        onCompositionEnd={() => {
+          composingRef.current = false
+        }}
         onChange={(event) => {
           const nextRaw = event.target.value
+          const pasted = pastedRef.current
+          const deleted = deletedRef.current
+          pastedRef.current = false
+          deletedRef.current = false
           if (isScoped) {
+            setInlineState(undefined)
             const reparsed = parseBrowserAddressInput(nextRaw, profileId)
             const nextValue = reparsed.kind === 'scoped' ? nextRaw : `@${parsed.scope} ${nextRaw}`
+            previousTypedRef.current = nextValue
             onChange(nextValue)
             setTyped(true)
             setOpen(true)
             setActive(0)
             return
           }
-          onChange(nextRaw)
+          const basePrevious = activeInline ? activeInline.typed : previousTypedRef.current
+          const caretAtEnd =
+            event.target.selectionStart === nextRaw.length &&
+            event.target.selectionEnd === nextRaw.length
+          const preventInline =
+            !shared ||
+            composingRef.current ||
+            !caretAtEnd ||
+            shouldPreventInlineCompletion(basePrevious, nextRaw, { pasted, deleted })
+          const nextParsed = shared ? parseBrowserAddressInput(nextRaw, profileId) : undefined
+          const inline =
+            !preventInline && nextParsed?.kind === 'unscoped'
+              ? browserAddressInlineCompletion(nextRaw, visits, profileId, false)
+              : undefined
+          previousTypedRef.current = nextRaw
+          setInlineState(inline)
+          onChange(inline ? inline.completion : nextRaw)
           setTyped(true)
           setOpen(true)
-          const nextParsed = shared ? parseBrowserAddressInput(nextRaw, profileId) : undefined
           setActive(nextParsed && nextParsed.kind !== 'unscoped' ? 0 : -1)
         }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return
+
+          if (event.key === 'Backspace' || event.key === 'Delete') {
+            deletedRef.current = true
+            if (activeInline) {
+              // Deleting while an inline suffix is highlighted drops the suffix without re-completing.
+              setInlineState(undefined)
+              previousTypedRef.current = activeInline.typed
+            }
+          }
+
+          if (
+            activeInline &&
+            (event.key === 'ArrowRight' || event.key === 'End' || event.key === 'Tab') &&
+            !event.shiftKey &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey
+          ) {
+            event.preventDefault()
+            const accepted = activeInline.completion
+            setInlineState(undefined)
+            previousTypedRef.current = accepted
+            const element = event.currentTarget
+            element.setSelectionRange(accepted.length, accepted.length)
+            return
+          }
 
           if (
             isScoped &&

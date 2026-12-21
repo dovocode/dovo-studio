@@ -1,5 +1,109 @@
-import { decodeResult, browserTabLifecycleFields, type BrowserTabLifecycle } from '@dovo/protocol'
+import {
+  decodeResult,
+  browserTabLifecycleFields,
+  type BrowserTabLifecycle,
+  type BrowserStorageBridge,
+  type BrowserStorageBookmarkRecord,
+  type BrowserStorageFullSnapshot,
+  type BrowserStorageTabRecord,
+  type BrowserStorageTieredSnapshot,
+} from '@dovo/protocol'
 import { Schema } from 'effect'
+
+function defaultBrowserStorageBridge(): BrowserStorageBridge | undefined {
+  if (typeof window === 'undefined') return undefined
+  const bridge = (window as unknown as { dovo?: { browserStorage?: BrowserStorageBridge } }).dovo
+    ?.browserStorage
+  return typeof bridge === 'function' ? bridge : undefined
+}
+
+function toStoredTab(
+  tab: BrowserTab,
+  windowId: string,
+  position: number,
+  now = Date.now(),
+): BrowserStorageTabRecord {
+  return {
+    id: tab.id,
+    windowId,
+    position,
+    url: tab.url,
+    title: tab.title,
+    kind: tab.kind,
+    profileId: tab.profileId,
+    runtimeId: tab.runtimeId,
+    folder: tab.folder,
+    favicon: tab.favicon,
+    homeUrl: tab.homeUrl,
+    pinned: tab.pinned,
+    visitedAt: tab.visitedAt,
+    updatedAt: now,
+    payloadJson: JSON.stringify(tab),
+  }
+}
+
+function fromStoredTab(record: BrowserStorageTabRecord): BrowserTab | null {
+  if (record.payloadJson) {
+    try {
+      const parsed = decodeResult(tabSchema, JSON.parse(record.payloadJson))
+      if (parsed.success) return { ...parsed.data }
+    } catch {
+      /* Fall back to column fields below. */
+    }
+  }
+  const parsed = decodeResult(tabSchema, {
+    id: record.id,
+    url: record.url,
+    title: record.title,
+    kind: record.kind,
+    profileId: record.profileId,
+    ...(record.runtimeId ? { runtimeId: record.runtimeId } : {}),
+    ...(record.folder ? { folder: record.folder } : {}),
+    ...(record.favicon ? { favicon: record.favicon } : {}),
+    ...(record.homeUrl ? { homeUrl: record.homeUrl } : {}),
+    ...(record.pinned ? { pinned: true } : {}),
+    ...(record.visitedAt !== undefined ? { visitedAt: record.visitedAt } : {}),
+  })
+  return parsed.success ? { ...parsed.data } : null
+}
+
+function toStoredBookmark(
+  tab: BrowserTab,
+  position: number,
+  now = Date.now(),
+): BrowserStorageBookmarkRecord {
+  return {
+    id: tab.id,
+    url: tab.url,
+    title: tab.title,
+    folder: tab.folder,
+    favicon: tab.favicon,
+    position,
+    updatedAt: now,
+    payloadJson: JSON.stringify(tab),
+  }
+}
+
+function fromStoredBookmark(record: BrowserStorageBookmarkRecord): BrowserTab | null {
+  if (record.payloadJson) {
+    try {
+      const parsed = decodeResult(tabSchema, JSON.parse(record.payloadJson))
+      if (parsed.success) return { ...parsed.data }
+    } catch {
+      /* Fall back to column fields below. */
+    }
+  }
+  const parsed = decodeResult(tabSchema, {
+    id: record.id,
+    url: record.url,
+    title: record.title,
+    kind: 'web',
+    profileId: 'default',
+    ...(record.folder ? { folder: record.folder } : {}),
+    ...(record.favicon ? { favicon: record.favicon } : {}),
+  })
+  return parsed.success ? { ...parsed.data } : null
+}
 
 export type BrowserTab = BrowserTabLifecycle & {
   id: string
@@ -130,9 +234,19 @@ export function readSharedBrowserLibrary(): BrowserLibraryState & { error?: stri
     return { bookmarks: [], visits: [], error: 'Saved browser library could not be restored.' }
   }
 }
-export function saveSharedBrowserLibrary(state: BrowserLibraryState) {
+export function saveSharedBrowserLibrary(
+  state: BrowserLibraryState,
+  bridge = defaultBrowserStorageBridge(),
+) {
   const library = validatedLibrary(state)
   localStorage.setItem(SHARED_BROWSER_LIBRARY_KEY, JSON.stringify(library))
+  if (bridge) {
+    const now = Date.now()
+    void bridge({
+      action: 'save-bookmarks',
+      bookmarks: library.bookmarks.map((tab, index) => toStoredBookmark(tab, index, now)),
+    }).catch(() => {})
+  }
 }
 /** Apply the operation to current storage, including changes made in another window. */
 export async function updateSharedBrowserLibrary(
@@ -177,10 +291,120 @@ export function readSharedBrowserTabs(
     return { error: 'Saved browser tabs could not be restored. Tabs will remain in this session.' }
   }
 }
-export function saveSharedBrowserTabs(state: BrowserTabs, windowId = 'main') {
+export function saveSharedBrowserTabs(
+  state: BrowserTabs,
+  windowId = 'main',
+  bridge = defaultBrowserStorageBridge(),
+) {
   const storageKey = windowKey(windowId)
   // Explicitly project window state: stale library snapshots must never overwrite shared data.
   const saved = validatedTabs({ active: state.active, tabs: state.tabs, closed: state.closed })
   const storage = windowId === 'main' ? localStorage : sessionStorage
   storage.setItem(storageKey, JSON.stringify(saved))
+  if (bridge && windowId === 'main') {
+    const now = Date.now()
+    void bridge({
+      action: 'save-window',
+      windowId,
+      activeTabId: saved.active,
+      tabs: saved.tabs.map((tab, index) => toStoredTab(tab, windowId, index, now)),
+      markActiveWindow: true,
+    }).catch(() => {})
+  }
+}
+
+export type HydratedBrowserStorageResult = {
+  tabs?: BrowserTabs
+  bookmarks?: BrowserTab[]
+  migrated: boolean
+  recoveredFromCorruption: boolean
+}
+
+/**
+ * Hydrate browser tabs/bookmarks from desktop SQLite WAL storage when available, or
+ * perform a one-time migration from `localStorage` into SQLite on upgrade.
+ */
+export async function hydrateSharedBrowserStorage(
+  windowId = 'main',
+  bridge = defaultBrowserStorageBridge(),
+): Promise<HydratedBrowserStorageResult> {
+  if (!bridge || windowId !== 'main') return { migrated: false, recoveredFromCorruption: false }
+  const boot = (await bridge({
+    action: 'boot',
+    activeWindowId: windowId,
+  })) as BrowserStorageTieredSnapshot | null
+  if (!boot || typeof boot !== 'object') return { migrated: false, recoveredFromCorruption: false }
+
+  const storedTabs = (boot.tabs ?? [])
+    .map(fromStoredTab)
+    .filter((tab): tab is BrowserTab => tab !== null)
+
+  if (storedTabs.length > 0) {
+    const active =
+      boot.activeTabId && storedTabs.some((tab) => tab.id === boot.activeTabId)
+        ? boot.activeTabId
+        : storedTabs[0]!.id
+    const hydratedTabs = validatedTabs({ active, tabs: storedTabs })
+    let bookmarks: BrowserTab[] | undefined
+    try {
+      const full = (await bridge({ action: 'load-full' })) as BrowserStorageFullSnapshot | null
+      if (full && Array.isArray(full.bookmarks) && full.bookmarks.length > 0) {
+        bookmarks = full.bookmarks
+          .map(fromStoredBookmark)
+          .filter((tab): tab is BrowserTab => tab !== null)
+      }
+    } catch {
+      /* Tiered tab boot remains usable even if full bookmark snapshot fails. */
+    }
+    return {
+      tabs: hydratedTabs,
+      ...(bookmarks ? { bookmarks } : {}),
+      migrated: false,
+      recoveredFromCorruption: Boolean(boot.recoveredFromCorruption),
+    }
+  }
+
+  // SQLite is empty: migrate existing localStorage tabs & bookmarks once (never lose data).
+  const legacyTabs = readSharedBrowserTabs(windowId, { migrateLibrary: false }).state
+  const legacyLibrary = readSharedBrowserLibrary()
+  let migrated = false
+  const now = Date.now()
+  if (legacyTabs && legacyTabs.tabs.length > 0) {
+    await bridge({
+      action: 'save-window',
+      windowId,
+      activeTabId: legacyTabs.active,
+      tabs: legacyTabs.tabs.map((tab, index) => toStoredTab(tab, windowId, index, now)),
+      markActiveWindow: true,
+    })
+    migrated = true
+  }
+  if (!legacyLibrary.error && legacyLibrary.bookmarks.length > 0) {
+    await bridge({
+      action: 'save-bookmarks',
+      bookmarks: legacyLibrary.bookmarks.map((tab, index) => toStoredBookmark(tab, index, now)),
+    })
+    migrated = true
+  }
+  if (migrated) await bridge({ action: 'flush' })
+  return {
+    migrated,
+    recoveredFromCorruption: Boolean(boot.recoveredFromCorruption),
+  }
+}
+
+/** Mirror a visited URL into the SQLite FTS5 frecency history index when available. */
+export function recordSharedBrowserStorageVisit(
+  url: string,
+  title = '',
+  bridge = defaultBrowserStorageBridge(),
+) {
+  if (!bridge || !url) return
+  void bridge({ action: 'record-visit', url, title }).catch(() => {})
+}
+
+/** Flush queued coalesced SQLite writes before window unload. */
+export function flushSharedBrowserStorage(bridge = defaultBrowserStorageBridge()) {
+  if (!bridge) return
+  void bridge({ action: 'flush' }).catch(() => {})
 }

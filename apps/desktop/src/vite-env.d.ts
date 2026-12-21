@@ -37,6 +37,8 @@ interface Window {
       import('@dovo/studio-core').StudioHostApi['onBrowserWebMcpTools']
     >
     browserExtensions: import('@dovo/protocol').BrowserExtensionBridge
+    browserStorage?: import('@dovo/protocol').BrowserStorageBridge
+    browserFolderSync?: import('@dovo/protocol').BrowserFolderSyncBridge
     updates: import('@dovo/protocol').DesktopUpdateBridge
     fileDrag: import('@dovo/protocol').FileDragBridge
     repositoryOpener: import('@dovo/protocol').RepositoryOpenerBridge

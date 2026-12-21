@@ -1,0 +1,17 @@
+id: unbounded-retained-cache
+language: TypeScript
+severity: warning
+message: Module-level Map/Set caches should enforce an explicit eviction cap or document their bound.
+rule:
+  kind: lexical_declaration
+  has:
+    kind: variable_declarator
+    all:
+      - has:
+          field: name
+          regex: "(?i)(cache|history|entries|buffer|ring|pool)"
+      - has:
+          field: value
+          any:
+            - pattern: new Map($$$)
+            - pattern: new Set($$$)

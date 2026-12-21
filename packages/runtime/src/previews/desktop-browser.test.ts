@@ -6,7 +6,13 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { chromium } from 'playwright'
 import { Schema } from 'effect'
 import { decode, mutableStruct } from '@dovo/protocol'
-import { desktopBrowserCommand, desktopBrowserList, formatAxSnapshot } from './desktop-browser.js'
+import {
+  desktopBrowserCommand,
+  desktopBrowserConsoleDelta,
+  desktopBrowserFocusedFrameOrigin,
+  desktopBrowserList,
+  formatAxSnapshot,
+} from './desktop-browser.js'
 
 it('formats accessibility trees as readable bounded snapshots', () => {
   const snapshot = formatAxSnapshot([
@@ -397,6 +403,118 @@ it('lists and drives desktop workspace tabs through page-scoped CDP', async () =
     await expect(
       desktopBrowserCommand('desktop:missing', { action: 'snapshot' }, () => {}),
     ).rejects.toThrow('Open the tab in the desktop Browser workspace')
+  } finally {
+    process.env.DOVO_RELEASE_DISTRIBUTION = previous.distribution
+    process.env.DOVO_DATABASE_PATH = previous.database
+    sockets.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it('reads Dovo.consoleDelta and Dovo.focusedFrameOrigin with capability fallback for older desktop apps', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-desktop-cdp-capabilities-'))
+  const sockets = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+  await new Promise<void>((resolve) => sockets.once('listening', resolve))
+  const address = sockets.address()
+  if (!address || typeof address === 'string') throw new Error('Missing mock server address')
+  sockets.on('connection', (client) => {
+    client.on('message', (raw) => {
+      const msg = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : 'null') as {
+        id: number
+        method: string
+      }
+      if (msg.method === 'Dovo.consoleDelta') {
+        client.send(
+          JSON.stringify({
+            id: msg.id,
+            result: {
+              generation: 2,
+              latestSeq: 5,
+              reset: false,
+              dropped: 0,
+              entries: [{ seq: 5, level: 'error', text: 'failed fetch', timestamp: 123 }],
+            },
+          }),
+        )
+        return
+      }
+      if (msg.method === 'Dovo.focusedFrameOrigin') {
+        client.send(
+          JSON.stringify({
+            id: msg.id,
+            result: {
+              origin: 'https://app.example',
+              url: 'https://app.example/home',
+              documentId: '4:1:nav2',
+              isMainFrame: true,
+              matched: true,
+            },
+          }),
+        )
+      }
+    })
+  })
+  const previous = {
+    distribution: process.env.DOVO_RELEASE_DISTRIBUTION,
+    database: process.env.DOVO_DATABASE_PATH,
+  }
+  process.env.DOVO_RELEASE_DISTRIBUTION = 'desktop'
+  process.env.DOVO_DATABASE_PATH = join(directory, 'runtime.sqlite')
+  const hostPath = join(directory, 'desktop-browser-host.json')
+  try {
+    // Older desktop host without capability flags -> clean 409 fallback.
+    writeFileSync(
+      hostPath,
+      JSON.stringify({
+        pid: process.pid,
+        targets: [
+          {
+            taskId: 'studio:browser',
+            tabId: 'legacy-tab',
+            profileId: 'work',
+            endpoint: `ws://127.0.0.1:${address.port}/${'b'.repeat(64)}/devtools/page/1`,
+          },
+        ],
+      }),
+    )
+    await expect(
+      desktopBrowserConsoleDelta('desktop:legacy-tab', { after: 0 }, () => {}),
+    ).rejects.toThrow(/Update the desktop app/)
+    await expect(
+      desktopBrowserFocusedFrameOrigin('desktop:legacy-tab', {}, () => {}),
+    ).rejects.toThrow(/Update the desktop app/)
+
+    // Updated desktop host advertising capabilities + epoch -> succeeds.
+    writeFileSync(
+      hostPath,
+      JSON.stringify({
+        pid: process.pid,
+        targets: [
+          {
+            taskId: 'studio:browser',
+            tabId: 'modern-tab',
+            profileId: 'work',
+            epoch: 3,
+            consoleDeltaSupported: true,
+            focusedFrameOriginSupported: true,
+            endpoint: `ws://127.0.0.1:${address.port}/${'c'.repeat(64)}/devtools/page/2`,
+          },
+        ],
+      }),
+    )
+    const consoleRes = await desktopBrowserConsoleDelta(
+      'desktop:modern-tab',
+      { after: 4 },
+      () => {},
+    )
+    expect(consoleRes.delta.entries[0]?.text).toBe('failed fetch')
+    const focusRes = await desktopBrowserFocusedFrameOrigin(
+      'desktop:modern-tab',
+      { expectedOrigin: 'https://app.example', requireMatch: true },
+      () => {},
+    )
+    expect(focusRes.focus.matched).toBe(true)
+    expect(focusRes.focus.documentId).toBe('4:1:nav2')
   } finally {
     process.env.DOVO_RELEASE_DISTRIBUTION = previous.distribution
     process.env.DOVO_DATABASE_PATH = previous.database

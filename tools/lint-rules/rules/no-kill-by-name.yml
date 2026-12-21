@@ -1,0 +1,18 @@
+id: no-kill-by-name
+language: TypeScript
+severity: warning
+message: Avoid killing processes by name (pkill/killall); track explicit PIDs or child handles instead.
+rule:
+  any:
+    - pattern: execFileSync("pkill", $$$)
+    - pattern: execFileSync('pkill', $$$)
+    - pattern: execFileSync("killall", $$$)
+    - pattern: execFileSync('killall', $$$)
+    - pattern: spawn("pkill", $$$)
+    - pattern: spawn('pkill', $$$)
+    - pattern: spawn("killall", $$$)
+    - pattern: spawn('killall', $$$)
+    - all:
+        - pattern: execSync($CMD)
+        - has:
+            regex: "\\b(pkill|killall)\\b"
