@@ -214,11 +214,15 @@ mocks['../../ui/controls/field'] =
 const mobileRequire = createRequire(root + 'apps/mobile/package.json')
 mocks['../ui/controls/action'] = mocks['../../ui/controls/action']
 mocks['../ui/content/text'] = mocks['../../ui/content/text']
-// The real TaskReview renders the real DraftStorageNotice. Keep the native Action, theme and Text
-// controls it imports from ui/content on the same boundaries as every other mobile control here.
+// The real TaskReview renders the real DraftStorageNotice, and MobileWorkSheet in
+// tasks/conversation/components/agent-lane-bar renders Sheet/Text/useTheme from ../../../ui/*.
+// Keep all of those controls on the same boundaries as every other mobile control here.
 mocks['../controls/action'] = mocks['../../ui/controls/action']
 mocks['../theme'] = mocks['../../ui/theme']
 mocks['./text'] = mocks['../../ui/content/text']
+mocks['../../../ui/layout/sheet'] = mocks['../../ui/layout/sheet']
+mocks['../../../ui/content/text'] = mocks['../../ui/content/text']
+mocks['../../../ui/theme'] = mocks['../../ui/theme']
 mocks['../runtime/connection/provider'] = `export * from '../../runtime/connection/provider';`
 mocks['../runtime/state/application-state'] = mocks['../../runtime/state/application-state']
 mocks['./navigation'] = `export * from '../../shell/navigation';`

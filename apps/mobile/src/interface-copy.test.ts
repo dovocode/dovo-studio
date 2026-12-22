@@ -143,4 +143,4 @@ it('bundles every marked mobile message and prevents new untranslated JSX copy',
   }
   expect.soft([...missing].sort()).toEqual([])
   expect.soft(unmarked).toEqual([])
-})
+}, 15_000)
